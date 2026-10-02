@@ -54,6 +54,16 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 - Feste Adressen (host:port) für Netze ohne Gerätesuche, z. B. VPN/Tailscale/WireGuard
 - Läuft im Hintergrund (Vordergrunddienst), startet nach dem Neustart
 
+## Download
+
+📦 **Aktuelle Nightly:** [meshup-nightly-0.1.0.apk](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly-0.1.0.apk)
+🗂 **Alle Releases:** [git.3dns.eu/dom1nic/meshup/releases](https://git.3dns.eu/dom1nic/meshup/releases)
+
+Nightlies werden automatisch nach jedem Push auf `main` gebaut (vorher laufen die
+Unit-Tests), sind mit dem Release-Keystore signiert und ersetzen eine bestehende
+Installation in-place. Ein Debug-Build hat eine andere Signatur und muss vorher
+deinstalliert werden.
+
 ## So funktioniert es
 
 | Schicht | Umsetzung |
@@ -85,7 +95,25 @@ Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
 ./gradlew :app:assembleDebug        # APK: app/build/outputs/apk/debug/
 ./gradlew :app:testDebugUnitTest    # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen …)
 ./gradlew :app:assemblePeer         # zweite Instanz „MeshUp B" (eigene Paket-ID) für Tests auf einem Gerät
+./gradlew :app:assembleRelease      # Release mit R8: app/build/outputs/apk/release/
 ```
+
+### Signatur
+
+Für eine eigene Release-Signatur `keystore.properties` anlegen (NICHT committen),
+Vorlage: [keystore.properties.example](keystore.properties.example). Alternativ
+`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` und
+`RELEASE_KEY_PASSWORD` in `local.properties` — so macht es die CI. Ohne beides wird der
+Release-Build mit dem Debug-Key signiert.
+
+### Nightly (Gitea Actions)
+
+[.gitea/workflows/nightly.yml](.gitea/workflows/nightly.yml) läuft bei jedem Push auf
+`main` (oder von Hand): Unit-Tests, signierte Release-APK, dann wird das Release
+`nightly` neu angelegt und die APK angehängt. Dafür braucht das Repo die Secrets
+`RELEASE_KEYSTORE_BASE64` (`base64 -w0 keystore.jks`), `RELEASE_STORE_PASSWORD`,
+`RELEASE_KEY_ALIAS` und `RELEASE_KEY_PASSWORD`; optional `GITEA_TOKEN`, sonst nimmt der
+Workflow das automatische Token.
 
 Alle Abhängigkeiten stehen in `gradle/libs.versions.toml` auf dem neuesten stabilen Stand
 (Stand Oktober 2026), u. a. AGP 9.4, Kotlin 2.4, Compose BOM 2026.09, Navigation 3,

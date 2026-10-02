@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -7,6 +8,31 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room3)
+}
+
+// Release-Keystore, Quellen in dieser Reihenfolge (beide gitignored):
+//   1. RELEASE_*-Einträge in local.properties — so macht es die Nightly-CI,
+//   2. keystore.properties (Vorlage: keystore.properties.example).
+// Fehlt beides, wird der Release-Build mit dem Debug-Key signiert.
+data class ReleaseSigning(val storeFile: File, val storePassword: String, val keyAlias: String, val keyPassword: String)
+
+fun loadProperties(name: String) = Properties().apply {
+    val file = rootProject.file(name)
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+val releaseSigning: ReleaseSigning? = listOf(
+    loadProperties("local.properties") to listOf("RELEASE_STORE_FILE", "RELEASE_STORE_PASSWORD", "RELEASE_KEY_ALIAS", "RELEASE_KEY_PASSWORD"),
+    loadProperties("keystore.properties") to listOf("storeFile", "storePassword", "keyAlias", "keyPassword"),
+).firstNotNullOfOrNull { (props, keys) ->
+    val values = keys.map { props.getProperty(it) }
+    if (values.any { it.isNullOrBlank() }) return@firstNotNullOfOrNull null
+    val storeFile = rootProject.file(values[0])
+    if (!storeFile.exists()) {
+        logger.warn("Release-Keystore $storeFile existiert nicht — Release wird mit dem Debug-Key signiert")
+        return@firstNotNullOfOrNull null
+    }
+    ReleaseSigning(storeFile, values[1], values[2], values[3])
 }
 
 android {
@@ -26,6 +52,17 @@ android {
         manifestPlaceholders["appLabel"] = "MeshUp"
     }
 
+    signingConfigs {
+        releaseSigning?.let { signing ->
+            create("release") {
+                storeFile = signing.storeFile
+                storePassword = signing.storePassword
+                keyAlias = signing.keyAlias
+                keyPassword = signing.keyPassword
+            }
+        }
+    }
+
     buildTypes {
         // Zweite Instanz für Tests auf einem Gerät/Emulator: eigene Paket-ID, eigene Identität.
         create("peer") {
@@ -41,8 +78,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Ohne eigenes Keystore mit dem Debug-Key signiert, damit das APK installierbar ist.
-            signingConfig = signingConfigs.getByName("debug")
+            // Ohne Release-Keystore mit dem Debug-Key signiert, damit das APK installierbar ist.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
