@@ -163,6 +163,7 @@ dependencies {
 
     implementation(libs.bouncycastle.prov)
     implementation(libs.zxing.core)
+    implementation(libs.osmdroid.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 
