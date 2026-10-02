@@ -103,6 +103,7 @@ import androidx.compose.ui.text.font.FontStyle
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import eu.threedns.meshup.data.db.ReactionEntity
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -279,6 +280,10 @@ fun MessageItem(
     val colors = MeshTheme.chat
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    // Die Aktionen sind bei jeder Neuzusammensetzung neue Lambdas. Als Schlüssel von pointerInput
+    // würden sie die Gestenerkennung mitten im langen Druck neu starten (die Auswahl ändert sich
+    // ja gerade) – dann käme das Loslassen als Antippen durch und höbe die Auswahl wieder auf.
+    val currentActions by rememberUpdatedState(actions)
     val swipe = remember { Animatable(0f) }
     val density = LocalDensity.current
     val trigger = with(density) { 64.dp.toPx() }
@@ -291,7 +296,7 @@ fun MessageItem(
             // Langes Drücken markiert die Nachricht — auch auf Links und Fotos, die den Druck sonst
             // selbst als Antippen werten würden. Deshalb hier vorab (Initial-Pass) erkennen und
             // den Rest der Geste verbrauchen.
-            .pointerInput(actions) {
+            .pointerInput(m.id) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -303,7 +308,7 @@ fun MessageItem(
                     }
                     if (released == null) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        actions.onLongClick()
+                        currentActions.onLongClick()
                         do {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             event.changes.forEach { it.consume() }
@@ -317,7 +322,7 @@ fun MessageItem(
                 detectHorizontalDragGestures(
                     onDragStart = { fired = false },
                     onDragEnd = {
-                        if (swipe.value >= trigger) actions.onReply()
+                        if (swipe.value >= trigger) currentActions.onReply()
                         scope.launch { swipe.animateTo(0f) }
                     },
                     onDragCancel = { scope.launch { swipe.animateTo(0f) } },
