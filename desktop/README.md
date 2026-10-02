@@ -25,8 +25,23 @@ Was geht:
 - **Symbol im Infobereich** (Windows, Linux): Klick zeigt bzw. verbirgt das Fenster, roter Punkt bei
   ungelesenen Nachrichten (Windows zusätzlich an der Taskleiste). Schließen lässt MeshUp dort weiter
   laufen, „MeshUp beenden“ im Menü des Symbols beendet
+- **Aktualisiert sich selbst** als AppImage und unter Windows (siehe Automatische Updates)
 
 Anrufe bleiben auf dem Handy.
+
+## Download (Nightly)
+
+Nach jedem Push auf `main` gebaut, zusammen mit der APK im Release
+[`nightly`](https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly):
+
+- **Linux:** [meshup-desktop-nightly-x86_64.AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage)
+  – ausführbar machen (`chmod +x meshup-desktop-nightly-x86_64.AppImage`) und starten
+- **Windows:** [meshup-desktop-nightly-setup.exe](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe)
+  – nicht signiert, daher fragt SmartScreen beim ersten Mal nach („Weitere Informationen“ →
+  „Trotzdem ausführen“)
+
+Beide aktualisieren sich danach selbst (siehe unten). Für macOS gibt es kein fertiges Paket:
+eine dmg lässt sich nur auf einem Mac bauen und signieren.
 
 ## Starten
 
@@ -44,7 +59,43 @@ Installationspakete (AppImage/deb, unter Windows NSIS, unter macOS dmg):
 
 ```bash
 npm run dist
+npx electron-builder --win nsis   # Windows-Installer unter Linux: braucht Wine samt wine32
 ```
+
+## Automatische Updates
+
+Die AppImage und die Windows-Installation aktualisieren sich selbst (`src/main/updater.js`,
+electron-updater). Kurz nach dem Start und danach alle vier Stunden – nach einem Fehler schon
+nach einer halben Stunde, nach dem Aufwachen sofort – liest MeshUp `latest-linux.yml` bzw.
+`latest.yml` aus dem Release `nightly`. Ist dort eine höhere Version, lädt sie im Hintergrund
+(die AppImage holt nur die geänderten Blöcke) und oben in der Chatliste bzw. über der
+Kopplungskarte steht „Update bereit“. **Neu starten** installiert sofort, sonst geschieht es
+beim nächsten Beenden („MeshUp beenden“ am Symbol im Infobereich – Schließen des Fensters
+genügt dann nicht). Im Menü ⋮ stehen die Version und **Nach Updates suchen**
+(`src/renderer/update.js`).
+
+- Die Version ist `0.1.<Zahl der Commits auf main>` und steigt mit jedem Push; Major und Minor
+  kommen aus `package.json`.
+- Die Dateinamen tragen keine Version, die AppImage wird an Ort und Stelle ersetzt. Unter
+  Windows installiert der Installer still über die vorhandene Installation.
+- Nicht aktualisiert werden `npm start`, entpackte Builds und das deb-Paket (das gibt es nur
+  über `npm run dist`).
+- `MESHUP_NO_UPDATE=1` schaltet die Prüfung ab, `MESHUP_UPDATE_URL=<Adresse>` fragt einen
+  anderen Server statt des Nightly-Releases.
+
+Ausprobieren ohne Release: zwei Builds mit verschiedener Version und ein lokaler Server.
+
+```bash
+npx electron-builder --linux AppImage --publish never -c.extraMetadata.version=0.1.900 -c.directories.output=dist/alt
+npx electron-builder --linux AppImage --publish never -c.extraMetadata.version=0.1.901 -c.directories.output=dist/neu
+python3 -m http.server -d dist/neu 8080 &
+MESHUP_UPDATE_URL=http://127.0.0.1:8080/ MESHUP_DATA_DIR=/tmp/meshup-test ./dist/alt/MeshUp-0.1.900.AppImage
+```
+
+Der Job `nightly-desktop` in [`.gitea/workflows/nightly.yml`](../.gitea/workflows/nightly.yml)
+baut nach der APK (`npm ci`, `npm test`, Wine aus den Ubuntu-Paketen für den Windows-Installer)
+und hängt AppImage, Installer, `latest*.yml` und die Blockmap an das Release; weitere Secrets
+braucht er nicht.
 
 ## Sprache
 
@@ -57,7 +108,7 @@ Ausprobieren: `npm start -- --lang=de` bzw. `--lang=en-US`.
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise gegen die cacophony-Testvektoren, Kopplung, RPC
+npm test                                   # Noise gegen die cacophony-Testvektoren, Kopplung, RPC, Updater
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats
 ```
@@ -66,8 +117,9 @@ Für Tests ohne sichtbares Fenster: `MESHUP_DATA_DIR` (eigener Datenordner),
 `MESHUP_SCREENSHOT=datei.png` (Bildschirmfoto, dann beenden), `MESHUP_PORT`,
 `MESHUP_EXTRA_ADDR` (zusätzliche Adresse im QR-Code), `MESHUP_PRINT_PAIRING=1` (Link
 ausgeben), `MESHUP_OPEN_CHAT=<id>` (Chat nach dem Verbinden öffnen), `MESHUP_HIDDEN=1`
-(Fenster nie zeigen, gezeichnet wird offscreen – zum Steuern über `--remote-debugging-port`)
-und `MESHUP_NO_TRAY=1` (kein Symbol im Infobereich). Den Kopplungs-Link nimmt das Handy auch
+(Fenster nie zeigen, gezeichnet wird offscreen – zum Steuern über `--remote-debugging-port`),
+`MESHUP_NO_TRAY=1` (kein Symbol im Infobereich) sowie `MESHUP_NO_UPDATE=1` und
+`MESHUP_UPDATE_URL` (siehe Automatische Updates). Den Kopplungs-Link nimmt das Handy auch
 als Deep Link an (`adb shell am start -a android.intent.action.VIEW -d '<Link>'`).
 
 ## Protokoll

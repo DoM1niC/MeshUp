@@ -128,6 +128,7 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
   im Hintergrund weiterlaufen. Anrufe bleiben auf dem Handy
 - Kein Server: Das Handy verbindet sich im selben Netz (WLAN/VPN) Noise-verschlüsselt mit
   dem Computer und findet ihn per mDNS wieder; die Chats bleiben auf dem Handy
+- Nightly als AppImage (Linux) und Installer (Windows), die sich selbst aktualisieren
 
 **Netz**
 - Tab „In der Nähe": verbundene Geräte, Transportstatus, Weiterleitungs-Speicher
@@ -151,6 +152,7 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 ## Download
 
 📦 **Aktuelle Nightly:** [meshup-nightly-0.1.0.apk](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly-0.1.0.apk)
+💻 **Am Computer (Nightly):** [Linux – AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage) · [Windows – Installer](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe), aktualisieren sich selbst ([mehr](desktop/README.md#download-nightly))
 🗂 **Alle Releases:** [git.3dns.eu/dom1nic/meshup/releases](https://git.3dns.eu/dom1nic/meshup/releases)
 
 Nightlies werden automatisch nach jedem Push auf `main` gebaut (vorher laufen die
@@ -210,6 +212,12 @@ Release-Build mit dem Debug-Key signiert.
 `RELEASE_KEYSTORE_BASE64` (`base64 -w0 keystore.jks`), `RELEASE_STORE_PASSWORD`,
 `RELEASE_KEY_ALIAS` und `RELEASE_KEY_PASSWORD`; optional `GITEA_TOKEN`, sonst nimmt der
 Workflow das automatische Token.
+
+Danach baut der Job `nightly-desktop` den Desktop-Client (`npm ci`, `npm test`, Wine aus den
+Ubuntu-Paketen für den Windows-Installer) und hängt AppImage, Windows-Installer und die
+Update-Metadaten (`latest-linux.yml`, `latest.yml`, Blockmap) an dasselbe Release; der
+Release-Text bekommt einen Abschnitt mit den Desktop-Links. Weitere Secrets braucht er nicht,
+siehe [desktop/README.md](desktop/README.md#automatische-updates).
 
 Alle Abhängigkeiten stehen in `gradle/libs.versions.toml` auf dem neuesten stabilen Stand
 (Stand Oktober 2026), u. a. AGP 9.4, Kotlin 2.4, Compose BOM 2026.09, Navigation 3,
