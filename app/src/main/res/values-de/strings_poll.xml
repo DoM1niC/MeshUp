@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Umfragen -->
+    <string name="poll_attach">Umfrage</string>
+    <string name="poll_create">Umfrage erstellen</string>
+    <string name="poll_close">Schließen</string>
+    <string name="poll_send">Senden</string>
+    <string name="poll_question">Frage</string>
+    <string name="poll_question_hint">Frage stellen</string>
+    <string name="poll_options">Optionen</string>
+    <string name="poll_option_hint">+ Hinzufügen</string>
+    <string name="poll_remove_option">Option entfernen</string>
+    <string name="poll_multiple">Mehrere Antworten erlauben</string>
+    <string name="poll_select_one">Wähle eine Option</string>
+    <string name="poll_select_multiple">Wähle eine oder mehrere Optionen</string>
+    <string name="poll_view_votes">Stimmen ansehen</string>
+    <string name="poll_details">Umfragedetails</string>
+    <string name="poll_no_votes">Keine Stimmen</string>
+    <string name="poll_you">Du</string>
+    <!-- Vorschau in Antworten, Chatliste und Benachrichtigungen -->
+    <string name="poll_preview">📊 %1$s</string>
+    <plurals name="poll_votes">
+        <item quantity="one">%d Stimme</item>
+        <item quantity="other">%d Stimmen</item>
+    </plurals>
+</resources>

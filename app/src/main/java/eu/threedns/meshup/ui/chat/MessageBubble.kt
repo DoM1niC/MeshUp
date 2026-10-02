@@ -261,6 +261,10 @@ data class BubbleActions(
     val onForward: (() -> Unit)? = null,
     /** Profilbild neben Gruppennachrichten antippen. */
     val onAvatar: (() -> Unit)? = null,
+    /** Umfrage: neue eigene Auswahl (leer = Stimme zurückziehen). */
+    val onVote: (Set<Int>) -> Unit = {},
+    /** Umfrage: „Stimmen ansehen". */
+    val onPollDetails: () -> Unit = {},
 )
 
 @Composable
@@ -283,10 +287,15 @@ fun MessageItem(
     highlight: String? = null,
     /** Gruppenchat: Platz für Profilbilder links neben eingehenden Nachrichten. */
     avatarGutter: Boolean = false,
+    poll: eu.threedns.meshup.data.db.PollEntity? = null,
+    pollVotes: List<eu.threedns.meshup.data.db.PollVoteEntity> = emptyList(),
+    /** Name und Bild zu einem Wähler (für Umfragen). */
+    pollPerson: (String) -> PollPerson = { PollPerson("~" + it.take(8), null, it) },
 ) {
     val m = row.message
     val colors = MeshTheme.chat
     val haptics = LocalHapticFeedback.current
+    val pollData = remember(poll, pollVotes, pollPerson) { PollData(poll, pollVotes, pollPerson) }
     val scope = rememberCoroutineScope()
     // Die Aktionen sind bei jeder Neuzusammensetzung neue Lambdas. Als Schlüssel von pointerInput
     // würden sie die Gestenerkennung mitten im langen Druck neu starten (die Auswahl ändert sich
@@ -404,7 +413,7 @@ fun MessageItem(
                     // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
                     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
                         (if (forward != null) 50.dp else 0.dp)
-                    Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth)
+                    Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, pollData)
                 }
                 if (reactions.isNotEmpty()) {
                     ReactionChip(
@@ -502,6 +511,13 @@ private fun BigEmoji(row: MessageRow, count: Int, showSender: Boolean) {
     }
 }
 
+/** Umfragedaten für die Blase (gebündelt, damit [Bubble] nicht noch mehr Parameter bekommt). */
+private class PollData(
+    val poll: eu.threedns.meshup.data.db.PollEntity?,
+    val votes: List<eu.threedns.meshup.data.db.PollVoteEntity>,
+    val person: (String) -> PollPerson,
+)
+
 @Composable
 private fun Bubble(
     row: MessageRow,
@@ -517,6 +533,7 @@ private fun Bubble(
     transfer: TransferInfo?,
     highlight: String?,
     maxWidth: Dp,
+    pollData: PollData,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
@@ -593,6 +610,7 @@ private fun Bubble(
                 }
                 m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack)
                 m.kind == MessageKind.LOCATION -> LocationContent(row, actions)
+                m.kind == MessageKind.POLL -> PollContent(row, pollData.poll, pollData.votes, myKey, pollData.person, actions.onVote, actions.onPollDetails)
                 else -> {
                     if (m.linkUrl != null) LinkCard(row, actions.onLink)
                     TextWithMeta(
@@ -804,6 +822,7 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
         row.replyKind == MessageKind.IMAGE -> "📷 " + (row.replyText ?: stringResource(R.string.chat_photo))
         row.replyKind == MessageKind.VOICE -> "🎤 " + stringResource(R.string.chat_voice_message)
         row.replyKind == MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
+        row.replyKind == MessageKind.POLL -> stringResource(R.string.poll_preview, row.replyText ?: "")
         else -> row.replyText ?: ""
     }
     Row(

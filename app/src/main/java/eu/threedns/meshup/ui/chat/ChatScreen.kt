@@ -102,6 +102,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageKind
@@ -205,6 +206,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val preparing by vm.preparing.collectAsStateWithLifecycle()
     val linkPreview by vm.linkPreview.collectAsStateWithLifecycle()
     val reactions by vm.reactions.collectAsStateWithLifecycle()
+    val polls by vm.polls.collectAsStateWithLifecycle()
+    val pollVotes by vm.pollVotes.collectAsStateWithLifecycle()
+    var createPoll by remember { mutableStateOf(false) }
+    var pollDetailsFor by remember { mutableStateOf<String?>(null) }
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val searchIndex by vm.searchIndex.collectAsStateWithLifecycle()
@@ -306,6 +311,17 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
     val senderAvatars = remember(memberAvatars, peer, isGroup) {
         if (isGroup) memberAvatars else mapOf((peer?.key ?: "") to peer?.avatarPath)
+    }
+    val youName = stringResource(R.string.poll_you)
+    // Stabil halten: als Parameter jeder Blase würde ein neues Lambda alle Blasen neu zeichnen.
+    val pollPerson: (String) -> PollPerson = remember(members, senderAvatars, peer, myAvatar, myName, anonymousName, youName, isGroup) {
+        { key ->
+            when {
+                key == vm.selfKey -> PollPerson(youName, if (anonymousName != null) null else myAvatar, key, avatarName = anonymousName ?: myName)
+                isGroup -> PollPerson(members.firstOrNull { it.memberKey == key }?.name?.ifBlank { null } ?: ("~" + key.take(8)), senderAvatars[key], key)
+                else -> PollPerson(peer?.displayName() ?: ("~" + key.take(8)), peer?.avatarPath, key)
+            }
+        }
     }
 
     // Ältere Nachrichten nachladen, wenn man oben ankommt.
@@ -668,6 +684,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         reactions = reactions[m.id].orEmpty(),
                                         highlight = searchQuery,
                                         avatarGutter = isGroup,
+                                        poll = polls[m.id],
+                                        pollVotes = pollVotes[m.id].orEmpty(),
+                                        pollPerson = pollPerson,
                                         actions = BubbleActions(
                                             onClick = {
                                                 if (selection.isNotEmpty()) {
@@ -727,6 +746,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             onAvatar = members.firstOrNull { it.memberKey == m.senderKey }
                                                 ?.takeIf { isGroup && !it.anonymous && selection.isEmpty() }
                                                 ?.let { member -> { nav.open(ContactInfo(member.memberKey)) } },
+                                            onVote = { choices -> if (selection.isEmpty()) vm.vote(m.id, choices) },
+                                            onPollDetails = { if (selection.isEmpty()) pollDetailsFor = m.id },
                                         ),
                                     )
                                 }
@@ -792,6 +813,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         MessageKind.VOICE ->
                                             "🎤 " + stringResource(R.string.chat_voice_message_duration, Format.duration(r.message.mediaDuration))
                                         MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
+                                        MessageKind.POLL -> stringResource(R.string.poll_preview, r.message.text ?: "")
                                         else -> r.message.text ?: ""
                                     },
                                     accent = if (r.message.outgoing) colors.unreadBadge else senderColor(r.message.senderKey, colors.senderNames),
@@ -988,9 +1010,30 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 AttachOption(stringResource(R.string.chat_location), AttachIcons.Location, AttachColors.Location) {
                     nav.open(SendLocation(conversationId))
                 },
+                AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true },
             ),
             onDismiss = { attachSheet = false },
         )
+    }
+
+    if (createPoll) {
+        CreatePollDialog(
+            onSend = { question, options, multiple ->
+                vm.sendPoll(question, options, multiple)
+                createPoll = false
+            },
+            onDismiss = { createPoll = false },
+        )
+    }
+
+    pollDetailsFor?.let { id ->
+        val poll = polls[id]
+        val question = items.firstNotNullOfOrNull { (it as? ChatItem.Msg)?.row?.message?.takeIf { m -> m.id == id }?.text }
+        if (poll == null || question == null) {
+            pollDetailsFor = null
+        } else {
+            PollDetailsSheet(question, poll, pollVotes[id].orEmpty(), pollPerson, onDismiss = { pollDetailsFor = null })
+        }
     }
 
     emojiPickerFor?.let { id ->

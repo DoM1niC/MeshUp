@@ -1,5 +1,7 @@
 package eu.threedns.meshup.data
 
+import eu.threedns.meshup.data.db.PollVoteEntity
+import eu.threedns.meshup.data.db.PollEntity
 import android.util.Log
 import eu.threedns.meshup.R
 import eu.threedns.meshup.contact.GroupInvite
@@ -218,6 +220,7 @@ class IncomingHandler(
             is Payload.LocationUpdate -> onLocationUpdate(senderKey, decoded, recipientKey)
             is Payload.ChatTimer -> onChatTimer(senderKey, decoded, recipientKey)
             is Payload.Reaction -> onReaction(senderKey, decoded, recipientKey)
+            is Payload.Vote -> onVote(senderKey, decoded, recipientKey)
         }
     }
 
@@ -285,6 +288,9 @@ class IncomingHandler(
         val now = System.currentTimeMillis()
         val location = m.location?.takeIf { fileId == null && !voice && m.image == null && validCoordinates(it.lat, it.lon) }
         val link = m.link?.takeIf { it.url.length <= 2048 && (it.url.startsWith("https://") || it.url.startsWith("http://")) }
+        // Umfrage: nur als reine Textnachricht mit Frage und gültigen Antworten.
+        val pollOptions = m.poll?.takeIf { fileId == null && !voice && m.image == null && location == null && !m.text.isNullOrBlank() }
+            ?.let { Polls.cleanOptions(it.options) }
         val mediaPath = when {
             voice -> media.saveVoice(m.id, m.audio!!)
             m.image != null -> media.saveMessageImage(m.id, m.image)
@@ -301,9 +307,10 @@ class IncomingHandler(
                 voice -> MessageKind.VOICE
                 mediaPath != null -> MessageKind.IMAGE
                 location != null -> MessageKind.LOCATION
+                pollOptions != null -> MessageKind.POLL
                 else -> MessageKind.TEXT
             },
-            text = m.text?.take(ChatRepository.MAX_TEXT),
+            text = m.text?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
             mediaPath = mediaPath,
             mediaWidth = if (fileId != null) m.file!!.width else m.imageWidth,
             mediaHeight = if (fileId != null) m.file!!.height else m.imageHeight,
@@ -347,6 +354,7 @@ class IncomingHandler(
                 return
             }
         }
+        if (pollOptions != null) db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple))
         if (active) {
             repo.markRead(conv.id)
         } else {
@@ -434,6 +442,27 @@ class IncomingHandler(
             }
             notifier.notifyReaction(conv.id, senderKey, r.emoji, preview)
         }
+    }
+
+    /** Stimme in einer Umfrage: nur von Teilnehmern des Chats, nur gültige Auswahl, nur neuere ersetzen ältere. */
+    private suspend fun onVote(senderKey: String, v: Payload.Vote, self: String) {
+        if (!MESSAGE_ID.matches(v.pollId) || v.choices.size > Polls.MAX_OPTIONS) return
+        val m = messages.get(v.pollId) ?: return
+        if (m.deleted || m.kind != MessageKind.POLL) return
+        val conv = conversations.get(m.conversationId) ?: return
+        if (repo.selfOf(conv) != self) return
+        val allowed = if (conv.type == ConversationType.GROUP) {
+            v.groupId == conv.id && groups.members(conv.id).any { it.memberKey == senderKey }
+        } else {
+            v.groupId == null && conv.id == senderKey
+        }
+        if (!allowed) return
+        val poll = db.polls().get(m.id) ?: return
+        if (!Polls.validChoices(v.choices, poll.optionList().size, poll.multiple)) return
+        val existing = db.polls().vote(m.id, senderKey)
+        val at = minOf(v.at, System.currentTimeMillis())
+        if (existing != null && existing.at >= at) return
+        db.polls().upsertVote(PollVoteEntity(m.id, senderKey, Polls.encodeChoices(v.choices), at))
     }
 
     /** Selbstlöschende Nachrichten: im Direktchat vom Gegenüber, in Gruppen nur von Admins. */

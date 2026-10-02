@@ -107,6 +107,15 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val transfers: StateFlow<Map<String, TransferInfo>> = c.transfers.progress
     val reactions: StateFlow<Map<String, List<ReactionEntity>>> =
         repo.reactions(conversationId).map { list -> list.groupBy { it.messageId } }.state(emptyMap())
+    val polls: StateFlow<Map<String, eu.threedns.meshup.data.db.PollEntity>> =
+        repo.polls(conversationId).map { list -> list.associateBy { it.messageId } }.state(emptyMap())
+    val pollVotes: StateFlow<Map<String, List<eu.threedns.meshup.data.db.PollVoteEntity>>> =
+        repo.pollVotes(conversationId).map { list -> list.groupBy { it.messageId } }.state(emptyMap())
+
+    fun sendPoll(question: String, options: List<String>, multiple: Boolean) =
+        viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple) }
+
+    fun vote(messageId: String, choices: Set<Int>) = viewModelScope.launch { repo.vote(messageId, choices) }
 
     // ---------------------------------------------------------------- Suche im Chat
 

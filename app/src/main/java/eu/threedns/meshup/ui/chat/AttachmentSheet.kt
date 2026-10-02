@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -108,6 +109,7 @@ object AttachColors {
     val Camera = Color(0xFFFF2E74)
     val Audio = Color(0xFFFF7F0D)
     val Location = Color(0xFF1DAA61)
+    val Poll = Color(0xFFFFB300)
 }
 
 /** Standard-Symbole der Leiste. */
@@ -117,4 +119,5 @@ object AttachIcons {
     val Camera = Icons.Filled.CameraAlt
     val Audio = Icons.Filled.Headphones
     val Location = Icons.Filled.LocationOn
+    val Poll = Icons.Filled.Poll
 }

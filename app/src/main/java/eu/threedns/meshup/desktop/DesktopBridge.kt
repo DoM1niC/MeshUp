@@ -417,6 +417,7 @@ class DesktopBridge(
                 row.lastKind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
                 row.lastKind == MessageKind.FILE -> "📎 " + (row.lastText ?: row.lastFileName ?: Strings.get(R.string.data_file))
                 row.lastKind == MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
+                row.lastKind == MessageKind.POLL -> Strings.get(R.string.poll_preview, row.lastText ?: "")
                 else -> row.lastText ?: ""
             }
             val group = row.conversation.type == ConversationType.GROUP
@@ -482,7 +483,8 @@ class DesktopBridge(
                 "sender" to sender,
                 "senderKey" to m.senderKey,
                 "kind" to m.kind,
-                "text" to m.text,
+                // Umfragen am Computer nur als Frage – abstimmen geht am Handy.
+                "text" to if (m.kind == MessageKind.POLL) Strings.get(R.string.poll_preview, m.text ?: "") else m.text,
                 "time" to m.timestamp,
                 "status" to m.status,
                 "deleted" to m.deleted,

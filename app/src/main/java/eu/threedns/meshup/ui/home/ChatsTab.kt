@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VolumeOff
@@ -360,6 +361,7 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.FILE && row.lastFileMime?.startsWith("video/") == true -> Icons.Filled.Videocam
         row.lastKind == MessageKind.FILE -> Icons.Filled.AttachFile
         row.lastKind == MessageKind.LOCATION -> Icons.Filled.LocationOn
+        row.lastKind == MessageKind.POLL -> Icons.Filled.Poll
         else -> null
     }
     if (icon != null) {

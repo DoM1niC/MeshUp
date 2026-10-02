@@ -356,6 +356,39 @@ interface ReactionDao {
     fun observeForConversation(conversationId: String): Flow<List<ReactionEntity>>
 }
 
+@Dao
+interface PollDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(poll: PollEntity): Long
+
+    @Query("SELECT * FROM polls WHERE messageId = :messageId")
+    suspend fun get(messageId: String): PollEntity?
+
+    @Query("SELECT p.* FROM polls p INNER JOIN messages m ON m.id = p.messageId WHERE m.conversationId = :conversationId")
+    fun observeForConversation(conversationId: String): Flow<List<PollEntity>>
+
+    @Upsert
+    suspend fun upsertVote(vote: PollVoteEntity)
+
+    @Query("SELECT * FROM poll_votes WHERE messageId = :messageId AND voterKey = :voterKey")
+    suspend fun vote(messageId: String, voterKey: String): PollVoteEntity?
+
+    @Query("SELECT v.* FROM poll_votes v INNER JOIN messages m ON m.id = v.messageId WHERE m.conversationId = :conversationId ORDER BY v.at")
+    fun observeVotesForConversation(conversationId: String): Flow<List<PollVoteEntity>>
+
+    @Query("DELETE FROM polls WHERE messageId IN (:ids)")
+    suspend fun deleteForMessages(ids: List<String>)
+
+    @Query("DELETE FROM poll_votes WHERE messageId IN (:ids)")
+    suspend fun deleteVotesForMessages(ids: List<String>)
+
+    @Query("DELETE FROM polls WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
+    suspend fun deleteForConversation(conversationId: String)
+
+    @Query("DELETE FROM poll_votes WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
+    suspend fun deleteVotesForConversation(conversationId: String)
+}
+
 /** Treffer der Textsuche über alle Chats. */
 data class SearchHit(
     val id: String,

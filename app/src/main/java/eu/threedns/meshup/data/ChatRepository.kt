@@ -1,5 +1,8 @@
 package eu.threedns.meshup.data
 
+import eu.threedns.meshup.mesh.protocol.PollInfo
+import eu.threedns.meshup.data.db.PollVoteEntity
+import eu.threedns.meshup.data.db.PollEntity
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.annotation.PluralsRes
@@ -71,6 +74,7 @@ class ChatRepository(
     private val receipts = db.receipts()
     private val envelopes = db.envelopes()
     private val reactions = db.reactions()
+    private val polls = db.polls()
 
     // ---------------------------------------------------------------- Lesen
 
@@ -81,6 +85,8 @@ class ChatRepository(
     fun mediaLinksDocs(conversationId: String): Flow<List<MessageEntity>> = messages.observeMediaLinksDocs(conversationId)
     fun commonGroups(key: String): Flow<List<ConversationEntity>> = conversations.observeGroupsOf(key)
     fun reactions(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ReactionEntity>> = reactions.observeForConversation(conversationId)
+    fun polls(conversationId: String): Flow<List<PollEntity>> = polls.observeForConversation(conversationId)
+    fun pollVotes(conversationId: String): Flow<List<PollVoteEntity>> = polls.observeVotesForConversation(conversationId)
     fun searchAll(query: String): Flow<List<eu.threedns.meshup.data.db.SearchHit>> = messages.searchAll(likePattern(query))
 
     /** Treffer der Textsuche in einem Chat (IDs, neueste zuerst). */
@@ -205,6 +211,32 @@ class ChatRepository(
     }
 
     /** Standort senden; [liveForMs] > 0 = Live-Standort für diese Dauer. */
+    /** Umfrage senden; null, wenn Frage oder Antworten nicht passen. */
+    suspend fun sendPoll(conversationId: String, question: String, options: List<String>, multiple: Boolean): String? {
+        val q = question.trim().take(Polls.MAX_QUESTION).takeIf { it.isNotEmpty() } ?: return null
+        val clean = Polls.cleanOptions(options) ?: return null
+        return sendMessage(conversationId, MessageKind.POLL, q, null, null, Extras(poll = PollInfo(clean, multiple)))
+    }
+
+    /** Eigene Stimme setzen (vollständige Auswahl; leer = zurückziehen) und an alle im Chat schicken. */
+    suspend fun vote(messageId: String, choices: Set<Int>) {
+        val m = messages.get(messageId) ?: return
+        if (m.deleted || m.kind != MessageKind.POLL) return
+        val poll = polls.get(messageId) ?: return
+        if (!Polls.validChoices(choices, poll.optionList().size, poll.multiple)) return
+        val conv = conversations.get(m.conversationId) ?: return
+        if (conv.type == ConversationType.GROUP && !conv.active) return
+        val me = selfOf(conv)
+        val now = System.currentTimeMillis()
+        val existing = polls.vote(messageId, me)
+        if (existing != null && existing.choiceSet() == choices) return
+        polls.upsertVote(PollVoteEntity(messageId, me, Polls.encodeChoices(choices), maxOf(now, (existing?.at ?: 0) + 1)))
+        val sender = senderOf(conv) ?: return
+        val payload = Payload.Vote(messageId.substringBefore('~'), choices.sorted(), conv.id.takeIf { conv.type == ConversationType.GROUP }, now)
+        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        outbox.announce(ids)
+    }
+
     suspend fun sendLocation(conversationId: String, lat: Double, lon: Double, accuracy: Float, liveForMs: Long = 0): String? {
         val liveUntil = if (liveForMs > 0) System.currentTimeMillis() + liveForMs else 0
         return sendMessage(
@@ -419,6 +451,7 @@ class ChatRepository(
         val forwarded: Boolean = false,
         val link: LinkPreviewInfo? = null,
         val location: LocationInfo? = null,
+        val poll: PollInfo? = null,
     )
 
     private suspend fun sendMessage(
@@ -471,10 +504,11 @@ class ChatRepository(
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
+            extras.poll?.let { polls.insert(PollEntity(id, Polls.encodeOptions(it.options), it.multiple)) }
             conversations.setLast(conv.id, id, now)
             if (kind != MessageKind.LOCATION) conversations.setDraft(conv.id, null)
         }
-        val payload = payloadFor(entity, conv, attachment?.bytes)
+        val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll)
         val sender = senderOf(conv) ?: return id
         val all = mutableListOf<String>()
         val rows = recipients.map { r ->
@@ -488,7 +522,7 @@ class ChatRepository(
         return id
     }
 
-    private fun payloadFor(m: MessageEntity, conv: ConversationEntity, bytes: ByteArray?): Payload.Message {
+    private fun payloadFor(m: MessageEntity, conv: ConversationEntity, bytes: ByteArray?, poll: PollInfo? = null): Payload.Message {
         val voice = m.kind == MessageKind.VOICE
         return Payload.Message(
             id = m.id,
@@ -510,6 +544,7 @@ class ChatRepository(
                 null
             },
             expiresInMs = if (m.expiresAt > 0) (m.expiresAt - m.timestamp).coerceAtLeast(1) else 0,
+            poll = poll.takeIf { m.kind == MessageKind.POLL },
         )
     }
 
@@ -739,6 +774,8 @@ class ChatRepository(
             media.delete(it.linkImagePath)
         }
         reactions.deleteForMessages(ids)
+        polls.deleteVotesForMessages(ids)
+        polls.deleteForMessages(ids)
         envelopes.deleteOwnForMessages(ids)
         receipts.deleteForMessages(ids)
         messages.delete(ids)
@@ -798,6 +835,8 @@ class ChatRepository(
     suspend fun clearChat(conversationId: String) {
         messages.mediaPaths(conversationId).forEach { media.delete(it) }
         reactions.deleteForConversation(conversationId)
+        polls.deleteVotesForConversation(conversationId)
+        polls.deleteForConversation(conversationId)
         val files = messages.fileIds(conversationId)
         messages.deleteConversation(conversationId)
         deleteUnreferencedFiles(files)
@@ -856,7 +895,7 @@ class ChatRepository(
         val m = messages.get(messageId) ?: return
         if (!m.outgoing || m.deleted || m.kind == MessageKind.CALL || m.kind == MessageKind.SYSTEM || m.kind == MessageKind.FILE) return
         val conv = conversations.get(m.conversationId) ?: return
-        val payload = payloadFor(m, conv, media.read(m.mediaPath))
+        val payload = payloadFor(m, conv, media.read(m.mediaPath), polls.get(m.id)?.toInfo())
         envelopes.deleteOwnForMessages(listOf(m.id))
         receipts.deleteForMessages(listOf(m.id))
         val all = mutableListOf<String>()

@@ -164,6 +164,7 @@ class Notifier(
                     (if (f?.mime?.startsWith("video/") == true) "🎬 " else "📎 ") + (m.text ?: f?.name ?: Strings.get(R.string.data_file))
                 }
                 MessageKind.LOCATION -> "📍 " + Strings.get(if (m.liveUntil > 0) R.string.data_live_location else R.string.data_location)
+                MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
                 else -> m.text ?: ""
             }
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).

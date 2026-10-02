@@ -33,6 +33,8 @@ sealed class Payload {
         val location: LocationInfo? = null,
         /** Selbstlöschend: Lebensdauer beim Empfänger in ms, 0 = bleibt. */
         val expiresInMs: Long = 0,
+        /** Umfrage; die Frage steht in [text]. Ältere Versionen zeigen nur die Frage. */
+        val poll: PollInfo? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -130,6 +132,11 @@ sealed class Payload {
     @SerialName("react")
     data class Reaction(val messageId: String, val emoji: String, val groupId: String? = null, val at: Long) : Payload()
 
+    /** Stimme in einer Umfrage: die vollständige Auswahl ([choices] leer = zurückgezogen). [at] ordnet Änderungen. */
+    @Serializable
+    @SerialName("vote")
+    data class Vote(val pollId: String, val choices: List<Int>, val groupId: String? = null, val at: Long) : Payload()
+
     /** Selbstlöschende Nachrichten an/aus; in Gruppen nur von Admins. */
     @Serializable
     @SerialName("timer")
@@ -152,6 +159,13 @@ data class LocationInfo(
     val accuracy: Float = 0f,
     /** > 0: Live-Standort bis zu diesem Zeitpunkt. */
     val liveUntil: Long = 0,
+)
+
+@Serializable
+data class PollInfo(
+    val options: List<String>,
+    /** Mehrere Antworten wählbar. */
+    val multiple: Boolean = true,
 )
 
 @Serializable

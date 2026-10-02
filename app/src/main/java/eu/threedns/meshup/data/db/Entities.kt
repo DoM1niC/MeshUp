@@ -111,6 +111,8 @@ object MessageKind {
     const val FILE = 5
     /** Standort; mit liveUntil > 0 ein Live-Standort, der sich laufend aktualisiert. */
     const val LOCATION = 6
+    /** Umfrage; text = Frage, Antworten in [PollEntity], Stimmen in [PollVoteEntity]. */
+    const val POLL = 7
 }
 
 object MessageStatus {
@@ -288,3 +290,25 @@ data class FileStatus(
 
 /** Kontakt mit Push-Adresse (siehe ContactDao.observePushEndpoints). */
 data class PushTarget(val key: String, val pushEndpoint: String)
+
+/** Umfrage zu einer Nachricht (die Frage ist der Nachrichtentext). */
+@Entity(tableName = "polls")
+data class PollEntity(
+    @PrimaryKey val messageId: String,
+    /** Antworten als JSON-Liste. */
+    val options: String,
+    /** Mehrere Antworten wählbar. */
+    val multiple: Boolean,
+)
+
+/**
+ * Stimme eines Teilnehmers: die gewählten Antworten als Indizes ("0,2"; leer = zurückgezogen).
+ * [at] ordnet Änderungen – eine ältere Stimme ersetzt nie eine neuere.
+ */
+@Entity(tableName = "poll_votes", primaryKeys = ["messageId", "voterKey"], indices = [Index("messageId")])
+data class PollVoteEntity(
+    val messageId: String,
+    val voterKey: String,
+    val choices: String,
+    val at: Long,
+)
