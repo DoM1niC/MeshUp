@@ -1,0 +1,569 @@
+package eu.threedns.meshup.backup
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.os.Build
+import android.util.Log
+import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.BuildConfig
+import eu.threedns.meshup.R
+import eu.threedns.meshup.crypto.KeyPair
+import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.db.DB_VERSION
+import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Was ein Konto ausmacht, als eine Datei: Schlüssel und Pseudonyme, Einstellungen, Datenbank
+ * (Chats, Kontakte, Gruppen) und die Mediendateien – als ZIP im verschlüsselten Container
+ * ([BackupFormat]). Dasselbe Format für Backups und die Kontoübertragung.
+ *
+ * ZIP-Einträge (Archivformat 2; Format 1 = Kontoübertragung bis Oktober 2026, gleiche Einträge,
+ * kleineres Manifest):
+ * ```
+ * manifest.json                      [Manifest], immer zuerst
+ * keys/identity.key                  privater X25519-Schlüssel (32 Byte)
+ * keys/pseudonyms.json               Pseudonyme mit privatem Schlüssel (hex)
+ * datastore/settings.preferences_pb  Einstellungen und Profil (DataStore)
+ * db/meshup.db                       Schnappschuss der Datenbank (VACUUM INTO; Android 10: Kopie samt -wal)
+ * files/<Ordner>/…                   Profil- und Gruppenbilder, Hintergrund, Fotos, Sprachnachrichten,
+ *                                    Dokumente und Videos (Videos auf Wunsch nicht)
+ * ```
+ * Wiederherstellen geht in zwei Schritten: [stageImport] entschlüsselt in einen eigenen Ordner neben
+ * den App-Daten und bereitet alles für dieses Gerät vor (Schlüssel neu im Keystore versiegelt, Pfade
+ * angepasst, Fehlendes markiert). Nach dem Neustart tauscht [applyPending] die Daten aus, bevor
+ * irgendetwas die Datenbank öffnet – nur durch Umbenennen im selben Dateisystem und mit Journal:
+ * Bricht der Tausch mittendrin ab, führt ihn der nächste Start zu Ende.
+ */
+object AccountBackup {
+    /** Archivformat (Inhalt des Containers). */
+    const val FORMAT = 2
+    private const val DB_NAME = "meshup.db"
+    private const val DATASTORE = "datastore/settings.preferences_pb"
+    const val EXTENSION = BackupNames.EXTENSION
+
+    /** Kontoübertragung; für Backups gelten die strengeren [BackupPassword]-Regeln. */
+    const val MIN_PASSWORD = 8
+    private const val TAG = "AccountBackup"
+    private const val BUFFER = 64 * 1024
+
+    /** Immer dabei (klein): Profilbilder, Banner und Chat-Hintergrund. */
+    private val PROFILE_DIRS = listOf("avatars", "banners", "wallpaper")
+
+    /** Mit Medien: Fotos, Sprachnachrichten, große Dateien und Videos. */
+    private val MEDIA_DIRS = listOf("media", "voice", "files")
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Serializable
+    data class Manifest(
+        val format: Int,
+        val createdAt: Long,
+        val publicKey: String,
+        val name: String,
+        /** App-Ordner beim Export – absolute Pfade in der Datenbank beginnen damit. */
+        val filesDir: String,
+        /** Fotos, Sprachnachrichten und Dateien dabei. */
+        val media: Boolean,
+        val dbVersion: Int,
+        /** Videos dabei (ab Format 2). */
+        val videos: Boolean = media,
+        /** Klartext-Byte der Dateien (ab Format 2) – zum Prüfen des freien Speichers. */
+        val bytes: Long = 0,
+        val appVersion: String = "",
+    )
+
+    /** Was mitkommt: [media] = Fotos, Sprachnachrichten, Dateien; [videos] nur mit [media]. */
+    data class Options(val media: Boolean = true, val videos: Boolean = true)
+
+    /** Ungefähre Größe vor dem Packen; [videos] ist darin enthalten. */
+    data class SizeEstimate(val total: Long, val videos: Long) {
+        val withoutVideos: Long get() = total - videos
+    }
+
+    @Serializable
+    private data class Pseudonym(val key: String, val privateKey: String)
+
+    // ---------------------------------------------------------------- Export
+
+    /** Ungefähre Größe der Kontoübertragung in Bytes (vor Kompression). */
+    fun estimateSize(context: Context, includeMedia: Boolean): Long {
+        val dirs = PROFILE_DIRS + if (includeMedia) MEDIA_DIRS else emptyList()
+        val db = context.getDatabasePath(DB_NAME)
+        return dirs.sumOf { dirSize(File(context.filesDir, it)) } + db.length() + File(db.path + "-wal").length()
+    }
+
+    /** Größe mit allen Medien und wie viel davon Videos sind. */
+    suspend fun estimate(container: AppContainer): SizeEstimate = withContext(Dispatchers.IO) {
+        val videos = container.db.files().videoPaths().sumOf { File(it).length() }
+        SizeEstimate(estimateSize(container.app, includeMedia = true), videos)
+    }
+
+    private fun dirSize(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    /** Kontoübertragung: mit eigenem Passwort, ohne den gespeicherten Backup-Schlüssel. */
+    suspend fun export(container: AppContainer, out: OutputStream, password: CharArray, includeMedia: Boolean, onProgress: (Float) -> Unit): Long {
+        val recipient = withContext(Dispatchers.Default) { BackupFormat.recipientFor(password) }
+        return export(container, out, recipient, Options(media = includeMedia, videos = includeMedia), onProgress)
+    }
+
+    /**
+     * Schreibt das Konto verschlüsselt für [recipient] nach [out] und schließt [out]. Liefert die
+     * Größe der Datei. Bei Fehler oder Abbruch fehlt das letzte Stück: die Datei ist als
+     * unvollständig erkennbar (der Aufrufer löscht sie).
+     */
+    suspend fun export(
+        container: AppContainer,
+        out: OutputStream,
+        recipient: BackupRecipient,
+        options: Options,
+        onProgress: (Float) -> Unit,
+    ): Long = withContext(Dispatchers.IO) {
+        val context = container.app
+        val snapshot = File(context.cacheDir, "backup-db").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val dbFiles = snapshotDatabase(context, snapshot).map { "db/${it.name}" to it }
+            val pseudonyms = container.db.identities().all().mapNotNull { e ->
+                runCatching { Pseudonym(e.key, container.identityStore.decrypt(e.sealedPrivateKey).toHex()) }
+                    .onFailure { Log.w(TAG, "Pseudonym ${e.key.take(8)} nicht lesbar", it) }
+                    .getOrNull()
+            }
+            val skip = if (options.media && !options.videos) container.db.files().videoPaths().toSet() else emptySet()
+            val dirs = PROFILE_DIRS + if (options.media) MEDIA_DIRS else emptyList()
+            val mediaFiles = dirs.flatMap { dir ->
+                val root = File(context.filesDir, dir)
+                root.walkTopDown().filter { it.isFile && it.absolutePath !in skip }.map { "files/$dir/" + it.relativeTo(root).path to it }.toList()
+            }
+            val datastore = File(context.filesDir, DATASTORE)
+            val total = (mediaFiles + dbFiles).sumOf { it.second.length() } + datastore.length()
+            val manifest = Manifest(
+                format = FORMAT,
+                createdAt = System.currentTimeMillis(),
+                publicKey = container.myKey,
+                name = container.settings.profile.value.name,
+                filesDir = context.filesDir.absolutePath,
+                media = options.media,
+                dbVersion = DB_VERSION,
+                videos = options.media && options.videos,
+                bytes = total,
+                appVersion = BuildConfig.VERSION_NAME,
+            )
+            var done = 0L
+            var reported = 0L
+            val count: (Int) -> Unit = { n ->
+                done += n
+                if (done - reported > 256 * 1024) {
+                    reported = done
+                    onProgress((done.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 0.99f))
+                }
+            }
+            val writer = BackupFormat.writer(BufferedOutputStream(out, BUFFER), recipient)
+            ZipOutputStream(writer).use { zip ->
+                zip.setLevel(Deflater.BEST_SPEED)
+                zip.putEntry("manifest.json", json.encodeToString(Manifest.serializer(), manifest).toByteArray())
+                zip.putEntry("keys/identity.key", container.identity.privateKey)
+                zip.putEntry("keys/pseudonyms.json", json.encodeToString(ListSerializer(Pseudonym.serializer()), pseudonyms).toByteArray())
+                if (datastore.exists()) zip.putFile(DATASTORE, datastore, count)
+                dbFiles.forEach { (name, file) -> zip.putFile(name, file, count) }
+                // Medien sind schon komprimiert (JPEG, MP4, Opus) – nicht noch einmal packen.
+                zip.setLevel(Deflater.NO_COMPRESSION)
+                for ((name, file) in mediaFiles) {
+                    coroutineContext.ensureActive()
+                    zip.putFile(name, file, count)
+                }
+                zip.finish()
+                // Erst jetzt ist das Backup vollständig.
+                writer.finish()
+            }
+            onProgress(1f)
+            writer.bytesWritten
+        } finally {
+            snapshot.deleteRecursively()
+        }
+    }
+
+    /**
+     * Konsistente Kopie der Datenbank im laufenden Betrieb. Ab Android 11 (SQLite ≥ 3.27) per
+     * `VACUUM INTO`: eine kompakte Datei ohne WAL, Schreiber warten nicht. Android 10: unter einer
+     * Schreibsperre Datei samt WAL kopieren; andere Schreiber warten so lange, Lesen geht weiter.
+     */
+    private fun snapshotDatabase(context: Context, target: File): List<File> {
+        val dbFile = context.getDatabasePath(DB_NAME)
+        val copy = File(target, DB_NAME)
+        // Mit WAL öffnen wie Room – sonst versucht Android, den Journal-Modus umzustellen.
+        val db = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                db.execSQL("VACUUM INTO ?", arrayOf(copy.path))
+                return listOf(copy)
+            }
+            runCatching { db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() } }
+            db.beginTransactionNonExclusive()
+            try {
+                dbFile.copyTo(copy, overwrite = true)
+                val wal = File(dbFile.path + "-wal")
+                if (wal.exists() && wal.length() > 0) return listOf(copy, wal.copyTo(File(target, "$DB_NAME-wal"), overwrite = true))
+            } finally {
+                db.endTransaction()
+            }
+            return listOf(copy)
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun ZipOutputStream.putEntry(name: String, bytes: ByteArray) {
+        putNextEntry(ZipEntry(name))
+        write(bytes)
+        closeEntry()
+    }
+
+    /** Eine Datei, die inzwischen gelöscht wurde (z. B. Nachricht weg), wird übersprungen. */
+    private suspend fun ZipOutputStream.putFile(name: String, file: File, count: (Int) -> Unit) {
+        val input = try {
+            file.inputStream()
+        } catch (e: IOException) {
+            Log.w(TAG, "Übersprungen: $name (${e.message})")
+            return
+        }
+        input.use {
+            putNextEntry(ZipEntry(name).apply { time = file.lastModified() })
+            val buf = ByteArray(BUFFER)
+            var sinceCheck = 0
+            while (true) {
+                val n = it.read(buf)
+                if (n < 0) break
+                write(buf, 0, n)
+                count(n)
+                sinceCheck += n
+                if (sinceCheck > 4 * 1024 * 1024) {
+                    sinceCheck = 0
+                    coroutineContext.ensureActive()
+                }
+            }
+            closeEntry()
+        }
+    }
+
+    // ---------------------------------------------------------------- Wiederherstellen
+
+    /** Ordner fürs Wiederherstellen; neben den App-Daten, damit der Tausch nur umbenennt. */
+    private fun restoreDir(context: Context) = File(context.dataDir, "restore")
+
+    /** Ordner der alten Kontoübertragung (bis Oktober 2026). */
+    private fun legacyStaging(context: Context) = File(context.dataDir, "import_staging")
+
+    /** Was beim Wiederherstellen ersetzt wird: Pfad im Bereitstellungsordner → Ziel. */
+    private fun items(context: Context): List<Pair<String, File>> {
+        val db = context.getDatabasePath(DB_NAME)
+        val files = context.filesDir
+        return listOf("", "-wal", "-shm", "-journal").map { "databases/$DB_NAME$it" to File(db.path + it) } +
+            listOf(
+                "files/identity.bin" to File(files, "identity.bin"),
+                "files/$DATASTORE" to File(files, DATASTORE),
+            ) +
+            (PROFILE_DIRS + MEDIA_DIRS).map { "files/$it" to File(files, it) }
+    }
+
+    /**
+     * Entschlüsselt die Datei und bereitet alles für dieses Gerät vor. Danach muss die App neu
+     * starten ([applyPending] übernimmt den Rest). Liefert das Manifest des Kontos.
+     * [onProgress] bekommt die ausgepackten Bytes.
+     */
+    suspend fun stageImport(container: AppContainer, input: InputStream, password: CharArray, onProgress: (Long) -> Unit): Manifest =
+        withContext(Dispatchers.IO) {
+            val context = container.app
+            val base = restoreDir(context).apply { deleteRecursively() }
+            val staged = File(base, "staged").apply { mkdirs() }
+            try {
+                val plain = BackupFormat.open(input).decrypt(password)
+                var manifest: Manifest? = null
+                var identity: ByteArray? = null
+                var pseudonyms: List<Pseudonym> = emptyList()
+                var read = 0L
+                ZipInputStream(plain).use { zip ->
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val entry = zip.nextEntry ?: break
+                        val name = entry.name
+                        if (entry.isDirectory) continue
+                        when {
+                            name == "manifest.json" -> manifest = json.decodeFromString(Manifest.serializer(), zip.readBytes().decodeToString()).also { checkManifest(context, it) }
+                            name == "keys/identity.key" -> identity = zip.readBytes()
+                            name == "keys/pseudonyms.json" ->
+                                pseudonyms = json.decodeFromString(ListSerializer(Pseudonym.serializer()), zip.readBytes().decodeToString())
+                            name == DATASTORE -> zip.extract(target(staged, "files/$DATASTORE")) { read += it; onProgress(read) }
+                            name == "db/$DB_NAME" || name == "db/$DB_NAME-wal" ->
+                                zip.extract(target(staged, "databases/" + name.removePrefix("db/"))) { read += it; onProgress(read) }
+                            name.startsWith("files/") && name.removePrefix("files/").substringBefore('/') in PROFILE_DIRS + MEDIA_DIRS ->
+                                zip.extract(target(staged, name)) { read += it; onProgress(read) }
+                            // Unbekannte Einträge (neuere Version) überspringen.
+                        }
+                    }
+                    // Bis zum Ende lesen: erst das letzte Stück beweist, dass nichts fehlt.
+                    val buf = ByteArray(BUFFER)
+                    while (plain.read(buf) >= 0) Unit
+                }
+                val m = manifest ?: throw incomplete(R.string.data_backup_no_manifest)
+                val key = identity ?: throw incomplete(R.string.data_backup_no_key)
+                if (KeyPair.fromPrivate(key).publicKey.toHex() != m.publicKey) {
+                    throw BackupException(BackupException.Reason.KEY_MISMATCH, Strings.get(R.string.data_backup_key_mismatch))
+                }
+                val db = File(staged, "databases/$DB_NAME")
+                if (!db.exists()) throw incomplete(R.string.data_backup_no_database)
+
+                // Schlüssel mit dem Keystore dieses Geräts versiegeln.
+                File(staged, "files/identity.bin").apply { parentFile?.mkdirs() }.writeBytes(container.identityStore.encrypt(key))
+                key.fill(0)
+                prepareDatabase(context, db, m, pseudonyms.map { it.key to container.identityStore.encrypt(it.privateKey.hexToBytes()) }, File(staged, "files"))
+                File(base, "manifest.json").writeText(json.encodeToString(Manifest.serializer(), m))
+                FileOutputStream(File(base, "READY")).use {
+                    it.write(1)
+                    it.fd.sync()
+                }
+                m
+            } catch (e: BackupException) {
+                base.deleteRecursively()
+                throw localized(e)
+            } catch (e: Throwable) {
+                base.deleteRecursively()
+                throw e
+            }
+        }
+
+    private fun checkManifest(context: Context, m: Manifest) {
+        if (m.format > FORMAT) throw BackupException(BackupException.Reason.NEWER_VERSION, Strings.get(R.string.data_backup_newer_version))
+        if (m.dbVersion > DB_VERSION) throw BackupException(BackupException.Reason.NEWER_DATABASE, Strings.get(R.string.data_backup_newer_version_update))
+        // Ausgepackt liegt alles einmal zusätzlich auf dem Gerät, bis der Tausch erledigt ist.
+        val free = context.dataDir.usableSpace
+        val needed = m.bytes + 32L * 1024 * 1024
+        if (m.bytes > 0 && free < needed) {
+            throw BackupException(BackupException.Reason.NO_SPACE, Strings.get(R.string.backup_error_no_space, Format.bytes(needed), Format.bytes(free)))
+        }
+    }
+
+    private fun incomplete(text: Int) = BackupException(BackupException.Reason.INCOMPLETE, Strings.get(text))
+
+    /** Ziel im Bereitstellungsordner – nie außerhalb (Zip-Slip). */
+    private fun target(root: File, relative: String): File {
+        val parts = relative.split('/')
+        if (relative.startsWith("/") || '\\' in relative || parts.any { it.isEmpty() || it == "." || it == ".." }) {
+            throw BackupException(BackupException.Reason.CORRUPT, Strings.get(R.string.data_backup_invalid_entry, relative))
+        }
+        val file = File(root, relative)
+        if (!file.canonicalPath.startsWith(root.canonicalPath + File.separator)) {
+            throw BackupException(BackupException.Reason.CORRUPT, Strings.get(R.string.data_backup_invalid_entry, relative))
+        }
+        return file
+    }
+
+    private fun ZipInputStream.extract(target: File, onBytes: (Int) -> Unit): Long {
+        target.parentFile?.mkdirs()
+        var total = 0L
+        target.outputStream().use { out ->
+            val buf = ByteArray(BUFFER)
+            while (true) {
+                val n = read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                total += n
+                onBytes(n)
+            }
+        }
+        return total
+    }
+
+    /** Spalten mit absoluten Pfaden in den App-Ordner. */
+    private val PATH_COLUMNS = listOf(
+        "contacts" to "avatarPath",
+        "contacts" to "bannerPath",
+        "conversations" to "avatarPath",
+        "conversations" to "bannerPath",
+        "messages" to "mediaPath",
+        "messages" to "linkImagePath",
+        "files" to "path",
+        "stories" to "mediaPath",
+    )
+
+    /**
+     * Die bereitgestellte Datenbank für dieses Gerät herrichten: Pseudonyme neu versiegelt, Pfade
+     * auf diesen App-Ordner, und was nicht im Backup steckt (ohne Medien bzw. ohne Videos), als
+     * fehlend markiert statt toter Pfade. Ein mitgeliefertes WAL ist nach dem Schließen eingearbeitet.
+     */
+    private fun prepareDatabase(context: Context, dbFile: File, m: Manifest, sealedPseudonyms: List<Pair<String, ByteArray>>, stagedFiles: File) {
+        val sql = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            sql.beginTransaction()
+            try {
+                for ((key, sealed) in sealedPseudonyms) {
+                    sql.execSQL("UPDATE identities SET sealedPrivateKey = ? WHERE `key` = ?", arrayOf(sealed, key))
+                }
+                val old = m.filesDir
+                val new = context.filesDir.absolutePath
+                if (old != new) {
+                    for ((table, column) in PATH_COLUMNS) {
+                        // Ältere Backups kennen manche Tabellen noch nicht.
+                        runCatching {
+                            sql.execSQL(
+                                "UPDATE $table SET $column = ? || substr($column, ?) WHERE substr($column, 1, ?) = ?",
+                                arrayOf(new, old.length + 1, old.length, old),
+                            )
+                        }
+                    }
+                }
+                markMissing(sql, new, stagedFiles)
+                sql.setTransactionSuccessful()
+            } finally {
+                sql.endTransaction()
+            }
+        } finally {
+            sql.close()
+        }
+        // Leere Reste des Journals weg; ein nicht eingearbeitetes WAL bliebe und käme mit.
+        listOf("-wal", "-shm", "-journal").map { File(dbFile.path + it) }.filter { it.exists() && (it.length() == 0L || it.name.endsWith("-shm")) }.forEach { it.delete() }
+    }
+
+    private fun markMissing(sql: SQLiteDatabase, filesDir: String, stagedFiles: File) {
+        fun missing(path: String?): Boolean = path != null && path.startsWith("$filesDir/") && !File(stagedFiles, path.removePrefix("$filesDir/")).exists()
+        fun ids(query: String, column: Int = 1): List<String> = runCatching {
+            sql.rawQuery(query, null).use { c -> buildList { while (c.moveToNext()) if (missing(c.getString(column))) add(c.getString(0)) } }
+        }.getOrDefault(emptyList())
+
+        // Fotos, Sprachnachrichten, Vorschaubilder und Linkbilder: „nicht verfügbar“ statt toter Pfade.
+        ids("SELECT id, mediaPath FROM messages WHERE mediaPath IS NOT NULL").forEach { sql.execSQL("UPDATE messages SET mediaPath = NULL WHERE id = ?", arrayOf(it)) }
+        ids("SELECT id, linkImagePath FROM messages WHERE linkImagePath IS NOT NULL").forEach { sql.execSQL("UPDATE messages SET linkImagePath = NULL WHERE id = ?", arrayOf(it)) }
+        ids("SELECT id, mediaPath FROM stories WHERE mediaPath IS NOT NULL").forEach { sql.execSQL("UPDATE stories SET mediaPath = NULL WHERE id = ?", arrayOf(it)) }
+        // Große Dateien und Videos: als „nicht geladen“ – wer sie noch hat, liefert sie erneut.
+        ids("SELECT fileId, path FROM files").forEach {
+            sql.execSQL("UPDATE files SET have = zeroblob(length(have)), haveCount = 0, complete = 0, wanted = 0, own = 0 WHERE fileId = ?", arrayOf(it))
+        }
+    }
+
+    /**
+     * Beim Start, bevor die Datenbank geöffnet wird: ein vorbereitetes Konto übernehmen. Liefert den
+     * alten App-Ordner, wenn Pfade in den Einstellungen noch umzuschreiben sind.
+     *
+     * Ablauf mit Journal (Datei STATE): erst alles Bisherige nach `old/` umbenennen, dann STATE =
+     * „IN“, dann die bereitgestellten Dateien an ihren Platz, zuletzt READY löschen (ab hier gilt
+     * das neue Konto) und aufräumen. Jeder Schritt lässt sich nach einem Abbruch wiederholen.
+     */
+    fun applyPending(context: Context): String? {
+        legacyStaging(context).takeIf { it.exists() }?.deleteRecursively()
+        val base = restoreDir(context)
+        if (!base.exists()) return null
+        val ready = File(base, "READY")
+        if (!ready.exists()) {
+            // Abgebrochene Bereitstellung oder fertiger Tausch: nur aufräumen.
+            base.deleteRecursively()
+            return null
+        }
+        val manifest = runCatching { json.decodeFromString(Manifest.serializer(), File(base, "manifest.json").readText()) }.getOrNull()
+        val staged = File(base, "staged")
+        val old = File(base, "old")
+        val state = File(base, "STATE")
+        val items = items(context)
+        try {
+            if (state.takeIf { it.exists() }?.readText() != "IN") {
+                for ((path, target) in items) {
+                    val aside = File(old, path)
+                    if (target.exists() && !aside.exists()) move(target, aside)
+                }
+                writeAtomically(state, "IN")
+            }
+            for ((path, target) in items) {
+                val source = File(staged, path)
+                if (!source.exists()) continue
+                if (target.exists()) target.deleteRecursively()
+                move(source, target)
+            }
+            // Das neue Gerät hat noch keine Berechtigungen (Bluetooth, WLAN, Benachrichtigungen):
+            // nach dem Start den letzten Schritt der Einrichtung zeigen.
+            File(context.filesDir, RESTORED_FLAG).writeText("1")
+            ready.delete()
+        } catch (e: Exception) {
+            // Sollte beim bloßen Umbenennen nicht vorkommen: lieber das alte Konto zurück als ein halbes.
+            Log.e(TAG, "Tausch fehlgeschlagen – altes Konto zurück", e)
+            for ((path, target) in items) {
+                val aside = File(old, path)
+                if (!aside.exists()) continue
+                runCatching {
+                    if (target.exists()) target.deleteRecursively()
+                    move(aside, target)
+                }
+            }
+            base.deleteRecursively()
+            throw e
+        }
+        base.deleteRecursively()
+        Log.i(TAG, "Konto wiederhergestellt: ${manifest?.publicKey?.take(16)}…")
+        return manifest?.filesDir?.takeIf { it != context.filesDir.absolutePath }
+    }
+
+    /** Umbenennen; nur falls das (anderes Dateisystem) nicht geht, kopieren und löschen. */
+    private fun move(source: File, target: File) {
+        target.parentFile?.mkdirs()
+        if (source.renameTo(target)) return
+        if (!source.copyRecursively(target, overwrite = true)) throw IOException("Kopieren fehlgeschlagen: $source")
+        source.deleteRecursively()
+    }
+
+    private fun writeAtomically(file: File, text: String) {
+        val tmp = File(file.path + ".tmp")
+        FileOutputStream(tmp).use {
+            it.write(text.toByteArray())
+            it.fd.sync()
+        }
+        if (!tmp.renameTo(file)) throw IOException("Journal nicht geschrieben")
+    }
+
+    const val RESTORED_FLAG = "restored.flag"
+
+    /** Gerade wiederhergestellt? Dann fehlen auf diesem Gerät noch die Berechtigungen. */
+    fun needsPermissions(context: Context) = File(context.filesDir, RESTORED_FLAG).exists()
+
+    fun permissionsDone(context: Context) {
+        File(context.filesDir, RESTORED_FLAG).delete()
+    }
+
+    // ---------------------------------------------------------------- Fehlertexte
+
+    /** Gleicher Grund, verständlicher Text (für die Oberfläche). */
+    fun localized(e: BackupException): BackupException {
+        val text = when (e.reason) {
+            BackupException.Reason.NOT_A_BACKUP -> R.string.backup_error_not_backup
+            BackupException.Reason.NEWER_VERSION -> R.string.data_backup_newer_version
+            BackupException.Reason.INVALID -> R.string.data_backup_invalid_file
+            BackupException.Reason.WRONG_PASSWORD -> R.string.backup_error_wrong_password
+            BackupException.Reason.CORRUPT -> R.string.backup_error_corrupt
+            BackupException.Reason.TRUNCATED -> R.string.data_backup_truncated
+            BackupException.Reason.NEWER_DATABASE -> R.string.data_backup_newer_version_update
+            BackupException.Reason.KEY_MISMATCH -> R.string.data_backup_key_mismatch
+            // Schon mit genauem Text erzeugt (fehlender Teil, Speicherplatz).
+            BackupException.Reason.INCOMPLETE, BackupException.Reason.NO_SPACE -> return e
+        }
+        // Eigene Texte (z. B. Zip-Slip mit Eintragsnamen) bleiben.
+        if (e.message != e.reason.name) return e
+        return BackupException(e.reason, Strings.get(text), e.cause)
+    }
+}

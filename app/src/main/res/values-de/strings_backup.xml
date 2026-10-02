@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Backup und Wiederherstellen: Deutsch. Englisch (Standard) in values. -->
+<resources>
+    <!-- Einstellungen > Chats -->
+    <string name="backup_settings_header">Backup</string>
+    <string name="backup_settings_row">Chat-Backup</string>
+    <!-- %1$s = Datum und Uhrzeit -->
+    <string name="backup_settings_last">Letztes Backup: %1$s</string>
+
+    <!-- Backup-Seite -->
+    <string name="backup_title">Chat-Backup</string>
+    <string name="backup_headline">Deine Chats sichern</string>
+    <string name="backup_intro">MeshUp hat keinen Server, der etwas aufhebt – ist dein Handy weg, sind sonst auch deine Chats weg. Ein Backup enthält deinen Schlüssel, Kontakte, Gruppen, Chats, Einstellungen und Medien, verschlüsselt mit deinem Passwort. Wohin es kommt, bestimmst du.</string>
+    <string name="backup_last">Letztes Backup</string>
+    <string name="backup_last_never">Noch kein Backup</string>
+    <!-- %1$s = Datum und Uhrzeit, %2$s = Größe -->
+    <string name="backup_last_value">%1$s · %2$s</string>
+    <!-- %1$s = Datum und Uhrzeit, %2$s = Größe -->
+    <string name="backup_last_value_auto">%1$s · %2$s · automatisch</string>
+    <!-- %1$s = Fehlermeldung -->
+    <string name="backup_last_failed">Letzter Versuch fehlgeschlagen: %1$s</string>
+    <!-- Datumsformat (SimpleDateFormat) für Backups -->
+    <string name="backup_date_pattern">d. MMMM yyyy, HH:mm</string>
+    <!-- %1$d = Fortschritt in Prozent -->
+    <string name="backup_running">Backup läuft … %1$d %%</string>
+    <string name="backup_cancel">Abbrechen</string>
+    <string name="backup_security_info">Verschlüsselt auf diesem Gerät mit Argon2id und ChaCha20-Poly1305. Das Backup landet nur dort, wo du es hinlegst – einen MeshUp-Server gibt es nicht.</string>
+
+    <!-- Backup-Passwort -->
+    <string name="backup_password_section">Backup-Passwort</string>
+    <string name="backup_password_none">Lege zuerst ein Passwort fest. MeshUp speichert es nicht – ohne Passwort lässt sich kein Backup öffnen, auch nicht von uns.</string>
+    <string name="backup_password_set">Passwort festlegen</string>
+    <string name="backup_password_change">Passwort ändern</string>
+    <string name="backup_password_change_summary">Neue Backups nutzen dann das neue Passwort, ältere behalten das alte</string>
+    <string name="backup_password_check">Passwort prüfen</string>
+    <string name="backup_password_check_summary">Teste, ob du es noch weißt</string>
+    <string name="backup_password_dialog_title">Backup-Passwort festlegen</string>
+    <string name="backup_password_dialog_change_title">Neues Backup-Passwort</string>
+    <string name="backup_password_label">Passwort</string>
+    <string name="backup_password_repeat">Passwort wiederholen</string>
+    <string name="backup_password_show">Anzeigen</string>
+    <string name="backup_password_hide">Verbergen</string>
+    <!-- %1$d = Mindestlänge -->
+    <plurals name="backup_password_too_short">
+        <item quantity="one">Mindestens %1$d Zeichen</item>
+        <item quantity="other">Mindestens %1$d Zeichen</item>
+    </plurals>
+    <string name="backup_password_only_digits">Nicht nur Ziffern</string>
+    <string name="backup_password_too_simple">Zu leicht zu erraten (Folge, Wiederholung oder Allerweltswort)</string>
+    <string name="backup_password_mismatch">Die Passwörter stimmen nicht überein</string>
+    <!-- %1$s = Stufe, z. B. „gut“ -->
+    <string name="backup_strength">Stärke: %1$s</string>
+    <string name="backup_strength_weak">zu schwach</string>
+    <string name="backup_strength_fair">ausreichend</string>
+    <string name="backup_strength_good">gut</string>
+    <string name="backup_strength_strong">stark</string>
+    <string name="backup_password_tip">Tipp: Mehrere zufällige Wörter wie „Wolke Tinte Fahrrad Salz“ merkt man sich leicht, erraten lassen sie sich kaum.</string>
+    <string name="backup_password_warning">Schreib dir das Passwort auf und bewahre es sicher auf. MeshUp speichert es nicht – ohne Passwort lässt sich kein Backup öffnen, auch nicht von uns.</string>
+    <string name="backup_password_change_note">Bisherige Backups bleiben mit dem alten Passwort verschlüsselt.</string>
+    <string name="backup_password_confirm">Festlegen</string>
+    <string name="backup_password_deriving">Schlüssel wird abgeleitet …</string>
+    <string name="backup_password_saved">Backup-Passwort festgelegt</string>
+    <string name="backup_password_check_button">Prüfen</string>
+    <string name="backup_password_check_ok">Richtig – gut gemerkt!</string>
+    <string name="backup_password_check_wrong">Das ist nicht dein Backup-Passwort.</string>
+
+    <!-- Backup erstellen -->
+    <string name="backup_create_section">Backup erstellen</string>
+    <string name="backup_include_videos">Videos einschließen</string>
+    <string name="backup_size_calculating">Größe wird berechnet …</string>
+    <!-- %1$s = Größe -->
+    <string name="backup_size_with_videos">Etwa %1$s</string>
+    <!-- %1$s = Größe ohne Videos, %2$s = Größe der Videos -->
+    <string name="backup_size_without_videos">Etwa %1$s – %2$s Videos bleiben draußen</string>
+    <string name="backup_create_button">Backup speichern …</string>
+    <string name="backup_create_hint">Du wählst den Speicherort – zum Beispiel eine Speicherkarte, einen USB-Stick oder einen Cloud-Ordner. Bewahre Datei und Passwort getrennt auf.</string>
+    <string name="backup_done_title">Backup gespeichert</string>
+    <!-- %1$s = Dateiname, %2$s = Größe -->
+    <string name="backup_done_text">„%1$s“ (%2$s) ist gespeichert.</string>
+    <string name="backup_failed_title">Backup fehlgeschlagen</string>
+
+    <!-- Automatisches Backup -->
+    <string name="backup_auto_section">Automatisches Backup</string>
+    <string name="backup_auto_frequency">Automatisch sichern</string>
+    <string name="backup_frequency_off">Aus</string>
+    <string name="backup_frequency_daily">Täglich</string>
+    <string name="backup_frequency_weekly">Wöchentlich</string>
+    <string name="backup_auto_folder">Ordner</string>
+    <string name="backup_auto_folder_none">Noch nicht gewählt</string>
+    <string name="backup_auto_keep">Aufbewahren</string>
+    <!-- %1$d = Anzahl -->
+    <plurals name="backup_auto_keep_value">
+        <item quantity="one">Nur das neueste Backup</item>
+        <item quantity="other">Die neuesten %1$d Backups</item>
+    </plurals>
+    <string name="backup_auto_now">Jetzt sichern</string>
+    <string name="backup_auto_now_summary">In den gewählten Ordner</string>
+    <string name="backup_auto_needs_folder">Wähle einen Ordner für die automatischen Backups.</string>
+    <string name="backup_auto_needs_password">Lege für automatische Backups ein Backup-Passwort fest.</string>
+    <string name="backup_auto_key_info">Für automatische Backups merkt sich MeshUp nicht dein Passwort, sondern nur einen daraus abgeleiteten öffentlichen Schlüssel, geschützt vom Android Keystore. Damit lassen sich Backups verschlüsseln, aber nicht öffnen.</string>
+    <string name="backup_auto_conditions">Läuft im Hintergrund, solange der Akku nicht fast leer ist. Fortschritt und Fehler erscheinen als Benachrichtigung.</string>
+
+    <!-- Wiederherstellen -->
+    <string name="backup_restore_section">Wiederherstellen</string>
+    <string name="backup_restore_info">Ersetzt Schlüssel, Kontakte und alle Chats auf diesem Gerät durch die aus einem Backup oder einer Kontodatei.</string>
+    <string name="backup_restore_choose">Backup auswählen …</string>
+    <string name="backup_restore_title">Aus Backup wiederherstellen</string>
+    <string name="backup_restore_headline">Willkommen zurück</string>
+    <string name="backup_restore_only_info">Wähle ein MeshUp-Backup oder die Datei von deinem alten Gerät und gib das Passwort ein. Danach sind deine Kurz-ID, Kontakte und Chats wieder da.</string>
+    <string name="backup_restore_warning_title">Backup wiederherstellen?</string>
+    <string name="backup_restore_warning_text">Schlüssel, Kontakte und alle Chats auf diesem Gerät werden durch die aus dem Backup ersetzt. Was seitdem dazugekommen ist, geht verloren – erstelle am besten vorher ein Backup.</string>
+    <string name="backup_restore_continue">Backup auswählen</string>
+    <string name="backup_restore_password_title">Passwort eingeben</string>
+    <string name="backup_restore_password_text">Das Passwort, mit dem die Datei verschlüsselt wurde.</string>
+    <string name="backup_restore_confirm">Wiederherstellen</string>
+    <string name="backup_restore_checking">Passwort wird geprüft …</string>
+    <!-- %1$s = bisher entschlüsselte Größe -->
+    <string name="backup_restore_decrypting">Wird entschlüsselt … %1$s</string>
+    <!-- %1$s = bisher entschlüsselt, %2$s = Gesamtgröße -->
+    <string name="backup_restore_decrypting_total">Wird entschlüsselt … %1$s von %2$s</string>
+    <string name="backup_restore_ready_title">Backup bereit</string>
+    <!-- %1$s = Profilname, %2$s = Datum des Backups -->
+    <string name="backup_restore_ready_text">Das Konto von „%1$s“ vom %2$s wird wiederhergestellt. MeshUp startet dafür neu.</string>
+    <!-- %1$s = Datum des Backups -->
+    <string name="backup_restore_ready_text_own">Dein Konto vom %1$s wird wiederhergestellt. MeshUp startet dafür neu.</string>
+    <string name="backup_restore_without_media">Das Backup enthält keine Fotos, Sprachnachrichten und Dateien.</string>
+    <string name="backup_restore_without_videos">Videos sind nicht dabei – du kannst sie erneut von Kontakten laden, die sie noch haben.</string>
+    <string name="backup_restore_restart">Neu starten</string>
+    <string name="backup_restore_failed">Wiederherstellen fehlgeschlagen</string>
+
+    <!-- Fehler -->
+    <string name="backup_error_not_backup">Das ist keine MeshUp-Backup-Datei</string>
+    <string name="backup_error_wrong_password">Falsches Passwort</string>
+    <string name="backup_error_corrupt">Die Datei ist beschädigt oder wurde verändert</string>
+    <!-- %1$s = benötigter, %2$s = freier Speicher -->
+    <string name="backup_error_no_space">Nicht genug Speicherplatz: %1$s nötig, %2$s frei</string>
+    <string name="backup_error_folder">Kein Zugriff auf den Backup-Ordner – bitte neu wählen</string>
+    <string name="backup_error_no_password">Kein Backup-Passwort festgelegt</string>
+    <string name="backup_error_busy">Es läuft schon ein Backup</string>
+    <string name="backup_error_cancelled">Backup abgebrochen</string>
+    <!-- %1$s = Fehlermeldung des Systems -->
+    <string name="backup_error_write">Backup ließ sich nicht schreiben: %1$s</string>
+
+    <!-- Benachrichtigungen -->
+    <string name="backup_channel">Backups</string>
+    <string name="backup_channel_desc">Fortschritt und Fehler automatischer Backups</string>
+    <string name="backup_notif_running">Chats werden gesichert</string>
+    <!-- %1$d = Fortschritt in Prozent -->
+    <string name="backup_notif_progress">%1$d %%</string>
+    <string name="backup_notif_failed">Automatisches Backup fehlgeschlagen</string>
+</resources>

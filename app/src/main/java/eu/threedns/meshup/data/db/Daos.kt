@@ -679,4 +679,8 @@ interface FileDao {
 
     @Query("SELECT COALESCE(SUM(size * haveCount / chunkCount), 0) FROM files")
     fun observeStoredBytes(): Flow<Long>
+
+    /** Ablageorte aller Videos – für Backups ohne Videos. */
+    @Query("SELECT path FROM files WHERE mime LIKE 'video/%'")
+    suspend fun videoPaths(): List<String>
 }

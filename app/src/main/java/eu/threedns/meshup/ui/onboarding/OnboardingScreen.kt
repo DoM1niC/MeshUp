@@ -244,7 +244,7 @@ private fun PermissionStep() {
     fun finish() {
         scope.launch {
             container.settings.setOnboarded()
-            eu.threedns.meshup.data.AccountBackup.permissionsDone(context)
+            eu.threedns.meshup.backup.AccountBackup.permissionsDone(context)
             if (!MeshService.start(context)) container.engine.start()
             container.engine.restartTransport(eu.threedns.meshup.mesh.TransportKind.BLUETOOTH)
             container.engine.restartTransport(eu.threedns.meshup.mesh.TransportKind.LAN)

@@ -2,7 +2,7 @@ package eu.threedns.meshup
 
 import android.app.Application
 import android.content.res.Configuration
-import eu.threedns.meshup.data.AccountBackup
+import eu.threedns.meshup.backup.AccountBackup
 import kotlinx.coroutines.launch
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
