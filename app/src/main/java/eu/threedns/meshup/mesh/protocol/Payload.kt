@@ -35,6 +35,8 @@ sealed class Payload {
         val expiresInMs: Long = 0,
         /** Umfrage; die Frage steht in [text]. Ältere Versionen zeigen nur die Frage. */
         val poll: PollInfo? = null,
+        /** Antwort auf einen Status des Empfängers. */
+        val storyId: String? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -136,6 +138,36 @@ sealed class Payload {
     @Serializable
     @SerialName("vote")
     data class Vote(val pollId: String, val choices: List<Int>, val groupId: String? = null, val at: Long) : Payload()
+
+    /** Status (Story) an Kontakte; nach [expiresInMs] ab Empfang wieder weg. */
+    @Serializable
+    @SerialName("story")
+    data class Story(
+        val id: String,
+        val sentAt: Long,
+        val kind: Int,
+        val text: String? = null,
+        val background: Int = 0,
+        val font: Int = 0,
+        /** Foto (JPEG) bzw. Vorschaubild eines Videos. */
+        val image: ByteArray? = null,
+        val width: Int = 0,
+        val height: Int = 0,
+        /** Video: nur das Manifest, die Blöcke kommen P2P. */
+        val file: FileOffer? = null,
+        val durationMs: Int = 0,
+        val expiresInMs: Long,
+    ) : Payload()
+
+    /** „Angesehen" an den Verfasser eines Status (nur mit Lesebestätigungen). */
+    @Serializable
+    @SerialName("story-view")
+    data class StoryView(val storyId: String, val at: Long) : Payload()
+
+    /** Eigenen Status vorzeitig gelöscht. */
+    @Serializable
+    @SerialName("story-delete")
+    data class StoryDelete(val ids: List<String>) : Payload()
 
     /** Selbstlöschende Nachrichten an/aus; in Gruppen nur von Admins. */
     @Serializable

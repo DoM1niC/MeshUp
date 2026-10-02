@@ -289,13 +289,15 @@ fun MessageItem(
     avatarGutter: Boolean = false,
     poll: eu.threedns.meshup.data.db.PollEntity? = null,
     pollVotes: List<eu.threedns.meshup.data.db.PollVoteEntity> = emptyList(),
-    /** Name und Bild zu einem Wähler (für Umfragen). */
+    /** Name und Bild zu einem Wähler (für Umfragen) bzw. zum Verfasser eines Status. */
     pollPerson: (String) -> PollPerson = { PollPerson("~" + it.take(8), null, it) },
+    /** Antwort auf einen Status: der Status, solange es ihn gibt. */
+    story: eu.threedns.meshup.data.db.StoryEntity? = null,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
     val haptics = LocalHapticFeedback.current
-    val pollData = remember(poll, pollVotes, pollPerson) { PollData(poll, pollVotes, pollPerson) }
+    val extras = remember(poll, pollVotes, pollPerson, story) { BubbleExtras(poll, pollVotes, pollPerson, story) }
     val scope = rememberCoroutineScope()
     // Die Aktionen sind bei jeder Neuzusammensetzung neue Lambdas. Als Schlüssel von pointerInput
     // würden sie die Gestenerkennung mitten im langen Druck neu starten (die Auswahl ändert sich
@@ -413,7 +415,7 @@ fun MessageItem(
                     // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
                     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
                         (if (forward != null) 50.dp else 0.dp)
-                    Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, pollData)
+                    Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras)
                 }
                 if (reactions.isNotEmpty()) {
                     ReactionChip(
@@ -511,11 +513,12 @@ private fun BigEmoji(row: MessageRow, count: Int, showSender: Boolean) {
     }
 }
 
-/** Umfragedaten für die Blase (gebündelt, damit [Bubble] nicht noch mehr Parameter bekommt). */
-private class PollData(
+/** Umfrage- und Statusdaten für die Blase (gebündelt, damit [Bubble] nicht noch mehr Parameter bekommt). */
+private class BubbleExtras(
     val poll: eu.threedns.meshup.data.db.PollEntity?,
     val votes: List<eu.threedns.meshup.data.db.PollVoteEntity>,
     val person: (String) -> PollPerson,
+    val story: eu.threedns.meshup.data.db.StoryEntity?,
 )
 
 @Composable
@@ -533,7 +536,7 @@ private fun Bubble(
     transfer: TransferInfo?,
     highlight: String?,
     maxWidth: Dp,
-    pollData: PollData,
+    extras: BubbleExtras,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
@@ -567,6 +570,11 @@ private fun Bubble(
             if (m.forwarded && !m.deleted) ForwardedLabel()
             if (m.replyToId != null && !m.deleted) {
                 Quote(row, myKey, outgoing, actions.onQuote)
+            }
+            if (m.storyId != null && !m.deleted) {
+                // Eingehende Antwort = auf meinen Status; eigene Antwort = auf den des Gegenübers.
+                val author = extras.story?.authorKey
+                StoryQuote(extras.story, outgoing, if (outgoing && author != null) extras.person(author).name else null)
             }
             when {
                 m.deleted -> Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -610,7 +618,7 @@ private fun Bubble(
                 }
                 m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack)
                 m.kind == MessageKind.LOCATION -> LocationContent(row, actions)
-                m.kind == MessageKind.POLL -> PollContent(row, pollData.poll, pollData.votes, myKey, pollData.person, actions.onVote, actions.onPollDetails)
+                m.kind == MessageKind.POLL -> PollContent(row, extras.poll, extras.votes, myKey, extras.person, actions.onVote, actions.onPollDetails)
                 else -> {
                     if (m.linkUrl != null) LinkCard(row, actions.onLink)
                     TextWithMeta(
@@ -852,6 +860,58 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
             val thumb = rememberLocalImage(row.replyMediaPath, 160)
             if (thumb != null) {
                 Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))
+            }
+        }
+    }
+}
+
+/** Zitat eines Status über einer Antwort: „Du · Status" bzw. „Name · Status" mit Vorschau. */
+@Composable
+private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing: Boolean, authorName: String?) {
+    val colors = MeshTheme.chat
+    val accent = colors.unreadBadge
+    val label = stringResource(R.string.story_label)
+    val title = if (!outgoing) stringResource(R.string.chat_you) + " · " + label else authorName?.let { "$it · $label" } ?: label
+    val preview = when {
+        story == null -> null
+        !story.text.isNullOrBlank() && story.kind != eu.threedns.meshup.data.db.StoryKind.TEXT -> story.text
+        story.kind == eu.threedns.meshup.data.db.StoryKind.TEXT -> story.text
+        story.kind == eu.threedns.meshup.data.db.StoryKind.VIDEO -> "🎬 " + label
+        else -> "📷 " + stringResource(R.string.chat_photo)
+    }
+    Row(
+        Modifier
+            .padding(2.dp)
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (outgoing) colors.quoteOut else colors.quoteIn),
+    ) {
+        Box(
+            Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .background(accent),
+        )
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+        ) {
+            Text(title, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (preview != null) Text(preview, color = colors.metaIn, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        when {
+            story == null -> Unit
+            story.kind == eu.threedns.meshup.data.db.StoryKind.TEXT -> Box(
+                Modifier
+                    .size(52.dp)
+                    .background(Color(story.background)),
+                contentAlignment = Alignment.Center,
+            ) { Text(story.text.orEmpty().take(12), color = Color.White, fontSize = 9.sp, maxLines = 3, textAlign = TextAlign.Center) }
+            story.mediaPath != null -> {
+                val thumb = rememberLocalImage(story.mediaPath, 160)
+                if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))
             }
         }
     }

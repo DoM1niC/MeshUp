@@ -18,6 +18,7 @@ import eu.threedns.meshup.data.IncomingHandler
 import eu.threedns.meshup.data.MediaFiles
 import eu.threedns.meshup.data.Outbox
 import eu.threedns.meshup.data.SettingsRepository
+import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
@@ -73,7 +74,9 @@ class AppContainer(val app: Application) {
 
     /** App geöffnet? Daraus wird „online“ bei anderen. */
     val presence = AppPresence(settings, appScope)
-    private val incoming = IncomingHandler(db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence)
+    /** Status (Stories) von mir und meinen Kontakten. */
+    val stories = StoryRepository(db, settings, identities, outbox, media, compressor) { transfersRef }
+    private val incoming = IncomingHandler(db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence, stories)
 
     val engine: MeshEngine = MeshEngine(identity, db, incoming) { kind ->
         val s = settings.settings.value
@@ -152,6 +155,7 @@ class AppContainer(val app: Application) {
         appScope.launch {
             while (true) {
                 runCatching { repository.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Nachrichten", it) }
+                runCatching { stories.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Status", it) }
                 delay(30_000)
             }
         }

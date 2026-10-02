@@ -8,7 +8,7 @@ import androidx.room3.RoomDatabase
 import androidx.sqlite.driver.AndroidSQLiteDriver
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 5
+const val DB_VERSION = 6
 
 @Database(
     entities = [
@@ -26,10 +26,12 @@ const val DB_VERSION = 5
         ReactionEntity::class,
         PollEntity::class,
         PollVoteEntity::class,
+        StoryEntity::class,
+        StoryViewEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun contacts(): ContactDao
@@ -44,6 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun files(): FileDao
     abstract fun reactions(): ReactionDao
     abstract fun polls(): PollDao
+    abstract fun stories(): StoryDao
 
     companion object {
         fun create(context: Context): AppDatabase =

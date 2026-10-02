@@ -1,5 +1,20 @@
 package eu.threedns.meshup.ui.home
 
+import eu.threedns.meshup.ui.nav.TextStory
+import eu.threedns.meshup.ui.nav.StoryPrivacySettings
+import eu.threedns.meshup.ui.stories.rememberStoryPicker
+import eu.threedns.meshup.ui.stories.StoryAddSheet
+import eu.threedns.meshup.ui.stories.UpdatesTab
+import eu.threedns.meshup.ui.stories.StoriesViewModel
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DonutLarge
+import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -70,6 +85,7 @@ import eu.threedns.meshup.ui.nav.LinkedDevices
 
 private enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
     CHATS(R.string.home_tab_chats, Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
+    UPDATES(R.string.story_tab, Icons.Outlined.DonutLarge, Icons.Filled.DonutLarge),
     CALLS(R.string.home_tab_calls, Icons.Outlined.Call, Icons.Filled.Call),
     NEARBY(R.string.home_tab_nearby, Icons.Outlined.Hub, Icons.Filled.Hub),
 }
@@ -82,6 +98,9 @@ fun HomeScreen() {
     val chats by vm.chats.collectAsStateWithLifecycle()
     val peers by vm.peers.collectAsStateWithLifecycle()
     val unread by vm.unreadChats.collectAsStateWithLifecycle()
+    val storiesVm: StoriesViewModel = viewModel { StoriesViewModel(container) }
+    val storyAuthors by storiesVm.authors.collectAsStateWithLifecycle()
+    var storySheet by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.CHATS) }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -140,6 +159,9 @@ fun HomeScreen() {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_add_contact)) }, onClick = { menu = false; nav.open(AddContact()) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_my_qr_code)) }, onClick = { menu = false; nav.open(AddContact(scan = false)) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_linked_devices)) }, onClick = { menu = false; nav.open(LinkedDevices()) })
+                                if (tab == Tab.UPDATES) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.story_privacy)) }, onClick = { menu = false; nav.open(StoryPrivacySettings) })
+                                }
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_settings)) }, onClick = { menu = false; nav.open(Settings) })
                             }
                         }
@@ -154,14 +176,17 @@ fun HomeScreen() {
                     val badge = when (t) {
                         Tab.CHATS -> unread.takeIf { it > 0 }
                         Tab.NEARBY -> peers.size.takeIf { it > 0 }
-                        Tab.CALLS -> null
+                        Tab.UPDATES, Tab.CALLS -> null
                     }
+                    // Neue Status: nur ein Punkt, wie bei WhatsApp.
+                    val dot = t == Tab.UPDATES && storyAuthors.any { it.unseen }
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t; selection = emptySet() },
                         icon = {
                             BadgedBox(badge = {
                                 if (badge != null) Badge(containerColor = colors.unreadBadge, contentColor = colors.onUnreadBadge) { Text("$badge") }
+                                if (dot) Badge(containerColor = colors.unreadBadge)
                             }) { Icon(if (tab == t) t.selectedIcon else t.icon, null) }
                         },
                         label = { Text(stringResource(t.label), fontWeight = if (tab == t) FontWeight.SemiBold else FontWeight.Normal) },
@@ -174,11 +199,23 @@ fun HomeScreen() {
             }
         },
         floatingActionButton = {
-            if (selection.isEmpty()) {
+            if (selection.isEmpty() && tab == Tab.UPDATES) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    SmallFloatingActionButton(
+                        onClick = { nav.open(TextStory) },
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) { Icon(Icons.Filled.Edit, stringResource(R.string.story_new_text)) }
+                    Spacer(Modifier.height(14.dp))
+                    FloatingActionButton(onClick = { storySheet = true }, containerColor = colors.fab, contentColor = colors.onFab) {
+                        Icon(Icons.Filled.CameraAlt, stringResource(R.string.story_new_media))
+                    }
+                }
+            } else if (selection.isEmpty()) {
                 FloatingActionButton(
                     onClick = {
                         when (tab) {
-                            Tab.CHATS -> nav.open(NewChat())
+                            Tab.CHATS, Tab.UPDATES -> nav.open(NewChat())
                             Tab.NEARBY -> nav.open(AddContact())
                             Tab.CALLS -> nav.open(NewChat(forCall = true))
                         }
@@ -188,13 +225,13 @@ fun HomeScreen() {
                 ) {
                     Icon(
                         when (tab) {
-                            Tab.CHATS -> Icons.Outlined.AddComment
+                            Tab.CHATS, Tab.UPDATES -> Icons.Outlined.AddComment
                             Tab.NEARBY -> Icons.Outlined.PersonAddAlt
                             Tab.CALLS -> Icons.Filled.AddIcCall
                         },
                         contentDescription = stringResource(
                             when (tab) {
-                                Tab.CHATS -> R.string.home_new_chat
+                                Tab.CHATS, Tab.UPDATES -> R.string.home_new_chat
                                 Tab.NEARBY -> R.string.home_add_contact
                                 Tab.CALLS -> R.string.home_new_call
                             },
@@ -216,11 +253,15 @@ fun HomeScreen() {
                     selection = selection,
                     onToggleSelect = { id -> selection = if (id in selection) selection - id else selection + id },
                 )
+                Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
                 Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
                 Tab.CALLS -> CallsTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
             }
         }
     }
+
+    val storyPicker = rememberStoryPicker(onError = { scope.launch { snackbar.showSnackbar(it) } })
+    if (storySheet) StoryAddSheet(storyPicker, onDismiss = { storySheet = false })
 
     if (confirmDelete) {
         AlertDialog(

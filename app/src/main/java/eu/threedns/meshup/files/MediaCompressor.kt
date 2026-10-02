@@ -1,5 +1,7 @@
 package eu.threedns.meshup.files
 
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.BitmapOverlay
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaExtractor
@@ -239,6 +241,10 @@ class MediaCompressor(private val context: Context) {
         info: VideoInfo,
         plan: VideoPlan,
         softwareDecoder: Boolean = false,
+        /** Status: Text, Zeichnungen und Emojis als durchsichtiges Bild über das ganze Video. */
+        overlay: Bitmap? = null,
+        /** > 0: nur so viele ms vom Anfang. */
+        clipMs: Long = 0,
         onProgress: (Float) -> Unit,
     ): File =
         withContext(Dispatchers.Main) {
@@ -284,12 +290,22 @@ class MediaCompressor(private val context: Context) {
                         })
                         .build()
                     val limit = VideoPresets.shortSideLimit(plan.quality)
-                    val effects = if (min(info.width, info.height) > limit) {
-                        Effects(emptyList(), listOf(Presentation.createForShortSide(limit)))
-                    } else {
-                        Effects.EMPTY
+                    val effects = when {
+                        // Mit Overlay feste Ausgabegröße: das Bild deckt dann genau das ganze Video ab.
+                        overlay != null -> Effects(
+                            emptyList(),
+                            listOf(
+                                Presentation.createForWidthAndHeight(plan.width, plan.height, Presentation.LAYOUT_SCALE_TO_FIT),
+                                OverlayEffect(listOf(BitmapOverlay.createStaticBitmapOverlay(Bitmap.createScaledBitmap(overlay, plan.width, plan.height, true)))),
+                            ),
+                        )
+                        min(info.width, info.height) > limit -> Effects(emptyList(), listOf(Presentation.createForShortSide(limit)))
+                        else -> Effects.EMPTY
                     }
-                    val item = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setEffects(effects).build()
+                    val media = MediaItem.Builder().setUri(uri).apply {
+                        if (clipMs > 0) setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(clipMs).build())
+                    }.build()
+                    val item = EditedMediaItem.Builder(media).setEffects(effects).build()
                     transformer.start(item, out.absolutePath)
                     progressJob = launch {
                         val holder = ProgressHolder()

@@ -208,6 +208,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val reactions by vm.reactions.collectAsStateWithLifecycle()
     val polls by vm.polls.collectAsStateWithLifecycle()
     val pollVotes by vm.pollVotes.collectAsStateWithLifecycle()
+    val stories by vm.stories.collectAsStateWithLifecycle()
     var createPoll by remember { mutableStateOf(false) }
     var pollDetailsFor by remember { mutableStateOf<String?>(null) }
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
@@ -687,6 +688,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         poll = polls[m.id],
                                         pollVotes = pollVotes[m.id].orEmpty(),
                                         pollPerson = pollPerson,
+                                        story = m.storyId?.let { stories[it] },
                                         actions = BubbleActions(
                                             onClick = {
                                                 if (selection.isNotEmpty()) {

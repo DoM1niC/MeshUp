@@ -112,6 +112,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val pollVotes: StateFlow<Map<String, List<eu.threedns.meshup.data.db.PollVoteEntity>>> =
         repo.pollVotes(conversationId).map { list -> list.groupBy { it.messageId } }.state(emptyMap())
 
+    /** Status nach ID – für Antworten auf einen Status (Zitat mit Vorschau). */
+    val stories: StateFlow<Map<String, eu.threedns.meshup.data.db.StoryEntity>> =
+        c.stories.observeAll().map { list -> list.associateBy { it.id } }.state(emptyMap())
+
     fun sendPoll(question: String, options: List<String>, multiple: Boolean) =
         viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple) }
 

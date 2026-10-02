@@ -1,0 +1,299 @@
+package eu.threedns.meshup.data
+
+import android.graphics.Bitmap
+import android.net.Uri
+import android.util.Log
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.data.db.StoryKind
+import eu.threedns.meshup.data.db.StoryViewEntity
+import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.files.MediaCompressor
+import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.VideoPresets
+import eu.threedns.meshup.mesh.protocol.Payload
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/**
+ * Status (Stories): eigene posten, die von Kontakten empfangen, nach 24 Stunden aufräumen.
+ * Ein Status geht als eigener Umschlag an jeden Kontakt, der ihn sehen darf ([StoryPrivacy]);
+ * Videos kommen wie Videonachrichten P2P in Blöcken. Status wecken niemanden per Push.
+ */
+class StoryRepository(
+    private val db: AppDatabase,
+    private val settings: SettingsRepository,
+    private val identities: Identities,
+    private val outbox: Outbox,
+    private val media: MediaFiles,
+    private val compressor: MediaCompressor,
+    private val transfers: () -> FileTransfers,
+) {
+    private val stories = db.stories()
+    private val contacts = db.contacts()
+    val myKey: String = identities.mainKey
+
+    /** Fortschritt beim Vorbereiten eines Videostatus (0..1); null = nichts unterwegs. */
+    private val _uploading = MutableStateFlow<Float?>(null)
+    val uploading: StateFlow<Float?> = _uploading.asStateFlow()
+
+    fun observeAll(): Flow<List<StoryEntity>> = stories.observeAll()
+
+    /** Wer meine Status angesehen hat. */
+    fun observeOwnViews(): Flow<List<StoryViewEntity>> = stories.observeViewsOf(myKey)
+
+    suspend fun get(id: String): StoryEntity? = stories.get(id)
+
+    // ---------------------------------------------------------------- Posten
+
+    /** Foto (Text, Zeichnungen und Emojis schon eingebrannt). */
+    suspend fun postImage(bitmap: Bitmap, caption: String?): String {
+        val image = withContext(Dispatchers.Default) { media.encodeStory(bitmap) }
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val story = StoryEntity(
+            id = id,
+            authorKey = myKey,
+            kind = StoryKind.IMAGE,
+            text = clean(caption),
+            mediaPath = media.saveMessageImage("story_$id", image.bytes),
+            width = image.width,
+            height = image.height,
+            createdAt = now,
+            sentAt = now,
+            expiresAt = now + Stories.TTL_MS,
+            viewed = true,
+        )
+        stories.insert(story)
+        distribute(
+            id,
+            Payload.Story(id, now, StoryKind.IMAGE, story.text, image = image.bytes, width = image.width, height = image.height, expiresInMs = Stories.TTL_MS),
+        )
+        return id
+    }
+
+    suspend fun postText(text: String, background: Int, font: Int): String? {
+        val body = clean(text) ?: return null
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val bg = background.takeIf { it in Stories.BACKGROUNDS } ?: Stories.BACKGROUNDS.first()
+        val f = font.coerceIn(0, Stories.FONTS - 1)
+        stories.insert(
+            StoryEntity(
+                id = id,
+                authorKey = myKey,
+                kind = StoryKind.TEXT,
+                text = body,
+                background = bg,
+                font = f,
+                createdAt = now,
+                sentAt = now,
+                expiresAt = now + Stories.TTL_MS,
+                viewed = true,
+            ),
+        )
+        distribute(id, Payload.Story(id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS))
+        return id
+    }
+
+    /**
+     * Video: auf 720p umkodieren, auf [Stories.MAX_VIDEO_MS] kürzen und [overlay] einbrennen,
+     * dann P2P anbieten. [onProgress] 0..1 beim Umkodieren.
+     */
+    suspend fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?): String? {
+        _uploading.value = 0f
+        try {
+            return prepareVideo(uri, overlay, caption) { _uploading.value = it }
+        } finally {
+            _uploading.value = null
+        }
+    }
+
+    private suspend fun prepareVideo(uri: Uri, overlay: Bitmap?, caption: String?, onProgress: (Float) -> Unit): String? {
+        val info = withContext(Dispatchers.IO) { compressor.probe(uri) } ?: return null
+        val plan = VideoPresets.plan(info, MediaQuality.MEDIUM).copy(transcode = true)
+        val clip = if (info.durationMs > Stories.MAX_VIDEO_MS) Stories.MAX_VIDEO_MS else 0L
+        val video = try {
+            compressor.transcode(uri, info, plan, overlay = overlay, clipMs = clip, onProgress = onProgress)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Hardware-Decoder gescheitert, versuche Software-Decoder: ${e.message}")
+            compressor.transcode(uri, info, plan, softwareDecoder = true, overlay = overlay, clipMs = clip, onProgress = onProgress)
+        }
+        try {
+            val id = UUID.randomUUID().toString()
+            val fileUri = Uri.fromFile(video)
+            val thumb = withContext(Dispatchers.IO) { compressor.thumbnail(fileUri, "video/mp4") }
+            val probed = withContext(Dispatchers.IO) { compressor.probe(fileUri) }
+            val input = withContext(Dispatchers.IO) { video.inputStream() }
+            val offer = transfers().prepareOutgoing(input, "Status_$id.mp4", "video/mp4", video.length(), Stories.envelopeTag(id)).copy(
+                thumbnail = thumb?.first,
+                width = probed?.width ?: plan.width,
+                height = probed?.height ?: plan.height,
+                durationMs = (probed?.durationMs ?: clip.takeIf { it > 0 } ?: info.durationMs).toInt(),
+            )
+            val now = System.currentTimeMillis()
+            val story = StoryEntity(
+                id = id,
+                authorKey = myKey,
+                kind = StoryKind.VIDEO,
+                text = clean(caption),
+                mediaPath = thumb?.first?.let { media.saveThumbnail("story_$id", it) },
+                fileId = offer.fileId.toHex(),
+                width = offer.width,
+                height = offer.height,
+                durationMs = offer.durationMs,
+                createdAt = now,
+                sentAt = now,
+                expiresAt = now + Stories.TTL_MS,
+                viewed = true,
+            )
+            stories.insert(story)
+            distribute(
+                id,
+                Payload.Story(id, now, StoryKind.VIDEO, story.text, file = offer, width = offer.width, height = offer.height, durationMs = offer.durationMs, expiresInMs = Stories.TTL_MS),
+            )
+            return id
+        } finally {
+            video.delete()
+        }
+    }
+
+    /** Eigenen Status löschen – auch bei allen, die ihn bekommen haben. */
+    suspend fun delete(id: String) {
+        val story = stories.get(id)?.takeIf { it.authorKey == myKey } ?: return
+        remove(listOf(story))
+        val ids = recipients().map { outbox.seal(it, Payload.StoryDelete(listOf(id)), messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS) }
+        outbox.announce(ids)
+    }
+
+    /** Fremden Status angesehen: merken und – mit Lesebestätigungen – dem Verfasser sagen. */
+    suspend fun markViewed(id: String) {
+        val story = stories.get(id) ?: return
+        if (story.authorKey == myKey || story.viewed) return
+        stories.markViewed(id)
+        // Wie bei WhatsApp: ohne Lesebestätigungen sieht man auch selbst nicht, wer angesehen hat.
+        if (!settings.settings.value.readReceipts) return
+        val payload = Payload.StoryView(originalId(story), System.currentTimeMillis())
+        val ttl = (story.expiresAt - System.currentTimeMillis()).coerceIn(60_000L, Stories.TTL_MS)
+        outbox.announce(listOf(outbox.seal(story.authorKey, payload, messageId = Stories.envelopeTag(story.id), ttlMillis = ttl)))
+    }
+
+    /** Wer meinen Status sehen darf: gespeicherte, nicht blockierte Kontakte nach [StoryPrivacy]. */
+    suspend fun recipients(): List<String> {
+        val s = settings.settings.value
+        val saved = contacts.savedUnblocked().map { it.key }.filterNot { identities.isMine(it) }
+        return when (s.storyPrivacy) {
+            StoryPrivacy.EXCEPT -> saved.filter { it !in s.storyExcept }
+            StoryPrivacy.ONLY -> saved.filter { it in s.storyOnly }
+            else -> saved
+        }
+    }
+
+    private suspend fun distribute(storyId: String, payload: Payload.Story) {
+        val ids = recipients().map { outbox.seal(it, payload, messageId = Stories.envelopeTag(storyId), ttlMillis = Stories.TTL_MS) }
+        outbox.announce(ids)
+    }
+
+    private fun clean(text: String?): String? = text?.trim()?.take(Stories.MAX_TEXT)?.ifBlank { null }
+
+    // ---------------------------------------------------------------- Empfangen
+
+    /** Status eines Kontakts – nur von gespeicherten, nicht blockierten Kontakten. */
+    suspend fun receive(senderKey: String, s: Payload.Story) {
+        if (!ID.matches(s.id)) return
+        val contact = contacts.get(senderKey) ?: return
+        if (!contact.saved || contact.blocked) return
+        val now = System.currentTimeMillis()
+        val ttl = s.expiresInMs.coerceAtMost(Stories.TTL_MS)
+        if (ttl <= 0) return
+        // Gleiche ID von jemand anderem: nicht verwerfen, sondern unter eigener ID ablegen.
+        val existing = stories.get(s.id)
+        if (existing != null && existing.authorKey == senderKey) return
+        val id = if (existing == null) s.id else "${s.id}~${senderKey.take(8)}"
+        if (existing != null && stories.get(id) != null) return
+        val text = s.text?.take(Stories.MAX_TEXT)
+        var mediaPath: String? = null
+        var fileId: String? = null
+        when (s.kind) {
+            StoryKind.IMAGE -> {
+                val bytes = s.image?.takeIf { it.size <= MediaFiles.MAX_IMAGE_BYTES * 2 } ?: return
+                mediaPath = media.saveMessageImage("story_$id", bytes)
+            }
+            StoryKind.VIDEO -> {
+                val offer = s.file?.takeIf { it.mime.startsWith("video/") } ?: return
+                fileId = transfers().registerIncoming(offer, Stories.envelopeTag(id), autoDownload = offer.size <= AUTO_DOWNLOAD_BYTES) ?: return
+                mediaPath = offer.thumbnail?.takeIf { it.size <= 200 * 1024 }?.let { media.saveThumbnail("story_$id", it) }
+            }
+            StoryKind.TEXT -> if (text.isNullOrBlank()) return
+            else -> return
+        }
+        stories.insert(
+            StoryEntity(
+                id = id,
+                authorKey = senderKey,
+                kind = s.kind,
+                text = text,
+                background = s.background.takeIf { it in Stories.BACKGROUNDS } ?: Stories.BACKGROUNDS.first(),
+                font = s.font.coerceIn(0, Stories.FONTS - 1),
+                mediaPath = mediaPath,
+                fileId = fileId,
+                width = s.width.coerceIn(0, 10_000),
+                height = s.height.coerceIn(0, 10_000),
+                durationMs = s.durationMs.coerceIn(0, Stories.MAX_VIDEO_MS.toInt() * 2),
+                createdAt = now,
+                sentAt = s.sentAt,
+                expiresAt = now + ttl,
+            ),
+        )
+    }
+
+    suspend fun receiveView(senderKey: String, v: Payload.StoryView) {
+        if (!ID.matches(v.storyId)) return
+        val story = stories.get(v.storyId) ?: return
+        if (story.authorKey != myKey || identities.isMine(senderKey)) return
+        stories.insertView(StoryViewEntity(story.id, senderKey, minOf(v.at, System.currentTimeMillis())))
+    }
+
+    suspend fun receiveDelete(senderKey: String, d: Payload.StoryDelete) {
+        val list = d.ids.take(100).filter { ID.matches(it) }.mapNotNull { id ->
+            stories.get(id)?.takeIf { it.authorKey == senderKey } ?: stories.get("$id~${senderKey.take(8)}")?.takeIf { it.authorKey == senderKey }
+        }
+        remove(list)
+    }
+
+    // ---------------------------------------------------------------- Aufräumen
+
+    /** Abgelaufene Status samt Bildern, Videoblöcken und Ansichten entfernen. */
+    suspend fun deleteExpired(now: Long = System.currentTimeMillis()) {
+        remove(stories.expired(now))
+    }
+
+    private suspend fun remove(list: List<StoryEntity>) {
+        if (list.isEmpty()) return
+        list.forEach { s ->
+            media.delete(s.mediaPath)
+            s.fileId?.let { transfers().delete(it) }
+        }
+        val ids = list.map { it.id }
+        stories.deleteViews(ids)
+        stories.delete(ids)
+    }
+
+    companion object {
+        private const val TAG = "Stories"
+        private val ID = Regex("^[A-Za-z0-9-]{1,64}$")
+        private const val AUTO_DOWNLOAD_BYTES = 30L * 1024 * 1024
+
+        /** Die ID, die der Verfasser kennt (lokal ggf. mit „~absender"). */
+        fun originalId(story: StoryEntity): String = story.id.substringBefore('~')
+    }
+}

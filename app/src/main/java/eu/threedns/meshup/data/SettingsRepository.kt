@@ -53,6 +53,15 @@ object ThemeMode {
     const val DARK = 2
 }
 
+/** Wer den eigenen Status sieht. */
+object StoryPrivacy {
+    const val CONTACTS = 0
+    /** Meine Kontakte außer … */
+    const val EXCEPT = 1
+    /** Nur teilen mit … */
+    const val ONLY = 2
+}
+
 data class AppSettings(
     val onboarded: Boolean = false,
     val readReceipts: Boolean = true,
@@ -84,6 +93,10 @@ data class AppSettings(
     val pushEnabled: Boolean = true,
     /** Eigene Push-Adresse vom Verteiler; geht über das Profil an Kontakte. */
     val pushEndpoint: String? = null,
+    /** Wer meinen Status sieht: [StoryPrivacy]; dazu die Ausnahmen bzw. die Auswahl. */
+    val storyPrivacy: Int = StoryPrivacy.CONTACTS,
+    val storyExcept: Set<String> = emptySet(),
+    val storyOnly: Set<String> = emptySet(),
     /** Vorauswahl der Medienqualität beim Senden (Ordinal von MediaQuality). */
     val mediaQuality: Int = 1,
     // Datenschutz
@@ -142,6 +155,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val meshNodes = stringSetPreferencesKey("mesh_nodes")
         val pushEnabled = booleanPreferencesKey("push_enabled")
         val pushEndpoint = stringPreferencesKey("push_endpoint")
+        val storyPrivacy = intPreferencesKey("story_privacy")
+        val storyExcept = stringSetPreferencesKey("story_except")
+        val storyOnly = stringSetPreferencesKey("story_only")
         val mediaQuality = intPreferencesKey("media_quality")
         val photoVisibility = intPreferencesKey("privacy_photo")
         val aboutVisibility = intPreferencesKey("privacy_about")
@@ -190,6 +206,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         meshNodes = this[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE),
         pushEnabled = this[Keys.pushEnabled] ?: true,
         pushEndpoint = this[Keys.pushEndpoint],
+        storyPrivacy = this[Keys.storyPrivacy] ?: StoryPrivacy.CONTACTS,
+        storyExcept = this[Keys.storyExcept] ?: emptySet(),
+        storyOnly = this[Keys.storyOnly] ?: emptySet(),
         mediaQuality = this[Keys.mediaQuality] ?: 1,
         profilePhotoVisibility = this[Keys.photoVisibility] ?: Visibility.EVERYONE,
         aboutVisibility = this[Keys.aboutVisibility] ?: Visibility.EVERYONE,
@@ -256,6 +275,14 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setRunInBackground(v: Boolean) = edit {
         it[Keys.background] = v
         if (it[Keys.pushEndpoint] != null) bumpProfile(it)
+    }
+
+    suspend fun setStoryPrivacy(mode: Int, keys: Set<String>) = edit {
+        it[Keys.storyPrivacy] = mode
+        when (mode) {
+            StoryPrivacy.EXCEPT -> it[Keys.storyExcept] = keys
+            StoryPrivacy.ONLY -> it[Keys.storyOnly] = keys
+        }
     }
 
     suspend fun setPushEnabled(v: Boolean) = edit {

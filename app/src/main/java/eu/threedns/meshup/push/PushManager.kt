@@ -54,7 +54,7 @@ class PushManager(
 
     /** Empfänger wartender Nachrichten, die gerade nicht verbunden, aber per Push weckbar sind. */
     private val sleepers: StateFlow<Set<String>> = combine(
-        db.envelopes().observeOwnRecipients(),
+        db.envelopes().observeWakeRecipients(),
         engine.peers,
         endpoints,
     ) { pending, peers, eps ->

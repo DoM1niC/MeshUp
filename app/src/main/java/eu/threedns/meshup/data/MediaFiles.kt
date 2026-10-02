@@ -132,6 +132,24 @@ class MediaFiles(private val context: Context) {
         }
     }
 
+    /** Fertig bearbeitetes Status-Bild (Text, Zeichnungen schon eingebrannt) als JPEG, ohne Kameradaten. */
+    fun encodeStory(bitmap: Bitmap): EncodedImage {
+        var maxSide = 1600
+        var current = bitmap.scaleDown(maxSide)
+        var q = 85
+        while (true) {
+            val bytes = current.toJpeg(q)
+            if (bytes.size <= MAX_IMAGE_BYTES || (q <= 50 && maxSide <= 800)) return EncodedImage(bytes, current.width, current.height)
+            if (q > 62) {
+                q -= 8
+            } else {
+                maxSide = (maxSide * 0.8).toInt()
+                current = bitmap.scaleDown(maxSide)
+                q = 75
+            }
+        }
+    }
+
     /** Für den Zuschnitt-Editor: richtig gedreht, längste Seite höchstens 2048 px. */
     fun loadForCrop(uri: Uri): Bitmap? = decodeOriented(uri, 2048)?.scaleDown(2048)
 

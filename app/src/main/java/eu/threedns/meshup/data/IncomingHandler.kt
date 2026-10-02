@@ -40,6 +40,7 @@ class IncomingHandler(
     private val activeConversation: StateFlow<String?>,
     private val transfers: () -> FileTransfers,
     private val presence: AppPresence,
+    private val stories: StoryRepository,
 ) : MeshCallbacks {
     private val contacts = db.contacts()
     private val conversations = db.conversations()
@@ -221,6 +222,9 @@ class IncomingHandler(
             is Payload.ChatTimer -> onChatTimer(senderKey, decoded, recipientKey)
             is Payload.Reaction -> onReaction(senderKey, decoded, recipientKey)
             is Payload.Vote -> onVote(senderKey, decoded, recipientKey)
+            is Payload.Story -> if (!pseudonym) stories.receive(senderKey, decoded)
+            is Payload.StoryView -> if (!pseudonym) stories.receiveView(senderKey, decoded)
+            is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, decoded)
         }
     }
 
@@ -339,6 +343,8 @@ class IncomingHandler(
             liveUntil = location?.liveUntil?.takeIf { it > 0 }?.let { now + (it - m.sentAt).coerceIn(0, MAX_LIVE_MS) } ?: 0,
             locationUpdatedAt = if (location != null) now else 0,
             expiresAt = if (m.expiresInMs > 0) now + m.expiresInMs.coerceAtMost(MAX_TIMER_MS) else 0,
+            // Antwort auf einen eigenen Status – nur im Einzelchat.
+            storyId = m.storyId?.takeIf { m.groupId == null && MESSAGE_ID.matches(it) },
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return
         var stored = entity

@@ -1,0 +1,539 @@
+package eu.threedns.meshup.ui.stories
+
+import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import eu.threedns.meshup.R
+import eu.threedns.meshup.data.Stories
+import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.data.db.StoryKind
+import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.files.P2PDataSource
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/**
+ * Status ansehen wie bei WhatsApp: Balken oben je Status, rechts tippen = weiter, links = zurück,
+ * halten = anhalten, nach unten wischen = schließen. Bei fremden Status unten „Antworten", bei
+ * eigenen die Aufrufe. Danach geht es mit dem nächsten Kontakt aus [queue] weiter.
+ */
+@Composable
+fun StoryViewerScreen(authorKey: String, queue: List<String>) {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val context = LocalContext.current
+    val vm: StoriesViewModel = viewModel { StoriesViewModel(container) }
+    val all by vm.loadedStories.collectAsStateWithLifecycle()
+    val contacts by vm.contacts.collectAsStateWithLifecycle()
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val views by vm.views.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+
+    var author by rememberSaveable { mutableStateOf(authorKey) }
+    var remaining by rememberSaveable { mutableStateOf(queue) }
+    val loaded = all
+    val list = remember(loaded, author) { loaded.orEmpty().filter { it.authorKey == author }.sortedBy { it.createdAt } }
+    val own = author == vm.myKey
+    var index by rememberSaveable(author) { mutableIntStateOf(-1) }
+
+    // Erst wenn die Liste da ist: bei fremden Status beim ersten ungesehenen beginnen.
+    LaunchedEffect(loaded != null, author) {
+        if (loaded != null && index < 0) index = if (own) 0 else firstUnseen(list)
+    }
+    if (loaded == null || index < 0) {
+        Box(Modifier.fillMaxSize().background(Color.Black))
+        return
+    }
+    if (list.isEmpty()) {
+        LaunchedEffect(Unit) { nav.back() }
+        Box(Modifier.fillMaxSize().background(Color.Black))
+        return
+    }
+    val current = list[index.coerceIn(0, list.lastIndex)]
+
+    var holding by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(false) }
+    var showViews by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val paused = holding || typing || showViews || confirmDelete
+    val progress = remember(current.id) { Animatable(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+
+    fun next() {
+        when {
+            index < list.lastIndex -> index++
+            remaining.isNotEmpty() -> {
+                author = remaining.first()
+                remaining = remaining.drop(1)
+            }
+            else -> nav.back()
+        }
+    }
+
+    fun previous() {
+        if (index > 0) index-- else scope.launch { progress.snapTo(0f) }
+    }
+
+    // Gesten und Video-Ende laufen länger als eine Zusammensetzung – immer die aktuellen Aktionen nehmen.
+    val onNext by rememberUpdatedState { next() }
+    val onTap by rememberUpdatedState { x: Float, width: Float -> if (x < width * 0.3f) previous() else next() }
+    val onDragEnd by rememberUpdatedState { if (dragY > 300f) nav.back() else dragY = 0f }
+
+    LaunchedEffect(current.id) { if (!own) vm.markViewed(current.id) }
+
+    // Fotos und Text: fester Takt. Videos melden ihren Fortschritt selbst.
+    if (current.kind != StoryKind.VIDEO) {
+        LaunchedEffect(current.id, paused) {
+            if (paused) {
+                progress.stop()
+                return@LaunchedEffect
+            }
+            val left = (1f - progress.value).coerceAtLeast(0f)
+            progress.animateTo(1f, tween((Stories.IMAGE_SHOW_MS * left).toInt(), easing = LinearEasing))
+            onNext()
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .offset { IntOffset(0, dragY.roundToInt().coerceAtLeast(0)) }
+            .pointerInputs(
+                onTap = { x, width -> onTap(x, width) },
+                onHold = { holding = it },
+                onDrag = { dy -> dragY = (dragY + dy).coerceAtLeast(0f) },
+                onDragEnd = { onDragEnd() },
+            ),
+    ) {
+        when (current.kind) {
+            StoryKind.IMAGE -> {
+                val image = rememberLocalImage(current.mediaPath, 2048)
+                if (image != null) {
+                    Image(image, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                }
+            }
+            StoryKind.VIDEO -> StoryVideo(current, paused, onProgress = { scope.launch { progress.snapTo(it) } }, onEnd = { onNext() })
+            else -> TextStoryContent(current.text.orEmpty(), current.background, current.font)
+        }
+
+        // Beim Antworten den Status abdunkeln, damit Text und Eingabe nicht übereinanderliegen.
+        if (typing) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
+
+        // Oben: Balken, Verfasser, Zeit
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+                .statusBarsPadding()
+                .padding(top = 6.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                list.forEachIndexed { i, _ ->
+                    val fill = when {
+                        i < index -> 1f
+                        i == index -> progress.value
+                        else -> 0f
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.35f)),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(fill.coerceIn(0f, 1f))
+                                .background(Color.White),
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.story_close), tint = Color.White) }
+                val name = if (own) stringResource(R.string.story_you) else contacts[author]?.displayName() ?: ("~" + author.take(8))
+                val avatar = if (own) profile.avatarPath else contacts[author]?.avatarPath
+                Avatar(avatar, 38.dp, name = if (own) profile.name else name, colorKey = author)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(Format.listTime(current.createdAt), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+                }
+                if (own) {
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.story_delete), tint = Color.White) }
+                }
+            }
+        }
+
+        // Unten: Bildunterschrift, Antworten bzw. Aufrufe
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (current.kind != StoryKind.TEXT && !current.text.isNullOrBlank()) {
+                Text(
+                    current.text,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                )
+            }
+            if (own) {
+                val count = views[current.id].orEmpty().size
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { showViews = true }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Visibility, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(pluralStringResource(R.plurals.story_views, count, count), color = Color.White)
+                }
+            } else {
+                ReplyBar(
+                    onFocus = { typing = it },
+                    onSend = { text ->
+                        vm.reply(current, text) { ok ->
+                            if (ok) Toast.makeText(context, R.string.story_reply_sent, Toast.LENGTH_SHORT).show()
+                        }
+                        focus.clearFocus()
+                    },
+                )
+            }
+        }
+    }
+
+    if (showViews) {
+        val list2 = views[current.id].orEmpty()
+        ModalBottomSheet(onDismissRequest = { showViews = false }) {
+            Text(
+                stringResource(R.string.story_viewed_by),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            when {
+                !settings.readReceipts -> Text(
+                    stringResource(R.string.story_views_hidden),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+                list2.isEmpty() -> Text(
+                    stringResource(R.string.story_no_views),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+                else -> LazyColumn(Modifier.navigationBarsPadding()) {
+                    items(list2, key = { it.viewerKey }) { v ->
+                        val c = contacts[v.viewerKey]
+                        val name = c?.displayName() ?: ("~" + v.viewerKey.take(8))
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(c?.avatarPath, 40.dp, name = name, colorKey = v.viewerKey)
+                            Spacer(Modifier.width(12.dp))
+                            Text(name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(Format.listTime(v.viewedAt), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            text = { Text(stringResource(R.string.story_delete_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    vm.delete(current.id)
+                    if (list.size <= 1) nav.back()
+                }) { Text(stringResource(R.string.story_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.story_cancel)) } },
+        )
+    }
+}
+
+/** Tippen (links/rechts), Halten (anhalten) und nach unten Ziehen (schließen) – getrennte Erkennung. */
+private fun Modifier.pointerInputs(
+    onTap: (x: Float, width: Float) -> Unit,
+    onHold: (Boolean) -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+): Modifier = this
+    .then(
+        Modifier.pointerInput(Unit) {
+            detectVerticalDragGestures(onDragEnd = onDragEnd, onDragCancel = onDragEnd) { change, dy ->
+                change.consume()
+                onDrag(dy)
+            }
+        },
+    )
+    .then(
+        Modifier.pointerInput(Unit) {
+            detectTapGestures(
+                onPress = {
+                    onHold(true)
+                    tryAwaitRelease()
+                    onHold(false)
+                },
+                onTap = { offset -> onTap(offset.x, size.width.toFloat()) },
+            )
+        },
+    )
+
+@Composable
+private fun ReplyBar(onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color.White.copy(alpha = 0.16f))
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+        ) {
+            if (text.isEmpty()) Text(stringResource(R.string.story_reply_hint), color = Color.White.copy(alpha = 0.75f))
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                cursorBrush = SolidColor(Color.White),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                maxLines = 4,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onFocus(it.isFocused) },
+            )
+        }
+        if (text.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
+            IconButton(onClick = {
+                onSend(text)
+                text = ""
+            }) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), tint = Color.White) }
+        }
+    }
+}
+
+/** Textstatus: großer Text mittig auf der gewählten Farbe. */
+@Composable
+fun TextStoryContent(text: String, background: Int, font: Int, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color(background)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            fontSize = textStorySize(text),
+            lineHeight = textStorySize(text) * 1.2f,
+            fontFamily = storyFont(font),
+            fontWeight = if (font == 0) FontWeight.Medium else FontWeight.Normal,
+            modifier = Modifier.padding(32.dp),
+        )
+    }
+}
+
+fun textStorySize(text: String) = when {
+    text.length <= 40 -> 38.sp
+    text.length <= 120 -> 30.sp
+    text.length <= 300 -> 24.sp
+    else -> 19.sp
+}
+
+fun storyFont(font: Int): FontFamily = when (font) {
+    1 -> FontFamily.Serif
+    2 -> FontFamily.Cursive
+    else -> FontFamily.SansSerif
+}
+
+/** Videostatus über die P2P-Datei (streamt schon beim Laden); meldet Fortschritt und Ende. */
+@Composable
+private fun StoryVideo(story: StoryEntity, paused: Boolean, onProgress: (Float) -> Unit, onEnd: () -> Unit) {
+    val context = LocalContext.current
+    val end by rememberUpdatedState(onEnd)
+    val report by rememberUpdatedState(onProgress)
+    val transfers = LocalContainer.current.transfers
+    val fileId = story.fileId ?: return
+    // Scheitert ein Hardware-Decoder (etwa im Emulator), mit Software-Decoder neu starten.
+    var softwareDecoder by remember(story.id) { mutableStateOf(false) }
+    var buffering by remember(story.id) { mutableStateOf(true) }
+    val player = remember(story.id, softwareDecoder) {
+        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        if (softwareDecoder) {
+            renderers.setMediaCodecSelector { mime, secure, tunneling ->
+                MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
+            }
+        }
+        ExoPlayer.Builder(context, renderers).build().apply {
+            setMediaSource(
+                ProgressiveMediaSource.Factory(P2PDataSource.Factory(transfers, fileId))
+                    .createMediaSource(MediaItem.Builder().setUri("meshup-file://$fileId").setMimeType(MimeTypes.VIDEO_MP4).build()),
+            )
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (!softwareDecoder) softwareDecoder = true else end()
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_ENDED) end()
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    LaunchedEffect(player, paused) { player.playWhenReady = !paused }
+    LaunchedEffect(player) {
+        while (isActive) {
+            val duration = player.duration.takeIf { it > 0 } ?: story.durationMs.toLong()
+            if (duration > 0) report((player.currentPosition.toFloat() / duration).coerceIn(0f, 1f))
+            delay(50)
+        }
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                }
+            },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (buffering) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Color.White)
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.story_loading_video), color = Color.White)
+            }
+        }
+    }
+}

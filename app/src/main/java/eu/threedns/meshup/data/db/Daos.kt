@@ -50,6 +50,9 @@ interface ContactDao {
     @Query("SELECT * FROM contacts WHERE saved = 1 ORDER BY COALESCE(alias, name) COLLATE NOCASE")
     fun observeSaved(): Flow<List<ContactEntity>>
 
+    @Query("SELECT * FROM contacts WHERE saved = 1 AND blocked = 0")
+    suspend fun savedUnblocked(): List<ContactEntity>
+
     @Query("SELECT * FROM contacts")
     fun observeAll(): Flow<List<ContactEntity>>
 
@@ -357,6 +360,39 @@ interface ReactionDao {
 }
 
 @Dao
+interface StoryDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(story: StoryEntity): Long
+
+    @Query("SELECT * FROM stories WHERE id = :id")
+    suspend fun get(id: String): StoryEntity?
+
+    @Query("SELECT * FROM stories ORDER BY createdAt")
+    fun observeAll(): Flow<List<StoryEntity>>
+
+    @Query("UPDATE stories SET viewed = 1 WHERE id = :id")
+    suspend fun markViewed(id: String)
+
+    @Query("SELECT * FROM stories WHERE expiresAt <= :now")
+    suspend fun expired(now: Long): List<StoryEntity>
+
+    @Query("DELETE FROM stories WHERE id IN (:ids)")
+    suspend fun delete(ids: List<String>)
+
+    @Query("SELECT * FROM stories WHERE authorKey = :authorKey")
+    suspend fun byAuthor(authorKey: String): List<StoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertView(view: StoryViewEntity): Long
+
+    @Query("SELECT v.* FROM story_views v INNER JOIN stories s ON s.id = v.storyId WHERE s.authorKey = :authorKey ORDER BY v.viewedAt DESC")
+    fun observeViewsOf(authorKey: String): Flow<List<StoryViewEntity>>
+
+    @Query("DELETE FROM story_views WHERE storyId IN (:ids)")
+    suspend fun deleteViews(ids: List<String>)
+}
+
+@Dao
 interface PollDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(poll: PollEntity): Long
@@ -475,6 +511,10 @@ interface EnvelopeDao {
 
     @Query("SELECT COUNT(*) FROM envelopes WHERE own = 1")
     fun observeOutboxCount(): Flow<Int>
+
+    /** Wie [observeOwnRecipients], aber ohne Status-Umschläge: für Status weckt niemand per Push. */
+    @Query("SELECT DISTINCT recipientKey FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL AND (messageId IS NULL OR messageId NOT LIKE 'story:%')")
+    fun observeWakeRecipients(): Flow<List<String>>
 
     /** Empfänger eigener, noch nicht zugestellter Umschläge. */
     @Query("SELECT DISTINCT recipientKey FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL")

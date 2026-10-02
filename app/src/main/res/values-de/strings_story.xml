@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Status (Stories) -->
+    <string name="story_tab">Aktuelles</string>
+    <string name="story_section">Status</string>
+    <string name="story_my_status">Mein Status</string>
+    <string name="story_tap_to_add">Tippen, um Status hinzuzufügen</string>
+    <string name="story_recent">Neueste Updates</string>
+    <string name="story_viewed">Angesehene Updates</string>
+    <string name="story_empty">Noch keine Updates von deinen Kontakten</string>
+    <string name="story_sending">Wird gesendet … %1$d %%</string>
+    <string name="story_post_failed">Status konnte nicht gesendet werden</string>
+    <string name="story_new_text">Textstatus</string>
+    <string name="story_new_media">Foto- oder Videostatus</string>
+    <string name="story_take_photo">Foto aufnehmen</string>
+    <string name="story_record_video">Video aufnehmen</string>
+    <string name="story_gallery">Galerie</string>
+    <string name="story_privacy">Status-Datenschutz</string>
+    <string name="story_privacy_title">Wer meine Status-Updates sehen kann</string>
+    <string name="story_privacy_contacts">Meine Kontakte</string>
+    <string name="story_privacy_except">Meine Kontakte außer …</string>
+    <string name="story_privacy_only">Nur teilen mit …</string>
+    <string name="story_privacy_hint">Änderungen gelten für neue Status-Updates.</string>
+    <plurals name="story_privacy_excluded">
+        <item quantity="one">%d ausgeschlossen</item>
+        <item quantity="other">%d ausgeschlossen</item>
+    </plurals>
+    <plurals name="story_privacy_included">
+        <item quantity="one">%d ausgewählt</item>
+        <item quantity="other">%d ausgewählt</item>
+    </plurals>
+    <string name="story_select_contacts">Kontakte auswählen</string>
+    <string name="story_done">Fertig</string>
+    <string name="story_close">Schließen</string>
+    <string name="story_delete">Löschen</string>
+    <string name="story_delete_confirm">Dieses Status-Update bei allen löschen, die es bekommen haben?</string>
+    <string name="story_cancel">Abbrechen</string>
+    <string name="story_reply_hint">Antworten</string>
+    <string name="story_reply_sent">Antwort gesendet</string>
+    <string name="story_send">Senden</string>
+    <plurals name="story_views">
+        <item quantity="one">%d Aufruf</item>
+        <item quantity="other">%d Aufrufe</item>
+    </plurals>
+    <string name="story_viewed_by">Angesehen von</string>
+    <string name="story_no_views">Noch keine Aufrufe</string>
+    <string name="story_views_hidden">Lesebestätigungen sind aus – deshalb siehst du keine Aufrufe.</string>
+    <string name="story_loading_video">Video wird geladen …</string>
+    <string name="story_label">Status</string>
+    <string name="story_you">Du</string>
+    <!-- Editor -->
+    <string name="story_caption_hint">Bildunterschrift hinzufügen …</string>
+    <string name="story_text_tool">Text</string>
+    <string name="story_draw_tool">Zeichnen</string>
+    <string name="story_emoji_tool">Emoji</string>
+    <string name="story_rotate">Drehen</string>
+    <string name="story_undo">Rückgängig</string>
+    <string name="story_type_hint">Status schreiben</string>
+    <string name="story_background">Hintergrundfarbe</string>
+    <string name="story_font">Schrift</string>
+    <string name="story_send_to">Status (%1$s)</string>
+    <string name="story_video_too_long">Videos werden auf die ersten 30 Sekunden gekürzt</string>
+</resources>

@@ -172,6 +172,8 @@ data class MessageEntity(
     @ColumnInfo(defaultValue = "0") val expiresAt: Long = 0,
     /** Nachträglich bearbeitet (Uhrzeit des Absenders); 0 = nie. */
     @ColumnInfo(defaultValue = "0") val editedAt: Long = 0,
+    /** Antwort auf einen Status: dessen ID (Zitat mit Vorschaubild, solange es ihn gibt). */
+    val storyId: String? = null,
 )
 
 /** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */
@@ -312,3 +314,41 @@ data class PollVoteEntity(
     val choices: String,
     val at: Long,
 )
+
+object StoryKind {
+    const val IMAGE = 0
+    const val VIDEO = 1
+    /** Nur Text auf farbigem Hintergrund. */
+    const val TEXT = 2
+}
+
+/** Status (Story): 24 Stunden sichtbar, eigene und die von Kontakten. */
+@Entity(tableName = "stories", indices = [Index("authorKey")])
+data class StoryEntity(
+    @PrimaryKey val id: String,
+    val authorKey: String,
+    val kind: Int,
+    /** Bildunterschrift bzw. Text eines Textstatus. */
+    val text: String? = null,
+    /** Textstatus: Hintergrundfarbe (ARGB) und Schrift (siehe Stories.FONTS). */
+    val background: Int = 0,
+    val font: Int = 0,
+    /** Bild bzw. Vorschaubild eines Videos. */
+    val mediaPath: String? = null,
+    /** Video: P2P-Datei (siehe FileEntity). */
+    val fileId: String? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Int = 0,
+    /** Lokale Erstell- bzw. Empfangszeit. */
+    val createdAt: Long,
+    /** Uhr des Absenders. */
+    val sentAt: Long,
+    val expiresAt: Long,
+    /** Fremder Status schon angesehen. */
+    val viewed: Boolean = false,
+)
+
+/** Wer einen eigenen Status angesehen hat. */
+@Entity(tableName = "story_views", primaryKeys = ["storyId", "viewerKey"])
+data class StoryViewEntity(val storyId: String, val viewerKey: String, val viewedAt: Long)

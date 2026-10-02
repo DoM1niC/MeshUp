@@ -78,6 +78,22 @@ data class AccountTransfer(val restoreOnly: Boolean = false) : NavKey
 @Serializable
 data class MediaGallery(val conversationId: String, val title: String) : NavKey
 
+/** Status ansehen: die von [authorKey], danach die Verfasser aus [queue] (noch ungesehene). */
+@Serializable
+data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList()) : NavKey
+
+/** Status-Editor für ein Foto oder Video. */
+@Serializable
+data class StoryEditor(val uri: String, val video: Boolean) : NavKey
+
+/** Textstatus schreiben. */
+@Serializable
+data object TextStory : NavKey
+
+/** Wer meinen Status sieht. */
+@Serializable
+data object StoryPrivacySettings : NavKey
+
 class Navigator(val backStack: NavBackStack<NavKey>) {
     fun open(key: NavKey) {
         backStack.add(key)

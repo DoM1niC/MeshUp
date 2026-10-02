@@ -1,0 +1,303 @@
+package eu.threedns.meshup.ui.stories
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
+import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.ui.chat.AttachColors
+import eu.threedns.meshup.ui.chat.AttachOption
+import eu.threedns.meshup.ui.chat.AttachmentSheet
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.StoryEditor
+import eu.threedns.meshup.ui.nav.StoryViewer
+import eu.threedns.meshup.ui.nav.TextStory
+import eu.threedns.meshup.ui.theme.MeshTheme
+import java.io.File
+import kotlin.math.min
+
+/** Tab „Aktuelles": eigener Status, neueste und angesehene Updates der Kontakte (wie bei WhatsApp). */
+@Composable
+fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
+    val nav = LocalNavigator.current
+    val mine by vm.mine.collectAsStateWithLifecycle()
+    val authors by vm.authors.collectAsStateWithLifecycle()
+    val contacts by vm.contacts.collectAsStateWithLifecycle()
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val uploading by vm.uploading.collectAsStateWithLifecycle()
+    val recent = authors.filter { it.unseen }
+    val viewed = authors.filter { !it.unseen }
+    fun name(key: String) = contacts[key]?.displayName() ?: ("~" + key.take(8))
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 160.dp)) {
+        item {
+            Text(
+                stringResource(R.string.story_section),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+            )
+        }
+        item {
+            val subtitle = when {
+                uploading != null -> stringResource(R.string.story_sending, ((uploading ?: 0f) * 100).toInt())
+                mine.isEmpty() -> stringResource(R.string.story_tap_to_add)
+                else -> Format.listTime(mine.maxOf { it.createdAt })
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { if (mine.isEmpty()) onAdd() else nav.open(StoryViewer(vm.myKey)) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    if (mine.isEmpty()) {
+                        Avatar(profile.avatarPath, 56.dp, name = profile.name, colorKey = vm.myKey)
+                    } else {
+                        StoryRingAvatar(profile.avatarPath, profile.name, vm.myKey, mine.map { true }, 56.dp, own = true)
+                    }
+                    if (mine.isEmpty()) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(MeshTheme.accent.a500)
+                                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.story_my_status), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (mine.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onAdd),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Add, stringResource(R.string.story_new_media), tint = MeshTheme.accent.a500) }
+                }
+            }
+        }
+        if (recent.isNotEmpty()) {
+            item { SectionLabel(stringResource(R.string.story_recent)) }
+            items(recent, key = { "r" + it.key }) { a ->
+                AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath) {
+                    nav.open(StoryViewer(a.key, recent.map { it.key }.dropWhile { it != a.key }.drop(1)))
+                }
+            }
+        }
+        if (viewed.isNotEmpty()) {
+            item { SectionLabel(stringResource(R.string.story_viewed)) }
+            items(viewed, key = { "v" + it.key }) { a ->
+                AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath) { nav.open(StoryViewer(a.key)) }
+            }
+        }
+        if (authors.isEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.story_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun AuthorRow(a: AuthorStories, name: String, avatarPath: String?, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StoryRingAvatar(avatarPath, name, a.key, a.stories.map { it.viewed }, 56.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(Format.listTime(a.latest), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * Profilbild mit Status-Ring: ein Segment je Status, ungesehene in der Akzentfarbe, gesehene grau.
+ * [seen] in zeitlicher Reihenfolge; eigene Status ([own]) immer farbig.
+ */
+@Composable
+fun StoryRingAvatar(path: String?, name: String?, colorKey: String, seen: List<Boolean>, size: Dp, own: Boolean = false) {
+    val accent = MeshTheme.accent.a500
+    val grey = MaterialTheme.colorScheme.outlineVariant
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val stroke = 2.5.dp.toPx()
+            val n = seen.size.coerceAtLeast(1)
+            val gap = if (n > 1) 6f else 0f
+            val sweep = 360f / n - gap
+            val inset = stroke / 2
+            val diameter = min(this.size.width, this.size.height) - stroke
+            seen.ifEmpty { listOf(true) }.forEachIndexed { i, s ->
+                drawArc(
+                    color = if (own || !s) accent else grey,
+                    startAngle = -90f + i * (sweep + gap) + gap / 2,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = Size(diameter, diameter),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        Avatar(path, size - 8.dp, name = name, colorKey = colorKey)
+    }
+}
+
+/** Kamera, Video oder Galerie für einen neuen Status; danach der Editor. */
+class StoryPicker(val takePhoto: () -> Unit, val recordVideo: () -> Unit, val pickGallery: () -> Unit)
+
+@Composable
+fun rememberStoryPicker(onError: (String) -> Unit): StoryPicker {
+    val context = LocalContext.current
+    val nav = LocalNavigator.current
+    var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingVideo by rememberSaveable { mutableStateOf(false) }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) pending?.let { nav.open(StoryEditor(it, video = false)) }
+    }
+    val video = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
+        if (ok) pending?.let { nav.open(StoryEditor(it, video = true)) }
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) {
+            val isVideo = context.contentResolver.getType(uri)?.startsWith("video/") == true
+            nav.open(StoryEditor(uri.toString(), isVideo))
+        }
+    }
+    val noCamera = stringResource(R.string.chat_no_camera_app)
+    fun launch(asVideo: Boolean) {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, if (asVideo) "story_${System.currentTimeMillis()}.mp4" else "story_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        pending = uri.toString()
+        try {
+            if (asVideo) video.launch(uri) else photo.launch(uri)
+        } catch (e: ActivityNotFoundException) {
+            onError(noCamera)
+        } catch (e: SecurityException) {
+            onError(noCamera)
+        }
+    }
+    // Die App deklariert CAMERA – ohne Berechtigung verweigert Android auch die System-Kamera.
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launch(pendingVideo)
+    }
+    fun withCamera(asVideo: Boolean) {
+        pendingVideo = asVideo
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launch(asVideo)
+        } else {
+            permission.launch(Manifest.permission.CAMERA)
+        }
+    }
+    return remember(photo, video, gallery) {
+        StoryPicker(
+            takePhoto = { withCamera(false) },
+            recordVideo = { withCamera(true) },
+            pickGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+        )
+    }
+}
+
+/** Auswahl für einen neuen Status: Text, Foto, Video oder aus der Galerie. */
+@Composable
+fun StoryAddSheet(picker: StoryPicker, onDismiss: () -> Unit) {
+    val nav = LocalNavigator.current
+    AttachmentSheet(
+        options = listOf(
+            AttachOption(stringResource(R.string.story_new_text), Icons.Filled.Edit, AttachColors.Document) { nav.open(TextStory) },
+            AttachOption(stringResource(R.string.story_take_photo), Icons.Filled.CameraAlt, AttachColors.Camera) { picker.takePhoto() },
+            AttachOption(stringResource(R.string.story_record_video), Icons.Filled.Videocam, AttachColors.Audio) { picker.recordVideo() },
+            AttachOption(stringResource(R.string.story_gallery), Icons.Filled.PhotoLibrary, AttachColors.Gallery) { picker.pickGallery() },
+        ),
+        onDismiss = onDismiss,
+    )
+}
+
+/** Für den Betrachter: neuester Status zuerst ungesehen? Index des ersten ungesehenen, sonst 0. */
+fun firstUnseen(list: List<StoryEntity>): Int = list.indexOfFirst { !it.viewed }.takeIf { it >= 0 } ?: 0

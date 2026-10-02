@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Status (Stories) -->
+    <string name="story_tab">Updates</string>
+    <string name="story_section">Status</string>
+    <string name="story_my_status">My status</string>
+    <string name="story_tap_to_add">Tap to add status update</string>
+    <string name="story_recent">Recent updates</string>
+    <string name="story_viewed">Viewed updates</string>
+    <string name="story_empty">No updates from your contacts yet</string>
+    <string name="story_sending">Sending… %1$d%%</string>
+    <string name="story_post_failed">Status could not be sent</string>
+    <string name="story_new_text">Text status</string>
+    <string name="story_new_media">Photo or video status</string>
+    <string name="story_take_photo">Take photo</string>
+    <string name="story_record_video">Record video</string>
+    <string name="story_gallery">Gallery</string>
+    <string name="story_privacy">Status privacy</string>
+    <string name="story_privacy_title">Who can see my status updates</string>
+    <string name="story_privacy_contacts">My contacts</string>
+    <string name="story_privacy_except">My contacts except…</string>
+    <string name="story_privacy_only">Only share with…</string>
+    <string name="story_privacy_hint">Changes take effect for new status updates.</string>
+    <plurals name="story_privacy_excluded">
+        <item quantity="one">%d excluded</item>
+        <item quantity="other">%d excluded</item>
+    </plurals>
+    <plurals name="story_privacy_included">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <string name="story_select_contacts">Select contacts</string>
+    <string name="story_done">Done</string>
+    <string name="story_close">Close</string>
+    <string name="story_delete">Delete</string>
+    <string name="story_delete_confirm">Delete this status update for everyone who received it?</string>
+    <string name="story_cancel">Cancel</string>
+    <string name="story_reply_hint">Reply</string>
+    <string name="story_reply_sent">Reply sent</string>
+    <string name="story_send">Send</string>
+    <plurals name="story_views">
+        <item quantity="one">%d view</item>
+        <item quantity="other">%d views</item>
+    </plurals>
+    <string name="story_viewed_by">Viewed by</string>
+    <string name="story_no_views">No views yet</string>
+    <string name="story_views_hidden">Read receipts are off, so you can\'t see views.</string>
+    <string name="story_loading_video">Loading video…</string>
+    <string name="story_label">Status</string>
+    <string name="story_you">You</string>
+    <!-- Editor -->
+    <string name="story_caption_hint">Add a caption…</string>
+    <string name="story_text_tool">Text</string>
+    <string name="story_draw_tool">Draw</string>
+    <string name="story_emoji_tool">Emoji</string>
+    <string name="story_rotate">Rotate</string>
+    <string name="story_undo">Undo</string>
+    <string name="story_type_hint">Type a status</string>
+    <string name="story_background">Background colour</string>
+    <string name="story_font">Font</string>
+    <string name="story_send_to">Status (%1$s)</string>
+    <string name="story_video_too_long">Videos are cut to the first 30 seconds</string>
+</resources>

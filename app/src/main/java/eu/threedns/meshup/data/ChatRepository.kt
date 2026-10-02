@@ -211,6 +211,14 @@ class ChatRepository(
     }
 
     /** Standort senden; [liveForMs] > 0 = Live-Standort für diese Dauer. */
+    /** Antwort auf einen Status: als Nachricht im Einzelchat mit dem Verfasser, mit Zitat des Status. */
+    suspend fun sendStoryReply(authorKey: String, storyId: String, text: String): String? {
+        val trimmed = text.trim().takeIf { it.isNotEmpty() } ?: return null
+        ensureContact(authorKey)
+        val conv = ensureDirectConversation(authorKey)
+        return sendMessage(conv.id, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, null, Extras(storyId = storyId))
+    }
+
     /** Umfrage senden; null, wenn Frage oder Antworten nicht passen. */
     suspend fun sendPoll(conversationId: String, question: String, options: List<String>, multiple: Boolean): String? {
         val q = question.trim().take(Polls.MAX_QUESTION).takeIf { it.isNotEmpty() } ?: return null
@@ -452,6 +460,7 @@ class ChatRepository(
         val link: LinkPreviewInfo? = null,
         val location: LocationInfo? = null,
         val poll: PollInfo? = null,
+        val storyId: String? = null,
     )
 
     private suspend fun sendMessage(
@@ -501,6 +510,7 @@ class ChatRepository(
             liveUntil = location?.liveUntil ?: 0,
             locationUpdatedAt = if (location != null) now else 0,
             expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
+            storyId = extras.storyId,
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -545,6 +555,8 @@ class ChatRepository(
             },
             expiresInMs = if (m.expiresAt > 0) (m.expiresAt - m.timestamp).coerceAtLeast(1) else 0,
             poll = poll.takeIf { m.kind == MessageKind.POLL },
+            // Der Verfasser kennt seinen Status unter der ursprünglichen ID.
+            storyId = m.storyId?.substringBefore('~'),
         )
     }
 
