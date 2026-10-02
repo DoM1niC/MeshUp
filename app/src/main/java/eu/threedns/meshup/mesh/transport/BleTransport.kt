@@ -32,7 +32,7 @@ import eu.threedns.meshup.mesh.TransportFix
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.TransportState
 import eu.threedns.meshup.mesh.link.DuplexStream
-import eu.threedns.meshup.util.Strings
+import eu.threedns.meshup.util.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -105,7 +105,7 @@ class BleTransport(
                 BluetoothAdapter.STATE_ON -> if (enabled) startInternal()
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                     stopInternal()
-                    if (enabled) _state.value = TransportState.Unavailable(Strings.get(R.string.mesh_ble_off), TransportFix.ENABLE_BLUETOOTH)
+                    if (enabled) _state.value = TransportState.Unavailable(UiText.of(R.string.mesh_ble_off), TransportFix.ENABLE_BLUETOOTH)
                 }
             }
         }
@@ -141,16 +141,16 @@ class BleTransport(
     private fun startInternal() {
         if (scope != null) return
         if (!hasPermissions(context)) {
-            _state.value = TransportState.Unavailable(Strings.get(R.string.mesh_permission_missing), TransportFix.GRANT_PERMISSION)
+            _state.value = TransportState.Unavailable(UiText.of(R.string.mesh_permission_missing), TransportFix.GRANT_PERMISSION)
             return
         }
         val adapter = adapter
         if (adapter == null || !context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
-            _state.value = TransportState.Unavailable(Strings.get(R.string.mesh_ble_unsupported))
+            _state.value = TransportState.Unavailable(UiText.of(R.string.mesh_ble_unsupported))
             return
         }
         if (!adapter.isEnabled) {
-            _state.value = TransportState.Unavailable(Strings.get(R.string.mesh_ble_off), TransportFix.ENABLE_BLUETOOTH)
+            _state.value = TransportState.Unavailable(UiText.of(R.string.mesh_ble_off), TransportFix.ENABLE_BLUETOOTH)
             return
         }
         val sc = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -160,7 +160,7 @@ class BleTransport(
             adapter.listenUsingInsecureL2capChannel()
         } catch (e: Exception) {
             Log.e(TAG, "L2CAP-Server", e)
-            _state.value = TransportState.Unavailable(Strings.get(R.string.mesh_ble_l2cap_unavailable))
+            _state.value = TransportState.Unavailable(UiText.of(R.string.mesh_ble_l2cap_unavailable))
             scope = null
             sc.cancel()
             return
@@ -172,7 +172,7 @@ class BleTransport(
         startAdvertising(adapter, psm)
         startScan(adapter)
         sc.launch { connectLoop() }
-        _state.value = TransportState.Active(Strings.get(if (advertising) R.string.mesh_ble_visible_searching else R.string.mesh_ble_searching))
+        _state.value = TransportState.Active(UiText.of(if (advertising) R.string.mesh_ble_visible_searching else R.string.mesh_ble_searching))
     }
 
     @Synchronized
@@ -208,13 +208,13 @@ class BleTransport(
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
             advertising = true
             Log.d(TAG, "Werbung läuft")
-            if (scope != null) _state.value = TransportState.Active(Strings.get(R.string.mesh_ble_visible_searching))
+            if (scope != null) _state.value = TransportState.Active(UiText.of(R.string.mesh_ble_visible_searching))
         }
 
         override fun onStartFailure(errorCode: Int) {
             advertising = false
             Log.w(TAG, "Werbung fehlgeschlagen: $errorCode")
-            if (scope != null) _state.value = TransportState.Active(Strings.get(R.string.mesh_ble_searching_only, errorCode))
+            if (scope != null) _state.value = TransportState.Active(UiText.of(R.string.mesh_ble_searching_only, errorCode))
         }
     }
 

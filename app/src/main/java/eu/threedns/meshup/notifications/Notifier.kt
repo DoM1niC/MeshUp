@@ -47,7 +47,7 @@ class Notifier(
         createChannels()
     }
 
-    private fun createChannels() {
+    fun createChannels() {
         val nm = context.getSystemService(NotificationManager::class.java)
         // Wie bei WhatsApp getrennt: Ton, Vibration, Licht und Priorität stellt man je Kanal in Android ein.
         nm.deleteNotificationChannel(LEGACY_CHANNEL_MESSAGES)

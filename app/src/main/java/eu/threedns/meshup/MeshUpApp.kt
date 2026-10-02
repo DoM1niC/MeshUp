@@ -1,6 +1,7 @@
 package eu.threedns.meshup
 
 import android.app.Application
+import android.content.res.Configuration
 import eu.threedns.meshup.data.AccountBackup
 import kotlinx.coroutines.launch
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -27,5 +28,13 @@ class MeshUpApp : Application() {
             override fun onStart(owner: LifecycleOwner) = container.controller.onAppForeground()
             override fun onStop(owner: LifecycleOwner) = container.controller.onAppBackground()
         })
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val before = eu.threedns.meshup.util.Strings.locale.value
+        eu.threedns.meshup.util.Strings.onConfigurationChanged()
+        // Sprache gewechselt: Kanalnamen der Benachrichtigungen gleich mitziehen.
+        if (eu.threedns.meshup.util.Strings.locale.value != before) container.notifier.createChannels()
     }
 }

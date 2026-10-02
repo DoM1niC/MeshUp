@@ -339,4 +339,8 @@
     <string name="onboarding_permission_notifications_text">Für neue Nachrichten und eingehende Anrufe.</string>
     <string name="onboarding_permissions_later">Mikrofon und Kamera fragt MeshUp erst, wenn du eine Sprachnachricht aufnimmst, anrufst oder einen QR-Code scannst.</string>
     <string name="onboarding_permissions_allow">Erlauben und starten</string>
+    <string name="settings_language">App-Sprache</string>
+    <!-- Name dieser Sprache in ihr selbst -->
+    <string name="settings_language_name">Deutsch</string>
+    <string name="settings_language_device">%1$s (Gerätesprache)</string>
 </resources>

@@ -339,4 +339,8 @@
     <string name="onboarding_permission_notifications_text">For new messages and incoming calls.</string>
     <string name="onboarding_permissions_later">MeshUp only asks for microphone and camera access when you record a voice message, make a call or scan a QR code.</string>
     <string name="onboarding_permissions_allow">Allow and start</string>
+    <string name="settings_language">App language</string>
+    <!-- Name dieser Sprache in ihr selbst -->
+    <string name="settings_language_name">English</string>
+    <string name="settings_language_device">%1$s (device language)</string>
 </resources>

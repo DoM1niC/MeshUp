@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import eu.threedns.meshup.R
 import eu.threedns.meshup.mesh.link.DuplexStream
 import eu.threedns.meshup.util.Strings
+import eu.threedns.meshup.util.UiText
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -26,8 +27,8 @@ enum class TransportFix { GRANT_PERMISSION, ENABLE_BLUETOOTH }
 sealed interface TransportState {
     data object Off : TransportState
     data object Starting : TransportState
-    data class Active(val detail: String) : TransportState
-    data class Unavailable(val reason: String, val fix: TransportFix? = null) : TransportState
+    data class Active(val detail: UiText) : TransportState
+    data class Unavailable(val reason: UiText, val fix: TransportFix? = null) : TransportState
 }
 
 interface Transport {

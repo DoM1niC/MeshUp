@@ -1,10 +1,13 @@
 package eu.threedns.meshup.ui.settings
 
+import android.app.LocaleManager
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PhonelinkSetup
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
@@ -152,6 +156,7 @@ fun SettingsScreen() {
             CategoryRow(Icons.Outlined.Notifications, stringResource(R.string.settings_notifications), stringResource(R.string.settings_notifications_summary)) { nav.open(SettingsPage(SettingsPages.NOTIFICATIONS)) }
             CategoryRow(Icons.Outlined.Wifi, stringResource(R.string.settings_connections), stringResource(R.string.settings_connections_summary)) { nav.open(SettingsPage(SettingsPages.CONNECTIONS)) }
             CategoryRow(Icons.Outlined.DataUsage, stringResource(R.string.settings_storage), stringResource(R.string.settings_storage_summary)) { nav.open(SettingsPage(SettingsPages.STORAGE)) }
+            LanguageRow()
             CategoryRow(Icons.AutoMirrored.Outlined.HelpOutline, stringResource(R.string.settings_help), stringResource(R.string.settings_help_summary)) { nav.open(SettingsPage(SettingsPages.HELP)) }
             Spacer(Modifier.height(24.dp))
         }
@@ -525,6 +530,34 @@ private fun CategoryRow(icon: ImageVector, title: String, subtitle: String, onCl
             Text(title, style = MaterialTheme.typography.bodyLarge, fontSize = 17.sp)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/**
+ * App-Sprache wie bei WhatsApp: zeigt die Sprache, in der die App gerade läuft. Gewählt wird sie
+ * ab Android 13 in den System-Einstellungen der App, davor gilt die Sprache des Geräts.
+ */
+@Composable
+private fun LanguageRow() {
+    val context = LocalContext.current
+    val name = stringResource(R.string.settings_language_name)
+    val followsDevice = remember {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            context.getSystemService(LocaleManager::class.java).applicationLocales.isEmpty
+    }
+    CategoryRow(
+        Icons.Outlined.Language,
+        stringResource(R.string.settings_language),
+        if (followsDevice) stringResource(R.string.settings_language_device, name) else name,
+    ) {
+        val perApp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val intent = if (perApp) {
+            Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        } else {
+            Intent(Settings.ACTION_LOCALE_SETTINGS)
+        }
+        runCatching { context.startActivity(intent) }
+            .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_LOCALE_SETTINGS)) } }
     }
 }
 

@@ -61,6 +61,7 @@ import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.mesh.ConnectedPeer
 import eu.threedns.meshup.mesh.TransportFix
 import eu.threedns.meshup.mesh.TransportState
+import eu.threedns.meshup.util.asString
 import eu.threedns.meshup.mesh.transport.BleTransport
 import eu.threedns.meshup.mesh.transport.TcpTransport
 import eu.threedns.meshup.ui.components.Avatar
@@ -225,8 +226,8 @@ private fun TransportRow(icon: ImageVector, label: String, state: TransportState
     val (text, color) = when (state) {
         TransportState.Off -> stringResource(R.string.home_off) to MaterialTheme.colorScheme.onSurfaceVariant
         TransportState.Starting -> stringResource(R.string.home_starting) to MaterialTheme.colorScheme.onSurfaceVariant
-        is TransportState.Active -> state.detail to colors.online
-        is TransportState.Unavailable -> state.reason to MaterialTheme.colorScheme.error
+        is TransportState.Active -> state.detail.asString() to colors.online
+        is TransportState.Unavailable -> state.reason.asString() to MaterialTheme.colorScheme.error
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { StatusLine(icon, label, text, color) }

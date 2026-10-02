@@ -1311,14 +1311,15 @@ class ChatRepository(
 
         /**
          * Verpasster oder abgelehnter Anruf (rotes Symbol im Verlauf)? Der Text aus [logCall] steht in
-         * der Sprache, die beim Speichern galt: erkannt werden die Texte der aktuellen Sprache und die
-         * deutschen, die ältere Versionen immer gespeichert haben.
+         * der Sprache, die beim Speichern galt: erkannt werden die Texte der aktuellen Sprache, die
+         * deutschen (ältere Versionen) und die englischen (nach einem Sprachwechsel).
          */
         fun isMissedCall(m: MessageEntity, texts: TextSource = AppTexts): Boolean {
             if (m.kind != MessageKind.CALL) return false
             val text = m.text ?: return false
             return MISSED_CALL_TEXTS.any { texts.get(it) == text } ||
-                text.contains("Verpasst") || text == "Keine Antwort" || text.contains("abgelehnt", ignoreCase = true)
+                text.contains("Verpasst") || text == "Keine Antwort" || text.contains("abgelehnt", ignoreCase = true) ||
+                text.contains("missed", ignoreCase = true) || text == "No answer" || text.contains("declined", ignoreCase = true)
         }
 
         private val MISSED_CALL_TEXTS = listOf(

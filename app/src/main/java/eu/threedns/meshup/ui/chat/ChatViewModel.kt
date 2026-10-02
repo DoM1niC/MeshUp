@@ -143,12 +143,14 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         val typing: Map<String, eu.threedns.meshup.mesh.TypingState>,
         val presence: Map<String, eu.threedns.meshup.mesh.PeerPresence>,
         val settings: eu.threedns.meshup.data.AppSettings,
+        /** Nur damit der Kopf bei einem Sprachwechsel neu gebildet wird. */
+        val locale: java.util.Locale,
     )
 
-    private val live = combine(c.engine.peers, c.engine.typing, c.engine.presence, c.settings.settings, ::Live)
+    private val live = combine(c.engine.peers, c.engine.typing, c.engine.presence, c.settings.settings, Strings.locale, ::Live)
 
     val header: StateFlow<ChatHeader> = combine(conversation, peer, members, live) { conv, contact, members, live ->
-        val (peers, typing, presence, settings) = live
+        val (peers, typing, presence, settings, _) = live
         val isGroup = conv?.type == ConversationType.GROUP
         if (isGroup) {
             val typers = typing.filter { it.value.groupId == conversationId }.keys

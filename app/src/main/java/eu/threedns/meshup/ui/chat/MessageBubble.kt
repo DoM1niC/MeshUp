@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.audio.PlaybackState
+import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.files.TransferInfo
@@ -1180,7 +1181,7 @@ private fun fileColor(mime: String): Color = when {
 private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
     val m = row.message
     val colors = MeshTheme.chat
-    val missed = isMissedCall(m.text)
+    val missed = ChatRepository.isMissedCall(m)
     Row(
         Modifier
             .padding(horizontal = 6.dp, vertical = 6.dp)
@@ -1218,16 +1219,6 @@ private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
             }
         }
     }
-}
-
-/**
- * Verpasst oder abgelehnt? Die Anrufzeile liegt als fertiger Text in der Datenbank — in der
- * Sprache, in der sie angelegt wurde. Deshalb zählen deutsche und englische Wörter.
- */
-private fun isMissedCall(text: String?): Boolean {
-    if (text == null) return false
-    return text.contains("Verpasst") || text == "Keine Antwort" || text.contains("abgelehnt", true) ||
-        text.contains("missed", true) || text.equals("No answer", true) || text.contains("declined", true)
 }
 
 /** Datums-Chip („Heute", „Gestern" …) und Systemhinweise. */
