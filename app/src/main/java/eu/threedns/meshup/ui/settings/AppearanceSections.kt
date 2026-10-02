@@ -27,12 +27,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -148,10 +148,10 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
     val hsv = remember {
         FloatArray(3).also { android.graphics.Color.colorToHSV(initial.toArgb(), it) }
     }
-    var hue by remember { mutableFloatStateOf(hsv[0]) }
-    var sat by remember { mutableFloatStateOf(hsv[1].coerceIn(0.3f, 1f)) }
-    var value by remember { mutableFloatStateOf(hsv[2].coerceIn(0.35f, 0.95f)) }
-    val color = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
+    val hue = remember { SliderState(hsv[0], trackRange = 0f..359f) }
+    val sat = remember { SliderState(hsv[1].coerceIn(0.3f, 1f), trackRange = 0.3f..1f) }
+    val brightness = remember { SliderState(hsv[2].coerceIn(0.35f, 0.95f), trackRange = 0.35f..0.95f) }
+    val color = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue.value, sat.value, brightness.value)))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_custom_color)) },
@@ -174,11 +174,11 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
                         .clip(RoundedCornerShape(50))
                         .background(Brush.horizontalGradient((0..6).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 60f, 1f, 1f))) })),
                 )
-                Slider(value = hue, onValueChange = { hue = it }, valueRange = 0f..359f)
+                Slider(state = hue, onValueChange = { hue.value = it })
                 Text(stringResource(R.string.settings_color_saturation), style = MaterialTheme.typography.labelLarge)
-                Slider(value = sat, onValueChange = { sat = it }, valueRange = 0.3f..1f)
+                Slider(state = sat, onValueChange = { sat.value = it })
                 Text(stringResource(R.string.settings_color_brightness), style = MaterialTheme.typography.labelLarge)
-                Slider(value = value, onValueChange = { value = it }, valueRange = 0.35f..0.95f)
+                Slider(state = brightness, onValueChange = { brightness.value = it })
             }
         },
         confirmButton = { TextButton(onClick = { onPick(color) }) { Text(stringResource(R.string.settings_apply)) } },
@@ -253,12 +253,11 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
         }
     } else {
         Text(stringResource(R.string.settings_wallpaper_dim, settings.wallpaperDim), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
-        var dim by remember(settings.wallpaperDim) { mutableFloatStateOf(settings.wallpaperDim.toFloat()) }
+        val dim = remember(settings.wallpaperDim) { SliderState(settings.wallpaperDim.toFloat(), trackRange = 0f..80f) }
         Slider(
-            value = dim,
-            onValueChange = { dim = it },
-            onValueChangeFinished = { scope.launch { s.setWallpaperDim(dim.toInt()) } },
-            valueRange = 0f..80f,
+            state = dim,
+            onValueChange = { dim.value = it },
+            onValueChangeFinished = { scope.launch { s.setWallpaperDim(dim.value.toInt()) } },
             modifier = Modifier.padding(horizontal = 20.dp),
         )
     }
