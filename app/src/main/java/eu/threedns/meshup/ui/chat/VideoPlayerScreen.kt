@@ -3,21 +3,37 @@ package eu.threedns.meshup.ui.chat
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Shortcut
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -25,18 +41,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -49,20 +68,34 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
+import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.files.P2PDataSource
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.nav.Forward
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
-import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.theme.Azure
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val SPEEDS = listOf(1f, 1.5f, 2f, 0.5f)
+
+/** „00:04“, ab einer Stunde „1:33:24“ – wie in Videoplayern üblich. */
+private fun clock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+}
+
+private fun speedLabel(speed: Float) = "%.1fx".format(java.util.Locale.GERMANY, speed)
 
 /**
- * Spielt ein Video direkt aus dem P2P-Transfer ab — auch während es noch lädt.
- * Beim Spulen werden die Blöcke an der neuen Stelle vorgezogen.
+ * Spielt ein Video direkt aus dem P2P-Transfer ab — auch während es noch lädt. Eigene
+ * Bedienung wie bei WhatsApp: Play/Pause in der Mitte, Zeitleiste, Zeiten, Geschwindigkeit,
+ * Vollbild; darunter Antworten und Reagieren.
  */
 @Composable
 fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) {
@@ -72,6 +105,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
     val transfers = container.transfers
     val status by container.db.files().observeStatus(fileId).collectAsStateWithLifecycle(null)
     val progress by transfers.progress.collectAsStateWithLifecycle()
+    val viewer = rememberViewerMessage(messageId)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -126,6 +160,16 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
             playWhenReady = true
         }
     }
+
+    var playing by remember(player) { mutableStateOf(true) }
+    var buffering by remember(player) { mutableStateOf(true) }
+    var position by remember(player) { mutableLongStateOf(0L) }
+    var duration by remember(player) { mutableLongStateOf(0L) }
+    var seeking by remember(player) { mutableStateOf<Float?>(null) }
+    var speed by remember(player) { mutableFloatStateOf(1f) }
+    var controls by remember { mutableStateOf(true) }
+    var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
@@ -138,6 +182,18 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                     scope.launch { snackbar.showSnackbar("Video lässt sich nicht abspielen: ${error.errorCodeName}") }
                 }
             }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying || player.playWhenReady
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_ENDED) {
+                    playing = false
+                    controls = true
+                }
+            }
         }
         player.addListener(listener)
         onDispose {
@@ -145,11 +201,40 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
             player.release()
         }
     }
+    // Zeit und Länge laufend nachführen; Bedienung nach drei Sekunden ohne Berührung ausblenden.
+    LaunchedEffect(player) {
+        while (true) {
+            position = player.currentPosition
+            duration = player.duration.takeIf { it > 0 } ?: 0L
+            if (controls && player.isPlaying && System.currentTimeMillis() - lastTouch > 3000) controls = false
+            delay(200)
+        }
+    }
     DisposableEffect(Unit) {
         onDispose { transfers.clearPlayhead(fileId) }
     }
     LifecycleResumeEffect(Unit) {
         onPauseOrDispose { player.pause() }
+    }
+
+    fun togglePlay() {
+        lastTouch = System.currentTimeMillis()
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        player.playWhenReady = !player.playWhenReady
+        playing = player.playWhenReady
+    }
+
+    val complete = status?.complete == true || status?.own == true
+    val s = status
+    val loading = s != null && !s.complete && !s.own
+    val subtitle = if (loading) {
+        val info = progress[fileId]
+        buildString {
+            append("${(s!!.haveCount * 100 / s.chunkCount.coerceAtLeast(1))} % von ${Format.bytes(s.size)}")
+            if (info != null && info.peers > 0) append(" · ${Format.bytes(info.bytesPerSecond)}/s") else append(" · warte auf ein Gerät mit der Datei")
+        }
+    } else {
+        null
     }
 
     Box(
@@ -160,81 +245,160 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                    useController = false
                     keepScreenOn = true
-                    if (phone) setFullscreenButtonClickListener { landscape = it }
                 }
             },
-            update = {
-                it.player = player
-                it.setFullscreenButtonState(landscape)
-            },
-            modifier = Modifier.fillMaxSize(),
+            update = { it.player = player },
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            lastTouch = System.currentTimeMillis()
+                            controls = !controls
+                        },
+                        onDoubleTap = { togglePlay() },
+                    )
+                },
         )
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.45f))
-                .statusBarsPadding(),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück", tint = Color.White) }
-                Column(Modifier.weight(1f)) {
-                    Text(title, color = Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val s = status
-                    if (s != null && !s.complete) {
-                        val info = progress[fileId]
-                        Text(
-                            buildString {
-                                append("${(s.haveCount * 100 / s.chunkCount.coerceAtLeast(1))} % von ${Format.bytes(s.size)}")
-                                if (info != null && info.peers > 0) {
-                                    append(" · ${Format.bytes(info.bytesPerSecond)}/s · ${info.peers} ${if (info.peers == 1) "Gerät" else "Geräte"}")
-                                } else {
-                                    append(" · warte auf ein Gerät mit der Datei")
-                                }
-                            },
-                            color = Color(0xFFD1D7DB),
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-                if (messageId != null && (status?.complete == true || status?.own == true)) {
-                    IconButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.Forward(listOf(messageId))) }) {
-                        Icon(Icons.AutoMirrored.Filled.Shortcut, "Weiterleiten", tint = Color.White)
-                    }
-                }
-                if (status?.complete == true) {
-                    IconButton(onClick = {
-                        scope.launch {
-                            snackbar.showSnackbar(eu.threedns.meshup.files.MediaExport.savedMessage(transfers.saveToDevice(fileId)))
-                        }
-                    }) { Icon(Icons.Filled.Download, "Speichern", tint = Color.White) }
-                    IconButton(onClick = {
-                        scope.launch {
-                            val uri = transfers.shareableUri(fileId)
-                            context.startActivity(
-                                Intent.createChooser(
-                                    Intent(Intent.ACTION_SEND)
-                                        .setType(transfers.mime(fileId))
-                                        .putExtra(Intent.EXTRA_STREAM, uri)
-                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                    "Teilen",
-                                ),
-                            )
-                        }
-                    }) { Icon(Icons.Filled.Share, "Teilen", tint = Color.White) }
-                }
-            }
-            val s = status
-            if (s != null && !s.complete) {
-                LinearProgressIndicator(
-                    progress = { s.haveCount.toFloat() / s.chunkCount.coerceAtLeast(1) },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = Azure.A400,
-                    trackColor = Color.White.copy(alpha = 0.2f),
+        if (buffering && playing) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Azure.A300, strokeWidth = 3.dp)
+        }
+        AnimatedVisibility(controls && !(buffering && playing), enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
+            Box(
+                Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { togglePlay() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (playing) "Pause" else "Abspielen",
+                    tint = Color.White,
+                    modifier = Modifier.size(40.dp),
                 )
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        AnimatedVisibility(controls || !landscape, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+            Column {
+                MediaTopBar(
+                    title = viewer?.sender?.ifBlank { null } ?: title,
+                    time = viewer?.message?.timestamp,
+                    subtitle = subtitle,
+                    onBack = { nav.back() },
+                    onForward = if (messageId != null && complete) ({ nav.open(Forward(listOf(messageId))) }) else null,
+                    menu = buildList {
+                        if (status?.complete == true) {
+                            add("Speichern" to { scope.launch { snackbar.showSnackbar(MediaExport.savedMessage(transfers.saveToDevice(fileId))) } })
+                            add(
+                                "Teilen" to {
+                                    scope.launch {
+                                        val uri = transfers.shareableUri(fileId)
+                                        context.startActivity(
+                                            Intent.createChooser(
+                                                Intent(Intent.ACTION_SEND)
+                                                    .setType(transfers.mime(fileId))
+                                                    .putExtra(Intent.EXTRA_STREAM, uri)
+                                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                                "Teilen",
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    },
+                )
+                if (loading) {
+                    LinearProgressIndicator(
+                        progress = { s!!.haveCount.toFloat() / s.chunkCount.coerceAtLeast(1) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Azure.A400,
+                        trackColor = Color.White.copy(alpha = 0.2f),
+                    )
+                }
+            }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (viewer == null || landscape) Modifier.navigationBarsPadding() else Modifier)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val shown = seeking?.let { (it * duration).toLong() } ?: position
+                    Text(clock(shown), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Slider(
+                        value = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                        onValueChange = {
+                            lastTouch = System.currentTimeMillis()
+                            seeking = it
+                        },
+                        onValueChangeFinished = {
+                            seeking?.let { player.seekTo((it * duration).toLong()) }
+                            seeking = null
+                        },
+                        // Schlanke Linie mit rundem Punkt statt des dicken Material-Reglers.
+                        thumb = {
+                            Box(
+                                Modifier
+                                    .size(14.dp)
+                                    .background(Azure.A400, CircleShape),
+                            )
+                        },
+                        track = { state ->
+                            val range = state.valueRange
+                            val fraction = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+                            Canvas(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp),
+                            ) {
+                                drawLine(Color.White.copy(alpha = 0.35f), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), size.height, StrokeCap.Round)
+                                drawLine(Azure.A400, Offset(0f, size.height / 2), Offset(size.width * fraction, size.height / 2), size.height, StrokeCap.Round)
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 10.dp),
+                    )
+                    Text(clock(duration), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Box(
+                        Modifier
+                            .padding(start = 8.dp)
+                            .widthIn(min = 44.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                lastTouch = System.currentTimeMillis()
+                                speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
+                                player.setPlaybackSpeed(speed)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(speedLabel(speed), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                    if (phone) {
+                        IconButton(onClick = {
+                            lastTouch = System.currentTimeMillis()
+                            landscape = !landscape
+                        }) {
+                            Icon(
+                                if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                                if (landscape) "Vollbild beenden" else "Vollbild",
+                                tint = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+            if (viewer != null && !landscape && !viewer.message.deleted) {
+                MediaReplyBar(viewer, onReplied = { nav.back() })
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.Center))
     }
 }

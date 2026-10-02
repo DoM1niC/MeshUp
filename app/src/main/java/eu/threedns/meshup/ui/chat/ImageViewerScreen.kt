@@ -76,6 +76,7 @@ fun ImageViewerScreen(path: String, title: String, messageId: String? = null) {
     var details by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val viewer = rememberViewerMessage(messageId)
     val state = rememberTransformableState { zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 6f)
         offset = if (scale == 1f) Offset.Zero else offset + pan
@@ -115,30 +116,45 @@ fun ImageViewerScreen(path: String, title: String, messageId: String? = null) {
             )
         }
         if (chrome) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .statusBarsPadding(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück", tint = Color.White) }
-                Text(title, color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (messageId != null) {
-                    IconButton(onClick = { nav.open(Forward(listOf(messageId))) }) {
-                        Icon(Icons.AutoMirrored.Filled.Shortcut, "Weiterleiten", tint = Color.White)
-                    }
+            MediaTopBar(
+                title = viewer?.sender?.ifBlank { null } ?: title,
+                time = viewer?.message?.timestamp,
+                onBack = { nav.back() },
+                onForward = messageId?.let { id -> { nav.open(Forward(listOf(id))) } },
+                menu = listOf(
+                    "Speichern" to {
+                        scope.launch {
+                            val folder = if (messageId != null) container.repository.saveMedia(messageId) else container.repository.saveImageFile(path)
+                            snackbar.showSnackbar(MediaExport.savedMessage(folder))
+                        }
+                    },
+                    "Details" to { details = true },
+                ),
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                // Bildunterschrift wie bei WhatsApp über der Antwortleiste.
+                viewer?.message?.text?.takeIf { it.isNotBlank() }?.let { caption ->
+                    Text(
+                        caption,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
                 }
-                IconButton(onClick = {
-                    scope.launch {
-                        val folder = if (messageId != null) container.repository.saveMedia(messageId) else container.repository.saveImageFile(path)
-                        snackbar.showSnackbar(MediaExport.savedMessage(folder))
-                    }
-                }) { Icon(Icons.Filled.Download, "Speichern", tint = Color.White) }
-                IconButton(onClick = { details = true }) { Icon(Icons.Outlined.Info, "Details", tint = Color.White) }
+                if (viewer != null && !viewer.message.deleted) {
+                    MediaReplyBar(viewer, onReplied = { nav.back() })
+                } else {
+                    Box(Modifier.navigationBarsPadding())
+                }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        SnackbarHost(snackbar, Modifier.align(Alignment.Center))
     }
     if (details) DetailsSheet(path) { details = false }
 }
