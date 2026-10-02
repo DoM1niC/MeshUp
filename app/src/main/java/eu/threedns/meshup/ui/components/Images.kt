@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eu.threedns.meshup.ui.theme.MeshTheme
@@ -63,23 +65,41 @@ fun rememberLocalImage(path: String?, maxPx: Int): ImageBitmap? {
     return bitmap
 }
 
-/** Rundes Profilbild; ohne Bild der graue Platzhalter wie bei WhatsApp. */
+/**
+ * Rundes Profilbild. Ohne Bild: Initialen auf einer festen Farbe je Kontakt (wie bei WhatsApp),
+ * ohne Namen der graue Platzhalter.
+ */
 @Composable
-fun Avatar(path: String?, size: Dp, modifier: Modifier = Modifier, group: Boolean = false) {
+fun Avatar(
+    path: String?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    group: Boolean = false,
+    name: String? = null,
+    colorKey: String? = null,
+) {
     val px = with(LocalDensity.current) { size.roundToPx() }
     val image = rememberLocalImage(path, px.coerceAtLeast(64))
     val colors = MeshTheme.chat
+    val initials = if (image == null && !group) initialsOf(name) else null
+    val palette = initials?.let { colors.initials[Math.floorMod((colorKey ?: name ?: "").hashCode(), colors.initials.size)] }
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(colors.avatarPlaceholder),
+            .background(palette?.first ?: colors.avatarPlaceholder),
         contentAlignment = Alignment.Center,
     ) {
-        if (image != null) {
-            Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
-        } else {
-            Icon(
+        when {
+            image != null -> Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
+            initials != null -> Text(
+                initials,
+                color = palette!!.second,
+                fontSize = with(LocalDensity.current) { (size * if (initials.length > 1) 0.36f else 0.42f).toSp() },
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+            else -> Icon(
                 if (group) Icons.Filled.Group else Icons.Filled.Person,
                 contentDescription = null,
                 tint = colors.onAvatarPlaceholder,
@@ -87,6 +107,16 @@ fun Avatar(path: String?, size: Dp, modifier: Modifier = Modifier, group: Boolea
             )
         }
     }
+}
+
+/** „Laura" → „L", „Michael Schüler" → „MS"; Kurzkennungen („~1a2b…") bekommen keine Initialen. */
+fun initialsOf(name: String?): String? {
+    val words = name?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("~") }
+        ?.split(Regex("\\s+"))
+        ?.mapNotNull { w -> w.firstOrNull { it.isLetterOrDigit() } }
+        ?: return null
+    if (words.isEmpty()) return null
+    return (if (words.size >= 2) "${words.first()}${words.last()}" else "${words.first()}").uppercase()
 }
 
 val AvatarSmall = 40.dp

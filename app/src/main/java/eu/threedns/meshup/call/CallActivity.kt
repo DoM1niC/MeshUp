@@ -44,7 +44,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -75,6 +74,8 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.theme.MeshUpTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import eu.threedns.meshup.ui.theme.Azure
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 
 /** Anrufbildschirm — auch über dem Sperrbildschirm. */
 class CallActivity : ComponentActivity() {
@@ -174,7 +175,7 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF103629), Color(0xFF0B141A), Color(0xFF0B141A)))),
+            .background(Brush.verticalGradient(listOf(Azure.A800, Color(0xFF0B141A), Color(0xFF0B141A)))),
     ) {
         Column(
             Modifier
@@ -299,7 +300,7 @@ private fun RouteButton(s: CallState, manager: CallManager) {
             label = s.routes.firstOrNull { it.route == s.route }?.label ?: "Audio",
             active = s.route == AudioRoute.SPEAKER,
         ) { if (extended) menu = true else manager.toggleSpeaker() }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             s.routes.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option.label) },

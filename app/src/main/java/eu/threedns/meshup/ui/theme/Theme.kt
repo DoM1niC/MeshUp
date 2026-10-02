@@ -42,10 +42,29 @@ data class ChatColors(
     val missed: Color,
     val selection: Color,
     val inputBar: Color,
+    /** Mikrofon-/Senden-Knopf neben dem Eingabefeld. */
+    val sendButton: Color,
+    val onSendButton: Color,
     val avatarPlaceholder: Color,
     val onAvatarPlaceholder: Color,
+    /** Initialen-Avatare: Hintergrund und Schrift, je Kontakt fest gewählt. */
+    val initials: List<Pair<Color, Color>>,
     val senderNames: List<Color>,
 )
+
+/** 3DNS-Blau (azure-500) und seine Abstufungen. */
+object Azure {
+    val A50 = Color(0xFFE6F2FF)
+    val A100 = Color(0xFFB3D9FF)
+    val A200 = Color(0xFF80BFFF)
+    val A300 = Color(0xFF4DA6FF)
+    val A400 = Color(0xFF1A8CFF)
+    val A500 = Color(0xFF0078D4)
+    val A600 = Color(0xFF0063B1)
+    val A700 = Color(0xFF004E8C)
+    val A800 = Color(0xFF003966)
+    val A900 = Color(0xFF002640)
+}
 
 private val SenderNamesLight = listOf(
     Color(0xFF1F7AEC), Color(0xFFD62976), Color(0xFF00A884), Color(0xFFE26A00),
@@ -57,75 +76,103 @@ private val SenderNamesDark = listOf(
     Color(0xFFC58AF9), Color(0xFF6BCBEF), Color(0xFFFF6B6B), Color(0xFF7FD99B),
 )
 
+private val InitialsLight = listOf(
+    Color(0xFFFFE8D5) to Color(0xFFA35A1D),
+    Color(0xFFD7EEFB) to Color(0xFF1A6CA0),
+    Color(0xFFDDF5E3) to Color(0xFF2E7D4F),
+    Color(0xFFEEE2FB) to Color(0xFF7B47B8),
+    Color(0xFFD5F3F1) to Color(0xFF1F7A72),
+    Color(0xFFFCE1EC) to Color(0xFFB23A6B),
+    Color(0xFFFDE2E0) to Color(0xFFB33A33),
+    Color(0xFFFBF2CF) to Color(0xFF8A6D00),
+)
+
+private val InitialsDark = listOf(
+    Color(0xFF3E2D23) to Color(0xFFF2A65A),
+    Color(0xFF0F3349) to Color(0xFF53BDEB),
+    Color(0xFF1C3A2B) to Color(0xFF7FD99B),
+    Color(0xFF34254A) to Color(0xFFC58AF9),
+    Color(0xFF123A3A) to Color(0xFF4FD1C5),
+    Color(0xFF3E1F2E) to Color(0xFFFF72A1),
+    Color(0xFF3F2020) to Color(0xFFFF8A80),
+    Color(0xFF3A3418) to Color(0xFFFFD54F),
+)
+
 val LightChatColors = ChatColors(
     wallpaper = Color(0xFFEFEAE2),
     doodle = Color(0xFF9C8E7A).copy(alpha = 0.10f),
-    bubbleOut = Color(0xFFD9FDD3),
+    bubbleOut = Color(0xFFD9EBFF),
     bubbleIn = Color(0xFFFFFFFF),
     onBubble = Color(0xFF111B21),
     metaOut = Color(0xFF667781),
     metaIn = Color(0xFF667781),
     tick = Color(0xFF8696A0),
-    tickRead = Color(0xFF53BDEB),
-    quoteOut = Color(0xFFCFF2C8),
+    tickRead = Azure.A500,
+    quoteOut = Color(0xFFC6DEF8),
     quoteIn = Color(0xFFF5F6F6),
     dateChip = Color(0xFFFFFFFF),
     onDateChip = Color(0xFF54656F),
     systemChip = Color(0xFFFFEECD),
     onSystemChip = Color(0xFF54656F),
-    unreadBadge = Color(0xFF25D366),
+    unreadBadge = Azure.A500,
     onUnreadBadge = Color(0xFFFFFFFF),
-    fab = Color(0xFF1DAA61),
+    fab = Azure.A500,
     onFab = Color(0xFFFFFFFF),
-    title = Color(0xFF1DAA61),
-    online = Color(0xFF25D366),
+    title = Azure.A500,
+    online = Azure.A500,
     missed = Color(0xFFEA0038),
-    selection = Color(0x3325D366),
+    selection = Azure.A500.copy(alpha = 0.2f),
     inputBar = Color(0xFFFFFFFF),
+    sendButton = Azure.A500,
+    onSendButton = Color(0xFFFFFFFF),
     avatarPlaceholder = Color(0xFFDFE5E7),
     onAvatarPlaceholder = Color(0xFFFFFFFF),
+    initials = InitialsLight,
     senderNames = SenderNamesLight,
 )
 
 val DarkChatColors = ChatColors(
     wallpaper = Color(0xFF0B141A),
     doodle = Color(0xFFFFFFFF).copy(alpha = 0.035f),
-    bubbleOut = Color(0xFF144D37),
-    bubbleIn = Color(0xFF202C33),
+    bubbleOut = Color(0xFF0E3A60),
+    bubbleIn = Color(0xFF23282B),
     onBubble = Color(0xFFE9EDEF),
     metaOut = Color(0xFFE9EDEF).copy(alpha = 0.6f),
     metaIn = Color(0xFF8696A0),
     tick = Color(0xFFE9EDEF).copy(alpha = 0.6f),
-    tickRead = Color(0xFF53BDEB),
-    quoteOut = Color(0xFF0E3B29),
-    quoteIn = Color(0xFF1A242A),
-    dateChip = Color(0xFF182229),
+    tickRead = Azure.A300,
+    quoteOut = Color(0xFF0A2C4A),
+    quoteIn = Color(0xFF1B2023),
+    dateChip = Color(0xFF1C2226),
     onDateChip = Color(0xFF8696A0),
-    systemChip = Color(0xFF182229),
+    systemChip = Color(0xFF1C2226),
     onSystemChip = Color(0xFFFFD279),
-    unreadBadge = Color(0xFF21C063),
+    unreadBadge = Azure.A300,
     onUnreadBadge = Color(0xFF0B141A),
-    fab = Color(0xFF21C063),
+    fab = Color(0xFFF0F2F5),
     onFab = Color(0xFF0B141A),
     title = Color(0xFFE9EDEF),
-    online = Color(0xFF21C063),
+    online = Azure.A300,
     missed = Color(0xFFF15C6D),
-    selection = Color(0x3321C063),
-    inputBar = Color(0xFF202C33),
+    selection = Azure.A300.copy(alpha = 0.2f),
+    inputBar = Color(0xFF1F2629),
+    sendButton = Color(0xFFF0F2F5),
+    onSendButton = Color(0xFF0B141A),
     avatarPlaceholder = Color(0xFF3B4A54),
     onAvatarPlaceholder = Color(0xFFAEBAC1),
+    initials = InitialsDark,
     senderNames = SenderNamesDark,
 )
 
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFF1DAA61),
+    primary = Azure.A500,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD8FDD2),
-    onPrimaryContainer = Color(0xFF0A3D24),
-    secondary = Color(0xFF008069),
+    primaryContainer = Azure.A50,
+    onPrimaryContainer = Azure.A700,
+    secondary = Azure.A600,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD8FDD2),
-    onSecondaryContainer = Color(0xFF15603E),
+    secondaryContainer = Color(0xFFD6E9FC),
+    onSecondaryContainer = Azure.A800,
     background = Color.White,
     onBackground = Color(0xFF111B21),
     surface = Color.White,
@@ -143,25 +190,25 @@ private val LightScheme = lightColorScheme(
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFF21C063),
-    onPrimary = Color(0xFF0B141A),
-    primaryContainer = Color(0xFF103629),
-    onPrimaryContainer = Color(0xFFD8FDD2),
-    secondary = Color(0xFF00A884),
-    onSecondary = Color(0xFF0B141A),
-    secondaryContainer = Color(0xFF103629),
-    onSecondaryContainer = Color(0xFFD8FDD2),
+    primary = Azure.A300,
+    onPrimary = Azure.A900,
+    primaryContainer = Azure.A800,
+    onPrimaryContainer = Azure.A100,
+    secondary = Azure.A300,
+    onSecondary = Azure.A900,
+    secondaryContainer = Color(0xFF1C3448),
+    onSecondaryContainer = Azure.A50,
     background = Color(0xFF0B141A),
     onBackground = Color(0xFFE9EDEF),
     surface = Color(0xFF0B141A),
     onSurface = Color(0xFFE9EDEF),
-    surfaceVariant = Color(0xFF202C33),
+    surfaceVariant = Color(0xFF1F2629),
     onSurfaceVariant = Color(0xFF8696A0),
     surfaceContainerLowest = Color(0xFF0B141A),
     surfaceContainerLow = Color(0xFF111B21),
-    surfaceContainer = Color(0xFF1F2C34),
-    surfaceContainerHigh = Color(0xFF202C33),
-    surfaceContainerHighest = Color(0xFF2A3942),
+    surfaceContainer = Color(0xFF1A2125),
+    surfaceContainerHigh = Color(0xFF1F2629),
+    surfaceContainerHighest = Color(0xFF2A3135),
     outline = Color(0xFF3B4A54),
     outlineVariant = Color(0xFF222D34),
     error = Color(0xFFF15C6D),

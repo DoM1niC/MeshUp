@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -62,11 +61,12 @@ import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.nav.Settings
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.launch
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 
 private enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     CHATS("Chats", Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
-    NEARBY("In der Nähe", Icons.Outlined.Hub, Icons.Filled.Hub),
     CALLS("Anrufe", Icons.Outlined.Call, Icons.Filled.Call),
+    NEARBY("In der Nähe", Icons.Outlined.Hub, Icons.Filled.Hub),
 }
 
 @Composable
@@ -119,8 +119,8 @@ fun HomeScreen() {
                     title = {
                         Text(
                             if (tab == Tab.CHATS) "MeshUp" else tab.label,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = if (tab == Tab.CHATS) 24.sp else 22.sp,
+                            fontWeight = if (tab == Tab.CHATS) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 26.sp,
                             color = if (tab == Tab.CHATS) colors.title else MaterialTheme.colorScheme.onSurface,
                         )
                     },
@@ -130,7 +130,7 @@ fun HomeScreen() {
                         }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Neue Gruppe") }, onClick = { menu = false; nav.open(SelectMembers()) })
                                 DropdownMenuItem(text = { Text("Kontakt hinzufügen") }, onClick = { menu = false; nav.open(AddContact()) })
                                 DropdownMenuItem(text = { Text("Mein QR-Code") }, onClick = { menu = false; nav.open(AddContact(scan = false)) })

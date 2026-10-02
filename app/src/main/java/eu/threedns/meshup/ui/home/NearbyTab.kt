@@ -268,7 +268,7 @@ private fun PeerRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            Avatar(avatar, AvatarList)
+            Avatar(avatar, AvatarList, name = name, colorKey = peer.key)
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)

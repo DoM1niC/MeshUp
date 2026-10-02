@@ -56,6 +56,7 @@ import eu.threedns.meshup.files.VideoInfo
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.ui.components.Format
 import java.util.Locale
+import eu.threedns.meshup.ui.theme.Azure
 
 /**
  * Vorschau vor dem Senden eines Fotos oder Videos mit Qualitätswahl.
@@ -145,7 +146,7 @@ fun MediaSendDialog(
                             value = caption,
                             onValueChange = { caption = it },
                             textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                            cursorBrush = SolidColor(Color(0xFF25D366)),
+                            cursorBrush = SolidColor(Azure.A300),
                             maxLines = 4,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -155,7 +156,7 @@ fun MediaSendDialog(
                         Modifier
                             .size(52.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF1DAA61))
+                            .background(Azure.A500)
                             .clickable { onSend(quality, caption.ifBlank { null }) },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.AutoMirrored.Filled.Send, "Senden", tint = Color.White) }
@@ -170,8 +171,8 @@ private fun QualityChip(label: String, detail: String, selected: Boolean, modifi
     Column(
         modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Color(0xFF103629) else Color(0xFF1F2C34))
-            .border(1.5.dp, if (selected) Color(0xFF25D366) else Color.Transparent, RoundedCornerShape(12.dp))
+            .background(if (selected) Azure.A800 else Color(0xFF1F2629))
+            .border(1.5.dp, if (selected) Azure.A300 else Color.Transparent, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -200,7 +201,7 @@ private fun details(q: MediaQuality, video: Boolean, info: VideoInfo?, originalS
             MediaQuality.LOW -> "Bis 1280 px — sehr schnell, auch über Bluetooth"
             MediaQuality.MEDIUM -> "Bis 1600 px — gute Qualität"
             MediaQuality.HIGH -> "Bis 2560 px — hohe Qualität"
-            MediaQuality.ORIGINAL -> "Unverändert als Datei (P2P, direkt von Gerät zu Gerät)"
+            MediaQuality.ORIGINAL -> "Unverändert als Datei, mit allen Metadaten (z. B. Aufnahmeort) — P2P von Gerät zu Gerät"
         }
     }
     val i = info ?: return "Video wird analysiert …"

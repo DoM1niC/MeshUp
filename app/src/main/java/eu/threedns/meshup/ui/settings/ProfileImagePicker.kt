@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +51,7 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 
 /** Bild wählen → zuschneiden → als [ImageEdit] melden. */
 class ImagePickerState(
@@ -107,6 +107,7 @@ fun EditableProfileHeader(
     bannerEdit: ImageEdit,
     onPick: (CropShape) -> Unit,
     onRemove: (CropShape) -> Unit,
+    group: Boolean = false,
 ) {
     val colors = MeshTheme.chat
     var avatarMenu by remember { mutableStateOf(false) }
@@ -121,7 +122,7 @@ fun EditableProfileHeader(
             Modifier
                 .fillMaxWidth()
                 .height(bannerHeight)
-                .background(Brush.linearGradient(listOf(colors.fab, colors.fab.copy(alpha = 0.55f))))
+                .background(Brush.linearGradient(listOf(colors.unreadBadge, colors.unreadBadge.copy(alpha = 0.55f))))
                 .clickable { bannerMenu = true },
         ) {
             val shown = newBanner ?: storedBanner
@@ -137,7 +138,7 @@ fun EditableProfileHeader(
                     .padding(8.dp)
                     .size(18.dp),
             )
-            DropdownMenu(expanded = bannerMenu, onDismissRequest = { bannerMenu = false }) {
+            MeshDropdownMenu(expanded = bannerMenu, onDismissRequest = { bannerMenu = false }) {
                 DropdownMenuItem(text = { Text("Banner auswählen und zuschneiden") }, onClick = { bannerMenu = false; onPick(CropShape.BANNER) })
                 if (newBanner != null || storedBanner != null) {
                     DropdownMenuItem(text = { Text("Banner entfernen") }, onClick = { bannerMenu = false; onRemove(CropShape.BANNER) })
@@ -158,7 +159,7 @@ fun EditableProfileHeader(
                     if (newAvatar != null) {
                         Image(newAvatar, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     } else {
-                        Avatar(avatarPath.takeIf { avatarEdit == ImageEdit.Keep }, 120.dp)
+                        Avatar(avatarPath.takeIf { avatarEdit == ImageEdit.Keep }, 120.dp, group = group)
                     }
                 }
                 Box(
@@ -169,7 +170,7 @@ fun EditableProfileHeader(
                         .clickable { avatarMenu = true },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.CameraAlt, "Profilbild ändern", tint = colors.onFab, modifier = Modifier.size(20.dp)) }
-                DropdownMenu(expanded = avatarMenu, onDismissRequest = { avatarMenu = false }) {
+                MeshDropdownMenu(expanded = avatarMenu, onDismissRequest = { avatarMenu = false }) {
                     DropdownMenuItem(text = { Text("Foto auswählen und zuschneiden") }, onClick = { avatarMenu = false; onPick(CropShape.AVATAR) })
                     if (newAvatar != null || (avatarPath != null && avatarEdit == ImageEdit.Keep)) {
                         DropdownMenuItem(text = { Text("Foto entfernen") }, onClick = { avatarMenu = false; onRemove(CropShape.AVATAR) })

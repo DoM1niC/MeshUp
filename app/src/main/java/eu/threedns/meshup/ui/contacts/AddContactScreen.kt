@@ -216,7 +216,7 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Avatar(profile.avatarPath, 72.dp)
+            Avatar(profile.avatarPath, 72.dp, name = profile.name, colorKey = container.myKey)
             Spacer(Modifier.height(10.dp))
             Text(profile.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text("MeshUp-Kontakt", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -400,7 +400,7 @@ fun ConfirmContactDialog(card: ContactCard, verified: Boolean, onDismiss: () -> 
     val shortId = remember(card.key) { formatShortId(shortIdOf(card.key.hexToBytes())) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Avatar(existing?.avatarPath, 64.dp) },
+        icon = { Avatar(existing?.avatarPath, 64.dp, name = existing?.displayName() ?: card.name, colorKey = card.key) },
         title = { Text(existing?.displayName() ?: card.name.ifBlank { "Unbekannt" }, textAlign = TextAlign.Center) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {

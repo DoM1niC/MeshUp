@@ -2,5 +2,5 @@
 <resources>
     <color name="window_background">#FFFFFFFF</color>
     <color name="call_background">#FF0B141A</color>
-    <color name="launcher_background">#FF1DAA61</color>
+    <color name="launcher_background">#FF0078D4</color>
 </resources>

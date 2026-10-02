@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import eu.threedns.meshup.ui.theme.Azure
 
 enum class CropShape(val aspect: Float, val circle: Boolean, val title: String) {
     AVATAR(1f, true, "Profilbild zuschneiden"),
@@ -191,7 +192,7 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
                 val sw = min((f.width / sc).roundToInt(), bitmap.width - sx).coerceAtLeast(1)
                 val sh = min((f.height / sc).roundToInt(), bitmap.height - sy).coerceAtLeast(1)
                 onDone(Bitmap.createBitmap(bitmap, sx, sy, sw, sh))
-            }) { Text("Fertig", color = Color(0xFF25D366)) }
+            }) { Text("Fertig", color = Azure.A300) }
         }
     }
 }

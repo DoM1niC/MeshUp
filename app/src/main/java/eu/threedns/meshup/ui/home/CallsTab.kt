@@ -38,6 +38,48 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.ContactInfo
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.sp
+import eu.threedns.meshup.data.db.CallRow
+import eu.threedns.meshup.ui.nav.AddContact
+import eu.threedns.meshup.ui.nav.NewChat
+
+/** Aufeinanderfolgende gleiche Anrufe mit derselben Person — WhatsApp zeigt sie als „Name (2)“. */
+private class CallGroup(val row: CallRow, val count: Int)
+
+private fun groupCalls(calls: List<CallRow>): List<CallGroup> {
+    val out = ArrayList<CallGroup>()
+    for (row in calls) {
+        val last = out.lastOrNull()
+        val c = row.call
+        val same = last != null && last.row.call.peerKey == c.peerKey && last.row.call.outgoing == c.outgoing &&
+            (last.row.call.status == CallStatus.MISSED) == (c.status == CallStatus.MISSED) &&
+            Format.isSameDay(last.row.call.startedAt, c.startedAt)
+        if (same) out[out.lastIndex] = CallGroup(last!!.row, last.count + 1) else out += CallGroup(row, 1)
+    }
+    return out
+}
+
+/** „Heute, 20:10“, „Gestern, 20:10“, „1. September, 20:10“. */
+private fun callTime(time: Long): String {
+    val now = java.util.Calendar.getInstance()
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = time }
+    val clock = Format.time(time)
+    if (Format.isSameDay(time, now.timeInMillis)) return "Heute, $clock"
+    if (Format.isSameDay(time, now.timeInMillis - 24 * 3600_000L)) return "Gestern, $clock"
+    val pattern = if (then.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR)) "d. MMMM" else "d. MMMM yyyy"
+    return java.text.SimpleDateFormat(pattern, java.util.Locale.GERMANY).format(java.util.Date(time)) + ", " + clock
+}
 
 @Composable
 fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
@@ -46,41 +88,41 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
     val peers by vm.peers.collectAsStateWithLifecycle()
     val online = peers.map { it.key }.toSet()
     val colors = MeshTheme.chat
+    val groups = remember(calls) { groupCalls(calls) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
         item {
-            Text(
-                "Anrufe laufen direkt von Gerät zu Gerät und funktionieren, wenn ihr per WLAN oder Bluetooth verbunden seid.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
+            Row(
+                Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                QuickCall(Icons.Outlined.Call, "Anrufen") { nav.open(NewChat(forCall = true)) }
+                QuickCall(Icons.Outlined.QrCodeScanner, "Hinzufügen") { nav.open(AddContact(scan = true)) }
+                QuickCall(Icons.Outlined.QrCode2, "Mein Code") { nav.open(AddContact(scan = false)) }
+            }
+        }
+        item {
+            Text(
+                "Letzte",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp),
             )
         }
         if (calls.isEmpty()) {
             item {
                 Text(
-                    "Noch keine Anrufe",
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                )
-            }
-        } else {
-            item {
-                Text(
-                    "Neueste",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 16.dp, bottom = 4.dp),
+                    "Noch keine Anrufe. Anrufe laufen direkt von Gerät zu Gerät, wenn ihr per WLAN oder Bluetooth verbunden seid.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
         }
-        items(calls, key = { it.call.id }) { row ->
+        items(groups, key = { it.row.call.id }) { group ->
+            val row = group.row
             val call = row.call
             val name = row.alias?.takeIf { it.isNotBlank() } ?: row.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(call.peerKey)
             val missed = call.status == CallStatus.MISSED && !call.outgoing
@@ -91,28 +133,28 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(row.avatarPath, AvatarList)
+                Avatar(row.avatarPath, AvatarList, name = name, colorKey = call.peerKey)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        name,
+                        if (group.count > 1) "$name (${group.count})" else name,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Normal,
                         color = if (missed) colors.missed else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val (icon, tint) = when {
-                            missed -> Icons.AutoMirrored.Filled.CallMissed to colors.missed
+                            missed -> Icons.AutoMirrored.Filled.CallReceived to colors.missed
                             call.outgoing -> Icons.AutoMirrored.Filled.CallMade to (if (call.status == CallStatus.COMPLETED) colors.online else colors.missed)
                             else -> Icons.AutoMirrored.Filled.CallReceived to colors.online
                         }
                         Icon(icon, null, Modifier.size(16.dp), tint = tint)
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            Format.listTime(call.startedAt).let { if (it.contains(':')) "Heute, $it" else "$it, ${Format.time(call.startedAt)}" } +
-                                if (call.durationSec > 0) " · ${Format.callDuration(call.durationSec)}" else "",
-                            style = MaterialTheme.typography.bodySmall,
+                            callTime(call.startedAt) + if (call.durationSec > 0) " · ${Format.callDuration(call.durationSec)}" else "",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -121,10 +163,31 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                     Icon(
                         Icons.Outlined.Call,
                         "Anrufen",
-                        tint = if (call.peerKey in online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (call.peerKey in online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
         }
+    }
+}
+
+/** Runder Schnellzugriff über der Anrufliste. */
+@Composable
+private fun QuickCall(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(56.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null) }
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
