@@ -154,6 +154,8 @@ class ChatRepository(
     suspend fun renameContact(key: String, alias: String?) {
         val c = contacts.get(key) ?: return
         contacts.upsert(c.copy(alias = alias?.trim()?.ifBlank { null }?.take(MAX_NAME), saved = true))
+        // Umbenennen speichert eine „unbekannte Nummer" – die Gegenseite erfährt es wie beim Hinzufügen.
+        if (!c.saved) outbox.announce(listOf(outbox.introduce(key)))
     }
 
     suspend fun setBlocked(key: String, blocked: Boolean) {
@@ -164,6 +166,7 @@ class ChatRepository(
     suspend fun setVerified(key: String) {
         val c = contacts.get(key) ?: return
         contacts.upsert(c.copy(verified = true, saved = true))
+        if (!c.saved) outbox.announce(listOf(outbox.introduce(key)))
     }
 
     /** Wie bei WhatsApp: der Chat bleibt, der Kontakt wird zur „unbekannten Nummer". */

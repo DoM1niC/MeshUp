@@ -510,7 +510,12 @@ class IncomingHandler(
             applyProfile(c, p.name, p.about, p.avatar, p.banner, p.version)
             storePushEndpoint(senderKey, p.pushEndpoint)
         }
-        if (!p.intro || c.saved) return
+        if (!p.intro) return
+        if (c.saved) {
+            // Hat uns gerade hinzugefügt und steht schon bei uns: jetzt darf er unsere laufenden Status sehen.
+            stories.shareActiveWith(senderKey)
+            return
+        }
         // Kontaktanfrage: Chat anlegen, damit sie in der Liste auftaucht (mit „Hinzufügen/Blockieren").
         val existed = conversations.get(senderKey) != null
         val conv = repo.ensureDirectConversation(senderKey)

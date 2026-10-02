@@ -153,6 +153,7 @@ class AppContainer(val app: Application) {
                 .drop(1)
                 .collect { runCatching { repository.onProfilePrivacyChanged() }.onFailure { Log.w("MeshUp", "Profil nach Datenschutz-Änderung", it) } }
         }
+        appScope.launch { stories.shareWithNewContacts() }
         // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
         appScope.launch {
             while (true) {

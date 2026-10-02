@@ -48,8 +48,13 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
 
     val mine: StateFlow<List<StoryEntity>> = stories.map { list -> list.filter { it.authorKey == myKey } }.state(emptyList())
 
-    val authors: StateFlow<List<AuthorStories>> = stories.map { list ->
-        list.filter { it.authorKey != myKey }
+    val savedContacts: StateFlow<List<ContactEntity>> =
+        c.db.contacts().observeSaved().map { list -> list.filter { !it.blocked } }.state(emptyList())
+
+    /** Wie bei WhatsApp: nur Status gespeicherter, nicht blockierter Kontakte – gelöschte verschwinden. */
+    val authors: StateFlow<List<AuthorStories>> = combine(stories, savedContacts) { list, saved ->
+        val visible = saved.mapTo(HashSet()) { it.key }
+        list.filter { it.authorKey != myKey && it.authorKey in visible }
             .groupBy { it.authorKey }
             .map { (key, own) -> AuthorStories(key, own.sortedBy { it.createdAt }, own.any { !it.viewed }, own.maxOf { it.createdAt }) }
             .sortedByDescending { it.latest }
@@ -57,9 +62,6 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
 
     val contacts: StateFlow<Map<String, ContactEntity>> =
         c.repository.allContacts().map { list -> list.associateBy { it.key } }.state(emptyMap())
-
-    val savedContacts: StateFlow<List<ContactEntity>> =
-        c.db.contacts().observeSaved().map { list -> list.filter { !it.blocked } }.state(emptyList())
 
     /** Wer meine Status angesehen hat, je Status (neueste zuerst). */
     val views: StateFlow<Map<String, List<StoryViewEntity>>> =

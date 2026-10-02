@@ -3,6 +3,7 @@ package eu.threedns.meshup.data
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.StoryEntity
@@ -12,6 +13,7 @@ import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.VideoPresets
+import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.Payload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -203,6 +207,71 @@ class StoryRepository(
         outbox.announce(ids)
     }
 
+    /**
+     * Laufende eigene Status an [key] nachliefern – wie bei WhatsApp sieht ein neuer Kontakt auch,
+     * was vor dem Hinzufügen gepostet wurde. Nur, wenn er sie nach [StoryPrivacy] sehen darf.
+     */
+    suspend fun shareActiveWith(key: String) {
+        if (key !in recipients()) return
+        val now = System.currentTimeMillis()
+        val ids = stories.byAuthor(myKey)
+            .filter { it.expiresAt - now >= MIN_RESEND_MS }
+            .sortedBy { it.createdAt }
+            .mapNotNull { s ->
+                val remaining = s.expiresAt - now
+                val payload = payloadOf(s, remaining) ?: return@mapNotNull null
+                outbox.seal(key, payload, messageId = Stories.envelopeTag(s.id), ttlMillis = remaining)
+            }
+        if (ids.isNotEmpty()) Log.i(TAG, "${ids.size} laufende Status an ${key.take(8)} nachgeliefert")
+        outbox.announce(ids)
+    }
+
+    /**
+     * Neu gespeicherte oder entsperrte Kontakte bekommen die laufenden Status nachgeliefert.
+     * Läuft, solange der Prozess lebt; der erste Stand gilt als bekannt.
+     */
+    suspend fun shareWithNewContacts() {
+        var known: Set<String>? = null
+        contacts.observeSaved()
+            .map { list -> list.filterNot { it.blocked }.map { it.key }.toSet() }
+            .distinctUntilChanged()
+            .collect { keys ->
+                val added = known?.let { keys - it }.orEmpty()
+                known = keys
+                for (key in added) runCatching { shareActiveWith(key) }.onFailure { Log.w(TAG, "Status nachliefern", it) }
+            }
+    }
+
+    /** Umschlag-Inhalt eines eigenen Status mit der verbleibenden Laufzeit. */
+    private suspend fun payloadOf(s: StoryEntity, remaining: Long): Payload.Story? = when (s.kind) {
+        StoryKind.TEXT -> Payload.Story(s.id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining)
+        StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
+            Payload.Story(s.id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining)
+        }
+        StoryKind.VIDEO -> videoOffer(s)?.let { offer ->
+            Payload.Story(s.id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining)
+        }
+        else -> null
+    }
+
+    /** Manifest des schon zerlegten Videos – die Blöcke liegen noch im eigenen Speicher. */
+    private suspend fun videoOffer(s: StoryEntity): FileOffer? {
+        val f = db.files().get(s.fileId ?: return null)?.takeIf { it.complete } ?: return null
+        return FileOffer(
+            fileId = f.fileId.hexToBytes(),
+            name = f.name,
+            mime = f.mime,
+            size = f.size,
+            chunkSize = f.chunkSize,
+            key = f.key,
+            hashes = f.hashes,
+            thumbnail = media.read(s.mediaPath),
+            width = s.width,
+            height = s.height,
+            durationMs = s.durationMs,
+        )
+    }
+
     private fun clean(text: String?): String? = text?.trim()?.take(Stories.MAX_TEXT)?.ifBlank { null }
 
     // ---------------------------------------------------------------- Empfangen
@@ -215,6 +284,9 @@ class StoryRepository(
         val now = System.currentTimeMillis()
         val ttl = s.expiresInMs.coerceAtMost(Stories.TTL_MS)
         if (ttl <= 0) return
+        // Nachgelieferte Status sind schon älter: das Alter ergibt sich aus der Restlaufzeit –
+        // ohne die Uhr des Absenders.
+        val postedAt = now - (Stories.TTL_MS - ttl)
         // Gleiche ID von jemand anderem: nicht verwerfen, sondern unter eigener ID ablegen.
         val existing = stories.get(s.id)
         if (existing != null && existing.authorKey == senderKey) return
@@ -249,7 +321,7 @@ class StoryRepository(
                 width = s.width.coerceIn(0, 10_000),
                 height = s.height.coerceIn(0, 10_000),
                 durationMs = s.durationMs.coerceIn(0, Stories.MAX_VIDEO_MS.toInt() * 2),
-                createdAt = now,
+                createdAt = postedAt,
                 sentAt = s.sentAt,
                 expiresAt = now + ttl,
             ),
@@ -292,6 +364,8 @@ class StoryRepository(
         private const val TAG = "Stories"
         private val ID = Regex("^[A-Za-z0-9-]{1,64}$")
         private const val AUTO_DOWNLOAD_BYTES = 30L * 1024 * 1024
+        /** Status, die gleich ablaufen, lohnen das Nachliefern nicht mehr. */
+        private const val MIN_RESEND_MS = 5 * 60_000L
 
         /** Die ID, die der Verfasser kennt (lokal ggf. mit „~absender"). */
         fun originalId(story: StoryEntity): String = story.id.substringBefore('~')

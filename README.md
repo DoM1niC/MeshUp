@@ -48,6 +48,8 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten; Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe
 - Wer den Status sieht: Meine Kontakte, außer …, nur teilen mit …; Videos kommen P2P in Blöcken
+- Neue Kontakte sehen auch laufende Status von vor dem Hinzufügen (mit ihrer Restlaufzeit);
+  gelöschte oder blockierte Kontakte verschwinden aus „Aktuelles"
 
 **Große Dateien & Videos (P2P)**
 - Dokumente und Videos bis 2 GB, in verschlüsselten Blöcken von Gerät zu Gerät
