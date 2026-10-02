@@ -35,6 +35,8 @@ const MAX_MESSAGE = 1024 * 1024;
 const HANDSHAKE_TIMEOUT_MS = 10000;
 const IDLE_TIMEOUT_MS = 90000;
 const PING_INTERVAL_MS = 30000;
+// Geräte pingen alle 30 s und antworten auf unsere Pings: so lange Stille heißt „weg" (Netzwechsel, Funkloch).
+const SILENT_TIMEOUT_MS = 75000;
 const TOKEN_TTL_MS = 20000;
 const DATA_IDLE_TIMEOUT_MS = 180000;
 const KEY_PATTERN = /^[0-9a-f]{64}$/;
@@ -133,6 +135,7 @@ class Client {
     this.tunnels = 0;
     this.connectTimes = [];
     this.closed = false;
+    this.lastReceived = Date.now();
     this.pinger = setInterval(() => this.send({ t: 'ping' }), PING_INTERVAL_MS);
     socket.setTimeout(IDLE_TIMEOUT_MS);
     socket.on('timeout', () => socket.destroy());
@@ -163,6 +166,7 @@ class Client {
       let size = 0;
       for (;;) {
         const plain = this.recv.decryptWithAd(EMPTY, await this.reader.readFrame());
+        this.lastReceived = Date.now();
         if (plain.length === 0) throw new Error('Leeres Stück');
         size += plain.length - 1;
         if (size > MAX_MESSAGE) throw new Error('Nachricht zu groß');
@@ -366,6 +370,14 @@ class Relay extends EventEmitter {
 
   sweep() {
     const now = Date.now();
+    // Eigene Pings zählen für socket.setTimeout als Aktivität – ein verschwundenes Gerät bliebe sonst
+    // minutenlang „online", und Tunnelanfragen an es liefen ins Leere.
+    for (const c of [...this.clients.values()]) {
+      if (now - c.lastReceived > SILENT_TIMEOUT_MS) {
+        this.log(`~ ${c.key.slice(0, 12)} antwortet nicht mehr`);
+        c.close();
+      }
+    }
     for (const [token, p] of this.pending) {
       if (p.expires < now) {
         p.sockets.forEach((s) => s.socket.destroy());
