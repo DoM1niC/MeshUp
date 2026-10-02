@@ -106,6 +106,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.ui.MotionDurationScale
+import kotlinx.coroutines.withContext
 
 /**
  * Status ansehen wie bei WhatsApp: Balken oben je Status, rechts tippen = weiter, links = zurück,
@@ -186,7 +188,11 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
                 return@LaunchedEffect
             }
             val left = (1f - progress.value).coerceAtLeast(0f)
-            progress.animateTo(1f, tween((Stories.IMAGE_SHOW_MS * left).toInt(), easing = LinearEasing))
+            // Der Takt ist eine Anzeigedauer, keine Animation: Mit „Animationen entfernen“ (Faktor 0)
+            // liefe er sonst sofort ab, und jeder Status schlösse sich gleich wieder.
+            withContext(RealTime) {
+                progress.animateTo(1f, tween((Stories.IMAGE_SHOW_MS * left).toInt(), easing = LinearEasing))
+            }
             onNext()
         }
     }
@@ -538,4 +544,9 @@ private fun StoryVideo(story: StoryEntity, paused: Boolean, onProgress: (Float) 
             }
         }
     }
+}
+
+/** Zeitmaß 1 für Abläufe, die nicht schneller werden dürfen, wenn Animationen ausgeschaltet sind. */
+private object RealTime : MotionDurationScale {
+    override val scaleFactor: Float = 1f
 }

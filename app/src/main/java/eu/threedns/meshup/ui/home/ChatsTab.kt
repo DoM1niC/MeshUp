@@ -70,6 +70,8 @@ import eu.threedns.meshup.ui.components.StatusTicks
 import eu.threedns.meshup.ui.nav.AddContact
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.StoryViewer
+import eu.threedns.meshup.ui.stories.StoryRingAvatar
 import eu.threedns.meshup.ui.theme.MeshTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.clickable
@@ -96,6 +98,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     val typing by vm.typing.collectAsStateWithLifecycle()
     val presence by vm.presence.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val storyRings by vm.storyRings.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
     val hits by vm.messageHits.collectAsStateWithLifecycle()
@@ -144,6 +147,9 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
             val id = row.conversation.id
             ChatRow(
                 row = row,
+                // Ring wie bei Instagram, solange der Kontakt Status hat; Tippen aufs Bild öffnet sie.
+                storyRing = row.conversation.peerKey?.let { storyRings[it] },
+                onStory = { row.conversation.peerKey?.let { nav.open(StoryViewer(it)) } },
                 // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“.
                 online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings),
                 typing = typingText(row, typing)?.let { stringResource(it) },
@@ -245,6 +251,8 @@ private fun SearchPill(query: String, onChange: (String) -> Unit) {
 @Composable
 private fun ChatRow(
     row: ChatListRow,
+    storyRing: List<Boolean>?,
+    onStory: () -> Unit,
     online: Boolean,
     typing: String?,
     selected: Boolean,
@@ -264,7 +272,11 @@ private fun ChatRow(
     ) {
         Box {
             val group = c.type == ConversationType.GROUP
-            Avatar(if (group) c.avatarPath else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
+            if (storyRing != null && !group) {
+                StoryRingAvatar(row.peerAvatar, row.title(), c.id, storyRing, AvatarList, onClick = onStory.takeIf { !selected })
+            } else {
+                Avatar(if (group) c.avatarPath else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
+            }
             if (selected) {
                 Icon(
                     Icons.Filled.CheckCircle,

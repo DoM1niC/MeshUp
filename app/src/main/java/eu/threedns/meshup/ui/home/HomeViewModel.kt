@@ -28,6 +28,30 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val typing = c.engine.typing
     val presence = c.engine.presence
     val unreadChats = stateOf(c.repository.unreadChats, 0)
+
+    /**
+     * Laufende Status je Kontakt (Schlüssel → gesehen?, zeitlich geordnet) – für den Ring um das Profilbild
+     * in der Chatliste. Wie im Status-Tab nur gespeicherte, nicht blockierte Kontakte; abgelaufene fallen
+     * spätestens nach einer Minute weg.
+     */
+    val storyRings: StateFlow<Map<String, List<Boolean>>> = stateOf(
+        kotlinx.coroutines.flow.combine(
+            c.stories.observeAll(),
+            c.db.contacts().observeSaved(),
+            kotlinx.coroutines.flow.flow {
+                while (true) {
+                    emit(System.currentTimeMillis())
+                    kotlinx.coroutines.delay(60_000)
+                }
+            },
+        ) { stories, saved, now ->
+            val visible = saved.filter { !it.blocked }.mapTo(HashSet()) { it.key }
+            stories.filter { it.expiresAt > now && it.authorKey in visible }
+                .groupBy { it.authorKey }
+                .mapValues { (_, list) -> list.sortedBy { it.createdAt }.map { it.viewed } }
+        },
+        emptyMap(),
+    )
     val relayStats = stateOf(c.db.envelopes().observeRelayStats(), RelayStats(0, 0))
     val outbox = stateOf(c.db.envelopes().observeOutboxCount(), 0)
     val tcpState: StateFlow<TransportState> = c.tcp.state

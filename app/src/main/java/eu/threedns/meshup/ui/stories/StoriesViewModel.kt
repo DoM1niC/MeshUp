@@ -40,9 +40,14 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** Null, bis die Datenbank geantwortet hat – der Betrachter soll nicht vorher schließen. */
+    /**
+     * Null, bis die Datenbank geantwortet hat – der Betrachter soll nicht vorher schließen. Schaut niemand
+     * mehr zu, verfällt der Stand (zurück auf null): Sonst sähe ein später geöffneter Betrachter (etwa aus
+     * der Chatliste) eine veraltete Liste ohne den neuen Status und schlösse sich sofort.
+     */
     val loadedStories: StateFlow<List<StoryEntity>?> =
-        combine(repo.observeAll(), clock) { list, now -> list.filter { it.expiresAt > now } }.state(null)
+        combine(repo.observeAll(), clock) { list, now -> list.filter { it.expiresAt > now } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), null)
 
     val stories: StateFlow<List<StoryEntity>> = loadedStories.map { it.orEmpty() }.state(emptyList())
 

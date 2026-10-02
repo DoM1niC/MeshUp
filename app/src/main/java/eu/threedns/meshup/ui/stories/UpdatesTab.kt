@@ -50,6 +50,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -201,15 +203,30 @@ private fun AuthorRow(a: AuthorStories, name: String, avatarPath: String?, onCli
     }
 }
 
+/** Farbverlauf ungesehener Status wie bei Instagram: von Gelb unten links über Orange und Pink zu Lila oben rechts. */
+private val STORY_GRADIENT = listOf(Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF), Color(0xFF4F5BD5))
+
 /**
- * Profilbild mit Status-Ring: ein Segment je Status, ungesehene in der Akzentfarbe, gesehene grau.
- * [seen] in zeitlicher Reihenfolge; eigene Status ([own]) immer farbig.
+ * Profilbild mit Status-Ring: ein Segment je Status, ungesehene im Instagram-Verlauf, gesehene grau.
+ * [seen] in zeitlicher Reihenfolge; eigene Status ([own]) immer farbig. [onClick] = Bild antippbar
+ * (z. B. in der Chatliste: Status öffnen).
  */
 @Composable
-fun StoryRingAvatar(path: String?, name: String?, colorKey: String, seen: List<Boolean>, size: Dp, own: Boolean = false) {
-    val accent = MeshTheme.accent.a500
+fun StoryRingAvatar(
+    path: String?,
+    name: String?,
+    colorKey: String,
+    seen: List<Boolean>,
+    size: Dp,
+    own: Boolean = false,
+    group: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
     val grey = MaterialTheme.colorScheme.outlineVariant
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+    val box = Modifier
+        .size(size)
+        .then(if (onClick != null) Modifier.clip(CircleShape).clickable(onClick = onClick) else Modifier)
+    Box(box, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val stroke = 2.5.dp.toPx()
             val n = seen.size.coerceAtLeast(1)
@@ -217,9 +234,10 @@ fun StoryRingAvatar(path: String?, name: String?, colorKey: String, seen: List<B
             val sweep = 360f / n - gap
             val inset = stroke / 2
             val diameter = min(this.size.width, this.size.height) - stroke
+            val colorful = Brush.linearGradient(STORY_GRADIENT, start = Offset(0f, this.size.height), end = Offset(this.size.width, 0f))
             seen.ifEmpty { listOf(true) }.forEachIndexed { i, s ->
                 drawArc(
-                    color = if (own || !s) accent else grey,
+                    brush = if (own || !s) colorful else SolidColor(grey),
                     startAngle = -90f + i * (sweep + gap) + gap / 2,
                     sweepAngle = sweep,
                     useCenter = false,
@@ -229,7 +247,7 @@ fun StoryRingAvatar(path: String?, name: String?, colorKey: String, seen: List<B
                 )
             }
         }
-        Avatar(path, size - 8.dp, name = name, colorKey = colorKey)
+        Avatar(path, size - 8.dp, group = group, name = name, colorKey = colorKey)
     }
 }
 
