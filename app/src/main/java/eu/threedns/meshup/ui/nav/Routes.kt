@@ -62,6 +62,10 @@ data class SendLocation(val conversationId: String) : NavKey
 @Serializable
 data object Privacy : NavKey
 
+/** „Verknüpfte Geräte“ (MeshUp Desktop); [pairUri] = gerade gescannter/geöffneter Kopplungslink. */
+@Serializable
+data class LinkedDevices(val pairUri: String? = null) : NavKey
+
 /** Unterseite der Einstellungen (siehe SettingsPages). */
 @Serializable
 data class SettingsPage(val page: String) : NavKey

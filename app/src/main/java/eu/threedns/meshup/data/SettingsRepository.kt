@@ -111,6 +111,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val mapPreviews = booleanPreferencesKey("privacy_map_previews")
         val reactionsDirect = booleanPreferencesKey("notify_reactions_direct")
         val reactionsGroup = booleanPreferencesKey("notify_reactions_group")
+        val linkedDesktops = stringPreferencesKey("linked_desktops")
     }
 
     private fun Preferences.toProfile() = MyProfile(
@@ -156,6 +157,11 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
 
     val settings: StateFlow<AppSettings> =
         store.data.map { it.toSettings() }.stateIn(scope, SharingStarted.Eagerly, initial.toSettings())
+
+    /** Verknüpfte Desktops als JSON (siehe LinkedDesktopStore). */
+    val linkedDesktopsJson: kotlinx.coroutines.flow.Flow<String?> = store.data.map { it[Keys.linkedDesktops] }
+
+    suspend fun updateLinkedDesktopsJson(transform: (String?) -> String) = edit { it[Keys.linkedDesktops] = transform(it[Keys.linkedDesktops]) }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
         store.edit { block(it) }

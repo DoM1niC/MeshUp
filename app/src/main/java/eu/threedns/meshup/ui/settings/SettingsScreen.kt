@@ -80,6 +80,8 @@ import eu.threedns.meshup.ui.nav.Privacy
 import eu.threedns.meshup.ui.nav.SettingsPage
 import kotlinx.coroutines.launch
 import androidx.core.net.toUri
+import androidx.compose.material.icons.outlined.Computer
+import eu.threedns.meshup.ui.nav.LinkedDevices
 
 /** Unterseiten der Einstellungen. */
 object SettingsPages {
@@ -139,6 +141,7 @@ fun SettingsScreen() {
             Spacer(Modifier.height(4.dp))
             CategoryRow(Icons.Outlined.Key, "Konto", "Kurz-ID, Schlüssel, Mein QR-Code") { nav.open(SettingsPage(SettingsPages.ACCOUNT)) }
             CategoryRow(Icons.Outlined.Lock, "Datenschutz", "Blockierte Kontakte, selbstlöschende Nachrichten") { nav.open(Privacy) }
+            CategoryRow(Icons.Outlined.Computer, "Verknüpfte Geräte", "MeshUp am Computer nutzen") { nav.open(LinkedDevices()) }
             CategoryRow(Icons.AutoMirrored.Outlined.Chat, "Chats", "Eingabe, Medienqualität beim Senden") { nav.open(SettingsPage(SettingsPages.CHATS)) }
             CategoryRow(Icons.Outlined.Palette, "Darstellung", "App-Design: Hell, Dunkel oder wie das System") { nav.open(SettingsPage(SettingsPages.APPEARANCE)) }
             CategoryRow(Icons.Outlined.Notifications, "Benachrichtigungen", "Nachrichten-, Gruppen- und Anruftöne") { nav.open(SettingsPage(SettingsPages.NOTIFICATIONS)) }

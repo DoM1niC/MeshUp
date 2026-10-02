@@ -62,6 +62,7 @@ import eu.threedns.meshup.ui.nav.Settings
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import eu.threedns.meshup.ui.nav.LinkedDevices
 
 private enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     CHATS("Chats", Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
@@ -134,6 +135,7 @@ fun HomeScreen() {
                                 DropdownMenuItem(text = { Text("Neue Gruppe") }, onClick = { menu = false; nav.open(SelectMembers()) })
                                 DropdownMenuItem(text = { Text("Kontakt hinzufügen") }, onClick = { menu = false; nav.open(AddContact()) })
                                 DropdownMenuItem(text = { Text("Mein QR-Code") }, onClick = { menu = false; nav.open(AddContact(scan = false)) })
+                                DropdownMenuItem(text = { Text("Verknüpfte Geräte") }, onClick = { menu = false; nav.open(LinkedDevices()) })
                                 DropdownMenuItem(text = { Text("Einstellungen") }, onClick = { menu = false; nav.open(Settings) })
                             }
                         }

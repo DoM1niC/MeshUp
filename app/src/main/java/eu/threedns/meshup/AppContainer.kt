@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import eu.threedns.meshup.desktop.DesktopBridge
 
 /** Handgemachte Abhängigkeiten — überschaubar genug ohne DI-Framework. */
 class AppContainer(val app: Application) {
@@ -81,6 +82,7 @@ class AppContainer(val app: Application) {
     val voicePlayer = VoicePlayer(app)
     val voiceRecorder = VoiceRecorder(app, media)
     val calls = CallManager(app, engine, repository, settings, notifier, voicePlayer)
+    val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId)
     val controller = MeshController(this)
 
     init {
@@ -90,6 +92,7 @@ class AppContainer(val app: Application) {
         runBlocking { identities.load() }
         engine.registerTransport(tcp)
         engine.registerTransport(ble)
+        desktop.start()
         appScope.launch {
             settings.settings
                 .map { Triple(it.lanEnabled, it.bluetoothEnabled, it.relayEnabled) }

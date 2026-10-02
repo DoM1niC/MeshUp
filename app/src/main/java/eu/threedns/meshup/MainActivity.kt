@@ -69,12 +69,16 @@ import eu.threedns.meshup.ui.nav.LocationView
 import eu.threedns.meshup.ui.nav.SendLocation
 import eu.threedns.meshup.ui.settings.SettingsPageScreen
 import eu.threedns.meshup.ui.nav.SettingsPage
+import eu.threedns.meshup.desktop.DesktopPairing
+import eu.threedns.meshup.ui.nav.LinkedDevices
+import eu.threedns.meshup.ui.settings.LinkedDevicesScreen
 
 /** Was von außen hereinkommt: Benachrichtigung, Einladungslink, NFC-Tag. */
 sealed interface AppEvent {
     data class OpenChat(val conversationId: String) : AppEvent
     data class ContactLink(val card: ContactCard, val verified: Boolean) : AppEvent
     data class JoinLink(val invite: GroupInvite) : AppEvent
+    data class DesktopLink(val uri: String) : AppEvent
 }
 
 class MainActivity : ComponentActivity() {
@@ -108,6 +112,10 @@ class MainActivity : ComponentActivity() {
             }
             Intent.ACTION_VIEW, NfcAdapter.ACTION_NDEF_DISCOVERED -> {
                 val data = intent.dataString ?: return
+                if (DesktopPairing.parse(data) != null) {
+                    events.trySend(AppEvent.DesktopLink(data))
+                    return
+                }
                 GroupInvite.parse(data)?.let {
                     events.trySend(AppEvent.JoinLink(it))
                     return
@@ -134,6 +142,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>) {
                 is AppEvent.OpenChat -> navigator.openChat(event.conversationId)
                 is AppEvent.ContactLink -> pendingCard = event
                 is AppEvent.JoinLink -> pendingInvite = event.invite
+                is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
             }
         }
     }
@@ -172,6 +181,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>) {
                 entry<MediaGallery> { MediaGalleryScreen(it.conversationId, it.title) }
                 entry<Privacy> { PrivacyScreen() }
                 entry<SettingsPage> { SettingsPageScreen(it.page) }
+                entry<LinkedDevices> { LinkedDevicesScreen(it.pairUri) }
                 entry<SendLocation> { SendLocationScreen(it.conversationId) }
                 entry<LocationView> { LocationViewScreen(it.messageId) }
             },
