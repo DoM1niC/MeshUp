@@ -35,6 +35,21 @@ val releaseSigning: ReleaseSigning? = listOf(
     ReleaseSigning(storeFile, values[1], values[2], values[3])
 }
 
+// Versionsnummer je Build: versionCode = Anzahl der Commits, versionName = 0.1.<versionCode>.
+// Daran erkennt die App neuere Nightlies (Update in der App). Die CI setzt MESHUP_VERSION_CODE,
+// lokal zählt git; ohne git (z. B. Quell-Archiv) gilt 1.
+fun git(vararg args: String): String? = runCatching {
+    providers.exec {
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrNull()?.takeIf { it.isNotEmpty() }
+
+val appVersionCode: Int = providers.environmentVariable("MESHUP_VERSION_CODE").orNull?.trim()?.toIntOrNull()
+    ?: git("rev-list", "--count", "HEAD")?.toIntOrNull()
+    ?: 1
+val gitCommit: String = git("rev-parse", "--short", "HEAD")?.takeIf { it.matches(Regex("[0-9a-f]{4,40}")) } ?: ""
+
 android {
     namespace = "eu.threedns.meshup"
     compileSdk = 37
@@ -45,11 +60,13 @@ android {
         // der Bluetooth-Transport läuft.
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = "0.1.$appVersionCode"
 
         vectorDrawables { useSupportLibrary = true }
         manifestPlaceholders["appLabel"] = "MeshUp"
+
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
 
     signingConfigs {
@@ -88,7 +105,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     packaging {
         resources {

@@ -86,16 +86,28 @@ jobs:
       - name: Unit-Tests + signierte Release-APK
         # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen)
         # gibt es seit AGP 9 nur noch für den Debug-Build-Typ.
+        # versionCode = Anzahl der Commits (dafür fetch-depth: 0), versionName =
+        # 0.1.<versionCode>; daran erkennt die App neuere Nightlies (Update in der App).
         run: |
+          set -euo pipefail
           chmod +x ./gradlew
+          MESHUP_VERSION_CODE=$(git rev-list --count HEAD)
+          export MESHUP_VERSION_CODE
+          echo "versionCode: $MESHUP_VERSION_CODE"
           ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
       - name: APK umbenennen
         id: apk
         run: |
           set -euo pipefail
+          if ! command -v jq >/dev/null; then
+            (sudo apt-get update -qq && sudo apt-get install -y -qq jq) \
+              || (apt-get update -qq && apt-get install -y -qq jq)
+          fi
           SHORT_SHA=$(git rev-parse --short HEAD)
-          VNAME=$(grep -E 'versionName *=' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          # Version so, wie Gradle sie ins APK geschrieben hat.
+          META=app/build/outputs/apk/release/output-metadata.json
+          VNAME=$(jq -r '.elements[0].versionName' "$META")
           NAME="meshup-nightly-${VNAME}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$NAME"
           ls -la "$NAME"

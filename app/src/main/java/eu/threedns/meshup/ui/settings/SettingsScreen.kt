@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ThemeMode
 import eu.threedns.meshup.files.MediaQuality
@@ -657,9 +658,8 @@ private fun StoragePage() {
 @Composable
 private fun HelpPage() {
     val context = LocalContext.current
-    val version = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
-    }
+    // „0.1.62 (3f2a1b9)“: Versionsnummer und Commit des Builds.
+    val version = BuildConfig.VERSION_NAME + BuildConfig.GIT_COMMIT.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
     PlainRow(
         "MeshUp $version",
         stringResource(R.string.settings_help_about),

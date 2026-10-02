@@ -196,6 +196,9 @@ Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
 ./gradlew :app:assembleRelease      # Release mit R8: app/build/outputs/apk/release/
 ```
 
+Versionsnummer: `versionCode` = Anzahl der Commits (`git rev-list --count HEAD`, die CI setzt
+`MESHUP_VERSION_CODE`), `versionName` = `0.1.<versionCode>`.
+
 ### Signatur
 
 Für eine eigene Release-Signatur `keystore.properties` anlegen (NICHT committen),
