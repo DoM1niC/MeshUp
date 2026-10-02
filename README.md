@@ -12,6 +12,8 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 - Einzel- und Gruppenchats, Antworten (wischen), Löschen für mich/alle, Kopieren, Nachrichteninfo
 - Häkchen wie gewohnt: 🕓 wartet · ✓ an ein Gerät übergeben · ✓✓ zugestellt · blaue ✓✓ gelesen
 - Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten
+- Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
+  Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck, mit Übersicht, wer wie reagiert hat
 - **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten und großen Dateien an
   mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
@@ -70,10 +72,18 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
   Pseudonym wiederkommt; Abgelehnte bekommen eine Rückmeldung
 
 **Datenschutz**
-- Wer Profilbild/Banner und Info sieht: Alle, Meine Kontakte, Niemand
+- **Online und zuletzt online** wie bei WhatsApp (gegenseitig): „online" heißt App geöffnet
+- Wer Profilbild/Banner und Info sieht: Alle, Meine Kontakte, Niemand – Änderungen wirken
+  bei verbundenen Geräten sofort
 - Lesebestätigungen und Tipp-Anzeige abschaltbar; wer mich zu Gruppen hinzufügen darf
 - Unbekannte Anrufer stummschalten, blockierte Kontakte, laufende Live-Standorte
 - Linkvorschauen und Kartenausschnitte (OpenStreetMap) einzeln abschaltbar
+
+**Am Computer (MeshUp Desktop)**
+- Electron-App unter [`desktop/`](desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
+  koppeln, dann Chats lesen und schreiben, reagieren, Fotos und Sprachnachrichten ansehen
+- Kein Server: Das Handy verbindet sich im selben Netz (WLAN/VPN) Noise-verschlüsselt mit
+  dem Computer und findet ihn per mDNS wieder; die Chats bleiben auf dem Handy
 
 **Netz**
 - Tab „In der Nähe": verbundene Geräte, Transportstatus, Weiterleitungs-Speicher

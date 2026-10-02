@@ -1,0 +1,72 @@
+{
+  "name": "meshup-desktop",
+  "productName": "MeshUp",
+  "version": "0.1.0",
+  "description": "MeshUp am Computer – verknüpftes Gerät für den MeshUp-Messenger; die Chats bleiben auf dem Handy",
+  "main": "src/main/main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "homepage": "https://git.3dns.eu/dom1nic/meshup",
+  "author": {
+    "name": "3DNS",
+    "email": "info@3dns.eu"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node tools/start.js",
+    "test": "node --test",
+    "serve": "node tools/serve.js",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "bonjour-service": "1.4.4",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "electron": "44.5.1",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "eu.threedns.meshup.desktop",
+    "productName": "MeshUp",
+    "copyright": "© 3DNS",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "src/**/*"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Network",
+      "icon": "src/assets/icon.png",
+      "synopsis": "Verknüpftes Gerät für den MeshUp-Messenger",
+      "maintainer": "3DNS <info@3dns.eu>"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "src/assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "MeshUp"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.social-networking",
+      "icon": "src/assets/icon.png"
+    }
+  }
+}
