@@ -22,6 +22,12 @@ interface DuplexStream : Closeable {
     val input: InputStream
     val output: OutputStream
     val description: String
+
+    /**
+     * Während eines Anrufs nur wenig im Sendepuffer des Systems halten: Bricht der Mobilfunk ein,
+     * stauten sich dort sonst Sekunden an Video vor dem Ton.
+     */
+    fun setRealtime(enabled: Boolean) = Unit
 }
 
 object FrameType {
@@ -66,6 +72,8 @@ class SecureLink private constructor(
     private val writeLock = Any()
 
     val description: String get() = stream.description
+
+    fun setRealtime(enabled: Boolean) = stream.setRealtime(enabled)
 
     /** Blockiert, bis der Frame geschrieben ist. Thread-sicher. */
     fun send(type: Int, body: ByteArray = EMPTY) {

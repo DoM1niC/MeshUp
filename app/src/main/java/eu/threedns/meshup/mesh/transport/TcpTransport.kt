@@ -52,7 +52,19 @@ class SocketStream(private val socket: Socket) : DuplexStream {
     override val description: String =
         "${socket.inetAddress?.hostAddress?.substringBefore('%')}:${socket.port}"
 
+    override fun setRealtime(enabled: Boolean) {
+        runCatching { socket.sendBufferSize = if (enabled) REALTIME_SEND_BUFFER else BULK_SEND_BUFFER }
+    }
+
     override fun close() = socket.close()
+
+    private companion object {
+        /** Linux verdoppelt den Wert; reicht für Ton und Video, staut aber kaum etwas auf. */
+        const val REALTIME_SEND_BUFFER = 16 * 1024
+
+        /** Nach dem Anruf wieder reichlich für Dateien (die automatische Anpassung bleibt aus). */
+        const val BULK_SEND_BUFFER = 512 * 1024
+    }
 }
 
 /**
