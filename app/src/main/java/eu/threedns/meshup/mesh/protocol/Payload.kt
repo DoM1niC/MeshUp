@@ -300,8 +300,19 @@ data class CallSignal(
         /** Bilder kommen mit wachsender Verzögerung an: bitte die Bitrate senken. */
         const val VIDEO_SLOW = 9
 
+        /**
+         * Nach einer Unterbrechung (neue Verbindung): Ich bin noch in diesem Anruf, [reason] = mein Stand
+         * ([STATE_WAITING] oder [STATE_CONNECTED]). Wer den Anruf nicht (mehr) hat, antwortet mit END.
+         * Ältere Versionen ignorieren es.
+         */
+        const val RESUME = 10
+
         const val REASON_DECLINED = 0
         const val REASON_BUSY = 1
+
+        /** RESUME: Es klingelt noch bzw. das Gespräch läuft. */
+        const val STATE_WAITING = 0
+        const val STATE_CONNECTED = 1
 
         /** VIDEO_OFF: Kamera ausgeschaltet bzw. nur pausiert (Anrufbildschirm verlassen, Bluetooth). */
         const val REASON_CAMERA_OFF = 0

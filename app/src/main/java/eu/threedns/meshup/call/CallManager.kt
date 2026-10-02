@@ -98,9 +98,18 @@ class CallManager(
         private set
     private var timeoutJob: Job? = null
     private var reconnectJob: Job? = null
+    private var reconnectTone: Job? = null
     private var routeJob: Job? = null
     private var ringback: ToneGenerator? = null
     private var startedAt = 0L
+
+    /** OFFER ist raus (beim Wecken per Push erst, sobald die Verbindung steht). */
+    private var offered = false
+
+    /** Zuletzt beendete Anrufe (ID → Status): Späte Signale dazu werden beantwortet statt übergangen. */
+    private val ended = object : LinkedHashMap<String, Int>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?) = size > 16
+    }
 
     /** Anrufbildschirm sichtbar — nur dann laufen Kamera und Bild. */
     private var uiVisible = false
@@ -113,8 +122,13 @@ class CallManager(
 
     init {
         engine.realtime = this
-        // Kamera, Senden und Vordergrunddienst folgen jeder Zustandsänderung.
-        scope.launch { _state.collect { updateVideo() } }
+        // Verbindungsüberwachung, Kamera, Senden und Vordergrunddienst folgen jeder Zustandsänderung.
+        scope.launch {
+            _state.collect { s ->
+                engine.setCallPeer(s?.takeIf { it.phase != CallPhase.ENDED }?.peerKey)
+                updateVideo()
+            }
+        }
     }
 
     // ---------------------------------------------------------------- Bedienung
@@ -163,6 +177,7 @@ class CallManager(
     private fun offer(callId: String, peerKey: String) {
         val video = _state.value?.video == true
         engine.sendCallSignal(peerKey, CallSignal(callId, CallSignal.OFFER, video = video))
+        offered = true
         startRouting()
         timeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS)
@@ -283,24 +298,38 @@ class CallManager(
         if (s.peerKey == peerKey) video?.receive(data)
     }
 
+    /**
+     * Verbindung zur Gegenseite neu da oder weg (abgerissen bzw. hängt). Bei einem Netzwechsel baut die
+     * Engine sofort einen neuen Weg auf; so lange zeigt der Anruf „Verbindung wird wiederhergestellt“.
+     */
     override fun onPeerLinkChanged(peerKey: String, connected: Boolean) {
         scope.launch {
             val s = _state.value ?: return@launch
             if (s.peerKey != peerKey || s.phase == CallPhase.ENDED) return@launch
-            if (connected) {
+            // Meldungen können sich überholen: Es zählt, wie es jetzt ist.
+            if (engine.isOnline(peerKey)) {
+                if (reconnectJob != null) Log.i(TAG, "Anruf wieder verbunden über ${engine.transportTo(peerKey)?.label}")
                 reconnectJob?.cancel()
+                reconnectJob = null
+                stopReconnectTone()
                 _state.update {
                     it?.copy(
                         phase = if (it.phase == CallPhase.RECONNECTING) CallPhase.CONNECTED else it.phase,
                         transport = engine.transportTo(peerKey),
                     )
                 }
+                if (connected) resync()
                 return@launch
             }
             if (s.phase == CallPhase.CONNECTED) _state.update { it?.copy(phase = CallPhase.RECONNECTING) }
-            reconnectJob?.cancel()
+            // Die Frist läuft ab dem ersten Abriss; weitere Meldungen verlängern sie nicht.
+            if (reconnectJob?.isActive == true) return@launch
+            Log.i(TAG, "Verbindung zum Anruf weg – suche neuen Weg")
             reconnectJob = launch {
-                delay(RECONNECT_GRACE_MS)
+                // Kurze Aussetzer ohne Piepen; danach hört man am Ohr, dass noch versucht wird.
+                delay(RECONNECT_TONE_AFTER_MS)
+                startReconnectTone()
+                delay(RECONNECT_GRACE_MS - RECONNECT_TONE_AFTER_MS)
                 if (!engine.isOnline(peerKey)) {
                     val connectedBefore = _state.value?.connectedAt != null
                     finish(if (connectedBefore) CallStatus.COMPLETED else CallStatus.FAILED, Strings.get(R.string.call_end_connection_lost))
@@ -309,10 +338,88 @@ class CallManager(
         }
     }
 
+    /**
+     * Neue Verbindung während eines Anrufs (Netzwechsel, Umstieg auf den Mesh-Node): Signale, die mit der
+     * alten verloren gingen, nachholen. Hat die Gegenseite den Anruf nicht mehr, legt sie per END auf.
+     */
+    private fun resync() {
+        val s = _state.value ?: return
+        when {
+            s.phase == CallPhase.ENDED -> Unit
+            s.outgoing && s.phase == CallPhase.CALLING -> {
+                if (offered) engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.OFFER, video = s.video))
+            }
+            else -> {
+                val state = if (s.connectedAt != null) CallSignal.STATE_CONNECTED else CallSignal.STATE_WAITING
+                engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.RESUME, state, video = s.video))
+                if (s.connectedAt != null) {
+                    // Kamera-Stand neu melden und gleich ein Schlüsselbild – was unterwegs war, ist verloren.
+                    cameraAnnounced = null
+                    video?.onNewPath()
+                    updateVideo()
+                }
+            }
+        }
+    }
+
+    private fun onResume(peerKey: String, signal: CallSignal) {
+        val s = _state.value
+        if (s == null || s.callId != signal.callId || s.peerKey != peerKey || s.phase == CallPhase.ENDED) {
+            replyEnded(peerKey, signal.callId)
+            return
+        }
+        val remoteConnected = signal.reason == CallSignal.STATE_CONNECTED
+        when {
+            // Das ACCEPT der Gegenseite ging verloren – sie hat längst angenommen.
+            s.outgoing && s.connectedAt == null && remoteConnected -> onAccepted(s, signal.video)
+            s.outgoing && s.phase == CallPhase.CALLING -> {
+                _state.update { it?.copy(phase = CallPhase.RINGING) }
+                startRingback()
+            }
+            // Unser ACCEPT ging verloren: noch einmal.
+            !s.outgoing && s.connectedAt != null && !remoteConnected ->
+                engine.sendCallSignal(peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
+            s.connectedAt != null -> video?.requestKeyframe()
+        }
+    }
+
+    /** Zu diesem Anruf kam noch etwas, obwohl er hier vorbei ist: Gegenseite soll auch auflegen. */
+    private fun replyEnded(peerKey: String, callId: String) {
+        Log.i(TAG, "Anruf ${callId.take(8)} ist hier schon beendet – Gegenseite legt auch auf")
+        val declined = ended[callId] == CallStatus.DECLINED
+        val reply = if (declined) CallSignal(callId, CallSignal.REJECT, CallSignal.REASON_DECLINED) else CallSignal(callId, CallSignal.END)
+        engine.sendCallSignal(peerKey, reply)
+    }
+
+    private fun startReconnectTone() {
+        if (_state.value?.phase != CallPhase.RECONNECTING || reconnectTone?.isActive == true) return
+        reconnectTone = scope.launch {
+            val tone = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 40) }.getOrNull() ?: return@launch
+            try {
+                while (_state.value?.phase == CallPhase.RECONNECTING) {
+                    tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 300)
+                    delay(RECONNECT_TONE_INTERVAL_MS)
+                }
+            } finally {
+                tone.release()
+            }
+        }
+    }
+
+    private fun stopReconnectTone() {
+        reconnectTone?.cancel()
+        reconnectTone = null
+    }
+
     private suspend fun handleSignal(peerKey: String, signal: CallSignal) {
         val s = _state.value
         when (signal.type) {
             CallSignal.OFFER -> {
+                // Nach einer Unterbrechung erneut angeboten, hier aber schon vorbei (z. B. abgelehnt).
+                if (signal.callId in ended || (s != null && s.callId == signal.callId && s.phase == CallPhase.ENDED)) {
+                    replyEnded(peerKey, signal.callId)
+                    return
+                }
                 if (s != null) {
                     if (s.callId != signal.callId) {
                         engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY))
@@ -359,16 +466,8 @@ class CallManager(
                 startRingback()
             }
             CallSignal.ACCEPT -> if (s != null && s.callId == signal.callId && s.outgoing && s.connectedAt == null) {
-                stopRingback()
-                if (s.video && !signal.video) {
-                    // Ältere Version ohne Video: als Sprachanruf weiter.
-                    releaseVideo()
-                    _state.update { it?.copy(video = false, cameraOn = false) }
-                    toast(R.string.video_peer_unsupported)
-                } else if (s.video) {
-                    _state.update { it?.copy(remoteCameraOn = true) }
-                }
-                connect()
+                // Angenommen, als hier schon aufgelegt war: Die Gegenseite soll nicht allein weitertelefonieren.
+                if (s.phase == CallPhase.ENDED) replyEnded(peerKey, signal.callId) else onAccepted(s, signal.video)
             }
             CallSignal.REJECT -> if (s != null && s.callId == signal.callId) {
                 val busy = signal.reason == CallSignal.REASON_BUSY
@@ -390,7 +489,21 @@ class CallManager(
             }
             CallSignal.KEYFRAME -> if (s != null && s.callId == signal.callId) video?.requestKeyframe()
             CallSignal.VIDEO_SLOW -> if (s != null && s.callId == signal.callId) video?.onRemoteSlow()
+            CallSignal.RESUME -> onResume(peerKey, signal)
         }
+    }
+
+    private fun onAccepted(s: CallState, remoteVideo: Boolean) {
+        stopRingback()
+        if (s.video && !remoteVideo) {
+            // Ältere Version ohne Video: als Sprachanruf weiter.
+            releaseVideo()
+            _state.update { it?.copy(video = false, cameraOn = false) }
+            toast(R.string.video_peer_unsupported)
+        } else if (s.video) {
+            _state.update { it?.copy(remoteCameraOn = true) }
+        }
+        connect()
     }
 
     // ---------------------------------------------------------------- Ablauf
@@ -504,8 +617,11 @@ class CallManager(
         if (s.phase == CallPhase.ENDED) return
         timeoutJob?.cancel()
         reconnectJob?.cancel()
+        reconnectJob = null
+        stopReconnectTone()
         routeJob?.cancel()
         stopRingback()
+        offered = false
         audio?.stop()
         audio = null
         releaseVideo()
@@ -517,6 +633,7 @@ class CallManager(
 
         val duration = s.connectedAt?.let { ((System.currentTimeMillis() - it) / 1000).toInt() } ?: 0
         val finalStatus = if (s.connectedAt != null) CallStatus.COMPLETED else status
+        ended[s.callId] = finalStatus
         scope.launch {
             repo.logCall(CallEntity(s.callId, s.peerKey, s.outgoing, startedAt, duration, finalStatus, video = s.video))
             if (!s.outgoing && finalStatus == CallStatus.MISSED) {
@@ -542,6 +659,9 @@ class CallManager(
         private const val RING_TIMEOUT_MS = 45_000L
         /** Schlafendes Gegenüber per Push wecken: so lange auf die Verbindung warten. */
         private const val WAKE_TIMEOUT_MS = 25_000L
-        private const val RECONNECT_GRACE_MS = 15_000L
+        /** So lange nach dem ersten Abriss wird ein neuer Weg gesucht (Netzwechsel, Funkloch). */
+        private const val RECONNECT_GRACE_MS = 45_000L
+        private const val RECONNECT_TONE_AFTER_MS = 2_000L
+        private const val RECONNECT_TONE_INTERVAL_MS = 2_500L
     }
 }

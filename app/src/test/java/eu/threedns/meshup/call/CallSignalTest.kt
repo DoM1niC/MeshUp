@@ -30,6 +30,14 @@ class CallSignalTest {
     }
 
     @Test
+    fun resumeIsJustAnUnknownTypeForOldVersions() {
+        val signal = CallSignal("c1", CallSignal.RESUME, CallSignal.STATE_CONNECTED, video = true)
+        val bytes = Codec.cbor.encodeToByteArray(CallSignal.serializer(), signal)
+        assertEquals(OldCallSignal("c1", CallSignal.RESUME, CallSignal.STATE_CONNECTED), Codec.cbor.decodeFromByteArray(OldCallSignal.serializer(), bytes))
+        assertEquals(signal, Codec.cbor.decodeFromByteArray(CallSignal.serializer(), bytes))
+    }
+
+    @Test
     fun acceptFromOldVersionMeansNoVideo() {
         val bytes = Codec.cbor.encodeToByteArray(OldCallSignal.serializer(), OldCallSignal("c1", CallSignal.ACCEPT))
         assertFalse(Codec.cbor.decodeFromByteArray(CallSignal.serializer(), bytes).video)

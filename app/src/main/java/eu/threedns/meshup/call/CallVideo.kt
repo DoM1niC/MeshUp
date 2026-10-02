@@ -43,6 +43,7 @@ class CallVideo(
     @Volatile private var sending = false
     @Volatile private var keyframeWanted = false
     @Volatile private var slowReported = false
+    @Volatile private var newPath = false
 
     // Ab hier nur im Encoder-Thread.
     private val failedEncoders = HashSet<String>()
@@ -83,6 +84,16 @@ class CallVideo(
     /** Bei der Gegenseite kommen die Bilder immer später an: Bitrate senken. */
     fun onRemoteSlow() {
         slowReported = true
+    }
+
+    /**
+     * Neuer Weg zur Gegenseite (Netzwechsel, Funkloch überstanden): mit voller Bitrate und einem
+     * Schlüsselbild weiter. Die Drosselung galt der toten Verbindung; ist auch die neue knapp,
+     * meldet die Gegenseite das gleich wieder.
+     */
+    fun onNewPath() {
+        newPath = true
+        keyframeWanted = true
     }
 
     private fun onCameraFrame(image: ImageProxy) {
@@ -134,6 +145,13 @@ class CallVideo(
     }
 
     private fun adapt(enc: H264Encoder, p: VideoProfile, now: Long) {
+        if (newPath) {
+            newPath = false
+            if (bitrate < p.bitrate) {
+                bitrate = p.bitrate
+                enc.setBitrate(bitrate)
+            }
+        }
         if (slowReported) {
             slowReported = false
             lower(enc, p, now)
