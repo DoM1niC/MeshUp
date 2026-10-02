@@ -295,7 +295,8 @@ class FirstUrlTest {
         assertNull(firstUrl("www.kein-link"))
         assertNull(firstUrl("www."))
         assertNull(firstUrl("Mail an info@www.example.com"))
-        assertNull(firstUrl("foo.www.example.com"))
+        // Eine Subdomain vor „www.“ ist eine ganz normale Domain.
+        assertEquals("https://foo.www.example.com", firstUrl("foo.www.example.com"))
     }
 
     @Test
@@ -328,5 +329,36 @@ class LinkPreviewTest {
         assertNotEquals(a, a.copy(image = null))
         assertNotEquals(a, a.copy(title = "Anders"))
         assertEquals(a.copy(image = null), a.copy(image = null))
+    }
+}
+
+class BareDomainTest {
+    @Test
+    fun domainsWithKnownTldWithoutScheme() {
+        assertEquals("https://3dns.eu", firstUrl("Schau mal auf 3dns.eu"))
+        assertEquals("https://3dns.eu/kontakt", firstUrl("Siehe 3dns.eu/kontakt."))
+        assertEquals("https://git.3dns.eu:220/x?y=1", firstUrl("git.3dns.eu:220/x?y=1"))
+        assertEquals("https://müller-bau.de", firstUrl("Bei müller-bau.de gibt es das"))
+        assertEquals("https://Example.COM", firstUrl("(Example.COM)"))
+        assertEquals("https://example.co.uk", firstUrl("example.co.uk!"))
+    }
+
+    @Test
+    fun noFalsePositives() {
+        assertNull(firstUrl("Das ist z.B. so, d.h. ok"))
+        assertNull(firstUrl("Schick mir bild.jpg und notizen.txt"))
+        assertNull(firstUrl("Version 1.2.3 und 192.168.1.1"))
+        assertNull(firstUrl("Mail an anna@3dns.eu"))
+        assertNull(firstUrl("example.community"))
+        assertNull(firstUrl("meshup://join?g=1&n=3dns.eu"))
+    }
+
+    @Test
+    fun findsAllLinksWithRanges() {
+        val text = "Erst 3dns.eu, dann https://example.com/a) und meshup://add?k=x"
+        val links = LinkFinder.findAll(text)
+        assertEquals(listOf("https://3dns.eu", "https://example.com/a", "meshup://add?k=x"), links.map { it.url })
+        assertEquals("3dns.eu", text.substring(links[0].start, links[0].end))
+        assertEquals("https://example.com/a", text.substring(links[1].start, links[1].end))
     }
 }

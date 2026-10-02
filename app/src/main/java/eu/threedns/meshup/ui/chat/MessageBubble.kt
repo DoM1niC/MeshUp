@@ -106,6 +106,7 @@ import eu.threedns.meshup.data.db.ReactionEntity
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
+import eu.threedns.meshup.net.LinkFinder
 
 private val TailSize = 8.dp
 private val BubbleRadius = 8.dp
@@ -151,19 +152,19 @@ class BubbleShape(private val outgoing: Boolean, private val tail: Boolean) : Sh
 
 fun senderColor(key: String, palette: List<Color>): Color = palette[(key.hashCode() and 0x7fffffff) % palette.size]
 
-private val UrlRegex = Regex("""(https?://[^\s]+|meshup://add\?[^\s]+)""")
-
+/** Links im Text anklickbar machen — auch „3dns.eu“ oder „www.…“ ohne Schema (siehe [LinkFinder]). */
 fun linkify(text: String, linkColor: Color): AnnotatedString = buildAnnotatedString {
     var last = 0
-    for (match in UrlRegex.findAll(text)) {
-        append(text.substring(last, match.range.first))
+    for (link in LinkFinder.findAll(text)) {
+        if (link.start < last) continue
+        append(text.substring(last, link.start))
         withLink(
             LinkAnnotation.Url(
-                match.value,
+                link.url,
                 TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
             ),
-        ) { append(match.value) }
-        last = match.range.last + 1
+        ) { append(text.substring(link.start, link.end)) }
+        last = link.end
     }
     append(text.substring(last))
 }

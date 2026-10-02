@@ -21,59 +21,8 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.nio.charset.Charset
 
-/**
- * Kandidaten für Links: beliebiges Schema mit „://“ oder „www.“ ohne Schema.
- * Fremde Schemata werden mitgefunden, damit nichts aus ihrem Inneren — etwa
- * „www.“ im Namen eines meshup://-Links — als eigener Link durchgeht.
- */
-private val URL_CANDIDATE = Regex(
-    """(?<![\p{L}\p{N}+.-])([a-z][a-z0-9+.-]*)://[^\s\p{Z}\p{Cc}\p{Cf}\p{So}<>"]+""" +
-        """|(?<![\p{L}\p{N}_./@-])www\.[^\s\p{Z}\p{Cc}\p{Cf}\p{So}<>"]+""",
-    RegexOption.IGNORE_CASE,
-)
-
-/** Zeichen am Ende, die fast nie zur URL gehören. */
-private const val TRAILING_PUNCTUATION = ".,!?:;'\"»«“”„‘’‚‹›…"
-
-/**
- * Erste http(s)-URL in einem Chattext. „www.example.com“ ohne Schema wird zu
- * „https://www.example.com“. Satz- und Anführungszeichen am Ende gehören nicht
- * dazu, eine „)“ nur, wenn sie eine „(“ in der URL schließt. Andere Schemata
- * (meshup://, ftp://) werden übersprungen.
- */
-fun firstUrl(text: String): String? {
-    for (match in URL_CANDIDATE.findAll(text)) {
-        val scheme = match.groups[1]?.value?.lowercase()
-        if (scheme != null && scheme != "http" && scheme != "https") continue
-        val raw = trimTrailing(match.value)
-        val url = if (scheme == null) "https://$raw" else scheme + raw.substring(scheme.length)
-        val host = hostOf(url) ?: continue
-        // Hinter „www.“ muss noch mindestens „name.tld“ folgen.
-        val plausible = if (scheme == null) host.indexOf('.', 4) in 5 until host.length - 1 else host.any { it.isLetterOrDigit() }
-        if (plausible) return url
-    }
-    return null
-}
-
-/** Entfernt Satzzeichen am Ende; „)“ und „]“ nur, wenn sie in der URL nichts schließen. */
-private fun trimTrailing(candidate: String): String {
-    var extraParens = candidate.count { it == ')' } - candidate.count { it == '(' }
-    var extraBrackets = candidate.count { it == ']' } - candidate.count { it == '[' }
-    var end = candidate.length
-    while (end > 0) {
-        when (candidate[end - 1]) {
-            in TRAILING_PUNCTUATION -> Unit
-            ')' -> if (extraParens > 0) extraParens-- else break
-            ']' -> if (extraBrackets > 0) extraBrackets-- else break
-            else -> break
-        }
-        end--
-    }
-    return candidate.substring(0, end)
-}
-
 /** Host einer absoluten URL: klein geschrieben, ohne Benutzer, Port und Punkt am Ende. */
-private fun hostOf(url: String): String? {
+internal fun hostOf(url: String): String? {
     val start = url.indexOf("://").takeIf { it > 0 }?.plus(3) ?: return null
     val end = url.indexOfAny(charArrayOf('/', '?', '#'), start).let { if (it < 0) url.length else it }
     val hostAndPort = url.substring(start, end).substringAfterLast('@')
