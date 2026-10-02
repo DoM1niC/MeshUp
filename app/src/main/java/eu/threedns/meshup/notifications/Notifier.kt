@@ -34,6 +34,7 @@ import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.util.Strings
 
 class Notifier(
     private val context: Context,
@@ -50,21 +51,21 @@ class Notifier(
         val nm = context.getSystemService(NotificationManager::class.java)
         // Wie bei WhatsApp getrennt: Ton, Vibration, Licht und Priorität stellt man je Kanal in Android ein.
         nm.deleteNotificationChannel(LEGACY_CHANNEL_MESSAGES)
-        val direct = NotificationChannel(CHANNEL_DIRECT, "Einzelchats", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Neue Nachrichten und Kontaktanfragen"
+        val direct = NotificationChannel(CHANNEL_DIRECT, Strings.get(R.string.notif_channel_direct), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = Strings.get(R.string.notif_channel_direct_desc)
             enableVibration(true)
             enableLights(true)
         }
-        val groups = NotificationChannel(CHANNEL_GROUPS, "Gruppenchats", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Neue Nachrichten in Gruppen"
+        val groups = NotificationChannel(CHANNEL_GROUPS, Strings.get(R.string.notif_channel_groups), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = Strings.get(R.string.notif_channel_groups_desc)
             enableVibration(true)
             enableLights(true)
         }
-        val reactions = NotificationChannel(CHANNEL_REACTIONS, "Reaktionen", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "Reaktionen auf deine Nachrichten"
+        val reactions = NotificationChannel(CHANNEL_REACTIONS, Strings.get(R.string.notif_channel_reactions), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = Strings.get(R.string.notif_channel_reactions_desc)
         }
-        val calls = NotificationChannel(CHANNEL_CALLS, "Anrufe", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Klingeln bei eingehenden Anrufen"
+        val calls = NotificationChannel(CHANNEL_CALLS, Strings.get(R.string.notif_channel_calls), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = Strings.get(R.string.notif_channel_calls_desc)
             setSound(
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
                 AudioAttributes.Builder()
@@ -75,17 +76,17 @@ class Notifier(
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 800, 600, 800, 600)
         }
-        val ongoing = NotificationChannel(CHANNEL_ONGOING_CALL, "Laufende Anrufe", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        val ongoing = NotificationChannel(CHANNEL_ONGOING_CALL, Strings.get(R.string.notif_channel_ongoing_calls), NotificationManager.IMPORTANCE_DEFAULT).apply {
             setSound(null, null)
             enableVibration(false)
         }
-        val missed = NotificationChannel(CHANNEL_MISSED, "Verpasste Anrufe", NotificationManager.IMPORTANCE_DEFAULT)
-        val service = NotificationChannel(CHANNEL_SERVICE, "Verbindungsdienst", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "Hält die Verbindung zu Geräten in der Nähe aufrecht"
+        val missed = NotificationChannel(CHANNEL_MISSED, Strings.get(R.string.notif_channel_missed_calls), NotificationManager.IMPORTANCE_DEFAULT)
+        val service = NotificationChannel(CHANNEL_SERVICE, Strings.get(R.string.notif_channel_service), NotificationManager.IMPORTANCE_MIN).apply {
+            description = Strings.get(R.string.notif_channel_service_desc)
             setShowBadge(false)
         }
-        val live = NotificationChannel(CHANNEL_LIVE_LOCATION, "Live-Standort", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Solange du deinen Live-Standort teilst"
+        val live = NotificationChannel(CHANNEL_LIVE_LOCATION, Strings.get(R.string.notif_channel_live_location), NotificationManager.IMPORTANCE_LOW).apply {
+            description = Strings.get(R.string.notif_channel_live_location_desc)
             setShowBadge(false)
         }
         nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, live))
@@ -131,10 +132,10 @@ class Notifier(
         val conversationId = conv.id
         val unread = list
         val isGroup = conv.type == ConversationType.GROUP
-        val title = if (isGroup) conv.title ?: "Gruppe" else contactName(conv.peerKey!!)
+        val title = if (isGroup) conv.title ?: Strings.get(R.string.data_group) else contactName(conv.peerKey!!)
         val profile = settings.profile.value
         val me = Person.Builder()
-            .setName("Du")
+            .setName(Strings.get(R.string.data_you))
             .setKey("me")
             .setIcon(personIcon(profile.name, profile.name, profile.avatarPath))
             .build()
@@ -152,17 +153,17 @@ class Notifier(
                 .build()
         }
         if (unread.isEmpty()) {
-            style.addMessage(fallbackText ?: "Neue Aktivität", System.currentTimeMillis(), person(conv.peerKey ?: conv.id))
+            style.addMessage(fallbackText ?: Strings.get(R.string.notif_new_activity), System.currentTimeMillis(), person(conv.peerKey ?: conv.id))
         }
         for (m in unread) {
             val text = when (m.kind) {
-                MessageKind.IMAGE -> "📷 " + (m.text ?: "Foto")
-                MessageKind.VOICE -> "🎤 Sprachnachricht (${formatDuration(m.mediaDuration / 1000)})"
+                MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
+                MessageKind.VOICE -> "🎤 " + Strings.get(R.string.notif_voice_message_duration, formatDuration(m.mediaDuration / 1000))
                 MessageKind.FILE -> {
                     val f = m.fileId?.let { db.files().get(it) }
-                    (if (f?.mime?.startsWith("video/") == true) "🎬 " else "📎 ") + (m.text ?: f?.name ?: "Datei")
+                    (if (f?.mime?.startsWith("video/") == true) "🎬 " else "📎 ") + (m.text ?: f?.name ?: Strings.get(R.string.data_file))
                 }
-                MessageKind.LOCATION -> if (m.liveUntil > 0) "📍 Live-Standort" else "📍 Standort"
+                MessageKind.LOCATION -> "📍 " + Strings.get(if (m.liveUntil > 0) R.string.data_live_location else R.string.data_location)
                 else -> m.text ?: ""
             }
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).
@@ -195,12 +196,12 @@ class Notifier(
                 .putExtra(EXTRA_CONVERSATION, conversationId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val replyAction = NotificationCompat.Action.Builder(R.drawable.ic_reply, "Antworten", replyIntent)
-            .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Nachricht").build())
+        val replyAction = NotificationCompat.Action.Builder(R.drawable.ic_reply, Strings.get(R.string.notif_action_reply), replyIntent)
+            .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(Strings.get(R.string.notif_reply_label)).build())
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
             .setShowsUserInterface(false)
             .build()
-        val readAction = NotificationCompat.Action.Builder(R.drawable.ic_done_all, "Als gelesen markieren", readIntent)
+        val readAction = NotificationCompat.Action.Builder(R.drawable.ic_done_all, Strings.get(R.string.notif_action_mark_read), readIntent)
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
             .setShowsUserInterface(false)
             .build()
@@ -236,16 +237,22 @@ class Notifier(
         return NotificationCompat.Builder(context, CHANNEL_LIVE_LOCATION)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
-            .setContentTitle("Live-Standort wird geteilt")
+            .setContentTitle(Strings.get(R.string.notif_live_location_title))
             .setContentText(
-                (if (chats == 1) "In einem Chat" else "In $chats Chats") +
-                    if (until > 0) " bis ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale.GERMANY).format(java.util.Date(until))}" else "",
+                Strings.plural(R.plurals.notif_live_location_chats, chats, chats).let { where ->
+                    if (until > 0) {
+                        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale.getDefault()).format(java.util.Date(until))
+                        Strings.get(R.string.notif_live_location_until, where, time)
+                    } else {
+                        where
+                    }
+                },
             )
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_LOCATION_SHARING)
-            .addAction(0, "Beenden", stop)
+            .addAction(0, Strings.get(R.string.notif_action_stop), stop)
             .build()
     }
 
@@ -270,8 +277,14 @@ class Notifier(
         val notification = NotificationCompat.Builder(context, CHANNEL_REACTIONS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
-            .setContentTitle(if (isGroup) conv.title ?: "Gruppe" else who)
-            .setContentText("${if (isGroup) "$who: " else ""}Hat mit $emoji auf „${preview.take(60)}“ reagiert")
+            .setContentTitle(if (isGroup) conv.title ?: Strings.get(R.string.data_group) else who)
+            .setContentText(
+                if (isGroup) {
+                    Strings.get(R.string.notif_reaction_group, who, emoji, preview.take(60))
+                } else {
+                    Strings.get(R.string.notif_reaction, emoji, preview.take(60))
+                },
+            )
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setAutoCancel(true)
@@ -316,7 +329,7 @@ class Notifier(
             .setSmallIcon(R.drawable.ic_call)
             .setColor(BRAND_COLOR)
             .setContentTitle(name)
-            .setContentText("Eingehender MeshUp-Sprachanruf")
+            .setContentText(Strings.get(R.string.notif_incoming_call))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setFullScreenIntent(fullScreen, true)
@@ -377,7 +390,7 @@ class Notifier(
             .setSmallIcon(R.drawable.ic_call_missed)
             .setColor(BRAND_COLOR)
             .setLargeIcon(avatarPath?.let { loadCircle(it) })
-            .setContentTitle("Verpasster Sprachanruf")
+            .setContentTitle(Strings.get(R.string.data_call_missed))
             .setContentText(name)
             .setWhen(time)
             .setShowWhen(true)
@@ -399,18 +412,18 @@ class Notifier(
         )
         val text = buildString {
             append(
-                when (peers) {
-                    0 -> "Suche nach Geräten in der Nähe …"
-                    1 -> "1 Gerät verbunden"
-                    else -> "$peers Geräte verbunden"
+                if (peers == 0) {
+                    Strings.get(R.string.notif_service_searching)
+                } else {
+                    Strings.plural(R.plurals.notif_service_connected, peers, peers)
                 },
             )
-            if (relayed > 0) append(" · $relayed Nachrichten für andere unterwegs")
+            if (relayed > 0) append(" · ").append(Strings.plural(R.plurals.notif_service_relaying, relayed, relayed))
         }
         return NotificationCompat.Builder(context, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
-            .setContentTitle("MeshUp ist aktiv")
+            .setContentTitle(Strings.get(R.string.notif_service_title))
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

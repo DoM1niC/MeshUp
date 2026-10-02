@@ -3,11 +3,13 @@ package eu.threedns.meshup.data
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.CipherState
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -73,7 +75,7 @@ object AccountBackup {
     @Serializable
     private data class Pseudonym(val key: String, val privateKey: String)
 
-    class WrongPasswordException : IOException("Falsches Passwort oder keine MeshUp-Kontodatei")
+    class WrongPasswordException : IOException(Strings.get(R.string.data_backup_wrong_password))
 
     // ---------------------------------------------------------------- Export
 
@@ -203,7 +205,7 @@ object AccountBackup {
                         val entry = zip.nextEntry ?: break
                         val name = entry.name
                         // Keine Pfade außerhalb des Zielordners (Zip-Slip).
-                        if (name.contains("..") || name.startsWith("/")) throw IOException("Ungültiger Eintrag $name")
+                        if (name.contains("..") || name.startsWith("/")) throw IOException(Strings.get(R.string.data_backup_invalid_entry, name))
                         when {
                             name == "manifest.json" -> manifest = json.decodeFromString(Manifest.serializer(), zip.readBytes().decodeToString())
                             name == "keys/identity.key" -> identity = zip.readBytes()
@@ -226,13 +228,13 @@ object AccountBackup {
                         }
                     }
                 }
-                val m = manifest ?: throw IOException("Datei unvollständig (kein Manifest)")
-                val key = identity ?: throw IOException("Datei unvollständig (kein Schlüssel)")
-                if (m.format > VERSION) throw IOException("Die Datei stammt aus einer neueren MeshUp-Version")
-                if (m.dbVersion > eu.threedns.meshup.data.db.DB_VERSION) throw IOException("Die Datei stammt aus einer neueren MeshUp-Version – bitte erst aktualisieren")
-                if (KeyPair.fromPrivate(key).publicKey.toHex() != m.publicKey) throw IOException("Schlüssel passt nicht zum Konto")
+                val m = manifest ?: throw IOException(Strings.get(R.string.data_backup_no_manifest))
+                val key = identity ?: throw IOException(Strings.get(R.string.data_backup_no_key))
+                if (m.format > VERSION) throw IOException(Strings.get(R.string.data_backup_newer_version))
+                if (m.dbVersion > eu.threedns.meshup.data.db.DB_VERSION) throw IOException(Strings.get(R.string.data_backup_newer_version_update))
+                if (KeyPair.fromPrivate(key).publicKey.toHex() != m.publicKey) throw IOException(Strings.get(R.string.data_backup_key_mismatch))
                 val db = File(dir, "db/$DB_NAME")
-                if (!db.exists()) throw IOException("Datei unvollständig (keine Datenbank)")
+                if (!db.exists()) throw IOException(Strings.get(R.string.data_backup_no_database))
 
                 // Schlüssel mit dem Keystore dieses Geräts versiegeln.
                 File(dir, "identity.bin").writeBytes(container.identityStore.encrypt(key))
@@ -398,16 +400,16 @@ object AccountBackup {
         init {
             val magic = ByteArray(MAGIC.size)
             runCatching { source.readFully(magic) }.onFailure { throw WrongPasswordException() }
-            if (!magic.contentEquals(MAGIC)) throw IOException("Keine MeshUp-Kontodatei")
+            if (!magic.contentEquals(MAGIC)) throw IOException(Strings.get(R.string.data_backup_not_account_file))
             val version = source.readUnsignedByte()
-            if (version > VERSION) throw IOException("Die Datei stammt aus einer neueren MeshUp-Version")
+            if (version > VERSION) throw IOException(Strings.get(R.string.data_backup_newer_version))
             val memory = source.readInt()
             val iterations = source.readInt()
             val parallelism = source.readUnsignedByte()
-            if (memory !in 8 * 1024..1024 * 1024 || iterations !in 1..20 || parallelism !in 1..8) throw IOException("Ungültige Datei")
+            if (memory !in 8 * 1024..1024 * 1024 || iterations !in 1..20 || parallelism !in 1..8) throw IOException(Strings.get(R.string.data_backup_invalid_file))
             val salt = ByteArray(16).also { source.readFully(it) }
             cipher = CipherState(deriveKey(password, salt, memory, iterations, parallelism))
-            if (!next()) throw IOException("Datei unvollständig")
+            if (!next()) throw IOException(Strings.get(R.string.data_backup_incomplete))
         }
 
         /** Nächstes Stück lesen; false am Ende. */
@@ -416,9 +418,9 @@ object AccountBackup {
             val len = try {
                 source.readInt()
             } catch (e: java.io.EOFException) {
-                throw IOException("Datei unvollständig – wurde sie ganz kopiert?")
+                throw IOException(Strings.get(R.string.data_backup_truncated))
             }
-            if (len !in 16..MAX_CHUNK) throw IOException("Ungültige Datei")
+            if (len !in 16..MAX_CHUNK) throw IOException(Strings.get(R.string.data_backup_invalid_file))
             val flag = source.readUnsignedByte()
             val sealed = ByteArray(len).also { source.readFully(it) }
             chunk = try {

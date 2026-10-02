@@ -1,5 +1,9 @@
 package eu.threedns.meshup.location
 
+import eu.threedns.meshup.R
+import eu.threedns.meshup.data.AppTexts
+import eu.threedns.meshup.data.TextSource
+import eu.threedns.meshup.util.Strings
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.net.URLEncoder
@@ -15,8 +19,8 @@ import kotlin.math.sinh
 /** Kachel-URL des OSM-Standardstils, Platzhalter {z}, {x}, {y}. */
 const val OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
-/** Quellenangabe, die bei jeder Karte aus OSM-Daten sichtbar sein muss. */
-const val OSM_ATTRIBUTION = "© OpenStreetMap-Mitwirkende"
+/** Quellenangabe, die bei jeder Karte aus OSM-Daten sichtbar sein muss (in der Sprache der App). */
+val OSM_ATTRIBUTION: String get() = Strings.get(R.string.loc_svc_osm_attribution)
 
 /** Lizenz- und Urheberseite, auf die die Quellenangabe verweist. */
 const val OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"
@@ -80,14 +84,18 @@ object MapTiles {
         OSM_TILE_URL.replace("{z}", zoom.toString()).replace("{x}", x.toString()).replace("{y}", y.toString())
 }
 
-/** Deutsche Schreibweise mit fünf Nachkommastellen (≈ 1 m): „51,05040° N, 13,73730° O“. */
-fun formatCoordinates(lat: Double, lon: Double): String =
-    "${formatAxis(lat, "N", "S")}, ${formatAxis(lon, "O", "W")}"
+/**
+ * Fünf Nachkommastellen (≈ 1 m) in der Schreibweise der Sprache: „51,05040° N, 13,73730° O“
+ * auf Deutsch, „51.05040° N, 13.73730° E“ auf Englisch.
+ */
+fun formatCoordinates(lat: Double, lon: Double, texts: TextSource = AppTexts, locale: Locale = Locale.getDefault()): String =
+    formatAxis(lat, locale, texts.get(R.string.loc_svc_north), texts.get(R.string.loc_svc_south)) + ", " +
+        formatAxis(lon, locale, texts.get(R.string.loc_svc_east), texts.get(R.string.loc_svc_west))
 
-private fun formatAxis(value: Double, positive: String, negative: String): String {
-    val text = "%.5f".format(Locale.GERMANY, abs(value))
-    // Was auf null gerundet wird, bekommt kein „S“ oder „W“.
-    val hemisphere = if (value < 0 && text.any { it in '1'..'9' }) negative else positive
+private fun formatAxis(value: Double, locale: Locale, positive: String, negative: String): String {
+    val text = "%.5f".format(locale, abs(value))
+    // Was auf null gerundet wird, bekommt kein „S“ oder „W“ (Ziffern je nach Sprache auch nicht-lateinisch).
+    val hemisphere = if (value < 0 && text.any { it.isDigit() && it.digitToInt() != 0 }) negative else positive
     return "$text° $hemisphere"
 }
 

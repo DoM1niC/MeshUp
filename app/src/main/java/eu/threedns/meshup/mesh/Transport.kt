@@ -1,6 +1,9 @@
 package eu.threedns.meshup.mesh
 
+import androidx.annotation.StringRes
+import eu.threedns.meshup.R
 import eu.threedns.meshup.mesh.link.DuplexStream
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -8,10 +11,14 @@ import kotlinx.coroutines.flow.StateFlow
  * beide über TCP. Beide Seiten einer Verbindung müssen ihr dieselbe Priorität
  * geben, sonst schließt bei Doppelverbindungen jede Seite eine andere.
  */
-enum class TransportKind(val label: String, val medium: Int) {
-    LAN("WLAN", 2),
-    DIRECT("Direkt", 2),
-    BLUETOOTH("Bluetooth", 1),
+enum class TransportKind(@StringRes val labelRes: Int, val medium: Int) {
+    LAN(R.string.mesh_transport_lan, 2),
+    DIRECT(R.string.mesh_transport_direct, 2),
+    BLUETOOTH(R.string.mesh_transport_bluetooth, 1),
+    ;
+
+    /** Name für die Oberfläche, in der Sprache der App. */
+    val label: String get() = Strings.get(labelRes)
 }
 
 enum class TransportFix { GRANT_PERMISSION, ENABLE_BLUETOOTH }

@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texte aus Daten, Benachrichtigungen und Diensten (außerhalb von Compose). -->
+<resources>
+    <!-- Allgemein -->
+    <string name="data_you">Du</string>
+    <string name="data_you_object">dich</string>
+    <string name="data_group">Gruppe</string>
+    <string name="data_anonymous">Anonym</string>
+    <string name="data_anonymous_member">%1$s (anonym)</string>
+    <string name="data_photo">Foto</string>
+    <string name="data_voice_message">Sprachnachricht</string>
+    <string name="data_location">Standort</string>
+    <string name="data_live_location">Live-Standort</string>
+    <string name="data_file">Datei</string>
+
+    <!-- Selbstlöschende Nachrichten -->
+    <string name="data_timer_off">Aus</string>
+    <plurals name="data_timer_minutes">
+        <item quantity="one">%d Minute</item>
+        <item quantity="other">%d Minuten</item>
+    </plurals>
+    <plurals name="data_timer_hours">
+        <item quantity="one">%d Stunde</item>
+        <item quantity="other">%d Stunden</item>
+    </plurals>
+    <plurals name="data_timer_days">
+        <item quantity="one">%d Tag</item>
+        <item quantity="other">%d Tage</item>
+    </plurals>
+    <!-- Dauer im Satz „… verschwinden nach …“ (Dativ) -->
+    <plurals name="data_timer_after_days">
+        <item quantity="one">%d Tag</item>
+        <item quantity="other">%d Tagen</item>
+    </plurals>
+    <string name="data_timer_on_you">Du hast selbstlöschende Nachrichten aktiviert. Neue Nachrichten verschwinden nach %1$s.</string>
+    <string name="data_timer_on_other">%1$s hat selbstlöschende Nachrichten aktiviert. Neue Nachrichten verschwinden nach %2$s.</string>
+    <string name="data_timer_off_you">Du hast selbstlöschende Nachrichten deaktiviert.</string>
+    <string name="data_timer_off_other">%1$s hat selbstlöschende Nachrichten deaktiviert.</string>
+
+    <!-- Systemnachrichten in Gruppen und Chats -->
+    <string name="data_sys_group_created_you">Du hast die Gruppe „%1$s“ erstellt</string>
+    <string name="data_sys_group_renamed_you">Du hast den Gruppennamen in „%1$s“ geändert</string>
+    <string name="data_sys_members_added_you">Du hast %1$s hinzugefügt</string>
+    <string name="data_sys_group_icon_changed_you">Du hast das Gruppenbild geändert</string>
+    <string name="data_sys_group_icon_removed_you">Du hast das Gruppenbild entfernt</string>
+    <string name="data_sys_member_removed_you">Du hast %1$s entfernt</string>
+    <string name="data_sys_member_removed_banned_you">Du hast %1$s entfernt und gesperrt</string>
+    <string name="data_sys_member_banned_you">Du hast %1$s gesperrt</string>
+    <string name="data_sys_member_unbanned_you">Du hast die Sperre für %1$s aufgehoben</string>
+    <string name="data_sys_group_left_you">Du hast die Gruppe verlassen</string>
+    <string name="data_sys_join_requested">Beitrittsanfrage gesendet — du wirst aufgenommen, sobald ein Admin erreichbar ist.</string>
+    <string name="data_sys_join_requested_anonymous">Du trittst anonym als „%1$s“ bei. Beitrittsanfrage gesendet — du wirst aufgenommen, sobald ein Admin erreichbar ist.</string>
+    <string name="data_sys_contact_added_you">%1$s hat dich als Kontakt hinzugefügt</string>
+    <string name="data_sys_group_joined_you">Du bist der Gruppe „%1$s“ beigetreten</string>
+    <string name="data_sys_group_added_you">%1$s hat dich zur Gruppe „%2$s“ hinzugefügt</string>
+    <string name="data_sys_group_renamed">%1$s hat den Gruppennamen in „%2$s“ geändert</string>
+    <string name="data_sys_group_icon_changed">%1$s hat das Gruppenbild geändert</string>
+    <string name="data_sys_group_icon_removed">%1$s hat das Gruppenbild entfernt</string>
+    <string name="data_sys_members_added">%1$s hat %2$s hinzugefügt</string>
+    <string name="data_sys_members_removed">%1$s hat %2$s entfernt</string>
+    <string name="data_sys_members_removed_banned">%1$s hat %2$s entfernt und gesperrt</string>
+    <string name="data_sys_member_left">%1$s hat die Gruppe verlassen</string>
+    <string name="data_sys_member_joined_link">%1$s ist über den Einladungslink beigetreten</string>
+    <string name="data_sys_join_rejected_banned">Beitritt abgelehnt — du bist in dieser Gruppe gesperrt.</string>
+    <string name="data_sys_join_rejected_invalid_link">Beitritt abgelehnt — der Einladungslink ist ungültig oder wurde zurückgesetzt.</string>
+
+    <!-- Anrufe im Chatverlauf -->
+    <string name="data_call_no_answer">Keine Antwort</string>
+    <string name="data_call_missed">Verpasster Sprachanruf</string>
+    <string name="data_call_declined">Abgelehnt</string>
+    <string name="data_call_declined_incoming">Sprachanruf abgelehnt</string>
+    <string name="data_call_failed">Anruf fehlgeschlagen</string>
+    <string name="data_call_voice">Sprachanruf</string>
+
+    <!-- Senden und Weiterleiten -->
+    <string name="data_error_anonymous_large_files">In anonymen Gruppen sind große Dateien nicht möglich</string>
+    <string name="data_error_image_gone">Bild ist nicht mehr vorhanden</string>
+    <string name="data_error_voice_gone">Sprachnachricht ist nicht mehr vorhanden</string>
+    <string name="data_error_file_gone">Datei ist nicht mehr vorhanden</string>
+    <string name="data_error_file_incomplete">Datei erst vollständig laden, dann weiterleiten</string>
+    <string name="data_progress_preparing">Wird vorbereitet</string>
+    <string name="data_progress_compressing_video">Video wird komprimiert</string>
+    <string name="data_progress_compress_failed">Komprimieren nicht möglich — sende Original</string>
+
+    <!-- Konto übertragen -->
+    <string name="data_backup_wrong_password">Falsches Passwort oder keine MeshUp-Kontodatei</string>
+    <string name="data_backup_invalid_entry">Ungültiger Eintrag %1$s</string>
+    <string name="data_backup_no_manifest">Datei unvollständig (kein Manifest)</string>
+    <string name="data_backup_no_key">Datei unvollständig (kein Schlüssel)</string>
+    <string name="data_backup_newer_version">Die Datei stammt aus einer neueren MeshUp-Version</string>
+    <string name="data_backup_newer_version_update">Die Datei stammt aus einer neueren MeshUp-Version – bitte erst aktualisieren</string>
+    <string name="data_backup_key_mismatch">Schlüssel passt nicht zum Konto</string>
+    <string name="data_backup_no_database">Datei unvollständig (keine Datenbank)</string>
+    <string name="data_backup_not_account_file">Keine MeshUp-Kontodatei</string>
+    <string name="data_backup_invalid_file">Ungültige Datei</string>
+    <string name="data_backup_incomplete">Datei unvollständig</string>
+    <string name="data_backup_truncated">Datei unvollständig – wurde sie ganz kopiert?</string>
+
+    <!-- Benachrichtigungskanäle -->
+    <string name="notif_channel_direct">Einzelchats</string>
+    <string name="notif_channel_direct_desc">Neue Nachrichten und Kontaktanfragen</string>
+    <string name="notif_channel_groups">Gruppenchats</string>
+    <string name="notif_channel_groups_desc">Neue Nachrichten in Gruppen</string>
+    <string name="notif_channel_reactions">Reaktionen</string>
+    <string name="notif_channel_reactions_desc">Reaktionen auf deine Nachrichten</string>
+    <string name="notif_channel_calls">Anrufe</string>
+    <string name="notif_channel_calls_desc">Klingeln bei eingehenden Anrufen</string>
+    <string name="notif_channel_ongoing_calls">Laufende Anrufe</string>
+    <string name="notif_channel_missed_calls">Verpasste Anrufe</string>
+    <string name="notif_channel_service">Verbindungsdienst</string>
+    <string name="notif_channel_service_desc">Hält die Verbindung zu Geräten in der Nähe aufrecht</string>
+    <string name="notif_channel_live_location">Live-Standort</string>
+    <string name="notif_channel_live_location_desc">Solange du deinen Live-Standort teilst</string>
+
+    <!-- Benachrichtigungen -->
+    <string name="notif_new_activity">Neue Aktivität</string>
+    <string name="notif_voice_message_duration">Sprachnachricht (%1$s)</string>
+    <string name="notif_action_reply">Antworten</string>
+    <string name="notif_reply_label">Nachricht</string>
+    <string name="notif_action_mark_read">Als gelesen markieren</string>
+    <string name="notif_live_location_title">Live-Standort wird geteilt</string>
+    <plurals name="notif_live_location_chats">
+        <item quantity="one">In einem Chat</item>
+        <item quantity="other">In %d Chats</item>
+    </plurals>
+    <string name="notif_live_location_until">%1$s bis %2$s</string>
+    <string name="notif_action_stop">Beenden</string>
+    <string name="notif_reaction">Hat mit %1$s auf „%2$s“ reagiert</string>
+    <string name="notif_reaction_group">%1$s: Hat mit %2$s auf „%3$s“ reagiert</string>
+    <string name="notif_incoming_call">Eingehender MeshUp-Sprachanruf</string>
+    <string name="notif_service_title">MeshUp ist aktiv</string>
+    <string name="notif_service_searching">Suche nach Geräten in der Nähe …</string>
+    <plurals name="notif_service_connected">
+        <item quantity="one">%d Gerät verbunden</item>
+        <item quantity="other">%d Geräte verbunden</item>
+    </plurals>
+    <plurals name="notif_service_relaying">
+        <item quantity="one">%d Nachricht für andere unterwegs</item>
+        <item quantity="other">%d Nachrichten für andere unterwegs</item>
+    </plurals>
+
+    <!-- Dateien und Medien -->
+    <string name="files_quality_low">Niedrig</string>
+    <string name="files_quality_medium">Mittel</string>
+    <string name="files_quality_high">Hoch</string>
+    <string name="files_quality_original">Original</string>
+    <string name="files_error_too_large">Datei zu groß (höchstens 2 GB)</string>
+    <string name="files_error_empty">Leere Datei</string>
+    <string name="files_save_failed">Speichern fehlgeschlagen</string>
+    <string name="files_saved_to_gallery">In der Galerie gespeichert (%1$s)</string>
+    <string name="files_saved_in">Gespeichert in %1$s</string>
+
+    <!-- MeshUp am Computer -->
+    <string name="desktop_default_name">Computer</string>
+    <string name="desktop_error_pairing_rejected">Der Computer hat die Kopplung abgelehnt — QR-Code abgelaufen?</string>
+    <string name="desktop_error_no_address">Keine Adresse im QR-Code</string>
+    <string name="desktop_error_no_key">Kein Desktop-Schlüssel</string>
+    <string name="desktop_error_unexpected_key">Unerwarteter Desktop-Schlüssel</string>
+    <string name="desktop_deleted_own">Du hast diese Nachricht gelöscht</string>
+    <string name="desktop_deleted">Diese Nachricht wurde gelöscht</string>
+    <string name="desktop_error_chat_missing">Chat fehlt</string>
+    <string name="desktop_error_no_text">Kein Text</string>
+    <string name="desktop_error_send_failed">Senden nicht möglich</string>
+    <string name="desktop_error_message_missing">Nachricht fehlt</string>
+    <string name="desktop_error_unknown_request">Unbekannte Anfrage</string>
+    <string name="desktop_error_generic">Fehler</string>
+    <string name="desktop_error_chat_not_found">Chat nicht gefunden</string>
+    <string name="desktop_error_message_not_found">Nachricht nicht gefunden</string>
+    <string name="desktop_error_phone_only">Nur auf dem Handy verfügbar</string>
+    <string name="desktop_error_file_missing">Datei nicht vorhanden</string>
+    <string name="desktop_error_file_too_large">Datei zu groß</string>
+
+    <!-- Standort und Karten -->
+    <string name="loc_svc_osm_attribution">© OpenStreetMap-Mitwirkende</string>
+    <string name="loc_svc_north">N</string>
+    <string name="loc_svc_south">S</string>
+    <string name="loc_svc_east">O</string>
+    <string name="loc_svc_west">W</string>
+
+    <!-- Verbindungen (Tab „In der Nähe“) -->
+    <string name="mesh_transport_lan">WLAN</string>
+    <string name="mesh_transport_direct">Direkt</string>
+    <string name="mesh_transport_bluetooth">Bluetooth</string>
+    <string name="mesh_ble_off">Bluetooth ist aus</string>
+    <string name="mesh_permission_missing">Berechtigung fehlt</string>
+    <string name="mesh_ble_unsupported">Kein Bluetooth LE</string>
+    <string name="mesh_ble_l2cap_unavailable">L2CAP nicht verfügbar</string>
+    <string name="mesh_ble_visible_searching">Sichtbar und suchend</string>
+    <string name="mesh_ble_searching">Suchend</string>
+    <string name="mesh_ble_searching_only">Nur suchend (Werbung nicht möglich: %1$d)</string>
+    <string name="mesh_tcp_port_unavailable">Port nicht verfügbar</string>
+    <string name="mesh_tcp_local_network_denied">Zugriff aufs lokale Netzwerk nicht erlaubt</string>
+    <string name="mesh_tcp_no_wifi">Kein WLAN · Port %1$d</string>
+
+    <!-- Einladungen zum Teilen -->
+    <string name="contact_invitation">Hallo! Schreib mir auf MeshUp – direkt von Gerät zu Gerät, ganz ohne Server.\nÖffne den Link oder füge ihn in MeshUp unter „Kontakt hinzufügen“ ein:\n%1$s</string>
+    <string name="contact_group_invitation">Tritt meiner MeshUp-Gruppe „%1$s“ bei — auch anonym möglich:\n%2$s</string>
+</resources>

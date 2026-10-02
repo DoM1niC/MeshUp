@@ -1,7 +1,10 @@
 package eu.threedns.meshup.contact
 
+import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.AppTexts
+import eu.threedns.meshup.data.TextSource
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Base64
@@ -24,8 +27,8 @@ data class GroupInvite(val groupId: String, val secret: String, val adminKey: St
             "&a=${enc.encodeToString(adminKey.hexToBytes())}&n=$n"
     }
 
-    fun toInvitation(): String =
-        "Tritt meiner MeshUp-Gruppe „$name“ bei — auch anonym möglich:\n" + toUri()
+    /** Text für die Zwischenablage oder zum Teilen, mit dem Link am Ende. */
+    fun toInvitation(texts: TextSource = AppTexts): String = texts.get(R.string.contact_group_invitation, name, toUri())
 
     companion object {
         const val SCHEME = "meshup"

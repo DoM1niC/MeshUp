@@ -1,9 +1,11 @@
 package eu.threedns.meshup.desktop
 
+import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.CipherState
 import eu.threedns.meshup.crypto.HandshakePattern
 import eu.threedns.meshup.crypto.HandshakeState
 import eu.threedns.meshup.crypto.KeyPair
+import eu.threedns.meshup.util.Strings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -105,8 +107,8 @@ class DesktopLink private constructor(
                 out.write(MAGIC)
                 writeFrame(out, hs.writeMessage(EMPTY))
                 val info = hs.readMessage(readFrame(inp))
-                val remote = hs.remoteStaticKey ?: throw ProtocolException("Kein Desktop-Schlüssel")
-                if (!remote.contentEquals(expectedKey)) throw ProtocolException("Unerwarteter Desktop-Schlüssel")
+                val remote = hs.remoteStaticKey ?: throw ProtocolException(Strings.get(R.string.desktop_error_no_key))
+                if (!remote.contentEquals(expectedKey)) throw ProtocolException(Strings.get(R.string.desktop_error_unexpected_key))
                 writeFrame(out, hs.writeMessage(hello.toString().encodeToByteArray()))
                 val (send, recv) = hs.split()
                 socket.soTimeout = IDLE_TIMEOUT_MS

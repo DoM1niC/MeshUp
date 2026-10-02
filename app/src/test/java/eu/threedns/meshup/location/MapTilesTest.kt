@@ -1,5 +1,6 @@
 package eu.threedns.meshup.location
 
+import eu.threedns.meshup.data.ResourceTexts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,11 +68,22 @@ class MapTilesTest {
 
     @Test
     fun coordinatesInGermanStyle() {
-        assertEquals("51,05040° N, 13,73730° O", formatCoordinates(51.0504, 13.7373))
-        assertEquals("33,85680° S, 70,64830° W", formatCoordinates(-33.8568, -70.6483))
-        assertEquals("48,13715° N, 11,57612° O", formatCoordinates(48.137154, 11.576124))
+        val de = ResourceTexts.GERMAN
+        assertEquals("51,05040° N, 13,73730° O", formatCoordinates(51.0504, 13.7373, de, Locale.GERMANY))
+        assertEquals("33,85680° S, 70,64830° W", formatCoordinates(-33.8568, -70.6483, de, Locale.GERMANY))
+        assertEquals("48,13715° N, 11,57612° O", formatCoordinates(48.137154, 11.576124, de, Locale.GERMANY))
         // Auf null Gerundetes ohne „S“/„W“.
-        assertEquals("0,00000° N, 0,00000° O", formatCoordinates(-0.000001, -0.000004))
+        assertEquals("0,00000° N, 0,00000° O", formatCoordinates(-0.000001, -0.000004, de, Locale.GERMANY))
+    }
+
+    @Test
+    fun coordinatesInEnglishStyle() {
+        val en = ResourceTexts.ENGLISH
+        assertEquals("51.05040° N, 13.73730° E", formatCoordinates(51.0504, 13.7373, en, Locale.US))
+        assertEquals("33.85680° S, 70.64830° W", formatCoordinates(-33.8568, -70.6483, en, Locale.US))
+        assertEquals("0.00000° N, 0.00000° E", formatCoordinates(-0.000001, -0.000004, en, Locale.US))
+        // Arabisch-indische Ziffern: Vorzeichen trotzdem richtig erkannt.
+        assertEquals("S", formatCoordinates(-33.8568, 0.0, en, Locale.forLanguageTag("ar-EG")).substringBefore(", ").takeLast(1))
     }
 
     @Test

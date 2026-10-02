@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import eu.threedns.meshup.R
+import eu.threedns.meshup.util.Strings
 import java.io.IOException
 import java.io.OutputStream
 
@@ -59,10 +61,10 @@ class MediaExport(private val context: Context) {
 
         /** Meldung nach dem Speichern, z. B. „In der Galerie gespeichert (Pictures/MeshUp)". */
         fun savedMessage(folder: String?): String = when {
-            folder == null -> "Speichern fehlgeschlagen"
+            folder == null -> Strings.get(R.string.files_save_failed)
             folder.startsWith(Environment.DIRECTORY_PICTURES) || folder.startsWith(Environment.DIRECTORY_MOVIES) ->
-                "In der Galerie gespeichert ($folder)"
-            else -> "Gespeichert in $folder"
+                Strings.get(R.string.files_saved_to_gallery, folder)
+            else -> Strings.get(R.string.files_saved_in, folder)
         }
     }
 }

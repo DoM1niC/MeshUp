@@ -2,9 +2,11 @@ package eu.threedns.meshup.desktop
 
 import android.net.Uri
 import android.util.Base64
+import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.SettingsRepository
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -44,7 +46,7 @@ class DesktopPairing(val key: ByteArray, val secret: ByteArray, val addresses: L
             if (key.size != 32 || secret.size != 16) return null
             val addresses = uri.getQueryParameter("a").orEmpty().split(',').map { it.trim() }.filter { it.contains(':') }.take(8)
             if (addresses.isEmpty()) return null
-            DesktopPairing(key, secret, addresses, uri.getQueryParameter("n")?.take(64)?.ifBlank { null } ?: "Computer")
+            DesktopPairing(key, secret, addresses, uri.getQueryParameter("n")?.take(64)?.ifBlank { null } ?: Strings.get(R.string.desktop_default_name))
         }.getOrNull()
 
         private fun decode(s: String): ByteArray = Base64.decode(s, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)

@@ -3,6 +3,7 @@ package eu.threedns.meshup.mesh.transport
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import eu.threedns.meshup.R
 import eu.threedns.meshup.mesh.TransportFix
 import android.net.ConnectivityManager
 import android.net.Network
@@ -17,6 +18,7 @@ import eu.threedns.meshup.mesh.Transport
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.TransportState
 import eu.threedns.meshup.mesh.link.DuplexStream
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -113,7 +115,7 @@ class TcpTransport(
                 openServer()
             } catch (e: Exception) {
                 Log.e(TAG, "Server-Socket", e)
-                _state.value = TransportState.Unavailable("Port nicht verfügbar")
+                _state.value = TransportState.Unavailable(Strings.get(R.string.mesh_tcp_port_unavailable))
                 return@launch
             }
             server = ss
@@ -389,9 +391,9 @@ class TcpTransport(
     private fun updateState() {
         val addresses = localAddresses()
         _state.value = if (!hasPermission(context)) {
-            TransportState.Unavailable("Zugriff aufs lokale Netzwerk nicht erlaubt", TransportFix.GRANT_PERMISSION)
+            TransportState.Unavailable(Strings.get(R.string.mesh_tcp_local_network_denied), TransportFix.GRANT_PERMISSION)
         } else if (addresses.isEmpty()) {
-            TransportState.Active("Kein WLAN · Port $port")
+            TransportState.Active(Strings.get(R.string.mesh_tcp_no_wifi, port))
         } else {
             TransportState.Active(addresses.joinToString(", ") { "$it:$port" })
         }

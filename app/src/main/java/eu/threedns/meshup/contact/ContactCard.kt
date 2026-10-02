@@ -1,6 +1,9 @@
 package eu.threedns.meshup.contact
 
+import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.AppTexts
+import eu.threedns.meshup.data.TextSource
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Base64
@@ -21,11 +24,8 @@ data class ContactCard(val key: String, val name: String) {
         return "$SCHEME://$HOST?k=$k&n=$n"
     }
 
-    /** Text für die Zwischenablage oder zum Teilen. */
-    fun toInvitation(): String =
-        "Hallo! Schreib mir auf MeshUp – direkt von Gerät zu Gerät, ganz ohne Server.\n" +
-            "Öffne den Link oder füge ihn in MeshUp unter „Kontakt hinzufügen“ ein:\n" +
-            toUri()
+    /** Text für die Zwischenablage oder zum Teilen, mit dem Link am Ende. */
+    fun toInvitation(texts: TextSource = AppTexts): String = texts.get(R.string.contact_invitation, toUri())
 
     private fun keyBytes(): ByteArray = ByteArray(32) { i -> key.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
+import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.CryptoException
 import eu.threedns.meshup.crypto.toHex
@@ -14,6 +15,7 @@ import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.link.FrameType
 import eu.threedns.meshup.mesh.protocol.FileOffer
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 data class TransferInfo(val bytesPerSecond: Long, val peers: Int)
 
-class FileTooLargeException : IOException("Datei zu groß (höchstens 2 GB)")
+class FileTooLargeException : IOException(Strings.get(R.string.files_error_too_large))
 
 /**
  * Große Dateien P2P, ähnlich BitTorrent: Die Datei liegt in Blöcken, jeder mit
@@ -205,7 +207,7 @@ class FileTransfers(
         }
         if (total == 0L) {
             target.delete()
-            throw IOException("Leere Datei")
+            throw IOException(Strings.get(R.string.files_error_empty))
         }
         val bits = BitSet(index).apply { set(0, index) }
         dao.insert(

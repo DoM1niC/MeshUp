@@ -2,6 +2,7 @@ package eu.threedns.meshup.contact
 
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.ResourceTexts
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -20,7 +21,14 @@ class ContactCardTest {
     @Test
     fun findsLinkInsideInvitationText() {
         val card = ContactCard(key, "Anna")
-        assertEquals(card, ContactCard.find("Bla bla\n" + card.toInvitation() + "\nGruß"))
+        for (texts in listOf(ResourceTexts.GERMAN, ResourceTexts.ENGLISH)) {
+            assertEquals(card, ContactCard.find("Bla bla\n" + card.toInvitation(texts) + "\nGruß"))
+        }
+        assertEquals(
+            "Hallo! Schreib mir auf MeshUp – direkt von Gerät zu Gerät, ganz ohne Server.\n" +
+                "Öffne den Link oder füge ihn in MeshUp unter „Kontakt hinzufügen“ ein:\n" + card.toUri(),
+            card.toInvitation(ResourceTexts.GERMAN),
+        )
     }
 
     @Test
@@ -71,7 +79,13 @@ class GroupInviteTest {
             name = "Wandergruppe Süd & Co",
         )
         assertEquals(invite, GroupInvite.parse(invite.toUri()))
-        assertEquals(invite, GroupInvite.find("Hi!\n" + invite.toInvitation()))
-        assertNull(ContactCard.find(invite.toInvitation()))
+        for (texts in listOf(ResourceTexts.GERMAN, ResourceTexts.ENGLISH)) {
+            assertEquals(invite, GroupInvite.find("Hi!\n" + invite.toInvitation(texts)))
+            assertNull(ContactCard.find(invite.toInvitation(texts)))
+        }
+        assertEquals(
+            "Tritt meiner MeshUp-Gruppe „Wandergruppe Süd & Co“ bei — auch anonym möglich:\n" + invite.toUri(),
+            invite.toInvitation(ResourceTexts.GERMAN),
+        )
     }
 }

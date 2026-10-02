@@ -8,6 +8,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.Clock
@@ -25,6 +26,8 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import eu.threedns.meshup.R
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -41,11 +44,15 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-enum class MediaQuality(val label: String) {
-    LOW("Niedrig"),
-    MEDIUM("Mittel"),
-    HIGH("Hoch"),
-    ORIGINAL("Original"),
+enum class MediaQuality(@StringRes val labelRes: Int) {
+    LOW(R.string.files_quality_low),
+    MEDIUM(R.string.files_quality_medium),
+    HIGH(R.string.files_quality_high),
+    ORIGINAL(R.string.files_quality_original),
+    ;
+
+    /** Name der Stufe in der Sprache der App. */
+    val label: String get() = Strings.get(labelRes)
 }
 
 data class VideoInfo(

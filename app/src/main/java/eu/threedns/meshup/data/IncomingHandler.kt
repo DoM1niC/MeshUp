@@ -1,6 +1,7 @@
 package eu.threedns.meshup.data
 
 import android.util.Log
+import eu.threedns.meshup.R
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.hexToBytes
@@ -23,6 +24,7 @@ import eu.threedns.meshup.mesh.protocol.LinkProfile
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PresenceSignal
 import eu.threedns.meshup.notifications.Notifier
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.StateFlow
 
 /** Verarbeitet, was aus dem Mesh ankommt, und liefert der Engine Profil und Einstellungen. */
@@ -354,7 +356,7 @@ class IncomingHandler(
         val conv = ConversationEntity(
             id = groupId,
             type = ConversationType.GROUP,
-            title = "Gruppe",
+            title = Strings.get(R.string.data_group),
             createdAt = now,
             lastActivity = now,
             groupVersion = 0,
@@ -420,10 +422,10 @@ class IncomingHandler(
         reactions.upsert(eu.threedns.meshup.data.db.ReactionEntity(m.id, senderKey, r.emoji, minOf(r.at, now)))
         if (m.outgoing && existing?.emoji != r.emoji && activeConversation.value != conv.id) {
             val preview = when (m.kind) {
-                MessageKind.IMAGE -> m.text ?: "Foto"
-                MessageKind.VOICE -> "Sprachnachricht"
-                MessageKind.LOCATION -> "Standort"
-                MessageKind.FILE -> m.text ?: "Datei"
+                MessageKind.IMAGE -> m.text ?: Strings.get(R.string.data_photo)
+                MessageKind.VOICE -> Strings.get(R.string.data_voice_message)
+                MessageKind.LOCATION -> Strings.get(R.string.data_location)
+                MessageKind.FILE -> m.text ?: Strings.get(R.string.data_file)
                 else -> m.text ?: ""
             }
             notifier.notifyReaction(conv.id, senderKey, r.emoji, preview)
@@ -443,7 +445,7 @@ class IncomingHandler(
         }
         if (conv.disappearingMs == t.disappearingMs) return
         conversations.setDisappearing(conv.id, t.disappearingMs)
-        repo.addSystemMessage(conv.id, ChatRepository.timerText(repo.displayName(senderKey), me = false, t.disappearingMs), senderKey)
+        repo.addSystemMessage(conv.id, ChatRepository.timerText(repo.displayName(senderKey), t.disappearingMs), senderKey)
     }
 
     private fun validCoordinates(lat: Double, lon: Double) =
@@ -457,9 +459,9 @@ class IncomingHandler(
         val existed = conversations.get(senderKey) != null
         val conv = repo.ensureDirectConversation(senderKey)
         if (!existed) {
-            val name = repo.displayName(senderKey)
-            repo.addSystemMessage(conv.id, "$name hat dich als Kontakt hinzugefügt", senderKey)
-            notifier.notifyConversation(conv.id, force = true, fallbackText = "$name hat dich als Kontakt hinzugefügt")
+            val text = Strings.get(R.string.data_sys_contact_added_you, repo.displayName(senderKey))
+            repo.addSystemMessage(conv.id, text, senderKey)
+            notifier.notifyConversation(conv.id, force = true, fallbackText = text)
         }
     }
 
@@ -498,7 +500,7 @@ class IncomingHandler(
             lastActivity = now,
             selfKey = self.takeIf { it != myKey },
         )).copy(
-            title = u.name.take(ChatRepository.MAX_NAME).ifBlank { "Gruppe" },
+            title = u.name.take(ChatRepository.MAX_NAME).ifBlank { Strings.get(R.string.data_group) },
             groupVersion = u.version,
             active = iAmMember,
             peerKey = null,
@@ -525,9 +527,9 @@ class IncomingHandler(
                 // Ein inaktiver Platzhalter stammt aus einer eigenen Beitrittsanfrage.
                 val joinedViaLink = existing != null && !existing.active
                 val text = if (joinedViaLink) {
-                    "Du bist der Gruppe „${conv.title}“ beigetreten"
+                    Strings.get(R.string.data_sys_group_joined_you, conv.title.orEmpty())
                 } else {
-                    "$by hat dich zur Gruppe „${conv.title}“ hinzugefügt"
+                    Strings.get(R.string.data_sys_group_added_you, by, conv.title.orEmpty())
                 }
                 repo.addSystemMessage(u.groupId, text, senderKey)
                 notifier.notifyConversation(u.groupId, force = true, fallbackText = text)
@@ -535,32 +537,37 @@ class IncomingHandler(
             return
         }
         if (existing.title != conv.title) {
-            repo.addSystemMessage(u.groupId, "$by hat den Gruppennamen in „${conv.title}“ geändert", senderKey)
+            repo.addSystemMessage(u.groupId, Strings.get(R.string.data_sys_group_renamed, by, conv.title.orEmpty()), senderKey)
         }
         if (existing.avatarHash != conv.avatarHash) {
-            repo.addSystemMessage(u.groupId, if (conv.avatarHash != null) "$by hat das Gruppenbild geändert" else "$by hat das Gruppenbild entfernt", senderKey)
+            val icon = if (conv.avatarHash != null) R.string.data_sys_group_icon_changed else R.string.data_sys_group_icon_removed
+            repo.addSystemMessage(u.groupId, Strings.get(icon, by), senderKey)
         }
         val added = newMembers.keys - oldKeys
         val removed = oldKeys - newMembers.keys
         if (added.isNotEmpty()) {
-            val names = added.map { if (it == self) "dich" else memberLabel(it, newMembers, anonymous) }
-            repo.addSystemMessage(u.groupId, "$by hat ${names.joinToString()} hinzugefügt", senderKey)
+            val names = added.map { if (it == self) Strings.get(R.string.data_you_object) else memberLabel(it, newMembers, anonymous) }
+            repo.addSystemMessage(u.groupId, Strings.get(R.string.data_sys_members_added, by, names.joinToString()), senderKey)
         }
         if (removed.isNotEmpty()) {
             val oldNames = oldMembers.associate { it.memberKey to it.name }
-            val names = removed.map { if (it == self) "dich" else oldNames[it]?.ifBlank { null } ?: repo.displayName(it) }
+            val names = removed.map { if (it == self) Strings.get(R.string.data_you_object) else oldNames[it]?.ifBlank { null } ?: repo.displayName(it) }
             val bannedKeys = u.banned.map { it.key.toHex() }.toSet()
-            val verb = if (removed.all { it in bannedKeys }) "entfernt und gesperrt" else "entfernt"
-            repo.addSystemMessage(u.groupId, "$by hat ${names.joinToString()} $verb", senderKey)
+            val text = if (removed.all { it in bannedKeys }) R.string.data_sys_members_removed_banned else R.string.data_sys_members_removed
+            repo.addSystemMessage(u.groupId, Strings.get(text, by, names.joinToString()), senderKey)
         }
     }
 
     private suspend fun memberLabel(key: String, members: Map<String, String>, anonymous: Set<String>): String {
-        if (repo.identities.isMine(key)) return "Du"
+        if (repo.identities.isMine(key)) return Strings.get(R.string.data_you)
         val name = members[key]?.ifBlank { null }
-        if (key in anonymous) return (name ?: "Anonym") + " (anonym)"
+        if (key in anonymous) return anonymousLabel(name)
         return contacts.get(key)?.displayName() ?: name ?: ChatRepository.fallbackName(key)
     }
+
+    /** „Laura (anonym)“ – ohne Namen „Anonym (anonym)“. */
+    private fun anonymousLabel(name: String?): String =
+        Strings.get(R.string.data_anonymous_member, name?.ifBlank { null } ?: Strings.get(R.string.data_anonymous))
 
     private suspend fun onGroupLeave(senderKey: String, l: Payload.GroupLeave, self: String) {
         if (!GroupInvite.isValidGroupId(l.groupId)) return
@@ -571,8 +578,8 @@ class IncomingHandler(
         val rest = members.filter { it.memberKey != senderKey }
         // Ohne Admin wird die Gruppe sonst unveränderlich: dann sind alle Admin.
         if (rest.isNotEmpty() && rest.none { it.admin }) groups.upsertAll(rest.map { it.copy(admin = true) })
-        val name = if (leaving.anonymous) leaving.name.ifBlank { "Anonym" } + " (anonym)" else repo.displayName(senderKey)
-        repo.addSystemMessage(l.groupId, "$name hat die Gruppe verlassen", senderKey)
+        val name = if (leaving.anonymous) anonymousLabel(leaving.name) else repo.displayName(senderKey)
+        repo.addSystemMessage(l.groupId, Strings.get(R.string.data_sys_member_left, name), senderKey)
     }
 
     /**
@@ -594,13 +601,13 @@ class IncomingHandler(
             reject(conv, senderKey, Payload.JoinRejected.BANNED)
             return
         }
-        val name = r.name.trim().take(ChatRepository.MAX_NAME).ifBlank { "Anonym" }
+        val name = r.name.trim().take(ChatRepository.MAX_NAME).ifBlank { Strings.get(R.string.data_anonymous) }
         val members = groups.members(conv.id)
         if (members.none { it.memberKey == senderKey }) {
             groups.upsertAll(listOf(GroupMemberEntity(conv.id, senderKey, name, admin = false, anonymous = r.anonymous)))
             conversations.upsert(conv.copy(groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)))
-            val label = if (r.anonymous) "$name (anonym)" else contacts.get(senderKey)?.displayName() ?: name
-            repo.addSystemMessage(conv.id, "$label ist über den Einladungslink beigetreten", senderKey)
+            val label = if (r.anonymous) anonymousLabel(name) else contacts.get(senderKey)?.displayName() ?: name
+            repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_member_joined_link, label), senderKey)
         }
         // Auch bei erneuter Anfrage: aktuellen Stand schicken (z. B. nach Neuinstallation).
         repo.broadcastGroup(conv.id, imagesFor = listOf(senderKey))
@@ -625,10 +632,12 @@ class IncomingHandler(
         // Nur gültig, solange wir auf Aufnahme warten — und nur vom Admin aus dem Link.
         if (conv.active || conv.groupVersion != 0L) return
         if (conv.peerKey != null && conv.peerKey != senderKey) return
-        val text = when (r.reason) {
-            Payload.JoinRejected.BANNED -> "Beitritt abgelehnt — du bist in dieser Gruppe gesperrt."
-            else -> "Beitritt abgelehnt — der Einladungslink ist ungültig oder wurde zurückgesetzt."
-        }
+        val text = Strings.get(
+            when (r.reason) {
+                Payload.JoinRejected.BANNED -> R.string.data_sys_join_rejected_banned
+                else -> R.string.data_sys_join_rejected_invalid_link
+            },
+        )
         conversations.upsert(conv.copy(groupVersion = -1))
         repo.addSystemMessage(conv.id, text, senderKey)
         notifier.notifyConversation(conv.id, force = true, fallbackText = text)

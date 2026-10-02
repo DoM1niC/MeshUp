@@ -2,7 +2,9 @@ package eu.threedns.meshup.data
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.annotation.PluralsRes
 import androidx.room3.withWriteTransaction
+import eu.threedns.meshup.R
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.KeyPair
@@ -34,6 +36,7 @@ import eu.threedns.meshup.mesh.protocol.LocationInfo
 import eu.threedns.meshup.mesh.protocol.Payload
 import kotlinx.coroutines.Dispatchers
 import eu.threedns.meshup.net.firstUrl
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -101,7 +104,7 @@ class ChatRepository(
     suspend fun members(groupId: String): List<GroupMemberEntity> = groups.members(groupId)
 
     suspend fun displayName(key: String): String {
-        if (identities.isMine(key)) return "Du"
+        if (identities.isMine(key)) return Strings.get(R.string.data_you)
         return contacts.get(key)?.displayName() ?: fallbackName(key)
     }
 
@@ -260,7 +263,7 @@ class ChatRepository(
         onProgress: (Float) -> Unit = {},
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
-        if (conv.selfKey != null) throw IllegalStateException("In anonymen Gruppen sind große Dateien nicht möglich")
+        if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
         val id = UUID.randomUUID().toString()
         val mime = mimeOverride ?: compressor.mimeOf(uri)
         val name = FileTransfers.sanitizeName(friendlyName(nameOverride ?: compressor.nameOf(uri), mime))
@@ -308,23 +311,26 @@ class ChatRepository(
     ): String? {
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) }
         val plan = info?.let { VideoPresets.plan(it, quality) }
+        val preparing = Strings.get(R.string.data_progress_preparing)
         if (info == null || plan == null || !plan.transcode) {
-            return sendFile(conversationId, uri, caption, replyTo) { onProgress("Wird vorbereitet", it) }
+            return sendFile(conversationId, uri, caption, replyTo) { onProgress(preparing, it) }
         }
+        val compressing = Strings.get(R.string.data_progress_compressing_video)
         val compressed = try {
-            compressor.transcode(uri, info, plan) { onProgress("Video wird komprimiert", it) }
+            compressor.transcode(uri, info, plan) { onProgress(compressing, it) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w("ChatRepository", "Hardware-Decoder gescheitert, versuche Software-Decoder: ${e.message}")
             try {
-                compressor.transcode(uri, info, plan, softwareDecoder = true) { onProgress("Video wird komprimiert", it) }
+                compressor.transcode(uri, info, plan, softwareDecoder = true) { onProgress(compressing, it) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Das Gerät kann das Format weder per Hardware noch per Software umkodieren: Original senden.
                 android.util.Log.w("ChatRepository", "Komprimieren fehlgeschlagen, sende Original", e)
-                return sendFile(conversationId, uri, caption, replyTo) { onProgress("Komprimieren nicht möglich — sende Original", it) }
+                val original = Strings.get(R.string.data_progress_compress_failed)
+                return sendFile(conversationId, uri, caption, replyTo) { onProgress(original, it) }
             }
         }
         try {
@@ -336,7 +342,7 @@ class ChatRepository(
                 replyTo,
                 nameOverride = "$base.mp4",
                 mimeOverride = "video/mp4",
-            ) { onProgress("Wird vorbereitet", it) }
+            ) { onProgress(preparing, it) }
         } finally {
             compressed.delete()
         }
@@ -591,13 +597,13 @@ class ChatRepository(
         return when (m.kind) {
             MessageKind.TEXT -> sendMessage(conv.id, MessageKind.TEXT, m.text, null, null, forwarded)
             MessageKind.IMAGE -> {
-                val bytes = media.read(m.mediaPath) ?: throw IllegalStateException("Bild ist nicht mehr vorhanden")
+                val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.data_error_image_gone))
                 // Als Pseudonym keine Kameradaten weitergeben.
                 val clean = if (conv.selfKey != null) JpegMetadata.strip(bytes) else bytes
                 sendMessage(conv.id, MessageKind.IMAGE, m.text, Attachment(MessageKind.IMAGE, clean, m.mediaWidth, m.mediaHeight), null, forwarded)
             }
             MessageKind.VOICE -> {
-                val bytes = media.read(m.mediaPath) ?: throw IllegalStateException("Sprachnachricht ist nicht mehr vorhanden")
+                val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.data_error_voice_gone))
                 val attachment = Attachment(MessageKind.VOICE, bytes, durationMs = m.mediaDuration, waveform = m.waveform)
                 sendMessage(conv.id, MessageKind.VOICE, null, attachment, null, forwarded)
             }
@@ -613,11 +619,11 @@ class ChatRepository(
     }
 
     private suspend fun forwardFile(m: MessageEntity, conv: ConversationEntity): String? {
-        if (conv.selfKey != null) throw IllegalStateException("In anonymen Gruppen sind große Dateien nicht möglich")
+        if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
-        val f = db.files().get(m.fileId ?: return null) ?: throw IllegalStateException("Datei ist nicht mehr vorhanden")
-        if (!f.complete) throw IllegalStateException("Datei erst vollständig laden, dann weiterleiten")
+        val f = db.files().get(m.fileId ?: return null) ?: throw IllegalStateException(Strings.get(R.string.data_error_file_gone))
+        if (!f.complete) throw IllegalStateException(Strings.get(R.string.data_error_file_incomplete))
         val id = UUID.randomUUID().toString()
         val thumb = media.read(m.mediaPath)
         val offer = FileOffer(
@@ -691,7 +697,7 @@ class ChatRepository(
         if (conv.disappearingMs == ms) return
         if (conv.type == ConversationType.GROUP && (!conv.active || !isAdmin(conversationId))) return
         conversations.setDisappearing(conversationId, ms)
-        addSystemMessage(conversationId, timerText("Du", me = true, ms))
+        addSystemMessage(conversationId, timerText(who = null, ms))
         val sender = senderOf(conv) ?: return
         val payload = Payload.ChatTimer(conversationId.takeIf { conv.type == ConversationType.GROUP }, ms)
         val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
@@ -928,7 +934,7 @@ class ChatRepository(
             )
             groups.upsertAll(members)
         }
-        addSystemMessage(groupId, "Du hast die Gruppe „${name.trim()}“ erstellt")
+        addSystemMessage(groupId, Strings.get(R.string.data_sys_group_created_you, name.trim()))
         broadcastGroup(groupId)
         applyDefaultTimer(groupId)
         return groupId
@@ -939,7 +945,7 @@ class ChatRepository(
         val trimmed = name.trim().take(MAX_NAME)
         if (trimmed.isEmpty() || !isAdmin(groupId)) return
         conversations.upsert(conv.copy(title = trimmed, groupVersion = nextVersion(conv)))
-        addSystemMessage(groupId, "Du hast den Gruppennamen in „$trimmed“ geändert")
+        addSystemMessage(groupId, Strings.get(R.string.data_sys_group_renamed_you, trimmed))
         broadcastGroup(groupId)
     }
 
@@ -952,7 +958,7 @@ class ChatRepository(
         groups.upsertAll(added.map { GroupMemberEntity(groupId, it, contacts.get(it)?.displayName() ?: "", false) })
         added.forEach { groups.deleteBan(groupId, it) }
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
-        addSystemMessage(groupId, "Du hast ${added.map { displayName(it) }.joinToString()} hinzugefügt")
+        addSystemMessage(groupId, Strings.get(R.string.data_sys_members_added_you, added.map { displayName(it) }.joinToString()))
         broadcastGroup(groupId, imagesFor = added)
     }
 
@@ -986,7 +992,10 @@ class ChatRepository(
         }
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
         if (avatar !is ImageEdit.Keep) {
-            addSystemMessage(groupId, if (conv.avatarHash != null) "Du hast das Gruppenbild geändert" else "Du hast das Gruppenbild entfernt")
+            addSystemMessage(
+                groupId,
+                Strings.get(if (conv.avatarHash != null) R.string.data_sys_group_icon_changed_you else R.string.data_sys_group_icon_removed_you),
+            )
         }
         broadcastGroup(groupId, imagesChanged = true)
     }
@@ -998,7 +1007,7 @@ class ChatRepository(
         val name = memberName(groupId, key)
         groups.delete(groupId, key)
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
-        addSystemMessage(groupId, "Du hast $name entfernt")
+        addSystemMessage(groupId, Strings.get(R.string.data_sys_member_removed_you, name))
         // Der Entfernte bekommt den neuen Stand auch, damit er Bescheid weiß.
         broadcastGroup(groupId, extraRecipients = listOf(key))
     }
@@ -1013,7 +1022,7 @@ class ChatRepository(
         groups.upsertBans(listOf(GroupBanEntity(groupId, key, name, System.currentTimeMillis())))
         // Wer den Link kennt, könnte mit einem frischen Pseudonym wiederkommen — Link daher immer erneuern.
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv), inviteSecret = Crypto.randomBytes(16).toHex()))
-        addSystemMessage(groupId, if (wasMember) "Du hast $name entfernt und gesperrt" else "Du hast $name gesperrt")
+        addSystemMessage(groupId, Strings.get(if (wasMember) R.string.data_sys_member_removed_banned_you else R.string.data_sys_member_banned_you, name))
         broadcastGroup(groupId, extraRecipients = if (wasMember) listOf(key) else emptyList())
     }
 
@@ -1023,7 +1032,7 @@ class ChatRepository(
         val ban = groups.bans(groupId).firstOrNull { it.memberKey == key } ?: return
         groups.deleteBan(groupId, key)
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
-        addSystemMessage(groupId, "Du hast die Sperre für ${ban.name.ifBlank { fallbackName(key) }} aufgehoben")
+        addSystemMessage(groupId, Strings.get(R.string.data_sys_member_unbanned_you, ban.name.ifBlank { fallbackName(key) }))
         broadcastGroup(groupId)
     }
 
@@ -1056,7 +1065,7 @@ class ChatRepository(
         val ids = others.map { outbox.seal(it, Payload.GroupLeave(groupId, now), sender = sender) }
         groups.delete(groupId, me)
         conversations.upsert(conv.copy(active = false, inviteSecret = null))
-        addSystemMessage(groupId, "Du hast die Gruppe verlassen")
+        addSystemMessage(groupId, Strings.get(R.string.data_sys_group_left_you))
         outbox.announce(ids)
     }
 
@@ -1073,7 +1082,7 @@ class ChatRepository(
         val secret = conv.inviteSecret ?: Crypto.randomBytes(16).toHex().also {
             conversations.upsert(conv.copy(inviteSecret = it))
         }
-        return GroupInvite(groupId, secret, selfOf(conv), conv.title ?: "Gruppe")
+        return GroupInvite(groupId, secret, selfOf(conv), conv.title ?: Strings.get(R.string.data_group))
     }
 
     /** Neuer Link — der alte gilt danach nicht mehr. */
@@ -1109,7 +1118,7 @@ class ChatRepository(
                 createdAt = now,
                 lastActivity = now,
             )).copy(
-                title = invite.name.ifBlank { "Gruppe" },
+                title = invite.name.ifBlank { Strings.get(R.string.data_group) },
                 groupVersion = 0,
                 active = false,
                 selfKey = selfKey,
@@ -1119,8 +1128,7 @@ class ChatRepository(
         )
         addSystemMessage(
             invite.groupId,
-            (if (anonymous) "Du trittst anonym als „$shownName“ bei. " else "") +
-                "Beitrittsanfrage gesendet — du wirst aufgenommen, sobald ein Admin erreichbar ist.",
+            if (anonymous) Strings.get(R.string.data_sys_join_requested_anonymous, shownName) else Strings.get(R.string.data_sys_join_requested),
         )
         val request = Payload.JoinRequest(invite.groupId, invite.secret.hexToBytes(), shownName, anonymous)
         val (_, ids) = outbox.sealWithProfile(invite.adminKey, request, sender = sender)
@@ -1225,12 +1233,14 @@ class ChatRepository(
     suspend fun logCall(call: CallEntity) {
         db.calls().insert(call)
         val conv = ensureDirectConversation(call.peerKey)
-        val text = when (call.status) {
-            CallStatus.MISSED -> if (call.outgoing) "Keine Antwort" else "Verpasster Sprachanruf"
-            CallStatus.DECLINED -> if (call.outgoing) "Abgelehnt" else "Sprachanruf abgelehnt"
-            CallStatus.FAILED -> "Anruf fehlgeschlagen"
-            else -> "Sprachanruf"
-        }
+        val text = Strings.get(
+            when (call.status) {
+                CallStatus.MISSED -> if (call.outgoing) R.string.data_call_no_answer else R.string.data_call_missed
+                CallStatus.DECLINED -> if (call.outgoing) R.string.data_call_declined else R.string.data_call_declined_incoming
+                CallStatus.FAILED -> R.string.data_call_failed
+                else -> R.string.data_call_voice
+            },
+        )
         val m = MessageEntity(
             id = "call-" + call.id,
             conversationId = conv.id,
@@ -1278,25 +1288,45 @@ class ChatRepository(
         /** Wählbare Dauern für selbstlöschende Nachrichten. */
         val TIMER_OPTIONS = listOf(0L, 24 * 3600_000L, 7 * 24 * 3600_000L, 90 * 24 * 3600_000L)
 
-        fun timerLabel(ms: Long): String = when {
-            ms <= 0 -> "Aus"
-            ms % (24 * 3600_000L) == 0L && ms / (24 * 3600_000L) > 1 -> "${ms / (24 * 3600_000L)} Tage"
-            ms % 3600_000L == 0L -> "${ms / 3600_000L} Stunden".replace("^1 Stunden$".toRegex(), "1 Stunde")
-            else -> "${ms / 60_000L} Minuten"
+        private const val HOUR_MS = 3600_000L
+        private const val DAY_MS = 24 * HOUR_MS
+
+        /** Dauer zur Auswahl, z. B. „Aus“, „24 Stunden“, „7 Tage“. */
+        fun timerLabel(ms: Long, texts: TextSource = AppTexts): String = when {
+            ms <= 0 -> texts.get(R.string.data_timer_off)
+            ms % DAY_MS == 0L && ms / DAY_MS > 1 -> count(texts, R.plurals.data_timer_days, ms / DAY_MS)
+            ms % HOUR_MS == 0L -> count(texts, R.plurals.data_timer_hours, ms / HOUR_MS)
+            else -> count(texts, R.plurals.data_timer_minutes, ms / 60_000L)
         }
 
-        /** Systemnachricht zu einer geänderten Nachrichtendauer. */
-        fun timerText(who: String, me: Boolean, ms: Long): String {
-            val verb = if (me) "hast" else "hat"
-            if (ms <= 0) return "$who $verb selbstlöschende Nachrichten deaktiviert."
-            val days = ms / (24 * 3600_000L)
-            val after = when {
-                ms % (24 * 3600_000L) == 0L && days == 1L -> "24 Stunden"
-                ms % (24 * 3600_000L) == 0L -> "$days Tagen"
-                else -> timerLabel(ms)
-            }
-            return "$who $verb selbstlöschende Nachrichten aktiviert. Neue Nachrichten verschwinden nach $after."
+        /** Systemnachricht zu einer geänderten Nachrichtendauer; [who] = null heißt: man selbst. */
+        fun timerText(who: String?, ms: Long, texts: TextSource = AppTexts): String {
+            if (ms <= 0) return if (who == null) texts.get(R.string.data_timer_off_you) else texts.get(R.string.data_timer_off_other, who)
+            // Im Satz eigene Form für Tage („nach 7 Tagen“); ein Tag heißt wie in der Auswahl „24 Stunden“.
+            val after = if (ms % DAY_MS == 0L && ms / DAY_MS > 1) count(texts, R.plurals.data_timer_after_days, ms / DAY_MS) else timerLabel(ms, texts)
+            return if (who == null) texts.get(R.string.data_timer_on_you, after) else texts.get(R.string.data_timer_on_other, who, after)
         }
+
+        private fun count(texts: TextSource, @PluralsRes id: Int, n: Long): String = n.toInt().let { texts.plural(id, it, it) }
+
+        /**
+         * Verpasster oder abgelehnter Anruf (rotes Symbol im Verlauf)? Der Text aus [logCall] steht in
+         * der Sprache, die beim Speichern galt: erkannt werden die Texte der aktuellen Sprache und die
+         * deutschen, die ältere Versionen immer gespeichert haben.
+         */
+        fun isMissedCall(m: MessageEntity, texts: TextSource = AppTexts): Boolean {
+            if (m.kind != MessageKind.CALL) return false
+            val text = m.text ?: return false
+            return MISSED_CALL_TEXTS.any { texts.get(it) == text } ||
+                text.contains("Verpasst") || text == "Keine Antwort" || text.contains("abgelehnt", ignoreCase = true)
+        }
+
+        private val MISSED_CALL_TEXTS = listOf(
+            R.string.data_call_no_answer,
+            R.string.data_call_missed,
+            R.string.data_call_declined,
+            R.string.data_call_declined_incoming,
+        )
     }
 }
 

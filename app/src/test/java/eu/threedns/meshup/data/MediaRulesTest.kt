@@ -111,18 +111,22 @@ class ChatRulesTest {
     @Test
     fun disappearingTexts() {
         val day = 24 * 3600_000L
-        assertEquals("Aus", ChatRepository.timerLabel(0))
-        assertEquals("24 Stunden", ChatRepository.timerLabel(day))
-        assertEquals("7 Tage", ChatRepository.timerLabel(7 * day))
-        assertEquals("90 Tage", ChatRepository.timerLabel(90 * day))
+        val de = ResourceTexts.GERMAN
+        assertEquals("Aus", ChatRepository.timerLabel(0, de))
+        assertEquals("24 Stunden", ChatRepository.timerLabel(day, de))
+        assertEquals("7 Tage", ChatRepository.timerLabel(7 * day, de))
+        assertEquals("90 Tage", ChatRepository.timerLabel(90 * day, de))
+        assertEquals("1 Stunde", ChatRepository.timerLabel(3600_000L, de))
+        assertEquals("30 Minuten", ChatRepository.timerLabel(30 * 60_000L, de))
         assertEquals(
             "Du hast selbstlöschende Nachrichten aktiviert. Neue Nachrichten verschwinden nach 24 Stunden.",
-            ChatRepository.timerText("Du", me = true, day),
+            ChatRepository.timerText(null, day, de),
         )
         assertEquals(
             "Anna hat selbstlöschende Nachrichten aktiviert. Neue Nachrichten verschwinden nach 7 Tagen.",
-            ChatRepository.timerText("Anna", me = false, 7 * day),
+            ChatRepository.timerText("Anna", 7 * day, de),
         )
-        assertEquals("Anna hat selbstlöschende Nachrichten deaktiviert.", ChatRepository.timerText("Anna", me = false, 0))
+        assertEquals("Anna hat selbstlöschende Nachrichten deaktiviert.", ChatRepository.timerText("Anna", 0, de))
+        assertEquals("Du hast selbstlöschende Nachrichten deaktiviert.", ChatRepository.timerText(null, 0, de))
     }
 }

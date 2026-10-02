@@ -6,6 +6,8 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.util.Base64
 import android.util.Log
+import androidx.annotation.StringRes
+import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
@@ -20,6 +22,7 @@ import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.mesh.MeshEngine
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -145,10 +148,10 @@ class DesktopBridge(
             } catch (e: Exception) {
                 watchdog.cancel()
                 link.close()
-                error = IOException("Der Computer hat die Kopplung abgelehnt — QR-Code abgelaufen?", e)
+                error = IOException(Strings.get(R.string.desktop_error_pairing_rejected), e)
             }
         }
-        Result.failure(error ?: IOException("Keine Adresse im QR-Code"))
+        Result.failure(error ?: IOException(Strings.get(R.string.desktop_error_no_address)))
     }
 
     suspend fun unlink(key: String) {
@@ -303,34 +306,34 @@ class DesktopBridge(
                     "profile" -> profileJson()
                     "chats" -> obj("chats" to chatsJson())
                     "avatar" -> media(avatars[request.str("avatarId")], "image/jpeg")
-                    "open" -> open(scope, request.str("chat") ?: fail("Chat fehlt"), request.int("limit") ?: DEFAULT_LIMIT)
+                    "open" -> open(scope, request.str("chat") ?: fail(R.string.desktop_error_chat_missing), request.int("limit") ?: DEFAULT_LIMIT)
                     "close" -> {
                         openJob?.cancel()
                         obj()
                     }
-                    "more" -> more(request.str("chat") ?: fail("Chat fehlt"), request.long("before") ?: Long.MAX_VALUE, request.int("limit") ?: DEFAULT_LIMIT)
+                    "more" -> more(request.str("chat") ?: fail(R.string.desktop_error_chat_missing), request.long("before") ?: Long.MAX_VALUE, request.int("limit") ?: DEFAULT_LIMIT)
                     "send" -> {
-                        val chat = request.str("chat") ?: fail("Chat fehlt")
-                        val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail("Kein Text")
-                        val messageId = repo.sendText(chat, text, request.str("replyTo")) ?: fail("Senden nicht möglich")
+                        val chat = request.str("chat") ?: fail(R.string.desktop_error_chat_missing)
+                        val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
+                        val messageId = repo.sendText(chat, text, request.str("replyTo")) ?: fail(R.string.desktop_error_send_failed)
                         obj("messageId" to messageId)
                     }
                     "react" -> {
-                        repo.react(request.str("message") ?: fail("Nachricht fehlt"), request.str("emoji"))
+                        repo.react(request.str("message") ?: fail(R.string.desktop_error_message_missing), request.str("emoji"))
                         obj()
                     }
                     "read" -> {
-                        repo.markRead(request.str("chat") ?: fail("Chat fehlt"))
+                        repo.markRead(request.str("chat") ?: fail(R.string.desktop_error_chat_missing))
                         obj()
                     }
-                    "media" -> messageMedia(request.str("message") ?: fail("Nachricht fehlt"), request.bool("link") == true)
-                    else -> fail("Unbekannte Anfrage")
+                    "media" -> messageMedia(request.str("message") ?: fail(R.string.desktop_error_message_missing), request.bool("link") == true)
+                    else -> fail(R.string.desktop_error_unknown_request)
                 }
                 JsonObject(result + ("id" to JsonPrimitive(id)) + ("ok" to JsonPrimitive(true)))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                obj("id" to id, "ok" to false, "error" to (e.message ?: "Fehler"))
+                obj("id" to id, "ok" to false, "error" to (e.message ?: Strings.get(R.string.desktop_error_generic)))
             }
             send(response)
         }
@@ -366,14 +369,22 @@ class DesktopBridge(
             val presence = engine.presence.value
             val s = settings.settings.value
             val status = keys.associateWith { PresenceText.status(it, contacts[it], presence, s) }
-            return JsonArray(rows.map { chatJson(it, status, typing.keys, typing.values.mapNotNull { t -> t.groupId }.toSet()) })
+            // Nicht am Text „online“ festmachen – der ist übersetzt.
+            val online = keys.filter { PresenceText.isOnline(it, presence, s) }.toSet()
+            return JsonArray(rows.map { chatJson(it, status, online, typing.keys, typing.values.mapNotNull { t -> t.groupId }.toSet()) })
         }
 
-        private fun chatJson(row: ChatListRow, status: Map<String, String>, typingPeers: Set<String>, typingGroups: Set<String>): JsonObject {
+        private fun chatJson(
+            row: ChatListRow,
+            status: Map<String, String>,
+            online: Set<String>,
+            typingPeers: Set<String>,
+            typingGroups: Set<String>,
+        ): JsonObject {
             val c = row.conversation
             val group = c.type == ConversationType.GROUP
             val title = if (group) {
-                c.title ?: "Gruppe"
+                c.title ?: Strings.get(R.string.data_group)
             } else {
                 row.peerAlias?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(c.peerKey ?: c.id)
             }
@@ -392,7 +403,7 @@ class DesktopBridge(
                 "muted" to c.muted,
                 "pinned" to c.pinned,
                 "favorite" to c.favorite,
-                "online" to (!group && status[c.peerKey] == "online"),
+                "online" to (!group && c.peerKey in online),
                 "status" to (if (group) null else status[c.peerKey]?.takeIf { it.isNotEmpty() }),
                 "typing" to (if (group) c.id in typingGroups else c.peerKey in typingPeers),
             )
@@ -401,11 +412,11 @@ class DesktopBridge(
         private fun previewText(row: ChatListRow): String? {
             val text = when {
                 row.lastKind == null -> return null
-                row.lastDeleted == true -> if (row.lastOutgoing == true) "Du hast diese Nachricht gelöscht" else "Diese Nachricht wurde gelöscht"
-                row.lastKind == MessageKind.IMAGE -> "📷 " + (row.lastText ?: "Foto")
-                row.lastKind == MessageKind.VOICE -> "🎤 Sprachnachricht"
-                row.lastKind == MessageKind.FILE -> "📎 " + (row.lastText ?: row.lastFileName ?: "Datei")
-                row.lastKind == MessageKind.LOCATION -> "📍 Standort"
+                row.lastDeleted == true -> Strings.get(if (row.lastOutgoing == true) R.string.desktop_deleted_own else R.string.desktop_deleted)
+                row.lastKind == MessageKind.IMAGE -> "📷 " + (row.lastText ?: Strings.get(R.string.data_photo))
+                row.lastKind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
+                row.lastKind == MessageKind.FILE -> "📎 " + (row.lastText ?: row.lastFileName ?: Strings.get(R.string.data_file))
+                row.lastKind == MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
                 else -> row.lastText ?: ""
             }
             val group = row.conversation.type == ConversationType.GROUP
@@ -418,7 +429,7 @@ class DesktopBridge(
 
         @OptIn(FlowPreview::class)
         private suspend fun open(scope: CoroutineScope, chat: String, limit: Int): JsonObject {
-            val conv = repo.getConversation(chat) ?: fail("Chat nicht gefunden")
+            val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
             val n = limit.coerceIn(1, MAX_LIMIT)
             openJob?.cancel()
             repo.markRead(conv.id)
@@ -459,7 +470,7 @@ class DesktopBridge(
         ): JsonObject {
             val m = row.message
             val sender = when {
-                m.outgoing -> "Du"
+                m.outgoing -> Strings.get(R.string.data_you)
                 group -> row.senderName ?: ChatRepository.fallbackName(m.senderKey)
                 else -> peerName ?: row.senderName ?: ChatRepository.fallbackName(m.senderKey)
             }
@@ -489,8 +500,8 @@ class DesktopBridge(
                 },
                 "reply" to if (m.replyToId != null && (row.replyText != null || row.replyKind != null)) {
                     obj(
-                        "text" to (row.replyText ?: if (row.replyKind == MessageKind.IMAGE) "Foto" else if (row.replyKind == MessageKind.VOICE) "Sprachnachricht" else ""),
-                        "sender" to if (row.replyOutgoing == true) "Du" else (row.replySenderName ?: ""),
+                        "text" to (row.replyText ?: replyPreview(row.replyKind)),
+                        "sender" to if (row.replyOutgoing == true) Strings.get(R.string.data_you) else (row.replySenderName ?: ""),
                     )
                 } else {
                     null
@@ -503,19 +514,26 @@ class DesktopBridge(
             )
         }
 
+        /** Zitat ohne Text: Foto oder Sprachnachricht. */
+        private fun replyPreview(kind: Int?): String = when (kind) {
+            MessageKind.IMAGE -> Strings.get(R.string.data_photo)
+            MessageKind.VOICE -> Strings.get(R.string.data_voice_message)
+            else -> ""
+        }
+
         private suspend fun messageMedia(messageId: String, linkImage: Boolean): JsonObject {
-            val m = repo.getMessage(messageId) ?: fail("Nachricht nicht gefunden")
+            val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
             return when {
                 linkImage -> media(m.linkImagePath, "image/jpeg")
                 m.kind == MessageKind.IMAGE -> media(m.mediaPath, "image/jpeg")
                 m.kind == MessageKind.VOICE -> media(m.mediaPath, "audio/ogg")
-                else -> fail("Nur auf dem Handy verfügbar")
+                else -> fail(R.string.desktop_error_phone_only)
             }
         }
 
         private suspend fun media(path: String?, mime: String): JsonObject = withContext(Dispatchers.IO) {
-            val bytes = path?.let { runCatching { File(it).readBytes() }.getOrNull() } ?: fail("Datei nicht vorhanden")
-            if (bytes.size > MAX_MEDIA) fail("Datei zu groß")
+            val bytes = path?.let { runCatching { File(it).readBytes() }.getOrNull() } ?: fail(R.string.desktop_error_file_missing)
+            if (bytes.size > MAX_MEDIA) fail(R.string.desktop_error_file_too_large)
             obj("mime" to mime, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
         }
     }
@@ -541,7 +559,8 @@ class DesktopBridge(
             return runCatching { InetSocketAddress(text.substring(0, i).removeSurrounding("[", "]"), port) }.getOrNull()
         }
 
-        private fun fail(message: String): Nothing = throw IllegalStateException(message)
+        /** Fehler für den Desktop; dessen Oberfläche zeigt den Text an. */
+        private fun fail(@StringRes message: Int): Nothing = throw IllegalStateException(Strings.get(message))
     }
 }
 
