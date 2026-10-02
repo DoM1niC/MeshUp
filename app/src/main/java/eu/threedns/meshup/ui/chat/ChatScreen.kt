@@ -114,10 +114,10 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.StatusTicks
 import eu.threedns.meshup.ui.components.chatWallpaper
 import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.nav.MediaViewer
 import eu.threedns.meshup.ui.nav.ContactInfo
 import eu.threedns.meshup.ui.nav.GroupInfo
 import eu.threedns.meshup.ui.nav.ImageViewer
-import eu.threedns.meshup.ui.nav.VideoPlayer
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -145,8 +145,12 @@ import eu.threedns.meshup.util.Strings
 private sealed interface ChatItem {
     val key: String
 
-    data class Msg(val row: MessageRow, val tail: Boolean, val showSender: Boolean) : ChatItem {
+    /** Eine Nachricht – oder ein Album ([album] = alle Teile, zeitlich; [row] trägt Zeit und Status). */
+    data class Msg(val row: MessageRow, val tail: Boolean, val showSender: Boolean, val album: List<MessageRow>? = null) : ChatItem {
         override val key get() = row.message.id
+
+        /** Gehört die Nachricht [id] zu diesem Eintrag (auch als Teil des Albums)? */
+        fun has(id: String?): Boolean = row.message.id == id || album?.any { it.message.id == id } == true
     }
 
     data class Day(val time: Long) : ChatItem {
@@ -167,17 +171,35 @@ private fun buildItems(rows: List<MessageRow>, isGroup: Boolean, unreadAtOpen: I
     val out = ArrayList<ChatItem>(rows.size + 16)
     val unreadIncoming = rows.filter { !it.message.outgoing && it.message.kind != MessageKind.SYSTEM }
     val firstUnreadId = if (unreadAtOpen > 0) unreadIncoming.getOrNull(unreadAtOpen - 1)?.message?.id else null
-    for (i in rows.indices) {
-        val m = rows[i].message
-        val older = rows.getOrNull(i + 1)?.message
-        val groupable = { x: eu.threedns.meshup.data.db.MessageEntity? ->
-            x != null && x.kind != MessageKind.SYSTEM && x.kind != MessageKind.CALL
+    val groupable = { x: eu.threedns.meshup.data.db.MessageEntity? ->
+        x != null && x.kind != MessageKind.SYSTEM && x.kind != MessageKind.CALL
+    }
+    var i = 0
+    while (i < rows.size) {
+        // Album: aufeinanderfolgende Teile (die Liste läuft von neu nach alt) werden ein Eintrag.
+        var j = i
+        if (albumCandidate(rows[i])) {
+            val head = rows[i].message
+            while (j + 1 < rows.size && albumCandidate(rows[j + 1]) &&
+                rows[j + 1].message.let { it.albumId == head.albumId && it.senderKey == head.senderKey && it.outgoing == head.outgoing }
+            ) {
+                j++
+            }
         }
+        val album = if (j > i) rows.subList(i, j + 1).asReversed().toList() else null
+        val m = rows[j].message
+        val older = rows.getOrNull(j + 1)?.message
         val newDay = older == null || !Format.isSameDay(older.timestamp, m.timestamp)
         val sameSenderAsOlder = !newDay && groupable(older) && groupable(m) && older!!.senderKey == m.senderKey && older.outgoing == m.outgoing
-        out += ChatItem.Msg(rows[i], tail = !sameSenderAsOlder, showSender = isGroup && !m.outgoing && !sameSenderAsOlder)
-        if (m.id == firstUnreadId) out += ChatItem.Unread(unreadAtOpen)
+        out += ChatItem.Msg(
+            if (album != null) albumMetaRow(album) else rows[i],
+            tail = !sameSenderAsOlder,
+            showSender = isGroup && !m.outgoing && !sameSenderAsOlder,
+            album = album,
+        )
+        if ((i..j).any { rows[it].message.id == firstUnreadId }) out += ChatItem.Unread(unreadAtOpen)
         if (newDay && (older != null || complete)) out += ChatItem.Day(m.timestamp)
+        i = j + 1
     }
     if (complete) out += ChatItem.Encryption
     return out
@@ -236,7 +258,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var recordMode by remember { mutableStateOf(RecordMode.IDLE) }
-    var pendingMedia by remember { mutableStateOf<Pair<Uri, Boolean>?>(null) }
+    // Ausgewählte Fotos/Videos vor dem Senden (mehrere = Album); null = Dialog zu.
+    var pendingMedia by remember { mutableStateOf<List<PendingMedia>?>(null) }
     var deleteDialog by remember { mutableStateOf(false) }
     var infoFor by remember { mutableStateOf<MessageRow?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -280,7 +303,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     suspend fun scrollTo(messageId: String) {
         vm.ensureLoaded(messageId)
         val index = withTimeoutOrNull(5_000) {
-            snapshotFlow { currentItems.indexOfFirst { it is ChatItem.Msg && it.row.message.id == messageId } }.first { it >= 0 }
+            snapshotFlow { currentItems.indexOfFirst { (it as? ChatItem.Msg)?.has(messageId) == true } }.first { it >= 0 }
         } ?: return
         listState.animateScrollToItem(index)
     }
@@ -346,8 +369,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_mic_needed)) }
     }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) pendingMedia = uri to vm.mimeOf(uri).startsWith("video/")
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ALBUM_ITEMS)) { uris ->
+        if (uris.isNotEmpty()) {
+            val picked = uris.map { PendingMedia(it, vm.mimeOf(it).startsWith("video/")) }
+            // „+" im Dialog ergänzt die bisherige Auswahl samt Bildunterschriften.
+            pendingMedia = (pendingMedia.orEmpty() + picked).distinctBy { it.uri }.take(MAX_ALBUM_ITEMS)
+        }
     }
     val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.sendDocument(uri) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
@@ -360,7 +387,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) cameraUri?.let { pendingMedia = Uri.parse(it) to false }
+        if (ok) cameraUri?.let { pendingMedia = pendingMedia.orEmpty() + PendingMedia(Uri.parse(it), video = false) }
     }
 
     fun launchCamera() {
@@ -401,7 +428,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         val complete = f.complete || f.own
         when {
             !complete && vm.isAnonymous -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
-            f.mime.startsWith("video/") -> nav.open(VideoPlayer(fileId, f.name, messageId))
+            f.mime.startsWith("video/") -> nav.open(MediaViewer(conversationId, messageId))
             !complete -> if (f.wanted) vm.pauseDownload(fileId) else vm.download(fileId)
             f.mime.startsWith("image/") -> scope.launch {
                 runCatching { vm.decryptedPath(fileId) }.onSuccess { nav.open(ImageViewer(it, f.name, messageId)) }
@@ -672,6 +699,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             is ChatItem.Msg -> {
                                 val row = item.row
                                 val m = row.message
+                                // Ein Album wird als Ganzes ausgewählt, weitergeleitet und gelöscht.
+                                val ids = item.album?.map { it.message.id } ?: listOf(m.id)
+                                fun toggle() {
+                                    selection = if (ids.any { it in selection }) selection - ids.toSet() else selection + ids
+                                }
                                 if (m.kind == MessageKind.SYSTEM) {
                                     CenterChip(m.text ?: "", system = true)
                                 } else {
@@ -679,7 +711,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         row = row,
                                         tail = item.tail,
                                         showSender = item.showSender,
-                                        selected = m.id in selection,
+                                        selected = ids.any { it in selection },
+                                        album = item.album,
                                         myKey = vm.selfKey,
                                         myAvatar = if (anonymousName != null) null else myAvatar,
                                         myName = anonymousName ?: myName,
@@ -687,7 +720,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         playback = playback,
                                         file = m.fileId?.let { fileStates[it] },
                                         transfer = m.fileId?.let { transferStates[it] },
-                                        reactions = reactions[m.id].orEmpty(),
+                                        reactions = if (item.album != null) ids.flatMap { reactions[it].orEmpty() } else reactions[m.id].orEmpty(),
                                         highlight = searchQuery,
                                         avatarGutter = isGroup,
                                         poll = polls[m.id],
@@ -695,22 +728,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         pollPerson = pollPerson,
                                         story = m.storyId?.let { stories[it] },
                                         actions = BubbleActions(
-                                            onClick = {
-                                                if (selection.isNotEmpty()) {
-                                                    selection = if (m.id in selection) selection - m.id else selection + m.id
-                                                }
-                                            },
-                                            onLongClick = { selection = selection + m.id },
+                                            onClick = { if (selection.isNotEmpty()) toggle() },
+                                            onLongClick = { selection = selection + ids },
+                                            onAlbumItem = { id -> if (selection.isNotEmpty()) toggle() else nav.open(MediaViewer(conversationId, id)) },
                                             onReply = { if (!m.deleted && m.kind != MessageKind.CALL) replyTo = row },
                                             onImage = {
                                                 if (selection.isNotEmpty()) {
-                                                    selection = if (m.id in selection) selection - m.id else selection + m.id
-                                                } else {
-                                                    m.mediaPath?.let { nav.open(ImageViewer(it, nameFor(row), m.id)) }
+                                                    toggle()
+                                                } else if (m.mediaPath != null) {
+                                                    nav.open(MediaViewer(conversationId, m.id))
                                                 }
                                             },
                                             onQuote = {
-                                                val index = items.indexOfFirst { it is ChatItem.Msg && it.row.message.id == m.replyToId }
+                                                val index = items.indexOfFirst { (it as? ChatItem.Msg)?.has(m.replyToId) == true }
                                                 if (index >= 0) scope.launch { listState.animateScrollToItem(index) }
                                             },
                                             onTogglePlay = { vm.togglePlay(row) },
@@ -744,9 +774,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 }
                                             },
                                             onStopLive = { vm.stopLive(m.id) },
-                                            onReactions = { reactionsFor = m.id },
+                                            onReactions = { reactionsFor = ids.firstOrNull { reactions[it].orEmpty().isNotEmpty() } ?: m.id },
                                             onForward = if (selection.isEmpty() && eu.threedns.meshup.data.ChatRepository.isForwardable(m)) {
-                                                { nav.open(Forward(listOf(m.id), conversationId)) }
+                                                { nav.open(Forward(ids, conversationId)) }
                                             } else {
                                                 null
                                             },
@@ -975,20 +1005,32 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         }
     }
 
-    pendingMedia?.let { (uri, video) ->
+    pendingMedia?.let { media ->
         MediaSendDialog(
-            uri = uri,
-            video = video,
+            items = media,
             initialQuality = MediaQuality.entries.getOrElse(settings.mediaQuality) { MediaQuality.MEDIUM }
-                .let { if (anonymousName != null && (video || it == MediaQuality.ORIGINAL)) MediaQuality.HIGH else it },
+                .let { if (anonymousName != null && it == MediaQuality.ORIGINAL) MediaQuality.HIGH else it },
             vm = vm,
+            onItemsChange = { pendingMedia = it },
+            onAddMore = {
+                gallery.launch(
+                    PickVisualMediaRequest(
+                        if (anonymousName != null) ActivityResultContracts.PickVisualMedia.ImageOnly
+                        else ActivityResultContracts.PickVisualMedia.ImageAndVideo,
+                    ),
+                )
+            },
             onDismiss = { pendingMedia = null },
-            onSend = { quality, caption ->
-                if (anonymousName != null && (video || quality == MediaQuality.ORIGINAL)) {
-                    scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
-                } else {
-                    vm.sendMedia(uri, video, quality, caption, replyTo?.message?.id) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
-                    replyTo = null
+            onSend = { items, quality ->
+                when {
+                    anonymousName != null && items.any { it.video } ->
+                        scope.launch { snackbar.showSnackbar(Strings.get(R.string.album_anonymous_videos)) }
+                    anonymousName != null && quality == MediaQuality.ORIGINAL ->
+                        scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
+                    else -> {
+                        vm.sendAlbum(items, quality, replyTo?.message?.id) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+                        replyTo = null
+                    }
                 }
                 pendingMedia = null
             },

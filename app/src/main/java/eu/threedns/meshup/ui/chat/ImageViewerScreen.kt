@@ -68,7 +68,14 @@ import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 
 @Composable
-fun ImageViewerScreen(path: String, title: String, messageId: String? = null) {
+fun ImageViewerScreen(path: String, title: String, messageId: String? = null) = ImageViewerContent(path, title, messageId)
+
+/**
+ * Ein Bild mit Zoom (zwei Finger, Doppeltippen), oben Absender und Menü, unten Bildunterschrift
+ * und Antworten. In der Lightbox wischt man ungezoomt zum nächsten Bild, gezoomt verschiebt man es.
+ */
+@Composable
+fun ImageViewerContent(path: String, title: String, messageId: String?) {
     val nav = LocalNavigator.current
     val container = LocalContainer.current
     val image = rememberLocalImage(path, 2048)
@@ -108,7 +115,7 @@ fun ImageViewerScreen(path: String, title: String, messageId: String? = null) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .transformable(state)
+                    .transformable(state, canPan = { scale > 1f })
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale

@@ -26,6 +26,11 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 - Fotos (Niedrig/Mittel/Hoch) mit Bildunterschrift, Vollbild mit Zoom, **EXIF-Details**
   (Kamera, Belichtung, Aufnahmezeit, ggf. Aufnahmeort); komprimierte Fotos tragen nur
   unbedenkliche Kameradaten, nie Standort oder Seriennummern
+- **Alben:** bis zu 30 Fotos und Videos auf einmal auswählen, im Sendedialog durchblättern,
+  entfernen oder ergänzen, je Teil eine eigene Bildunterschrift; im Chat als Raster wie bei
+  WhatsApp (ab vier Teilen 2×2 mit „+N"), langes Drücken wählt das ganze Album
+- **Lightbox:** alle Fotos und Videos eines Chats seitlich durchwischen; Videos spielen nur,
+  solange ihre Seite zu sehen ist
 - **Medien speichern** in Galerie (Pictures/Movies/MeshUp), Recordings oder Download
 - **„Medien, Links und Doks"** je Chat
 - Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben

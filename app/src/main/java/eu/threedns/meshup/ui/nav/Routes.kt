@@ -47,6 +47,10 @@ data class ImageViewer(val path: String, val title: String, val messageId: Strin
 @Serializable
 data class VideoPlayer(val fileId: String, val title: String, val messageId: String? = null) : NavKey
 
+/** Lightbox: alle Fotos und Videos eines Chats zum Durchwischen, beginnend bei [messageId]. */
+@Serializable
+data class MediaViewer(val conversationId: String, val messageId: String) : NavKey
+
 /** „Weiterleiten an …" — [from] = Chat, aus dem weitergeleitet wird. */
 @Serializable
 data class Forward(val messageIds: List<String>, val from: String? = null) : NavKey

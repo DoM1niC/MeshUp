@@ -181,6 +181,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<VideoPlayer> { VideoPlayerScreen(it.fileId, it.title, it.messageId) }
                 entry<Forward> { ForwardScreen(it.messageIds, it.from) }
                 entry<MediaGallery> { MediaGalleryScreen(it.conversationId, it.title) }
+                entry<eu.threedns.meshup.ui.nav.MediaViewer> { eu.threedns.meshup.ui.chat.MediaViewerScreen(it.conversationId, it.messageId) }
                 entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue) }
                 entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video) }
                 entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen() }

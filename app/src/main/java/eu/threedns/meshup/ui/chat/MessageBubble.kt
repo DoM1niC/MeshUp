@@ -265,6 +265,8 @@ data class BubbleActions(
     val onVote: (Set<Int>) -> Unit = {},
     /** Umfrage: „Stimmen ansehen". */
     val onPollDetails: () -> Unit = {},
+    /** Album: eine Kachel angetippt (ID des Teils). */
+    val onAlbumItem: (String) -> Unit = {},
 )
 
 @Composable
@@ -293,11 +295,13 @@ fun MessageItem(
     pollPerson: (String) -> PollPerson = { PollPerson("~" + it.take(8), null, it) },
     /** Antwort auf einen Status: der Status, solange es ihn gibt. */
     story: eu.threedns.meshup.data.db.StoryEntity? = null,
+    /** Album: alle Teile in zeitlicher Reihenfolge ([row] trägt dann Zeit und gemeinsamen Status). */
+    album: List<MessageRow>? = null,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
     val haptics = LocalHapticFeedback.current
-    val extras = remember(poll, pollVotes, pollPerson, story) { BubbleExtras(poll, pollVotes, pollPerson, story) }
+    val extras = remember(poll, pollVotes, pollPerson, story, album) { BubbleExtras(poll, pollVotes, pollPerson, story, album) }
     val scope = rememberCoroutineScope()
     // Die Aktionen sind bei jeder Neuzusammensetzung neue Lambdas. Als Schlüssel von pointerInput
     // würden sie die Gestenerkennung mitten im langen Druck neu starten (die Auswahl ändert sich
@@ -519,6 +523,7 @@ private class BubbleExtras(
     val votes: List<eu.threedns.meshup.data.db.PollVoteEntity>,
     val person: (String) -> PollPerson,
     val story: eu.threedns.meshup.data.db.StoryEntity?,
+    val album: List<MessageRow>?,
 )
 
 @Composable
@@ -587,6 +592,7 @@ private fun Bubble(
                         modifier = Modifier.alpha(0.9f),
                     )
                 }
+                extras.album != null -> AlbumContent(extras.album, row, actions.onAlbumItem)
                 m.kind == MessageKind.IMAGE -> {
                     ImageContent(row, isImageOnly, actions.onImage)
                     if (!isImageOnly) {

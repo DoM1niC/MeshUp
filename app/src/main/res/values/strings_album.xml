@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Alben und Lightbox -->
+    <string name="album_progress">%1$d of %2$d</string>
+    <string name="album_counter">%1$d/%2$d</string>
+    <string name="album_add_more">Add more</string>
+    <string name="album_remove">Remove</string>
+    <string name="album_anonymous_videos">Videos can\'t be sent in anonymous groups</string>
+</resources>

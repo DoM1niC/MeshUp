@@ -1,6 +1,15 @@
 package eu.threedns.meshup.ui.chat
 
-import android.net.Uri
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,29 +71,31 @@ import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 
 /**
- * Vorschau vor dem Senden eines Fotos oder Videos mit Qualitätswahl.
- * Für Videos wird je Stufe die Zielauflösung, Bitrate und Dateigröße
- * vorab berechnet; die Bildrate bleibt immer gleich.
+ * Vorschau vor dem Senden von einem oder mehreren Fotos/Videos (wie bei WhatsApp): seitlich durch die
+ * Auswahl wischen, je Teil eine Bildunterschrift, unten die Miniaturen mit „+" zum Ergänzen, eine
+ * Qualität für alle. Für Videos wird je Stufe Zielauflösung, Bitrate und Größe vorab berechnet.
  */
 @Composable
 fun MediaSendDialog(
-    uri: Uri,
-    video: Boolean,
+    items: List<PendingMedia>,
     initialQuality: MediaQuality,
     vm: ChatViewModel,
+    onItemsChange: (List<PendingMedia>) -> Unit,
+    onAddMore: () -> Unit,
     onDismiss: () -> Unit,
-    onSend: (MediaQuality, String?) -> Unit,
+    onSend: (List<PendingMedia>, MediaQuality) -> Unit,
 ) {
-    var caption by remember { mutableStateOf("") }
     var quality by remember { mutableStateOf(initialQuality) }
-    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
-    var info by remember { mutableStateOf<VideoInfo?>(null) }
-    var originalSize by remember { mutableLongStateOf(-1L) }
+    val pager = rememberPagerState { items.size }
+    val scope = rememberCoroutineScope()
+    val page = pager.currentPage.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+    val current = items.getOrNull(page) ?: return
+    var info by remember(current.uri) { mutableStateOf<VideoInfo?>(null) }
+    var originalSize by remember(current.uri) { mutableLongStateOf(-1L) }
 
-    LaunchedEffect(uri) {
-        originalSize = vm.sizeOf(uri)
-        preview = vm.thumbnail(uri, if (video) "video/*" else "image/*")?.asImageBitmap()
-        if (video) info = vm.probeVideo(uri)
+    LaunchedEffect(current.uri) {
+        originalSize = vm.sizeOf(current.uri)
+        if (current.video) info = vm.probeVideo(current.uri)
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -93,19 +104,25 @@ fun MediaSendDialog(
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
-            preview?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
-            if (video) {
-                Icon(
-                    Icons.Filled.PlayCircle,
-                    null,
-                    tint = Color.White.copy(alpha = 0.8f),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(72.dp),
-                )
+            HorizontalPager(pager, key = { items.getOrNull(it)?.uri?.toString() ?: it.toString() }, modifier = Modifier.fillMaxSize()) { p ->
+                items.getOrNull(p)?.let { PreviewPage(it, vm) }
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Filled.Close, stringResource(R.string.chat_cancel), tint = Color.White)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, stringResource(R.string.chat_cancel), tint = Color.White) }
+                Spacer(Modifier.weight(1f))
+                if (items.size > 1) {
+                    Text(stringResource(R.string.album_counter, page + 1, items.size), color = Color.White, fontSize = 15.sp)
+                    IconButton(onClick = {
+                        val rest = items.filterNot { it.uri == current.uri }
+                        if (rest.isEmpty()) onDismiss() else onItemsChange(rest)
+                    }) { Icon(Icons.Filled.Delete, stringResource(R.string.album_remove), tint = Color.White) }
+                }
             }
 
             Column(
@@ -122,7 +139,7 @@ fun MediaSendDialog(
                     MediaQuality.entries.forEach { q ->
                         QualityChip(
                             label = stringResource(qualityLabel(q)),
-                            detail = estimate(q, video, info, originalSize),
+                            detail = estimate(q, current.video, info, originalSize),
                             selected = q == quality,
                             modifier = Modifier.weight(1f),
                         ) { quality = q }
@@ -130,11 +147,19 @@ fun MediaSendDialog(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    details(quality, video, info, originalSize),
+                    details(quality, current.video, info, originalSize),
                     color = Color(0xFF8696A0),
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                ThumbnailStrip(
+                    items = items,
+                    selected = page,
+                    vm = vm,
+                    onSelect = { scope.launch { pager.animateScrollToPage(it) } },
+                    onAdd = onAddMore,
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -144,10 +169,11 @@ fun MediaSendDialog(
                             .background(Color(0xFF1F2C34), RoundedCornerShape(24.dp))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
+                        val caption = current.caption.orEmpty()
                         if (caption.isEmpty()) Text(stringResource(R.string.chat_caption_hint), color = Color(0xFF8696A0))
                         BasicTextField(
                             value = caption,
-                            onValueChange = { caption = it },
+                            onValueChange = { text -> onItemsChange(items.map { if (it.uri == current.uri) it.copy(caption = text) else it }) },
                             textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                             cursorBrush = SolidColor(MeshTheme.accent.a300),
                             maxLines = 4,
@@ -155,19 +181,92 @@ fun MediaSendDialog(
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    Box(
-                        Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(MeshTheme.accent.a500)
-                            .clickable { onSend(quality, caption.ifBlank { null }) },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Color.White) }
+                    Box {
+                        Box(
+                            Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(MeshTheme.accent.a500)
+                                .clickable { onSend(items.map { it.copy(caption = it.caption?.ifBlank { null }) }, quality) },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Color.White) }
+                        if (items.size > 1) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("${items.size}", color = MeshTheme.accent.a700, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+/** Ein ausgewähltes Foto bzw. Video groß (Video mit Wiedergabe-Symbol). */
+@Composable
+private fun PreviewPage(item: PendingMedia, vm: ChatViewModel) {
+    val preview by produceState<ImageBitmap?>(null, item.uri) {
+        value = vm.thumbnail(item.uri, if (item.video) "video/*" else "image/*")?.asImageBitmap()
+    }
+    Box(Modifier.fillMaxSize()) {
+        preview?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+        if (item.video) {
+            Icon(
+                Icons.Filled.PlayCircle,
+                null,
+                tint = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(72.dp),
+            )
+        }
+    }
+}
+
+/** Miniaturen der Auswahl; die gezeigte ist umrandet, „+" holt weitere aus der Galerie. */
+@Composable
+private fun ThumbnailStrip(items: List<PendingMedia>, selected: Int, vm: ChatViewModel, onSelect: (Int) -> Unit, onAdd: () -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        itemsIndexed(items, key = { _, it -> it.uri.toString() }) { index, item ->
+            val thumb by produceState<ImageBitmap?>(null, item.uri) {
+                value = vm.thumbnail(item.uri, if (item.video) "video/*" else "image/*")?.asImageBitmap()
+            }
+            Box(
+                Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(if (index == selected) 2.dp else 0.dp, if (index == selected) MeshTheme.accent.a300 else Color.Transparent, RoundedCornerShape(8.dp))
+                    .background(Color(0xFF1F2C34))
+                    .clickable { onSelect(index) },
+            ) {
+                thumb?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize()) }
+                if (item.video) {
+                    Icon(Icons.Filled.Videocam, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(3.dp).size(14.dp))
+                }
+            }
+        }
+        if (items.size < MAX_ALBUM_ITEMS) {
+            item {
+                Box(
+                    Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1F2C34))
+                        .clickable(onClick = onAdd),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Add, stringResource(R.string.album_add_more), tint = Color.White) }
+            }
+        }
+    }
+}
+
+/** Höchstens so viele Fotos/Videos auf einmal (wie bei WhatsApp). */
+const val MAX_ALBUM_ITEMS = 30
 
 @Composable
 private fun QualityChip(label: String, detail: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {

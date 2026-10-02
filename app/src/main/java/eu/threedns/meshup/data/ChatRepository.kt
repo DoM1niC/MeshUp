@@ -1,5 +1,6 @@
 package eu.threedns.meshup.data
 
+import eu.threedns.meshup.mesh.protocol.AlbumInfo
 import eu.threedns.meshup.mesh.protocol.PollInfo
 import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.PollEntity
@@ -83,6 +84,7 @@ class ChatRepository(
     fun messages(conversationId: String, limit: Int): Flow<List<MessageRow>> = messages.observeConversation(conversationId, limit)
     fun media(conversationId: String): Flow<List<MessageEntity>> = messages.observeMedia(conversationId)
     fun mediaLinksDocs(conversationId: String): Flow<List<MessageEntity>> = messages.observeMediaLinksDocs(conversationId)
+    fun viewerMedia(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ViewerMediaRow>> = messages.observeViewerMedia(conversationId)
     fun commonGroups(key: String): Flow<List<ConversationEntity>> = conversations.observeGroupsOf(key)
     fun reactions(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ReactionEntity>> = reactions.observeForConversation(conversationId)
     fun polls(conversationId: String): Flow<List<PollEntity>> = polls.observeForConversation(conversationId)
@@ -263,6 +265,8 @@ class ChatRepository(
         caption: String?,
         replyTo: String? = null,
         quality: MediaQuality = MediaQuality.MEDIUM,
+        album: AlbumInfo? = null,
+        timestamp: Long? = null,
     ): String? {
         // Als Pseudonym keine Kameradaten mitschicken — sie könnten das Gerät verraten.
         val anonymous = conversations.get(conversationId)?.selfKey != null
@@ -273,7 +277,14 @@ class ChatRepository(
             width = image.width,
             height = image.height,
         )
-        return sendMessage(conversationId, MessageKind.IMAGE, caption?.trim()?.ifBlank { null }?.take(MAX_TEXT), attachment, replyTo)
+        return sendMessage(
+            conversationId,
+            MessageKind.IMAGE,
+            caption?.trim()?.ifBlank { null }?.take(MAX_TEXT),
+            attachment,
+            replyTo,
+            Extras(album = album, timestamp = timestamp),
+        )
     }
 
     /** Sprachnachricht aus einer fertigen Aufnahme; die Datei wird übernommen. */
@@ -300,6 +311,8 @@ class ChatRepository(
         replyTo: String? = null,
         nameOverride: String? = null,
         mimeOverride: String? = null,
+        album: AlbumInfo? = null,
+        timestamp: Long? = null,
         onProgress: (Float) -> Unit = {},
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
@@ -318,7 +331,7 @@ class ChatRepository(
             durationMs = video?.durationMs?.toInt() ?: 0,
         )
         val thumbPath = thumb?.first?.let { media.saveThumbnail(id, it) }
-        return sendFileMessage(conv, id, offer, caption?.trim()?.ifBlank { null }, thumbPath, replyTo)
+        return sendFileMessage(conv, id, offer, caption?.trim()?.ifBlank { null }, thumbPath, replyTo, album = album, timestamp = timestamp)
     }
 
     /**
@@ -347,13 +360,15 @@ class ChatRepository(
         quality: MediaQuality,
         caption: String? = null,
         replyTo: String? = null,
+        album: AlbumInfo? = null,
+        timestamp: Long? = null,
         onProgress: (String, Float) -> Unit = { _, _ -> },
     ): String? {
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) }
         val plan = info?.let { VideoPresets.plan(it, quality) }
         val preparing = Strings.get(R.string.data_progress_preparing)
         if (info == null || plan == null || !plan.transcode) {
-            return sendFile(conversationId, uri, caption, replyTo) { onProgress(preparing, it) }
+            return sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp) { onProgress(preparing, it) }
         }
         val compressing = Strings.get(R.string.data_progress_compressing_video)
         val compressed = try {
@@ -370,7 +385,7 @@ class ChatRepository(
                 // Das Gerät kann das Format weder per Hardware noch per Software umkodieren: Original senden.
                 android.util.Log.w("ChatRepository", "Komprimieren fehlgeschlagen, sende Original", e)
                 val original = Strings.get(R.string.data_progress_compress_failed)
-                return sendFile(conversationId, uri, caption, replyTo) { onProgress(original, it) }
+                return sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp) { onProgress(original, it) }
             }
         }
         try {
@@ -382,6 +397,8 @@ class ChatRepository(
                 replyTo,
                 nameOverride = "$base.mp4",
                 mimeOverride = "video/mp4",
+                album = album,
+                timestamp = timestamp,
             ) { onProgress(preparing, it) }
         } finally {
             compressed.delete()
@@ -396,6 +413,8 @@ class ChatRepository(
         thumbPath: String?,
         replyTo: String?,
         forwarded: Boolean = false,
+        album: AlbumInfo? = null,
+        timestamp: Long? = null,
     ): String {
         val now = System.currentTimeMillis()
         val recipients = recipientsOf(conv)
@@ -412,11 +431,14 @@ class ChatRepository(
             mediaDuration = offer.durationMs,
             fileId = offer.fileId.toHex(),
             replyToId = replyTo,
-            timestamp = now,
+            // Album: feste Reihenfolge, auch wenn Videos erst nach dem Umkodieren fertig werden.
+            timestamp = timestamp ?: now,
             sentAt = now,
             status = if (recipients.isEmpty()) MessageStatus.READ else MessageStatus.PENDING,
             forwarded = forwarded,
             expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
+            albumId = album?.id,
+            albumIndex = album?.index ?: 0,
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -431,6 +453,7 @@ class ChatRepository(
             file = offer,
             forwarded = forwarded,
             expiresInMs = conv.disappearingMs,
+            album = album,
         )
         val sender = senderOf(conv) ?: return id
         val all = mutableListOf<String>()
@@ -461,6 +484,9 @@ class ChatRepository(
         val location: LocationInfo? = null,
         val poll: PollInfo? = null,
         val storyId: String? = null,
+        val album: AlbumInfo? = null,
+        /** Feste Zeit (Album-Reihenfolge); null = jetzt. */
+        val timestamp: Long? = null,
     )
 
     private suspend fun sendMessage(
@@ -496,7 +522,7 @@ class ChatRepository(
             waveform = attachment?.waveform,
             played = true,
             replyToId = replyTo,
-            timestamp = now,
+            timestamp = extras.timestamp ?: now,
             sentAt = now,
             status = if (recipients.isEmpty()) MessageStatus.READ else MessageStatus.PENDING,
             forwarded = extras.forwarded,
@@ -511,6 +537,8 @@ class ChatRepository(
             locationUpdatedAt = if (location != null) now else 0,
             expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
             storyId = extras.storyId,
+            albumId = extras.album?.id,
+            albumIndex = extras.album?.index ?: 0,
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -557,6 +585,7 @@ class ChatRepository(
             poll = poll.takeIf { m.kind == MessageKind.POLL },
             // Der Verfasser kennt seinen Status unter der ursprünglichen ID.
             storyId = m.storyId?.substringBefore('~'),
+            album = m.albumId?.let { AlbumInfo(it, m.albumIndex) },
         )
     }
 

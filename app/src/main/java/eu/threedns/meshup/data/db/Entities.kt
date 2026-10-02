@@ -174,6 +174,9 @@ data class MessageEntity(
     @ColumnInfo(defaultValue = "0") val editedAt: Long = 0,
     /** Antwort auf einen Status: dessen ID (Zitat mit Vorschaubild, solange es ihn gibt). */
     val storyId: String? = null,
+    /** Album: mehrere Fotos/Videos, zusammen gesendet und als Raster gezeigt; [albumIndex] = Position. */
+    val albumId: String? = null,
+    @ColumnInfo(defaultValue = "0") val albumIndex: Int = 0,
 )
 
 /** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */

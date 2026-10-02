@@ -53,10 +53,10 @@ import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.nav.MediaViewer
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
-import eu.threedns.meshup.ui.nav.VideoPlayer
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
@@ -87,7 +87,7 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
         val fileId = m.fileId ?: return
         when {
             f == null -> Unit
-            f.mime.startsWith("video/") -> nav.open(VideoPlayer(fileId, f.name, m.id))
+            f.mime.startsWith("video/") -> nav.open(MediaViewer(conversationId, m.id))
             !(f.complete || f.own) -> scope.launch { container.transfers.startDownload(fileId) }
             f.mime.startsWith("image/") -> scope.launch {
                 runCatching { container.transfers.decryptedCopy(fileId) }.onSuccess { nav.open(ImageViewer(it.absolutePath, f.name, m.id)) }
@@ -127,7 +127,7 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
                                 .aspectRatio(1f)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .clickable {
-                                    if (m.kind == MessageKind.IMAGE) m.mediaPath?.let { nav.open(ImageViewer(it, title, m.id)) } else openFile(m, f)
+                                    if (m.kind == MessageKind.IMAGE) nav.open(MediaViewer(conversationId, m.id)) else openFile(m, f)
                                 },
                         ) {
                             val image = rememberLocalImage(m.mediaPath, 360)

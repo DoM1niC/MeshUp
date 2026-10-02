@@ -301,6 +301,12 @@ class IncomingHandler(
             m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 -> media.saveThumbnail(m.id, m.file.thumbnail)
             else -> null
         }
+        // Album: Teile, die später kommen (Videos werden erst umkodiert), reihen sich hinter die
+        // schon empfangenen ein – so bleibt das Raster beisammen.
+        val album = m.album?.takeIf { MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && (mediaPath != null || fileId != null) && !voice }
+        val timestamp = album?.let { a ->
+            messages.albumMember(conv.id, a.id, senderKey)?.let { it.timestamp - it.albumIndex + a.index }
+        } ?: now
         val entity = MessageEntity(
             id = m.id,
             conversationId = conv.id,
@@ -327,7 +333,7 @@ class IncomingHandler(
             waveform = if (voice) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
             played = false,
             replyToId = m.replyTo,
-            timestamp = now,
+            timestamp = timestamp,
             sentAt = m.sentAt,
             status = MessageStatus.DELIVERED,
             read = active,
@@ -345,6 +351,8 @@ class IncomingHandler(
             expiresAt = if (m.expiresInMs > 0) now + m.expiresInMs.coerceAtMost(MAX_TIMER_MS) else 0,
             // Antwort auf einen eigenen Status – nur im Einzelchat.
             storyId = m.storyId?.takeIf { m.groupId == null && MESSAGE_ID.matches(it) },
+            albumId = album?.id,
+            albumIndex = album?.index ?: 0,
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return
         var stored = entity
@@ -719,6 +727,8 @@ class IncomingHandler(
 
         /** Nachrichten-IDs: UUIDs und Ähnliches — keine Pfadzeichen, nichts Exotisches. */
         private val MESSAGE_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+        /** Höchstens so viele Teile je Album (wie die Auswahl beim Senden). */
+        private const val MAX_ALBUM = 100
 
         /** Bis zu dieser Größe laden Dateien automatisch; größere auf Antippen (Videos streamen). */
         const val AUTO_DOWNLOAD_BYTES = 50L * 1024 * 1024

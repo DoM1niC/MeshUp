@@ -310,6 +310,50 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         }
     }
 
+    /**
+     * Mehrere Fotos/Videos als Album: nacheinander in fester Reihenfolge (Zeitstempel Start + Index),
+     * damit sie bei allen als ein Raster erscheinen. Läuft weiter, auch wenn man den Chat verlässt.
+     */
+    fun sendAlbum(items: List<PendingMedia>, quality: MediaQuality, replyTo: String?, onError: (String) -> Unit) {
+        if (items.isEmpty()) return
+        if (items.size == 1) {
+            items[0].let { sendMedia(it.uri, it.video, quality, it.caption, replyTo, onError) }
+            return
+        }
+        if (prepareJob?.isActive == true) {
+            onError(Strings.get(R.string.chat_wait_previous_file))
+            return
+        }
+        val albumId = java.util.UUID.randomUUID().toString()
+        val start = System.currentTimeMillis()
+        _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
+        prepareJob = c.appScope.launch {
+            try {
+                items.forEachIndexed { index, item ->
+                    val album = eu.threedns.meshup.mesh.protocol.AlbumInfo(albumId, index)
+                    val reply = replyTo.takeIf { index == 0 }
+                    val step = Strings.get(R.string.album_progress, index + 1, items.size)
+                    _preparing.value = Preparing(step, index.toFloat() / items.size)
+                    when {
+                        item.video -> repo.sendVideo(conversationId, item.uri, quality, item.caption, reply, album, start + index) { label, p ->
+                            _preparing.value = Preparing("$step · $label", p)
+                        }
+                        quality == MediaQuality.ORIGINAL -> repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index) {
+                            _preparing.value = Preparing(step, it)
+                        }
+                        else -> repo.sendImage(conversationId, item.uri, item.caption, reply, quality, album, start + index)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError(Strings.get(R.string.chat_send_failed, e.message ?: e::class.simpleName.toString()))
+            } finally {
+                _preparing.value = null
+            }
+        }
+    }
+
     fun sendDocument(uri: Uri, onError: (String) -> Unit) {
         runPreparing(onError) {
             repo.sendFile(conversationId, uri) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
@@ -523,3 +567,6 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         private const val LINK_PREVIEW_AGENT = "Mozilla/5.0 (compatible; MeshUp-Linkvorschau/0.1; +https://git.3dns.eu/dom1nic/meshup)"
     }
 }
+
+/** Ein ausgewähltes Foto oder Video vor dem Senden, mit eigener Bildunterschrift. */
+data class PendingMedia(val uri: Uri, val video: Boolean, val caption: String? = null)

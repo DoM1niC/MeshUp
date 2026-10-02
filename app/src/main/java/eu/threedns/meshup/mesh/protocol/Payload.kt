@@ -37,6 +37,8 @@ sealed class Payload {
         val poll: PollInfo? = null,
         /** Antwort auf einen Status des Empfängers. */
         val storyId: String? = null,
+        /** Teil eines Albums (mehrere Fotos/Videos auf einmal). */
+        val album: AlbumInfo? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -192,6 +194,10 @@ data class LocationInfo(
     /** > 0: Live-Standort bis zu diesem Zeitpunkt. */
     val liveUntil: Long = 0,
 )
+
+/** Album: gemeinsame ID und Position; der Empfänger zeigt die Teile in dieser Reihenfolge als Raster. */
+@Serializable
+data class AlbumInfo(val id: String, val index: Int)
 
 @Serializable
 data class PollInfo(

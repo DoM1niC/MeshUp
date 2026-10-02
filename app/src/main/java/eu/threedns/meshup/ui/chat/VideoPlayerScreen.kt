@@ -101,7 +101,11 @@ private fun speedLabel(speed: Float) = "%.1fx".format(java.util.Locale.getDefaul
  * Vollbild; darunter Antworten und Reagieren.
  */
 @Composable
-fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) {
+fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) = VideoPlayerContent(fileId, title, messageId, active = true)
+
+/** Der Player als Seite; in der Lightbox spielt nur die gerade gezeigte Seite ([active]). */
+@Composable
+fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active: Boolean) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
@@ -161,11 +165,21 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                 )
             setMediaSource(source, resumeAt)
             prepare()
-            playWhenReady = true
+            playWhenReady = active
         }
     }
 
-    var playing by remember(player) { mutableStateOf(true) }
+    var playing by remember(player) { mutableStateOf(active) }
+    // Lightbox: weggewischt anhalten, beim Zurückwischen weiterspielen.
+    LaunchedEffect(player, active) {
+        if (!active) {
+            player.pause()
+            playing = false
+        } else if (player.playbackState != Player.STATE_ENDED && !player.playWhenReady) {
+            player.play()
+            playing = true
+        }
+    }
     var buffering by remember(player) { mutableStateOf(true) }
     var position by remember(player) { mutableLongStateOf(0L) }
     var duration by remember(player) { mutableLongStateOf(0L) }

@@ -39,6 +39,12 @@ data class MessageRow(
 
 data class RelayStats(val count: Int, val bytes: Long)
 
+/** Foto oder Video für die Lightbox; bei Videos der Typ aus der Dateitabelle. */
+data class ViewerMediaRow(
+    @Embedded val message: MessageEntity,
+    val fileMime: String?,
+)
+
 @Dao
 interface ContactDao {
     @Query("SELECT * FROM contacts WHERE `key` = :key")
@@ -299,6 +305,21 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages WHERE id = :id")
     fun observe(id: String): Flow<MessageEntity?>
+
+    /** Alle Fotos und Videos eines Chats in zeitlicher Reihenfolge – zum Durchwischen in der Lightbox. */
+    @Query(
+        """
+        SELECT m.*, f.mime AS fileMime FROM messages m LEFT JOIN files f ON f.fileId = m.fileId
+        WHERE m.conversationId = :conversationId AND m.deleted = 0
+          AND ((m.kind = 1 AND m.mediaPath IS NOT NULL) OR (m.kind = 5 AND f.mime LIKE 'video/%'))
+        ORDER BY m.timestamp ASC
+        """,
+    )
+    fun observeViewerMedia(conversationId: String): Flow<List<ViewerMediaRow>>
+
+    /** Ein schon vorhandener Teil eines Albums – für die Reihenfolge der übrigen beim Empfänger. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND albumId = :albumId AND senderKey = :senderKey LIMIT 1")
+    suspend fun albumMember(conversationId: String, albumId: String, senderKey: String): MessageEntity?
 
     @Query("UPDATE messages SET latitude = :lat, longitude = :lon, accuracy = :accuracy, locationUpdatedAt = :at, liveUntil = :liveUntil WHERE id = :id")
     suspend fun updateLocation(id: String, lat: Double, lon: Double, accuracy: Float, at: Long, liveUntil: Long)
