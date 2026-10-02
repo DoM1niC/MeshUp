@@ -42,6 +42,8 @@ import eu.threedns.meshup.net.LinkPreviewFetcher
 import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import kotlinx.coroutines.delay
+import eu.threedns.meshup.R
+import eu.threedns.meshup.util.Strings
 
 data class ChatHeader(
     val title: String,
@@ -50,6 +52,8 @@ data class ChatHeader(
     val isGroup: Boolean,
     val online: Boolean,
     val transport: TransportKind?,
+    /** Jemand schreibt gerade — der Untertitel erscheint dann in der Akzentfarbe. */
+    val typing: Boolean = false,
 )
 
 class ChatViewModel(private val c: AppContainer, val conversationId: String) : ViewModel() {
@@ -62,7 +66,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     /** Name, unter dem man in einer anonymen Gruppe auftritt — sonst null. */
     val anonymousName: StateFlow<String?> by lazy {
         combine(conversation, members) { conv, list ->
-            conv?.selfKey?.let { key -> list.firstOrNull { it.memberKey == key }?.name ?: "Anonym" }
+            conv?.selfKey?.let { key -> list.firstOrNull { it.memberKey == key }?.name ?: Strings.get(R.string.chat_anonymous) }
         }.state(null)
     }
 
@@ -150,18 +154,24 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             val typers = typing.filter { it.value.groupId == conversationId }.keys
             val names = members.filter { !c.identities.isMine(it.memberKey) }.map { m -> m.name.ifBlank { "~" + m.memberKey.take(8) } }
             val subtitle = when {
-                conv?.active == false && conv.groupVersion == 0L -> "Warte auf Aufnahme …"
-                conv?.active == false && conv.groupVersion == -1L -> "Beitritt abgelehnt"
-                conv?.active == false -> "Du bist kein Mitglied mehr"
-                typers.isNotEmpty() -> typers.joinToString { k -> members.firstOrNull { it.memberKey == k }?.name ?: "Jemand" } + " schreibt …"
-                else -> (names + "Du").joinToString()
+                conv?.active == false && conv.groupVersion == 0L -> Strings.get(R.string.chat_header_waiting)
+                conv?.active == false && conv.groupVersion == -1L -> Strings.get(R.string.chat_header_rejected)
+                conv?.active == false -> Strings.get(R.string.chat_header_not_member)
+                typers.isNotEmpty() -> Strings.plural(
+                    R.plurals.chat_header_group_typing,
+                    typers.size,
+                    typers.joinToString { k -> members.firstOrNull { it.memberKey == k }?.name ?: Strings.get(R.string.chat_someone) },
+                )
+                else -> (names + Strings.get(R.string.chat_you)).joinToString()
             }
-            ChatHeader(conv?.title ?: "Gruppe", subtitle, conv?.avatarPath, true, false, null)
+            val someoneTyping = conv?.active != false && typers.isNotEmpty()
+            ChatHeader(conv?.title ?: Strings.get(R.string.chat_group), subtitle, conv?.avatarPath, true, false, null, typing = someoneTyping)
         } else {
             val key = conv?.peerKey
             val link = peers.firstOrNull { it.key == key }
+            val peerTyping = key != null && typing[key]?.groupId == null && typing.containsKey(key)
             val subtitle = when {
-                key != null && typing[key]?.groupId == null && typing.containsKey(key) -> "schreibt …"
+                peerTyping -> Strings.get(R.string.chat_header_typing)
                 else -> eu.threedns.meshup.ui.components.PresenceText.status(key, contact, presence, settings)
             }
             ChatHeader(
@@ -171,6 +181,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                 isGroup = false,
                 online = link != null,
                 transport = link?.transport,
+                typing = peerTyping,
             )
         }
     }.state(ChatHeader("", "", null, false, false, null))
@@ -265,7 +276,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     fun sendImage(uri: Uri, caption: String?, replyTo: String?, quality: MediaQuality, onError: (String) -> Unit) {
         viewModelScope.launch {
             runCatching { repo.sendImage(conversationId, uri, caption, replyTo, quality) }
-                .onFailure { onError("Bild konnte nicht gesendet werden") }
+                .onFailure { onError(Strings.get(R.string.chat_send_image_failed)) }
         }
     }
 
@@ -279,23 +290,23 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             if (video) {
                 repo.sendVideo(conversationId, uri, quality, caption, replyTo) { label, p -> _preparing.value = Preparing(label, p) }
             } else {
-                repo.sendFile(conversationId, uri, caption, replyTo) { _preparing.value = Preparing("Wird vorbereitet", it) }
+                repo.sendFile(conversationId, uri, caption, replyTo) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
             }
         }
     }
 
     fun sendDocument(uri: Uri, onError: (String) -> Unit) {
         runPreparing(onError) {
-            repo.sendFile(conversationId, uri) { _preparing.value = Preparing("Wird vorbereitet", it) }
+            repo.sendFile(conversationId, uri) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
         }
     }
 
     private fun runPreparing(onError: (String) -> Unit, block: suspend () -> Unit) {
         if (prepareJob?.isActive == true) {
-            onError("Bitte warten, bis die vorige Datei fertig ist")
+            onError(Strings.get(R.string.chat_wait_previous_file))
             return
         }
-        _preparing.value = Preparing("Wird vorbereitet", 0f)
+        _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
         prepareJob = viewModelScope.launch {
             try {
                 block()
@@ -304,9 +315,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             } catch (e: Exception) {
                 onError(
                     when (e) {
-                        is eu.threedns.meshup.files.FileTooLargeException -> e.message ?: "Datei zu groß"
-                        is IllegalStateException -> e.message ?: "Nicht möglich"
-                        else -> "Senden fehlgeschlagen: ${e.message ?: e::class.simpleName}"
+                        is eu.threedns.meshup.files.FileTooLargeException -> e.message ?: Strings.get(R.string.chat_file_too_large)
+                        is IllegalStateException -> e.message ?: Strings.get(R.string.chat_not_possible)
+                        else -> Strings.get(R.string.chat_send_failed, e.message ?: e::class.simpleName.toString())
                     },
                 )
             } finally {
@@ -439,10 +450,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         val folders = ids.map { repo.saveMedia(it) }
         val ok = folders.filterNotNull()
         return when {
-            ok.isEmpty() -> "Speichern fehlgeschlagen"
+            ok.isEmpty() -> Strings.get(R.string.chat_save_failed)
             ids.size == 1 -> eu.threedns.meshup.files.MediaExport.savedMessage(ok.first())
-            ok.size < ids.size -> "${ok.size} von ${ids.size} gespeichert"
-            else -> "${ok.size} Medien gespeichert"
+            ok.size < ids.size -> Strings.get(R.string.chat_saved_partial, ok.size, ids.size)
+            else -> Strings.plural(R.plurals.chat_saved_media, ok.size, ok.size)
         }
     }
 
@@ -464,7 +475,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     suspend fun nameOf(key: String): String = repo.displayName(key)
 
     fun startCall(): String? {
-        val key = conversation.value?.peerKey ?: return "Gruppenanrufe gibt es noch nicht"
+        val key = conversation.value?.peerKey ?: return Strings.get(R.string.chat_group_calls_unavailable)
         return c.calls.startCall(key)
     }
 

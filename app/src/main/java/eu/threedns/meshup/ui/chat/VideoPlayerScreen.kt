@@ -81,6 +81,9 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
+import eu.threedns.meshup.util.Strings
 
 private val SPEEDS = listOf(1f, 1.5f, 2f, 0.5f)
 
@@ -90,7 +93,7 @@ private fun clock(ms: Long): String {
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
 }
 
-private fun speedLabel(speed: Float) = "%.1fx".format(java.util.Locale.GERMANY, speed)
+private fun speedLabel(speed: Float) = "%.1fx".format(java.util.Locale.getDefault(), speed)
 
 /**
  * Spielt ein Video direkt aus dem P2P-Transfer ab — auch während es noch lädt. Eigene
@@ -180,7 +183,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                     resumeAt = player.currentPosition
                     softwareDecoder = true
                 } else {
-                    scope.launch { snackbar.showSnackbar("Video lässt sich nicht abspielen: ${error.errorCodeName}") }
+                    scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_video_cannot_play, error.errorCodeName)) }
                 }
             }
 
@@ -230,13 +233,14 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
     val loading = s != null && !s.complete && !s.own
     val subtitle = if (loading) {
         val info = progress[fileId]
-        buildString {
-            append("${(s!!.haveCount * 100 / s.chunkCount.coerceAtLeast(1))} % von ${Format.bytes(s.size)}")
-            if (info != null && info.peers > 0) append(" · ${Format.bytes(info.bytesPerSecond)}/s") else append(" · warte auf ein Gerät mit der Datei")
-        }
+        val percent = s!!.haveCount * 100 / s.chunkCount.coerceAtLeast(1)
+        val transfer = if (info != null && info.peers > 0) "${Format.bytes(info.bytesPerSecond)}/s" else stringResource(R.string.chat_video_waiting)
+        stringResource(R.string.chat_video_progress, percent, Format.bytes(s.size)) + " · " + transfer
     } else {
         null
     }
+    val saveLabel = stringResource(R.string.chat_save)
+    val shareLabel = stringResource(R.string.chat_share)
 
     Box(
         Modifier
@@ -277,7 +281,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
             ) {
                 Icon(
                     if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    if (playing) "Pause" else "Abspielen",
+                    stringResource(if (playing) R.string.chat_pause else R.string.chat_play),
                     tint = Color.White,
                     modifier = Modifier.size(40.dp),
                 )
@@ -293,9 +297,9 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                     onForward = if (messageId != null && complete) ({ nav.open(Forward(listOf(messageId))) }) else null,
                     menu = buildList {
                         if (status?.complete == true) {
-                            add("Speichern" to { scope.launch { snackbar.showSnackbar(MediaExport.savedMessage(transfers.saveToDevice(fileId))) } })
+                            add(saveLabel to { scope.launch { snackbar.showSnackbar(MediaExport.savedMessage(transfers.saveToDevice(fileId))) } })
                             add(
-                                "Teilen" to {
+                                shareLabel to {
                                     scope.launch {
                                         val uri = transfers.shareableUri(fileId)
                                         context.startActivity(
@@ -304,7 +308,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                                                     .setType(transfers.mime(fileId))
                                                     .putExtra(Intent.EXTRA_STREAM, uri)
                                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                                "Teilen",
+                                                shareLabel,
                                             ),
                                         )
                                     }
@@ -389,7 +393,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                         }) {
                             Icon(
                                 if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
-                                if (landscape) "Vollbild beenden" else "Vollbild",
+                                stringResource(if (landscape) R.string.chat_fullscreen_exit else R.string.chat_fullscreen),
                                 tint = Color.White,
                             )
                         }

@@ -62,13 +62,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 
 /** Ein Emoji mit deutschem Namen und Stichwörtern aus Unicode CLDR. */
 data class EmojiEntry(val emoji: String, val group: Int, val name: String, val keywords: List<String>)
 
 /** Alle Emojis nach Kategorien – aus assets/emoji_de.tsv, nur was die Schrift des Geräts darstellen kann. */
 object EmojiCatalog {
-    val GROUPS = listOf("Smileys & Personen", "Tiere & Natur", "Essen & Trinken", "Aktivitäten", "Reisen & Orte", "Objekte", "Symbole", "Flaggen")
+    /** Namen der Gruppen 0 bis 7 aus der Datei. */
+    val GROUPS = listOf(
+        R.string.chat_emoji_group_smileys,
+        R.string.chat_emoji_group_animals,
+        R.string.chat_emoji_group_food,
+        R.string.chat_emoji_group_activities,
+        R.string.chat_emoji_group_travel,
+        R.string.chat_emoji_group_objects,
+        R.string.chat_emoji_group_symbols,
+        R.string.chat_emoji_group_flags,
+    )
 
     @Volatile
     private var cache: List<EmojiEntry>? = null
@@ -188,7 +200,7 @@ fun EmojiPanel(
                 IconButton(onClick = {
                     searching = false
                     query = ""
-                }) { Icon(Icons.Filled.Close, "Suche schließen") }
+                }) { Icon(Icons.Filled.Close, stringResource(R.string.chat_search_close)) }
                 Box(
                     Modifier
                         .weight(1f)
@@ -196,7 +208,7 @@ fun EmojiPanel(
                         .background(colors.surfaceContainerHighest)
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                 ) {
-                    if (query.isEmpty()) Text("Emoji suchen", color = colors.onSurfaceVariant, fontSize = 15.sp)
+                    if (query.isEmpty()) Text(stringResource(R.string.chat_emoji_search), color = colors.onSurfaceVariant, fontSize = 15.sp)
                     BasicTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -209,12 +221,12 @@ fun EmojiPanel(
                     )
                 }
             } else {
-                IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Emoji suchen", tint = colors.onSurfaceVariant) }
+                IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, stringResource(R.string.chat_emoji_search), tint = colors.onSurfaceVariant) }
                 Box(Modifier.weight(1f))
             }
             if (onBackspace != null) {
                 IconButton(onClick = onBackspace) {
-                    Icon(Icons.AutoMirrored.Outlined.Backspace, "Löschen", tint = colors.onSurfaceVariant)
+                    Icon(Icons.AutoMirrored.Outlined.Backspace, stringResource(R.string.chat_emoji_backspace), tint = colors.onSurfaceVariant)
                 }
             }
         }
@@ -223,7 +235,7 @@ fun EmojiPanel(
             LazyVerticalGrid(columns = GridCells.Adaptive(46.dp), modifier = Modifier.weight(1f).padding(horizontal = 6.dp)) {
                 if (query.isNotBlank() && results.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text("Keine Emojis gefunden", color = colors.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+                        Text(stringResource(R.string.chat_emoji_none), color = colors.onSurfaceVariant, modifier = Modifier.padding(12.dp))
                     }
                 }
                 items(results, key = { it.emoji }) { e -> EmojiCell(e.emoji) { pick(e.emoji) } }
@@ -240,7 +252,7 @@ fun EmojiPanel(
             sections.forEach { (tab, list) ->
                 item(span = { GridItemSpan(maxLineSpan) }, key = "h$tab") {
                     Text(
-                        if (tab == 0) "Zuletzt verwendet" else EmojiCatalog.GROUPS[tab - 1],
+                        stringResource(if (tab == 0) R.string.chat_emoji_recent else EmojiCatalog.GROUPS[tab - 1]),
                         color = colors.onSurfaceVariant,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -270,7 +282,7 @@ fun EmojiPanel(
                 ) {
                     Icon(
                         TAB_ICONS[tab],
-                        if (tab == 0) "Zuletzt verwendet" else EmojiCatalog.GROUPS[tab - 1],
+                        stringResource(if (tab == 0) R.string.chat_emoji_recent else EmojiCatalog.GROUPS[tab - 1]),
                         tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
                         modifier = Modifier.size(22.dp),
                     )

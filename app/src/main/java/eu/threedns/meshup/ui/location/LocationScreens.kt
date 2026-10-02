@@ -68,9 +68,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.core.net.toUri
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 
 /** Dauer, für die ein Live-Standort geteilt werden kann. */
-private val LIVE_DURATIONS = listOf(15 * 60_000L to "15 Minuten", 3600_000L to "1 Stunde", 8 * 3600_000L to "8 Stunden")
+private val LIVE_DURATIONS = listOf(15 * 60_000L, 3600_000L, 8 * 3600_000L)
+
+/** „15 Minuten“, „1 Stunde“, „8 Stunden“. */
+@Composable
+private fun liveDurationLabel(ms: Long): String {
+    val minutes = (ms / 60_000L).toInt()
+    return if (minutes % 60 == 0) {
+        pluralStringResource(R.plurals.loc_hours, minutes / 60, minutes / 60)
+    } else {
+        pluralStringResource(R.plurals.loc_minutes, minutes, minutes)
+    }
+}
 
 /** „Standort senden": aktueller Standort oder Live-Standort für einen Chat. */
 @Composable
@@ -111,10 +125,10 @@ fun SendLocationScreen(conversationId: String) {
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
-                title = { Text("Standort senden") },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.loc_back)) } },
+                title = { Text(stringResource(R.string.loc_send_title)) },
                 actions = {
-                    if (permitted) IconButton(onClick = { attempt++ }) { Icon(Icons.Filled.Refresh, "Neu bestimmen") }
+                    if (permitted) IconButton(onClick = { attempt++ }) { Icon(Icons.Filled.Refresh, stringResource(R.string.loc_refresh)) }
                 },
             )
         },
@@ -124,30 +138,33 @@ fun SendLocationScreen(conversationId: String) {
                 val loc = location
                 when {
                     !permitted -> Hint(
-                        "Zum Teilen deines Standorts braucht MeshUp die Standortberechtigung.",
-                        "Erlauben",
+                        stringResource(R.string.loc_permission_hint),
+                        stringResource(R.string.loc_allow),
                     ) { permission.launch(provider.requiredPermissions) }
-                    loc != null -> MapOrPreview(listOf(MapMarker("me", loc.latitude, loc.longitude, "Du", own = true)), Modifier.fillMaxSize())
+                    loc != null -> MapOrPreview(
+                        listOf(MapMarker("me", loc.latitude, loc.longitude, stringResource(R.string.loc_you), own = true)),
+                        Modifier.fillMaxSize(),
+                    )
                     loading -> CircularProgressIndicator()
-                    !provider.isEnabled() -> Hint("Die Standortdienste sind ausgeschaltet.", "Einschalten") {
+                    !provider.isEnabled() -> Hint(stringResource(R.string.loc_services_off), stringResource(R.string.loc_turn_on)) {
                         runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                     }
-                    else -> Hint("Standort konnte nicht bestimmt werden.", "Erneut versuchen") { attempt++ }
+                    else -> Hint(stringResource(R.string.loc_not_found), stringResource(R.string.loc_try_again)) { attempt++ }
                 }
             }
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.navigationBarsPadding().padding(vertical = 8.dp)) {
                     SendRow(
                         Icons.Outlined.ShareLocation,
-                        "Live-Standort teilen",
-                        "Bis du es beendest oder die Zeit abläuft",
+                        stringResource(R.string.loc_share_live),
+                        stringResource(R.string.loc_share_live_subtitle),
                         enabled = location != null && !sending,
                     ) { liveDialog = true }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SendRow(
                         Icons.Filled.MyLocation,
-                        "Aktuellen Standort senden",
-                        location?.let { "Genauigkeit: ±${it.accuracy.toInt()} m" } ?: "Wird bestimmt …",
+                        stringResource(R.string.loc_send_current),
+                        location?.let { stringResource(R.string.loc_accuracy, it.accuracy.toInt()) } ?: stringResource(R.string.loc_locating),
                         enabled = location != null && !sending,
                     ) { send(0) }
                 }
@@ -156,19 +173,19 @@ fun SendLocationScreen(conversationId: String) {
     }
 
     if (liveDialog) {
-        var choice by remember { mutableLongStateOf(LIVE_DURATIONS[1].first) }
+        var choice by remember { mutableLongStateOf(LIVE_DURATIONS[1]) }
         AlertDialog(
             onDismissRequest = { liveDialog = false },
-            title = { Text("Live-Standort teilen") },
+            title = { Text(stringResource(R.string.loc_share_live)) },
             text = {
                 Column {
                     Text(
-                        "Die Teilnehmer dieses Chats sehen deinen Standort, solange du ihn teilst — auch wenn die App geschlossen ist.",
+                        stringResource(R.string.loc_live_dialog_text),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.size(8.dp))
-                    LIVE_DURATIONS.forEach { (ms, label) ->
+                    LIVE_DURATIONS.forEach { ms ->
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -177,7 +194,7 @@ fun SendLocationScreen(conversationId: String) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = choice == ms, onClick = { choice = ms })
-                            Text(label)
+                            Text(liveDurationLabel(ms))
                         }
                     }
                 }
@@ -186,9 +203,9 @@ fun SendLocationScreen(conversationId: String) {
                 TextButton(onClick = {
                     liveDialog = false
                     send(choice)
-                }) { Text("Teilen") }
+                }) { Text(stringResource(R.string.loc_share)) }
             },
-            dismissButton = { TextButton(onClick = { liveDialog = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { liveDialog = false }) { Text(stringResource(R.string.loc_cancel)) } },
         )
     }
 }
@@ -210,9 +227,10 @@ fun LocationViewScreen(messageId: String) {
             value = System.currentTimeMillis()
         }
     }
+    val you = stringResource(R.string.loc_you)
     val names by produceState(emptyMap<String, String>(), live, m) {
         val keys = (live.map { it.senderKey } + listOfNotNull(m?.senderKey)).distinct()
-        value = keys.associateWith { if (container.identities.isMine(it)) "Du" else repo.displayName(it) }
+        value = keys.associateWith { if (container.identities.isMine(it)) you else repo.displayName(it) }
     }
     val running = live.filter { it.liveUntil > now && it.latitude != null && it.longitude != null }
     val markers = buildList {
@@ -227,15 +245,17 @@ fun LocationViewScreen(messageId: String) {
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.loc_back)) } },
                 title = {
                     Text(
-                        when {
-                            m == null -> "Standort"
-                            m.liveUntil > now -> "Live-Standort"
-                            m.liveUntil > 0 -> "Live-Standort beendet"
-                            else -> "Standort"
-                        },
+                        stringResource(
+                            when {
+                                m == null -> R.string.loc_location
+                                m.liveUntil > now -> R.string.loc_live_location
+                                m.liveUntil > 0 -> R.string.loc_live_location_ended
+                                else -> R.string.loc_location
+                            },
+                        ),
                     )
                 },
             )
@@ -261,10 +281,12 @@ fun LocationViewScreen(messageId: String) {
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(names[item.senderKey] ?: "", fontWeight = FontWeight.Medium)
+                                val liveUntil = if (item.liveUntil > now) stringResource(R.string.loc_live_until, Format.time(item.liveUntil)) else null
+                                val updated = stringResource(R.string.loc_updated_at, Format.time(item.locationUpdatedAt.takeIf { it > 0 } ?: item.timestamp))
                                 Text(
                                     buildString {
-                                        if (item.liveUntil > now) append("Live bis ${Format.time(item.liveUntil)} · ")
-                                        append("Stand ${Format.time(item.locationUpdatedAt.takeIf { it > 0 } ?: item.timestamp)}")
+                                        if (liveUntil != null) append("$liveUntil · ")
+                                        append(updated)
                                         if (item.accuracy > 0) append(" · ±${item.accuracy.toInt()} m")
                                     },
                                     style = MaterialTheme.typography.bodySmall,
@@ -274,7 +296,7 @@ fun LocationViewScreen(messageId: String) {
                             }
                             IconButton(onClick = {
                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, geoUri(lat, lon, names[item.senderKey]).toUri())) }
-                            }) { Icon(Icons.Outlined.Map, "In Karten-App öffnen") }
+                            }) { Icon(Icons.Outlined.Map, stringResource(R.string.loc_open_in_maps)) }
                         }
                     }
                     if (m != null && m.outgoing && m.liveUntil > now) {
@@ -282,7 +304,7 @@ fun LocationViewScreen(messageId: String) {
                         OutlinedButton(
                             onClick = { container.appScope.launch { repo.stopLiveLocation(m.id) } },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Teilen beenden", color = MaterialTheme.colorScheme.error) }
+                        ) { Text(stringResource(R.string.loc_stop_sharing), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }

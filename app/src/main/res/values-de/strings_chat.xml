@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texte für ui/chat (chat_…) und ui/location (loc_…). Deutsch. -->
+<resources>
+    <!-- Chat: allgemein -->
+    <string name="chat_back">Zurück</string>
+    <string name="chat_cancel">Abbrechen</string>
+    <string name="chat_close">Schließen</string>
+    <string name="chat_ok">OK</string>
+    <string name="chat_send">Senden</string>
+    <string name="chat_forward">Weiterleiten</string>
+    <string name="chat_more">Mehr</string>
+    <string name="chat_menu">Menü</string>
+    <string name="chat_search">Suchen</string>
+    <string name="chat_search_hint">Suchen …</string>
+    <string name="chat_search_close">Suche schließen</string>
+    <string name="chat_save">Speichern</string>
+    <string name="chat_share">Teilen</string>
+    <string name="chat_details">Details</string>
+    <string name="chat_edit">Bearbeiten</string>
+    <string name="chat_info">Info</string>
+    <string name="chat_reply">Antworten</string>
+    <string name="chat_copy">Kopieren</string>
+    <string name="chat_delete">Löschen</string>
+    <string name="chat_play">Abspielen</string>
+    <string name="chat_pause">Pause</string>
+    <string name="chat_you">Du</string>
+    <string name="chat_group">Gruppe</string>
+    <string name="chat_photo">Foto</string>
+    <string name="chat_voice_message">Sprachnachricht</string>
+    <string name="chat_location">Standort</string>
+    <string name="chat_file">Datei</string>
+    <string name="chat_camera">Kamera</string>
+    <string name="chat_voice_call">Sprachanruf</string>
+    <string name="chat_disappearing_messages">Selbstlöschende Nachrichten</string>
+
+    <!-- Chat: Kopfzeile -->
+    <string name="chat_anonymous">Anonym</string>
+    <string name="chat_someone">Jemand</string>
+    <string name="chat_header_typing">schreibt …</string>
+    <plurals name="chat_header_group_typing">
+        <item quantity="one">%1$s schreibt …</item>
+        <item quantity="other">%1$s schreibt …</item>
+    </plurals>
+    <string name="chat_header_waiting">Warte auf Aufnahme …</string>
+    <string name="chat_header_rejected">Beitritt abgelehnt</string>
+    <string name="chat_header_not_member">Du bist kein Mitglied mehr</string>
+
+    <!-- Chat: Menü -->
+    <string name="chat_menu_group_info">Gruppeninfo</string>
+    <string name="chat_menu_view_contact">Kontakt anzeigen</string>
+    <string name="chat_menu_media">Medien, Links und Doks</string>
+    <string name="chat_menu_mute">Stummschalten</string>
+    <string name="chat_menu_unmute">Stummschaltung aufheben</string>
+    <string name="chat_menu_clear">Chat leeren</string>
+    <string name="chat_menu_block">Blockieren</string>
+    <string name="chat_menu_unblock">Freigeben</string>
+
+    <!-- Chat: Hinweise und Banner -->
+    <string name="chat_not_in_contacts">Nicht in deinen Kontakten</string>
+    <string name="chat_add">Hinzufügen</string>
+    <string name="chat_anonymous_banner">Du bist hier anonym als „%1$s“. Die Gruppe sieht weder deinen Namen noch dein Profilbild.</string>
+    <string name="chat_encryption_notice">Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt und gehen direkt von Gerät zu Gerät — es gibt keinen Server, der sie speichert oder mitliest.</string>
+    <string name="chat_blocked_notice">Du hast diesen Kontakt blockiert. Tippe zum Freigeben.</string>
+    <string name="chat_join_rejected_notice">Dein Beitritt wurde abgelehnt. Bitte um einen neuen Einladungslink.</string>
+    <string name="chat_waiting_notice">Warte auf Aufnahme — ein Admin nimmt dich auf, sobald seine Geräte erreichbar sind.</string>
+    <string name="chat_not_member_notice">Du kannst keine Nachrichten senden, weil du kein Mitglied dieser Gruppe mehr bist.</string>
+    <string name="chat_anonymous_files">In anonymen Gruppen gehen nur Text, Fotos und Sprachnachrichten — große Dateien liefen über deine echte Kennung.</string>
+
+    <!-- Chat: Meldungen -->
+    <string name="chat_mic_needed">Für Sprachnachrichten wird das Mikrofon benötigt</string>
+    <string name="chat_camera_needed">Für Fotos wird die Kamera benötigt</string>
+    <string name="chat_no_browser">Kein Browser gefunden</string>
+    <string name="chat_no_camera_app">Keine Kamera-App gefunden</string>
+    <string name="chat_camera_unavailable">Kamera nicht verfügbar</string>
+    <string name="chat_no_app_to_open">Keine App zum Öffnen — %1$s</string>
+    <string name="chat_edit_too_late">Nicht geändert – Bearbeiten geht nur 15 Minuten lang</string>
+    <string name="chat_recording_failed">Aufnahme nicht möglich</string>
+    <string name="chat_hold_to_record">Halte gedrückt, um eine Sprachnachricht aufzunehmen</string>
+    <string name="chat_clip_label">Nachricht</string>
+    <string name="chat_scroll_to_bottom">Nach unten</string>
+    <string name="chat_preparing_progress">%1$s … %2$d %%</string>
+    <string name="chat_voice_message_duration">Sprachnachricht (%1$s)</string>
+
+    <!-- Chat: Anhänge -->
+    <string name="chat_attach_document">Dokument</string>
+    <string name="chat_attach_gallery">Galerie</string>
+    <string name="chat_attach_audio">Audio</string>
+
+    <!-- Chat: Löschen -->
+    <plurals name="chat_delete_title">
+        <item quantity="one">Nachricht löschen?</item>
+        <item quantity="other">%1$d Nachrichten löschen?</item>
+    </plurals>
+    <string name="chat_delete_for_everyone">Für alle löschen</string>
+    <string name="chat_delete_for_me">Für mich löschen</string>
+
+    <!-- Chat: Nachrichteninfo -->
+    <string name="chat_info_title">Nachrichteninfo</string>
+    <string name="chat_info_sent">Gesendet: %1$s</string>
+    <string name="chat_info_read">Gelesen %1$s</string>
+    <string name="chat_info_delivered">Zugestellt %1$s</string>
+    <string name="chat_info_in_transit">Unterwegs seit %1$s</string>
+    <string name="chat_info_waiting">Wartet auf ein Gerät in der Nähe</string>
+
+    <!-- Chat: selbstlöschende Nachrichten -->
+    <string name="chat_timer_explanation">Neue Nachrichten in diesem Chat verschwinden nach der gewählten Zeit — auf allen Geräten im Chat.</string>
+    <string name="chat_timer_admins_only">Nur Admins können das in dieser Gruppe ändern.</string>
+    <string name="chat_timer_off">Aus</string>
+    <plurals name="chat_timer_minutes">
+        <item quantity="one">%1$d Minute</item>
+        <item quantity="other">%1$d Minuten</item>
+    </plurals>
+    <plurals name="chat_timer_hours">
+        <item quantity="one">%1$d Stunde</item>
+        <item quantity="other">%1$d Stunden</item>
+    </plurals>
+    <plurals name="chat_timer_days">
+        <item quantity="one">%1$d Tag</item>
+        <item quantity="other">%1$d Tage</item>
+    </plurals>
+
+    <!-- Chat: Suche -->
+    <string name="chat_search_no_results">Keine Treffer</string>
+    <string name="chat_search_position">%1$d von %2$d</string>
+    <string name="chat_search_older">Älterer Treffer</string>
+    <string name="chat_search_newer">Neuerer Treffer</string>
+
+    <!-- Chat: Senden und Speichern -->
+    <string name="chat_send_image_failed">Bild konnte nicht gesendet werden</string>
+    <string name="chat_preparing">Wird vorbereitet</string>
+    <string name="chat_wait_previous_file">Bitte warten, bis die vorige Datei fertig ist</string>
+    <string name="chat_file_too_large">Datei zu groß</string>
+    <string name="chat_not_possible">Nicht möglich</string>
+    <string name="chat_send_failed">Senden fehlgeschlagen: %1$s</string>
+    <string name="chat_save_failed">Speichern fehlgeschlagen</string>
+    <string name="chat_saved_partial">%1$d von %2$d gespeichert</string>
+    <plurals name="chat_saved_media">
+        <item quantity="one">%1$d Medium gespeichert</item>
+        <item quantity="other">%1$d Medien gespeichert</item>
+    </plurals>
+    <string name="chat_group_calls_unavailable">Gruppenanrufe gibt es noch nicht</string>
+
+    <!-- Chat: Sprechblasen -->
+    <string name="chat_edited">Bearbeitet</string>
+    <string name="chat_resend">Erneut senden</string>
+    <string name="chat_deleted_by_you">Du hast diese Nachricht gelöscht</string>
+    <string name="chat_deleted_message">Diese Nachricht wurde gelöscht</string>
+    <string name="chat_forwarded">Weitergeleitet</string>
+    <string name="chat_live_badge">LIVE</string>
+    <string name="chat_live_location">Live-Standort</string>
+    <string name="chat_live_location_ended">Live-Standort beendet</string>
+    <string name="chat_location_live_until">Bis %1$s · aktualisiert %2$s</string>
+    <string name="chat_location_accuracy">Genauigkeit ±%1$d m</string>
+    <string name="chat_stop_sharing">Teilen beenden</string>
+    <string name="chat_quote_unavailable">Nachricht nicht verfügbar</string>
+    <string name="chat_quote_deleted">Gelöschte Nachricht</string>
+    <string name="chat_earpiece">Hörmuschel</string>
+    <string name="chat_transfer_speed">%1$d %% · %2$s/s</string>
+    <string name="chat_transfer_connected">%1$d %% · verbunden</string>
+    <string name="chat_transfer_waiting">%1$d %% · wartet auf Gerät</string>
+    <string name="chat_file_progress_of">%1$s von %2$s</string>
+    <string name="chat_file_tap_to_load">%1$s · Antippen zum Laden</string>
+    <string name="chat_download">Herunterladen</string>
+    <string name="chat_download_pause">Anhalten</string>
+    <string name="chat_file_type_fallback">DATEI</string>
+    <string name="chat_call_back_hint">Antippen zum Zurückrufen</string>
+    <plurals name="chat_unread_divider">
+        <item quantity="one">%1$d ungelesene Nachricht</item>
+        <item quantity="other">%1$d ungelesene Nachrichten</item>
+    </plurals>
+
+    <!-- Chat: Eingabe -->
+    <string name="chat_input_hint">Nachricht</string>
+    <string name="chat_keyboard">Tastatur</string>
+    <string name="chat_emoji">Emoji</string>
+    <string name="chat_attach">Anhang</string>
+    <string name="chat_slide_to_cancel">Zum Abbrechen wischen</string>
+    <string name="chat_record_discard">Verwerfen</string>
+    <string name="chat_record_lock">Einrasten</string>
+    <string name="chat_save_changes">Änderung speichern</string>
+    <string name="chat_hold_to_record_cd">Gedrückt halten für Sprachnachricht</string>
+    <string name="chat_reply_cancel">Antwort abbrechen</string>
+    <string name="chat_edit_message">Nachricht bearbeiten</string>
+    <string name="chat_edit_cancel">Bearbeiten abbrechen</string>
+    <string name="chat_preview_loading">Vorschau wird geladen …</string>
+    <string name="chat_preview_remove">Vorschau entfernen</string>
+
+    <!-- Chat: Foto oder Video senden -->
+    <string name="chat_quality">Qualität</string>
+    <string name="chat_quality_low">Niedrig</string>
+    <string name="chat_quality_medium">Mittel</string>
+    <string name="chat_quality_high">Hoch</string>
+    <string name="chat_quality_original">Original</string>
+    <string name="chat_caption_hint">Bildunterschrift hinzufügen …</string>
+    <string name="chat_quality_low_info">Bis 1280 px — sehr schnell, auch über Bluetooth</string>
+    <string name="chat_quality_medium_info">Bis 1600 px — gute Qualität</string>
+    <string name="chat_quality_high_info">Bis 2560 px — hohe Qualität</string>
+    <string name="chat_quality_original_info">Unverändert als Datei, mit allen Metadaten (z. B. Aufnahmeort) — P2P von Gerät zu Gerät</string>
+    <string name="chat_video_analyzing">Video wird analysiert …</string>
+    <string name="chat_video_unchanged">%1$s · unverändert</string>
+    <string name="chat_video_already_smaller">Original ist bereits kleiner — wird unverändert gesendet (%1$s)</string>
+    <string name="chat_video_plan">%1$d×%2$d · %3$s (bleibt) · Video %4$s + Ton %5$d kbit/s</string>
+
+    <!-- Chat: Emojis und Reaktionen -->
+    <string name="chat_emoji_search">Emoji suchen</string>
+    <string name="chat_emoji_backspace">Löschen</string>
+    <string name="chat_emoji_none">Keine Emojis gefunden</string>
+    <string name="chat_emoji_recent">Zuletzt verwendet</string>
+    <string name="chat_emoji_group_smileys">Smileys &amp; Personen</string>
+    <string name="chat_emoji_group_animals">Tiere &amp; Natur</string>
+    <string name="chat_emoji_group_food">Essen &amp; Trinken</string>
+    <string name="chat_emoji_group_activities">Aktivitäten</string>
+    <string name="chat_emoji_group_travel">Reisen &amp; Orte</string>
+    <string name="chat_emoji_group_objects">Objekte</string>
+    <string name="chat_emoji_group_symbols">Symbole</string>
+    <string name="chat_emoji_group_flags">Flaggen</string>
+    <string name="chat_more_reactions">Weitere Reaktionen</string>
+    <plurals name="chat_reactions_count">
+        <item quantity="one">%1$d Reaktion</item>
+        <item quantity="other">%1$d Reaktionen</item>
+    </plurals>
+    <string name="chat_tap_to_remove">Zum Entfernen tippen</string>
+    <string name="chat_react">Reagieren</string>
+
+    <!-- Chat: Videoplayer -->
+    <string name="chat_video_cannot_play">Video lässt sich nicht abspielen: %1$s</string>
+    <string name="chat_video_progress">%1$d %% von %2$s</string>
+    <string name="chat_video_waiting">warte auf ein Gerät mit der Datei</string>
+    <string name="chat_fullscreen">Vollbild</string>
+    <string name="chat_fullscreen_exit">Vollbild beenden</string>
+
+    <!-- Chat: Weiterleiten -->
+    <string name="chat_forward_title">Weiterleiten an …</string>
+    <string name="chat_selected_count">%1$d ausgewählt</string>
+    <string name="chat_forward_recent">Zuletzt</string>
+    <string name="chat_forward_contacts">Kontakte</string>
+    <string name="chat_forward_empty">Noch keine Chats oder Kontakte.</string>
+    <string name="chat_forward_no_results">Keine Treffer für „%1$s“.</string>
+    <string name="chat_forward_skipped">%1$d nicht weitergeleitet%2$s</string>
+    <plurals name="chat_forwarded_to_chats">
+        <item quantity="one">An %1$d Chat weitergeleitet</item>
+        <item quantity="other">An %1$d Chats weitergeleitet</item>
+    </plurals>
+
+    <!-- Chat: Medien, Links und Doks -->
+    <string name="chat_gallery_media">Medien</string>
+    <string name="chat_gallery_links">Links</string>
+    <string name="chat_gallery_docs">Doks</string>
+    <string name="chat_gallery_no_media">Keine Medien</string>
+    <string name="chat_gallery_no_links">Keine Links</string>
+    <string name="chat_gallery_no_docs">Keine Dokumente</string>
+
+    <!-- Chat: Bildbetrachter (Datumsmuster für SimpleDateFormat) -->
+    <string name="chat_viewer_date_pattern">d. MMMM, HH:mm</string>
+    <string name="chat_details_no_exif">Keine Kameradaten (EXIF) im Bild. Komprimierte Fotos tragen nur Kamera, Belichtung und Aufnahmezeit — Standort und Seriennummern entfernt MeshUp vor dem Senden.</string>
+    <string name="chat_details_location">Aufnahmeort</string>
+    <string name="chat_details_open_in_maps">In Karten öffnen</string>
+
+    <!-- Chat: Kameradaten (EXIF) -->
+    <string name="chat_exif_taken">Aufgenommen</string>
+    <string name="chat_exif_lens">Objektiv</string>
+    <string name="chat_exif_exposure">Belichtungszeit</string>
+    <string name="chat_exif_aperture">Blende</string>
+    <string name="chat_exif_iso">ISO</string>
+    <string name="chat_exif_focal">Brennweite</string>
+    <string name="chat_exif_focal_35mm">%1$s (entspricht %2$d mm)</string>
+    <string name="chat_exif_bias">Belichtungskorrektur</string>
+    <string name="chat_exif_flash">Blitz</string>
+    <string name="chat_exif_flash_fired">Ausgelöst</string>
+    <string name="chat_exif_flash_not_fired">Nicht ausgelöst</string>
+    <string name="chat_exif_white_balance">Weißabgleich</string>
+    <string name="chat_exif_wb_manual">Manuell</string>
+    <string name="chat_exif_wb_auto">Automatisch</string>
+    <string name="chat_exif_software">Software</string>
+    <string name="chat_exif_artist">Urheber</string>
+    <string name="chat_exif_copyright">Copyright</string>
+    <string name="chat_exif_description">Beschreibung</string>
+    <string name="chat_exif_resolution">Auflösung</string>
+    <string name="chat_exif_file_size">Dateigröße</string>
+    <string name="chat_exif_format">Format</string>
+    <string name="chat_exif_date_pattern">dd.MM.yyyy, HH:mm</string>
+
+    <!-- Standort -->
+    <string name="loc_back">Zurück</string>
+    <string name="loc_send_title">Standort senden</string>
+    <string name="loc_refresh">Neu bestimmen</string>
+    <string name="loc_permission_hint">Zum Teilen deines Standorts braucht MeshUp die Standortberechtigung.</string>
+    <string name="loc_allow">Erlauben</string>
+    <string name="loc_you">Du</string>
+    <string name="loc_services_off">Die Standortdienste sind ausgeschaltet.</string>
+    <string name="loc_turn_on">Einschalten</string>
+    <string name="loc_not_found">Standort konnte nicht bestimmt werden.</string>
+    <string name="loc_try_again">Erneut versuchen</string>
+    <string name="loc_share_live">Live-Standort teilen</string>
+    <string name="loc_share_live_subtitle">Bis du es beendest oder die Zeit abläuft</string>
+    <string name="loc_send_current">Aktuellen Standort senden</string>
+    <string name="loc_accuracy">Genauigkeit: ±%1$d m</string>
+    <string name="loc_locating">Wird bestimmt …</string>
+    <string name="loc_live_dialog_text">Die Teilnehmer dieses Chats sehen deinen Standort, solange du ihn teilst — auch wenn die App geschlossen ist.</string>
+    <string name="loc_share">Teilen</string>
+    <string name="loc_cancel">Abbrechen</string>
+    <plurals name="loc_minutes">
+        <item quantity="one">%1$d Minute</item>
+        <item quantity="other">%1$d Minuten</item>
+    </plurals>
+    <plurals name="loc_hours">
+        <item quantity="one">%1$d Stunde</item>
+        <item quantity="other">%1$d Stunden</item>
+    </plurals>
+    <string name="loc_location">Standort</string>
+    <string name="loc_live_location">Live-Standort</string>
+    <string name="loc_live_location_ended">Live-Standort beendet</string>
+    <string name="loc_live_until">Live bis %1$s</string>
+    <string name="loc_updated_at">Stand %1$s</string>
+    <string name="loc_open_in_maps">In Karten-App öffnen</string>
+    <string name="loc_stop_sharing">Teilen beenden</string>
+    <string name="loc_osm_attribution">© OpenStreetMap-Mitwirkende</string>
+</resources>

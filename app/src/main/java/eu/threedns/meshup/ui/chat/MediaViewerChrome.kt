@@ -59,6 +59,8 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 
 /** Nachricht hinter einem Foto oder Video im Betrachter – für Kopfzeile, Reaktionen und Antworten. */
 class ViewerMessage(val message: MessageEntity, val sender: String, val reactions: List<ReactionEntity>, val mine: String?)
@@ -68,8 +70,9 @@ fun rememberViewerMessage(messageId: String?): ViewerMessage? {
     val repo = LocalContainer.current.repository
     val message by remember(messageId) { messageId?.let { repo.observeMessage(it) } ?: flowOf(null) }.collectAsStateWithLifecycle(null)
     val m = message ?: return null
-    val sender by produceState(if (m.outgoing) "Du" else "", m.senderKey, m.outgoing) {
-        value = if (m.outgoing) "Du" else repo.displayName(m.senderKey)
+    val you = stringResource(R.string.chat_you)
+    val sender by produceState(if (m.outgoing) you else "", m.senderKey, m.outgoing) {
+        value = if (m.outgoing) you else repo.displayName(m.senderKey)
     }
     val reactions by remember(m.conversationId, m.id) {
         repo.reactions(m.conversationId).map { list -> list.filter { it.messageId == m.id } }
@@ -77,8 +80,6 @@ fun rememberViewerMessage(messageId: String?): ViewerMessage? {
     val mine = reactions.firstOrNull { repo.identities.isMine(it.reactorKey) }?.emoji
     return ViewerMessage(m, sender, reactions, mine)
 }
-
-private val viewerDate = SimpleDateFormat("d. MMMM, HH:mm", Locale.GERMANY)
 
 /** Kopfzeile wie bei WhatsApp: Absender, Datum, Weiterleiten und Menü. */
 @Composable
@@ -92,6 +93,9 @@ fun MediaTopBar(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
+    // Datumsmuster je Sprache, z. B. „1. Oktober, 16:21“ oder „October 1, 16:21“.
+    val pattern = stringResource(R.string.chat_viewer_date_pattern)
+    val viewerDate = remember(pattern) { SimpleDateFormat(pattern, Locale.getDefault()) }
     Row(
         modifier
             .fillMaxWidth()
@@ -100,18 +104,18 @@ fun MediaTopBar(
             .padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück", tint = Color.White) }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back), tint = Color.White) }
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val second = subtitle ?: time?.let { viewerDate.format(Date(it)) }
             if (second != null) Text(second, color = Color(0xFFD1D7DB), fontSize = 13.sp, maxLines = 1)
         }
         if (onForward != null) {
-            IconButton(onClick = onForward) { Icon(Icons.AutoMirrored.Filled.Shortcut, "Weiterleiten", tint = Color.White) }
+            IconButton(onClick = onForward) { Icon(Icons.AutoMirrored.Filled.Shortcut, stringResource(R.string.chat_forward), tint = Color.White) }
         }
         if (menu.isNotEmpty()) {
             Box {
-                IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, "Mehr", tint = Color.White) }
+                IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more), tint = Color.White) }
                 MeshDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     menu.forEach { (label, action) ->
                         DropdownMenuItem(text = { Text(label) }, onClick = {
@@ -183,7 +187,7 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                if (text.isEmpty()) Text("Antworten", color = Color(0xFF8696A0), fontSize = 16.sp)
+                if (text.isEmpty()) Text(stringResource(R.string.chat_reply), color = Color(0xFF8696A0), fontSize = 16.sp)
                 BasicTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -206,7 +210,7 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
                         contentAlignment = Alignment.Center,
                     ) { Text(emoji, fontSize = 22.sp) }
                 }
-                IconButton(onClick = { picker = true }) { Icon(Icons.Outlined.AddReaction, "Reagieren", tint = Color.White) }
+                IconButton(onClick = { picker = true }) { Icon(Icons.Outlined.AddReaction, stringResource(R.string.chat_react), tint = Color.White) }
             } else {
                 Box(
                     Modifier
@@ -215,7 +219,7 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
                         .background(MeshTheme.accent.a500)
                         .clickable { send() },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.AutoMirrored.Filled.Send, "Senden", tint = Color.White, modifier = Modifier.size(20.dp)) }
+                ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Color.White, modifier = Modifier.size(20.dp)) }
             }
         }
     }

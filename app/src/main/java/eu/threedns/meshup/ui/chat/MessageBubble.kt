@@ -109,6 +109,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import eu.threedns.meshup.net.LinkFinder
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
+import java.util.Locale
 
 private val TailSize = 8.dp
 private val BubbleRadius = 8.dp
@@ -220,7 +224,7 @@ fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
         else -> colors.metaIn
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (m.editedAt > 0 && !m.deleted) Text("Bearbeitet ", fontSize = 11.sp, color = tint)
+        if (m.editedAt > 0 && !m.deleted) Text(stringResource(R.string.chat_edited) + " ", fontSize = 11.sp, color = tint)
         Text(Format.time(m.timestamp), fontSize = 11.sp, color = tint)
         if (m.outgoing && !m.deleted) {
             Spacer(Modifier.width(3.dp))
@@ -363,7 +367,7 @@ fun MessageItem(
             if (m.outgoing && m.status == MessageStatus.FAILED) {
                 Icon(
                     Icons.Filled.Refresh,
-                    "Erneut senden",
+                    stringResource(R.string.chat_resend),
                     tint = colors.missed,
                     modifier = Modifier
                         .align(Alignment.CenterVertically)
@@ -440,7 +444,7 @@ private fun ForwardShortcut(onClick: () -> Unit, modifier: Modifier = Modifier) 
     val colors = MeshTheme.chat
     Icon(
         Icons.AutoMirrored.Filled.Shortcut,
-        "Weiterleiten",
+        stringResource(R.string.chat_forward),
         tint = colors.onDateChip,
         modifier = modifier
             .padding(horizontal = 8.dp)
@@ -551,7 +555,7 @@ private fun Bubble(
                     Icon(Icons.Filled.Block, null, Modifier.size(16.dp), tint = colors.metaIn)
                     Spacer(Modifier.width(6.dp))
                     TextWithMeta(
-                        AnnotatedString(if (outgoing) "Du hast diese Nachricht gelöscht" else "Diese Nachricht wurde gelöscht"),
+                        AnnotatedString(stringResource(if (outgoing) R.string.chat_deleted_by_you else R.string.chat_deleted_message)),
                         colors.metaIn,
                         meta = { MessageMeta(row) },
                         modifier = Modifier.alpha(0.9f),
@@ -649,7 +653,7 @@ private fun ForwardedLabel() {
     Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.AutoMirrored.Filled.Shortcut, null, Modifier.size(14.dp), tint = colors.metaIn)
         Spacer(Modifier.width(3.dp))
-        Text("Weitergeleitet", color = colors.metaIn, fontSize = 12.5.sp, fontStyle = FontStyle.Italic)
+        Text(stringResource(R.string.chat_forwarded), color = colors.metaIn, fontSize = 12.5.sp, fontStyle = FontStyle.Italic)
     }
 }
 
@@ -730,7 +734,7 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions) {
             LocationMapPreview(lat, lon, Modifier.matchParentSize())
             if (running) {
                 Text(
-                    "LIVE",
+                    stringResource(R.string.chat_live_badge),
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -744,11 +748,13 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions) {
         }
         Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp)) {
             Text(
-                when {
-                    running -> "Live-Standort"
-                    live -> "Live-Standort beendet"
-                    else -> "Standort"
-                },
+                stringResource(
+                    when {
+                        running -> R.string.chat_live_location
+                        live -> R.string.chat_live_location_ended
+                        else -> R.string.chat_location
+                    },
+                ),
                 color = colors.onBubble,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
@@ -756,8 +762,12 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions) {
             TextWithMeta(
                 AnnotatedString(
                     when {
-                        running -> "Bis ${Format.time(m.liveUntil)} · aktualisiert ${Format.time(m.locationUpdatedAt.takeIf { it > 0 } ?: m.timestamp)}"
-                        m.accuracy > 0 -> "Genauigkeit ±${m.accuracy.toInt()} m"
+                        running -> stringResource(
+                            R.string.chat_location_live_until,
+                            Format.time(m.liveUntil),
+                            Format.time(m.locationUpdatedAt.takeIf { it > 0 } ?: m.timestamp),
+                        )
+                        m.accuracy > 0 -> stringResource(R.string.chat_location_accuracy, m.accuracy.toInt())
                         else -> coordinatesText(lat, lon)
                     },
                 ),
@@ -767,7 +777,7 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions) {
         }
         if (running && m.outgoing) {
             Text(
-                "Teilen beenden",
+                stringResource(R.string.chat_stop_sharing),
                 color = colors.missed,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
@@ -786,13 +796,13 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
     val colors = MeshTheme.chat
     val replyFromMe = row.replyOutgoing == true || row.replySenderKey == myKey
     val accent = if (replyFromMe) colors.unreadBadge else row.replySenderKey?.let { senderColor(it, colors.senderNames) } ?: colors.metaIn
-    val name = if (replyFromMe) "Du" else row.replySenderName ?: row.replySenderKey?.let { "~" + it.take(8) } ?: ""
+    val name = if (replyFromMe) stringResource(R.string.chat_you) else row.replySenderName ?: row.replySenderKey?.let { "~" + it.take(8) } ?: ""
     val preview = when {
-        row.replyKind == null -> "Nachricht nicht verfügbar"
-        row.replyDeleted == true -> "Gelöschte Nachricht"
-        row.replyKind == MessageKind.IMAGE -> "📷 " + (row.replyText ?: "Foto")
-        row.replyKind == MessageKind.VOICE -> "🎤 Sprachnachricht"
-        row.replyKind == MessageKind.LOCATION -> "📍 Standort"
+        row.replyKind == null -> stringResource(R.string.chat_quote_unavailable)
+        row.replyDeleted == true -> stringResource(R.string.chat_quote_deleted)
+        row.replyKind == MessageKind.IMAGE -> "📷 " + (row.replyText ?: stringResource(R.string.chat_photo))
+        row.replyKind == MessageKind.VOICE -> "🎤 " + stringResource(R.string.chat_voice_message)
+        row.replyKind == MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
         else -> row.replyText ?: ""
     }
     Row(
@@ -841,7 +851,7 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, onClick: () -> U
             .clickable(onClick = onClick),
     ) {
         if (image != null) {
-            Image(image, "Foto", contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            Image(image, stringResource(R.string.chat_photo), contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         }
         if (overlayMeta) {
             Box(
@@ -916,7 +926,7 @@ private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, 
         ) {
             Icon(
                 if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                if (playing) "Pause" else "Abspielen",
+                stringResource(if (playing) R.string.chat_pause else R.string.chat_play),
                 tint = meta,
                 modifier = Modifier.size(38.dp),
             )
@@ -941,7 +951,7 @@ private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, 
                     modifier = Modifier.weight(1f),
                 )
                 if (active && playback.earpiece) {
-                    Text("Hörmuschel", fontSize = 11.sp, color = meta, modifier = Modifier.padding(end = 8.dp))
+                    Text(stringResource(R.string.chat_earpiece), fontSize = 11.sp, color = meta, modifier = Modifier.padding(end = 8.dp))
                 }
                 MessageMeta(row)
             }
@@ -954,7 +964,7 @@ private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, 
 }
 
 private fun speedLabel(speed: Float) = when (speed) {
-    1.5f -> "1,5×"
+    1.5f -> "%.1f×".format(Locale.getDefault(), speed)
     2f -> "2×"
     else -> "1×"
 }
@@ -1000,12 +1010,14 @@ private fun Waveform(
 }
 
 /** Fortschrittstext: „34 % · 2,1 MB/s" oder Wartehinweis. */
+@Composable
 private fun transferText(file: FileStatus, transfer: TransferInfo?): String {
     val percent = file.haveCount * 100 / file.chunkCount.coerceAtLeast(1)
     return when {
-        transfer != null && transfer.peers > 0 && transfer.bytesPerSecond > 0 -> "$percent % · ${Format.bytes(transfer.bytesPerSecond)}/s"
-        transfer != null && transfer.peers > 0 -> "$percent % · verbunden"
-        else -> "$percent % · wartet auf Gerät"
+        transfer != null && transfer.peers > 0 && transfer.bytesPerSecond > 0 ->
+            stringResource(R.string.chat_transfer_speed, percent, Format.bytes(transfer.bytesPerSecond))
+        transfer != null && transfer.peers > 0 -> stringResource(R.string.chat_transfer_connected, percent)
+        else -> stringResource(R.string.chat_transfer_waiting, percent)
     }
 }
 
@@ -1038,7 +1050,7 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
                         .size(56.dp)
                         .background(Color.Black.copy(alpha = 0.5f), CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(36.dp)) }
+                ) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.chat_play), tint = Color.White, modifier = Modifier.size(36.dp)) }
                 file != null && !file.complete -> ProgressButton(downloading, fraction, onClick = actions.onFileToggle, dark = true)
             }
             Row(
@@ -1099,13 +1111,13 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(file?.name ?: "Datei", color = colors.onBubble, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(file?.name ?: stringResource(R.string.chat_file), color = colors.onBubble, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     when {
                         file == null -> ""
                         file.complete || file.own -> Format.bytes(file.size) + " · " + fileLabel(file.name, mime)
-                        downloading -> transferText(file, transfer) + " von " + Format.bytes(file.size)
-                        else -> Format.bytes(file.size) + " · Antippen zum Laden"
+                        downloading -> stringResource(R.string.chat_file_progress_of, transferText(file, transfer), Format.bytes(file.size))
+                        else -> stringResource(R.string.chat_file_tap_to_load, Format.bytes(file.size))
                     },
                     color = colors.metaIn,
                     fontSize = 12.sp,
@@ -1141,16 +1153,17 @@ private fun ProgressButton(downloading: Boolean, fraction: Float, onClick: () ->
                 strokeWidth = 3.dp,
                 modifier = Modifier.size(40.dp),
             )
-            Icon(Icons.Filled.Close, "Anhalten", tint = tint, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.Close, stringResource(R.string.chat_download_pause), tint = tint, modifier = Modifier.size(20.dp))
         } else {
-            Icon(Icons.Filled.Download, "Herunterladen", tint = tint, modifier = Modifier.size(26.dp))
+            Icon(Icons.Filled.Download, stringResource(R.string.chat_download), tint = tint, modifier = Modifier.size(26.dp))
         }
     }
 }
 
+@Composable
 private fun fileLabel(name: String, mime: String): String =
     name.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 5 }?.uppercase()
-        ?: mime.substringAfter('/').take(4).uppercase().ifBlank { "DATEI" }
+        ?: mime.substringAfter('/').take(4).uppercase().ifBlank { stringResource(R.string.chat_file_type_fallback) }
 
 private fun fileColor(mime: String): Color = when {
     mime == "application/pdf" -> Color(0xFFE53935)
@@ -1167,7 +1180,7 @@ private fun fileColor(mime: String): Color = when {
 private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
     val m = row.message
     val colors = MeshTheme.chat
-    val missed = m.text?.contains("Verpasst") == true || m.text == "Keine Antwort" || m.text?.contains("abgelehnt", true) == true
+    val missed = isMissedCall(m.text)
     Row(
         Modifier
             .padding(horizontal = 6.dp, vertical = 6.dp)
@@ -1192,10 +1205,10 @@ private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.widthIn(min = 120.dp)) {
-            Text(m.text ?: "Sprachanruf", color = colors.onBubble, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(m.text ?: stringResource(R.string.chat_voice_call), color = colors.onBubble, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (m.mediaDuration > 0) Format.callDuration(m.mediaDuration) else "Antippen zum Zurückrufen",
+                    if (m.mediaDuration > 0) Format.callDuration(m.mediaDuration) else stringResource(R.string.chat_call_back_hint),
                     color = colors.metaIn,
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1f, fill = false),
@@ -1205,6 +1218,16 @@ private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * Verpasst oder abgelehnt? Die Anrufzeile liegt als fertiger Text in der Datenbank — in der
+ * Sprache, in der sie angelegt wurde. Deshalb zählen deutsche und englische Wörter.
+ */
+private fun isMissedCall(text: String?): Boolean {
+    if (text == null) return false
+    return text.contains("Verpasst") || text == "Keine Antwort" || text.contains("abgelehnt", true) ||
+        text.contains("missed", true) || text.equals("No answer", true) || text.contains("declined", true)
 }
 
 /** Datums-Chip („Heute", „Gestern" …) und Systemhinweise. */
@@ -1243,7 +1266,7 @@ fun UnreadDivider(count: Int) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            if (count == 1) "1 ungelesene Nachricht" else "$count ungelesene Nachrichten",
+            pluralStringResource(R.plurals.chat_unread_divider, count, count),
             color = colors.onDateChip,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,

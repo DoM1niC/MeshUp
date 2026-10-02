@@ -80,6 +80,8 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 
 enum class RecordMode { IDLE, HOLDING, LOCKED }
 
@@ -153,7 +155,7 @@ fun ChatInputBar(
                         IconButton(onClick = onEmoji) {
                             Icon(
                                 if (emojiOpen) Icons.Outlined.Keyboard else Icons.Outlined.EmojiEmotions,
-                                if (emojiOpen) "Tastatur" else "Emoji",
+                                stringResource(if (emojiOpen) R.string.chat_keyboard else R.string.chat_emoji),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -162,7 +164,7 @@ fun ChatInputBar(
                                 .weight(1f)
                                 .padding(vertical = 12.dp),
                         ) {
-                            if (text.isEmpty()) Text("Nachricht", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
+                            if (text.isEmpty()) Text(stringResource(R.string.chat_input_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
                             BasicTextField(
                                 value = field,
                                 onValueChange = onFieldChange,
@@ -182,12 +184,12 @@ fun ChatInputBar(
                         }
                         if (!editing) {
                             IconButton(onClick = onAttach) {
-                                Icon(Icons.Outlined.AttachFile, "Anhang", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Outlined.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         if (text.isEmpty() && !editing) {
                             IconButton(onClick = onCamera) {
-                                Icon(Icons.Outlined.CameraAlt, "Kamera", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Outlined.CameraAlt, stringResource(R.string.chat_camera), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -195,7 +197,7 @@ fun ChatInputBar(
                         RecordingIndicator(recordElapsed)
                         Spacer(Modifier.weight(1f))
                         Text(
-                            "‹  Zum Abbrechen wischen",
+                            "‹  " + stringResource(R.string.chat_slide_to_cancel),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 15.sp,
                             modifier = Modifier
@@ -206,7 +208,7 @@ fun ChatInputBar(
                     }
                     RecordMode.LOCKED -> {
                         IconButton(onClick = record.onCancel) {
-                            Icon(Icons.Filled.Delete, "Verwerfen", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Icons.Filled.Delete, stringResource(R.string.chat_record_discard), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         RecordingIndicator(recordElapsed)
                         Spacer(Modifier.width(12.dp))
@@ -234,7 +236,7 @@ fun ChatInputBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Icon(Icons.Filled.Lock, "Einrasten", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Filled.Lock, stringResource(R.string.chat_record_lock), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(Icons.Filled.KeyboardArrowUp, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -293,11 +295,13 @@ fun ChatInputBar(
                         showSend -> Icons.AutoMirrored.Filled.Send
                         else -> Icons.Filled.Mic
                     },
-                    when {
-                        editing -> "Änderung speichern"
-                        showSend -> "Senden"
-                        else -> "Gedrückt halten für Sprachnachricht"
-                    },
+                    stringResource(
+                        when {
+                            editing -> R.string.chat_save_changes
+                            showSend -> R.string.chat_send
+                            else -> R.string.chat_hold_to_record_cd
+                        },
+                    ),
                     tint = colors.onSendButton,
                 )
             }
@@ -357,7 +361,7 @@ fun ReplyPreview(name: String, text: String, accent: Color, onClose: () -> Unit)
             Text(name, color = accent, fontSize = 13.sp, maxLines = 1)
             Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2)
         }
-        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Antwort abbrechen", Modifier.size(18.dp)) }
+        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.chat_reply_cancel), Modifier.size(18.dp)) }
     }
 }
 
@@ -384,10 +388,10 @@ fun EditPreview(original: String, accent: Color, onClose: () -> Unit) {
                 .weight(1f)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
-            Text("Nachricht bearbeiten", color = accent, fontSize = 13.sp, maxLines = 1)
+            Text(stringResource(R.string.chat_edit_message), color = accent, fontSize = 13.sp, maxLines = 1)
             Text(original, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2)
         }
-        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Bearbeiten abbrechen", Modifier.size(18.dp)) }
+        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.chat_edit_cancel), Modifier.size(18.dp)) }
     }
 }
 
@@ -431,7 +435,7 @@ fun DraftLinkPreview(state: ChatViewModel.DraftPreview, onClose: () -> Unit) {
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Text(
-                p?.title ?: if (state.loading) "Vorschau wird geladen …" else state.url,
+                p?.title ?: if (state.loading) stringResource(R.string.chat_preview_loading) else state.url,
                 fontSize = 14.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 maxLines = 1,
@@ -447,6 +451,6 @@ fun DraftLinkPreview(state: ChatViewModel.DraftPreview, onClose: () -> Unit) {
                 maxLines = 1,
             )
         }
-        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Vorschau entfernen", Modifier.size(18.dp)) }
+        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.chat_preview_remove), Modifier.size(18.dp)) }
     }
 }

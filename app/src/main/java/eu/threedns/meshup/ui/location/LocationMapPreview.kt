@@ -26,7 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import eu.threedns.meshup.location.OSM_ATTRIBUTION
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.location.formatCoordinates
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -52,7 +53,7 @@ fun LocationMapPreview(lat: Double, lon: Double, modifier: Modifier = Modifier, 
         if (image != null) {
             Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             Text(
-                OSM_ATTRIBUTION,
+                stringResource(R.string.loc_osm_attribution),
                 fontSize = 8.sp,
                 color = Color(0xFF444444),
                 modifier = Modifier

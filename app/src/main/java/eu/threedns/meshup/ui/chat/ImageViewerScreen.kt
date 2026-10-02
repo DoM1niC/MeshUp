@@ -64,6 +64,8 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 
 @Composable
 fun ImageViewerScreen(path: String, title: String, messageId: String? = null) {
@@ -122,13 +124,13 @@ fun ImageViewerScreen(path: String, title: String, messageId: String? = null) {
                 onBack = { nav.back() },
                 onForward = messageId?.let { id -> { nav.open(Forward(listOf(id))) } },
                 menu = listOf(
-                    "Speichern" to {
+                    stringResource(R.string.chat_save) to {
                         scope.launch {
                             val folder = if (messageId != null) container.repository.saveMedia(messageId) else container.repository.saveImageFile(path)
                             snackbar.showSnackbar(MediaExport.savedMessage(folder))
                         }
                     },
-                    "Details" to { details = true },
+                    stringResource(R.string.chat_details) to { details = true },
                 ),
                 modifier = Modifier.align(Alignment.TopCenter),
             )
@@ -171,13 +173,12 @@ private fun DetailsSheet(path: String, onDismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
         ) {
-            Text("Details", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.chat_details), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.size(12.dp))
             val d = info ?: return@Column
             if (d.camera.isEmpty()) {
                 Text(
-                    "Keine Kameradaten (EXIF) im Bild. Komprimierte Fotos tragen nur Kamera, Belichtung und Aufnahmezeit — " +
-                        "Standort und Seriennummern entfernt MeshUp vor dem Senden.",
+                    stringResource(R.string.chat_details_no_exif),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -202,13 +203,13 @@ private fun DetailsSheet(path: String, onDismiss: () -> Unit) {
                     Icon(Icons.Outlined.LocationOn, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text("Aufnahmeort", fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.chat_details_location), fontWeight = FontWeight.Medium)
                         Text(
                             coordinatesText(lat, lon) + (d.altitude?.let { " · ${it.toInt()} m" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text("In Karten öffnen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        Text(stringResource(R.string.chat_details_open_in_maps), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

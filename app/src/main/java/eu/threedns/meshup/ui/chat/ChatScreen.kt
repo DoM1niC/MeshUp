@@ -135,9 +135,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.material.icons.outlined.Timer
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
-
-private const val ANONYMOUS_FILES =
-    "In anonymen Gruppen gehen nur Text, Fotos und Sprachnachrichten — große Dateien liefen über deine echte Kennung."
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
+import eu.threedns.meshup.util.Strings
 
 private sealed interface ChatItem {
     val key: String
@@ -325,7 +326,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) scope.launch { snackbar.showSnackbar("Für Sprachnachrichten wird das Mikrofon benötigt") }
+        if (!granted) scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_mic_needed)) }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) pendingMedia = uri to vm.mimeOf(uri).startsWith("video/")
@@ -337,7 +338,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     fun openUrl(url: String) {
         runCatching {
             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
-        }.onFailure { scope.launch { snackbar.showSnackbar("Kein Browser gefunden") } }
+        }.onFailure { scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_no_browser)) } }
     }
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -352,16 +353,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         try {
             camera.launch(uri)
         } catch (e: android.content.ActivityNotFoundException) {
-            scope.launch { snackbar.showSnackbar("Keine Kamera-App gefunden") }
+            scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_no_camera_app)) }
         } catch (e: SecurityException) {
-            scope.launch { snackbar.showSnackbar("Kamera nicht verfügbar") }
+            scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_camera_unavailable)) }
         }
     }
 
     // Die App deklariert CAMERA (QR-Scanner). Dann verweigert Android auch den Start der
     // System-Kamera mit einer SecurityException, solange die Berechtigung fehlt.
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) launchCamera() else scope.launch { snackbar.showSnackbar("Für Fotos wird die Kamera benötigt") }
+        if (granted) launchCamera() else scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_camera_needed)) }
     }
 
     fun openCamera() {
@@ -381,7 +382,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         f ?: return
         val complete = f.complete || f.own
         when {
-            !complete && vm.isAnonymous -> scope.launch { snackbar.showSnackbar(ANONYMOUS_FILES) }
+            !complete && vm.isAnonymous -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
             f.mime.startsWith("video/") -> nav.open(VideoPlayer(fileId, f.name, messageId))
             !complete -> if (f.wanted) vm.pauseDownload(fileId) else vm.download(fileId)
             f.mime.startsWith("image/") -> scope.launch {
@@ -396,14 +397,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
                     )
                 }.onFailure {
-                    snackbar.showSnackbar("Keine App zum Öffnen — ${vm.saveFile(fileId)}")
+                    snackbar.showSnackbar(Strings.get(R.string.chat_no_app_to_open, vm.saveFile(fileId)))
                 }
             }
         }
     }
 
+    val you = stringResource(R.string.chat_you)
     fun nameFor(row: MessageRow): String =
-        if (row.message.outgoing) "Du" else row.senderName ?: header.title
+        if (row.message.outgoing) you else row.senderName ?: header.title
 
     BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
     BackHandler(enabled = selection.isEmpty() && emojiPanel) { emojiPanel = false }
@@ -434,25 +436,25 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 val selected = messages.filter { it.message.id in selection }
                 TopAppBar(
                     title = { Text("${selection.size}") },
-                    navigationIcon = { IconButton(onClick = { selection = emptySet() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Abbrechen") } },
+                    navigationIcon = { IconButton(onClick = { selection = emptySet() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_cancel)) } },
                     actions = {
                         if (selected.size == 1 && !selected[0].message.deleted && selected[0].message.kind != MessageKind.SYSTEM) {
-                            IconButton(onClick = { replyTo = selected[0]; selection = emptySet() }) { Icon(Icons.AutoMirrored.Filled.Reply, "Antworten") }
+                            IconButton(onClick = { replyTo = selected[0]; selection = emptySet() }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.chat_reply)) }
                         }
                         val texts = selected.mapNotNull { it.message.text?.takeIf { _ -> !it.message.deleted } }
                         if (texts.isNotEmpty()) {
                             IconButton(onClick = {
-                                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Nachricht", texts.joinToString("\n")))) }
+                                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(Strings.get(R.string.chat_clip_label), texts.joinToString("\n")))) }
                                 selection = emptySet()
-                            }) { Icon(Icons.Filled.ContentCopy, "Kopieren") }
+                            }) { Icon(Icons.Filled.ContentCopy, stringResource(R.string.chat_copy)) }
                         }
                         if (selected.isNotEmpty() && selected.all { eu.threedns.meshup.data.ChatRepository.isForwardable(it.message) }) {
                             IconButton(onClick = {
                                 nav.open(Forward(selected.sortedBy { it.message.timestamp }.map { it.message.id }, conversationId))
                                 selection = emptySet()
-                            }) { Icon(Icons.AutoMirrored.Filled.Shortcut, "Weiterleiten") }
+                            }) { Icon(Icons.AutoMirrored.Filled.Shortcut, stringResource(R.string.chat_forward)) }
                         }
-                        IconButton(onClick = { deleteDialog = true }) { Icon(Icons.Filled.Delete, "Löschen") }
+                        IconButton(onClick = { deleteDialog = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.chat_delete)) }
                         val savable = selected.filter { r ->
                             val m = r.message
                             !m.deleted && when (m.kind) {
@@ -465,11 +467,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         val editable = selected.size == 1 && eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
                         if (savable.isNotEmpty() || info || editable) {
                             Box {
-                                IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, "Mehr") }
+                                IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
                                     if (editable) {
                                         DropdownMenuItem(
-                                            text = { Text("Bearbeiten") },
+                                            text = { Text(stringResource(R.string.chat_edit)) },
                                             onClick = {
                                                 selectionMenu = false
                                                 val target = selected[0]
@@ -482,7 +484,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     }
                                     if (savable.isNotEmpty()) {
                                         DropdownMenuItem(
-                                            text = { Text("Speichern") },
+                                            text = { Text(stringResource(R.string.chat_save)) },
                                             onClick = {
                                                 selectionMenu = false
                                                 selection = emptySet()
@@ -492,7 +494,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     }
                                     if (info) {
                                         DropdownMenuItem(
-                                            text = { Text("Info") },
+                                            text = { Text(stringResource(R.string.chat_info)) },
                                             onClick = {
                                                 selectionMenu = false
                                                 infoFor = selected[0]
@@ -515,14 +517,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 .padding(start = 4.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back))
                             Spacer(Modifier.width(2.dp))
                             Box {
                                 Avatar(header.avatarPath, 38.dp, group = header.isGroup, name = header.title, colorKey = conversationId)
                                 if ((conversation?.disappearingMs ?: 0) > 0) {
                                     Icon(
                                         Icons.Outlined.Timer,
-                                        "Selbstlöschende Nachrichten",
+                                        stringResource(R.string.chat_disappearing_messages),
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
@@ -557,7 +559,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     header.subtitle,
                                     fontSize = 13.sp,
                                     lineHeight = 16.sp,
-                                    color = if (header.subtitle.endsWith("schreibt …")) colors.unreadBadge else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (header.typing) colors.unreadBadge else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -567,42 +569,42 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     actions = {
                         if (!isGroup) {
                             IconButton(onClick = { startCall() }) {
-                                Icon(Icons.Outlined.Call, "Sprachanruf", tint = if (header.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Outlined.Call, stringResource(R.string.chat_voice_call), tint = if (header.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_menu)) }
                             MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text(if (isGroup) "Gruppeninfo" else "Kontakt anzeigen") },
+                                    text = { Text(stringResource(if (isGroup) R.string.chat_menu_group_info else R.string.chat_menu_view_contact)) },
                                     onClick = {
                                         menu = false
                                         if (isGroup) nav.open(GroupInfo(conversationId)) else conversation?.peerKey?.let { nav.open(ContactInfo(it)) }
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Suchen") },
+                                    text = { Text(stringResource(R.string.chat_search)) },
                                     onClick = {
                                         menu = false
                                         vm.searchQuery.value = ""
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Medien, Links und Doks") },
+                                    text = { Text(stringResource(R.string.chat_menu_media)) },
                                     onClick = { menu = false; nav.open(MediaGallery(conversationId, header.title)) },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Selbstlöschende Nachrichten") },
+                                    text = { Text(stringResource(R.string.chat_disappearing_messages)) },
                                     onClick = { menu = false; timerDialog = true },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(if (conversation?.muted == true) "Stummschaltung aufheben" else "Stummschalten") },
+                                    text = { Text(stringResource(if (conversation?.muted == true) R.string.chat_menu_unmute else R.string.chat_menu_mute)) },
                                     onClick = { menu = false; vm.setMuted(conversation?.muted != true) },
                                 )
-                                DropdownMenuItem(text = { Text("Chat leeren") }, onClick = { menu = false; vm.clearChat() })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.chat_menu_clear)) }, onClick = { menu = false; vm.clearChat() })
                                 if (!isGroup) {
                                     DropdownMenuItem(
-                                        text = { Text(if (peer?.blocked == true) "Freigeben" else "Blockieren") },
+                                        text = { Text(stringResource(if (peer?.blocked == true) R.string.chat_menu_unblock else R.string.chat_menu_block)) },
                                         onClick = { menu = false; vm.setBlocked(peer?.blocked != true) },
                                     )
                                 }
@@ -702,7 +704,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 val f = id?.let { fileStates[it] }
                                                 when {
                                                     id == null || f == null -> Unit
-                                                    vm.isAnonymous -> scope.launch { snackbar.showSnackbar(ANONYMOUS_FILES) }
+                                                    vm.isAnonymous -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
                                                     f.wanted -> vm.pauseDownload(id)
                                                     else -> vm.download(id)
                                                 }
@@ -745,23 +747,23 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("${p.label} … ${(p.progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.chat_preparing_progress, p.label, (p.progress * 100).toInt()), style = MaterialTheme.typography.bodySmall)
                             androidx.compose.material3.LinearProgressIndicator(
                                 progress = { p.progress },
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
                                 color = colors.unreadBadge,
                             )
                         }
-                        IconButton(onClick = { vm.cancelPreparing() }) { Icon(Icons.Filled.Close, "Abbrechen") }
+                        IconButton(onClick = { vm.cancelPreparing() }) { Icon(Icons.Filled.Close, stringResource(R.string.chat_cancel)) }
                     }
                 }
                 when {
-                    !isGroup && peer?.blocked == true -> BottomNotice("Du hast diesen Kontakt blockiert. Tippe zum Freigeben.") { vm.setBlocked(false) }
+                    !isGroup && peer?.blocked == true -> BottomNotice(stringResource(R.string.chat_blocked_notice)) { vm.setBlocked(false) }
                     isGroup && conversation?.active == false && conversation?.groupVersion == -1L ->
-                        BottomNotice("Dein Beitritt wurde abgelehnt. Bitte um einen neuen Einladungslink.") {}
+                        BottomNotice(stringResource(R.string.chat_join_rejected_notice)) {}
                     isGroup && conversation?.active == false && conversation?.groupVersion == 0L ->
-                        BottomNotice("Warte auf Aufnahme — ein Admin nimmt dich auf, sobald seine Geräte erreichbar sind.") {}
-                    isGroup && conversation?.active == false -> BottomNotice("Du kannst keine Nachrichten senden, weil du kein Mitglied dieser Gruppe mehr bist.") {}
+                        BottomNotice(stringResource(R.string.chat_waiting_notice)) {}
+                    isGroup && conversation?.active == false -> BottomNotice(stringResource(R.string.chat_not_member_notice)) {}
                     else -> ChatInputBar(
                         field = field,
                         onFieldChange = {
@@ -786,9 +788,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 ReplyPreview(
                                     name = nameFor(r),
                                     text = when (r.message.kind) {
-                                        MessageKind.IMAGE -> "📷 " + (r.message.text ?: "Foto")
-                                        MessageKind.VOICE -> "🎤 Sprachnachricht (${Format.duration(r.message.mediaDuration)})"
-                                        MessageKind.LOCATION -> "📍 Standort"
+                                        MessageKind.IMAGE -> "📷 " + (r.message.text ?: stringResource(R.string.chat_photo))
+                                        MessageKind.VOICE ->
+                                            "🎤 " + stringResource(R.string.chat_voice_message_duration, Format.duration(r.message.mediaDuration))
+                                        MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
                                         else -> r.message.text ?: ""
                                     },
                                     accent = if (r.message.outgoing) colors.unreadBadge else senderColor(r.message.senderKey, colors.senderNames),
@@ -805,7 +808,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             if (target != null) {
                                 if (field.text.isNotBlank()) {
                                     vm.editMessage(target.message.id, field.text) { ok ->
-                                        if (!ok) scope.launch { snackbar.showSnackbar("Nicht geändert – Bearbeiten geht nur 15 Minuten lang") }
+                                        if (!ok) scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_edit_too_late)) }
                                     }
                                     editing = null
                                     setText("")
@@ -846,7 +849,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     recordMode = RecordMode.HOLDING
                                     true
                                 } else {
-                                    scope.launch { snackbar.showSnackbar("Aufnahme nicht möglich") }
+                                    scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_recording_failed)) }
                                     false
                                 }
                             },
@@ -859,7 +862,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 vm.stopRecording(send = true, replyTo = replyTo?.message?.id)
                                 recordMode = RecordMode.IDLE
                                 if (tooShort) {
-                                    scope.launch { snackbar.showSnackbar("Halte gedrückt, um eine Sprachnachricht aufzunehmen") }
+                                    scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_hold_to_record)) }
                                 } else {
                                     replyTo = null
                                 }
@@ -931,7 +934,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         containerColor = colors.dateChip,
                         contentColor = colors.onDateChip,
                         shape = CircleShape,
-                    ) { Icon(Icons.Filled.KeyboardDoubleArrowDown, "Nach unten") }
+                    ) { Icon(Icons.Filled.KeyboardDoubleArrowDown, stringResource(R.string.chat_scroll_to_bottom)) }
                     val unread = conversation?.unreadCount ?: 0
                     if (unread > 0) {
                         Badge(containerColor = colors.unreadBadge, contentColor = colors.onUnreadBadge, modifier = Modifier.align(Alignment.TopEnd)) {
@@ -953,7 +956,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             onDismiss = { pendingMedia = null },
             onSend = { quality, caption ->
                 if (anonymousName != null && (video || quality == MediaQuality.ORIGINAL)) {
-                    scope.launch { snackbar.showSnackbar(ANONYMOUS_FILES) }
+                    scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
                 } else {
                     vm.sendMedia(uri, video, quality, caption, replyTo?.message?.id) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
                     replyTo = null
@@ -967,10 +970,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         val anonymous = anonymousName != null
         AttachmentSheet(
             options = listOf(
-                AttachOption("Dokument", AttachIcons.Document, AttachColors.Document, enabled = !anonymous) {
+                AttachOption(stringResource(R.string.chat_attach_document), AttachIcons.Document, AttachColors.Document, enabled = !anonymous) {
                     document.launch(arrayOf("*/*"))
                 },
-                AttachOption("Galerie", AttachIcons.Gallery, AttachColors.Gallery) {
+                AttachOption(stringResource(R.string.chat_attach_gallery), AttachIcons.Gallery, AttachColors.Gallery) {
                     gallery.launch(
                         PickVisualMediaRequest(
                             if (anonymous) ActivityResultContracts.PickVisualMedia.ImageOnly
@@ -978,11 +981,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         ),
                     )
                 },
-                AttachOption("Kamera", AttachIcons.Camera, AttachColors.Camera) { openCamera() },
-                AttachOption("Audio", AttachIcons.Audio, AttachColors.Audio, enabled = !anonymous) {
+                AttachOption(stringResource(R.string.chat_camera), AttachIcons.Camera, AttachColors.Camera) { openCamera() },
+                AttachOption(stringResource(R.string.chat_attach_audio), AttachIcons.Audio, AttachColors.Audio, enabled = !anonymous) {
                     document.launch(arrayOf("audio/*"))
                 },
-                AttachOption("Standort", AttachIcons.Location, AttachColors.Location) {
+                AttachOption(stringResource(R.string.chat_location), AttachIcons.Location, AttachColors.Location) {
                     nav.open(SendLocation(conversationId))
                 },
             ),
@@ -1035,7 +1038,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         }
         AlertDialog(
             onDismissRequest = { deleteDialog = false },
-            title = { Text(if (selected.size == 1) "Nachricht löschen?" else "${selected.size} Nachrichten löschen?") },
+            title = { Text(pluralStringResource(R.plurals.chat_delete_title, selected.size, selected.size)) },
             text = {
                 Column {
                     if (canForAll) {
@@ -1043,17 +1046,17 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             vm.delete(selection, forEveryone = true)
                             selection = emptySet()
                             deleteDialog = false
-                        }) { Text("Für alle löschen", color = MaterialTheme.colorScheme.primary) }
+                        }) { Text(stringResource(R.string.chat_delete_for_everyone), color = MaterialTheme.colorScheme.primary) }
                     }
                     TextButton(onClick = {
                         vm.delete(selection, forEveryone = false)
                         selection = emptySet()
                         deleteDialog = false
-                    }) { Text("Für mich löschen", color = MaterialTheme.colorScheme.primary) }
+                    }) { Text(stringResource(R.string.chat_delete_for_me), color = MaterialTheme.colorScheme.primary) }
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text(stringResource(R.string.chat_cancel)) } },
         )
     }
 
@@ -1069,11 +1072,11 @@ private fun UnknownBanner(onAdd: () -> Unit, onBlock: () -> Unit) {
                 .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Nicht in deinen Kontakten", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.chat_not_in_contacts), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.size(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onBlock) { Text("Blockieren", color = MaterialTheme.colorScheme.error) }
-                OutlinedButton(onClick = onAdd) { Text("Hinzufügen") }
+                OutlinedButton(onClick = onBlock) { Text(stringResource(R.string.chat_menu_block), color = MaterialTheme.colorScheme.error) }
+                OutlinedButton(onClick = onAdd) { Text(stringResource(R.string.chat_add)) }
             }
         }
     }
@@ -1091,7 +1094,7 @@ private fun AnonymousBanner(name: String) {
         Icon(Icons.Outlined.Lock, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
         Spacer(Modifier.width(8.dp))
         Text(
-            "Du bist hier anonym als „$name“. Die Gruppe sieht weder deinen Namen noch dein Profilbild.",
+            stringResource(R.string.chat_anonymous_banner, name),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
@@ -1126,8 +1129,7 @@ private fun EncryptionNotice() {
             Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp), tint = colors.onSystemChip)
             Spacer(Modifier.width(6.dp))
             Text(
-                "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt und gehen direkt von Gerät zu Gerät — " +
-                    "es gibt keinen Server, der sie speichert oder mitliest.",
+                stringResource(R.string.chat_encryption_notice),
                 color = colors.onSystemChip,
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
@@ -1145,10 +1147,10 @@ private fun MessageInfoDialog(vm: ChatViewModel, row: MessageRow, onDismiss: () 
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nachrichteninfo") },
+        title = { Text(stringResource(R.string.chat_info_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Gesendet: ${Format.fullDateTime(row.message.timestamp)}", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.chat_info_sent, Format.fullDateTime(row.message.timestamp)), style = MaterialTheme.typography.bodySmall)
                 receipts.forEach { r ->
                     Column {
                         Text(names[r.recipientKey] ?: "…", fontWeight = FontWeight.SemiBold)
@@ -1164,10 +1166,10 @@ private fun MessageInfoDialog(vm: ChatViewModel, row: MessageRow, onDismiss: () 
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 when {
-                                    r.readAt != null -> "Gelesen ${Format.fullDateTime(r.readAt)}"
-                                    r.deliveredAt != null -> "Zugestellt ${Format.fullDateTime(r.deliveredAt)}"
-                                    r.sentAt != null -> "Unterwegs seit ${Format.fullDateTime(r.sentAt)}"
-                                    else -> "Wartet auf ein Gerät in der Nähe"
+                                    r.readAt != null -> stringResource(R.string.chat_info_read, Format.fullDateTime(r.readAt))
+                                    r.deliveredAt != null -> stringResource(R.string.chat_info_delivered, Format.fullDateTime(r.deliveredAt))
+                                    r.sentAt != null -> stringResource(R.string.chat_info_in_transit, Format.fullDateTime(r.sentAt))
+                                    else -> stringResource(R.string.chat_info_waiting)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -1176,7 +1178,7 @@ private fun MessageInfoDialog(vm: ChatViewModel, row: MessageRow, onDismiss: () 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_ok)) } },
     )
 }
 
@@ -1185,15 +1187,11 @@ private fun MessageInfoDialog(vm: ChatViewModel, row: MessageRow, onDismiss: () 
 fun TimerDialog(current: Long, enabled: Boolean, onSelect: (Long) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Selbstlöschende Nachrichten") },
+        title = { Text(stringResource(R.string.chat_disappearing_messages)) },
         text = {
             Column {
                 Text(
-                    if (enabled) {
-                        "Neue Nachrichten in diesem Chat verschwinden nach der gewählten Zeit — auf allen Geräten im Chat."
-                    } else {
-                        "Nur Admins können das in dieser Gruppe ändern."
-                    },
+                    stringResource(if (enabled) R.string.chat_timer_explanation else R.string.chat_timer_admins_only),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1208,13 +1206,25 @@ fun TimerDialog(current: Long, enabled: Boolean, onSelect: (Long) -> Unit, onDis
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         androidx.compose.material3.RadioButton(selected = ms == current, onClick = { onSelect(ms) }, enabled = enabled)
-                        Text(eu.threedns.meshup.data.ChatRepository.timerLabel(ms))
+                        Text(timerOptionLabel(ms))
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Schließen") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_close)) } },
     )
+}
+
+/** „Aus“, „24 Stunden“, „7 Tage“ … für die Auswahl im [TimerDialog]. */
+@Composable
+private fun timerOptionLabel(ms: Long): String {
+    val day = 24 * 3600_000L
+    return when {
+        ms <= 0 -> stringResource(R.string.chat_timer_off)
+        ms % day == 0L && ms / day > 1 -> (ms / day).toInt().let { pluralStringResource(R.plurals.chat_timer_days, it, it) }
+        ms % 3600_000L == 0L -> (ms / 3600_000L).toInt().let { pluralStringResource(R.plurals.chat_timer_hours, it, it) }
+        else -> (ms / 60_000L).toInt().let { pluralStringResource(R.plurals.chat_timer_minutes, it, it) }
+    }
 }
 
 /** Suche im Chat wie bei WhatsApp: Eingabe oben, Treffer mit Pfeilen durchblättern. */
@@ -1231,7 +1241,7 @@ private fun ChatSearchBar(
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     TopAppBar(
-        navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Suche schließen") } },
+        navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_search_close)) } },
         title = {
             BasicTextField(
                 value = query,
@@ -1240,7 +1250,7 @@ private fun ChatSearchBar(
                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorationBox = { inner ->
-                    if (query.isEmpty()) Text("Suchen …", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                    if (query.isEmpty()) Text(stringResource(R.string.chat_search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                     inner()
                 },
                 modifier = Modifier
@@ -1251,12 +1261,12 @@ private fun ChatSearchBar(
         actions = {
             if (query.isNotBlank()) {
                 Text(
-                    if (count == 0) "Keine Treffer" else "${index + 1} von $count",
+                    if (count == 0) stringResource(R.string.chat_search_no_results) else stringResource(R.string.chat_search_position, index + 1, count),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                IconButton(onClick = onOlder, enabled = index < count - 1) { Icon(Icons.Filled.KeyboardArrowUp, "Älterer Treffer") }
-                IconButton(onClick = onNewer, enabled = index > 0) { Icon(Icons.Filled.KeyboardArrowDown, "Neuerer Treffer") }
+                IconButton(onClick = onOlder, enabled = index < count - 1) { Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.chat_search_older)) }
+                IconButton(onClick = onNewer, enabled = index > 0) { Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.chat_search_newer)) }
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),

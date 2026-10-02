@@ -58,6 +58,8 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.VideoPlayer
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 
 /** „Medien, Links und Doks" eines Chats — wie bei WhatsApp in drei Reitern. */
 @Composable
@@ -73,7 +75,11 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
     }
     val links = items.filter { it.linkUrl != null }
     val docs = items.filter { m -> m.kind == MessageKind.FILE && m !in media }
-    val tabs = listOf("Medien", "Links", "Doks")
+    val tabs = listOf(
+        stringResource(R.string.chat_gallery_media),
+        stringResource(R.string.chat_gallery_links),
+        stringResource(R.string.chat_gallery_docs),
+    )
     val pager = rememberPagerState { tabs.size }
     val scope = rememberCoroutineScope()
 
@@ -99,7 +105,7 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
         topBar = {
             Column {
                 TopAppBar(
-                    navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+                    navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back)) } },
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
                 SecondaryTabRow(selectedTabIndex = pager.currentPage) {
@@ -112,7 +118,7 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
     ) { padding ->
         HorizontalPager(pager, Modifier.padding(padding).fillMaxSize()) { page ->
             when (page) {
-                0 -> if (media.isEmpty()) Empty("Keine Medien") else LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize()) {
+                0 -> if (media.isEmpty()) Empty(stringResource(R.string.chat_gallery_no_media)) else LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize()) {
                     items(media, key = { it.id }) { m ->
                         val f = fileMap[m.fileId]
                         Box(
@@ -140,7 +146,7 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
                         }
                     }
                 }
-                1 -> if (links.isEmpty()) Empty("Keine Links") else LazyColumn(Modifier.fillMaxSize()) {
+                1 -> if (links.isEmpty()) Empty(stringResource(R.string.chat_gallery_no_links)) else LazyColumn(Modifier.fillMaxSize()) {
                     items(links, key = { it.id }) { m ->
                         ListRow(
                             icon = { Thumb(m.linkImagePath) { Icon(Icons.Filled.Link, null) } },
@@ -151,12 +157,12 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
                         }
                     }
                 }
-                else -> if (docs.isEmpty()) Empty("Keine Dokumente") else LazyColumn(Modifier.fillMaxSize()) {
+                else -> if (docs.isEmpty()) Empty(stringResource(R.string.chat_gallery_no_docs)) else LazyColumn(Modifier.fillMaxSize()) {
                     items(docs, key = { it.id }) { m ->
                         val f = fileMap[m.fileId]
                         ListRow(
                             icon = { Thumb(null) { Icon(Icons.Filled.Description, null) } },
-                            title = f?.name ?: "Datei",
+                            title = f?.name ?: stringResource(R.string.chat_file),
                             subtitle = listOfNotNull(f?.let { Format.bytes(it.size) }, Format.fullDateTime(m.timestamp)).joinToString(" · "),
                         ) { openFile(m, f) }
                     }

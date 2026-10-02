@@ -29,6 +29,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.ui.components.Avatar
 
@@ -63,7 +66,7 @@ fun ReactionBar(current: String?, onPick: (String) -> Unit, onMore: () -> Unit, 
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .clickable(onClick = onMore),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Add, "Weitere Reaktionen", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            ) { Icon(Icons.Filled.Add, stringResource(R.string.chat_more_reactions), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -86,13 +89,14 @@ fun ReactionsSheet(
     onRemoveMine: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val you = stringResource(R.string.chat_you)
     val people by produceState(emptyMap<String, Pair<String, String?>>(), reactions) {
-        value = reactions.associate { it.reactorKey to ((if (isMine(it.reactorKey)) "Du" else nameOf(it.reactorKey)) to avatarOf(it.reactorKey)) }
+        value = reactions.associate { it.reactorKey to ((if (isMine(it.reactorKey)) you else nameOf(it.reactorKey)) to avatarOf(it.reactorKey)) }
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(
-                "${reactions.size} ${if (reactions.size == 1) "Reaktion" else "Reaktionen"}",
+                pluralStringResource(R.plurals.chat_reactions_count, reactions.size, reactions.size),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
@@ -110,7 +114,7 @@ fun ReactionsSheet(
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(name, fontWeight = FontWeight.Medium)
-                        if (mine) Text("Zum Entfernen tippen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (mine) Text(stringResource(R.string.chat_tap_to_remove), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(r.emoji, fontSize = 24.sp)
                 }

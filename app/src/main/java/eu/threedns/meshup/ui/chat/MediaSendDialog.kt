@@ -57,6 +57,9 @@ import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.ui.components.Format
 import java.util.Locale
 import eu.threedns.meshup.ui.theme.MeshTheme
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 
 /**
  * Vorschau vor dem Senden eines Fotos oder Videos mit Qualitätswahl.
@@ -102,7 +105,7 @@ fun MediaSendDialog(
                 )
             }
             IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-                Icon(Icons.Filled.Close, "Abbrechen", tint = Color.White)
+                Icon(Icons.Filled.Close, stringResource(R.string.chat_cancel), tint = Color.White)
             }
 
             Column(
@@ -114,11 +117,11 @@ fun MediaSendDialog(
                     .imePadding()
                     .padding(8.dp),
             ) {
-                Text("Qualität", color = Color(0xFFD1D7DB), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                Text(stringResource(R.string.chat_quality), color = Color(0xFFD1D7DB), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     MediaQuality.entries.forEach { q ->
                         QualityChip(
-                            label = q.label,
+                            label = stringResource(qualityLabel(q)),
                             detail = estimate(q, video, info, originalSize),
                             selected = q == quality,
                             modifier = Modifier.weight(1f),
@@ -141,7 +144,7 @@ fun MediaSendDialog(
                             .background(Color(0xFF1F2C34), RoundedCornerShape(24.dp))
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
-                        if (caption.isEmpty()) Text("Bildunterschrift hinzufügen …", color = Color(0xFF8696A0))
+                        if (caption.isEmpty()) Text(stringResource(R.string.chat_caption_hint), color = Color(0xFF8696A0))
                         BasicTextField(
                             value = caption,
                             onValueChange = { caption = it },
@@ -159,7 +162,7 @@ fun MediaSendDialog(
                             .background(MeshTheme.accent.a500)
                             .clickable { onSend(quality, caption.ifBlank { null }) },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.AutoMirrored.Filled.Send, "Senden", tint = Color.White) }
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Color.White) }
                 }
             }
         }
@@ -182,6 +185,15 @@ private fun QualityChip(label: String, detail: String, selected: Boolean, modifi
     }
 }
 
+/** Name der Stufe im Dialog. */
+@StringRes
+private fun qualityLabel(q: MediaQuality): Int = when (q) {
+    MediaQuality.LOW -> R.string.chat_quality_low
+    MediaQuality.MEDIUM -> R.string.chat_quality_medium
+    MediaQuality.HIGH -> R.string.chat_quality_high
+    MediaQuality.ORIGINAL -> R.string.chat_quality_original
+}
+
 private fun estimate(q: MediaQuality, video: Boolean, info: VideoInfo?, originalSize: Long): String {
     if (q == MediaQuality.ORIGINAL) return if (originalSize > 0) Format.bytes(originalSize) else "—"
     if (!video) {
@@ -195,23 +207,31 @@ private fun estimate(q: MediaQuality, video: Boolean, info: VideoInfo?, original
     return "~" + Format.bytes(plan.estimatedBytes)
 }
 
+@Composable
 private fun details(q: MediaQuality, video: Boolean, info: VideoInfo?, originalSize: Long): String {
     if (!video) {
-        return when (q) {
-            MediaQuality.LOW -> "Bis 1280 px — sehr schnell, auch über Bluetooth"
-            MediaQuality.MEDIUM -> "Bis 1600 px — gute Qualität"
-            MediaQuality.HIGH -> "Bis 2560 px — hohe Qualität"
-            MediaQuality.ORIGINAL -> "Unverändert als Datei, mit allen Metadaten (z. B. Aufnahmeort) — P2P von Gerät zu Gerät"
-        }
+        return stringResource(
+            when (q) {
+                MediaQuality.LOW -> R.string.chat_quality_low_info
+                MediaQuality.MEDIUM -> R.string.chat_quality_medium_info
+                MediaQuality.HIGH -> R.string.chat_quality_high_info
+                MediaQuality.ORIGINAL -> R.string.chat_quality_original_info
+            },
+        )
     }
-    val i = info ?: return "Video wird analysiert …"
-    val fps = String.format(Locale.GERMANY, "%.0f fps", i.fps)
+    val i = info ?: return stringResource(R.string.chat_video_analyzing)
+    val fps = String.format(Locale.getDefault(), "%.0f fps", i.fps)
     if (q == MediaQuality.ORIGINAL) {
-        return "${i.width}×${i.height} · $fps · ${mbit(i.bitrate)} · ${Format.duration(i.durationMs.toInt())} · unverändert"
+        return stringResource(
+            R.string.chat_video_unchanged,
+            "${i.width}×${i.height} · $fps · ${mbit(i.bitrate)} · ${Format.duration(i.durationMs.toInt())}",
+        )
     }
     val plan = VideoPresets.plan(i, q)
-    if (!plan.transcode) return "Original ist bereits kleiner — wird unverändert gesendet (${if (originalSize > 0) Format.bytes(originalSize) else ""})"
-    return "${plan.width}×${plan.height} · $fps (bleibt) · Video ${mbit(plan.videoBitrate)} + Ton ${plan.audioBitrate / 1000} kbit/s"
+    if (!plan.transcode) {
+        return stringResource(R.string.chat_video_already_smaller, if (originalSize > 0) Format.bytes(originalSize) else "")
+    }
+    return stringResource(R.string.chat_video_plan, plan.width, plan.height, fps, mbit(plan.videoBitrate), plan.audioBitrate / 1000)
 }
 
-private fun mbit(bps: Int): String = if (bps <= 0) "? Mbit/s" else String.format(Locale.GERMANY, "%.1f Mbit/s", bps / 1_000_000.0)
+private fun mbit(bps: Int): String = if (bps <= 0) "? Mbit/s" else String.format(Locale.getDefault(), "%.1f Mbit/s", bps / 1_000_000.0)

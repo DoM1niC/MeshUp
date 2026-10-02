@@ -50,18 +50,31 @@ class JpegMetadataTest {
 }
 
 class ExifFormatTest {
+    private val de = java.util.Locale.GERMANY
+    private val en = java.util.Locale.US
+
     @Test
     fun exposureAperturesAndFocalLengths() {
-        assertEquals("1/120 s", ExifFormat.exposure(1.0 / 120))
-        assertEquals("2 s", ExifFormat.exposure(2.0))
-        assertEquals("1,5 s", ExifFormat.exposure(1.5))
-        assertEquals("f/1,8", ExifFormat.aperture(1.8))
-        assertEquals("f/2", ExifFormat.aperture(2.0))
-        assertEquals("4,4 mm (entspricht 26 mm)", ExifFormat.focal(4.38, 26))
-        assertEquals("50 mm", ExifFormat.focal(50.0, 0))
-        assertEquals("+0,3 EV", ExifFormat.bias(0.33))
-        assertEquals("−1 EV", ExifFormat.bias(-1.0))
-        assertEquals("4032 × 3024 (12,2 MP)", ExifFormat.resolution(4032, 3024))
+        assertEquals("1/120 s", ExifFormat.exposure(1.0 / 120, de))
+        assertEquals("2 s", ExifFormat.exposure(2.0, de))
+        assertEquals("1,5 s", ExifFormat.exposure(1.5, de))
+        assertEquals("f/1,8", ExifFormat.aperture(1.8, de))
+        assertEquals("f/2", ExifFormat.aperture(2.0, de))
+        assertEquals("4,4 mm (entspricht 26 mm)", ExifFormat.focal(4.38, 26, "%1\$s (entspricht %2\$d mm)", de))
+        assertEquals("50 mm", ExifFormat.focal(50.0, 0, "%1\$s (entspricht %2\$d mm)", de))
+        assertEquals("+0,3 EV", ExifFormat.bias(0.33, de))
+        assertEquals("−1 EV", ExifFormat.bias(-1.0, de))
+        assertEquals("4032 × 3024 (12,2 MP)", ExifFormat.resolution(4032, 3024, de))
+    }
+
+    @Test
+    fun englishNumbersUseDecimalPoint() {
+        assertEquals("1.5 s", ExifFormat.exposure(1.5, en))
+        assertEquals("f/1.8", ExifFormat.aperture(1.8, en))
+        assertEquals("f/2", ExifFormat.aperture(2.0, en))
+        assertEquals("4.4 mm (26 mm equivalent)", ExifFormat.focal(4.38, 26, "%1\$s (%2\$d mm equivalent)", en))
+        assertEquals("+0.3 EV", ExifFormat.bias(0.33, en))
+        assertEquals("4032 × 3024 (12.2 MP)", ExifFormat.resolution(4032, 3024, en))
     }
 
     @Test
@@ -70,8 +83,9 @@ class ExifFormatTest {
         assertEquals("Apple iPhone 15", ExifFormat.camera("Apple", "Apple iPhone 15"))
         assertEquals("Canon", ExifFormat.camera("Canon", null))
         assertNull(ExifFormat.camera(null, " "))
-        assertEquals("01.10.2026, 16:21", ExifFormat.dateTime("2026:10:01 16:21:05"))
-        assertNull(ExifFormat.dateTime("kein Datum"))
+        assertEquals("01.10.2026, 16:21", ExifFormat.dateTime("2026:10:01 16:21:05", "dd.MM.yyyy, HH:mm", de))
+        assertEquals("Oct 1, 2026, 16:21", ExifFormat.dateTime("2026:10:01 16:21:05", "MMM d, yyyy, HH:mm", en))
+        assertNull(ExifFormat.dateTime("kein Datum", "dd.MM.yyyy, HH:mm", de))
     }
 }
 

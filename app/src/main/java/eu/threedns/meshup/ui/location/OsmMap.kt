@@ -23,7 +23,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import eu.threedns.meshup.location.OSM_ATTRIBUTION
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 import eu.threedns.meshup.location.OSM_COPYRIGHT_URL
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -79,7 +80,7 @@ fun OsmMap(
         )
         val uriHandler = LocalUriHandler.current
         Text(
-            OSM_ATTRIBUTION,
+            stringResource(R.string.loc_osm_attribution),
             color = Color(0xFF333333),
             fontSize = 10.sp,
             maxLines = 1,
