@@ -56,6 +56,13 @@ interface ContactDao {
     @Query("SELECT * FROM contacts WHERE `key` IN (:keys)")
     suspend fun getMany(keys: List<String>): List<ContactEntity>
 
+    @Query("UPDATE contacts SET pushEndpoint = :endpoint WHERE `key` = :key")
+    suspend fun setPushEndpoint(key: String, endpoint: String?)
+
+    /** Push-Adressen bekannter, nicht blockierter Kontakte (zum Wecken). */
+    @Query("SELECT `key`, pushEndpoint FROM contacts WHERE pushEndpoint IS NOT NULL AND blocked = 0")
+    fun observePushEndpoints(): Flow<List<PushTarget>>
+
     /** Für Mesh-Nodes: gespeicherte Kontakte und Einzelchats, ohne Blockierte. */
     @Query(
         """

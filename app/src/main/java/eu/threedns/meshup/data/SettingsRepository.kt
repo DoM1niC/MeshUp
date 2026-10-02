@@ -80,6 +80,10 @@ data class AppSettings(
     val meshNodesEnabled: Boolean = true,
     /** Adressen der Mesh-Nodes ("host:port"). */
     val meshNodes: Set<String> = setOf(RelayTransport.DEFAULT_NODE),
+    /** Im Hintergrund über Push (UnifiedPush, z. B. ntfy) wecken lassen statt Dauer-Dienst. */
+    val pushEnabled: Boolean = true,
+    /** Eigene Push-Adresse vom Verteiler; geht über das Profil an Kontakte. */
+    val pushEndpoint: String? = null,
     /** Vorauswahl der Medienqualität beim Senden (Ordinal von MediaQuality). */
     val mediaQuality: Int = 1,
     // Datenschutz
@@ -102,7 +106,10 @@ data class AppSettings(
     // Benachrichtigungen bei Reaktionen auf eigene Nachrichten
     val reactionNotificationsDirect: Boolean = true,
     val reactionNotificationsGroup: Boolean = true,
-)
+) {
+    /** Push-Adresse, die Kontakte bekommen: nur wenn Push an ist und die App im Hintergrund erreichbar sein soll. */
+    val advertisedPushEndpoint: String? get() = pushEndpoint?.takeIf { pushEnabled && runInBackground }
+}
 
 class SettingsRepository(context: Context, scope: CoroutineScope) {
     private val store = context.dataStore
@@ -133,6 +140,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val manualPeers = stringSetPreferencesKey("manual_peers")
         val meshNodesEnabled = booleanPreferencesKey("mesh_nodes_enabled")
         val meshNodes = stringSetPreferencesKey("mesh_nodes")
+        val pushEnabled = booleanPreferencesKey("push_enabled")
+        val pushEndpoint = stringPreferencesKey("push_endpoint")
         val mediaQuality = intPreferencesKey("media_quality")
         val photoVisibility = intPreferencesKey("privacy_photo")
         val aboutVisibility = intPreferencesKey("privacy_about")
@@ -179,6 +188,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         manualPeers = this[Keys.manualPeers] ?: emptySet(),
         meshNodesEnabled = this[Keys.meshNodesEnabled] ?: true,
         meshNodes = this[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE),
+        pushEnabled = this[Keys.pushEnabled] ?: true,
+        pushEndpoint = this[Keys.pushEndpoint],
         mediaQuality = this[Keys.mediaQuality] ?: 1,
         profilePhotoVisibility = this[Keys.photoVisibility] ?: Visibility.EVERYONE,
         aboutVisibility = this[Keys.aboutVisibility] ?: Visibility.EVERYONE,
@@ -241,7 +252,23 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun removeMeshNode(address: String) = edit {
         it[Keys.meshNodes] = (it[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE)) - address
     }
-    suspend fun setRunInBackground(v: Boolean) = edit { it[Keys.background] = v }
+    // Ob die Push-Adresse im Profil steht, hängt an beiden Schaltern: Kontakte sollen es erfahren.
+    suspend fun setRunInBackground(v: Boolean) = edit {
+        it[Keys.background] = v
+        if (it[Keys.pushEndpoint] != null) bumpProfile(it)
+    }
+
+    suspend fun setPushEnabled(v: Boolean) = edit {
+        it[Keys.pushEnabled] = v
+        if (it[Keys.pushEndpoint] != null) bumpProfile(it)
+    }
+
+    /** Neue eigene Push-Adresse: neue Profilversion, damit Kontakte sie bekommen. */
+    suspend fun setPushEndpoint(url: String?) = edit {
+        if (it[Keys.pushEndpoint] == url) return@edit
+        setOrRemove(it, Keys.pushEndpoint, url)
+        bumpProfile(it)
+    }
     suspend fun setNotifications(v: Boolean) = edit { it[Keys.notifications] = v }
     suspend fun setTheme(v: Int) = edit { it[Keys.theme] = v }
     suspend fun setAccentColor(v: Int) = edit { it[Keys.accent] = v }

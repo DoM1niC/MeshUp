@@ -120,6 +120,9 @@ class FileTransfers(
 
     private val inflight = ConcurrentHashMap<String, ConcurrentHashMap<Int, Pending>>()
 
+    /** Laufen gerade Blöcke hin oder her? (Dann nicht schlafen gehen.) */
+    val busy: Boolean get() = inflight.values.any { it.isNotEmpty() }
+
     private class Meter {
         var bytes = 0L
         var since = System.currentTimeMillis()

@@ -50,6 +50,8 @@ sealed class Payload {
         val version: Long,
         /** Absender hat uns gerade als Kontakt hinzugefügt (QR, NFC, Einladung). */
         val intro: Boolean = false,
+        /** UnifiedPush-Adresse, über die man den Absender wecken kann (null = keine). */
+        val pushEndpoint: String? = null,
     ) : Payload()
 
     /** Vollständiger Gruppenstand; nur Admins dürfen ihn ändern. */
@@ -195,6 +197,8 @@ data class LinkProfile(
     val about: String = "",
     val avatar: ByteArray? = null,
     val banner: ByteArray? = null,
+    /** Nur an bekannte Kontakte: UnifiedPush-Adresse zum Wecken. */
+    val pushEndpoint: String? = null,
 )
 
 @Serializable

@@ -290,7 +290,8 @@
     <string name="call_hang_up">End call</string>
     <string name="call_audio">Audio</string>
     <string name="call_error_already_in_call">A call is already in progress</string>
-    <string name="call_error_no_direct_connection">Calls only work over a direct connection (Wi-Fi or Bluetooth nearby)</string>
+    <string name="call_error_no_direct_connection">Not reachable right now: no connection and no push notifications set up</string>
+    <string name="call_error_unreachable">Not reachable</string>
     <string name="call_end_no_answer">No answer</string>
     <string name="call_end_declined">Declined</string>
     <string name="call_end_connection_lost">Connection lost</string>

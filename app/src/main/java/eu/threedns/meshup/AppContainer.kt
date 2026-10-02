@@ -30,6 +30,8 @@ import eu.threedns.meshup.mesh.transport.BleTransport
 import eu.threedns.meshup.mesh.transport.RelayTransport
 import eu.threedns.meshup.mesh.transport.TcpTransport
 import eu.threedns.meshup.notifications.Notifier
+import eu.threedns.meshup.push.PushManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,10 +100,13 @@ class AppContainer(val app: Application) {
         wanted = db.envelopes().observeOwnRecipients().map { it.toSet() }.distinctUntilChanged(),
     )
 
+    /** Wecken per Push (UnifiedPush/ntfy) statt Dauer-Dienst im Hintergrund. */
+    val push = PushManager(app, settings, db, engine, appScope)
+
     val voicePlayer = VoicePlayer(app)
     val voiceSession = VoiceMediaSession(app, voicePlayer, repository, settings)
     val voiceRecorder = VoiceRecorder(app, media)
-    val calls = CallManager(app, engine, repository, settings, notifier, voicePlayer)
+    val calls = CallManager(app, engine, repository, settings, notifier, voicePlayer, push)
     val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId)
     val controller = MeshController(this)
 
@@ -114,6 +119,8 @@ class AppContainer(val app: Application) {
         engine.registerTransport(ble)
         engine.registerTransport(relay)
         desktop.start()
+        push.onWake = { controller.onPushWake() }
+        push.start()
         appScope.launch {
             settings.settings
                 .map { listOf(it.lanEnabled, it.bluetoothEnabled, it.relayEnabled, it.meshNodesEnabled) }
@@ -159,11 +166,27 @@ class AppContainer(val app: Application) {
     }
 }
 
-/** Wann die Engine läuft: im Vordergrund immer, im Hintergrund nur wenn erlaubt. */
+/**
+ * Wann die Engine läuft: im Vordergrund immer. Im Hintergrund entweder dauerhaft (Vordergrunddienst)
+ * oder – wenn Push eingerichtet ist – nur kurz: nach dem Schließen, nach einem Weckruf und solange
+ * etwas läuft (Anruf, Live-Standort, Dateiübertragung, eben geweckte Kontakte).
+ */
 class MeshController(private val c: AppContainer) {
+    @Volatile
+    private var foreground = false
+
+    @Volatile
+    private var awakeUntil = 0L
+    private var sleepJob: Job? = null
+
+    private val pushMode: Boolean get() = c.push.active
+
     fun onAppForeground() {
+        foreground = true
+        sleepJob?.cancel()
         if (c.presence.set(true)) c.engine.broadcastPresence()
         if (!c.settings.settings.value.onboarded) return
+        c.push.sync()
         if (!MeshService.start(c.app)) c.engine.start()
         // Laufende Live-Standorte nach einem Neustart des Prozesses wieder aufnehmen.
         c.appScope.launch {
@@ -172,15 +195,58 @@ class MeshController(private val c: AppContainer) {
     }
 
     fun onAppBackground() {
+        foreground = false
         if (c.presence.set(false)) c.engine.broadcastPresence()
-        if (c.settings.settings.value.runInBackground) return
+        val s = c.settings.settings.value
+        if (s.runInBackground && !pushMode) return
+        if (pushMode) {
+            stayAwake(BACKGROUND_GRACE_MS)
+            return
+        }
         if (c.calls.state.value != null) return
         MeshService.stop(c.app)
         c.engine.stop()
     }
 
+    /** Weckruf per Push: kurz verbinden, Nachrichten und Anrufe annehmen, dann wieder schlafen. */
+    fun onPushWake() {
+        val s = c.settings.settings.value
+        // „Im Hintergrund erreichbar" aus: Weckrufe ignorieren (die Adresse geht dann auch an niemanden).
+        if (!s.onboarded || !s.runInBackground) return
+        // Der Verteiler hebt die App für einige Sekunden in den Vordergrund – dann ist der Start erlaubt.
+        if (!MeshService.start(c.app)) c.engine.start()
+        if (!foreground && pushMode) stayAwake(WAKE_MS)
+    }
+
     fun onBoot() {
         val s = c.settings.settings.value
-        if (s.onboarded && s.runInBackground) MeshService.start(c.app)
+        if (s.onboarded && s.runInBackground && !c.push.active) MeshService.start(c.app)
+    }
+
+    private fun stayAwake(ms: Long) {
+        awakeUntil = maxOf(awakeUntil, System.currentTimeMillis() + ms)
+        if (sleepJob?.isActive == true) return
+        sleepJob = c.appScope.launch {
+            while (true) {
+                delay((awakeUntil - System.currentTimeMillis()).coerceAtLeast(CHECK_MS))
+                if (foreground || !pushMode) return@launch
+                if (System.currentTimeMillis() < awakeUntil || busy()) continue
+                Log.i("MeshUp", "Keine Arbeit mehr – schlafen bis zum nächsten Weckruf")
+                MeshService.stop(c.app)
+                c.engine.stop()
+                return@launch
+            }
+        }
+    }
+
+    private fun busy(): Boolean = c.calls.state.value != null ||
+        eu.threedns.meshup.location.LiveLocationService.running ||
+        c.transfers.busy ||
+        c.push.waitingForWoken()
+
+    private companion object {
+        const val BACKGROUND_GRACE_MS = 30_000L
+        const val WAKE_MS = 60_000L
+        const val CHECK_MS = 10_000L
     }
 }

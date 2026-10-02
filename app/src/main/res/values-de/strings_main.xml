@@ -290,7 +290,8 @@
     <string name="call_hang_up">Auflegen</string>
     <string name="call_audio">Audio</string>
     <string name="call_error_already_in_call">Es läuft bereits ein Anruf</string>
-    <string name="call_error_no_direct_connection">Anrufe gehen nur bei direkter Verbindung (WLAN oder Bluetooth in der Nähe)</string>
+    <string name="call_error_no_direct_connection">Gerade nicht erreichbar: keine Verbindung und kein Push eingerichtet</string>
+    <string name="call_error_unreachable">Nicht erreichbar</string>
     <string name="call_end_no_answer">Keine Antwort</string>
     <string name="call_end_declined">Abgelehnt</string>
     <string name="call_end_connection_lost">Verbindung verloren</string>

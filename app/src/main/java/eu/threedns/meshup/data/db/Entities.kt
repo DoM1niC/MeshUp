@@ -30,6 +30,8 @@ data class ContactEntity(
     val createdAt: Long,
     /** Version des eigenen Profils, die dieser Kontakt zuletzt bekommen hat. */
     val profileSentVersion: Long = 0,
+    /** UnifiedPush-Adresse zum Wecken (nur von Kontakten, über ihr Profil). */
+    val pushEndpoint: String? = null,
 )
 
 object ConversationType {
@@ -283,3 +285,6 @@ data class FileStatus(
     val wanted: Boolean,
     val own: Boolean,
 )
+
+/** Kontakt mit Push-Adresse (siehe ContactDao.observePushEndpoints). */
+data class PushTarget(val key: String, val pushEndpoint: String)

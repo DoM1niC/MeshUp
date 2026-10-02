@@ -65,6 +65,7 @@ class LiveLocationService : LifecycleService() {
             provider.current()?.let { latest = it }
             provider.updates(minIntervalMs = UPDATE_INTERVAL_MS, minDistanceM = 5f).collect { latest = it }
         }
+        running = true
         try {
             while (true) {
                 val active = repo.ownLiveLocations()
@@ -87,6 +88,7 @@ class LiveLocationService : LifecycleService() {
                 delay(TICK_MS)
             }
         } finally {
+            running = false
             updates.cancel()
             stopSelf()
         }
@@ -107,6 +109,11 @@ class LiveLocationService : LifecycleService() {
         private const val MIN_SEND_INTERVAL_MS = 15_000L
         private const val HEARTBEAT_MS = 120_000L
         private const val MIN_MOVE_M = 25f
+
+        /** Wird gerade ein Live-Standort geteilt? Dann muss die Verbindung wach bleiben. */
+        @Volatile
+        var running = false
+            private set
 
         /** Startet die Übertragung; nur aus dem Vordergrund aufrufen (Android-Vorgabe). */
         fun start(context: Context): Boolean = runCatching {

@@ -26,10 +26,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -64,6 +66,7 @@ class CallManager(
     private val settings: SettingsRepository,
     private val notifier: Notifier,
     private val voicePlayer: VoicePlayer,
+    private val push: eu.threedns.meshup.push.PushManager,
 ) : RealtimeHandler {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val router = AudioRouter(context)
@@ -88,12 +91,34 @@ class CallManager(
     /** Liefert eine Fehlermeldung oder null bei Erfolg. */
     fun startCall(peerKey: String): String? {
         if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
-        if (!engine.isOnline(peerKey)) return Strings.get(R.string.call_error_no_direct_connection)
+        val online = engine.isOnline(peerKey)
+        // Nicht verbunden: per Push wecken und kurz auf die Verbindung warten.
+        if (!online && !push.canWake(peerKey)) return Strings.get(R.string.call_error_no_direct_connection)
         val callId = UUID.randomUUID().toString()
         startedAt = System.currentTimeMillis()
         _state.value = CallState(callId, peerKey, "", null, outgoing = true, phase = CallPhase.CALLING, transport = engine.transportTo(peerKey))
         scope.launch { fillContact(peerKey) }
         voicePlayer.stop()
+        CallService.start(context)
+        if (online) {
+            offer(callId, peerKey)
+        } else {
+            timeoutJob = scope.launch {
+                push.wakeNow(peerKey)
+                val linked = withTimeoutOrNull(WAKE_TIMEOUT_MS) { engine.peers.first { list -> list.any { it.key == peerKey } } } != null
+                if (_state.value?.callId != callId) return@launch
+                if (linked) {
+                    _state.update { it?.copy(transport = engine.transportTo(peerKey)) }
+                    offer(callId, peerKey)
+                } else {
+                    finish(CallStatus.FAILED, Strings.get(R.string.call_error_unreachable))
+                }
+            }
+        }
+        return null
+    }
+
+    private fun offer(callId: String, peerKey: String) {
         engine.sendCallSignal(peerKey, CallSignal(callId, CallSignal.OFFER))
         startRouting()
         timeoutJob = scope.launch {
@@ -103,8 +128,6 @@ class CallManager(
                 finish(CallStatus.MISSED, Strings.get(R.string.call_end_no_answer))
             }
         }
-        CallService.start(context)
-        return null
     }
 
     fun accept() {
@@ -344,6 +367,8 @@ class CallManager(
     companion object {
         private const val TAG = "CallManager"
         private const val RING_TIMEOUT_MS = 45_000L
+        /** Schlafendes Gegenüber per Push wecken: so lange auf die Verbindung warten. */
+        private const val WAKE_TIMEOUT_MS = 25_000L
         private const val RECONNECT_GRACE_MS = 15_000L
     }
 }

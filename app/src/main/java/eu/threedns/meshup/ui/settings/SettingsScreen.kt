@@ -11,6 +11,13 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
+import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.push.PushManager
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.NotificationsActive
 import eu.threedns.meshup.mesh.transport.RelayTransport
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -449,10 +456,12 @@ private fun ConnectionsPage() {
             onDismiss = { addNode = false },
         )
     }
+    val pushStatus by container.push.status.collectAsStateWithLifecycle()
+    val pushActive = settings.advertisedPushEndpoint != null
     SwitchRow(
         Icons.Outlined.Sync,
         stringResource(R.string.settings_background),
-        stringResource(R.string.settings_background_summary),
+        stringResource(if (pushActive) R.string.settings_background_push else R.string.settings_background_summary),
         settings.runInBackground,
     ) { enabled ->
         scope.launch {
@@ -460,12 +469,90 @@ private fun ConnectionsPage() {
             if (enabled) MeshService.start(context)
         }
     }
+    SwitchRow(Icons.Outlined.NotificationsActive, stringResource(R.string.settings_push), stringResource(R.string.settings_push_summary), settings.pushEnabled) {
+        scope.launch { s.setPushEnabled(it) }
+    }
+    if (settings.pushEnabled) PushStatusRows(pushStatus)
     val power = context.getSystemService(PowerManager::class.java)
     if (power != null && !power.isIgnoringBatteryOptimizations(context.packageName)) {
         ClickRow(Icons.Outlined.BatteryAlert, stringResource(R.string.settings_battery), stringResource(R.string.settings_battery_summary)) {
             runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
+}
+
+/** Stand der Push-Einrichtung unter dem Schalter: aktiv, Auswahl, fehlende App, Server für ntfy. */
+@Composable
+private fun PushStatusRows(status: PushManager.Status) {
+    val container = LocalContainer.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var choose by remember { mutableStateOf(false) }
+    val server = PushManager.DEFAULT_SERVER
+    val serverHost = server.removePrefix("https://")
+    when (status) {
+        PushManager.Status.ACTIVE -> {
+            val label = container.push.currentDistributor()?.let { container.push.distributorLabel(it) } ?: "UnifiedPush"
+            IndentedText(stringResource(R.string.settings_push_active, label), MeshTheme.chat.online)
+        }
+        PushManager.Status.REGISTERING, PushManager.Status.OFF -> IndentedText(stringResource(R.string.settings_push_registering), MaterialTheme.colorScheme.onSurfaceVariant)
+        PushManager.Status.FAILED -> ClickRow(Icons.Outlined.ErrorOutline, stringResource(R.string.settings_push_failed), stringResource(R.string.settings_push_failed_summary)) {
+            container.push.sync()
+        }
+        PushManager.Status.CHOOSE_DISTRIBUTOR -> ClickRow(Icons.Outlined.Apps, stringResource(R.string.settings_push_choose), stringResource(R.string.settings_push_choose_summary)) {
+            choose = true
+        }
+        PushManager.Status.NO_DISTRIBUTOR -> {
+            IndentedText(stringResource(R.string.settings_push_no_app, serverHost), MaterialTheme.colorScheme.onSurfaceVariant)
+            ClickRow(Icons.Outlined.Download, stringResource(R.string.settings_push_install), stringResource(R.string.settings_push_install_summary)) {
+                val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${PushManager.NTFY_PACKAGE}"))
+                runCatching { context.startActivity(market) }.onFailure {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/${PushManager.NTFY_PACKAGE}/"))) }
+                }
+            }
+        }
+    }
+    // Der Server lässt sich nur in der Push-App einstellen (ntfy: Einstellungen > Standardserver).
+    if (status != PushManager.Status.ACTIVE || container.push.currentDistributor() == PushManager.NTFY_PACKAGE) {
+        val copied = stringResource(R.string.settings_push_server)
+        ClickRow(Icons.Outlined.Dns, stringResource(R.string.settings_push_server), server) {
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copied, server))) }
+        }
+    }
+    if (choose) {
+        val options = remember { container.push.distributors() }
+        AlertDialog(
+            onDismissRequest = { choose = false },
+            title = { Text(stringResource(R.string.settings_push_choose)) },
+            text = {
+                Column {
+                    options.forEach { pkg ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    container.push.choose(pkg)
+                                    choose = false
+                                }
+                                .padding(vertical = 12.dp),
+                        ) { Text(container.push.distributorLabel(pkg)) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choose = false }) { Text(stringResource(R.string.settings_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun IndentedText(text: String, color: androidx.compose.ui.graphics.Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = color,
+        modifier = Modifier.padding(start = 72.dp, end = 20.dp, bottom = 8.dp),
+    )
 }
 
 /** Eingetragener Mesh-Node, eingerückt unter dem Schalter. */

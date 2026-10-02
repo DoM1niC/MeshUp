@@ -106,6 +106,7 @@ class Outbox(
             banner = if (photo) media.read(profile.bannerPath) else null,
             version = profile.version,
             intro = intro,
+            pushEndpoint = privacy.advertisedPushEndpoint,
         )
     }
 

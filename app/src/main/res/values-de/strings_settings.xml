@@ -350,4 +350,17 @@
     <string name="settings_mesh_nodes_address">Adresse (host:port)</string>
     <string name="settings_mesh_nodes_remove">Entfernen</string>
     <string name="settings_mesh_nodes_add_button">Hinzufügen</string>
+    <string name="settings_background_push">Per Push geweckt – kein Dauer-Dienst</string>
+    <string name="settings_push">Push-Benachrichtigungen</string>
+    <string name="settings_push_summary">Im Hintergrund schlafen und per Push wecken lassen (UnifiedPush, z. B. ntfy). Spart Akku – der Push-Server erfährt nur, dass dich jemand weckt.</string>
+    <string name="settings_push_active">Aktiv über %1$s</string>
+    <string name="settings_push_registering">Wird eingerichtet …</string>
+    <string name="settings_push_failed">Einrichtung fehlgeschlagen</string>
+    <string name="settings_push_failed_summary">Zum Wiederholen tippen</string>
+    <string name="settings_push_choose">Push-App wählen</string>
+    <string name="settings_push_choose_summary">Mehrere Push-Apps sind installiert</string>
+    <string name="settings_push_no_app">Keine Push-App installiert. Installiere ntfy und trage dort %1$s als Standardserver ein.</string>
+    <string name="settings_push_install">ntfy installieren</string>
+    <string name="settings_push_install_summary">Freie Push-App (UnifiedPush)</string>
+    <string name="settings_push_server">Server für ntfy (zum Kopieren tippen)</string>
 </resources>

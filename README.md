@@ -30,6 +30,8 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
   zum Einrasten; Wellenform, 1×/1,5×/2×, automatisches Weiterspielen
 - **Ohrhörer-Modus:** Handy ans Ohr → Näherungssensor schaltet Bildschirm aus und die
   Wiedergabe springt eine Sekunde zurück auf die Hörmuschel
+- **Medien-Benachrichtigung** für Sprachnachrichten: anhalten, weiter und spulen – auch auf
+  dem Sperrbildschirm und über Kopfhörer-Tasten; die Wiedergabe läuft beim Verlassen weiter
 
 **Große Dateien & Videos (P2P)**
 - Dokumente und Videos bis 2 GB, in verschlüsselten Blöcken von Gerät zu Gerät
@@ -47,7 +49,8 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
   öffnen"; Standort direkt über Android, ohne Google-Dienste
 
 **Anrufe**
-- Sprachanrufe direkt über die verschlüsselte Verbindung (16-kHz-ADPCM, ~8 KB/s)
+- Sprachanrufe direkt über die verschlüsselte Verbindung (16-kHz-ADPCM, ~8 KB/s) – auch
+  über Mesh-Nodes; schlafende Kontakte werden vorher per Push geweckt
 - Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio, Hörgeräte), Kabel/USB;
   ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
@@ -87,8 +90,19 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 
 **Netz**
 - Tab „In der Nähe": verbundene Geräte, Transportstatus, Weiterleitungs-Speicher
+- **Mesh-Nodes** (Standard `mesh-node1.3xd.eu`): Kontakte über das Internet erreichen, wenn
+  WLAN und Bluetooth nicht reichen. Der Node vermittelt nur Tunnel zwischen zwei Geräten,
+  darin läuft die normale Noise-Verbindung; er sieht keine Inhalte und speichert nichts.
+  Eigene Nodes lassen sich eintragen, der Server liegt unter [`relay/`](relay/)
+- **Push statt Dauer-Dienst** (UnifiedPush, z. B. mit der App ntfy und dem Server
+  `https://push-gateway.messenger.3dns.eu`): Im Hintergrund schläft MeshUp; wer einem
+  schlafenden Kontakt schreibt oder ihn anruft, schickt an dessen Push-Adresse einen
+  inhaltslosen Weckruf, das Gerät verbindet sich kurz und holt alles ab. Ohne Push-App läuft
+  wie bisher ein Vordergrunddienst; Anrufe und Live-Standort behalten ihren eigenen Dienst
 - Feste Adressen (host:port) für Netze ohne Gerätesuche, z. B. VPN/Tailscale/WireGuard
-- Läuft im Hintergrund (Vordergrunddienst), startet nach dem Neustart
+
+**Sprache**
+- Englisch und Deutsch, nach Systemsprache oder pro App („App-Sprache" in den Einstellungen)
 
 ## Download
 
@@ -112,6 +126,8 @@ deinstalliert werden.
 | WLAN | mDNS/DNS-SD `_meshup._tcp` + TCP (Port 47474) |
 | Bluetooth | BLE-Advertising (Service-UUID + Kurz-ID + PSM) und unsichere L2CAP-Kanäle (ab Android 10) |
 | Dateien | ChaCha20-Poly1305 je Block, SHA-256 je verschlüsseltem Block im Manifest; Manifest geht per Umschlag |
+| Mesh-Node | Steuerverbindung mit Noise_XX (Port 47480); Erreichbarkeit nur bei gegenseitigem Beobachten; Tunnel per Einmal-Token, darin die normale Geräteverbindung |
+| Push | UnifiedPush-Adresse nur im verschlüsselten Profil an Kontakte; Weckruf ohne Inhalt und Absender; danach Verbindung über WLAN, Bluetooth oder Mesh-Node |
 
 Umschlag-IDs sind aus dem Inhalt abgeleitet (Empfänger-Tag, Quittungs-Hash, Zeiten,
 Ephemeral-Schlüssel); Weiterleitende verwerfen Umschläge mit falscher ID. So kann niemand
@@ -164,11 +180,15 @@ zum Hinzufügen per `adb shell am start -d "meshup://add?…"`.
 
 ## Grenzen und Hinweise
 
-- **Reichweite:** Ohne Server gibt es kein Internet-weites Finden. Nachrichten erreichen
-  Kontakte über direkte Verbindungen, über andere MeshUp-Geräte im Mesh oder über feste
-  Adressen (z. B. VPN).
-- **Anrufe und große Dateien** brauchen eine direkte Verbindung; über weitergeleitete
-  Umschläge geht nur Text, Fotos und Sprachnachrichten.
+- **Reichweite:** Nachrichten erreichen Kontakte über direkte Verbindungen, über andere
+  MeshUp-Geräte im Mesh, über feste Adressen (z. B. VPN) oder über Mesh-Nodes im Internet.
+  Ohne Mesh-Node müssen beide Geräte einander anders erreichen können.
+- **Mesh-Nodes und Push** sehen Metadaten: Der Node weiß, welche Schlüssel gerade verbunden
+  sind und wer wen beobachtet, der Push-Server, dass ein Gerät geweckt wird. Inhalte sehen
+  beide nicht. Beides lässt sich unter Einstellungen > Verbindungen abschalten.
+- **Anrufe und große Dateien** brauchen eine Verbindung zwischen beiden Geräten (direkt
+  oder über einen Mesh-Node); über weitergeleitete Umschläge gehen nur Text, Fotos und
+  Sprachnachrichten.
 - **Anonymität:** In anonymen Gruppen sind große Dateien deaktiviert (die Blöcke liefen
   über Verbindungen mit der Hauptidentität). Geräte in direkter Funkreichweite sehen den
   Profilnamen aus dem Verbindungsaufbau.
@@ -197,7 +217,7 @@ zum Hinzufügen per `adb shell am start -d "meshup://add?…"`.
 ```
 app/src/main/java/eu/threedns/meshup/
   crypto/      Noise, Primitive, Sicherheitsnummer
-  mesh/        Engine, Protokoll (Umschlag, Inhalte), SecureLink, Transporte (TCP, BLE), Dienst
+  mesh/        Engine, Protokoll (Umschlag, Inhalte), SecureLink, Transporte (TCP, BLE, Mesh-Node), Dienst
   data/        Room-3-Datenbank, Repository, Eingang, Ausgang, Identitäten, Einstellungen, Medien
   files/       P2P-Dateitransfer, Streaming-DataSource, Video-Kompression, Speichern auf dem Gerät
   location/    Standort (LocationManager), OSM-Kacheln, statische Karten, Live-Standort-Dienst
@@ -206,5 +226,8 @@ app/src/main/java/eu/threedns/meshup/
   audio/       Audio-Routing, Sprachnachrichten (Aufnahme/Wiedergabe), Näherungssensor
   contact/     Kontaktkarte, Gruppeneinladung, NFC (HCE-Tag + Leser)
   notifications/  Benachrichtigungen, Aktionen, Boot
+  push/        Wecken per UnifiedPush (Anmeldung beim Verteiler, Weckrufe)
   ui/          Compose-Oberfläche (Navigation 3)
+desktop/       MeshUp Desktop (Electron)
+relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten)
 ```

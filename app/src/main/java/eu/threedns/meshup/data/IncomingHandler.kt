@@ -69,11 +69,14 @@ class IncomingHandler(
         val p = settings.profile.value
         val privacy = settings.settings.value
         val photo = outbox.visibleTo(peerKey, privacy.profilePhotoVisibility)
+        // Die Push-Adresse nur an bekannte Kontakte, nicht an jedes Gerät in Reichweite.
+        val known = contacts.get(peerKey)?.let { !it.blocked } == true
         return LinkProfile(
             name = p.name,
             about = if (outbox.visibleTo(peerKey, privacy.aboutVisibility)) p.about else "",
             avatar = if (photo) media.read(p.avatarPath) else null,
             banner = if (photo) media.read(p.bannerPath) else null,
+            pushEndpoint = privacy.advertisedPushEndpoint?.takeIf { known },
         )
     }
 
@@ -138,6 +141,7 @@ class IncomingHandler(
         // Das Profil über die Verbindung ist immer vollständig und schon nach Datenschutz gefiltert:
         // fehlt das Bild, darf man es (nicht mehr) sehen.
         applyProfile(c, profile.name, profile.about, profile.avatar, profile.banner, complete = true)
+        storePushEndpoint(key, profile.pushEndpoint)
     }
 
     /** [complete] = vollständiges Profil: fehlende Bilder bedeuten „entfernt" bzw. „nicht sichtbar". */
@@ -448,12 +452,21 @@ class IncomingHandler(
         repo.addSystemMessage(conv.id, ChatRepository.timerText(repo.displayName(senderKey), t.disappearingMs), senderKey)
     }
 
+    /** Push-Adresse eines Kontakts merken (nur gültige https-Adressen; null = keine mehr). */
+    private suspend fun storePushEndpoint(key: String, endpoint: String?) {
+        val valid = eu.threedns.meshup.push.PushManager.validEndpoint(endpoint)
+        if (contacts.get(key)?.pushEndpoint != valid) contacts.setPushEndpoint(key, valid)
+    }
+
     private fun validCoordinates(lat: Double, lon: Double) =
         lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
     private suspend fun onProfile(senderKey: String, p: Payload.Profile) {
         val c = repo.ensureContact(senderKey, p.name)
-        if (p.version > c.profileVersion || c.name.isBlank()) applyProfile(c, p.name, p.about, p.avatar, p.banner, p.version)
+        if (p.version > c.profileVersion || c.name.isBlank()) {
+            applyProfile(c, p.name, p.about, p.avatar, p.banner, p.version)
+            storePushEndpoint(senderKey, p.pushEndpoint)
+        }
         if (!p.intro || c.saved) return
         // Kontaktanfrage: Chat anlegen, damit sie in der Liste auftaucht (mit „Hinzufügen/Blockieren").
         val existed = conversations.get(senderKey) != null

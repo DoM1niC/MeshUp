@@ -139,6 +139,15 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Weckrufe vom Push-Verteiler (UnifiedPush, z. B. ntfy). -->
+        <service
+            android:name=".push.MeshPushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- Sprachnachrichten: läuft nur während der Wiedergabe (Medien-Benachrichtigung). -->
         <service
             android:name=".audio.VoicePlaybackService"
