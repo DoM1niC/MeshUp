@@ -8,16 +8,22 @@
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
-const { app, BrowserWindow, ipcMain, Menu, Notification, safeStorage, shell, nativeTheme } = require('electron');
+const fsp = require('node:fs/promises');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
 const QRCode = require('qrcode');
 const { Store } = require('./store');
 const { DesktopServer } = require('./link');
 const { advertise } = require('./mdns');
+const files = require('./files');
+
+files.registerScheme();
 
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
 // Testhilfen: Fenster unsichtbar lassen, nach ein paar Sekunden ein Bildschirmfoto speichern und
 // beenden; eigener Datenordner; Kopplungs-Link ausgeben; einen Chat nach dem Verbinden öffnen.
 const SHOT = process.env.MESHUP_SCREENSHOT || null;
+// Für automatische Tests: Fenster nie zeigen (Steuerung über --remote-debugging-port).
+const HIDDEN = !!process.env.MESHUP_HIDDEN;
 if (process.env.MESHUP_DATA_DIR) app.setPath('userData', process.env.MESHUP_DATA_DIR);
 
 let store;
@@ -25,6 +31,8 @@ let server;
 let mdns;
 let win = null;
 let qrCache = { uri: null, svg: null };
+const local = new files.LocalFiles();
+let cache;
 
 // Meldungen aus dem Hauptprozess, die in der Oberfläche landen; Codes wie in link.js. Sprache wie
 // in der Oberfläche (i18n.js): Deutsch bei deutschem System, sonst Englisch.
@@ -35,6 +43,9 @@ const TEXTS = {
     DISCONNECTED: 'Connection to your phone was lost',
     TOO_LARGE: 'Message too large',
     PHONE_ERROR: 'Something went wrong on your phone',
+    FILE_INCOMPLETE: 'The file is still being downloaded to your phone — try again in a moment',
+    FILE_GONE: 'File no longer available',
+    MEDIA: 'Photos and videos',
   },
   de: {
     NOT_CONNECTED: 'Handy nicht verbunden',
@@ -42,6 +53,9 @@ const TEXTS = {
     DISCONNECTED: 'Verbindung zum Handy getrennt',
     TOO_LARGE: 'Nachricht zu groß',
     PHONE_ERROR: 'Fehler auf dem Handy',
+    FILE_INCOMPLETE: 'Die Datei wird gerade aufs Handy geladen – gleich noch einmal versuchen',
+    FILE_GONE: 'Datei nicht mehr verfügbar',
+    MEDIA: 'Fotos und Videos',
   },
 };
 let texts = TEXTS.en;
@@ -106,6 +120,9 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
+      backgroundThrottling: !HIDDEN,
+      // Unsichtbar zeichnet Chromium sonst irgendwann nicht mehr – Bildschirmfotos blieben hängen.
+      offscreen: HIDDEN,
     },
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -127,7 +144,7 @@ function createWindow() {
         app.quit();
       }, Number(process.env.MESHUP_SCREENSHOT_DELAY || 4000));
     });
-  } else {
+  } else if (!HIDDEN) {
     win.once('ready-to-show', () => win.show());
   }
 }
@@ -143,6 +160,137 @@ function openExternal(url) {
 
 function wireSession(session) {
   session.on('event', (m) => win?.webContents.send('event', m));
+}
+
+/** Fehler einer IPC-Anfrage wie bei rpc übersetzen. */
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (...args) => {
+    try {
+      return await fn(...args);
+    } catch (e) {
+      throw new Error(errorMessage(e));
+    }
+  });
+}
+
+function phone() {
+  const session = server.session;
+  if (!session) throw Object.assign(new Error(texts.NOT_CONNECTED), { code: 'NOT_CONNECTED' });
+  return session;
+}
+
+function transferEvent(data) {
+  win?.webContents.send('transfer', data);
+}
+
+const MEDIA_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'mp4', 'm4v', 'mov', 'webm', 'mkv', '3gp'];
+
+async function describeAll(paths) {
+  return (await Promise.all(paths.slice(0, 30).map((p) => local.describe(String(p))))).filter(Boolean);
+}
+
+/** Datei einer Nachricht bzw. eines Status im Zwischenspeicher; lädt sie bei Bedarf vom Handy. */
+async function cached(ref, name) {
+  const file = cache.file(ref, name);
+  if (!(await cache.has(file))) {
+    await files.download(phone(), ref, file, (received, total) => transferEvent({ ref, kind: 'download', received, total }));
+    transferEvent({ ref, kind: 'download', done: true });
+    cache.prune().catch(() => {});
+  }
+  return file;
+}
+
+function safeName(name) {
+  return String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'file';
+}
+
+/**
+ * Dateien, Zwischenablage und Medien. Pfade bleiben im Hauptprozess; die Oberfläche bekommt
+ * Kennungen und meshup-media:-Adressen (siehe files.js).
+ */
+function wireFiles() {
+  cache = new files.MediaCache(files.cacheDir());
+  cache.prune().catch(() => {});
+  protocol.handle(files.SCHEME, (request) => local.respond(request));
+
+  handle('pick-files', async (_e, opts = {}) => {
+    const filters = opts.media ? [{ name: texts.MEDIA, extensions: MEDIA_EXTENSIONS }] : [];
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters });
+    return r.canceled ? [] : describeAll(r.filePaths);
+  });
+  handle('register-paths', (_e, paths) => describeAll(Array.isArray(paths) ? paths.filter(Boolean) : []));
+  handle('clipboard-files', async () => {
+    const found = await describeAll(await files.clipboardPaths());
+    if (found.length) return { files: found, image: null };
+    return { files: [], image: await files.clipboardImage() };
+  });
+  handle('copy-image', (_e, bytes) => files.copyImage(bytes));
+  handle('copy-text', (_e, text) => clipboard.writeText(String(text ?? '')));
+
+  handle('send-media', async (_e, { chat, items, quality, replyTo }) => {
+    const session = phone();
+    const list = (Array.isArray(items) ? items : []).slice(0, 30);
+    const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
+    const uploaded = [];
+    let done = 0;
+    for (const it of list) {
+      const file = it.token ? local.path(it.token) : null;
+      if (it.token && !file) throw new Error(texts.FILE_GONE);
+      const base = done;
+      const source = file ? { path: file, name: it.name } : { bytes: it.bytes, name: it.name };
+      const r = await files.upload(session, source, (sent) => transferEvent({ chat, kind: 'upload', sent: base + sent, total }));
+      done += r.size;
+      uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null });
+    }
+    transferEvent({ chat, kind: 'upload', done: true });
+    return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });
+  });
+  handle('send-voice', async (_e, { chat, bytes, durationMs, waveform, replyTo }) => {
+    const session = phone();
+    const r = await files.upload(session, { bytes, name: 'voice.webm' });
+    return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
+  });
+  handle('post-story-image', async (_e, { token, bytes, name, caption }) => {
+    const session = phone();
+    const file = token ? local.path(token) : null;
+    const r = await files.upload(session, file ? { path: file, name } : { bytes, name: name || 'status.png' });
+    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null }, 60000);
+  });
+
+  handle('media-file', async (_e, ref, name) => {
+    const token = local.add(await cached(ref, name));
+    return { url: local.url(token) };
+  });
+  handle('open-file', async (_e, ref, name) => {
+    const error = await shell.openPath(await cached(ref, name));
+    if (error) throw new Error(error);
+  });
+  handle('save-file', async (_e, ref, name) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
+    if (r.canceled || !r.filePath) return null;
+    const file = cache.file(ref, name);
+    if (await cache.has(file)) {
+      await fsp.copyFile(file, r.filePath);
+    } else {
+      await files.download(phone(), ref, r.filePath, (received, total) => transferEvent({ ref, kind: 'download', received, total }));
+      transferEvent({ ref, kind: 'download', done: true });
+    }
+    return r.filePath;
+  });
+  handle('save-bytes', async (_e, bytes, name) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
+    if (r.canceled || !r.filePath) return null;
+    await fsp.writeFile(r.filePath, Buffer.from(bytes));
+    return r.filePath;
+  });
+  ipcMain.on('show-file', (_e, file) => {
+    if (typeof file === 'string' && file) shell.showItemInFolder(file);
+  });
+
+  // Mikrofon nur für Sprachnachrichten; Kamera und alles andere nicht.
+  const audioOnly = (details) => (details?.mediaTypes?.length ? details.mediaTypes.every((t) => t === 'audio') : details?.mediaType === 'audio');
+  electronSession.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => callback(permission === 'media' && audioOnly(details)));
+  electronSession.defaultSession.setPermissionCheckHandler((_wc, permission, _origin, details) => permission === 'media' && audioOnly(details));
 }
 
 async function start() {
@@ -202,6 +350,7 @@ async function start() {
     note.show();
   });
   ipcMain.on('badge', (_e, count) => app.setBadgeCount(Math.max(0, Number(count) || 0)));
+  wireFiles();
 
   if (process.platform === 'darwin') {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
