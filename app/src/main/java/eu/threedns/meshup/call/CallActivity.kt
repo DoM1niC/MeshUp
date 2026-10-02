@@ -87,6 +87,9 @@ class CallActivity : ComponentActivity() {
     private val calls by lazy { (application as MeshUpApp).container.calls }
     private var answerAfterPermission = false
 
+    /** Nach der Mikrofon-Abfrage den Anruf vom Computer aufs Handy holen. */
+    private var takeAfterPermission = false
+
     /** Für die Oberfläche: Kamera erlaubt? Ändert sich nach der Abfrage, ohne dass sich der Anruf ändert. */
     private var cameraGranted by mutableStateOf(false)
 
@@ -94,10 +97,12 @@ class CallActivity : ComponentActivity() {
         if (granted) {
             CallService.start(this)
             if (answerAfterPermission) calls.accept()
-        } else {
+            if (takeAfterPermission) calls.moveMedia(null)
+        } else if (!takeAfterPermission) {
             calls.hangUp()
         }
         answerAfterPermission = false
+        takeAfterPermission = false
     }
 
     /** Videoanruf: Mikrofon und Kamera. Ohne Mikrofon kein Anruf, ohne Kamera weiter ohne eigenes Bild. */
@@ -133,13 +138,18 @@ class CallActivity : ComponentActivity() {
         cameraGranted = hasCamera()
         handle(intent)
         setContent {
-            val prefs = (application as eu.threedns.meshup.MeshUpApp).container.settings.settings.value
+            val container = (application as eu.threedns.meshup.MeshUpApp).container
+            val prefs = container.settings.settings.value
+            val me by container.settings.profile.collectAsStateWithLifecycle()
             MeshUpTheme(forceDark = true, accent = prefs.accentColor, dynamic = prefs.dynamicColor) {
                 CallScreen(
                     manager = calls,
                     cameraGranted = cameraGranted,
+                    myName = me.name.ifBlank { stringResource(R.string.call_you) },
+                    myAvatar = me.avatarPath,
                     onAccept = { answer() },
                     onCamera = { toggleCamera() },
+                    onTakeHere = { takeHere() },
                 )
             }
         }
@@ -172,7 +182,17 @@ class CallActivity : ComponentActivity() {
         } else if (state.outgoing && state.video) {
             val missing = missingForVideo()
             if (missing.isNotEmpty()) videoPermissions.launch(missing)
-        } else if (state.outgoing && !hasMic()) {
+        } else if (state.outgoing && !hasMic() && state.device == null) {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /** Anruf vom Computer aufs Handy holen – dafür braucht es das Mikrofon. */
+    private fun takeHere() {
+        if (hasMic()) {
+            calls.moveMedia(null)
+        } else {
+            takeAfterPermission = true
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
@@ -226,7 +246,15 @@ class CallActivity : ComponentActivity() {
 }
 
 @Composable
-private fun CallScreen(manager: CallManager, cameraGranted: Boolean, onAccept: () -> Unit, onCamera: () -> Unit) {
+private fun CallScreen(
+    manager: CallManager,
+    cameraGranted: Boolean,
+    myName: String,
+    myAvatar: String?,
+    onAccept: () -> Unit,
+    onCamera: () -> Unit,
+    onTakeHere: () -> Unit,
+) {
     val state by manager.state.collectAsStateWithLifecycle()
     val s = state ?: return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -239,13 +267,20 @@ private fun CallScreen(manager: CallManager, cameraGranted: Boolean, onAccept: (
     val status = when (s.phase) {
         CallPhase.CALLING -> stringResource(R.string.call_connecting)
         CallPhase.RINGING -> stringResource(R.string.call_ringing)
-        CallPhase.INCOMING -> stringResource(if (s.video) R.string.video_incoming else R.string.call_incoming_voice)
+        CallPhase.INCOMING -> when {
+            s.group -> stringResource(R.string.call_group_incoming, s.inviter ?: "")
+            else -> stringResource(if (s.video) R.string.video_incoming else R.string.call_incoming_voice)
+        }
         CallPhase.CONNECTED -> Format.duration(((now - (s.connectedAt ?: now))).toInt())
         CallPhase.RECONNECTING -> stringResource(R.string.call_reconnecting)
         CallPhase.ENDED -> s.endReason ?: stringResource(R.string.call_ended)
     }
 
-    if (s.video && s.phase != CallPhase.INCOMING) {
+    if (s.device != null && s.phase != CallPhase.INCOMING) {
+        DeviceCallScreen(s, manager, status, onTakeHere)
+    } else if (s.group) {
+        GroupCallScreen(s, manager, status, myName, myAvatar, onAccept)
+    } else if (s.video && s.phase != CallPhase.INCOMING) {
         VideoCallScreen(s, manager, status, cameraGranted, onCamera)
     } else {
         CallLayout(s, status) {
@@ -375,7 +410,7 @@ private fun PulsingAvatar(path: String?, name: String, colorKey: String, pulse: 
 }
 
 @Composable
-private fun BigButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+internal fun BigButton(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier

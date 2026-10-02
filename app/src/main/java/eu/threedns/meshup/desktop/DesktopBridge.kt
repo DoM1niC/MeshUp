@@ -67,11 +67,12 @@ class DesktopBridge(
     myShortId: String,
     transfers: FileTransfers,
     stories: StoryRepository,
+    calls: eu.threedns.meshup.call.CallManager,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
-    private val api = DesktopApi(context, identity, myShortId, settings, repo, db, engine, transfers, stories, scope) { message ->
+    private val api = DesktopApi(context, identity, myShortId, settings, repo, db, engine, transfers, stories, calls, scope) { message ->
         sessions.forEach { runCatching { it.send(message) } }
     }
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -198,6 +199,8 @@ class DesktopBridge(
             "name" to JsonPrimitive(settings.profile.value.name),
             "secret" to (secret?.let { JsonPrimitive(DesktopPairing.encode(it)) } ?: JsonNull),
             "version" to JsonPrimitive(1),
+            // Anrufe über den Computer (Protokoll in DesktopCalls).
+            "calls" to JsonPrimitive(1),
         ),
     )
 
@@ -266,6 +269,7 @@ class DesktopBridge(
     private inner class DesktopSession(private val link: DesktopLink) : DesktopApi.Session {
         private val avatars = ConcurrentHashMap<String, String>()
         override var openJob: Job? = null
+        override val deviceName: String = link.remoteInfo.str("name")?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.desktop_default_name)
 
         /** Bild-ID aus dem Dateinamen — der enthält den Hash und ändert sich mit dem Bild. */
         override fun register(path: String): String = File(path).name.also { avatars[it] = path }
@@ -280,6 +284,7 @@ class DesktopBridge(
                 launch { api.pushChats(this@DesktopSession) }
                 launch { api.pushProfile(this@DesktopSession) }
                 launch { api.pushStories(this@DesktopSession) }
+                launch { api.pushCall(this@DesktopSession) }
                 launch {
                     while (isActive) {
                         delay(PING_INTERVAL_MS)
@@ -293,6 +298,7 @@ class DesktopBridge(
                 }
             } finally {
                 sessions -= this@DesktopSession
+                api.sessionClosed(this@DesktopSession)
             }
         }
 
@@ -300,6 +306,8 @@ class DesktopBridge(
             when (message.str("t")) {
                 "ping" -> scope.launch { send(obj("t" to "pong")) }
                 "pong" -> Unit
+                // Ton und Bild eines Anrufs: sofort und der Reihe nach weiter.
+                "ca", "cv" -> api.callMedia(this, message)
                 else -> scope.launch { handle(scope, message) }
             }
         }

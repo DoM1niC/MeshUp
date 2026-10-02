@@ -71,6 +71,9 @@
     <string name="data_call_declined_incoming">Sprachanruf abgelehnt</string>
     <string name="data_call_failed">Anruf fehlgeschlagen</string>
     <string name="data_call_voice">Sprachanruf</string>
+    <string name="data_group_call">Gruppenanruf</string>
+    <string name="data_group_call_missed">Verpasster Gruppenanruf</string>
+    <string name="data_group_call_declined">Gruppenanruf abgelehnt</string>
 
     <!-- Senden und Weiterleiten -->
     <string name="data_error_anonymous_large_files">In anonymen Gruppen sind große Dateien nicht möglich</string>

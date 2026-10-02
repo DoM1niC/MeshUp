@@ -190,10 +190,10 @@ class TcpTransport(
         while (scope != null) {
             val now = System.currentTimeMillis()
             // Läuft ein Anruf über den Mesh-Node, das Gegenüber im WLAN öfter versuchen: direkt ist besser.
-            val callShortId = host.callPeer.value?.let { shortIdOf(it.hexToBytes()) }
+            val callShortIds = host.callPeers.value.mapTo(HashSet()) { shortIdOf(it.hexToBytes()) }
             for (ep in endpoints.values) {
                 if (ep.connecting || host.hasLink(ep.shortId, TransportKind.LAN)) continue
-                val wait = backoff(ep.failures).let { if (ep.shortId == callShortId) minOf(it, CALL_BACKOFF_MS) else it }
+                val wait = backoff(ep.failures).let { if (ep.shortId in callShortIds) minOf(it, CALL_BACKOFF_MS) else it }
                 if (now - ep.lastAttempt < wait) continue
                 // Gleichzeitiges Wählen vermeiden: die größere Kurz-ID wartet kurz.
                 if (!host.shouldInitiateFirst(ep.shortId) && now - ep.firstSeen < YIELD_MS) continue

@@ -87,6 +87,10 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
   gleichen beide Seiten verpasste Signale ab (aufgelegt, angenommen); zurück im selben WLAN
   wieder direkt. Bei wackligem Mobilfunk wächst der Jitterpuffer (60–320 ms) und schrumpft
   wieder, Verzögerung baut er in Sprechpausen ab
+- **Gruppenanrufe** (Ton, bis 8 Teilnehmer): Jeder schickt seinen Ton direkt an jeden, jedes
+  Gerät mischt selbst – kein Server dazwischen. Auswahl, wer angerufen wird; wer das Klingeln
+  verpasst, tritt über „Gruppenanruf läuft · Beitreten“ im Gruppenchat später bei; ein Ring zeigt,
+  wer gerade spricht; abgelehnt, besetzt, aufgelegt und Verbindungsabrisse je Teilnehmer
 - Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio, Hörgeräte), Kabel/USB;
   ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus

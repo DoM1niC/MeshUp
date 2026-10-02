@@ -275,6 +275,10 @@ object Codec {
  * Anruf-Signalisierung, nur über direkte Verbindungen. Ältere Versionen kennen [video] und die
  * Video-Typen nicht: Das Feld überlesen sie, unbekannte Typen ignorieren sie — ein Videoanruf
  * wird mit ihnen zum Sprachanruf.
+ *
+ * Gruppenanrufe (nur Ton) laufen als Vollvermaschung: Jeder Teilnehmer schickt seinen Ton an jeden.
+ * Dafür gibt es [INVITE], [JOIN], [PRESENT] und [LEAVE]; RINGING und REJECT gelten auch dort.
+ * Ältere Versionen ignorieren die neuen Typen – bei ihnen klingelt es dann einfach nicht.
  */
 @Serializable
 data class CallSignal(
@@ -283,6 +287,12 @@ data class CallSignal(
     val reason: Int = 0,
     /** OFFER: Videoanruf. ACCEPT: Angerufener kann Video (fehlt bei älteren Versionen). */
     val video: Boolean = false,
+    /** Gruppenanruf: die Gruppe. */
+    val groupId: String? = null,
+    /** INVITE/PRESENT: wer laut Absender gerade im Anruf ist (Schlüssel, Absender eingeschlossen). */
+    val members: List<String>? = null,
+    /** INVITE: wer außerdem eingeladen ist und noch nicht angenommen hat. */
+    val invited: List<String>? = null,
 ) {
     companion object {
         const val OFFER = 1
@@ -307,6 +317,21 @@ data class CallSignal(
          * Ältere Versionen ignorieren es.
          */
         const val RESUME = 10
+
+        /** Einladung in einen Gruppenanruf ([groupId], [members], [invited]). Antwort: RINGING oder REJECT. */
+        const val INVITE = 11
+
+        /** Ich bin jetzt im Gruppenanruf – geht an alle Mitglieder. Wer schon drin ist, antwortet mit [PRESENT]. */
+        const val JOIN = 12
+
+        /**
+         * Ich bin im Gruppenanruf: Antwort auf JOIN, nach einer neuen Verbindung und alle 30 s als Lebenszeichen an
+         * Mitglieder, die nicht teilnehmen (damit sie noch beitreten können). Wer den Anruf verlassen hat, antwortet mit LEAVE.
+         */
+        const val PRESENT = 13
+
+        /** Ich habe den Gruppenanruf verlassen. */
+        const val LEAVE = 14
 
         const val REASON_DECLINED = 0
         const val REASON_BUSY = 1

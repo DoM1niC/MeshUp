@@ -155,18 +155,23 @@ class MeshEngine(
     /** Letzte Verbindung zu einem Gerät abgerissen (oder hängt) – der Mesh-Node versucht es dann sofort. */
     override val linkLost: SharedFlow<String> = _linkLost.asSharedFlow()
 
-    private val _callPeer = MutableStateFlow<String?>(null)
+    private val _callPeers = MutableStateFlow<Set<String>>(emptySet())
 
-    /** Gerät mit laufendem Anruf: die Verbindung dorthin wird sekündlich geprüft (siehe [watchCall]). */
-    override val callPeer: StateFlow<String?> = _callPeer.asStateFlow()
+    /** Geräte im laufenden Anruf: die Verbindungen dorthin werden sekündlich geprüft (siehe [watchCall]). */
+    override val callPeers: StateFlow<Set<String>> = _callPeers.asStateFlow()
 
-    /** Anruf beginnt (auch eingehend, solange es klingelt) bzw. endet (null). */
-    fun setCallPeer(key: String?) {
-        val old = _callPeer.value
-        if (old == key) return
-        _callPeer.value = key
-        sessions.values.filter { it.key == old || it.key == key }.forEach { it.link.setRealtime(it.key == key) }
+    /**
+     * Anruf beginnt (auch eingehend, solange es klingelt), Teilnehmer kommen oder gehen bzw. er endet (leer).
+     * Im Gruppenanruf alle, mit denen Ton fließt oder zu denen gerade eine Einladung unterwegs ist.
+     */
+    fun setCallPeers(keys: Set<String>) {
+        val old = _callPeers.value
+        if (old == keys) return
+        _callPeers.value = keys
+        sessions.values.filter { it.key in old || it.key in keys }.forEach { it.link.setRealtime(it.key in keys) }
     }
+
+    private fun inCall(s: Session) = s.key in _callPeers.value
 
     private val _typing = MutableStateFlow<Map<String, TypingState>>(emptyMap())
     val typing: StateFlow<Map<String, TypingState>> = _typing.asStateFlow()
@@ -363,7 +368,7 @@ class MeshEngine(
         val since = System.currentTimeMillis()
         if (!s.sendSignal(FrameType.PING, ByteArray(0))) return false
         // Im Anruf kommt sonst alle 20 ms Ton – da reicht eine kurze Frist.
-        val timeout = if (s.key == _callPeer.value) CALL_PROBE_TIMEOUT_MS else PROBE_TIMEOUT_MS
+        val timeout = if (inCall(s)) CALL_PROBE_TIMEOUT_MS else PROBE_TIMEOUT_MS
         val answered = withTimeoutOrNull(timeout) {
             while (s.lastReceived < since && !s.closed) delay(PROBE_POLL_MS)
         } != null
@@ -539,7 +544,7 @@ class MeshEngine(
     }
 
     private suspend fun run(s: Session) {
-        if (s.key == _callPeer.value) s.link.setRealtime(true)
+        if (inCall(s)) s.link.setRealtime(true)
         val writer = scope.launch {
             // Video und der übrige Verkehr wechseln sich ab, damit keiner den anderen aushungert.
             var videoTurn = true
@@ -577,7 +582,7 @@ class MeshEngine(
         val keepalive = scope.launch {
             var lastPing = System.currentTimeMillis()
             while (isActive && !s.closed) {
-                delay(if (s.key == _callPeer.value) CALL_TICK_MS else LIVENESS_TICK_MS)
+                delay(if (inCall(s)) CALL_TICK_MS else LIVENESS_TICK_MS)
                 val now = System.currentTimeMillis()
                 if (now - s.lastReceived > LINK_TIMEOUT_MS) {
                     Log.d(TAG, "Zeitüberschreitung bei ${s.shortId}")
@@ -585,7 +590,7 @@ class MeshEngine(
                     break
                 }
                 if (s.stale && s.lastReceived > s.staleSince) recover(s)
-                if (s.key == _callPeer.value) {
+                if (inCall(s)) {
                     watchCall(s, now)
                     lastPing = now
                     continue

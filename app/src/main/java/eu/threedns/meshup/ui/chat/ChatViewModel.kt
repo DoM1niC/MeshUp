@@ -565,9 +565,22 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     suspend fun nameOf(key: String): String = repo.displayName(key)
 
     fun startCall(video: Boolean = false): String? {
-        val key = conversation.value?.peerKey ?: return Strings.get(R.string.chat_group_calls_unavailable)
+        val key = conversation.value?.peerKey ?: return null
         return c.calls.startCall(key, video)
     }
+
+    /** Gruppenanruf mit [members]. Liefert eine Fehlermeldung oder null. */
+    suspend fun startGroupCall(members: Collection<String>): String? = c.calls.startGroupCall(conversationId, members)
+
+    /** Dem laufenden Gruppenanruf dieser Gruppe beitreten. */
+    suspend fun joinGroupCall(): String? = c.calls.joinGroupCall(conversationId)
+
+    /** Wen man in dieser Gruppe anrufen kann: alle außer mir und Pseudonymen. */
+    fun callableMembers(): List<GroupMemberEntity> = members.value.filter { !it.anonymous && !c.identities.isMine(it.memberKey) }
+
+    /** Laufender Gruppenanruf in dieser Gruppe, dem ich beitreten kann; null = keiner (oder ich bin drin). */
+    val ongoingCall: StateFlow<eu.threedns.meshup.call.OngoingGroupCall?> =
+        combine(c.calls.ongoingGroupCalls, c.calls.state) { calls, s -> calls[conversationId]?.takeIf { s?.callId != it.callId } }.state(null)
 
     /** War der Anruf hinter diesem Chat-Eintrag ein Videoanruf? Dann wird auch per Video zurückgerufen. */
     suspend fun wasVideoCall(messageId: String): Boolean =

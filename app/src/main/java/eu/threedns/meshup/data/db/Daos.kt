@@ -257,6 +257,10 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(message: MessageEntity): Long
 
+    /** Anrufeintrag nachträglich ändern, etwa „verpasst“ → „Gruppenanruf“ nach spätem Beitreten. */
+    @Query("UPDATE messages SET text = :text, mediaDuration = :duration WHERE id = :id")
+    suspend fun updateCall(id: String, text: String, duration: Int)
+
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
     suspend fun unread(conversationId: String): List<MessageEntity>
 
@@ -616,6 +620,9 @@ data class CallRow(
     val name: String?,
     val alias: String?,
     val avatarPath: String?,
+    /** Gruppenanruf: Name und Bild der Gruppe. */
+    val groupTitle: String? = null,
+    val groupAvatarPath: String? = null,
 )
 
 @Dao
@@ -625,8 +632,10 @@ interface CallDao {
 
     @Query(
         """
-        SELECT c.*, p.name AS name, p.alias AS alias, p.avatarPath AS avatarPath
+        SELECT c.*, p.name AS name, p.alias AS alias, p.avatarPath AS avatarPath,
+            g.title AS groupTitle, g.avatarPath AS groupAvatarPath
         FROM calls c LEFT JOIN contacts p ON p.`key` = c.peerKey
+        LEFT JOIN conversations g ON c.groupId IS NOT NULL AND g.id = c.groupId
         ORDER BY c.startedAt DESC LIMIT 300
         """,
     )

@@ -71,6 +71,9 @@
     <string name="data_call_declined_incoming">Voice call declined</string>
     <string name="data_call_failed">Call failed</string>
     <string name="data_call_voice">Voice call</string>
+    <string name="data_group_call">Group call</string>
+    <string name="data_group_call_missed">Missed group call</string>
+    <string name="data_group_call_declined">Group call declined</string>
 
     <!-- Senden und Weiterleiten -->
     <string name="data_error_anonymous_large_files">Large files aren\'t possible in anonymous groups</string>

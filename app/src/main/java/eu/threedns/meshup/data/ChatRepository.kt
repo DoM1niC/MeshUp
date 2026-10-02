@@ -1324,10 +1324,19 @@ class ChatRepository(
 
     suspend fun logCall(call: CallEntity) {
         db.calls().insert(call)
-        val conv = ensureDirectConversation(call.peerKey)
+        // Gruppenanrufe stehen im Verlauf der Gruppe.
+        val groupConv = call.groupId?.let { conversations.get(it) }
+        val conv = groupConv ?: ensureDirectConversation(call.peerKey)
         // Videoanrufe mit eigenem Text; „Keine Antwort", „Abgelehnt" und Fehler sind für beide gleich.
         val text = Strings.get(
-            when (call.status) {
+            if (groupConv != null) {
+                when (call.status) {
+                    CallStatus.MISSED -> if (call.outgoing) R.string.data_call_no_answer else R.string.data_group_call_missed
+                    CallStatus.DECLINED -> R.string.data_group_call_declined
+                    CallStatus.FAILED -> R.string.data_call_failed
+                    else -> R.string.data_group_call
+                }
+            } else when (call.status) {
                 CallStatus.MISSED -> when {
                     call.outgoing -> R.string.data_call_no_answer
                     call.video -> R.string.video_call_missed
@@ -1356,7 +1365,8 @@ class ChatRepository(
             read = true,
         )
         db.withWriteTransaction {
-            messages.insertIgnore(m)
+            // Denselben Anruf gibt es zweimal, wenn man einem Gruppenanruf nach dem Klingeln noch beitritt.
+            if (messages.insertIgnore(m) == -1L) messages.updateCall(m.id, text, call.durationSec)
             conversations.setLast(conv.id, messages.latestId(conv.id), call.startedAt)
         }
     }
@@ -1428,6 +1438,8 @@ class ChatRepository(
             R.string.data_call_missed,
             R.string.data_call_declined,
             R.string.data_call_declined_incoming,
+            R.string.data_group_call_missed,
+            R.string.data_group_call_declined,
         )
     }
 }

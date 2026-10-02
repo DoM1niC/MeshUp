@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.AddIcCall
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Lock
@@ -112,6 +113,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.call.CallActivity
+import eu.threedns.meshup.call.CallManager
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
@@ -226,6 +228,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val conversation by vm.conversation.collectAsStateWithLifecycle()
     val peer by vm.peer.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
+    val ongoingCall by vm.ongoingCall.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val myAvatar by vm.myAvatar.collectAsStateWithLifecycle()
@@ -273,6 +276,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var selectionMenu by remember { mutableStateOf(false) }
     var attachSheet by remember { mutableStateOf(false) }
     var timerDialog by remember { mutableStateOf(false) }
+    var groupCallDialog by remember { mutableStateOf(false) }
     var emojiPickerFor by remember { mutableStateOf<String?>(null) }
     var reactionsFor by remember { mutableStateOf<String?>(null) }
     var draftLoaded by rememberSaveable { mutableStateOf(false) }
@@ -376,6 +380,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_mic_needed)) }
     }
+
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ALBUM_ITEMS)) { uris ->
         if (uris.isNotEmpty()) {
             val picked = uris.map { PendingMedia(it, vm.mimeOf(it).startsWith("video/")) }
@@ -428,6 +433,25 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     fun startCall(video: Boolean = false) {
         val error = vm.startCall(video)
         if (error != null) scope.launch { snackbar.showSnackbar(error) } else context.startActivity(CallActivity.intent(context, null))
+    }
+
+    fun startGroupCall(keys: Set<String>) {
+        scope.launch {
+            val error = vm.startGroupCall(keys)
+            if (error != null) snackbar.showSnackbar(error) else context.startActivity(CallActivity.intent(context, null))
+        }
+    }
+
+    fun joinGroupCall() {
+        scope.launch {
+            val error = vm.joinGroupCall()
+            if (error != null) snackbar.showSnackbar(error) else context.startActivity(CallActivity.intent(context, null))
+        }
+    }
+
+    /** Beitreten geht sofort ins Gespräch – deshalb vorher ans Mikrofon. */
+    val joinMicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) joinGroupCall() else scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_mic_needed)) }
     }
 
     fun openFile(fileId: String, f: eu.threedns.meshup.data.db.FileStatus?, messageId: String) {
@@ -627,6 +651,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             IconButton(onClick = { startCall() }) {
                                 Icon(Icons.Outlined.Call, stringResource(R.string.chat_voice_call), tint = callTint)
                             }
+                        } else if (conversation?.active == true && !vm.isAnonymous) {
+                            IconButton(onClick = { groupCallDialog = true }) {
+                                Icon(Icons.Outlined.AddIcCall, stringResource(R.string.call_group_call))
+                            }
                         }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_menu)) }
@@ -693,6 +721,17 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     UnknownBanner(onAdd = { vm.addContact() }, onBlock = { vm.setBlocked(true) })
                 }
                 anonymousName?.let { AnonymousBanner(it) }
+                if (isGroup) {
+                    ongoingCall?.let { call ->
+                        GroupCallBanner(call.participants.size) {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                joinGroupCall()
+                            } else {
+                                joinMicPermission.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
@@ -754,7 +793,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             onSeek = { vm.seek(row, it) },
                                             onSpeed = { vm.cycleSpeed() },
                                             onRetry = { vm.retry(m.id) },
-                                            onCallBack = { if (!isGroup) scope.launch { startCall(vm.wasVideoCall(m.id)) } },
+                                            onCallBack = { if (!isGroup) scope.launch { startCall(vm.wasVideoCall(m.id)) } else groupCallDialog = true },
                                             onFileOpen = {
                                                 if (selection.isNotEmpty()) {
                                                     selection = if (m.id in selection) selection - m.id else selection + m.id
@@ -1120,6 +1159,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 vm.setDisappearing(ms)
             },
             onDismiss = { timerDialog = false },
+        )
+    }
+
+    if (groupCallDialog) {
+        GroupCallDialog(
+            members = remember(members) { vm.callableMembers() },
+            avatars = memberAvatars,
+            max = CallManager.MAX_GROUP_CALL - 1,
+            onStart = { keys ->
+                groupCallDialog = false
+                startGroupCall(keys)
+            },
+            onDismiss = { groupCallDialog = false },
         )
     }
 

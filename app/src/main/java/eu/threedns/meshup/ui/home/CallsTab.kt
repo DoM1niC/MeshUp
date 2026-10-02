@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
+import androidx.compose.material.icons.outlined.AddIcCall
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
@@ -57,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.CallRow
 import eu.threedns.meshup.ui.nav.AddContact
+import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.NewChat
 import eu.threedns.meshup.util.Strings
 
@@ -68,7 +70,7 @@ private fun groupCalls(calls: List<CallRow>): List<CallGroup> {
     for (row in calls) {
         val last = out.lastOrNull()
         val c = row.call
-        val same = last != null && last.row.call.peerKey == c.peerKey && last.row.call.outgoing == c.outgoing &&
+        val same = last != null && last.row.call.peerKey == c.peerKey && last.row.call.groupId == c.groupId && last.row.call.outgoing == c.outgoing &&
             (last.row.call.status == CallStatus.MISSED) == (c.status == CallStatus.MISSED) &&
             last.row.call.video == c.video && Format.isSameDay(last.row.call.startedAt, c.startedAt)
         if (same) out[out.lastIndex] = CallGroup(last!!.row, last.count + 1) else out += CallGroup(row, 1)
@@ -131,16 +133,26 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
         items(groups, key = { it.row.call.id }) { group ->
             val row = group.row
             val call = row.call
-            val name = row.alias?.takeIf { it.isNotBlank() } ?: row.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(call.peerKey)
+            // Gruppenanrufe mit Name und Bild der Gruppe; sie führen in den Gruppenchat.
+            val groupId = call.groupId
+            val name = if (groupId != null) {
+                row.groupTitle?.takeIf { it.isNotBlank() } ?: stringResource(R.string.call_group_call)
+            } else {
+                row.alias?.takeIf { it.isNotBlank() } ?: row.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(call.peerKey)
+            }
             val missed = call.status == CallStatus.MISSED && !call.outgoing
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { nav.open(ContactInfo(call.peerKey)) }
+                    .clickable { if (groupId != null) nav.open(Chat(groupId)) else nav.open(ContactInfo(call.peerKey)) }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(row.avatarPath, AvatarList, name = name, colorKey = call.peerKey)
+                if (groupId != null) {
+                    Avatar(row.groupAvatarPath, AvatarList, group = true, name = name, colorKey = groupId)
+                } else {
+                    Avatar(row.avatarPath, AvatarList, name = name, colorKey = call.peerKey)
+                }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -166,15 +178,23 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                         )
                     }
                 }
-                // Zurückrufen wie zuletzt: Videoanrufe wieder per Video.
+                // Zurückrufen wie zuletzt: Videoanrufe wieder per Video; Gruppen im Gruppenchat (dort mit Auswahl).
                 IconButton(onClick = {
+                    if (groupId != null) {
+                        nav.open(Chat(groupId))
+                        return@IconButton
+                    }
                     val error = vm.startCall(call.peerKey, call.video)
                     if (error != null) onMessage(error) else context.startActivity(CallActivity.intent(context, null))
                 }) {
                     Icon(
-                        if (call.video) Icons.Outlined.Videocam else Icons.Outlined.Call,
-                        stringResource(if (call.video) R.string.video_call else R.string.home_call),
-                        tint = if (call.peerKey in online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        when {
+                            groupId != null -> Icons.Outlined.AddIcCall
+                            call.video -> Icons.Outlined.Videocam
+                            else -> Icons.Outlined.Call
+                        },
+                        stringResource(if (groupId != null) R.string.call_group_call else if (call.video) R.string.video_call else R.string.home_call),
+                        tint = if (groupId == null && call.peerKey in online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }

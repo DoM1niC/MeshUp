@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Gruppenanrufe -->
+    <string name="call_group_call">Group call</string>
+    <string name="call_group_incoming">%1$s is calling</string>
+    <string name="notif_incoming_group_call">Group call · %1$s is calling</string>
+    <plurals name="call_group_ongoing">
+        <item quantity="one">Group call · %d participant</item>
+        <item quantity="other">Group call · %d participants</item>
+    </plurals>
+    <string name="call_peer_invited">Calling…</string>
+    <string name="call_peer_ringing">Ringing…</string>
+    <string name="call_peer_connecting">Connecting…</string>
+    <string name="call_peer_reconnecting">Connection interrupted…</string>
+    <string name="call_peer_declined">Declined</string>
+    <string name="call_peer_busy">Busy</string>
+    <string name="call_peer_no_answer">No answer</string>
+    <string name="call_peer_unreachable">Not reachable</string>
+    <string name="call_peer_left">Left</string>
+    <string name="call_you">You</string>
+    <string name="call_error_group_not_member">You\'re not a member of this group</string>
+    <string name="call_error_group_pseudonym">Group calls aren\'t possible with a pseudonym</string>
+    <string name="call_error_group_empty">There\'s nobody to call in this group</string>
+    <string name="call_error_group_too_many">Group calls are limited to %1$d participants</string>
+    <string name="call_error_group_over">The group call has ended</string>
+    <string name="call_end_nobody_answered">Nobody answered</string>
+    <string name="call_end_everyone_left">Everyone has left</string>
+    <string name="call_group_start_title">Start group call</string>
+    <string name="call_group_start_text">Who should be called? Up to %1$d people.</string>
+    <string name="call_group_start">Call</string>
+    <string name="call_group_join">Join</string>
+    <plurals name="call_group_in_progress">
+        <item quantity="one">Group call in progress · %d person</item>
+        <item quantity="other">Group call in progress · %d people</item>
+    </plurals>
+
+    <!-- Anruf auf einem gekoppelten Computer -->
+    <string name="call_on_device">On %1$s</string>
+    <string name="call_on_device_title">Call running on %1$s</string>
+    <string name="call_on_device_hint">Sound and picture are on your computer. You can move the call to this phone at any time.</string>
+    <string name="call_take_here">Move to this phone</string>
+    <string name="desktop_error_call_gone">The call has already ended</string>
+    <string name="desktop_error_call_mic">The phone isn\'t allowed to use the microphone</string>
+</resources>

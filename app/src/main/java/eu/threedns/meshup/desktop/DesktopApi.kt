@@ -76,6 +76,7 @@ internal class DesktopApi(
     private val engine: MeshEngine,
     private val transfers: FileTransfers,
     private val stories: StoryRepository,
+    callManager: eu.threedns.meshup.call.CallManager,
     /** Läuft weiter, auch wenn der Computer die Verbindung verliert (z. B. Video umkodieren und senden). */
     private val scope: CoroutineScope,
     /** Ereignis an alle verbundenen Computer. */
@@ -83,6 +84,9 @@ internal class DesktopApi(
 ) {
     /** Was eine Verbindung den Anfragen bereitstellt. */
     interface Session {
+        /** Name des Computers (aus dem Handshake), etwa für „Anruf läuft auf …“. */
+        val deviceName: String
+
         /** Kennung für ein Bild (Profil, Gruppe), das der Computer per „avatar“ abholen darf. */
         fun register(path: String): String
         fun pathOf(id: String?): String?
@@ -93,6 +97,8 @@ internal class DesktopApi(
     }
 
     private val uploadDir = File(context.cacheDir, "desktop-uploads")
+    private val calls = DesktopCalls(context, callManager, repo, scope)
+    private val ongoingGroupCalls = callManager.ongoingGroupCalls
     private val staticMap by lazy { StaticMap(context) }
     private val lastProgress = ConcurrentHashMap<String, Long>()
 
@@ -206,14 +212,25 @@ internal class DesktopApi(
             obj()
         }
         "storyViews" -> storyViews(storyOf(request).id)
+        "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal" ->
+            calls.handle(session, request)
         else -> fail(R.string.desktop_error_unknown_request)
     }
+
+    /** Ton- und Videopakete eines Anrufs vom Computer (ohne Antwort). */
+    fun callMedia(session: Session, message: JsonObject) = calls.media(session, message)
+
+    /** Anrufzustand an den Computer, bei jeder Änderung. */
+    suspend fun pushCall(session: Session) = calls.push(session)
+
+    /** Verbindung weg: Lief ein Anruf dort, geht er auf dem Handy weiter. */
+    fun sessionClosed(session: Session) = calls.sessionClosed(session)
 
     // ---------------------------------------------------------------- Ereignisse
 
     @OptIn(FlowPreview::class)
     suspend fun pushChats(session: Session) {
-        combine(repo.chatList(), engine.presence, engine.typing, settings.settings) { _, _, _, _ -> Unit }
+        combine(repo.chatList(), engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .debounce(PUSH_DEBOUNCE_MS)
             .collect { session.send(event("chats", "chats" to chatsJson(session))) }
     }
@@ -303,6 +320,7 @@ internal class DesktopApi(
             "status" to (if (group) null else status[c.peerKey]?.takeIf { it.isNotEmpty() }),
             "typing" to (if (group) c.id in typingGroups else c.peerKey in typingPeers),
             "recording" to (if (group) c.id in recording else c.peerKey in recording),
+            "groupCall" to (if (group) calls.groupCallJson(c.id) else null),
             "peerKey" to c.peerKey,
             "disappearing" to c.disappearingMs,
             "active" to c.active,

@@ -305,7 +305,8 @@ class Notifier(
             .setIcon(avatarPath?.let { loadCircle(it) }?.let { IconCompat.createWithBitmap(it) })
             .build()
 
-    fun incomingCallNotification(callId: String, name: String, avatarPath: String?, video: Boolean = false): Notification {
+    /** [text] ersetzt „Eingehender Anruf“, etwa „Gruppenanruf · Anna ruft an“. */
+    fun incomingCallNotification(callId: String, name: String, avatarPath: String?, video: Boolean = false, text: String? = null): Notification {
         val fullScreen = PendingIntent.getActivity(
             context,
             REQUEST_CALL_SCREEN,
@@ -330,7 +331,7 @@ class Notifier(
             .setSmallIcon(if (video) R.drawable.ic_videocam else R.drawable.ic_call)
             .setColor(BRAND_COLOR)
             .setContentTitle(name)
-            .setContentText(Strings.get(if (video) R.string.video_incoming else R.string.notif_incoming_call))
+            .setContentText(text ?: Strings.get(if (video) R.string.video_incoming else R.string.notif_incoming_call))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setFullScreenIntent(fullScreen, true)
@@ -342,9 +343,9 @@ class Notifier(
         return n
     }
 
-    fun showIncomingCall(callId: String, name: String, avatarPath: String?, video: Boolean = false) {
+    fun showIncomingCall(callId: String, name: String, avatarPath: String?, video: Boolean = false, text: String? = null) {
         if (!canPost()) return
-        post(ID_INCOMING_CALL, incomingCallNotification(callId, name, avatarPath, video))
+        post(ID_INCOMING_CALL, incomingCallNotification(callId, name, avatarPath, video, text))
     }
 
     fun cancelIncomingCall() = manager.cancel(ID_INCOMING_CALL)
@@ -376,7 +377,8 @@ class Notifier(
         return builder.build()
     }
 
-    fun showMissedCall(peerKey: String, name: String, avatarPath: String?, time: Long, video: Boolean = false) {
+    /** [peerKey] = Chat, der beim Antippen aufgeht (bei einem Gruppenanruf, [group], die Gruppe). */
+    fun showMissedCall(peerKey: String, name: String, avatarPath: String?, time: Long, video: Boolean = false, group: Boolean = false) {
         if (!canPost()) return
         val open = PendingIntent.getActivity(
             context,
@@ -391,7 +393,7 @@ class Notifier(
             .setSmallIcon(R.drawable.ic_call_missed)
             .setColor(BRAND_COLOR)
             .setLargeIcon(avatarPath?.let { loadCircle(it) })
-            .setContentTitle(Strings.get(if (video) R.string.video_call_missed else R.string.data_call_missed))
+            .setContentTitle(Strings.get(if (group) R.string.data_group_call_missed else if (video) R.string.video_call_missed else R.string.data_call_missed))
             .setContentText(name)
             .setWhen(time)
             .setShowWhen(true)

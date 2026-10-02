@@ -11,14 +11,16 @@ import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.SystemClock
 import android.util.Log
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
-import kotlin.math.abs
 
 /**
  * Ton eines laufenden Anrufs: Mikrofon → ADPCM → Mesh-Verbindung und zurück.
- * 20-ms-Blöcke bei 16 kHz. Ein Jitterpuffer gleicht Schwankungen aus – 60 ms im WLAN,
+ * 20-ms-Blöcke bei 16 kHz. Jeder Absender hat einen eigenen Jitterpuffer ([AudioStream]); im
+ * Gruppenanruf werden die Absender gemischt. Der Puffer gleicht Schwankungen aus – 60 ms im WLAN,
  * bei wackligem Mobilfunk mehr (siehe [JitterControl]) –, ohne dass sich Verzögerung aufstaut.
  *
  * Paket: seq(u16 BE) | ADPCM-Block
@@ -27,10 +29,16 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
     @Volatile var muted = false
 
     @Volatile private var running = false
-    private val queue = ArrayBlockingQueue<ShortArray>(64)
+    private val streams = ConcurrentHashMap<String, AudioStream>()
     private var captureThread: Thread? = null
     private var playbackThread: Thread? = null
-    private var lastSeq = -1
+
+    private val _speaking = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Wer gerade spricht (Schlüssel der Absender, [SELF] = ich) – für den Sprech-Ring im Gruppenanruf. */
+    val speaking: StateFlow<Set<String>> = _speaking.asStateFlow()
+
+    @Volatile private var selfLevelAt = 0L
 
     fun start() {
         if (running) return
@@ -45,23 +53,19 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         playbackThread?.interrupt()
         captureThread = null
         playbackThread = null
-        queue.clear()
+        streams.clear()
+        _speaking.value = emptySet()
     }
 
-    /** Wird vom Netzwerk-Thread aufgerufen – beim Wechsel der Verbindung kurz von zweien. */
-    @Synchronized
-    fun receive(packet: ByteArray) {
-        if (!running || packet.size < 2 + Adpcm.HEADER) return
-        val seq = ((packet[0].toInt() and 0xff) shl 8) or (packet[1].toInt() and 0xff)
-        // Über TCP kommt nichts doppelt; nach Verbindungswechsel aber evtl. Altes.
-        if (lastSeq >= 0 && ((seq - lastSeq) and 0xffff) > 0x8000) return
-        lastSeq = seq
-        val pcm = ShortArray(FRAME)
-        if (Adpcm.decode(packet, 2, packet.size - 2, pcm) != FRAME) return
-        if (!queue.offer(pcm)) {
-            queue.poll()
-            queue.offer(pcm)
-        }
+    /** Ein Tonpaket von [from]; kommt im Netzwerk-Thread – beim Wechsel der Verbindung kurz von zweien. */
+    fun receive(from: String, packet: ByteArray) {
+        if (!running) return
+        streams.computeIfAbsent(from) { AudioStream() }.receive(packet)
+    }
+
+    /** Teilnehmer hat den Anruf verlassen. */
+    fun removeStream(from: String) {
+        streams.remove(from)
     }
 
     @SuppressLint("MissingPermission") // Wird nur nach erteilter Mikrofon-Berechtigung gestartet.
@@ -104,6 +108,7 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
                     read += n
                 }
                 if (read < FRAME || muted) continue
+                if (!AudioStream.isQuiet(buffer)) selfLevelAt = SystemClock.elapsedRealtime()
                 val block = Adpcm.encode(buffer, FRAME, state)
                 val packet = ByteArray(2 + block.size)
                 packet[0] = (seq shr 8).toByte()
@@ -142,53 +147,47 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
             .setBufferSizeInBytes(maxOf(minBuf, FRAME * 2 * 3))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-        val silence = ShortArray(FRAME)
-        val jitter = JitterControl()
-        var shownTarget = jitter.target
-        var primed = false
-        var misses = 0
-        var dryAt = 0L
-        var last: ShortArray? = null
+        val mix = IntArray(FRAME)
+        val out = ShortArray(FRAME)
+        var speakingAt = 0L
+        var statsAt = SystemClock.elapsedRealtime()
         try {
             track.play()
             while (running) {
-                if (jitter.target != shownTarget) {
-                    shownTarget = jitter.target
-                    Log.d(TAG, "Jitterpuffer jetzt ${shownTarget * 20} ms")
+                val active = streams.entries.toList()
+                // Ein Absender (1:1-Anruf, oder nur einer spricht): auf einen verspäteten Block kurz warten.
+                // Mehrere: nicht – sonst bremste der langsamste alle anderen aus.
+                val wait = if (active.count { it.value.primed } <= 1) WAIT_MS else 0L
+                mix.fill(0)
+                var mixed = 0
+                var single: ShortArray? = null
+                for ((_, stream) in active) {
+                    val frame = stream.next(wait) ?: continue
+                    single = frame
+                    for (i in 0 until FRAME) mix[i] += frame[i]
+                    mixed++
                 }
-                if (!primed) {
-                    if (dryAt != 0L && queue.isNotEmpty()) {
-                        // Wieder Ton nach einem Abriss – war die Lücke kurz, braucht es mehr Vorlauf.
-                        jitter.onUnderrun(SystemClock.elapsedRealtime() - dryAt, refilled = true)
-                        dryAt = 0L
-                    }
-                    if (queue.size < jitter.target) {
-                        Thread.sleep(5)
-                        continue
-                    }
-                    while (queue.size > jitter.target) queue.poll() // nach einem Stoß nicht mehr als nötig
-                    primed = true
-                    misses = 0
+                val now = SystemClock.elapsedRealtime()
+                if (now - speakingAt >= SPEAKING_INTERVAL_MS) {
+                    speakingAt = now
+                    publishSpeaking(active, now)
                 }
-                while (queue.size > jitter.burstLimit) queue.poll() // Verzögerung begrenzen
-                val frame = queue.poll(30, TimeUnit.MILLISECONDS)
-                if (frame == null) {
-                    // Kurze Lücken überbrücken: letzten Block leiser wiederholen, dann Stille.
-                    if (misses++ == 0) dryAt = SystemClock.elapsedRealtime()
-                    val conceal = last?.takeIf { misses == 1 }?.let { prev -> ShortArray(FRAME) { (prev[it] / 2).toShort() } } ?: silence
-                    track.write(conceal, 0, FRAME)
-                    if (misses > 3) primed = false
+                if (now - statsAt >= STATS_INTERVAL_MS) {
+                    statsAt = now
+                    active.forEach { (key, s) ->
+                        Log.d(TAG, "Ton von ${key.take(8)}: ${s.received} empfangen, ${s.played} gespielt, ${s.concealed} verdeckt, Puffer ${s.bufferMs} ms")
+                    }
+                }
+                if (mixed == 0) {
+                    Thread.sleep(5)
                     continue
                 }
-                if (misses > 0) {
-                    jitter.onUnderrun(SystemClock.elapsedRealtime() - dryAt, refilled = false)
-                    misses = 0
-                    dryAt = 0L
+                if (mixed == 1) {
+                    track.write(single!!, 0, FRAME)
+                } else {
+                    for (i in 0 until FRAME) out[i] = mix[i].coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    track.write(out, 0, FRAME)
                 }
-                if (jitter.skip(queue.size, isQuiet(frame))) continue
-                last = frame
-                track.write(frame, 0, FRAME)
-                jitter.onPlayed(queue.size)
             }
         } catch (_: InterruptedException) {
         } catch (e: Exception) {
@@ -199,11 +198,11 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         }
     }
 
-    /** Sprechpause? Dann fällt das Auslassen eines Blocks nicht auf. */
-    private fun isQuiet(frame: ShortArray): Boolean {
-        var sum = 0L
-        for (v in frame) sum += abs(v.toInt())
-        return sum / frame.size < QUIET_LEVEL
+    private fun publishSpeaking(active: List<Map.Entry<String, AudioStream>>, now: Long) {
+        val set = HashSet<String>()
+        for ((key, stream) in active) if (now - stream.voiceAt < SPEAKING_HOLD_MS) set += key
+        if (!muted && now - selfLevelAt < SPEAKING_HOLD_MS) set += SELF
+        if (set != _speaking.value) _speaking.value = set
     }
 
     companion object {
@@ -211,7 +210,13 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         const val RATE = 16_000
         const val FRAME = 320 // 20 ms
 
-        /** Mittlerer Pegel, unter dem ein Block als Pause gilt (≈ −40 dBFS). */
-        private const val QUIET_LEVEL = 330
+        /** In [speaking]: ich selbst. */
+        const val SELF = ""
+
+        /** So lange wartet die Wiedergabe mit nur einem Absender auf einen verspäteten Block. */
+        private const val WAIT_MS = 30L
+        private const val SPEAKING_INTERVAL_MS = 150L
+        private const val SPEAKING_HOLD_MS = 400L
+        private const val STATS_INTERVAL_MS = 10_000L
     }
 }

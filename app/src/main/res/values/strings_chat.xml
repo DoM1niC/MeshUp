@@ -143,7 +143,6 @@
         <item quantity="one">%1$d file saved</item>
         <item quantity="other">%1$d files saved</item>
     </plurals>
-    <string name="chat_group_calls_unavailable">Group calls aren\'t available yet</string>
 
     <!-- Chat: Sprechblasen -->
     <string name="chat_edited">Edited</string>

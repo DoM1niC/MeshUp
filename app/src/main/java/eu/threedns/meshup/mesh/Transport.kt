@@ -29,7 +29,7 @@ enum class TransportKind(@StringRes val labelRes: Int, val medium: Int) {
 
 enum class TransportFix { GRANT_PERMISSION, ENABLE_BLUETOOTH }
 
-private val NO_CALL: StateFlow<String?> = MutableStateFlow(null)
+private val NO_CALL: StateFlow<Set<String>> = MutableStateFlow(emptySet())
 
 sealed interface TransportState {
     data object Off : TransportState
@@ -57,8 +57,8 @@ interface LinkHost {
     /** Schlüssel, zu denen gerade die letzte Verbindung abgerissen ist (oder hängt). */
     val linkLost: Flow<String> get() = emptyFlow()
 
-    /** Gerät, mit dem gerade ein Anruf läuft (null = keiner): dorthin ohne Zögern neu verbinden. */
-    val callPeer: StateFlow<String?> get() = NO_CALL
+    /** Geräte, mit denen gerade ein Anruf läuft (im Gruppenanruf mehrere): dorthin ohne Zögern neu verbinden. */
+    val callPeers: StateFlow<Set<String>> get() = NO_CALL
 
     /**
      * Wer bei gleichzeitiger Entdeckung zuerst wählt: das Gerät mit der kleineren

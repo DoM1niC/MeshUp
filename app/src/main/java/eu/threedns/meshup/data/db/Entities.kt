@@ -252,6 +252,8 @@ data class CallEntity(
     val status: Int,
     /** Videoanruf — die Anrufliste zeigt ihn mit Kamera und ruft auch per Video zurück. */
     @ColumnInfo(defaultValue = "0") val video: Boolean = false,
+    /** Gruppenanruf: die Gruppe ([peerKey] = wer eingeladen hat bzw. ich). */
+    val groupId: String? = null,
 )
 
 /**

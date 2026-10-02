@@ -65,7 +65,7 @@ import java.util.concurrent.atomic.AtomicReference
  * uns ebenfalls beobachten). [wanted] = Schlüssel, für die etwas wartet (unzugestellte Nachrichten,
  * auch an Gruppenmitglieder) – zu denen fragen wir auch ohne Erreichbarkeitsmeldung einen Tunnel an.
  * [networkChanges] = Wechsel des Standardnetzes (WLAN ↔ Mobilfunk): dann sofort neu verbinden.
- * Für den Gegenüber eines laufenden Anrufs ([LinkHost.callPeer]) wird ohne Zögern ein neuer Tunnel
+ * Für die Gegenüber eines laufenden Anrufs ([LinkHost.callPeers]) wird ohne Zögern ein neuer Tunnel
  * aufgebaut, sobald die Verbindung abreißt oder hängt.
  */
 class RelayTransport(
@@ -108,7 +108,7 @@ class RelayTransport(
                 wakeups.update { it + 1 }
             }
         }
-        s.launch { host.callPeer.collect { if (it != null) wakeups.update { n -> n + 1 } } }
+        s.launch { host.callPeers.collect { if (it.isNotEmpty()) wakeups.update { n -> n + 1 } } }
         list.forEach { node -> s.launch { runNode(node) } }
     }
 
@@ -148,7 +148,7 @@ class RelayTransport(
                 publishState()
                 // Neues Netz (z. B. Mobilfunk nach WLAN aus) oder ein Anruf beginnt: sofort wieder versuchen
                 // statt bis zu 2 min zu warten. Während eines Anrufs ohnehin nie lange.
-                val max = if (host.callPeer.value != null) CALL_MAX_BACKOFF_MS else MAX_BACKOFF_MS
+                val max = if (host.callPeers.value.isNotEmpty()) CALL_MAX_BACKOFF_MS else MAX_BACKOFF_MS
                 backoff = if (pauseUnlessWoken(wake, backoff.coerceAtMost(max))) MIN_BACKOFF_MS else (backoff * 2).coerceAtMost(max)
                 continue
             }
@@ -220,7 +220,7 @@ class RelayTransport(
          */
         fun onPeerOnline(key: String) {
             if (host.hasLinkToKey(key)) return
-            if (key == host.callPeer.value) {
+            if (key in host.callPeers.value) {
                 requestTunnel(key, CALL_TUNNEL_RETRY_MS)
             } else if (myKey < key) {
                 requestTunnel(key)
@@ -267,14 +267,19 @@ class RelayTransport(
             // Anruf ohne brauchbare Verbindung (Netzwechsel, Funkloch): alle 2 s einen Tunnel anfragen, auch
             // ohne Erreichbarkeitsmeldung. Das Gerät mit dem kleineren Schlüssel sofort, das andere eine Runde
             // später – sonst kreuzen sich oft zwei Tunnel.
-            host.callPeer.collectLatest { key ->
-                if (key == null || key == myKey) return@collectLatest
-                var missing = 0
+            host.callPeers.collectLatest { peers ->
+                val keys = peers - myKey
+                if (keys.isEmpty()) return@collectLatest
+                val missing = HashMap<String, Int>()
                 while (true) {
-                    if (host.hasLinkToKey(key)) {
-                        missing = 0
-                    } else if (++missing > (if (myKey < key) 0 else 1)) {
-                        requestTunnel(key, CALL_TUNNEL_RETRY_MS)
+                    for (key in keys) {
+                        if (host.hasLinkToKey(key)) {
+                            missing.remove(key)
+                        } else {
+                            val n = (missing[key] ?: 0) + 1
+                            missing[key] = n
+                            if (n > (if (myKey < key) 0 else 1)) requestTunnel(key, CALL_TUNNEL_RETRY_MS)
+                        }
                     }
                     delay(CALL_CHECK_MS)
                 }
@@ -294,7 +299,7 @@ class RelayTransport(
                 pendingSince.remove(key)
                 when (key) {
                     // Wer den Abriss zuerst merkt (etwa beim eigenen Netzwechsel), fragt sofort an.
-                    host.callPeer.value -> requestTunnel(key, CALL_TUNNEL_RETRY_MS)
+                    in host.callPeers.value -> requestTunnel(key, CALL_TUNNEL_RETRY_MS)
                     in online -> onPeerOnline(key)
                     in waiting.get() -> requestTunnel(key)
                 }

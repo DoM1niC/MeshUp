@@ -90,8 +90,16 @@ class CallService : LifecycleService() {
     private fun statusText(s: CallState): String = when (s.phase) {
         CallPhase.CALLING -> Strings.get(R.string.call_connecting)
         CallPhase.RINGING -> Strings.get(R.string.call_ringing)
-        CallPhase.INCOMING -> Strings.get(if (s.video) R.string.video_incoming else R.string.call_incoming)
-        CallPhase.CONNECTED -> Strings.get(if (s.video) R.string.video_ongoing_e2e else R.string.call_ongoing_e2e)
+        CallPhase.INCOMING -> when {
+            s.group -> Strings.get(R.string.notif_incoming_group_call, s.inviter ?: "")
+            else -> Strings.get(if (s.video) R.string.video_incoming else R.string.call_incoming)
+        }
+        CallPhase.CONNECTED -> when {
+            s.device != null -> Strings.get(R.string.call_on_device_title, s.device)
+            s.group -> (s.participants.count { it.state == PeerState.JOINED || it.state == PeerState.RECONNECTING } + 1)
+                .let { Strings.plural(R.plurals.call_group_ongoing, it, it) }
+            else -> Strings.get(if (s.video) R.string.video_ongoing_e2e else R.string.call_ongoing_e2e)
+        }
         CallPhase.RECONNECTING -> Strings.get(R.string.call_reconnecting)
         CallPhase.ENDED -> s.endReason ?: Strings.get(R.string.call_ended)
     }

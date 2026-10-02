@@ -143,7 +143,6 @@
         <item quantity="one">%1$d Medium gespeichert</item>
         <item quantity="other">%1$d Medien gespeichert</item>
     </plurals>
-    <string name="chat_group_calls_unavailable">Gruppenanrufe gibt es noch nicht</string>
 
     <!-- Chat: Sprechblasen -->
     <string name="chat_edited">Bearbeitet</string>
