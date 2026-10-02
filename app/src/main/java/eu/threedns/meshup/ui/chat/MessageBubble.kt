@@ -1,6 +1,17 @@
 package eu.threedns.meshup.ui.chat
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -627,7 +638,12 @@ private fun Bubble(
                     }
                 }
                 m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack)
-                m.kind == MessageKind.LOCATION -> LocationContent(row, actions)
+                m.kind == MessageKind.LOCATION -> LocationContent(
+                    row,
+                    actions,
+                    avatar = if (outgoing) myAvatar else senderAvatar,
+                    avatarName = if (outgoing) myName else row.senderName,
+                )
                 m.kind == MessageKind.POLL -> PollContent(row, extras.poll, extras.votes, myKey, extras.person, actions.onVote, actions.onPollDetails)
                 else -> {
                     if (m.linkUrl != null) LinkCard(row, actions.onLink)
@@ -742,14 +758,19 @@ private fun LinkCard(row: MessageRow, onOpen: (String) -> Unit) {
     }
 }
 
-/** Standort bzw. Live-Standort mit Kartenausschnitt. */
+/**
+ * Standort bzw. Live-Standort: Kartenausschnitt mit der Profilbild-Nadel des Absenders (wie auf
+ * der großen Karte). Läuft ein Live-Standort, pulsiert die Stelle, oben steht „LIVE“, die
+ * verbleibende Zeit läuft als Fortschritt ab, und der eigene lässt sich direkt beenden.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LocationContent(row: MessageRow, actions: BubbleActions) {
+private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: String?, avatarName: String?) {
     val m = row.message
     val colors = MeshTheme.chat
     val lat = m.latitude ?: return
     val lon = m.longitude ?: return
-    // Läuft ein Live-Standort ab, soll die Blase das ohne neue Daten merken.
+    // Solange der Live-Standort läuft, rückt die Restzeit vor; endet er, merkt die Blase das ohne neue Daten.
     val now by produceState(System.currentTimeMillis(), m.liveUntil) {
         value = System.currentTimeMillis()
         while (m.liveUntil > value) {
@@ -759,31 +780,28 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions) {
     }
     val live = m.liveUntil > 0
     val running = live && m.liveUntil > now
-    Column(Modifier.width(260.dp)) {
+    val updated = m.locationUpdatedAt.takeIf { it > 0 } ?: m.timestamp
+    Column(Modifier.width(264.dp)) {
         Box(
             Modifier
-                .padding(3.dp)
                 .fillMaxWidth()
-                .height(140.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .height(150.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .clickable(onClick = actions.onLocation),
         ) {
-            LocationMapPreview(lat, lon, Modifier.matchParentSize())
-            if (running) {
-                Text(
-                    stringResource(R.string.chat_live_badge),
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .background(Color(0xFFE53935), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
+            LocationMapPreview(
+                lat,
+                lon,
+                Modifier.matchParentSize(),
+                avatarPath = avatar,
+                avatarName = avatarName ?: row.senderName,
+                colorKey = m.senderKey,
+                live = running,
+                faded = live && !running,
+            )
+            if (running) LiveBadge(Modifier.align(Alignment.TopStart).padding(8.dp))
         }
-        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp)) {
+        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) {
             Text(
                 stringResource(
                     when {
@@ -796,37 +814,86 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions) {
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
             )
+            if (running) {
+                // Verbleibende Zeit der Freigabe – flache, gemächliche Welle, sie läuft ja langsam ab.
+                val total = (m.liveUntil - m.timestamp).coerceAtLeast(1)
+                val left = ((m.liveUntil - now).toFloat() / total).coerceIn(0f, 1f)
+                LinearWavyProgressIndicator(
+                    progress = { left },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 4.dp),
+                    color = colors.tickRead,
+                    trackColor = colors.onBubble.copy(alpha = 0.14f),
+                    amplitude = { p -> if (p < 0.03f) 0f else 0.55f },
+                    wavelength = 36.dp,
+                    waveSpeed = 8.dp,
+                )
+            }
             TextWithMeta(
                 AnnotatedString(
                     when {
-                        running -> stringResource(
-                            R.string.chat_location_live_until,
-                            Format.time(m.liveUntil),
-                            Format.time(m.locationUpdatedAt.takeIf { it > 0 } ?: m.timestamp),
-                        )
-                        m.accuracy > 0 -> stringResource(R.string.chat_location_accuracy, m.accuracy.toInt())
+                        running -> stringResource(R.string.chat_location_live_until, Format.time(m.liveUntil), Format.time(updated))
+                        live -> stringResource(R.string.loc_updated_at, Format.time(updated))
+                        m.accuracy > 0 -> stringResource(R.string.chat_location_accuracy, m.accuracy.roundToInt())
                         else -> coordinatesText(lat, lon)
                     },
                 ),
-                colors.metaIn,
+                if (m.outgoing) colors.metaOut else colors.metaIn,
                 meta = { MessageMeta(row) },
             )
         }
         if (running && m.outgoing) {
-            Text(
-                stringResource(R.string.chat_stop_sharing),
-                color = colors.missed,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+            FilledTonalButton(
+                onClick = actions.onStopLive,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = actions.onStopLive)
-                    .padding(vertical = 10.dp),
-                textAlign = TextAlign.Center,
-            )
+                    .padding(start = 3.dp, end = 3.dp, top = 8.dp, bottom = 3.dp),
+            ) {
+                Icon(Icons.Outlined.LocationOff, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.chat_stop_sharing))
+            }
         }
     }
 }
+
+/** „LIVE“ mit blinkendem Punkt, wie bei einer laufenden Übertragung. */
+@Composable
+private fun LiveBadge(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "live")
+    val dot by transition.animateFloat(1f, 0.3f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot")
+    Row(
+        modifier
+            .shadow(3.dp, CircleShape)
+            .background(LiveRed, CircleShape)
+            .padding(start = 7.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .graphicsLayer { alpha = dot }
+                .background(Color.White, CircleShape),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            stringResource(R.string.chat_live_badge),
+            color = Color.White,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp,
+        )
+    }
+}
+
+private val LiveRed = Color(0xFFE53935)
 
 @Composable
 private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: () -> Unit) {
