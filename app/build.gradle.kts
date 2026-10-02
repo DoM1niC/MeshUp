@@ -99,7 +99,7 @@ android {
     }
 
     // Die Oberfläche ist nur Deutsch: Bibliotheks-Übersetzungen weglassen.
-    androidResources { localeFilters += "de" }
+    androidResources { localeFilters += listOf("en", "de") }
 
     testOptions { unitTests.isReturnDefaultValues = true }
 }

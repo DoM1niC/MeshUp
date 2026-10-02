@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MeshUp</string>
-    <string name="nfc_service">MeshUp-Kontaktkarte</string>
+    <string name="app_name" translatable="false">MeshUp</string>
+    <string name="nfc_service">MeshUp contact card</string>
 </resources>

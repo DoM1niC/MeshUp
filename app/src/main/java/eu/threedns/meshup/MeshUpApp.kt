@@ -13,6 +13,7 @@ class MeshUpApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        eu.threedns.meshup.util.Strings.init(this)
         // Ein vorbereitetes Konto (Umzug von einem anderen Gerät) übernehmen, bevor irgendetwas
         // die Datenbank, die Einstellungen oder den Schlüssel öffnet.
         val movedFrom = runCatching { AccountBackup.applyPending(this) }

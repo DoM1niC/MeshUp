@@ -36,7 +36,7 @@ fun StatusTicks(status: Int, modifier: Modifier = Modifier, size: Dp = 16.dp, ti
 }
 
 object Format {
-    private val locale = Locale.GERMANY
+    private val locale get() = Locale.getDefault()
 
     private fun cal(time: Long) = Calendar.getInstance().apply { timeInMillis = time }
 

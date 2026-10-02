@@ -53,6 +53,7 @@
     <uses-feature android:name="android.hardware.sensor.proximity" android:required="false" />
 
     <application
+        android:localeConfig="@xml/locales_config"
         android:name=".MeshUpApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
