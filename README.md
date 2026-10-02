@@ -72,6 +72,12 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 - **Videoanrufe:** H.264 über dieselbe Verbindung (WLAN ≈ 640×480 bei 800 kbit/s, über
   Mesh-Nodes weniger, über Bluetooth nur Ton); eigenes Bild klein und verschiebbar, Kamera
   an/aus und wechseln, die Bitrate passt sich an; Rückfall auf Software-Codecs
+- **Übersteht Netzwechsel und Funklöcher:** Die Anrufverbindung wird sekündlich geprüft;
+  WLAN → Mobilfunk wechselt in rund einer Sekunde auf den Mesh-Node, nach einem Funkloch geht
+  es sofort weiter. Bis zu 45 s „Verbindung wird wiederhergestellt“ mit leisem Piepen, danach
+  gleichen beide Seiten verpasste Signale ab (aufgelegt, angenommen); zurück im selben WLAN
+  wieder direkt. Bei wackligem Mobilfunk wächst der Jitterpuffer (60–320 ms) und schrumpft
+  wieder, Verzögerung baut er in Sprechpausen ab
 - Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio, Hörgeräte), Kabel/USB;
   ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus

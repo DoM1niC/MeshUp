@@ -9,15 +9,17 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.math.abs
 
 /**
  * Ton eines laufenden Anrufs: Mikrofon → ADPCM → Mesh-Verbindung und zurück.
- * 20-ms-Blöcke bei 16 kHz. Ein kleiner Jitterpuffer (60 ms Vorlauf, höchstens
- * ~140 ms) gleicht Schwankungen aus, ohne dass sich Verzögerung aufstaut.
+ * 20-ms-Blöcke bei 16 kHz. Ein Jitterpuffer gleicht Schwankungen aus – 60 ms im WLAN,
+ * bei wackligem Mobilfunk mehr (siehe [JitterControl]) –, ohne dass sich Verzögerung aufstaut.
  *
  * Paket: seq(u16 BE) | ADPCM-Block
  */
@@ -46,7 +48,8 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         queue.clear()
     }
 
-    /** Wird vom Netzwerk-Thread aufgerufen. */
+    /** Wird vom Netzwerk-Thread aufgerufen – beim Wechsel der Verbindung kurz von zweien. */
+    @Synchronized
     fun receive(packet: ByteArray) {
         if (!running || packet.size < 2 + Adpcm.HEADER) return
         val seq = ((packet[0].toInt() and 0xff) shl 8) or (packet[1].toInt() and 0xff)
@@ -140,34 +143,52 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         val silence = ShortArray(FRAME)
+        val jitter = JitterControl()
+        var shownTarget = jitter.target
         var primed = false
         var misses = 0
+        var dryAt = 0L
         var last: ShortArray? = null
         try {
             track.play()
             while (running) {
+                if (jitter.target != shownTarget) {
+                    shownTarget = jitter.target
+                    Log.d(TAG, "Jitterpuffer jetzt ${shownTarget * 20} ms")
+                }
                 if (!primed) {
-                    if (queue.size >= PREBUFFER) {
-                        primed = true
-                        misses = 0
-                    } else {
+                    if (dryAt != 0L && queue.isNotEmpty()) {
+                        // Wieder Ton nach einem Abriss – war die Lücke kurz, braucht es mehr Vorlauf.
+                        jitter.onUnderrun(SystemClock.elapsedRealtime() - dryAt, refilled = true)
+                        dryAt = 0L
+                    }
+                    if (queue.size < jitter.target) {
                         Thread.sleep(5)
                         continue
                     }
+                    while (queue.size > jitter.target) queue.poll() // nach einem Stoß nicht mehr als nötig
+                    primed = true
+                    misses = 0
                 }
-                while (queue.size > MAX_BUFFER) queue.poll() // Verzögerung begrenzen
+                while (queue.size > jitter.burstLimit) queue.poll() // Verzögerung begrenzen
                 val frame = queue.poll(30, TimeUnit.MILLISECONDS)
                 if (frame == null) {
                     // Kurze Lücken überbrücken: letzten Block leiser wiederholen, dann Stille.
-                    misses++
+                    if (misses++ == 0) dryAt = SystemClock.elapsedRealtime()
                     val conceal = last?.takeIf { misses == 1 }?.let { prev -> ShortArray(FRAME) { (prev[it] / 2).toShort() } } ?: silence
                     track.write(conceal, 0, FRAME)
                     if (misses > 3) primed = false
                     continue
                 }
-                misses = 0
+                if (misses > 0) {
+                    jitter.onUnderrun(SystemClock.elapsedRealtime() - dryAt, refilled = false)
+                    misses = 0
+                    dryAt = 0L
+                }
+                if (jitter.skip(queue.size, isQuiet(frame))) continue
                 last = frame
                 track.write(frame, 0, FRAME)
+                jitter.onPlayed(queue.size)
             }
         } catch (_: InterruptedException) {
         } catch (e: Exception) {
@@ -178,11 +199,19 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         }
     }
 
+    /** Sprechpause? Dann fällt das Auslassen eines Blocks nicht auf. */
+    private fun isQuiet(frame: ShortArray): Boolean {
+        var sum = 0L
+        for (v in frame) sum += abs(v.toInt())
+        return sum / frame.size < QUIET_LEVEL
+    }
+
     companion object {
         private const val TAG = "CallAudio"
         const val RATE = 16_000
         const val FRAME = 320 // 20 ms
-        private const val PREBUFFER = 3
-        private const val MAX_BUFFER = 7
+
+        /** Mittlerer Pegel, unter dem ein Block als Pause gilt (≈ −40 dBFS). */
+        private const val QUIET_LEVEL = 330
     }
 }
