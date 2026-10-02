@@ -81,6 +81,27 @@ class VoicePlayer(private val context: Context) {
         _state.update { it.copy(positionMs = target) }
     }
 
+    /** Aktuelle Nachricht anhalten bzw. fortsetzen (Medien-Benachrichtigung, Kopfhörer-Taste). */
+    fun playPause() {
+        if (_state.value.playing) pause() else resumeCurrent()
+    }
+
+    fun pauseCurrent() {
+        if (_state.value.playing) pause()
+    }
+
+    fun resumeCurrent() {
+        if (!_state.value.playing && player != null) resume()
+    }
+
+    /** Spulen in der aktuellen Nachricht (Millisekunden). */
+    fun seekTo(positionMs: Int) {
+        val mp = player ?: return
+        val target = positionMs.coerceIn(0, _state.value.durationMs.coerceAtLeast(0))
+        mp.seekTo(target)
+        _state.update { it.copy(positionMs = target) }
+    }
+
     fun cycleSpeed() {
         val next = when (_state.value.speed) {
             1f -> 1.5f
@@ -157,6 +178,9 @@ class VoicePlayer(private val context: Context) {
     private fun resume() {
         val mp = player ?: return
         val p = path ?: return
+        // Fokus erneut holen: nach einer Unterbrechung (anderer Player, Anruf) ist er weg.
+        abandonFocus()
+        if (!requestFocus()) Log.d(TAG, "Kein Audiofokus, spiele trotzdem")
         if (_state.value.earpiece) {
             mp.start()
         } else {

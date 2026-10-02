@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import eu.threedns.meshup.contact.ContactCard
+import eu.threedns.meshup.audio.VoiceMediaSession
 import eu.threedns.meshup.audio.VoicePlayer
 import eu.threedns.meshup.audio.VoiceRecorder
 import eu.threedns.meshup.call.CallManager
@@ -85,6 +86,7 @@ class AppContainer(val app: Application) {
     val ble = BleTransport(app, engine)
 
     val voicePlayer = VoicePlayer(app)
+    val voiceSession = VoiceMediaSession(app, voicePlayer, repository, settings)
     val voiceRecorder = VoiceRecorder(app, media)
     val calls = CallManager(app, engine, repository, settings, notifier, voicePlayer)
     val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId)

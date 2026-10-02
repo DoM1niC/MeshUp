@@ -30,6 +30,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -137,6 +138,16 @@
             android:name=".location.LiveLocationService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- Sprachnachrichten: läuft nur während der Wiedergabe (Medien-Benachrichtigung). -->
+        <service
+            android:name=".audio.VoicePlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".audio.VoiceActionReceiver"
+            android:exported="false" />
 
         <service
             android:name=".call.CallService"

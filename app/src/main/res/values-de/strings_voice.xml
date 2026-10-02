@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Medien-Benachrichtigung für Sprachnachrichten -->
+    <string name="voice_media_channel">Wiedergabe von Sprachnachrichten</string>
+    <string name="voice_media_channel_description">Steuerung, während eine Sprachnachricht abgespielt wird</string>
+    <string name="voice_media_voice_message">Sprachnachricht</string>
+    <string name="voice_media_voice_message_in">Sprachnachricht · %1$s</string>
+    <string name="voice_media_you">Du</string>
+    <string name="voice_media_play">Abspielen</string>
+    <string name="voice_media_pause">Pausieren</string>
+    <string name="voice_media_stop">Beenden</string>
+</resources>
