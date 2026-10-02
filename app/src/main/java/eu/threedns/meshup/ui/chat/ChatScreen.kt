@@ -254,12 +254,32 @@ fun ChatScreen(conversationId: String) {
         if (ok) cameraUri?.let { pendingMedia = Uri.parse(it) to false }
     }
 
-    fun openCamera() {
+    fun launchCamera() {
         val dir = File(context.cacheDir, "camera").apply { mkdirs() }
         val file = File(dir, "photo_${System.currentTimeMillis()}.jpg")
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         cameraUri = uri.toString()
-        camera.launch(uri)
+        try {
+            camera.launch(uri)
+        } catch (e: android.content.ActivityNotFoundException) {
+            scope.launch { snackbar.showSnackbar("Keine Kamera-App gefunden") }
+        } catch (e: SecurityException) {
+            scope.launch { snackbar.showSnackbar("Kamera nicht verfügbar") }
+        }
+    }
+
+    // Die App deklariert CAMERA (QR-Scanner). Dann verweigert Android auch den Start der
+    // System-Kamera mit einer SecurityException, solange die Berechtigung fehlt.
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCamera() else scope.launch { snackbar.showSnackbar("Für Fotos wird die Kamera benötigt") }
+    }
+
+    fun openCamera() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCamera()
+        } else {
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        }
     }
 
     fun startCall() {

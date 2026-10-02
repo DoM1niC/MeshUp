@@ -1,6 +1,8 @@
 package eu.threedns.meshup.ui.chat
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +22,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,11 +33,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
@@ -64,6 +72,28 @@ fun VideoPlayerScreen(fileId: String, title: String) {
     val progress by transfers.progress.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    // Die App ist auf Handys im Hochformat; Querformat nur auf Wunsch über den Vollbild-Knopf.
+    val activity = LocalActivity.current
+    val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
+    var landscape by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(activity) {
+        val before = activity?.requestedOrientation
+        onDispose {
+            activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.systemBars()) }
+            if (before != null) activity.requestedOrientation = before
+        }
+    }
+    LaunchedEffect(landscape) {
+        val a = activity ?: return@LaunchedEffect
+        if (phone) {
+            a.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        WindowCompat.getInsetsController(a.window, a.window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (landscape) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
 
     // Scheitert ein Hardware-Decoder, wird mit Software-Decoder an derselben Stelle neu gestartet.
     var softwareDecoder by remember { mutableStateOf(false) }
@@ -130,9 +160,13 @@ fun VideoPlayerScreen(fileId: String, title: String) {
                 PlayerView(ctx).apply {
                     setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                     keepScreenOn = true
+                    if (phone) setFullscreenButtonClickListener { landscape = it }
                 }
             },
-            update = { it.player = player },
+            update = {
+                it.player = player
+                it.setFullscreenButtonState(landscape)
+            },
             modifier = Modifier.fillMaxSize(),
         )
         Column(

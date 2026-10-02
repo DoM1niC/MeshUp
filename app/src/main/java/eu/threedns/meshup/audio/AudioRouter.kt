@@ -45,6 +45,18 @@ class AudioRouter(private val context: Context) {
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = onDevicesChanged(added = emptyList())
     }
 
+    // Bluetooth-Headsets melden sich in Etappen (erst Medien, dann Telefonie) — kurz nach
+    // jeder Änderung noch einmal prüfen, ob die gewünschte Route jetzt verfügbar ist.
+    private val recheck = Runnable {
+        if (active) {
+            refresh()
+            apply(chooseRoute())
+        }
+    }
+
+    /** Ab Android 12: tatsächlich aktives Gerät, z. B. wenn ein Headset die Verbindung verliert. */
+    private var communicationListener: Any? = null
+
     /** Kommunikationsmodus an. [preferred] = gewünschte Startroute, sonst Headset vor Hörmuschel. */
     fun start(preferred: AudioRoute? = null) {
         if (active) return
@@ -53,6 +65,7 @@ class AudioRouter(private val context: Context) {
         previousMode = am.mode
         am.mode = AudioManager.MODE_IN_COMMUNICATION
         am.registerAudioDeviceCallback(deviceCallback, main)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) watchCommunicationDevice()
         refresh()
         apply(chooseRoute())
     }
@@ -60,8 +73,10 @@ class AudioRouter(private val context: Context) {
     fun stop() {
         if (!active) return
         active = false
+        main.removeCallbacks(recheck)
         am.unregisterAudioDeviceCallback(deviceCallback)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            unwatchCommunicationDevice()
             am.clearCommunicationDevice()
         } else {
             legacyStopSco()
@@ -87,6 +102,33 @@ class AudioRouter(private val context: Context) {
         val newHeadset = added.firstOrNull { it.type in BLUETOOTH_TYPES || it.type in HEADSET_TYPES }
         if (newHeadset != null) userChoice = if (newHeadset.type in BLUETOOTH_TYPES) AudioRoute.BLUETOOTH else AudioRoute.WIRED
         apply(chooseRoute())
+        main.removeCallbacks(recheck)
+        main.postDelayed(recheck, RECHECK_MS)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun watchCommunicationDevice() {
+        val listener = AudioManager.OnCommunicationDeviceChangedListener { device ->
+            if (active) device?.let(::routeOf)?.let { _current.value = it }
+        }
+        am.addOnCommunicationDeviceChangedListener(context.mainExecutor, listener)
+        communicationListener = listener
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun unwatchCommunicationDevice() {
+        (communicationListener as? AudioManager.OnCommunicationDeviceChangedListener)?.let {
+            am.removeOnCommunicationDeviceChangedListener(it)
+        }
+        communicationListener = null
+    }
+
+    private fun routeOf(device: AudioDeviceInfo): AudioRoute? = when (device.type) {
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> AudioRoute.EARPIECE
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioRoute.SPEAKER
+        in BLUETOOTH_TYPES -> AudioRoute.BLUETOOTH
+        in HEADSET_TYPES -> AudioRoute.WIRED
+        else -> null
     }
 
     private fun chooseRoute(): AudioRoute {
@@ -126,23 +168,29 @@ class AudioRouter(private val context: Context) {
     }
 
     private fun apply(route: AudioRoute) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) applyModern(route) else applyLegacy(route)
-        _current.value = route
-        Log.d(TAG, "Audio über $route")
+        val applied = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            applyModern(route)
+        } else {
+            applyLegacy(route)
+            true
+        }
+        // Nur anzeigen, was wirklich geschaltet ist — sonst stünde „Bluetooth" da, während die Hörmuschel spielt.
+        if (applied) _current.value = route
+        Log.d(TAG, "Audio über $route" + if (applied) "" else " nicht möglich")
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun applyModern(route: AudioRoute) {
+    private fun applyModern(route: AudioRoute): Boolean {
         val devices = am.availableCommunicationDevices
         val target = when (route) {
             AudioRoute.EARPIECE -> devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
             AudioRoute.SPEAKER -> devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             AudioRoute.BLUETOOTH -> devices.firstOrNull { it.type in BLUETOOTH_TYPES }
             AudioRoute.WIRED -> devices.firstOrNull { it.type in HEADSET_TYPES }
-        }
-        if (target == null || !am.setCommunicationDevice(target)) {
-            Log.w(TAG, "Route $route nicht setzbar")
-        }
+        } ?: return false
+        // Erneutes Setzen desselben Geräts würde eine laufende SCO-Verbindung neu aufbauen.
+        if (am.communicationDevice?.id == target.id) return true
+        return am.setCommunicationDevice(target).also { if (!it) Log.w(TAG, "Route $route nicht setzbar") }
     }
 
     @Suppress("DEPRECATION")
@@ -174,9 +222,11 @@ class AudioRouter(private val context: Context) {
 
     companion object {
         private const val TAG = "AudioRouter"
+        private const val RECHECK_MS = 800L
 
         private val BLUETOOTH_TYPES: Set<Int> = buildSet {
             add(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+            add(AudioDeviceInfo.TYPE_HEARING_AID)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
         }
 
