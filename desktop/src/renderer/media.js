@@ -1,0 +1,539 @@
+'use strict';
+/* global api, S, h, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot */
+
+/*
+ * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
+ * Zwischenablage), Sprachnachrichten aufnehmen, Dateien vom Handy öffnen und speichern, Bilder
+ * kopieren und die Vollbildansicht. Übertragen wird im Hauptprozess (src/main/files.js).
+ */
+
+const QUALITIES = ['low', 'medium', 'high', 'original'];
+const MAX_ATTACH = 30;
+const VOICE_BARS = 48;
+const VOICE_MAX_MS = 5 * 60 * 1000;
+
+const isImage = (mime) => /^image\/(jpeg|png|gif|webp|bmp|avif|heic|heif)$/.test(mime || '');
+const isVideo = (mime) => /^video\//.test(mime || '');
+
+/** Anhang vor dem Senden: lokale Datei (token) oder Bytes (z. B. Bild aus der Zwischenablage). */
+function attachment(file, asDocument = false) {
+  const as = asDocument ? 'file' : isImage(file.mime) ? 'image' : isVideo(file.mime) ? 'video' : 'file';
+  return { ...file, as, caption: '' };
+}
+
+/** Dateien aus einem Drop- oder Einfügen-Ereignis: mit Pfad über den Hauptprozess, sonst als Bytes. */
+async function fromFileList(list) {
+  const withPath = [];
+  const out = [];
+  for (const f of Array.from(list || []).slice(0, MAX_ATTACH)) {
+    const p = api.pathOf(f);
+    if (p) {
+      withPath.push(p);
+    } else {
+      const data = new Uint8Array(await f.arrayBuffer());
+      const name = f.name || `${t('pasted_image')}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+      out.push({ bytes: data, name, size: data.length, mime: f.type || 'application/octet-stream', url: URL.createObjectURL(f) });
+    }
+  }
+  if (withPath.length) out.unshift(...(await api.registerPaths(withPath)));
+  return out;
+}
+
+/** Einfügen (Strg+V) im Eingabefeld: Bilder und kopierte Dateien werden zu Anhängen. */
+async function onPaste(e) {
+  if (!S.open || !S.app.connected) return;
+  const items = e.clipboardData?.files;
+  if (items && items.length) {
+    e.preventDefault();
+    const files = await fromFileList(items);
+    if (files.length) openSendDialog(files.map((f) => attachment(f)));
+    return;
+  }
+  // Im Dateimanager kopierte Dateien liefert Chromium nicht immer mit – dann selbst nachsehen.
+  if (e.clipboardData?.getData('text/plain')) return;
+  e.preventDefault();
+  try {
+    const clip = await api.clipboardFiles();
+    if (clip.files?.length) {
+      openSendDialog(clip.files.map((f) => attachment(f)));
+    } else if (clip.image) {
+      const data = new Uint8Array(clip.image);
+      const blob = new Blob([data], { type: 'image/png' });
+      openSendDialog([attachment({ bytes: data, name: `${t('pasted_image')}.png`, size: data.length, mime: 'image/png', url: URL.createObjectURL(blob) })]);
+    }
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
+/** Ziehen & Ablegen auf das Gespräch. */
+function wireDrop(el) {
+  let depth = 0;
+  const hint = () => el.querySelector('.drop-hint');
+  el.addEventListener('dragenter', (e) => {
+    if (!S.open || !S.app.connected || !e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    if (depth++ === 0 && !hint()) el.append(h('div', { class: 'drop-hint' }, h('div', {}, icon('attach'), t('drop_here'))));
+  });
+  el.addEventListener('dragover', (e) => {
+    if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+  });
+  el.addEventListener('dragleave', () => {
+    if (--depth <= 0) {
+      depth = 0;
+      hint()?.remove();
+    }
+  });
+  el.addEventListener('drop', async (e) => {
+    depth = 0;
+    hint()?.remove();
+    if (!S.open || !e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    try {
+      const files = await fromFileList(e.dataTransfer.files);
+      if (files.length) openSendDialog(files.map((f) => attachment(f)));
+    } catch (err) {
+      toast(errorText(err));
+    }
+  });
+}
+
+async function pickAndSend(asDocument) {
+  closeFloating();
+  try {
+    const files = await api.pickFiles({ media: !asDocument });
+    if (files.length) openSendDialog(files.map((f) => attachment(f, asDocument)));
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
+function previewEl(item, big = false) {
+  if (item.as === 'image' && item.url) return h('img', { src: item.url, alt: '', draggable: 'false' });
+  if (item.as === 'video' && item.url) {
+    const v = h('video', { src: item.url, muted: true, preload: 'metadata' });
+    if (big) v.controls = true;
+    return v;
+  }
+  const ext = (item.name.split('.').pop() || '').slice(0, 4).toUpperCase();
+  return h('div', { class: 'doc-preview' }, h('div', { class: 'file-icon big' }, ext || t('file')), big ? h('div', { class: 'a-name' }, item.name) : null, big ? h('div', { class: 'a-sub' }, bytes(item.size || 0)) : null);
+}
+
+/**
+ * Vorschau vor dem Senden wie bei WhatsApp: großes Bild, Bildunterschrift je Teil, Leiste mit allen
+ * Teilen (hinzufügen, entfernen) und Qualität wie in der App. Mehrere Fotos/Videos werden ein Album.
+ */
+function openSendDialog(initial) {
+  const chat = S.open;
+  if (!chat) return;
+  closeFloating();
+  document.querySelector('.send-dialog')?.remove();
+  const items = initial.slice(0, MAX_ATTACH);
+  let index = 0;
+  let quality = S.quality || 'medium';
+  const replyTo = S.replyTo?.id || null;
+
+  const stage = h('div', { class: 'sd-stage' });
+  const caption = h('input', {
+    class: 'sd-caption',
+    type: 'text',
+    placeholder: t('add_caption'),
+    maxlength: '4000',
+    oninput: (e) => {
+      items[index].caption = e.target.value;
+    },
+    onkeydown: (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        submit();
+      }
+    },
+  });
+  const strip = h('div', { class: 'sd-strip' });
+  const qualityRow = h('div', { class: 'sd-quality' });
+  const sendBtn = h('button', { class: 'send', title: t('send'), onclick: () => submit() }, icon('send'));
+  const counter = h('span', { class: 'sd-count' });
+  const overlay = h(
+    'div',
+    { class: 'send-dialog', role: 'dialog' },
+    h('div', { class: 'sd-head' }, h('button', { class: 'icon-btn', title: t('cancel'), onclick: () => close() }, icon('close')), h('span', { class: 'sd-title' }, currentTitle())),
+    stage,
+    h('div', { class: 'sd-bottom' }, caption, qualityRow, h('div', { class: 'sd-row' }, strip, h('div', { class: 'sd-send' }, counter, sendBtn))),
+  );
+
+  function currentTitle() {
+    return S.chats.find((c) => c.id === chat)?.title || '';
+  }
+
+  function close() {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey, true);
+  }
+
+  function onKey(e) {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    }
+  }
+
+  function render() {
+    if (!items.length) return close();
+    index = Math.min(index, items.length - 1);
+    const item = items[index];
+    stage.replaceChildren(previewEl(item, true));
+    caption.value = item.caption || '';
+    counter.textContent = items.length > 1 ? String(items.length) : '';
+    const visual = items.some((it) => it.as !== 'file');
+    qualityRow.replaceChildren(
+      ...(visual
+        ? [
+            h('span', {}, t('quality')),
+            ...QUALITIES.map((q) =>
+              h('button', { class: q === quality ? 'on' : '', onclick: () => { quality = q; S.quality = q; render(); } }, t(`quality_${q}`)),
+            ),
+          ]
+        : []),
+    );
+    strip.replaceChildren(
+      ...items.map((it, i) =>
+        h(
+          'div',
+          { class: `sd-thumb${i === index ? ' on' : ''}`, onclick: () => { index = i; render(); } },
+          previewEl(it),
+          h('button', { class: 'sd-remove', title: t('remove'), onclick: (e) => { e.stopPropagation(); items.splice(i, 1); render(); } }, icon('close')),
+        ),
+      ),
+      items.length < MAX_ATTACH
+        ? h('button', { class: 'sd-add', title: t('add_more'), onclick: () => addMore() }, icon('add'))
+        : null,
+    );
+    caption.focus();
+  }
+
+  async function addMore() {
+    try {
+      const files = await api.pickFiles({ media: items.every((it) => it.as !== 'file') });
+      for (const f of files) if (items.length < MAX_ATTACH) items.push(attachment(f, items.every((it) => it.as === 'file')));
+      index = items.length - 1;
+      render();
+    } catch (err) {
+      toast(errorText(err));
+    }
+  }
+
+  async function submit() {
+    if (!items.length) return;
+    const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim() }));
+    close();
+    if (S.replyTo?.id === replyTo) S.replyTo = null;
+    renderComposer();
+    setSending(chat, { label: t('uploading'), progress: 0 });
+    try {
+      await api.sendMedia({ chat, items: list, quality, replyTo });
+    } catch (err) {
+      setSending(chat, null);
+      toast(t('send_failed', { error: errorText(err) }));
+    }
+  }
+
+  document.addEventListener('keydown', onKey, true);
+  overlayRoot().append(overlay);
+  render();
+}
+
+// ------------------------------------------------------------------ Fortschritt beim Senden
+
+/** Karte über der Eingabe wie in der App: was gerade gesendet wird, mit Fortschritt. */
+function setSending(chat, value) {
+  if (value) S.sending.set(chat, { ...S.sending.get(chat), ...value });
+  else S.sending.delete(chat);
+  if (chat === S.open) renderSendingCard();
+}
+
+function renderSendingCard() {
+  const box = document.getElementById('sending-card');
+  if (!box) return;
+  const s = S.open && S.sending.get(S.open);
+  if (!s) {
+    box.replaceChildren();
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const pct = Math.round((s.progress || 0) * 100);
+  box.replaceChildren(
+    h('div', { class: 'sc-text' }, h('span', {}, s.label || t('sending')), h('span', { class: 'sc-pct' }, `${pct} %`)),
+    h('div', { class: 'wavy' }, h('i', { style: { width: `${pct}%` } })),
+  );
+}
+
+function onTransfer(ev) {
+  if (ev.kind === 'upload' && ev.chat) {
+    if (ev.done) setSending(ev.chat, { label: t('preparing'), progress: 0 });
+    else if (ev.total > 0) setSending(ev.chat, { label: t('uploading'), progress: ev.sent / ev.total });
+    return;
+  }
+  if (ev.kind === 'download' && ev.ref) {
+    const key = refKey(ev.ref);
+    if (ev.done) S.downloads.delete(key);
+    else S.downloads.set(key, ev.total > 0 ? ev.received / ev.total : 0);
+    for (const el of document.querySelectorAll(`[data-dl="${CSS.escape(key)}"]`)) el.style.width = `${Math.round((S.downloads.get(key) || 0) * 100)}%`;
+    for (const el of document.querySelectorAll(`[data-dl-wrap="${CSS.escape(key)}"]`)) el.hidden = !S.downloads.has(key);
+  }
+}
+
+/** Fortschritt und Ergebnis vom Handy (Umkodieren, Album …). */
+function onSendProgress(m) {
+  if (m.done) {
+    setSending(m.chat, null);
+    if (m.error) toast(t('send_failed', { error: m.error }));
+    return;
+  }
+  setSending(m.chat, { label: m.label, progress: m.progress });
+}
+
+const refKey = (ref) => (ref.message ? `m:${ref.message}` : `s:${ref.story}`);
+
+// ------------------------------------------------------------------ Dateien vom Handy
+
+/** Laufende Übertragung zum Computer als Balken im Element. */
+function downloadBar(ref) {
+  const key = refKey(ref);
+  return h('div', { class: 'dl-bar', 'data-dl-wrap': key, hidden: !S.downloads.has(key) }, h('i', { 'data-dl': key, style: { width: `${Math.round((S.downloads.get(key) || 0) * 100)}%` } }));
+}
+
+async function openMessageFile(m) {
+  try {
+    await api.openFile({ message: m.id }, m.file?.name || 'file');
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
+async function saveMessageFile(m) {
+  try {
+    if (m.kind === KIND.IMAGE) {
+      const data = await mediaBytes(m.id, { message: m.id });
+      const saved = await api.saveBytes(data, `MeshUp_${stamp(m.time)}.jpg`);
+      if (saved) toast(t('saved_to', { path: saved }));
+      return;
+    }
+    const saved = await api.saveFile({ message: m.id }, m.file?.name || 'file');
+    if (saved) toast(t('saved_to', { path: saved }));
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
+/** Datei liegt beim Empfänger noch nicht auf dem Handy: dort laden lassen. */
+async function fetchToPhone(m) {
+  try {
+    await api.rpc('download', { message: m.id });
+    toast(t('downloading_on_phone'));
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
+function stamp(time) {
+  const d = new Date(time || Date.now());
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+/** Bytes eines vom Handy geladenen Bildes (aus dem Zwischenspeicher der Oberfläche). */
+async function mediaBytes(key, params) {
+  await loadMedia(key, params);
+  const blob = S.blobs.get(key);
+  if (!blob) throw new Error(t('photo_unavailable'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function copyImageMessage(m) {
+  try {
+    await api.copyImage(await mediaBytes(m.id, { message: m.id }));
+    toast(t('image_copied'));
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
+// ------------------------------------------------------------------ Vollbild
+
+/** Fotos und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
+function galleryItems() {
+  return S.msgs.filter((m) => !m.deleted && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime))));
+}
+
+function openViewer(messageId) {
+  closeFloating();
+  document.querySelector('.viewer')?.remove();
+  let list = galleryItems();
+  let index = Math.max(0, list.findIndex((m) => m.id === messageId));
+  if (!list.length) return;
+  const body = h('div', { class: 'v-body' });
+  const info = h('div', { class: 'v-info' });
+  const tools = h('div', { class: 'v-tools' });
+  const prev = h('button', { class: 'v-nav prev', title: t('previous'), onclick: (e) => { e.stopPropagation(); go(-1); } }, icon('left'));
+  const next = h('button', { class: 'v-nav next', title: t('next'), onclick: (e) => { e.stopPropagation(); go(1); } }, icon('right'));
+  const overlay = h('div', { class: 'viewer', onclick: (e) => { if (e.target === overlay || e.target === body) close(); } }, h('div', { class: 'v-head' }, info, tools), body, prev, next);
+
+  function close() {
+    overlay.querySelector('video')?.pause();
+    overlay.remove();
+    document.removeEventListener('keydown', onKey, true);
+  }
+
+  function onKey(e) {
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowLeft') go(-1);
+    else if (e.key === 'ArrowRight') go(1);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function go(d) {
+    list = galleryItems();
+    const at = list.findIndex((m) => m.id === current.id);
+    const n = (at < 0 ? index : at) + d;
+    if (n < 0 || n >= list.length) return;
+    index = n;
+    show();
+  }
+
+  let current = list[index];
+  function show() {
+    current = list[index];
+    const m = current;
+    overlay.querySelector('video')?.pause();
+    prev.hidden = index === 0;
+    next.hidden = index === list.length - 1;
+    info.replaceChildren(h('b', {}, senderOf(m)), h('span', {}, fmtTime.format(m.time)));
+    const save = h('button', { class: 'icon-btn', title: t('save_as'), onclick: () => saveMessageFile(m) }, icon('download'));
+    const copy = m.kind === KIND.IMAGE ? h('button', { class: 'icon-btn', title: t('copy_image'), onclick: () => copyImageMessage(m) }, icon('copy')) : null;
+    tools.replaceChildren(...[copy, save, h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close'))].filter(Boolean));
+    if (m.kind === KIND.IMAGE) {
+      const img = h('img', { alt: '' });
+      body.replaceChildren(img);
+      loadMedia(m.id, { message: m.id }).then((url) => { if (current === m) img.src = url; }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+    } else {
+      const wait = h('div', { class: 'v-msg' }, h('div', { class: 'spinner' }), h('span', {}, t('loading_video')), downloadBar({ message: m.id }));
+      body.replaceChildren(wait);
+      api.mediaFile({ message: m.id }, m.file?.name || 'video.mp4')
+        .then(({ url }) => {
+          if (current !== m) return;
+          body.replaceChildren(h('video', { src: url, controls: true, autoplay: true }));
+        })
+        .catch((err) => { if (current === m) body.replaceChildren(h('div', { class: 'v-msg' }, errorText(err))); });
+    }
+  }
+
+  document.addEventListener('keydown', onKey, true);
+  overlayRoot().append(overlay);
+  show();
+}
+
+// ------------------------------------------------------------------ Sprachnachrichten aufnehmen
+
+/** Wie VoiceRecorder.kt: Pegel −50…0 dB auf 0…1, Spitzen je Balken auf 0…255. */
+function waveform(levels, bars = VOICE_BARS) {
+  const out = new Uint8Array(bars);
+  if (!levels.length) return out;
+  for (let i = 0; i < bars; i++) {
+    const from = Math.floor((i * levels.length) / bars);
+    const to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / bars));
+    let peak = 0;
+    for (let j = from; j < Math.min(to, levels.length); j++) peak = Math.max(peak, levels[j]);
+    out[i] = Math.max(0, Math.min(255, Math.round(peak * 255)));
+  }
+  return out;
+}
+
+function toBase64(bytesArray) {
+  let s = '';
+  for (const b of bytesArray) s += String.fromCharCode(b);
+  return btoa(s);
+}
+
+/** Aufnahme läuft: Leiste statt Eingabe mit Zeit, Abbrechen und Senden. */
+async function startRecording() {
+  if (S.recording || !S.open) return;
+  const chat = S.open;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch {
+    toast(t('mic_denied'));
+    return;
+  }
+  const ctx = new AudioContext();
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  const samples = new Float32Array(analyser.fftSize);
+  const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 24000 });
+  const chunks = [];
+  const levels = [];
+  const started = performance.now();
+  const rec = { chat, recorder, stream, ctx, started, levels, cancelled: false, replyTo: S.replyTo?.id || null };
+  S.recording = rec;
+  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.onstop = async () => {
+    clearInterval(rec.timer);
+    stream.getTracks().forEach((tr) => tr.stop());
+    ctx.close().catch(() => {});
+    S.recording = null;
+    renderComposer();
+    if (rec.cancelled) return;
+    const ms = Math.round(performance.now() - started);
+    if (ms < 700) {
+      toast(t('voice_too_short'));
+      return;
+    }
+    const blob = new Blob(chunks, { type: 'audio/webm' });
+    const data = new Uint8Array(await blob.arrayBuffer());
+    setSending(chat, { label: t('sending_voice'), progress: 0.5 });
+    try {
+      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, VOICE_MAX_MS), waveform: toBase64(waveform(levels)), replyTo: rec.replyTo });
+      if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
+      renderComposer();
+    } catch (err) {
+      toast(t('send_failed', { error: errorText(err) }));
+    } finally {
+      setSending(chat, null);
+    }
+  };
+  rec.timer = setInterval(() => {
+    analyser.getFloatTimeDomainData(samples);
+    let peak = 0;
+    for (const v of samples) peak = Math.max(peak, Math.abs(v));
+    const db = peak > 0 ? 20 * Math.log10(peak) : -100;
+    levels.push(Math.max(0, Math.min(1, (db + 50) / 50)));
+    const el = document.getElementById('rec-time');
+    if (el) el.textContent = duration(performance.now() - started);
+    const bars = document.getElementById('rec-level');
+    if (bars) bars.style.transform = `scaleX(${0.15 + levels[levels.length - 1] * 0.85})`;
+    if (performance.now() - started >= VOICE_MAX_MS) recorder.stop();
+  }, 100);
+  recorder.start(250);
+  renderComposer();
+}
+
+function stopRecording(cancel) {
+  const rec = S.recording;
+  if (!rec) return;
+  rec.cancelled = !!cancel;
+  if (rec.recorder.state !== 'inactive') rec.recorder.stop();
+}
+
+function recordingBar() {
+  return h(
+    'div',
+    { class: 'compose-row recording' },
+    h('button', { class: 'icon-btn', title: t('cancel'), onclick: () => stopRecording(true) }, icon('delete')),
+    h('div', { class: 'rec-box' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00'), h('div', { class: 'rec-level-wrap' }, h('i', { id: 'rec-level' }))),
+    h('button', { class: 'send', title: t('send'), onclick: () => stopRecording(false) }, icon('send')),
+  );
+}

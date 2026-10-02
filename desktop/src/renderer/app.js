@@ -9,7 +9,7 @@
 
 const api = window.meshup;
 const { t, parts, locale: LOCALE } = MeshI18n;
-const KIND = { TEXT: 0, IMAGE: 1, SYSTEM: 2, VOICE: 3, CALL: 4, FILE: 5, LOCATION: 6 };
+const KIND = { TEXT: 0, IMAGE: 1, SYSTEM: 2, VOICE: 3, CALL: 4, FILE: 5, LOCATION: 6, POLL: 7 };
 const STATUS = { PENDING: 0, SENT: 1, DELIVERED: 2, READ: 3, FAILED: 4 };
 const PAGE = 80;
 const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -53,6 +53,27 @@ const ICONS = {
   person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
   phone: 'M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5-4H7V4h9v14z',
   wifi: 'M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.24 4.24 0 0 0-6 0zm-4-4 2 2a7.07 7.07 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z',
+  attach: 'M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5a2.5 2.5 0 0 0 5 0V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z',
+  mic: 'M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z',
+  delete: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
+  image: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
+  doc: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+  poll: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z',
+  info: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z',
+  copy: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
+  download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+  edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
+  chatAdd: 'M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4v2z',
+  status: 'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm0-13a5 5 0 1 0 5 5 5 5 0 0 0-5-5z',
+  back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+  video: 'M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z',
+  open: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z',
+  left: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
+  right: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
+  block: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9A7.902 7.902 0 0 1 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1A7.902 7.902 0 0 1 20 12c0 4.42-3.58 8-8 8z',
+  timer: 'M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61 1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z',
+  add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+  text: 'M2.5 4v3h5v12h3V7h5V4h-13zm19 5h-9v3h3v7h3v-7h3V9z',
 };
 
 const LOGO =
@@ -83,6 +104,21 @@ const S = {
   media: new Map(),
   audio: null,
   layout: null,
+  // Erweiterungen (media.js, actions.js, panels.js)
+  editing: null,
+  sending: new Map(),
+  downloads: new Map(),
+  blobs: new Map(),
+  panel: null,
+  chatSearch: { query: '', hits: [] },
+  sideMode: 'chats',
+  searchHits: [],
+  stories: null,
+  contacts: null,
+  contactQuery: '',
+  quality: 'medium',
+  recording: null,
+  lastTyping: 0,
 };
 
 // ------------------------------------------------------------------ Hilfsfunktionen
@@ -152,7 +188,11 @@ function loadAvatar(id) {
 
 function loadMedia(key, params) {
   if (!S.media.has(key)) {
-    const p = api.rpc('media', params).then((r) => URL.createObjectURL(b64ToBlob(r.data, r.mime)));
+    const p = api.rpc('media', params).then((r) => {
+      const blob = b64ToBlob(r.data, r.mime);
+      S.blobs.set(key, blob);
+      return URL.createObjectURL(blob);
+    });
     p.catch(() => S.media.delete(key));
     S.media.set(key, p);
   }
@@ -245,6 +285,26 @@ function emojiCount(text) {
  */
 function errorText(e) {
   return String(e?.message ?? e).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
+}
+
+/** Wohin Dialoge und Vollbildansichten kommen. */
+function overlayRoot() {
+  return document.body;
+}
+
+/** Name des Absenders für Anzeigen außerhalb der Blase. */
+function senderOf(m) {
+  return m.outgoing ? t('you') : m.sender || '';
+}
+
+/** Nachricht in die Mitte holen und kurz aufleuchten lassen. */
+function scrollToMessage(id) {
+  const el = document.querySelector(`.msg[data-id="${CSS.escape(id)}"], .msg[data-ids~="${CSS.escape(id)}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.remove('flash');
+  void el.offsetWidth;
+  el.classList.add('flash');
 }
 
 function toast(text) {
@@ -360,6 +420,8 @@ function renderMain() {
 function renderSidebar() {
   const side = document.getElementById('sidebar');
   if (!side) return;
+  if (S.sideMode === 'contacts') return side.replaceChildren(...contactsSidebar());
+  if (S.sideMode === 'status') return side.replaceChildren(...statusSidebar());
   const st = S.app;
   const me = S.profile;
   const head = h(
@@ -367,6 +429,8 @@ function renderSidebar() {
     { class: 'side-head' },
     avatar(me?.avatarId, 40, me?.name || st.phone?.name, me?.key),
     h('h2', {}, t('chats')),
+    h('button', { class: 'icon-btn', title: t('status'), disabled: !st.connected, onclick: () => showStatus() }, icon('status')),
+    h('button', { class: 'icon-btn', title: t('new_chat'), disabled: !st.connected, onclick: () => showContacts() }, icon('chatAdd')),
     h('button', { class: 'icon-btn', title: t('menu'), onclick: (e) => openMainMenu(e.currentTarget) }, icon('more')),
   );
   const banner = st.connected
@@ -388,6 +452,7 @@ function renderSidebar() {
       value: S.query,
       oninput: (e) => {
         S.query = e.target.value;
+        searchMessages();
         renderChatList();
       },
     }),
@@ -401,6 +466,7 @@ function renderSidebar() {
   );
   side.replaceChildren(...[head, banner, search, filters, h('div', { class: 'chat-list', id: 'chat-list' })].filter(Boolean));
   renderChatList();
+  return undefined;
 }
 
 function openMainMenu(anchor) {
@@ -416,6 +482,9 @@ function openMainMenu(anchor) {
       h('div', {}, h('b', {}, phone?.name || t('phone')), ` · ${st.connected ? t('connected') : t('not_connected')}`),
       h('div', {}, t('this_computer', { name: st.name })),
     ),
+    st.connected ? h('button', { onclick: () => showContacts() }, t('new_chat')) : null,
+    st.connected ? h('button', { onclick: () => newGroup() }, t('new_group')) : null,
+    st.connected ? h('button', { onclick: () => showStatus() }, t('status')) : null,
     h('button', { onclick: () => { closeFloating(); document.getElementById('search')?.focus(); } }, t('search_chats')),
     h(
       'button',
@@ -470,9 +539,10 @@ function renderChatList() {
   const list = document.getElementById('chat-list');
   if (!list) return;
   const chats = visibleChats();
+  const hits = searchHitsEl();
   if (!chats.length) {
     const text = S.chats.length ? t('no_chats_found') : S.app.connected ? t('no_chats_yet') : t('chats_when_connected');
-    list.replaceChildren(h('div', { class: 'empty-list' }, text));
+    list.replaceChildren(...[hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
     return;
   }
   list.replaceChildren(
@@ -501,6 +571,7 @@ function renderChatList() {
       );
     }),
   );
+  if (hits) list.append(hits);
 }
 
 function welcome() {
@@ -534,14 +605,34 @@ function renderConversation() {
   const head = h(
     'div',
     { class: 'conv-head' },
-    avatar(chat?.avatarId, 40, chat?.title, chat?.id, chat?.group),
-    h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null),
+    h('div', { class: 'conv-who', title: chat?.group ? t('group_info') : t('contact_info'), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, chat?.group), h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null)),
+    h('button', { class: 'icon-btn', title: t('search_in_chat'), disabled: !S.app.connected, onclick: () => openPanel('search') }, icon('search')),
+    h('button', { class: 'icon-btn', title: t('menu'), disabled: !S.app.connected, onclick: (e) => openChatMenu(e.currentTarget) }, icon('more')),
   );
-  const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick });
+  const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
-  conv.replaceChildren(head, messages, toBottom, composer());
+  conv.replaceChildren(head, messages, toBottom, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), composer());
+  if (!conv.dataset.drop) {
+    conv.dataset.drop = '1';
+    wireDrop(conv);
+  }
   renderMessages(true);
   renderComposer();
+  renderSendingCard();
+  renderPanel();
+}
+
+/** Rechtsklick auf eine Nachricht: dasselbe Menü wie über ⌄. */
+function onMessagesContextMenu(e) {
+  const row = e.target.closest('.msg');
+  if (!row || e.target.closest('a, input, textarea')) return;
+  const id = e.target.closest('[data-mid]')?.dataset.mid || row.dataset.id;
+  const m = S.msgs.find((x) => x.id === id);
+  if (!m) return;
+  // Markierter Text: Kopieren wie gewohnt dem System überlassen.
+  if (String(window.getSelection() || '').trim()) return;
+  e.preventDefault();
+  openMessageMenu(m, null, { x: e.clientX, y: e.clientY });
 }
 
 function updateConversationHead() {
@@ -551,7 +642,7 @@ function updateConversationHead() {
   const chat = currentChat();
   const status = chat?.typing ? t('typing') : chat?.group ? t('group') : chat?.status || '';
   const who = head.querySelector('.who');
-  who.replaceChildren(h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null);
+  who?.replaceChildren(h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null);
 }
 
 // ------------------------------------------------------------------ Nachrichten
@@ -559,6 +650,7 @@ function updateConversationHead() {
 function onMessagesScroll(e) {
   const box = e.currentTarget;
   if (box.scrollTop < 160) loadMore();
+  S.atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const away = box.scrollHeight - box.scrollTop - box.clientHeight > 300;
   const btn = document.getElementById('to-bottom');
   if (btn) btn.hidden = !away;
@@ -612,71 +704,156 @@ function imageEl(m) {
   loadMedia(m.id, { message: m.id })
     .then((url) => {
       img.src = url;
-      box.onclick = () => openViewer(url);
+      box.onclick = () => openViewer(m.id);
     })
     .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable'))));
   return box;
 }
 
-function openViewer(url) {
-  const overlay = h('div', { class: 'viewer', onclick: () => overlay.remove() }, h('img', { src: url, alt: '' }));
-  document.body.append(overlay);
+/** Wellenform wie in der App (48 Balken, 0–255); ohne Daten gleichmäßig. */
+function waveBars(b64) {
+  let levels = [];
+  try {
+    if (b64) levels = Array.from(atob(b64), (c) => c.charCodeAt(0));
+  } catch {
+    levels = [];
+  }
+  if (!levels.length) levels = new Array(48).fill(60);
+  return h('div', { class: 'wave' }, levels.map((v) => h('i', { style: { height: `${Math.max(14, Math.round((v / 255) * 100))}%` } })));
 }
 
 function voiceEl(m) {
-  const fill = h('i');
+  const wave = waveBars(m.voice?.waveform);
+  const bars = [...wave.children];
   const dur = h('span', { class: 'dur' }, duration(m.voice?.ms));
   const btn = h('button', { class: 'play', title: t('play') }, icon('play'));
+  const paint = (p) => {
+    const n = Math.round(p * bars.length);
+    bars.forEach((b, i) => b.classList.toggle('on', i < n));
+  };
+  const load = async () => {
+    if (S.audio?.id === m.id) return S.audio.el;
+    S.audio?.el.pause();
+    const url = await loadMedia(m.id, { message: m.id });
+    const a = new Audio(url);
+    S.audio = { id: m.id, el: a };
+    a.ontimeupdate = () => {
+      paint(a.currentTime / (a.duration || 1));
+      dur.textContent = duration(a.currentTime * 1000);
+    };
+    a.onplay = () => btn.replaceChildren(icon('pause'));
+    a.onpause = () => btn.replaceChildren(icon('play'));
+    a.onended = () => {
+      paint(0);
+      dur.textContent = duration(m.voice?.ms);
+    };
+    return a;
+  };
   btn.onclick = async () => {
     try {
-      if (S.audio?.id === m.id) {
-        const a = S.audio.el;
-        if (a.paused) a.play();
-        else a.pause();
-        return;
-      }
-      S.audio?.el.pause();
-      const url = await loadMedia(m.id, { message: m.id });
-      const a = new Audio(url);
-      S.audio = { id: m.id, el: a };
-      a.ontimeupdate = () => {
-        fill.style.width = `${(a.currentTime / (a.duration || 1)) * 100}%`;
-        dur.textContent = duration(a.currentTime * 1000);
-      };
-      a.onplay = () => btn.replaceChildren(icon('pause'));
-      a.onpause = () => btn.replaceChildren(icon('play'));
-      a.onended = () => {
-        fill.style.width = '0';
-        dur.textContent = duration(m.voice?.ms);
-      };
-      a.play();
+      const a = await load();
+      if (a.paused) a.play();
+      else a.pause();
     } catch (e) {
       toast(t('voice_failed', { error: errorText(e) }));
     }
   };
-  return h('div', { class: 'voice' }, btn, h('div', { class: 'bar' }, fill), dur);
+  wave.onclick = async (e) => {
+    try {
+      const a = await load();
+      const r = wave.getBoundingClientRect();
+      const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const seek = () => {
+        a.currentTime = p * (a.duration || 0);
+      };
+      if (a.readyState >= 1) seek();
+      else a.onloadedmetadata = seek;
+      if (a.paused) a.play();
+    } catch (err) {
+      toast(t('voice_failed', { error: errorText(err) }));
+    }
+  };
+  const unplayed = !m.outgoing && m.voice && m.voice.played === false;
+  return h('div', { class: `voice${unplayed ? ' unplayed' : ''}` }, btn, wave, dur);
+}
+
+const isVideoFile = (m) => /^video\//.test(m.file?.mime || '');
+
+/** Wie weit eine eingehende Datei schon auf dem Handy ist (P2P), 0…1. */
+function phoneProgress(f) {
+  return f.chunks ? Math.min(1, (f.have || 0) / f.chunks) : 0;
 }
 
 function fileEl(m) {
   const f = m.file || {};
   const ext = (f.name || '').split('.').pop().slice(0, 4).toUpperCase() || t('file').toUpperCase();
+  const pct = Math.round(phoneProgress(f) * 100);
+  const state = f.complete ? '' : f.wanted ? t('phone_loading', { pct }) : t('not_on_phone');
+  const btn = (name, title, fn) => h('button', { class: 'icon-btn small', title, onclick: (e) => { e.stopPropagation(); fn(); } }, icon(name));
+  const actions = f.complete
+    ? [btn('open', t('open'), () => openMessageFile(m)), btn('download', t('save_as'), () => saveMessageFile(m))]
+    : f.wanted
+      ? []
+      : [btn('download', t('download_to_phone'), () => fetchToPhone(m))];
   return h(
     'div',
-    { class: 'attachment' },
+    { class: 'attachment', ondblclick: () => f.complete && openMessageFile(m) },
     h('div', { class: 'file-icon' }, ext),
-    h('div', { style: { minWidth: 0 } }, h('div', { class: 'a-name' }, f.name || t('file')), h('div', { class: 'a-sub' }, `${f.size ? bytes(f.size) : ''} · ${t('open_on_phone')}`)),
+    h(
+      'div',
+      { class: 'a-main' },
+      h('div', { class: 'a-name', title: f.name || '' }, f.name || t('file')),
+      h('div', { class: 'a-sub' }, [f.size ? bytes(f.size) : '', state].filter(Boolean).join(' · ')),
+      !f.complete && f.wanted ? h('div', { class: 'dl-bar phone' }, h('i', { style: { width: `${pct}%` } })) : null,
+      downloadBar({ message: m.id }),
+    ),
+    h('div', { class: 'a-actions' }, actions),
   );
+}
+
+function videoEl(m) {
+  const f = m.file || {};
+  const ratio = f.w > 0 && f.h > 0 ? Math.min(1.9, Math.max(0.6, f.w / f.h)) : 16 / 9;
+  const img = h('img', { alt: '' });
+  const pct = Math.round(phoneProgress(f) * 100);
+  const badge = f.complete ? icon('play') : f.wanted ? h('span', { class: 'pct' }, `${pct}%`) : icon('download');
+  const box = h(
+    'div',
+    {
+      class: 'image video',
+      style: { width: '330px', maxWidth: '100%', aspectRatio: String(ratio) },
+      title: f.complete ? t('play') : f.wanted ? t('phone_loading', { pct }) : t('download_to_phone'),
+      onclick: () => (f.complete ? openViewer(m.id) : f.wanted ? null : fetchToPhone(m)),
+    },
+    img,
+    h('div', { class: 'play-badge' }, badge),
+    h('div', { class: 'video-meta' }, icon('video'), h('span', {}, [f.ms ? duration(f.ms) : '', f.size ? bytes(f.size) : ''].filter(Boolean).join(' · '))),
+  );
+  if (f.thumb) loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }).then((url) => { img.src = url; }).catch(() => {});
+  return box;
 }
 
 function locationEl(m) {
   const loc = m.location;
   const url = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=16/${loc.lat}/${loc.lon}`;
+  const map = h('a', { class: 'map', href: '#', 'data-url': url, title: t('open_in_osm') }, icon('place'));
+  // Live-Standorte wandern – die Kachel hängt an der Position.
+  const key = `${m.id}#map#${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
+  loadMedia(key, { message: m.id, map: true, w: 640, h: 300 })
+    .then((src) => {
+      map.classList.add('has-image');
+      map.replaceChildren(h('img', { src, alt: '' }), h('span', { class: `map-pin${loc.live ? ' live' : ''}` }, icon('place')), h('span', { class: 'map-attr' }, '© OpenStreetMap'));
+    })
+    .catch(() => {});
+  const sub = loc.live
+    ? t('updated_at', { time: fmtTime.format(loc.updated || m.time) })
+    : `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}`;
   return h(
     'div',
     { class: 'location' },
-    h('a', { class: 'map', href: '#', 'data-url': url, title: t('open_in_osm') }, icon('place')),
-    loc.live ? h('div', { class: 'live' }, t('live_location_until', { time: fmtTime.format(loc.until) })) : h('div', {}, t('location')),
-    h('div', { class: 'compose-hint', style: { textAlign: 'left' } }, `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}`),
+    map,
+    loc.live ? h('div', { class: 'live' }, h('span', { class: 'live-dot' }), t('live_location_until', { time: fmtTime.format(loc.until) })) : h('div', { class: 'loc-title' }, t('location')),
+    h('div', { class: 'compose-hint left' }, sub),
   );
 }
 
@@ -739,26 +916,40 @@ function openReactions(m, anchor) {
 }
 
 function actionsEl(m) {
-  if (m.deleted || m.kind === KIND.CALL) return h('div', { class: 'actions' });
+  if (m.kind === KIND.CALL || m.id.startsWith('pending-')) return h('div', { class: 'actions' });
+  const more = h('button', { title: t('more_options') }, icon('down'));
+  more.onclick = (e) => {
+    e.stopPropagation();
+    openMessageMenu(m, more);
+  };
+  if (m.deleted) return h('div', { class: 'actions' }, more);
   const react = h('button', { title: t('react') }, icon('emoji'));
   react.onclick = (e) => {
     e.stopPropagation();
     openReactions(m, react);
   };
   const reply = h('button', { title: t('reply') }, icon('reply'));
-  reply.onclick = () => {
-    S.replyTo = m;
-    renderComposer();
-    document.getElementById('input')?.focus();
-  };
-  return h('div', { class: 'actions' }, m.outgoing ? [react, reply] : [reply, react]);
+  reply.onclick = () => startReply(m);
+  return h('div', { class: 'actions' }, m.outgoing ? [more, react, reply] : [reply, react, more]);
 }
 
 function bubbleEl(m, showSender) {
   const bubble = h('div', { class: 'bubble' });
   if (showSender) bubble.append(senderEl(m));
   if (m.forwarded && !m.deleted) bubble.append(h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')));
-  if (m.reply && !m.deleted) bubble.append(quoteEl(m.reply));
+  if (m.story && !m.deleted) bubble.append(quoteEl({ sender: t('status'), text: t('status_reply') }));
+  if (m.reply && !m.deleted) {
+    const q = quoteEl(m.reply);
+    if (m.reply.id) {
+      q.classList.add('clickable');
+      q.title = t('jump_to_message');
+      q.onclick = (e) => {
+        e.stopPropagation();
+        jumpTo(S.open, m.reply.id);
+      };
+    }
+    bubble.append(q);
+  }
   const caption = (text) => h('div', { class: 'text' }, textWithLinks(text), h('span', { class: 'meta-space' }));
   if (m.deleted) {
     bubble.append(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), h('span', { class: 'meta-space' })), metaEl(m));
@@ -768,10 +959,17 @@ function bubbleEl(m, showSender) {
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.VOICE) {
     bubble.append(voiceEl(m), metaEl(m));
+  } else if (m.kind === KIND.FILE && isVideoFile(m)) {
+    bubble.append(videoEl(m));
+    if (m.text) bubble.append(caption(m.text), metaEl(m));
+    else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE) {
     bubble.append(fileEl(m));
     if (m.text) bubble.append(caption(m.text));
     bubble.append(metaEl(m));
+  } else if (m.kind === KIND.POLL && m.poll) {
+    bubble.classList.add('wide');
+    bubble.append(pollEl(m), metaEl(m));
   } else if (m.kind === KIND.LOCATION && m.location) {
     bubble.append(locationEl(m), metaEl(m));
   } else if (m.kind === KIND.CALL) {
@@ -803,6 +1001,36 @@ function groupable(m) {
   return m && !m.system && m.kind !== KIND.CALL;
 }
 
+/** Album-Kachel: Foto oder Video, Klick öffnet die Vollbildansicht an dieser Stelle. */
+function albumTile(m, more) {
+  const img = h('img', { alt: '' });
+  const video = m.kind === KIND.FILE;
+  const tile = h('div', { class: 'tile', 'data-mid': m.id, onclick: () => (video && !m.file?.complete ? fetchToPhone(m) : openViewer(m.id)) }, img);
+  if (video) tile.append(h('div', { class: 'play-badge small' }, m.file?.complete ? icon('play') : icon('download')));
+  if (more) tile.append(h('div', { class: 'more' }, `+${more}`));
+  const p = video ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
+  p?.then((url) => { img.src = url; }).catch(() => {});
+  return tile;
+}
+
+/** Mehrere Fotos/Videos zusammen gesendet: Raster wie in der App (ab vier 2×2 mit „+N“). */
+function albumBubble(list, showSender) {
+  const first = list[0];
+  const last = list[list.length - 1];
+  const bubble = h('div', { class: 'bubble album' });
+  if (showSender) bubble.append(senderEl(first));
+  if (first.forwarded) bubble.append(h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')));
+  const shown = list.slice(0, 4);
+  const extra = list.length - shown.length;
+  bubble.append(h('div', { class: `album-grid n${Math.min(4, list.length)}` }, shown.map((m, i) => albumTile(m, i === 3 && extra > 0 ? extra : 0))));
+  const captionText = list.map((m) => m.text).find(Boolean);
+  if (captionText) bubble.append(h('div', { class: 'text' }, textWithLinks(captionText), h('span', { class: 'meta-space' })), metaEl(last));
+  else bubble.append(metaEl(last, true));
+  const reactions = reactionsEl(first);
+  if (reactions) bubble.append(reactions);
+  return bubble;
+}
+
 function messageEls() {
   const chat = currentChat();
   const group = !!chat?.group;
@@ -810,7 +1038,9 @@ function messageEls() {
   const out = [];
   if (S.hasMore) out.push(h('div', { class: 'load-more' }, S.loadingMore ? t('loading_older') : ''));
   let prev = null;
-  for (const m of S.msgs) {
+  const visualAlbum = (m) => m.album && !m.deleted && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)));
+  for (let i = 0; i < S.msgs.length; i++) {
+    const m = S.msgs[i];
     const newDay = !prev || !sameDay(prev.time, m.time);
     if (newDay) out.push(h('div', { class: 'day' }, h('span', {}, dayHeader(m.time))));
     if (m.system) {
@@ -818,19 +1048,31 @@ function messageEls() {
       prev = m;
       continue;
     }
+    // Teile eines Albums hintereinander zusammenfassen.
+    let album = null;
+    if (visualAlbum(m)) {
+      album = [m];
+      while (i + 1 < S.msgs.length && visualAlbum(S.msgs[i + 1]) && S.msgs[i + 1].album.id === m.album.id && S.msgs[i + 1].senderKey === m.senderKey) album.push(S.msgs[++i]);
+      if (album.length < 2) album = null;
+    }
     const first = newDay || !groupable(prev) || !groupable(m) || prev.senderKey !== m.senderKey || prev.outgoing !== m.outgoing;
-    const row = h('div', { class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}`, 'data-id': m.id });
+    const row = h('div', {
+      class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}`,
+      'data-id': m.id,
+      'data-ids': album ? album.map((x) => x.id).join(' ') : null,
+    });
     if (group && !m.outgoing) {
       // Profilbild nur, wenn es einen Einzelchat mit dem Absender gibt (dort kennt das Handy das Bild).
       row.append(h('div', { class: 'gutter' }, first ? avatar(directAvatars.get(m.senderKey), 28, m.sender, m.senderKey) : null));
     }
     const count = plainText(m) ? emojiCount(m.text) : 0;
-    const content = count ? bigEmojiEl(m, count, group && first && !m.outgoing) : bubbleEl(m, group && first && !m.outgoing);
+    const showSender = group && first && !m.outgoing;
+    const content = album ? albumBubble(album, showSender) : count ? bigEmojiEl(m, count, showSender) : bubbleEl(m, showSender);
     const actions = actionsEl(m);
     if (m.outgoing) row.append(actions, content);
     else row.append(content, actions);
     out.push(row);
-    prev = m;
+    prev = album ? album[album.length - 1] : m;
   }
   return out;
 }
@@ -843,7 +1085,17 @@ function renderMessages(toBottom = false) {
   box.replaceChildren(...messageEls());
   if (toBottom || nearBottom) box.scrollTop = box.scrollHeight;
   else box.scrollTop = box.scrollHeight - fromBottom;
+  S.atBottom = toBottom || nearBottom;
 }
+
+// Bilder laden nach dem Scrollen: Wer unten war, bleibt unten.
+document.addEventListener(
+  'load',
+  (e) => {
+    if (e.target.tagName === 'IMG' && S.atBottom && e.target.closest('#messages')) scrollToBottom();
+  },
+  true,
+);
 
 /** Neue Seite vom Handy (die neuesten n) in die geladene Liste einsortieren. */
 function mergeLatest(list) {
@@ -861,11 +1113,15 @@ async function openChat(id) {
   closeFloating();
   if (S.open !== id) {
     const input = document.getElementById('input');
-    if (S.open && input) S.drafts.set(S.open, input.value);
+    if (S.open && input && !S.editing) S.drafts.set(S.open, input.value);
+    stopTyping();
+    stopRecording(true);
     S.open = id;
     S.msgs = [];
     S.hasMore = false;
     S.replyTo = null;
+    S.editing = null;
+    S.chatSearch = { query: '', hits: [] };
     renderChatList();
     renderConversation();
   }
@@ -884,7 +1140,11 @@ async function openChat(id) {
 function closeChat() {
   if (!S.open) return;
   const input = document.getElementById('input');
-  if (input) S.drafts.set(S.open, input.value);
+  if (input && !S.editing) S.drafts.set(S.open, input.value);
+  stopTyping();
+  stopRecording(true);
+  S.editing = null;
+  S.panel = null;
   S.open = null;
   S.msgs = [];
   if (S.app.connected) api.rpc('close').catch(() => {});
@@ -926,41 +1186,105 @@ function renderComposer() {
   const box = document.getElementById('composer');
   if (!box) return;
   const connected = S.app.connected;
+  if (S.recording && S.recording.chat === S.open) {
+    box.replaceChildren(recordingBar());
+    return;
+  }
   const input = h('textarea', {
     id: 'input',
     rows: 1,
     placeholder: connected ? t('message_placeholder') : t('composer_waiting'),
     disabled: !connected,
-    oninput: (e) => autosize(e.target),
+    oninput: (e) => {
+      autosize(e.target);
+      onInputChanged(e.target.value);
+    },
+    onpaste: (e) => onPaste(e),
     onkeydown: (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        send();
+        if (S.editing) saveEdit(input.value);
+        else send();
+      } else if (e.key === 'ArrowUp' && !input.value && !S.editing) {
+        // Wie bei WhatsApp: ↑ im leeren Feld bearbeitet die letzte eigene Nachricht.
+        const last = [...S.msgs].reverse().find((x) => x.outgoing && x.canEdit);
+        if (last) {
+          e.preventDefault();
+          startEdit(last);
+        }
       }
     },
   });
-  input.value = S.drafts.get(S.open) || '';
+  input.value = S.editing ? S.editing.text || '' : S.drafts.get(S.open) || '';
   const emojiBtn = h('button', { class: 'icon-btn', title: t('emoji'), disabled: !connected }, icon('emoji'));
   emojiBtn.onclick = (e) => {
     e.stopPropagation();
     toggleEmojiPanel(input);
   };
-  const reply = S.replyTo
-    ? h(
-        'div',
-        { class: 'reply-bar' },
-        quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo) }),
-        h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
-      )
-    : null;
-  const row = h(
-    'div',
-    { class: 'compose-row' },
-    h('div', { class: 'compose-box' }, emojiBtn, input),
-    h('button', { class: 'send', title: t('send'), disabled: !connected, onclick: () => send() }, icon('send')),
-  );
-  box.replaceChildren(...[reply, row].filter(Boolean));
+  const attachBtn = h('button', { class: 'icon-btn', title: t('attach'), disabled: !connected || !!S.editing }, icon('attach'));
+  attachBtn.onclick = (e) => {
+    e.stopPropagation();
+    openAttachMenu(attachBtn);
+  };
+  let top = null;
+  if (S.editing) {
+    top = h(
+      'div',
+      { class: 'reply-bar edit' },
+      h('div', { class: 'quote' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, S.editing.text || '')),
+      h('button', { class: 'icon-btn', title: t('cancel_edit'), onclick: () => { S.editing = null; renderComposer(); } }, icon('close')),
+    );
+  } else if (S.replyTo) {
+    top = h(
+      'div',
+      { class: 'reply-bar' },
+      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo) }),
+      h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
+    );
+  }
+  const action = h('button', { class: 'send', id: 'send-btn', disabled: !connected });
+  const update = () => {
+    const mic = !input.value.trim() && !S.editing;
+    action.replaceChildren(icon(mic ? 'mic' : S.editing ? 'check' : 'send'));
+    action.title = mic ? t('record_voice') : S.editing ? t('save') : t('send');
+    action.onclick = mic ? () => startRecording() : () => (S.editing ? saveEdit(input.value) : send());
+  };
+  input.addEventListener('input', update);
+  update();
+  const row = h('div', { class: 'compose-row' }, h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);
+  box.replaceChildren(...[top, row].filter(Boolean));
   requestAnimationFrame(() => autosize(input));
+}
+
+function openAttachMenu(anchor) {
+  closeFloating();
+  const item = (name, label, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
+  const menu = h(
+    'div',
+    { class: 'menu with-icons attach-menu' },
+    item('image', t('photos_videos'), () => pickAndSend(false)),
+    item('doc', t('document'), () => pickAndSend(true)),
+    item('poll', t('poll'), () => pollDialog()),
+  );
+  placeNear(menu, anchor, true);
+}
+
+/** Tipp-Signal wie in der App: höchstens alle 3 s „tippt“, beim Leeren „fertig“. */
+function onInputChanged(text) {
+  if (!S.open || !S.app.connected || S.editing) return;
+  const now = Date.now();
+  if (text.trim() && now - S.lastTyping > 3000) {
+    S.lastTyping = now;
+    api.rpc('typing', { chat: S.open, typing: true }).catch(() => {});
+  } else if (!text.trim() && S.lastTyping) {
+    stopTyping();
+  }
+}
+
+function stopTyping() {
+  if (!S.lastTyping || !S.open) return;
+  S.lastTyping = 0;
+  if (S.app.connected) api.rpc('typing', { chat: S.open, typing: false }).catch(() => {});
 }
 
 function replyText(m) {
@@ -1013,6 +1337,7 @@ async function send() {
   input.value = '';
   S.drafts.delete(chat);
   S.replyTo = null;
+  stopTyping();
   closeFloating();
   // Sofort anzeigen; die echte Nachricht kommt gleich mit dem nächsten Ereignis vom Handy.
   S.msgs = [...S.msgs, { id: `pending-${Date.now()}`, outgoing: true, sender: t('you'), senderKey: '', kind: KIND.TEXT, text, time: Date.now(), status: STATUS.PENDING, reactions: [] }];
@@ -1063,7 +1388,11 @@ async function loadAll() {
 }
 
 function onEvent(m) {
-  if (m.e === 'chats') onChats(m.chats);
+  if (m.e === 'progress') onSendProgress(m);
+  else if (m.e === 'stories') {
+    S.stories = m.authors;
+    if (S.sideMode === 'status') renderSidebar();
+  } else if (m.e === 'chats') onChats(m.chats);
   else if (m.e === 'messages' && m.chat === S.open) {
     mergeLatest(m.messages);
     renderMessages();
@@ -1102,9 +1431,19 @@ document.addEventListener('keydown', (e) => {
       document.querySelectorAll('.viewer, .overlay').forEach((el) => el.remove());
     } else if (document.querySelector('.popover, .menu, .emoji-panel')) {
       closeFloating();
+    } else if (S.recording) {
+      stopRecording(true);
+    } else if (S.editing) {
+      S.editing = null;
+      renderComposer();
     } else if (S.replyTo) {
       S.replyTo = null;
       renderComposer();
+    } else if (S.panel) {
+      closePanel();
+    } else if (S.sideMode !== 'chats') {
+      S.sideMode = 'chats';
+      renderSidebar();
     } else {
       closeChat();
     }
@@ -1127,6 +1466,7 @@ setInterval(() => {
 (async () => {
   api.onState(onState);
   api.onEvent(onEvent);
+  api.onTransfer(onTransfer);
   api.onOpenChat((id) => openChat(id));
   api.onFocus((focused) => {
     S.focused = focused;

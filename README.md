@@ -120,7 +120,12 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 
 **Am Computer (MeshUp Desktop)**
 - Electron-App unter [`desktop/`](desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
-  koppeln, dann Chats lesen und schreiben, reagieren, Fotos und Sprachnachrichten ansehen
+  koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,
+  weiterleiten; **Fotos, Videos und Dateien senden** (auswählen, hineinziehen oder **mit Strg+V
+  aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
+  Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Status ansehen und posten
+- **Symbol im Infobereich** (Windows, Linux) mit Punkt bei Ungelesenen; Schließen lässt MeshUp
+  im Hintergrund weiterlaufen. Anrufe bleiben auf dem Handy
 - Kein Server: Das Handy verbindet sich im selben Netz (WLAN/VPN) Noise-verschlüsselt mit
   dem Computer und findet ihn per mDNS wieder; die Chats bleiben auf dem Handy
 

@@ -1,0 +1,849 @@
+'use strict';
+/* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar,
+   renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration */
+
+/*
+ * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt bzw. Gruppe mit
+ * Mitgliedern), Suche im Chat und über alle Chats, neuer Chat, neue Gruppe und der Status.
+ */
+
+const TIMERS = [0, 24 * 3600000, 7 * 24 * 3600000, 90 * 24 * 3600000];
+const STORY_BACKGROUNDS = ['#0078D4', '#7B47B8', '#1F7A72', '#B23A6B', '#E65100', '#2E7D4F', '#37474F', '#C2185B', '#5C6BC0', '#8D6E63'];
+const STORY_SHOW_MS = 6000;
+const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
+
+function timerLabel(ms) {
+  if (!ms) return t('off');
+  if (ms === TIMERS[1]) return t('timer_24h');
+  if (ms === TIMERS[2]) return t('timer_7d');
+  return t('timer_90d');
+}
+
+/** Kurz-ID in Vierergruppen wie in der App: „B140 A32E 852A F634“. */
+function shortIdText(id) {
+  return String(id || '').toUpperCase().replace(/(.{4})(?=.)/g, '$1 ');
+}
+
+// ------------------------------------------------------------------ Menü im Chatkopf
+
+function openChatMenu(anchor) {
+  closeFloating();
+  const c = currentChat();
+  if (!c) return;
+  const item = (label, fn, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); fn(); } }, label);
+  const set = (params) => api.rpc('chatSet', { chat: c.id, ...params }).catch((e) => toast(errorText(e)));
+  const items = [
+    item(c.group ? t('group_info') : t('contact_info'), () => openPanel('info')),
+    item(t('search_in_chat'), () => openPanel('search')),
+    item(c.muted ? t('unmute') : t('mute'), () => set({ muted: !c.muted })),
+    item(c.pinned ? t('unpin') : t('pin'), () => set({ pinned: !c.pinned })),
+    item(c.favorite ? t('remove_favorite') : t('add_favorite'), () => set({ favorite: !c.favorite })),
+  ];
+  if (!c.group || (c.active && c.admin)) items.push(item(t('disappearing'), () => timerDialog(c)));
+  items.push(item(t('clear_chat'), () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true));
+  if (!c.group) {
+    items.push(item(c.blocked ? t('unblock') : t('block'), () => blockDialog(c), !c.blocked));
+  } else if (c.active) {
+    items.push(item(t('leave_group'), () => dialog({ title: t('leave_group_title', { name: c.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).catch((e) => toast(errorText(e))) }), true));
+  }
+  items.push(
+    item(t('delete_chat'), () => dialog({ title: t('delete_chat_title'), text: t('delete_chat_text'), confirm: t('delete_chat'), danger: true, onConfirm: () => api.rpc('deleteChat', { chat: c.id }).then(() => closeChatAfterDelete(c.id)).catch((e) => toast(errorText(e))) }), true),
+  );
+  placeNear(h('div', { class: 'menu' }, items), anchor, false);
+}
+
+function closeChatAfterDelete(id) {
+  if (S.open !== id) return;
+  S.open = null;
+  S.msgs = [];
+  S.panel = null;
+  renderMain();
+}
+
+function blockDialog(c) {
+  dialog({
+    title: c.blocked ? t('unblock_title', { name: c.title }) : t('block_title', { name: c.title }),
+    text: c.blocked ? t('unblock_text') : t('block_text'),
+    confirm: c.blocked ? t('unblock') : t('block'),
+    danger: !c.blocked,
+    onConfirm: () => api.rpc('block', { key: c.peerKey, blocked: !c.blocked }).catch((e) => toast(errorText(e))),
+  });
+}
+
+function timerDialog(c) {
+  let value = c.disappearing || 0;
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog', role: 'dialog' },
+      h('h3', {}, t('disappearing')),
+      h('p', {}, t('disappearing_text')),
+      h('div', { class: 'radio-list' }, TIMERS.map((ms) => h('label', { class: 'radio-row' }, h('input', { type: 'radio', name: 'timer', checked: ms === value, onchange: () => { value = ms; } }), h('span', {}, timerLabel(ms))))),
+      h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel')), h('button', { onclick: () => { overlay.remove(); api.rpc('chatSet', { chat: c.id, disappearing: value }).catch((e) => toast(errorText(e))); } }, t('ok'))),
+    ),
+  );
+  overlayRoot().append(overlay);
+}
+
+// ------------------------------------------------------------------ Leiste rechts
+
+function openPanel(kind) {
+  S.panel = kind;
+  S.chatSearch = { query: '', hits: [] };
+  renderPanel();
+  if (kind === 'search') setTimeout(() => document.getElementById('chat-search')?.focus(), 0);
+}
+
+function closePanel() {
+  S.panel = null;
+  renderPanel();
+}
+
+/** Info bzw. Suche neben dem Gespräch (wie WhatsApp am Computer). */
+async function renderPanel() {
+  const app = document.querySelector('.app');
+  let panel = document.getElementById('panel');
+  if (!S.panel || !S.open) {
+    panel?.remove();
+    app?.classList.remove('with-panel');
+    return;
+  }
+  if (!panel) {
+    panel = h('aside', { class: 'panel', id: 'panel' });
+    app?.append(panel);
+  }
+  app?.classList.add('with-panel');
+  if (S.panel === 'search') {
+    renderSearchPanel(panel);
+    return;
+  }
+  const chat = S.open;
+  panel.replaceChildren(panelHead(currentChat()?.group ? t('group_info') : t('contact_info')), h('div', { class: 'panel-body' }, h('div', { class: 'spinner center' })));
+  try {
+    const info = await api.rpc('chatInfo', { chat });
+    if (S.open !== chat || S.panel !== 'info') return;
+    panel.replaceChildren(panelHead(info.group ? t('group_info') : t('contact_info')), info.group ? groupInfoEl(info) : contactInfoEl(info));
+  } catch (e) {
+    panel.replaceChildren(panelHead(t('contact_info')), h('div', { class: 'panel-body empty-list' }, errorText(e)));
+  }
+}
+
+function panelHead(title) {
+  return h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('close'), onclick: closePanel }, icon('close')), h('h3', {}, title));
+}
+
+function contactInfoEl(info) {
+  const c = currentChat();
+  const name = info.alias || info.name || c?.title || '';
+  return h(
+    'div',
+    { class: 'panel-body' },
+    h(
+      'div',
+      { class: 'info-hero' },
+      avatar(info.avatarId, 200, name, info.key),
+      h('h2', {}, name),
+      info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
+      h('div', { class: 'info-id' }, shortIdText(info.shortId)),
+      h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
+    ),
+    info.about ? h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('about')), h('div', {}, info.about)) : null,
+    h('div', { class: 'info-card' }, h('button', { class: 'info-action', onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing)))),
+    info.groups?.length
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h('div', { class: 'info-label' }, t('groups_in_common', { count: info.groups.length })),
+          info.groups.map((g) => h('button', { class: 'member-row', onclick: () => openChat(g.id) }, avatar(g.avatarId, 40, g.title, g.id, true), h('span', {}, g.title || t('group')))),
+        )
+      : null,
+    h('div', { class: 'info-card' }, h('button', { class: 'info-action danger', onclick: () => blockDialog({ ...c, blocked: info.blocked }) }, icon('block'), h('span', {}, info.blocked ? t('unblock') : t('block')))),
+  );
+}
+
+function groupInfoEl(info) {
+  const c = currentChat();
+  const members = [...info.members].sort((a, b) => (b.me - a.me) || (b.admin - a.admin) || a.name.localeCompare(b.name));
+  return h(
+    'div',
+    { class: 'panel-body' },
+    h(
+      'div',
+      { class: 'info-hero' },
+      avatar(info.avatarId, 200, info.title, c?.id, true),
+      h('h2', {}, info.title),
+      h('div', { class: 'info-sub' }, t('group_members', { count: info.members.length })),
+      info.admin && info.active ? h('button', { class: 'link-btn', onclick: () => renameDialog(c, info.title) }, t('rename_group')) : null,
+    ),
+    h('div', { class: 'info-card' }, h('button', { class: 'info-action', disabled: !(info.admin && info.active), onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing)))),
+    h(
+      'div',
+      { class: 'info-card' },
+      h('div', { class: 'info-label' }, t('group_members', { count: info.members.length })),
+      info.admin && info.active ? h('button', { class: 'member-row add', onclick: () => addMembersDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members'))) : null,
+      members.map((mm) => {
+        const row = h(
+          'div',
+          { class: 'member-row' },
+          avatar(mm.avatarId, 40, mm.name, mm.key),
+          h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name), mm.about ? h('div', { class: 'info-sub' }, mm.about) : null),
+          mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
+        );
+        if (info.admin && info.active && !mm.me) {
+          row.classList.add('clickable');
+          row.onclick = (e) => memberMenu(c, mm, e.currentTarget);
+        }
+        return row;
+      }),
+    ),
+    info.active
+      ? h('div', { class: 'info-card' }, h('button', { class: 'info-action danger', onclick: () => dialog({ title: t('leave_group_title', { name: info.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).then(() => renderPanel()).catch((e) => toast(errorText(e))) }) }, icon('back'), h('span', {}, t('leave_group'))))
+      : h('div', { class: 'info-card info-sub' }, t('not_a_member')),
+  );
+}
+
+function memberMenu(c, mm, anchor) {
+  closeFloating();
+  const run = (params) => api.rpc('group', { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
+  placeNear(
+    h(
+      'div',
+      { class: 'menu' },
+      h('button', { onclick: () => { closeFloating(); run({ action: 'admin', key: mm.key, admin: !mm.admin }); } }, mm.admin ? t('dismiss_admin') : t('make_admin')),
+      h('button', { class: 'danger', onclick: () => { closeFloating(); dialog({ title: t('remove_member_title', { name: mm.name }), text: '', confirm: t('remove'), danger: true, onConfirm: () => run({ action: 'remove', key: mm.key }) }); } }, t('remove_member')),
+    ),
+    anchor,
+    false,
+  );
+}
+
+function renameDialog(c, current) {
+  const input = h('input', { type: 'text', class: 'field', value: current, maxlength: '80' });
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h('div', { class: 'dialog', role: 'dialog' }, h('h3', {}, t('rename_group')), input, h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel')), h('button', { onclick: () => { overlay.remove(); api.rpc('group', { chat: c.id, action: 'rename', name: input.value }).then(() => renderPanel()).catch((e) => toast(errorText(e))); } }, t('ok')))),
+  );
+  overlayRoot().append(overlay);
+  input.focus();
+  input.select();
+}
+
+async function addMembersDialog(c, info) {
+  try {
+    const { contacts } = await api.rpc('contacts');
+    const inGroup = new Set(info.members.map((m) => m.key));
+    pickContacts(t('add_members'), contacts.filter((x) => !inGroup.has(x.key) && !x.blocked), async (keys) => {
+      await api.rpc('group', { chat: c.id, action: 'add', keys });
+      renderPanel();
+    });
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Kontakte auswählen (Gruppe anlegen, Mitglieder hinzufügen). */
+function pickContacts(title, contacts, onDone, confirmLabel = t('add')) {
+  const chosen = new Set();
+  let query = '';
+  const list = h('div', { class: 'pick-list' });
+  const okBtn = h('button', { class: 'send', title: confirmLabel, disabled: true }, icon('check'));
+  const search = h('input', { type: 'search', placeholder: t('search'), oninput: (e) => { query = e.target.value.trim().toLowerCase(); render(); } });
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h('div', { class: 'dialog pick', role: 'dialog' }, h('div', { class: 'pick-head' }, h('h3', {}, title), h('button', { class: 'icon-btn', onclick: () => overlay.remove() }, icon('close'))), h('label', { class: 'search' }, icon('search'), search), list, h('div', { class: 'pick-footer on' }, h('span', { class: 'pick-names' }), okBtn)),
+  );
+  function render() {
+    const visible = contacts.filter((x) => !query || x.name.toLowerCase().includes(query));
+    list.replaceChildren(
+      ...(visible.length
+        ? visible.map((x) =>
+            h(
+              'label',
+              { class: `pick-row${chosen.has(x.key) ? ' on' : ''}` },
+              h('input', { type: 'checkbox', checked: chosen.has(x.key), onchange: (e) => { if (e.target.checked) chosen.add(x.key); else chosen.delete(x.key); render(); } }),
+              avatar(x.avatarId, 40, x.name, x.key),
+              h('span', { class: 'pick-title' }, x.name, x.about ? h('small', {}, x.about) : null),
+            ),
+          )
+        : [h('div', { class: 'empty-list' }, t('no_contacts'))]),
+    );
+    overlay.querySelector('.pick-names').textContent = contacts.filter((x) => chosen.has(x.key)).map((x) => x.name).join(', ');
+    okBtn.disabled = chosen.size === 0;
+  }
+  okBtn.onclick = async () => {
+    overlay.remove();
+    try {
+      await onDone([...chosen]);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  overlayRoot().append(overlay);
+  render();
+  search.focus();
+}
+
+// ------------------------------------------------------------------ Suche
+
+/** Suche im geöffneten Chat (rechts), Treffer springen in den Verlauf. */
+function renderSearchPanel(panel) {
+  const chat = S.open;
+  const results = h('div', { class: 'search-results' });
+  const input = h('input', {
+    id: 'chat-search',
+    type: 'search',
+    placeholder: t('search_messages'),
+    value: S.chatSearch.query,
+    oninput: (e) => {
+      S.chatSearch.query = e.target.value;
+      clearTimeout(renderSearchPanel.timer);
+      renderSearchPanel.timer = setTimeout(async () => {
+        const q = S.chatSearch.query.trim();
+        if (q.length < 2) {
+          S.chatSearch.hits = [];
+          show();
+          return;
+        }
+        try {
+          const r = await api.rpc('search', { query: q });
+          S.chatSearch.hits = r.hits.filter((x) => x.chat === chat);
+        } catch {
+          S.chatSearch.hits = [];
+        }
+        show();
+      }, 250);
+    },
+  });
+  function show() {
+    const q = S.chatSearch.query.trim();
+    results.replaceChildren(
+      ...(S.chatSearch.hits.length
+        ? S.chatSearch.hits.map((x) => h('button', { class: 'hit', onclick: () => jumpTo(chat, x.id) }, h('div', { class: 'hit-time' }, chatTime(x.time)), h('div', { class: 'hit-text' }, highlight(x.text || '', q))))
+        : [h('div', { class: 'empty-list' }, q.length < 2 ? t('search_hint') : t('no_results'))]),
+    );
+  }
+  panel.replaceChildren(panelHead(t('search_messages')), h('div', { class: 'panel-search' }, h('label', { class: 'search' }, icon('search'), input)), results);
+  show();
+}
+
+function highlight(text, q) {
+  if (!q) return text;
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return text;
+  const start = Math.max(0, i - 40);
+  return [start > 0 ? '…' : '', text.slice(start, i), h('mark', {}, text.slice(i, i + q.length)), text.slice(i + q.length, i + q.length + 120)];
+}
+
+/** Globale Suche in der Seitenleiste: Nachrichten unter den passenden Chats. */
+function searchMessages() {
+  clearTimeout(searchMessages.timer);
+  const q = S.query.trim();
+  if (q.length < 2 || !S.app.connected) {
+    S.searchHits = [];
+    return;
+  }
+  searchMessages.timer = setTimeout(async () => {
+    try {
+      const r = await api.rpc('search', { query: q });
+      if (S.query.trim() === q) {
+        S.searchHits = r.hits;
+        renderSidebar();
+      }
+    } catch {
+      // Suche ist nur eine Hilfe – Fehler still übergehen.
+    }
+  }, 300);
+}
+
+function searchHitsEl() {
+  const q = S.query.trim();
+  if (q.length < 2 || !S.searchHits.length) return null;
+  return h(
+    'div',
+    { class: 'hit-list' },
+    h('div', { class: 'list-label' }, t('messages')),
+    S.searchHits.slice(0, 80).map((x) =>
+      h(
+        'button',
+        { class: 'hit', onclick: () => jumpTo(x.chat, x.id) },
+        h('div', { class: 'hit-line' }, h('b', {}, x.title || ''), h('span', { class: 'hit-time' }, chatTime(x.time))),
+        h('div', { class: 'hit-text' }, x.outgoing ? `${t('you')}: ` : '', highlight(x.text || '', q)),
+      ),
+    ),
+  );
+}
+
+/** Zu einer Nachricht springen; fehlt sie im geladenen Verlauf, lädt das Handy bis zu ihr. */
+async function jumpTo(chat, messageId) {
+  if (S.open !== chat) await openChat(chat);
+  if (!S.msgs.some((m) => m.id === messageId)) {
+    try {
+      const r = await api.rpc('around', { chat, message: messageId });
+      if (S.open !== chat) return;
+      const ids = new Set(r.messages.map((m) => m.id));
+      S.msgs = [...r.messages, ...S.msgs.filter((m) => !ids.has(m.id) && m.time > (r.messages.at(-1)?.time ?? 0))];
+      S.hasMore = r.hasMore;
+      renderMessages();
+    } catch (e) {
+      toast(errorText(e));
+      return;
+    }
+  }
+  scrollToMessage(messageId);
+}
+
+// ------------------------------------------------------------------ Neuer Chat, neue Gruppe
+
+async function showContacts() {
+  closeFloating();
+  S.sideMode = 'contacts';
+  S.contacts = null;
+  renderSidebar();
+  try {
+    S.contacts = (await api.rpc('contacts')).contacts;
+  } catch (e) {
+    toast(errorText(e));
+    S.contacts = [];
+  }
+  if (S.sideMode === 'contacts') renderSidebar();
+}
+
+function contactsSidebar() {
+  const q = (S.contactQuery || '').trim().toLowerCase();
+  const list = (S.contacts || []).filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)));
+  return [
+    h('div', { class: 'side-head sub' }, h('button', { class: 'icon-btn', title: t('back'), onclick: () => { S.sideMode = 'chats'; renderSidebar(); } }, icon('back')), h('h2', {}, t('new_chat'))),
+    h('label', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: t('search_contacts'), value: S.contactQuery || '', oninput: (e) => { S.contactQuery = e.target.value; renderContactRows(); } })),
+    h('div', { class: 'chat-list', id: 'contact-list' }, contactRows(list)),
+  ];
+}
+
+function renderContactRows() {
+  const q = (S.contactQuery || '').trim().toLowerCase();
+  document.getElementById('contact-list')?.replaceChildren(...contactRows((S.contacts || []).filter((x) => !x.blocked && (!q || x.name.toLowerCase().includes(q)))));
+}
+
+function contactRows(list) {
+  if (!S.contacts) return [h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }))];
+  return [
+    h('div', { class: 'chat-row', onclick: () => newGroup() }, h('span', { class: 'round-icon big' }, icon('group')), h('div', { class: 'body' }, h('span', { class: 'title' }, t('new_group')))),
+    h('div', { class: 'list-label' }, t('contacts')),
+    ...(list.length
+      ? list.map((x) =>
+          h(
+            'div',
+            { class: 'chat-row', onclick: () => startChatWith(x.key) },
+            avatar(x.avatarId, 49, x.name, x.key),
+            h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, x.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, x.about || shortIdText(x.shortId)))),
+          ),
+        )
+      : [h('div', { class: 'empty-list' }, t('no_contacts'))]),
+  ];
+}
+
+async function startChatWith(key) {
+  try {
+    const r = await api.rpc('startChat', { key });
+    S.sideMode = 'chats';
+    renderSidebar();
+    openChat(r.chat);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+async function newGroup() {
+  closeFloating();
+  if (!S.contacts) {
+    try {
+      S.contacts = (await api.rpc('contacts')).contacts;
+    } catch (e) {
+      toast(errorText(e));
+      return;
+    }
+  }
+  pickContacts(
+    t('new_group'),
+    (S.contacts || []).filter((x) => !x.blocked),
+    async (keys) => {
+      const input = h('input', { type: 'text', class: 'field', maxlength: '80', placeholder: t('group_name') });
+      const overlay = h(
+        'div',
+        { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+        h(
+          'div',
+          { class: 'dialog', role: 'dialog' },
+          h('h3', {}, t('new_group')),
+          input,
+          h(
+            'div',
+            { class: 'buttons' },
+            h('button', { onclick: () => overlay.remove() }, t('cancel')),
+            h('button', {
+              onclick: async () => {
+                const name = input.value.trim();
+                if (!name) return input.focus();
+                overlay.remove();
+                try {
+                  const r = await api.rpc('createGroup', { name, members: keys });
+                  S.sideMode = 'chats';
+                  renderSidebar();
+                  openChat(r.chat);
+                } catch (e) {
+                  toast(errorText(e));
+                }
+                return undefined;
+              },
+            }, t('create')),
+          ),
+        ),
+      );
+      overlayRoot().append(overlay);
+      input.focus();
+    },
+    t('next'),
+  );
+}
+
+// ------------------------------------------------------------------ Status
+
+async function showStatus() {
+  closeFloating();
+  S.sideMode = 'status';
+  renderSidebar();
+  await loadStories();
+}
+
+async function loadStories() {
+  try {
+    S.stories = (await api.rpc('stories')).authors;
+  } catch (e) {
+    toast(errorText(e));
+    S.stories = S.stories || [];
+  }
+  if (S.sideMode === 'status') renderSidebar();
+}
+
+function statusSidebar() {
+  const authors = S.stories;
+  const mine = authors?.find((a) => a.mine);
+  const others = (authors || []).filter((a) => !a.mine);
+  const fresh = others.filter((a) => a.unseen);
+  const seen = others.filter((a) => !a.unseen);
+  const row = (a, label) =>
+    h(
+      'div',
+      { class: 'chat-row', onclick: () => openStoryViewer(a.key) },
+      h('div', { class: `story-ring${a.unseen ? ' unseen' : ''}` }, avatar(a.avatarId, 44, a.name, a.key)),
+      h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, label || a.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, chatTime(a.stories.at(-1).created)))),
+    );
+  return [
+    h('div', { class: 'side-head sub' }, h('button', { class: 'icon-btn', title: t('back'), onclick: () => { S.sideMode = 'chats'; renderSidebar(); } }, icon('back')), h('h2', {}, t('status'))),
+    h(
+      'div',
+      { class: 'chat-list' },
+      authors === null || authors === undefined
+        ? h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }))
+        : [
+            h(
+              'div',
+              { class: 'chat-row', onclick: () => (mine ? openStoryViewer(mine.key) : null) },
+              h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
+              h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, t('my_status'))), h('div', { class: 'line' }, h('span', { class: 'preview' }, mine ? t('status_count', { count: mine.stories.length }) : t('status_add_hint')))),
+            ),
+            h('div', { class: 'status-actions' }, h('button', { class: 'pill', onclick: () => textStatusDialog() }, icon('text'), t('text_status')), h('button', { class: 'pill', onclick: () => photoStatus() }, icon('image'), t('photo_status'))),
+            fresh.length ? h('div', { class: 'list-label' }, t('recent_updates')) : null,
+            fresh.map((a) => row(a)),
+            seen.length ? h('div', { class: 'list-label' }, t('viewed_updates')) : null,
+            seen.map((a) => row(a)),
+            !others.length ? h('div', { class: 'empty-list' }, t('no_status')) : null,
+          ],
+    ),
+  ];
+}
+
+function textStatusDialog() {
+  let bg = STORY_BACKGROUNDS[0];
+  let font = 0;
+  const text = h('textarea', { class: 'story-text-input', maxlength: '700', placeholder: t('type_status') });
+  const preview = h('div', { class: 'story-preview' }, text);
+  const apply = () => {
+    preview.style.background = bg;
+    text.className = `story-text-input font-${font}`;
+  };
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog story-dialog', role: 'dialog' },
+      preview,
+      h('div', { class: 'swatches' }, STORY_BACKGROUNDS.map((c) => h('button', { class: 'swatch', style: { background: c }, title: c, onclick: () => { bg = c; apply(); } }))),
+      h(
+        'div',
+        { class: 'buttons' },
+        h('button', { onclick: () => { font = (font + 1) % 3; apply(); } }, t('font')),
+        h('button', { onclick: () => overlay.remove() }, t('cancel')),
+        h('button', {
+          onclick: async () => {
+            if (!text.value.trim()) return text.focus();
+            overlay.remove();
+            try {
+              await api.rpc('storyPost', { text: text.value.trim(), background: bg, font });
+              toast(t('status_posted'));
+              loadStories();
+            } catch (e) {
+              toast(errorText(e));
+            }
+            return undefined;
+          },
+        }, t('post')),
+      ),
+    ),
+  );
+  overlayRoot().append(overlay);
+  apply();
+  text.focus();
+}
+
+async function photoStatus() {
+  try {
+    const files = (await api.pickFiles({ media: true })).filter((f) => /^image\//.test(f.mime));
+    if (!files.length) return;
+    const f = files[0];
+    const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
+    const overlay = h(
+      'div',
+      { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+      h(
+        'div',
+        { class: 'dialog story-dialog', role: 'dialog' },
+        h('div', { class: 'story-preview photo' }, h('img', { src: f.url, alt: '' })),
+        caption,
+        h(
+          'div',
+          { class: 'buttons' },
+          h('button', { onclick: () => overlay.remove() }, t('cancel')),
+          h('button', {
+            onclick: async () => {
+              overlay.remove();
+              toast(t('status_posting'));
+              try {
+                await api.postStoryImage({ token: f.token, name: f.name, caption: caption.value.trim() });
+                toast(t('status_posted'));
+                loadStories();
+              } catch (e) {
+                toast(errorText(e));
+              }
+            },
+          }, t('post')),
+        ),
+      ),
+    );
+    overlayRoot().append(overlay);
+    caption.focus();
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. */
+function openStoryViewer(authorKey) {
+  closeFloating();
+  const authors = (S.stories || []).filter((a) => a.stories.length);
+  let ai = authors.findIndex((a) => a.key === authorKey);
+  if (ai < 0) return;
+  let si = Math.max(0, authors[ai].stories.findIndex((s) => !s.viewed));
+  if (authors[ai].mine) si = 0;
+  let timer = null;
+  let started = 0;
+  let elapsed = 0;
+  let length = STORY_SHOW_MS;
+  let paused = false;
+  const bars = h('div', { class: 'sv-bars' });
+  const head = h('div', { class: 'sv-head' });
+  const stage = h('div', { class: 'sv-stage' });
+  const foot = h('div', { class: 'sv-foot' });
+  const overlay = h('div', { class: 'story-viewer' }, h('div', { class: 'sv-frame' }, bars, head, stage, foot));
+
+  function close() {
+    clearInterval(timer);
+    overlay.querySelector('video')?.pause();
+    overlay.remove();
+    document.removeEventListener('keydown', onKey, true);
+    loadStories();
+  }
+
+  function onKey(e) {
+    if (e.target?.tagName === 'INPUT') {
+      if (e.key === 'Escape') close();
+      return;
+    }
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'ArrowRight') step(1);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function step(d) {
+    const list = authors[ai].stories;
+    if (si + d >= 0 && si + d < list.length) {
+      si += d;
+    } else if (ai + d >= 0 && ai + d < authors.length) {
+      ai += d;
+      si = d > 0 ? 0 : authors[ai].stories.length - 1;
+    } else if (d > 0) {
+      close();
+      return;
+    } else {
+      si = 0;
+    }
+    show();
+  }
+
+  function tick() {
+    if (paused) return;
+    const now = performance.now();
+    const video = stage.querySelector('video');
+    const p = video && video.duration ? video.currentTime / video.duration : (elapsed + (now - started)) / length;
+    const fill = bars.querySelector('.on i');
+    if (fill) fill.style.width = `${Math.min(100, p * 100)}%`;
+    if (!video && p >= 1) step(1);
+  }
+
+  function setPaused(v) {
+    if (paused === v) return;
+    paused = v;
+    const video = stage.querySelector('video');
+    if (v) {
+      elapsed += performance.now() - started;
+      video?.pause();
+    } else {
+      started = performance.now();
+      video?.play().catch(() => {});
+    }
+  }
+
+  function show() {
+    clearInterval(timer);
+    overlay.querySelector('video')?.pause();
+    const a = authors[ai];
+    const s = a.stories[si];
+    elapsed = 0;
+    started = performance.now();
+    paused = false;
+    length = STORY_SHOW_MS;
+    bars.replaceChildren(...a.stories.map((x, i) => h('span', { class: i < si ? 'done' : i === si ? 'on' : '' }, h('i'))));
+    head.replaceChildren(
+      avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
+      h('div', { class: 'sv-who' }, h('b', {}, a.mine ? t('my_status') : a.name), h('span', {}, chatTime(s.created))),
+      a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
+      h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
+    );
+    if (s.kind === STORY_KIND.TEXT) {
+      stage.replaceChildren(h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, s.text || ''));
+    } else if (s.kind === STORY_KIND.IMAGE) {
+      const img = h('img', { alt: '' });
+      stage.replaceChildren(img, s.text ? h('div', { class: 'sv-caption' }, s.text) : null);
+      loadStoryMedia(s).then((url) => { img.src = url; }).catch(() => stage.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+    } else {
+      setPaused(true);
+      const wait = h('div', { class: 'v-msg' }, h('div', { class: 'spinner' }));
+      stage.replaceChildren(wait);
+      api.mediaFile({ story: s.id }, `status_${s.id}.mp4`)
+        .then(({ url }) => {
+          if (authors[ai]?.stories[si] !== s) return;
+          const v = h('video', { src: url, autoplay: true, playsinline: true });
+          v.onended = () => step(1);
+          stage.replaceChildren(v, s.text ? h('div', { class: 'sv-caption' }, s.text) : null);
+          paused = false;
+          started = performance.now();
+        })
+        .catch((e) => stage.replaceChildren(h('div', { class: 'v-msg' }, errorText(e))));
+    }
+    if (a.mine) {
+      foot.replaceChildren(h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('info'), t('views_n', { count: s.views || 0 })));
+    } else {
+      const input = h('input', {
+        type: 'text',
+        placeholder: t('reply_to_status'),
+        onfocus: () => setPaused(true),
+        onblur: () => setPaused(false),
+        onkeydown: async (e) => {
+          if (e.key !== 'Enter' || !input.value.trim()) return;
+          const text = input.value.trim();
+          input.value = '';
+          try {
+            await api.rpc('storyReply', { story: s.id, text });
+            toast(t('reply_sent'));
+          } catch (err) {
+            toast(errorText(err));
+          }
+        },
+      });
+      foot.replaceChildren(h('div', { class: 'sv-reply' }, input, h('button', { class: 'icon-btn', onclick: () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) }, icon('send'))));
+      if (!s.viewed) {
+        s.viewed = true;
+        api.rpc('storySeen', { story: s.id }).catch(() => {});
+      }
+    }
+    timer = setInterval(tick, 50);
+  }
+
+  async function deleteStory(s) {
+    setPaused(true);
+    dialog({
+      title: t('delete_status_title'),
+      text: '',
+      confirm: t('delete'),
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await api.rpc('storyDelete', { story: s.id });
+          close();
+        } catch (e) {
+          toast(errorText(e));
+        }
+      },
+    });
+  }
+
+  async function storyViews(s) {
+    setPaused(true);
+    try {
+      const r = await api.rpc('storyViews', { story: s.id });
+      const box = h('div', { class: 'sv-viewers' }, h('div', { class: 'list-label' }, t('viewed_by', { count: r.views.length })), r.views.map((v) => h('div', { class: 'info-row' }, avatar(null, 32, v.name, v.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name)), h('span', { class: 'info-sub' }, fmtTime.format(v.at)))));
+      foot.replaceChildren(box, h('button', { class: 'link-btn', onclick: () => { setPaused(false); show(); } }, t('close')));
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
+
+  stage.addEventListener('pointerdown', () => setPaused(true));
+  stage.addEventListener('pointerup', (e) => {
+    const held = performance.now() - started > 400 && paused;
+    setPaused(false);
+    if (held && e.timeStamp) return;
+    const r = stage.getBoundingClientRect();
+    step(e.clientX < r.left + r.width / 3 ? -1 : 1);
+  });
+  document.addEventListener('keydown', onKey, true);
+  overlayRoot().append(overlay);
+  show();
+}
+
+function loadStoryMedia(s) {
+  const key = `story:${s.id}`;
+  if (!S.media.has(key)) {
+    const p = api.rpc('storyMedia', { story: s.id }).then((r) => URL.createObjectURL(b64ToBlob(r.data, r.mime)));
+    p.catch(() => S.media.delete(key));
+    S.media.set(key, p);
+  }
+  return S.media.get(key);
+}
