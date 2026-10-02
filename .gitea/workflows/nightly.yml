@@ -164,3 +164,145 @@ jobs:
       - name: Aufräumen
         if: always()
         run: rm -f local.properties release.jks
+
+  # MeshUp am Computer (desktop/, Electron): AppImage für Linux und NSIS-Installer für Windows,
+  # dazu die Update-Metadaten für electron-updater (latest-linux.yml, latest.yml, *.blockmap).
+  # Läuft nach nightly-apk, weil der das Release „nightly“ jedes Mal löscht und neu anlegt.
+  # Keine weiteren Secrets nötig (Token wie oben). macOS fehlt: dmg bauen und signieren geht nur
+  # auf einem Mac. Die Dateinamen tragen keine Version, damit Download-Links stabil bleiben.
+  nightly-desktop:
+    needs: nightly-apk
+    runs-on: ubuntu-latest
+    # Ein neuerer Lauf bricht einen älteren ab, sonst mischten sich Dateien zweier Versionen.
+    concurrency:
+      group: nightly-desktop
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # volle Historie: Build-Nummer = Zahl der Commits
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24' # LTS, im Runner-Image schon vorhanden (engines: >=22.12)
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Cache Electron + electron-builder
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: electron-${{ runner.os }}-${{ hashFiles('desktop/package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      - name: Abhängigkeiten + Tests
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Wine für den Windows-Installer
+        # electron-builder erzeugt den NSIS-Deinstaller, indem es den Installer einmal unter Wine
+        # startet; der Installer ist 32-bit, daher wine32 aus der i386-Architektur. Icon und
+        # Versionsinfo setzt electron-builder ohne Wine. Das portable Wine von electron-builder
+        # (toolsets.wine 1.0.1, Beta) scheitert im Runner-Image an ntdll.dll.
+        run: |
+          set -euo pipefail
+          SUDO=$(command -v sudo || true)
+          $SUDO dpkg --add-architecture i386
+          $SUDO apt-get update -qq
+          $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            wine wine64 wine32:i386 >/dev/null
+          wine --version
+
+      - name: Version bestimmen
+        id: ver
+        # semver für electron-updater: Major.Minor aus package.json, Patch = Zahl der Commits auf
+        # main – steigt mit jedem Push. Ohne Vorabkennung (-nightly …), sonst suchte electron-updater
+        # einen anderen Kanal (nightly.yml statt latest.yml).
+        run: |
+          set -euo pipefail
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          VERSION="$BASE.$(git rev-list --count HEAD)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Desktop-Version: $VERSION"
+
+      - name: AppImage + Windows-Installer bauen
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          npx electron-builder --linux AppImage --win nsis --x64 --publish never \
+            -c.extraMetadata.version="$VERSION" \
+            '-c.appImage.artifactName=meshup-desktop-nightly-x86_64.${ext}' \
+            '-c.nsis.artifactName=meshup-desktop-nightly-setup.${ext}'
+          ls -la dist
+          cat dist/latest-linux.yml dist/latest.yml
+
+      - name: An das Nightly-Release hängen
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          DL: ${{ github.server_url }}/${{ github.repository }}/releases/download/nightly
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          AUTH_TOKEN="${TOKEN:-$GH_TOKEN}"
+          if [ -z "$AUTH_TOKEN" ]; then
+            echo "Kein API-Token verfügbar (weder secrets.GITEA_TOKEN noch github.token)." >&2
+            exit 1
+          fi
+
+          if ! command -v jq >/dev/null; then
+            (sudo apt-get update -qq && sudo apt-get install -y -qq jq) \
+              || (apt-get update -qq && apt-get install -y -qq jq)
+          fi
+
+          # Pakete zuerst, die latest*.yml zuletzt: Ein Client sieht die neue Version erst, wenn
+          # die Datei dazu schon liegt.
+          FILES=(
+            meshup-desktop-nightly-x86_64.AppImage
+            meshup-desktop-nightly-setup.exe
+            meshup-desktop-nightly-setup.exe.blockmap
+            latest-linux.yml
+            latest.yml
+          )
+          for f in "${FILES[@]}"; do
+            [ -s "dist/$f" ] || { echo "FEHLER: dist/$f fehlt." >&2; exit 1; }
+          done
+
+          # 1) Release von nightly-apk per Tag suchen.
+          REL=$(curl -sSf -H "Authorization: token $AUTH_TOKEN" "$API/releases/tags/nightly")
+          REL_ID=$(jq -r '.id' <<<"$REL")
+          echo "Nightly-Release #$REL_ID"
+
+          # 2) Hochladen; gleichnamige Dateien (erneuter Lauf) vorher entfernen.
+          for f in "${FILES[@]}"; do
+            for old in $(jq -r --arg n "$f" '.assets[]? | select(.name == $n) | .id' <<<"$REL"); do
+              curl -sSf -X DELETE -H "Authorization: token $AUTH_TOKEN" \
+                "$API/releases/$REL_ID/assets/$old" >/dev/null
+            done
+            curl -sSf -X POST -H "Authorization: token $AUTH_TOKEN" \
+              -F "attachment=@dist/$f" \
+              "$API/releases/$REL_ID/assets?name=$f" >/dev/null
+            echo "$f hochgeladen ($(stat -c %s "dist/$f") Bytes)."
+          done
+
+          # 3) Release-Text um die Desktop-Downloads ergänzen; ein Desktop-Abschnitt aus einem
+          #    früheren Lauf wird ersetzt, der Rest (APK) bleibt.
+          MARK='<!-- desktop -->'
+          BODY=$(jq -r --arg m "$MARK" '(.body // "") | split($m)[0] | sub("\\s+$"; "")' <<<"$REL")
+          DESKTOP=$(printf '%s\n**MeshUp am Computer** v%s (Electron) – aktualisiert sich danach selbst:\n\n- Linux: [meshup-desktop-nightly-x86_64.AppImage](%s/meshup-desktop-nightly-x86_64.AppImage) – ausführbar machen und starten\n- Windows: [meshup-desktop-nightly-setup.exe](%s/meshup-desktop-nightly-setup.exe) – nicht signiert, SmartScreen fragt einmal nach' \
+            "$MARK" "$VERSION" "$DL" "$DL")
+          jq -n --arg body "$BODY"$'\n\n'"$DESKTOP" '{body: $body}' \
+            | curl -sSf -X PATCH -H "Authorization: token $AUTH_TOKEN" \
+                -H "Content-Type: application/json" -d @- \
+                "$API/releases/$REL_ID" >/dev/null
+          echo "Release-Text ergänzt."
