@@ -1,12 +1,14 @@
 'use strict';
 
 /**
- * MeshUp Mesh-Node: verbindet Geräte über Netzgrenzen hinweg, ohne etwas zu speichern.
+ * MeshUp Mesh-Node: verbindet Geräte über Netzgrenzen hinweg. Gespeichert wird nur das freiwillige
+ * Verzeichnis (Prüfsummen von Telefonnummern/E-Mail-Adressen, siehe directory.js) – keine
+ * Nachrichten, keine Kontakte, keine Liste der Geräte.
  *
  * Steuerverbindung (Gerät → Node, TCP):
  *   „MSHR“ 0x01 · Noise_XX_25519_ChaChaPoly_SHA256 (Prolog „MeshUp-relay/1“), Nachrichten als
- *   u16-Länge + Bytes. Nachricht 2 trägt {name, version}, Nachricht 3 {version}. Der statische
- *   Schlüssel des Geräts ist sein MeshUp-Schlüssel – der Node kennt so, wer verbunden ist.
+ *   u16-Länge + Bytes. Nachricht 2 trägt {name, version, features}, Nachricht 3 {version}. Der
+ *   statische Schlüssel des Geräts ist sein MeshUp-Schlüssel – der Node kennt so, wer verbunden ist.
  *   Danach JSON in verschlüsselten Stücken (u16-Länge | Chiffretext, Klartext Flag | ≤ 60000 Byte).
  *
  *   Gerät → Node: {t:"watch", keys:[hex…]}   wessen Erreichbarkeit es wissen will (Kontakte)
@@ -18,14 +20,23 @@
  *                 {t:"incoming", from, token} jemand will einen Tunnel (Antwortender)
  *                 {t:"unavailable", ref}      Gerät nicht verbunden
  *
+ *   Verzeichnis (nur wenn features "dir" enthält; ältere Nodes ignorieren die Nachrichten):
+ *   Gerät → Node: {t:"dir-register", ids:[hex…], ttl?, ref}  eigene Kennungen (ersetzt die bisherigen)
+ *                 {t:"dir-remove", ids?, ref}               genannte bzw. alle eigenen Kennungen entfernen
+ *                 {t:"dir-lookup", ids:[hex…], ref}         Kennungen nachschlagen
+ *   Node → Gerät: {t:"dir-registered", ref, ids, taken, expires, full?, limited?, retryAfter?}
+ *                 {t:"dir-removed", ref, removed}
+ *                 {t:"dir-result", ref, matches:[{id, key}], limited?, retryAfter?}
+ *
  * Datenverbindung: „MSHR“ 0x02 + 16 Byte Token. Kommen beide Seiten mit demselben Token, leitet der
  * Node die Bytes 1:1 weiter. Darin läuft die normale Ende-zu-Ende-Verbindung der App (Noise) –
- * der Node sieht nur Chiffretext und speichert nichts.
+ * der Node sieht nur Chiffretext.
  */
 const crypto = require('node:crypto');
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
 const { HandshakeState, EMPTY } = require('./noise');
+const { Directory, DailyQuota, directorySecret, validIds } = require('./directory');
 
 const MAGIC_CONTROL = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x01]); // „MSHR“ 1
 const MAGIC_DATA = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x02]); // „MSHR“ 2
@@ -47,7 +58,33 @@ const DEFAULT_LIMITS = {
   maxTunnelsPerClient: 64,
   connectsPerMinute: 120,
   pendingPerIp: 64,
+  // Verzeichnis
+  dirRequestsPerMinute: 20, // je Verbindung, alle Verzeichnis-Anfragen zusammen
+  dirLookupIds: 1000, // höchstens so viele Kennungen je Anfrage
+  dirLookupsPerKeyPerDay: 5000, // nachgeschlagene Kennungen je Schlüssel und Tag
+  dirLookupsPerIpPerDay: 10000, // … je Adresse (IPv6: /64) und Tag – neue Schlüssel kosten nichts
+  dirClaimsPerIpPerDay: 50, // neu belegte Kennungen je Adresse und Tag (Erneuern zählt nicht)
+  dirIdsPerKey: 4,
+  dirEntries: 200000,
 };
+
+const DIR_SWEEP_MS = 60000;
+
+/**
+ * Eimer für Kontingente je Adresse: IPv4 einzeln, IPv6 je /64 (ein Anschluss bekommt meist ein
+ * ganzes /64 und könnte sonst beliebig viele Adressen nutzen).
+ */
+function addressBucket(address) {
+  if (typeof address !== 'string' || !address) return 'unbekannt';
+  let a = address.split('%')[0];
+  if (a.toLowerCase().startsWith('::ffff:') && net.isIPv4(a.slice(7))) a = a.slice(7);
+  if (!net.isIPv6(a)) return a;
+  const [head, tail] = a.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':')}::/64`;
+}
 
 class Reader {
   constructor(socket) {
@@ -131,9 +168,11 @@ class Client {
     this.send_ = ciphers.send;
     this.recv = ciphers.recv;
     this.key = key;
+    this.address = addressBucket(socket.remoteAddress);
     this.watch = new Set();
     this.tunnels = 0;
     this.connectTimes = [];
+    this.dirTimes = [];
     this.closed = false;
     this.lastReceived = Date.now();
     this.pinger = setInterval(() => this.send({ t: 'ping' }), PING_INTERVAL_MS);
@@ -186,6 +225,15 @@ class Client {
     return true;
   }
 
+  /** Höchstens n Verzeichnis-Anfragen pro Minute auf dieser Verbindung. */
+  allowDirectory() {
+    const now = Date.now();
+    this.dirTimes = this.dirTimes.filter((t) => now - t < 60000);
+    if (this.dirTimes.length >= this.relay.limits.dirRequestsPerMinute) return false;
+    this.dirTimes.push(now);
+    return true;
+  }
+
   close() {
     if (this.closed) return;
     this.closed = true;
@@ -197,9 +245,12 @@ class Client {
 
 class Relay extends EventEmitter {
   /**
-   * @param {{identity: import('./noise').KeyPair, name?: string, limits?: object, log?: (msg: string) => void}} options
+   * @param {{identity: import('./noise').KeyPair, name?: string, limits?: object, log?: (msg: string) => void,
+   *          directory?: boolean, directoryFile?: string|null, now?: () => number}} options
+   *   directory: freiwilliges Verzeichnis anbieten (Standard ja); directoryFile: Datei dafür (sonst nur
+   *   im Speicher); now: Uhr für Verzeichnis und Kontingente (Tests).
    */
-  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {} }) {
+  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {}, directory = true, directoryFile = null, now = () => Date.now() }) {
     super();
     this.identity = identity;
     this.name = name;
@@ -210,12 +261,34 @@ class Relay extends EventEmitter {
     this.watchers = new Map(); // Schlüssel → Set<Client>, die ihn beobachten
     this.servers = [];
     this.tunnels = 0;
+    this.directory = null;
+    if (directory) {
+      this.directory = new Directory({
+        secret: directorySecret(identity.privateKey),
+        file: directoryFile,
+        now,
+        maxIdsPerKey: this.limits.dirIdsPerKey,
+        maxEntries: this.limits.dirEntries,
+        log,
+      });
+      this.directory.load();
+      this.lookupsPerKey = new DailyQuota(this.limits.dirLookupsPerKeyPerDay, now);
+      this.lookupsPerIp = new DailyQuota(this.limits.dirLookupsPerIpPerDay, now);
+      this.claimsPerIp = new DailyQuota(this.limits.dirClaimsPerIpPerDay, now);
+      this.lastDirSweep = 0;
+    }
     this.sweeper = setInterval(() => this.sweep(), 5000);
     this.sweeper.unref?.();
   }
 
+  /** Was dieser Node zusätzlich kann (Handshake-Nachricht 2); ältere Apps ignorieren das Feld. */
+  features() {
+    return this.directory ? ['dir'] : [];
+  }
+
   stats() {
-    return { clients: this.clients.size, tunnels: this.tunnels, pending: this.pending.size };
+    const base = { clients: this.clients.size, tunnels: this.tunnels, pending: this.pending.size };
+    return this.directory ? { ...base, directory: this.directory.size } : base;
   }
 
   async listen(port, host) {
@@ -242,6 +315,7 @@ class Relay extends EventEmitter {
     for (const c of [...this.clients.values()]) c.close();
     for (const p of this.pending.values()) p.sockets.forEach((s) => s.destroy());
     this.pending.clear();
+    this.directory?.close();
   }
 
   async accept(socket) {
@@ -257,7 +331,7 @@ class Relay extends EventEmitter {
 
     const hs = new HandshakeState({ initiator: false, prologue: PROLOGUE, s: this.identity });
     hs.readMessage(await reader.readFrame());
-    socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify({ name: this.name, version: 1 })))));
+    socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify({ name: this.name, version: 1, features: this.features() })))));
     hs.readMessage(await reader.readFrame());
     const key = hs.remoteStaticKey.toString('hex');
     socket.removeAllListeners('timeout');
@@ -324,6 +398,63 @@ class Relay extends EventEmitter {
         client.send({ t: 'ready', ref, token: token.toString('base64') });
         break;
       }
+      case 'dir-register':
+      case 'dir-remove':
+      case 'dir-lookup':
+        if (this.directory) this.handleDirectory(client, m);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /**
+   * Verzeichnis-Anfragen. Eingetragen wird immer für den angemeldeten Schlüssel der Verbindung –
+   * fremde Einträge kann niemand ändern. Protokolliert wird davon nichts.
+   */
+  handleDirectory(client, m) {
+    const ref = typeof m.ref === 'number' || typeof m.ref === 'string' ? m.ref : null;
+    const reply = { 'dir-register': 'dir-registered', 'dir-remove': 'dir-removed', 'dir-lookup': 'dir-result' }[m.t];
+    if (!client.allowDirectory()) {
+      client.send({ t: reply, ref, limited: true, retryAfter: 60, ...(reply === 'dir-result' ? { matches: [] } : {}) });
+      return;
+    }
+    const dir = this.directory;
+    switch (m.t) {
+      case 'dir-register': {
+        const ids = validIds(m.ids, this.limits.dirIdsPerKey);
+        // Neue Kennungen kosten Kontingent je Adresse – gegen massenhaftes Vorbelegen fremder Nummern.
+        const claims = dir.newClaims(client.key, ids);
+        if (claims > this.claimsPerIp.available(client.address)) {
+          client.send({ t: reply, ref, ids: [], taken: [], limited: true, retryAfter: this.claimsPerIp.retryAfter(client.address) });
+          return;
+        }
+        const ttl = Number.isFinite(m.ttl) ? m.ttl * 1000 : undefined;
+        const result = dir.register(client.key, ids, ttl);
+        this.claimsPerIp.consume(client.address, claims);
+        client.send({ t: reply, ref, ids: result.accepted, taken: result.taken, expires: result.expires, ...(result.full ? { full: true } : {}) });
+        break;
+      }
+      case 'dir-remove': {
+        const removed = dir.remove(client.key, Array.isArray(m.ids) ? m.ids : undefined);
+        client.send({ t: reply, ref, removed });
+        break;
+      }
+      case 'dir-lookup': {
+        const ids = validIds(m.ids, this.limits.dirLookupIds);
+        const granted = Math.min(ids.length, this.lookupsPerKey.available(client.key), this.lookupsPerIp.available(client.address));
+        this.lookupsPerKey.consume(client.key, granted);
+        this.lookupsPerIp.consume(client.address, granted);
+        const out = { t: reply, ref, matches: dir.lookup(ids.slice(0, granted)) };
+        if (granted < ids.length) {
+          out.limited = true;
+          out.retryAfter = Math.max(this.lookupsPerKey.retryAfter(client.key), this.lookupsPerIp.retryAfter(client.address));
+        } else if (Array.isArray(m.ids) && m.ids.length > this.limits.dirLookupIds) {
+          out.limited = true; // zu viele auf einmal: den Rest in einer weiteren Anfrage
+        }
+        client.send(out);
+        break;
+      }
       default:
         break;
     }
@@ -384,7 +515,14 @@ class Relay extends EventEmitter {
         this.pending.delete(token);
       }
     }
+    if (this.directory && now - this.lastDirSweep >= DIR_SWEEP_MS) {
+      this.lastDirSweep = now;
+      this.directory.sweep();
+      this.lookupsPerKey.sweep();
+      this.lookupsPerIp.sweep();
+      this.claimsPerIp.sweep();
+    }
   }
 }
 
-module.exports = { Relay, Reader, frame, MAGIC_CONTROL, MAGIC_DATA, PROLOGUE };
+module.exports = { Relay, Reader, frame, addressBucket, MAGIC_CONTROL, MAGIC_DATA, PROLOGUE };

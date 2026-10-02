@@ -78,6 +78,21 @@ class RelayClient extends EventEmitter {
     return new Promise((resolve) => this.once(type, resolve));
   }
 
+  /** Anfrage mit eigener ref (z. B. ans Verzeichnis); liefert die Antwort mit derselben ref. */
+  request(message) {
+    this.nextRef = (this.nextRef || 0) + 1;
+    const ref = this.nextRef;
+    return new Promise((resolve) => {
+      const onMessage = (m) => {
+        if (m.ref !== ref) return;
+        this.off('message', onMessage);
+        resolve(m);
+      };
+      this.on('message', onMessage);
+      this.send({ ...message, ref });
+    });
+  }
+
   /** Datenverbindung zum Token öffnen; danach ist der Socket ein durchgereichter Tunnel. */
   async openData(tokenBase64) {
     const socket = await connectSocket(this.host, this.port);

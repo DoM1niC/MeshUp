@@ -1,7 +1,7 @@
 {
   "name": "meshup-relay",
   "version": "0.1.0",
-  "description": "MeshUp Mesh-Node – verbindet Geräte über Netzgrenzen hinweg, ohne Daten zu speichern",
+  "description": "MeshUp Mesh-Node – verbindet Geräte über Netzgrenzen hinweg; speichert nur das freiwillige Verzeichnis (Prüfsummen)",
   "private": true,
   "license": "UNLICENSED",
   "main": "src/index.js",

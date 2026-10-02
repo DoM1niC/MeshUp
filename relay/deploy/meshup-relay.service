@@ -1,5 +1,5 @@
 [Unit]
-Description=MeshUp Mesh-Node (verbindet MeshUp-Geräte, speichert keine Daten)
+Description=MeshUp Mesh-Node (verbindet MeshUp-Geräte, freiwilliges Verzeichnis)
 After=network-online.target
 Wants=network-online.target
 
@@ -9,7 +9,8 @@ WorkingDirectory=/opt/meshup_relay
 ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /var/lib/meshup_relay --status-port 47481
 Restart=always
 RestartSec=3s
-# Eigener, flüchtiger Benutzer; nur der Schlüssel des Nodes liegt in /var/lib/meshup_relay.
+# Eigener, flüchtiger Benutzer. In /var/lib/meshup_relay liegen nur der Schlüssel des Nodes und das
+# freiwillige Verzeichnis (directory.json, Prüfsummen) – ohne Verzeichnis: --directory off anhängen.
 DynamicUser=yes
 StateDirectory=meshup_relay
 StateDirectoryMode=0700

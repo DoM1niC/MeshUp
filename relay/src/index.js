@@ -5,9 +5,13 @@
  * Startet einen MeshUp Mesh-Node.
  *
  *   node src/index.js [--port 47480] [--host ::] [--data ./data] [--name mesh-node1] [--status-port 47481]
+ *                     [--directory on|off]
  *
- * Gespeichert wird nur der eigene Schlüssel des Nodes (data/identity.json) – keine Nachrichten,
- * keine Kontakte, keine Liste der Geräte. Protokolliert werden nur Kurzkennungen und Zähler.
+ * Gespeichert werden der eigene Schlüssel des Nodes (data/identity.json) und – solange das
+ * Verzeichnis an ist – data/directory.json: freiwillig eingetragene Prüfsummen von Telefonnummern
+ * bzw. E-Mail-Adressen mit dem (verschlüsselten) Schlüssel dazu, siehe directory.js. Keine
+ * Nachrichten, keine Kontakte, keine Liste der Geräte. Protokolliert werden nur Kurzkennungen und
+ * Zähler, aus dem Verzeichnis nichts.
  */
 const fs = require('node:fs');
 const http = require('node:http');
@@ -38,11 +42,21 @@ function loadIdentity(dir) {
   const port = Number(arg('port', 47480));
   const host = arg('host', '::');
   const name = arg('name', os.hostname());
-  const identity = loadIdentity(arg('data', path.join(__dirname, '..', 'data')));
-  const relay = new Relay({ identity, name, log: (m) => console.log(m) });
+  const dataDir = arg('data', path.join(__dirname, '..', 'data'));
+  const identity = loadIdentity(dataDir);
+  const directory = !['off', 'no', 'false', '0'].includes(String(arg('directory', 'on')).toLowerCase());
+  const relay = new Relay({
+    identity,
+    name,
+    log: (m) => console.log(m),
+    directory,
+    directoryFile: directory ? path.join(dataDir, 'directory.json') : null,
+  });
   await relay.listen(port, host);
   console.log(`MeshUp Mesh-Node „${name}“ lauscht auf ${host}:${port}`);
   console.log(`Schlüssel: ${identity.publicKey.toString('hex')}`);
+  const entries = relay.directory?.size ?? 0;
+  console.log(directory ? `Verzeichnis an (${entries} ${entries === 1 ? 'Eintrag' : 'Einträge'})` : 'Verzeichnis aus');
 
   const statusPort = Number(arg('status-port', 0));
   if (statusPort) {
