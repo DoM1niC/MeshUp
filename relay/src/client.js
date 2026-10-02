@@ -1,0 +1,93 @@
+'use strict';
+
+/**
+ * Gerätezugang zum Mesh-Node (Referenz für die App und für Tests): Steuerverbindung mit
+ * Noise-Anmeldung, JSON-Nachrichten, Datenverbindungen per Token.
+ */
+const net = require('node:net');
+const { EventEmitter } = require('node:events');
+const { HandshakeState, EMPTY } = require('./noise');
+const { Reader, frame, MAGIC_CONTROL, MAGIC_DATA, PROLOGUE } = require('./relay');
+
+const CHUNK = 60000;
+
+function connectSocket(host, port) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({ host, port });
+    socket.once('connect', () => resolve(socket));
+    socket.once('error', reject);
+  });
+}
+
+class RelayClient extends EventEmitter {
+  static async connect({ host, port, identity }) {
+    const socket = await connectSocket(host, port);
+    const reader = new Reader(socket);
+    socket.write(MAGIC_CONTROL);
+    const hs = new HandshakeState({ initiator: true, prologue: PROLOGUE, s: identity });
+    socket.write(frame(hs.writeMessage()));
+    const info = JSON.parse(hs.readMessage(await reader.readFrame()).toString() || '{}');
+    socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify({ version: 1 })))));
+    return new RelayClient(socket, reader, hs.split(), info, hs.remoteStaticKey, host, port);
+  }
+
+  constructor(socket, reader, ciphers, info, relayKey, host, port) {
+    super();
+    this.socket = socket;
+    this.reader = reader;
+    this.ciphers = ciphers;
+    this.info = info;
+    this.relayKey = relayKey;
+    this.host = host;
+    this.port = port;
+    this.closed = (async () => {
+      try {
+        for (;;) {
+          const parts = [];
+          for (;;) {
+            const plain = ciphers.recv.decryptWithAd(EMPTY, await reader.readFrame());
+            parts.push(plain.subarray(1));
+            if (plain[0] & 1) break;
+          }
+          const m = JSON.parse(Buffer.concat(parts).toString());
+          if (m.t === 'ping') this.send({ t: 'pong' });
+          this.emit('message', m);
+          this.emit(m.t, m);
+        }
+      } catch (e) {
+        this.emit('close', e);
+        return e;
+      }
+    })();
+  }
+
+  send(message) {
+    const bytes = Buffer.from(JSON.stringify(message));
+    let offset = 0;
+    do {
+      const n = Math.min(CHUNK, bytes.length - offset);
+      const plain = Buffer.alloc(1 + n);
+      plain[0] = offset + n >= bytes.length ? 1 : 0;
+      bytes.copy(plain, 1, offset, offset + n);
+      this.socket.write(frame(this.ciphers.send.encryptWithAd(EMPTY, plain)));
+      offset += n;
+    } while (offset < bytes.length);
+  }
+
+  next(type) {
+    return new Promise((resolve) => this.once(type, resolve));
+  }
+
+  /** Datenverbindung zum Token öffnen; danach ist der Socket ein durchgereichter Tunnel. */
+  async openData(tokenBase64) {
+    const socket = await connectSocket(this.host, this.port);
+    socket.write(Buffer.concat([MAGIC_DATA, Buffer.from(tokenBase64, 'base64')]));
+    return socket;
+  }
+
+  close() {
+    this.socket.destroy();
+  }
+}
+
+module.exports = { RelayClient };

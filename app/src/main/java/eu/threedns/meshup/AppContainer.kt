@@ -27,6 +27,7 @@ import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.MeshService
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.transport.BleTransport
+import eu.threedns.meshup.mesh.transport.RelayTransport
 import eu.threedns.meshup.mesh.transport.TcpTransport
 import eu.threedns.meshup.notifications.Notifier
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +77,7 @@ class AppContainer(val app: Application) {
         val s = settings.settings.value
         when (kind) {
             TransportKind.BLUETOOTH -> s.bluetoothEnabled
+            TransportKind.RELAY -> s.meshNodesEnabled
             else -> s.lanEnabled
         }
     }.also { engineRef = it }
@@ -84,6 +86,17 @@ class AppContainer(val app: Application) {
 
     val tcp = TcpTransport(app, engine) { settings.settings.value.manualPeers }
     val ble = BleTransport(app, engine)
+
+    /** Mesh-Nodes: Kontakte über das Internet erreichen, wenn WLAN und Bluetooth nicht reichen. */
+    val relay = RelayTransport(
+        identity,
+        engine,
+        nodes = { settings.settings.value.meshNodes.toList() },
+        watchKeys = db.contacts().observeRelayWatch()
+            .map { keys -> keys.filterNot { identities.isMine(it) }.toSet() }
+            .distinctUntilChanged(),
+        wanted = db.envelopes().observeOwnRecipients().map { it.toSet() }.distinctUntilChanged(),
+    )
 
     val voicePlayer = VoicePlayer(app)
     val voiceSession = VoiceMediaSession(app, voicePlayer, repository, settings)
@@ -99,13 +112,18 @@ class AppContainer(val app: Application) {
         runBlocking { identities.load() }
         engine.registerTransport(tcp)
         engine.registerTransport(ble)
+        engine.registerTransport(relay)
         desktop.start()
         appScope.launch {
             settings.settings
-                .map { Triple(it.lanEnabled, it.bluetoothEnabled, it.relayEnabled) }
+                .map { listOf(it.lanEnabled, it.bluetoothEnabled, it.relayEnabled, it.meshNodesEnabled) }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { engine.applyTransportSettings() }
+        }
+        appScope.launch {
+            settings.settings.map { it.meshNodes }.distinctUntilChanged().drop(1)
+                .collect { engine.restartTransport(TransportKind.RELAY) }
         }
         voicePlayer.onStarted = { id -> appScope.launch { repository.markPlayed(id) } }
         // Datenschutz geändert: verbundene Geräte sehen das sofort, nicht erst beim nächsten Verbinden.

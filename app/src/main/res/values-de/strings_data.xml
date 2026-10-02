@@ -181,6 +181,10 @@
     <string name="mesh_transport_lan">WLAN</string>
     <string name="mesh_transport_direct">Direkt</string>
     <string name="mesh_transport_bluetooth">Bluetooth</string>
+    <string name="mesh_transport_relay">Mesh-Node</string>
+    <string name="mesh_relay_connected">Verbunden mit %1$s</string>
+    <string name="mesh_relay_unreachable">Nicht erreichbar</string>
+    <string name="mesh_relay_no_nodes">Kein Node eingetragen</string>
     <string name="mesh_ble_off">Bluetooth ist aus</string>
     <string name="mesh_permission_missing">Berechtigung fehlt</string>
     <string name="mesh_ble_unsupported">Kein Bluetooth LE</string>

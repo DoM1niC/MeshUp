@@ -11,6 +11,15 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
+import eu.threedns.meshup.mesh.transport.RelayTransport
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -421,6 +430,25 @@ private fun ConnectionsPage() {
     SwitchRow(Icons.Outlined.Bluetooth, stringResource(R.string.settings_bluetooth), stringResource(R.string.settings_bluetooth_summary), settings.bluetoothEnabled) {
         scope.launch { s.setBluetoothEnabled(it) }
     }
+    var addNode by remember { mutableStateOf(false) }
+    SwitchRow(Icons.Outlined.Hub, stringResource(R.string.settings_mesh_nodes), stringResource(R.string.settings_mesh_nodes_summary), settings.meshNodesEnabled) {
+        scope.launch { s.setMeshNodesEnabled(it) }
+    }
+    if (settings.meshNodesEnabled) {
+        settings.meshNodes.sorted().forEach { node ->
+            MeshNodeRow(node) { scope.launch { s.removeMeshNode(node) } }
+        }
+        ClickRow(Icons.Outlined.Add, stringResource(R.string.settings_mesh_nodes_add), stringResource(R.string.settings_mesh_nodes_add_summary)) { addNode = true }
+    }
+    if (addNode) {
+        AddMeshNodeDialog(
+            onAdd = { node ->
+                scope.launch { s.addMeshNode(node) }
+                addNode = false
+            },
+            onDismiss = { addNode = false },
+        )
+    }
     SwitchRow(
         Icons.Outlined.Sync,
         stringResource(R.string.settings_background),
@@ -438,6 +466,50 @@ private fun ConnectionsPage() {
             runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
+}
+
+/** Eingetragener Mesh-Node, eingerückt unter dem Schalter. */
+@Composable
+private fun MeshNodeRow(address: String, onRemove: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 72.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(address, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+        IconButton(onClick = onRemove) {
+            Icon(Icons.Outlined.Close, stringResource(R.string.settings_mesh_nodes_remove), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AddMeshNodeDialog(onAdd: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val normalized = RelayTransport.normalizeNode(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_mesh_nodes_add)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.trim() },
+                singleLine = true,
+                label = { Text(stringResource(R.string.settings_mesh_nodes_address)) },
+                placeholder = { Text(RelayTransport.DEFAULT_NODE) },
+                isError = text.isNotEmpty() && normalized == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { normalized?.let(onAdd) }),
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = normalized != null, onClick = { normalized?.let(onAdd) }) {
+                Text(stringResource(R.string.settings_mesh_nodes_add_button))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) } },
+    )
 }
 
 @Composable

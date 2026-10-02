@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Wifi
@@ -81,6 +82,7 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
     val contacts by vm.contacts.collectAsStateWithLifecycle()
     val tcp by vm.tcpState.collectAsStateWithLifecycle()
     val ble by vm.bleState.collectAsStateWithLifecycle()
+    val meshNode by vm.meshNodeState.collectAsStateWithLifecycle()
     val relay by vm.relayStats.collectAsStateWithLifecycle()
     val outbox by vm.outbox.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -120,6 +122,7 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                         }
                     }
                 })
+                TransportRow(Icons.Filled.Hub, stringResource(R.string.mesh_transport_relay), meshNode, onFix = null)
                 val ownUnderway = pluralStringResource(R.plurals.home_relay_outbox, outbox, outbox)
                 StatusLine(
                     Icons.Filled.Inventory2,

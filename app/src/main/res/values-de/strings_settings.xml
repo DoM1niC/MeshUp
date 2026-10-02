@@ -343,4 +343,11 @@
     <!-- Name dieser Sprache in ihr selbst -->
     <string name="settings_language_name">Deutsch</string>
     <string name="settings_language_device">%1$s (Gerätesprache)</string>
+    <string name="settings_mesh_nodes">Mesh-Nodes</string>
+    <string name="settings_mesh_nodes_summary">Kontakte über das Internet erreichen, wenn WLAN und Bluetooth nicht reichen. Ein Node verbindet nur Geräte: Er sieht keine Inhalte und speichert nichts.</string>
+    <string name="settings_mesh_nodes_add">Node hinzufügen</string>
+    <string name="settings_mesh_nodes_add_summary">Ein eigener oder ein anderer vertrauenswürdiger Node</string>
+    <string name="settings_mesh_nodes_address">Adresse (host:port)</string>
+    <string name="settings_mesh_nodes_remove">Entfernen</string>
+    <string name="settings_mesh_nodes_add_button">Hinzufügen</string>
 </resources>

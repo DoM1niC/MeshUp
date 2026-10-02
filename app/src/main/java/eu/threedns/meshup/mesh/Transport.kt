@@ -16,6 +16,8 @@ enum class TransportKind(@StringRes val labelRes: Int, val medium: Int) {
     LAN(R.string.mesh_transport_lan, 2),
     DIRECT(R.string.mesh_transport_direct, 2),
     BLUETOOTH(R.string.mesh_transport_bluetooth, 1),
+    /** Über einen Mesh-Node im Internet – nur, wenn nichts Direkteres geht. */
+    RELAY(R.string.mesh_transport_relay, 0),
     ;
 
     /** Name für die Oberfläche, in der Sprache der App. */

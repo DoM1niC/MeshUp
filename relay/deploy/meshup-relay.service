@@ -1,0 +1,31 @@
+[Unit]
+Description=MeshUp Mesh-Node (verbindet MeshUp-Geräte, speichert keine Daten)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/meshup_relay
+ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /var/lib/meshup_relay --status-port 47481
+Restart=always
+RestartSec=3s
+# Eigener, flüchtiger Benutzer; nur der Schlüssel des Nodes liegt in /var/lib/meshup_relay.
+DynamicUser=yes
+StateDirectory=meshup_relay
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=256M
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

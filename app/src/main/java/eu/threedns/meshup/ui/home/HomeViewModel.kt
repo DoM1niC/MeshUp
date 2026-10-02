@@ -32,6 +32,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val outbox = stateOf(c.db.envelopes().observeOutboxCount(), 0)
     val tcpState: StateFlow<TransportState> = c.tcp.state
     val bleState: StateFlow<TransportState> = c.ble.state
+    val meshNodeState: StateFlow<TransportState> = c.relay.state
     val settings = c.settings.settings
 
     /** Suche in allen Chats (ab zwei Zeichen). */

@@ -56,6 +56,17 @@ interface ContactDao {
     @Query("SELECT * FROM contacts WHERE `key` IN (:keys)")
     suspend fun getMany(keys: List<String>): List<ContactEntity>
 
+    /** Für Mesh-Nodes: gespeicherte Kontakte und Einzelchats, ohne Blockierte. */
+    @Query(
+        """
+        SELECT `key` FROM contacts WHERE saved = 1 AND blocked = 0
+        UNION
+        SELECT peerKey FROM conversations WHERE type = 0 AND peerKey IS NOT NULL
+            AND peerKey NOT IN (SELECT `key` FROM contacts WHERE blocked = 1)
+        """,
+    )
+    fun observeRelayWatch(): Flow<List<String>>
+
     @Query("SELECT * FROM contacts WHERE `key` IN (:keys)")
     fun observeMany(keys: List<String>): Flow<List<ContactEntity>>
 
@@ -424,6 +435,10 @@ interface EnvelopeDao {
 
     @Query("SELECT COUNT(*) FROM envelopes WHERE own = 1")
     fun observeOutboxCount(): Flow<Int>
+
+    /** Empfänger eigener, noch nicht zugestellter Umschläge. */
+    @Query("SELECT DISTINCT recipientKey FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL")
+    fun observeOwnRecipients(): Flow<List<String>>
 
     @Query("SELECT id FROM envelopes WHERE own = 0 ORDER BY storedAt LIMIT :limit")
     suspend fun oldestRelayIds(limit: Int): List<String>

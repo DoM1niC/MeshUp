@@ -1,5 +1,6 @@
 package eu.threedns.meshup.data
 
+import eu.threedns.meshup.mesh.transport.RelayTransport
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
@@ -75,6 +76,10 @@ data class AppSettings(
     val enterToSend: Boolean = false,
     /** Feste Gegenstellen als "host:port" — z. B. über VPN erreichbare Geräte. */
     val manualPeers: Set<String> = emptySet(),
+    /** Über Mesh-Nodes im Internet verbinden, wenn nichts Direkteres geht. */
+    val meshNodesEnabled: Boolean = true,
+    /** Adressen der Mesh-Nodes ("host:port"). */
+    val meshNodes: Set<String> = setOf(RelayTransport.DEFAULT_NODE),
     /** Vorauswahl der Medienqualität beim Senden (Ordinal von MediaQuality). */
     val mediaQuality: Int = 1,
     // Datenschutz
@@ -126,6 +131,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val wallpaperPattern = booleanPreferencesKey("chat_wallpaper_pattern")
         val enterToSend = booleanPreferencesKey("enter_to_send")
         val manualPeers = stringSetPreferencesKey("manual_peers")
+        val meshNodesEnabled = booleanPreferencesKey("mesh_nodes_enabled")
+        val meshNodes = stringSetPreferencesKey("mesh_nodes")
         val mediaQuality = intPreferencesKey("media_quality")
         val photoVisibility = intPreferencesKey("privacy_photo")
         val aboutVisibility = intPreferencesKey("privacy_about")
@@ -170,6 +177,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         wallpaperPattern = this[Keys.wallpaperPattern] ?: true,
         enterToSend = this[Keys.enterToSend] ?: false,
         manualPeers = this[Keys.manualPeers] ?: emptySet(),
+        meshNodesEnabled = this[Keys.meshNodesEnabled] ?: true,
+        meshNodes = this[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE),
         mediaQuality = this[Keys.mediaQuality] ?: 1,
         profilePhotoVisibility = this[Keys.photoVisibility] ?: Visibility.EVERYONE,
         aboutVisibility = this[Keys.aboutVisibility] ?: Visibility.EVERYONE,
@@ -223,6 +232,15 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setRelayLimitMb(v: Int) = edit { it[Keys.relayLimit] = v }
     suspend fun setLanEnabled(v: Boolean) = edit { it[Keys.lan] = v }
     suspend fun setBluetoothEnabled(v: Boolean) = edit { it[Keys.bluetooth] = v }
+    suspend fun setMeshNodesEnabled(v: Boolean) = edit { it[Keys.meshNodesEnabled] = v }
+
+    suspend fun addMeshNode(address: String) = edit {
+        it[Keys.meshNodes] = (it[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE)) + address
+    }
+
+    suspend fun removeMeshNode(address: String) = edit {
+        it[Keys.meshNodes] = (it[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE)) - address
+    }
     suspend fun setRunInBackground(v: Boolean) = edit { it[Keys.background] = v }
     suspend fun setNotifications(v: Boolean) = edit { it[Keys.notifications] = v }
     suspend fun setTheme(v: Int) = edit { it[Keys.theme] = v }
