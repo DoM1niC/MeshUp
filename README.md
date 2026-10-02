@@ -63,6 +63,15 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 **Standort**
 - Aktuellen Standort oder **Live-Standort** (15 Minuten, 1 oder 8 Stunden) senden;
   Vordergrunddienst überträgt gedrosselt, „Teilen beenden" jederzeit
+- **Live-Karte:** alle, die gerade ihren Live-Standort mit dir teilen (aus allen Chats und
+  Gruppen), dazu dein eigener – mit „aktualisiert vor …" und Entfernung; Antippen zentriert
+  und verfolgt die Person, veraltete Positionen werden grau. Über die Standort-Nachricht oder
+  „Live-Standorte" im Menü (solange jemand teilt)
+- Karte im Material-3-Expressive-Stil: Profilbild-Nadeln, Puls für laufende Live-Standorte,
+  Genauigkeitskreis, eigener Standort als blauer Punkt, Marker gleiten zur neuen Position,
+  im Dunkelmodus dunkle Karte; die Blase zeigt Live-Abzeichen und die Restzeit
+- Schneller und sparsamer: sofort die letzte bekannte Position, dann genauer; Ausreißer und
+  ungenaue Messungen fallen weg; beim Live-Teilen GPS nur in Bewegung, sonst WLAN/Mobilfunk
 - Kartenvorschau in der Blase und Vollbildkarte (OpenStreetMap, osmdroid), „In Karten-App
   öffnen"; Standort direkt über Android, ohne Google-Dienste
 
