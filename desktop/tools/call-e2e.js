@@ -33,6 +33,7 @@ const PEER = 'a1'.repeat(32);
 const TOM = 'b2'.repeat(32);
 const STEVEN = 'c3'.repeat(32);
 const MIA = 'd4'.repeat(32);
+const LENA = 'e5'.repeat(32);
 const FAST = { width: 640, height: 480, fps: 24, bitrate: 800000, maxPacket: 49152 };
 const RELAY = { width: 480, height: 360, fps: 20, bitrate: 350000, maxPacket: 16384 };
 
@@ -594,6 +595,7 @@ async function main() {
         { key: TOM, name: 'Tom', avatar: null, state: 'joined' },
         { key: STEVEN, name: 'Steven', avatar: null, state: 'joined' },
         { key: MIA, name: 'Mia', avatar: null, state: 'ringing' },
+        { key: LENA, name: 'Lena', avatar: null, state: 'connecting' },
       ],
     };
     sendCall(groupCall);
@@ -610,15 +612,17 @@ async function main() {
     await sleep(2500);
     const tiles = await page.eval("[...document.querySelectorAll('.call-tile')].map((t) => ({ key: t.dataset.callKey, speaking: t.classList.contains('speaking'), state: t.querySelector('.call-tile-state').textContent }))");
     const tile = (k) => tiles.find((x) => x.key === k);
-    check('Kacheln: ich und drei Teilnehmer mit Zustand', tiles.length === 4 && tile(MIA)?.state === 'Klingelt …', tiles.map((x) => `${x.key.slice(0, 4)}:${x.state || 'dabei'}`).join(' '));
+    check('Kacheln: ich und vier Teilnehmer mit Zustand', tiles.length === 5 && tile(MIA)?.state === 'Klingelt …' && tile(LENA)?.state === 'Verbinde …' && tile(TOM)?.state === '', tiles.map((x) => `${x.key.slice(0, 4)}:${x.state || 'dabei'}`).join(' '));
     check('Sprech-Ring nur bei Tom (spricht), nicht bei Steven (still)', tile(TOM)?.speaking && !tile(STEVEN)?.speaking);
     await page.shot(shots, '10-gruppe');
     const mix = await page.eval('MeshCallAudio.last');
     check('Mischung: je Absender ein eigener Jitterpuffer, Ausgang hat Pegel', mix.peers.length === 2 && mix.out > 0.1, `${mix.peers.length} Absender, Ausgang ${mix.out.toFixed(2)}`);
     groupCall.participants[2] = { ...groupCall.participants[2], state: 'declined' };
+    groupCall.participants[3] = { ...groupCall.participants[3], state: 'unreachable' };
     update({ participants: groupCall.participants });
     await sleep(200);
-    check('Abgelehnt: Kachel abgeblendet mit „Abgelehnt“', await page.eval(`document.querySelector('.call-tile[data-call-key="${MIA}"]').classList.contains('gone') && document.querySelector('.call-tile[data-call-key="${MIA}"] .call-tile-state').textContent === 'Abgelehnt'`));
+    const gone = (key, text) => page.eval(`document.querySelector('.call-tile[data-call-key="${key}"]').classList.contains('gone') && document.querySelector('.call-tile[data-call-key="${key}"] .call-tile-state').textContent === '${text}'`);
+    check('Abgelehnt bzw. nicht erreichbar: Kachel abgeblendet mit Zustand', (await gone(MIA, 'Abgelehnt')) && (await gone(LENA, 'Nicht erreichbar')));
     mark = Date.now();
     await page.click('#call-layer .call-ctl.end button');
     await rpc('callHangUp', mark);

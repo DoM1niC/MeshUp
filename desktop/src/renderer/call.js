@@ -26,6 +26,10 @@ const CALL_ICONS = {
 
 /** Phasen, in denen Ton (und Bild) laufen, wenn der Anruf hier ist. */
 const CALL_LIVE = ['calling', 'ringing', 'connected', 'reconnecting'];
+/** Teilnehmer, die nicht (mehr) dabei sind – abgeblendet, ihr Tonpuffer wird frei. */
+const CALL_GONE = ['declined', 'busy', 'noanswer', 'unreachable', 'left'];
+/** Zustände mit Text; das Handy kann weitere schicken, die bleiben dann ohne Text. */
+const CALL_STATES = ['invited', 'ringing', 'connecting', 'reconnecting', 'declined', 'busy', 'noanswer', 'unreachable', 'left'];
 /** Ab diesem mittleren Pegel (0 … 32768) „spricht gerade“; QUIET_LEVEL der App ist 330. */
 const SPEAKING_LEVEL = 600;
 const SPEAKING_HOLD_MS = 450;
@@ -119,12 +123,13 @@ function expectCall() {
   }, 10000);
 }
 
+/** Anfrage ans Handy; Fehler als Hinweis – beim Starten, Annehmen und Beitreten mit „Anruf nicht möglich“. */
 async function callRpc(t_, params = {}) {
   try {
     await api.rpc(t_, params);
     return true;
   } catch (e) {
-    toast(t('call_failed', { error: errorText(e) }));
+    toast(['callStart', 'callAccept', 'callJoin'].includes(t_) ? t('call_failed', { error: errorText(e) }) : errorText(e));
     return false;
   }
 }
@@ -312,7 +317,7 @@ function onCallUpdate(call) {
   // Teilnehmer, die nicht mehr dabei sind, brauchen keinen Puffer mehr.
   for (const p of prev?.participants || []) {
     const now = call?.participants?.find((x) => x.key === p.key);
-    if (!now || ['declined', 'busy', 'noanswer', 'left'].includes(now.state)) MeshCallAudio.drop(p.key);
+    if (!now || CALL_GONE.includes(now.state)) MeshCallAudio.drop(p.key);
   }
   syncCallMedia();
   renderCall();
@@ -453,7 +458,7 @@ function elsewhereText(c) {
 }
 
 function participantState(p) {
-  return p.state === 'joined' ? '' : t(`call_state_${p.state}`);
+  return CALL_STATES.includes(p.state) ? t(`call_state_${p.state}`) : '';
 }
 
 // ------------------------------------------------------------------ Darstellung
@@ -593,8 +598,8 @@ function groupStage(c, subject) {
     ...(c.participants || []).map((p) =>
       h(
         'div',
-        { class: `call-tile${['declined', 'busy', 'noanswer', 'left'].includes(p.state) ? ' gone' : ''}`, 'data-call-key': p.key, 'data-state': p.state },
-        h('div', { class: `call-tile-avatar${p.state === 'ringing' || p.state === 'invited' ? ' pulse' : ''}` }, avatar(p.avatar, 88, p.name, p.key)),
+        { class: `call-tile${CALL_GONE.includes(p.state) ? ' gone' : ''}`, 'data-call-key': p.key, 'data-state': p.state },
+        h('div', { class: `call-tile-avatar${['invited', 'ringing', 'connecting'].includes(p.state) ? ' pulse' : ''}` }, avatar(p.avatar, 88, p.name, p.key)),
         h('div', { class: 'call-tile-name' }, p.name || '…'),
         h('div', { class: 'call-tile-state' }, participantState(p)),
       ),
