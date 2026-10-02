@@ -26,6 +26,31 @@ let mdns;
 let win = null;
 let qrCache = { uri: null, svg: null };
 
+// Meldungen aus dem Hauptprozess, die in der Oberfläche landen; Codes wie in link.js. Sprache wie
+// in der Oberfläche (i18n.js): Deutsch bei deutschem System, sonst Englisch.
+const TEXTS = {
+  en: {
+    NOT_CONNECTED: 'Phone not connected',
+    NO_RESPONSE: 'Your phone isn’t responding',
+    DISCONNECTED: 'Connection to your phone was lost',
+    TOO_LARGE: 'Message too large',
+    PHONE_ERROR: 'Something went wrong on your phone',
+  },
+  de: {
+    NOT_CONNECTED: 'Handy nicht verbunden',
+    NO_RESPONSE: 'Das Handy antwortet nicht',
+    DISCONNECTED: 'Verbindung zum Handy getrennt',
+    TOO_LARGE: 'Nachricht zu groß',
+    PHONE_ERROR: 'Fehler auf dem Handy',
+  },
+};
+let texts = TEXTS.en;
+
+/** Text für einen Fehler: bekannte Codes aus link.js übersetzt, Meldungen vom Handy unverändert. */
+function errorMessage(e) {
+  return (e?.code && Object.hasOwn(texts, e.code) && texts[e.code]) || e?.message || String(e);
+}
+
 function desktopName() {
   const platform = { win32: 'Windows', darwin: 'Mac', linux: 'Linux' }[process.platform] || process.platform;
   const host = os.hostname().replace(/\.local$/, '');
@@ -121,6 +146,7 @@ function wireSession(session) {
 }
 
 async function start() {
+  texts = /^de(-|$)/i.test(app.getLocale()) ? TEXTS.de : TEXTS.en;
   store = new Store(app.getPath('userData'), codec());
   const identity = store.identity();
   const extra = (process.env.MESHUP_EXTRA_ADDR || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -148,8 +174,12 @@ async function start() {
   ipcMain.handle('state', () => state());
   ipcMain.handle('rpc', async (_e, t, params) => {
     const session = server.session;
-    if (!session) throw new Error('Handy nicht verbunden');
-    return session.request(String(t), params || {});
+    if (!session) throw new Error(texts.NOT_CONNECTED);
+    try {
+      return await session.request(String(t), params || {});
+    } catch (e) {
+      throw new Error(errorMessage(e));
+    }
   });
   ipcMain.handle('unlink', async () => {
     server.unlink();

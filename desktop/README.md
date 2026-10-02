@@ -23,6 +23,14 @@ Installationspakete (AppImage/deb, unter Windows NSIS, unter macOS dmg):
 npm run dist
 ```
 
+## Sprache
+
+Die Oberfläche folgt der Systemsprache: Deutsch, wenn das System auf Deutsch steht, sonst
+Englisch (Standard). Die Texte stehen in `src/renderer/i18n.js` (`en` und `de`), die wenigen
+Meldungen aus dem Hauptprozess in `src/main/main.js`. Was vom Handy kommt (Chatvorschau,
+„zuletzt online“, Systemmeldungen), erscheint in der Sprache des Handys. Andere Sprache zum
+Ausprobieren: `npm start -- --lang=de` bzw. `--lang=en-US`.
+
 ## Tests und Werkzeuge
 
 ```bash

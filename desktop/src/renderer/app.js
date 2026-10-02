@@ -1,12 +1,14 @@
 'use strict';
-/* global MeshLinks */
+/* global MeshLinks, MeshI18n */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
- * hier wird nur angezeigt und gesendet. Aufbau wie WhatsApp am Computer.
+ * hier wird nur angezeigt und gesendet. Aufbau wie WhatsApp am Computer. Texte über t() aus
+ * i18n.js (Englisch oder Deutsch, je nach Systemsprache).
  */
 
 const api = window.meshup;
+const { t, parts, locale: LOCALE } = MeshI18n;
 const KIND = { TEXT: 0, IMAGE: 1, SYSTEM: 2, VOICE: 3, CALL: 4, FILE: 5, LOCATION: 6 };
 const STATUS = { PENDING: 0, SENT: 1, DELIVERED: 2, READ: 3, FAILED: 4 };
 const PAGE = 80;
@@ -182,30 +184,32 @@ function avatar(avatarId, size, name, colorKey, group = false) {
   return el;
 }
 
-const fmtTime = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
-const fmtWeekday = new Intl.DateTimeFormat('de-DE', { weekday: 'long' });
-const fmtShort = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
-const fmtDayMonth = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long' });
-const fmtFull = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+// Formate der Systemsprache; auf Deutsch wie bisher „09:41“ und „02.10.26“, auf Englisch z. B. „9:41 AM“.
+const fmtTime = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'short' });
+const fmtWeekday = new Intl.DateTimeFormat(LOCALE, { weekday: 'long' });
+const fmtShort = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'short' });
+const fmtDayMonth = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long' });
+const fmtFull = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' });
+const fmtMegabytes = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
 
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
-const isYesterday = (t) => sameDay(t, Date.now() - 86400000);
-const recent = (t) => Date.now() - t < 6 * 86400000;
+const isYesterday = (time) => sameDay(time, Date.now() - 86400000);
+const recent = (time) => Date.now() - time < 6 * 86400000;
 
-function chatTime(t) {
-  if (!t) return '';
-  if (sameDay(t, Date.now())) return fmtTime.format(t);
-  if (isYesterday(t)) return 'Gestern';
-  if (recent(t)) return fmtWeekday.format(t);
-  return fmtShort.format(t);
+function chatTime(time) {
+  if (!time) return '';
+  if (sameDay(time, Date.now())) return fmtTime.format(time);
+  if (isYesterday(time)) return t('yesterday');
+  if (recent(time)) return fmtWeekday.format(time);
+  return fmtShort.format(time);
 }
 
-function dayHeader(t) {
-  if (sameDay(t, Date.now())) return 'Heute';
-  if (isYesterday(t)) return 'Gestern';
-  if (recent(t)) return fmtWeekday.format(t);
-  if (new Date(t).getFullYear() === new Date().getFullYear()) return fmtDayMonth.format(t);
-  return fmtFull.format(t);
+function dayHeader(time) {
+  if (sameDay(time, Date.now())) return t('today');
+  if (isYesterday(time)) return t('yesterday');
+  if (recent(time)) return fmtWeekday.format(time);
+  if (new Date(time).getFullYear() === new Date().getFullYear()) return fmtDayMonth.format(time);
+  return fmtFull.format(time);
 }
 
 function duration(ms) {
@@ -216,12 +220,12 @@ function duration(ms) {
 function bytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+  return `${fmtMegabytes.format(n / 1024 / 1024)} MB`;
 }
 
 const EMOJI_SEGMENT =
   /^(?:[0-9#*]️?⃣|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}️)(?:\p{Emoji_Modifier}|️|[\u{E0020}-\u{E007F}]|‍(?:\p{Emoji_Presentation}|\p{Extended_Pictographic})️?)*)$/u;
-const graphemes = new Intl.Segmenter('de', { granularity: 'grapheme' });
+const graphemes = new Intl.Segmenter(LOCALE, { granularity: 'grapheme' });
 
 /** Wie EmojiOnly.kt: 1–3 Emojis (und Leerzeichen) → Anzahl, sonst 0. */
 function emojiCount(text) {
@@ -233,6 +237,14 @@ function emojiCount(text) {
     if (!EMOJI_SEGMENT.test(segment) || ++n > 3) return 0;
   }
   return n;
+}
+
+/**
+ * Fehlertext für die Anzeige. Electron stellt Fehlern aus dem Hauptprozess „Error invoking
+ * remote method 'rpc': Error: “ voran; die eigentliche Meldung (dort schon übersetzt) steht dahinter.
+ */
+function errorText(e) {
+  return String(e?.message ?? e).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
 }
 
 function toast(text) {
@@ -274,7 +286,7 @@ function dialog({ title, text, confirm, danger, onConfirm }) {
       h(
         'div',
         { class: 'buttons' },
-        h('button', { onclick: () => overlay.remove() }, 'Abbrechen'),
+        h('button', { onclick: () => overlay.remove() }, t('cancel')),
         h('button', { class: danger ? 'danger' : '', onclick: () => { overlay.remove(); onConfirm(); } }, confirm),
       ),
     ),
@@ -300,33 +312,27 @@ function renderPairing() {
           'div',
           {},
           h('div', { class: 'pair-brand' }, h('img', { src: LOGO, alt: '' }), 'MeshUp'),
-          h('h1', {}, 'MeshUp am Computer nutzen'),
+          h('h1', {}, t('pair_title')),
           h(
             'ol',
             {},
-            h('li', {}, h('span', {}, 'Öffne ', h('b', {}, 'MeshUp'), ' auf deinem Handy.')),
-            h('li', {}, h('span', {}, 'Tippe auf ', h('span', { class: 'kbd' }, 'Menü', icon('more')), ' und dann auf ', h('b', {}, 'Verknüpfte Geräte'), '.')),
-            h('li', {}, h('span', {}, 'Tippe auf ', h('b', {}, 'Gerät hinzufügen'), ' und scanne diesen Code.')),
-          ),
-          h(
-            'div',
-            { class: 'pair-note' },
-            icon('lock'),
+            h('li', {}, h('span', {}, parts('pair_step_open', { app: h('b', {}, 'MeshUp') }))),
             h(
-              'span',
+              'li',
               {},
-              'Handy und Computer sprechen direkt und Ende-zu-Ende-verschlüsselt miteinander – ohne Server. ' +
-                'Beide müssen im selben Netz sein (WLAN oder VPN). Deine Chats bleiben auf dem Handy.',
+              h('span', {}, parts('pair_step_menu', { menu: h('span', { class: 'kbd' }, t('menu'), icon('more')), linked: h('b', {}, t('linked_devices')) })),
             ),
+            h('li', {}, h('span', {}, parts('pair_step_scan', { add: h('b', {}, t('link_device')) }))),
           ),
+          h('div', { class: 'pair-note' }, icon('lock'), h('span', {}, t('pair_note'))),
         ),
         h(
           'div',
           { class: 'qr-box' },
-          h('div', { class: 'qr' }, h('img', { src: st.pairing.qr, alt: 'QR-Code zum Koppeln' }), h('img', { class: 'logo', src: LOGO, alt: '' })),
-          h('div', { class: 'qr-meta' }, `Der Code gilt noch etwa ${minutes} ${minutes === 1 ? 'Minute' : 'Minuten'}.`),
-          h('button', { class: 'link-btn', onclick: () => api.refreshPairing().then(onState) }, 'Neuen Code erzeugen'),
-          h('div', { class: 'addresses', title: 'Adressen, unter denen das Handy diesen Computer erreicht' }, st.pairing.addresses.join(' · ') || 'Keine Netzwerkverbindung'),
+          h('div', { class: 'qr' }, h('img', { src: st.pairing.qr, alt: t('qr_alt') }), h('img', { class: 'logo', src: LOGO, alt: '' })),
+          h('div', { class: 'qr-meta' }, t('code_expires', { count: minutes })),
+          h('button', { class: 'link-btn', onclick: () => api.refreshPairing().then(onState) }, t('new_code')),
+          h('div', { class: 'addresses', title: t('addresses_title') }, st.pairing.addresses.join(' · ') || t('no_network')),
         ),
       ),
     ),
@@ -360,8 +366,8 @@ function renderSidebar() {
     'div',
     { class: 'side-head' },
     avatar(me?.avatarId, 40, me?.name || st.phone?.name, me?.key),
-    h('h2', {}, 'Chats'),
-    h('button', { class: 'icon-btn', title: 'Menü', onclick: (e) => openMainMenu(e.currentTarget) }, icon('more')),
+    h('h2', {}, t('chats')),
+    h('button', { class: 'icon-btn', title: t('menu'), onclick: (e) => openMainMenu(e.currentTarget) }, icon('more')),
   );
   const banner = st.connected
     ? null
@@ -369,12 +375,7 @@ function renderSidebar() {
         'div',
         { class: 'offline' },
         h('div', { class: 'spinner' }),
-        h(
-          'div',
-          {},
-          h('strong', {}, `Warte auf ${st.phone?.name || 'dein Handy'} …`),
-          h('span', {}, 'Öffne MeshUp auf dem Handy. Handy und Computer müssen im selben Netz sein.'),
-        ),
+        h('div', {}, h('strong', {}, t('waiting_for', { phone: st.phone?.name || t('your_phone') })), h('span', {}, t('offline_hint'))),
       );
   const search = h(
     'label',
@@ -383,7 +384,7 @@ function renderSidebar() {
     h('input', {
       id: 'search',
       type: 'search',
-      placeholder: 'Suchen',
+      placeholder: t('search'),
       value: S.query,
       oninput: (e) => {
         S.query = e.target.value;
@@ -394,7 +395,7 @@ function renderSidebar() {
   const filters = h(
     'div',
     { class: 'filters' },
-    [['all', 'Alle'], ['unread', 'Ungelesen'], ['favorites', 'Favoriten'], ['groups', 'Gruppen']].map(([key, label]) =>
+    [['all', t('filter_all')], ['unread', t('filter_unread')], ['favorites', t('filter_favorites')], ['groups', t('filter_groups')]].map(([key, label]) =>
       h('button', { class: S.filter === key ? 'on' : '', onclick: () => { S.filter = key; renderSidebar(); } }, label),
     ),
   );
@@ -412,10 +413,10 @@ function openMainMenu(anchor) {
     h(
       'div',
       { class: 'menu-info' },
-      h('div', {}, h('b', {}, phone?.name || 'Handy'), st.connected ? ' · verbunden' : ' · nicht verbunden'),
-      h('div', {}, `Dieser Computer: ${st.name}`),
+      h('div', {}, h('b', {}, phone?.name || t('phone')), ` · ${st.connected ? t('connected') : t('not_connected')}`),
+      h('div', {}, t('this_computer', { name: st.name })),
     ),
-    h('button', { onclick: () => { closeFloating(); document.getElementById('search')?.focus(); } }, 'Chats durchsuchen'),
+    h('button', { onclick: () => { closeFloating(); document.getElementById('search')?.focus(); } }, t('search_chats')),
     h(
       'button',
       {
@@ -423,15 +424,15 @@ function openMainMenu(anchor) {
         onclick: () => {
           closeFloating();
           dialog({
-            title: 'Handy abmelden?',
-            text: 'Dieser Computer verliert den Zugriff auf deine Chats. Zum erneuten Verknüpfen scannst du den QR-Code wieder mit dem Handy.',
-            confirm: 'Abmelden',
+            title: t('unlink_title'),
+            text: t('unlink_text'),
+            confirm: t('unlink_confirm'),
             danger: true,
             onConfirm: () => api.unlink(),
           });
         },
       },
-      'Handy abmelden',
+      t('unlink'),
     ),
   );
   placeNear(menu, anchor, false);
@@ -470,16 +471,16 @@ function renderChatList() {
   if (!list) return;
   const chats = visibleChats();
   if (!chats.length) {
-    const text = S.chats.length ? 'Keine Chats gefunden' : S.app.connected ? 'Noch keine Chats' : 'Chats erscheinen, sobald das Handy verbunden ist';
+    const text = S.chats.length ? t('no_chats_found') : S.app.connected ? t('no_chats_yet') : t('chats_when_connected');
     list.replaceChildren(h('div', { class: 'empty-list' }, text));
     return;
   }
   list.replaceChildren(
     ...chats.map((c) => {
       const preview = c.typing
-        ? h('span', { class: 'typing' }, 'schreibt …')
+        ? h('span', { class: 'typing' }, t('typing'))
         : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, c.lastText || '')];
-      const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, c.group), c.online ? h('span', { class: 'online-dot', title: 'online' }) : null);
+      const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, c.group), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
       return h(
         'div',
         { class: `chat-row${c.id === S.open ? ' active' : ''}${c.unread > 0 ? ' unread' : ''}`, onclick: () => openChat(c.id) },
@@ -510,9 +511,9 @@ function welcome() {
       'div',
       {},
       h('img', { src: LOGO, alt: '', style: { width: '96px', height: '96px' } }),
-      h('h1', {}, 'MeshUp am Computer'),
-      h('p', {}, 'Sende und empfange Nachrichten, ohne dein Handy in die Hand zu nehmen. Es muss dafür eingeschaltet und im selben Netz sein.'),
-      h('div', { class: 'lock' }, icon('lock'), 'Ende-zu-Ende-verschlüsselt, ohne Server'),
+      h('h1', {}, t('welcome_title')),
+      h('p', {}, t('welcome_text')),
+      h('div', { class: 'lock' }, icon('lock'), t('welcome_lock')),
     ),
   );
 }
@@ -529,7 +530,7 @@ function renderConversation() {
     conv.replaceChildren(welcome());
     return;
   }
-  const status = chat?.typing ? 'schreibt …' : chat?.group ? 'Gruppe' : chat?.status || '';
+  const status = chat?.typing ? t('typing') : chat?.group ? t('group') : chat?.status || '';
   const head = h(
     'div',
     { class: 'conv-head' },
@@ -537,7 +538,7 @@ function renderConversation() {
     h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null),
   );
   const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick });
-  const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: 'Nach unten', onclick: () => scrollToBottom(true) }, icon('down'));
+  const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
   conv.replaceChildren(head, messages, toBottom, composer());
   renderMessages(true);
   renderComposer();
@@ -548,7 +549,7 @@ function updateConversationHead() {
   const head = conv?.querySelector('.conv-head');
   if (!head) return;
   const chat = currentChat();
-  const status = chat?.typing ? 'schreibt …' : chat?.group ? 'Gruppe' : chat?.status || '';
+  const status = chat?.typing ? t('typing') : chat?.group ? t('group') : chat?.status || '';
   const who = head.querySelector('.who');
   who.replaceChildren(h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null);
 }
@@ -590,7 +591,7 @@ function textWithLinks(text) {
 }
 
 function metaEl(m, onImage = false) {
-  const edited = m.edited && !m.deleted ? 'Bearbeitet ' : '';
+  const edited = m.edited && !m.deleted ? `${t('edited')} ` : '';
   return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? tickIcon(m.status) : null);
 }
 
@@ -606,14 +607,14 @@ function imageEl(m) {
   const w = m.image?.w || 0;
   const hgt = m.image?.h || 0;
   const ratio = w > 0 && hgt > 0 ? Math.min(1.9, Math.max(0.6, w / hgt)) : 1;
-  const img = h('img', { alt: 'Foto' });
+  const img = h('img', { alt: t('photo') });
   const box = h('div', { class: 'image', style: { width: '330px', maxWidth: '100%', aspectRatio: String(ratio) } }, img);
   loadMedia(m.id, { message: m.id })
     .then((url) => {
       img.src = url;
       box.onclick = () => openViewer(url);
     })
-    .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, 'Foto nicht verfügbar')));
+    .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable'))));
   return box;
 }
 
@@ -625,7 +626,7 @@ function openViewer(url) {
 function voiceEl(m) {
   const fill = h('i');
   const dur = h('span', { class: 'dur' }, duration(m.voice?.ms));
-  const btn = h('button', { class: 'play', title: 'Abspielen' }, icon('play'));
+  const btn = h('button', { class: 'play', title: t('play') }, icon('play'));
   btn.onclick = async () => {
     try {
       if (S.audio?.id === m.id) {
@@ -650,7 +651,7 @@ function voiceEl(m) {
       };
       a.play();
     } catch (e) {
-      toast(`Sprachnachricht nicht abspielbar: ${e.message}`);
+      toast(t('voice_failed', { error: errorText(e) }));
     }
   };
   return h('div', { class: 'voice' }, btn, h('div', { class: 'bar' }, fill), dur);
@@ -658,12 +659,12 @@ function voiceEl(m) {
 
 function fileEl(m) {
   const f = m.file || {};
-  const ext = (f.name || '').split('.').pop().slice(0, 4).toUpperCase() || 'DATEI';
+  const ext = (f.name || '').split('.').pop().slice(0, 4).toUpperCase() || t('file').toUpperCase();
   return h(
     'div',
     { class: 'attachment' },
     h('div', { class: 'file-icon' }, ext),
-    h('div', { style: { minWidth: 0 } }, h('div', { class: 'a-name' }, f.name || 'Datei'), h('div', { class: 'a-sub' }, `${f.size ? bytes(f.size) : ''} · auf dem Handy öffnen`)),
+    h('div', { style: { minWidth: 0 } }, h('div', { class: 'a-name' }, f.name || t('file')), h('div', { class: 'a-sub' }, `${f.size ? bytes(f.size) : ''} · ${t('open_on_phone')}`)),
   );
 }
 
@@ -673,8 +674,8 @@ function locationEl(m) {
   return h(
     'div',
     { class: 'location' },
-    h('a', { class: 'map', href: '#', 'data-url': url, title: 'In OpenStreetMap öffnen' }, icon('place')),
-    loc.live ? h('div', { class: 'live' }, `Live-Standort bis ${fmtTime.format(loc.until)}`) : h('div', {}, 'Standort'),
+    h('a', { class: 'map', href: '#', 'data-url': url, title: t('open_in_osm') }, icon('place')),
+    loc.live ? h('div', { class: 'live' }, t('live_location_until', { time: fmtTime.format(loc.until) })) : h('div', {}, t('location')),
     h('div', { class: 'compose-hint', style: { textAlign: 'left' } }, `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}`),
   );
 }
@@ -704,7 +705,7 @@ function reactionsEl(m) {
   if (!m.reactions?.length) return null;
   const total = m.reactions.reduce((n, r) => n + r.count, 0);
   const top = [...m.reactions].sort((a, b) => b.count - a.count).slice(0, 3);
-  const el = h('div', { class: 'reactions', title: 'Reaktionen' }, top.map((r) => r.emoji).join(''), total > 1 ? h('span', { class: 'count' }, String(total)) : null);
+  const el = h('div', { class: 'reactions', title: t('reactions') }, top.map((r) => r.emoji).join(''), total > 1 ? h('span', { class: 'count' }, String(total)) : null);
   el.onclick = (e) => {
     e.stopPropagation();
     openReactions(m, el);
@@ -723,10 +724,10 @@ function openReactions(m, anchor) {
         'button',
         {
           class: emoji === mine ? 'mine' : '',
-          title: emoji === mine ? 'Reaktion entfernen' : 'Reagieren',
+          title: emoji === mine ? t('remove_reaction') : t('react'),
           onclick: () => {
             closeFloating();
-            api.rpc('react', { message: m.id, emoji: emoji === mine ? null : emoji }).catch((e) => toast(e.message));
+            api.rpc('react', { message: m.id, emoji: emoji === mine ? null : emoji }).catch((e) => toast(errorText(e)));
           },
         },
         emoji,
@@ -739,12 +740,12 @@ function openReactions(m, anchor) {
 
 function actionsEl(m) {
   if (m.deleted || m.kind === KIND.CALL) return h('div', { class: 'actions' });
-  const react = h('button', { title: 'Reagieren' }, icon('emoji'));
+  const react = h('button', { title: t('react') }, icon('emoji'));
   react.onclick = (e) => {
     e.stopPropagation();
     openReactions(m, react);
   };
-  const reply = h('button', { title: 'Antworten' }, icon('reply'));
+  const reply = h('button', { title: t('reply') }, icon('reply'));
   reply.onclick = () => {
     S.replyTo = m;
     renderComposer();
@@ -756,11 +757,11 @@ function actionsEl(m) {
 function bubbleEl(m, showSender) {
   const bubble = h('div', { class: 'bubble' });
   if (showSender) bubble.append(senderEl(m));
-  if (m.forwarded && !m.deleted) bubble.append(h('div', { class: 'forwarded' }, icon('forward'), 'Weitergeleitet'));
+  if (m.forwarded && !m.deleted) bubble.append(h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')));
   if (m.reply && !m.deleted) bubble.append(quoteEl(m.reply));
   const caption = (text) => h('div', { class: 'text' }, textWithLinks(text), h('span', { class: 'meta-space' }));
   if (m.deleted) {
-    bubble.append(h('div', { class: 'text deleted' }, m.outgoing ? 'Du hast diese Nachricht gelöscht' : 'Diese Nachricht wurde gelöscht', h('span', { class: 'meta-space' })), metaEl(m));
+    bubble.append(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), h('span', { class: 'meta-space' })), metaEl(m));
   } else if (m.kind === KIND.IMAGE) {
     bubble.append(imageEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
@@ -774,7 +775,7 @@ function bubbleEl(m, showSender) {
   } else if (m.kind === KIND.LOCATION && m.location) {
     bubble.append(locationEl(m), metaEl(m));
   } else if (m.kind === KIND.CALL) {
-    bubble.append(h('div', { class: 'call' }, icon('call'), h('span', {}, m.text || 'Sprachanruf')), metaEl(m));
+    bubble.append(h('div', { class: 'call' }, icon('call'), h('span', {}, m.text || t('voice_call'))), metaEl(m));
   } else {
     if (m.link) bubble.append(linkCardEl(m));
     bubble.append(caption(m.text || ''), metaEl(m));
@@ -807,7 +808,7 @@ function messageEls() {
   const group = !!chat?.group;
   const directAvatars = new Map(S.chats.filter((c) => !c.group).map((c) => [c.id, c.avatarId]));
   const out = [];
-  if (S.hasMore) out.push(h('div', { class: 'load-more' }, S.loadingMore ? 'Ältere Nachrichten werden geladen …' : ''));
+  if (S.hasMore) out.push(h('div', { class: 'load-more' }, S.loadingMore ? t('loading_older') : ''));
   let prev = null;
   for (const m of S.msgs) {
     const newDay = !prev || !sameDay(prev.time, m.time);
@@ -876,7 +877,7 @@ async function openChat(id) {
     S.hasMore = r.messages.length >= PAGE;
     renderMessages(true);
   } catch (e) {
-    toast(e.message);
+    toast(errorText(e));
   }
 }
 
@@ -902,7 +903,7 @@ async function loadMore() {
     S.msgs = [...r.messages.filter((m) => !ids.has(m.id)), ...S.msgs];
     S.hasMore = r.messages.length >= PAGE;
   } catch (e) {
-    toast(e.message);
+    toast(errorText(e));
   } finally {
     S.loadingMore = false;
     renderMessages();
@@ -928,7 +929,7 @@ function renderComposer() {
   const input = h('textarea', {
     id: 'input',
     rows: 1,
-    placeholder: connected ? 'Nachricht schreiben' : 'Warte auf das Handy …',
+    placeholder: connected ? t('message_placeholder') : t('composer_waiting'),
     disabled: !connected,
     oninput: (e) => autosize(e.target),
     onkeydown: (e) => {
@@ -939,7 +940,7 @@ function renderComposer() {
     },
   });
   input.value = S.drafts.get(S.open) || '';
-  const emojiBtn = h('button', { class: 'icon-btn', title: 'Emoji', disabled: !connected }, icon('emoji'));
+  const emojiBtn = h('button', { class: 'icon-btn', title: t('emoji'), disabled: !connected }, icon('emoji'));
   emojiBtn.onclick = (e) => {
     e.stopPropagation();
     toggleEmojiPanel(input);
@@ -948,25 +949,25 @@ function renderComposer() {
     ? h(
         'div',
         { class: 'reply-bar' },
-        quoteEl({ sender: S.replyTo.outgoing ? 'Du' : S.replyTo.sender, text: replyText(S.replyTo) }),
-        h('button', { class: 'icon-btn', title: 'Antwort verwerfen', onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
+        quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo) }),
+        h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
       )
     : null;
   const row = h(
     'div',
     { class: 'compose-row' },
     h('div', { class: 'compose-box' }, emojiBtn, input),
-    h('button', { class: 'send', title: 'Senden', disabled: !connected, onclick: () => send() }, icon('send')),
+    h('button', { class: 'send', title: t('send'), disabled: !connected, onclick: () => send() }, icon('send')),
   );
   box.replaceChildren(...[reply, row].filter(Boolean));
   requestAnimationFrame(() => autosize(input));
 }
 
 function replyText(m) {
-  if (m.kind === KIND.IMAGE) return `📷 ${m.text || 'Foto'}`;
-  if (m.kind === KIND.VOICE) return `🎤 Sprachnachricht (${duration(m.voice?.ms)})`;
-  if (m.kind === KIND.LOCATION) return '📍 Standort';
-  if (m.kind === KIND.FILE) return `📎 ${m.file?.name || 'Datei'}`;
+  if (m.kind === KIND.IMAGE) return `📷 ${m.text || t('photo')}`;
+  if (m.kind === KIND.VOICE) return `🎤 ${t('voice_message', { duration: duration(m.voice?.ms) })}`;
+  if (m.kind === KIND.LOCATION) return `📍 ${t('location')}`;
+  if (m.kind === KIND.FILE) return `📎 ${m.file?.name || t('file')}`;
   return m.text || '';
 }
 
@@ -1014,13 +1015,13 @@ async function send() {
   S.replyTo = null;
   closeFloating();
   // Sofort anzeigen; die echte Nachricht kommt gleich mit dem nächsten Ereignis vom Handy.
-  S.msgs = [...S.msgs, { id: `pending-${Date.now()}`, outgoing: true, sender: 'Du', senderKey: '', kind: KIND.TEXT, text, time: Date.now(), status: STATUS.PENDING, reactions: [] }];
+  S.msgs = [...S.msgs, { id: `pending-${Date.now()}`, outgoing: true, sender: t('you'), senderKey: '', kind: KIND.TEXT, text, time: Date.now(), status: STATUS.PENDING, reactions: [] }];
   renderComposer();
   renderMessages(true);
   try {
     await api.rpc('send', { chat, text, replyTo });
   } catch (e) {
-    toast(`Nicht gesendet: ${e.message}`);
+    toast(t('send_failed', { error: errorText(e) }));
     S.msgs = S.msgs.filter((m) => !(m.id.startsWith('pending-') && m.text === text));
     if (S.open === chat) {
       document.getElementById('input').value = text;
@@ -1038,7 +1039,7 @@ function onChats(chats) {
     for (const c of chats) {
       const prev = before.get(c.id) ?? 0;
       const visible = S.open === c.id && S.focused;
-      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: c.lastText || 'Neue Nachricht', chat: c.id });
+      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: c.lastText || t('new_message'), chat: c.id });
     }
   }
   api.badge(chats.filter((c) => !c.muted).reduce((n, c) => n + c.unread, 0));
@@ -1057,7 +1058,7 @@ async function loadAll() {
     if (S.open) openChat(S.open);
     else renderComposer();
   } catch (e) {
-    toast(`Laden fehlgeschlagen: ${e.message}`);
+    toast(t('load_failed', { error: errorText(e) }));
   }
 }
 

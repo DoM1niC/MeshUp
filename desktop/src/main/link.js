@@ -88,6 +88,14 @@ function frame(bytes) {
   return out;
 }
 
+/**
+ * Fehler einer Anfrage mit festem Code (NOT_CONNECTED, TOO_LARGE, NO_RESPONSE, PHONE_ERROR,
+ * DISCONNECTED). main.js zeigt dafür einen Text in der Sprache des Systems an.
+ */
+function linkError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
 /** Kennung im mDNS-Eintrag: SHA-256 des öffentlichen Schlüssels, erste 16 Hex-Zeichen. */
 function discoveryId(publicKey) {
   return sha256(publicKey).toString('hex').slice(0, 16);
@@ -126,9 +134,9 @@ class Session extends EventEmitter {
   }
 
   send(message) {
-    if (this.closed) throw new Error('Nicht verbunden');
+    if (this.closed) throw linkError('NOT_CONNECTED', 'Nicht verbunden');
     const bytes = Buffer.from(JSON.stringify(message), 'utf8');
-    if (bytes.length > MAX_MESSAGE) throw new Error('Nachricht zu groß');
+    if (bytes.length > MAX_MESSAGE) throw linkError('TOO_LARGE', 'Nachricht zu groß');
     let offset = 0;
     do {
       const n = Math.min(CHUNK, bytes.length - offset);
@@ -155,7 +163,7 @@ class Session extends EventEmitter {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error('Das Handy antwortet nicht'));
+        reject(linkError('NO_RESPONSE', 'Das Handy antwortet nicht'));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try {
@@ -195,7 +203,7 @@ class Session extends EventEmitter {
       clearTimeout(p.timer);
       const { id, ok, error, ...result } = m;
       if (ok) p.resolve(result);
-      else p.reject(new Error(error || 'Fehler auf dem Handy'));
+      else p.reject(error ? new Error(error) : linkError('PHONE_ERROR', 'Fehler auf dem Handy'));
     }
     return undefined;
   }
@@ -206,7 +214,7 @@ class Session extends EventEmitter {
     clearInterval(this.pinger);
     for (const p of this.pending.values()) {
       clearTimeout(p.timer);
-      p.reject(new Error('Verbindung zum Handy getrennt'));
+      p.reject(linkError('DISCONNECTED', 'Verbindung zum Handy getrennt'));
     }
     this.pending.clear();
     this.socket.destroy();
@@ -317,7 +325,8 @@ class DesktopServer extends EventEmitter {
     socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify(info)))));
     const hello = JSON.parse(hs.readMessage(await reader.readFrame()).toString('utf8') || '{}');
     const phoneKey = hs.remoteStaticKey.toString('hex');
-    const phoneName = String(hello.name || 'Handy').slice(0, 64);
+    // Ohne Namen zeigt die Oberfläche „dein Handy“ bzw. „your phone“.
+    const phoneName = String(hello.name || '').slice(0, 64);
 
     let paired = false;
     if (typeof hello.secret === 'string') {
