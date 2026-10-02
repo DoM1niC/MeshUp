@@ -5,7 +5,10 @@
  * Computer, koppelt per QR-Inhalt und beantwortet Anfragen mit Beispieldaten. Für Tests und um
  * die Oberfläche ohne echtes Handy auszuprobieren:
  *
- *   node tools/phone-sim.js 'meshup://link?k=…&s=…&a=…&n=…&v=1'
+ *   node tools/phone-sim.js 'meshup://link?k=…&s=…&a=…&n=…&v=1' [--incoming] [--video]
+ *
+ * Anrufe gehen auch (vereinfacht): Gewählte klingeln kurz und nehmen an, mit --incoming ruft
+ * nach drei Sekunden „Lucas“ an (--video: als Videoanruf). Ton und Bild kommen als Echo zurück.
  */
 const net = require('node:net');
 const { KeyPair, HandshakeState, EMPTY } = require('../src/main/noise');
@@ -87,15 +90,135 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
   return { info, send: write, onMessage: (l) => listeners.add(l), close: () => socket.destroy(), closed, socket };
 }
 
-/** Beispieldaten, damit die Oberfläche etwas zeigt. */
-function demoHandler() {
+const VIDEO_PROFILE = { width: 640, height: 480, fps: 24, bitrate: 800000, maxPacket: 49152 };
+
+/**
+ * Anrufe zum Ausprobieren – der CallManager des Handys stark vereinfacht (Protokoll: Ereignis
+ * „call“, Anfragen callStart … callSignal). Ton und Bild des Computers kommen als Echo zurück.
+ */
+class DemoCalls {
+  constructor(chats) {
+    this.chats = chats;
+    this.phone = null;
+    this.call = null;
+    this.connectedAt = null;
+    this.timers = [];
+  }
+
+  attach(phone) {
+    this.phone = phone;
+    phone.onMessage((m) => {
+      const c = this.call;
+      if (!c?.here || c.phase !== 'connected') return;
+      const k = c.peerKey || c.participants?.[0]?.key || 'echo';
+      if (m.t === 'ca') phone.send({ t: 'event', e: 'ca', k, d: m.d });
+      else if (m.t === 'cv') for (const d of m.f) phone.send({ t: 'event', e: 'cv', k, d });
+    });
+  }
+
+  set(call) {
+    this.call = call;
+    this.phone.send({ t: 'event', e: 'call', call });
+  }
+
+  update(patch) {
+    if (patch.phase === 'connected' && !this.connectedAt) this.connectedAt = Date.now();
+    this.set({ ...this.call, ...patch, elapsed: this.connectedAt ? Date.now() - this.connectedAt : null });
+  }
+
+  later(ms, fn) {
+    this.timers.push(setTimeout(fn, ms));
+  }
+
+  end(reason) {
+    this.timers.forEach(clearTimeout);
+    this.timers = [];
+    this.update({ phase: 'ended', endReason: reason, here: false });
+    this.connectedAt = null;
+    this.later(1500, () => this.set(null));
+  }
+
+  /** Anruf zu einem Chat; Gruppen mit zwei erfundenen Teilnehmern. */
+  create(chatId, { video = false, outgoing = true, here = true } = {}) {
+    const chat = this.chats.find((c) => c.id === chatId);
+    if (!chat) throw new Error('Chat nicht gefunden');
+    if (this.call) throw new Error('Es läuft bereits ein Anruf');
+    const group = !!chat.group;
+    const participants = group
+      ? [
+          { key: 'd4'.repeat(32), name: 'Tom', avatar: null, state: outgoing ? 'ringing' : 'joined' },
+          { key: 'c3'.repeat(32), name: 'Steven', avatar: null, state: 'ringing' },
+        ]
+      : [];
+    return { id: `demo-${Date.now()}`, phase: outgoing ? 'calling' : 'incoming', outgoing, video: video && !group, group, chat: chat.id, name: chat.title, avatar: chat.avatarId, peerKey: group ? null : chat.peerKey, caller: group && !outgoing ? 'Tom' : null, participants, elapsed: null, muted: false, device: here ? 'desktop' : 'phone', here, cameraOn: video && !group, remoteCamera: false, remotePaused: false, transport: 'WLAN', profile: video && !group ? VIDEO_PROFILE : null, endReason: null };
+  }
+
+  connect(here) {
+    const c = this.call;
+    const participants = c.participants.map((p, i) => ({ ...p, state: i === 0 ? 'joined' : p.state }));
+    this.update({ phase: 'connected', here, device: here ? 'desktop' : 'phone', remoteCamera: c.video, participants });
+  }
+
+  /** Eingehender Anruf (Handy und Computer klingeln). */
+  ring(chatId, video) {
+    this.set(this.create(chatId, { video, outgoing: false, here: false }));
+    this.later(45000, () => this.call?.phase === 'incoming' && this.end('Verpasst'));
+  }
+
+  handle(req) {
+    const c = this.call;
+    switch (req.t) {
+      case 'callStart':
+        this.set(this.create(req.chat, { video: !!req.video }));
+        this.later(800, () => this.update({ phase: 'ringing' }));
+        this.later(3000, () => this.connect(true));
+        break;
+      case 'callJoin':
+        this.set(this.create(req.chat, { outgoing: false }));
+        this.connect(true);
+        break;
+      case 'callAccept':
+        if (c?.phase !== 'incoming') throw new Error('Kein eingehender Anruf');
+        this.call = { ...c, cameraOn: c.video && !!req.camera };
+        this.connect(true);
+        break;
+      case 'callDecline':
+        this.end('Abgelehnt');
+        break;
+      case 'callHangUp':
+        if (!c) throw new Error('Kein Anruf');
+        this.end('Anruf beendet');
+        break;
+      case 'callTake':
+        this.update({ here: true, device: 'desktop' });
+        break;
+      case 'callTransfer':
+        this.update({ here: false, device: 'phone' });
+        break;
+      case 'callMute':
+        this.update({ muted: !!req.muted });
+        break;
+      case 'callCamera':
+        this.update({ cameraOn: !!req.on });
+        break;
+      case 'callSignal':
+        break;
+      default:
+        throw new Error('Unbekannte Anfrage');
+    }
+    return {};
+  }
+}
+
+/** Beispieldaten, damit die Oberfläche etwas zeigt; calls = DemoCalls für Anrufe. */
+function demoHandler(calls = null) {
   const now = Date.now();
   const min = 60000;
   const chats = [
     { id: 'g1', title: 'Schweden 2026', group: true, avatarId: null, lastText: 'Tom: 😅', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 3 * min, unread: 2, muted: false, pinned: true, favorite: false, online: false, status: null, typing: false },
-    { id: 'aa11', title: 'Lucas Brandt', group: false, avatarId: null, lastText: 'Bis morgen!', lastKind: 0, lastOutgoing: true, lastStatus: 3, lastTime: now - 42 * min, unread: 0, muted: false, pinned: false, favorite: true, online: true, status: 'online', typing: false },
-    { id: 'bb22', title: 'Mama', group: false, avatarId: null, lastText: '📷 Foto', lastKind: 1, lastOutgoing: false, lastStatus: 3, lastTime: now - 26 * 60 * min, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: 'zuletzt online gestern um 21:14', typing: false },
-    { id: 'cc33', title: 'Steven Burghardt', group: false, avatarId: null, lastText: 'Lul. Nehm mit das ganze Ding', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 3 * 24 * 60 * min, unread: 0, muted: true, pinned: false, favorite: false, online: false, status: '', typing: false },
+    { id: 'aa11', title: 'Lucas Brandt', group: false, peerKey: 'a1'.repeat(32), avatarId: null, lastText: 'Bis morgen!', lastKind: 0, lastOutgoing: true, lastStatus: 3, lastTime: now - 42 * min, unread: 0, muted: false, pinned: false, favorite: true, online: true, status: 'online', typing: false },
+    { id: 'bb22', title: 'Mama', group: false, peerKey: 'b2'.repeat(32), avatarId: null, lastText: '📷 Foto', lastKind: 1, lastOutgoing: false, lastStatus: 3, lastTime: now - 26 * 60 * min, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: 'zuletzt online gestern um 21:14', typing: false },
+    { id: 'cc33', title: 'Steven Burghardt', group: false, peerKey: 'c3'.repeat(32), avatarId: null, lastText: 'Lul. Nehm mit das ganze Ding', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 3 * 24 * 60 * min, unread: 0, muted: true, pinned: false, favorite: false, online: false, status: '', typing: false },
   ];
   const msg = (id, o) => ({ id, outgoing: false, sender: '', senderKey: '', kind: 0, text: '', time: now, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], ...o });
   const messages = {
@@ -132,27 +255,34 @@ function demoHandler() {
       case 'close':
         return {};
       default:
+        if (calls && req.t.startsWith('call')) return calls.handle(req);
         throw new Error('Nur auf dem Handy verfügbar');
     }
   };
 }
 
-module.exports = { connectPhone, parsePairing, demoHandler };
+module.exports = { connectPhone, parsePairing, demoHandler, DemoCalls };
 
 if (require.main === module) {
   (async () => {
     const pairing = parsePairing(process.argv[2] || '');
     const identity = KeyPair.generate();
+    const { chats } = await demoHandler()({ t: 'chats' });
+    const calls = new DemoCalls(chats);
     const phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,
       identity,
       secret: pairing.secret,
       name: 'Simuliertes Handy',
-      handler: demoHandler(),
+      handler: demoHandler(calls),
+      features: { calls: 1 },
     });
+    calls.attach(phone);
     console.log('Verbunden mit', phone.info);
-    phone.send({ t: 'event', e: 'chats', chats: (await demoHandler()({ t: 'chats' })).chats });
+    phone.send({ t: 'event', e: 'chats', chats });
+    phone.send({ t: 'event', e: 'call', call: null });
+    if (process.argv.includes('--incoming')) setTimeout(() => calls.ring('aa11', process.argv.includes('--video')), 3000);
     console.log('Fehler/Ende:', (await phone.closed)?.message);
   })().catch((e) => {
     console.error(e.message);
