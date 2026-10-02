@@ -1,6 +1,7 @@
 # MeshUp
 
-Serverloser Peer-to-Peer-Messenger für Android im Stil von WhatsApp. Kein Server,
+Serverloser Peer-to-Peer-Messenger für Android im Stil von WhatsApp (Akzentfarbe: 3DNS-Blau).
+Kein Server,
 kein Konto, keine Telefonnummer: Geräte finden sich über WLAN und Bluetooth LE,
 Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-Geräte
 (Mesh, Store-and-forward) zum Empfänger.
@@ -10,8 +11,19 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 **Chats**
 - Einzel- und Gruppenchats, Antworten (wischen), Löschen für mich/alle, Kopieren, Nachrichteninfo
 - Häkchen wie gewohnt: 🕓 wartet · ✓ an ein Gerät übergeben · ✓✓ zugestellt · blaue ✓✓ gelesen
-- Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten
-- Fotos (Niedrig/Mittel/Hoch) mit Bildunterschrift, Vollbild mit Zoom
+- Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten
+- **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck, mit Übersicht, wer wie reagiert hat
+- **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten und großen Dateien an
+  mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
+- **Suche** im Chat (mit Treffer-Navigation) und über alle Chats
+- **Linkvorschau:** der Absender lädt Titel, Beschreibung und Bild der Seite und schickt
+  sie mit — Empfänger rufen die Seite nie selbst ab
+- **Selbstlöschende Nachrichten** (24 Stunden, 7 oder 90 Tage) je Chat, Standard für neue Chats
+- Fotos (Niedrig/Mittel/Hoch) mit Bildunterschrift, Vollbild mit Zoom, **EXIF-Details**
+  (Kamera, Belichtung, Aufnahmezeit, ggf. Aufnahmeort); komprimierte Fotos tragen nur
+  unbedenkliche Kameradaten, nie Standort oder Seriennummern
+- **Medien speichern** in Galerie (Pictures/Movies/MeshUp), Recordings oder Download
+- **„Medien, Links und Doks"** je Chat
 - Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben
   zum Einrasten; Wellenform, 1×/1,5×/2×, automatisches Weiterspielen
 - **Ohrhörer-Modus:** Handy ans Ohr → Näherungssensor schaltet Bildschirm aus und die
@@ -26,9 +38,16 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
   Original: Bitrate wird aus Auflösung und Bildrate berechnet, die **Bildrate bleibt**
   (Media3 Transformer, H.264/AAC); geschätzte Dateigröße je Stufe vorab sichtbar
 
+**Standort**
+- Aktuellen Standort oder **Live-Standort** (15 Minuten, 1 oder 8 Stunden) senden;
+  Vordergrunddienst überträgt gedrosselt, „Teilen beenden" jederzeit
+- Kartenvorschau in der Blase und Vollbildkarte (OpenStreetMap, osmdroid), „In Karten-App
+  öffnen"; Standort direkt über Android, ohne Google-Dienste
+
 **Anrufe**
 - Sprachanrufe direkt über die verschlüsselte Verbindung (16-kHz-ADPCM, ~8 KB/s)
-- Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio), Kabel/USB
+- Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio, Hörgeräte), Kabel/USB;
+  ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
 - Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
 
@@ -42,12 +61,19 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 
 **Gruppen**
 - Admins, Mitglieder hinzufügen/entfernen, umbenennen, verlassen
+- **Gruppenbild und -banner** mit Zuschneide-Editor (Admins)
 - **Einladungslink/QR-Code** für die Gruppe, zurücksetzbar
 - **Anonym beitreten:** eigenes Pseudonym-Schlüsselpaar nur für diese Gruppe — kein
   Profilbild, kein Banner, keine Tipp-Signale, nicht mit der echten Identität verknüpfbar
 - **Moderation:** Entfernen (Kick) und Sperren (Ban); beim Sperren eines anonymen
   Mitglieds wird der Einladungslink automatisch erneuert, damit es nicht mit neuem
   Pseudonym wiederkommt; Abgelehnte bekommen eine Rückmeldung
+
+**Datenschutz**
+- Wer Profilbild/Banner und Info sieht: Alle, Meine Kontakte, Niemand
+- Lesebestätigungen und Tipp-Anzeige abschaltbar; wer mich zu Gruppen hinzufügen darf
+- Unbekannte Anrufer stummschalten, blockierte Kontakte, laufende Live-Standorte
+- Linkvorschauen und Kartenausschnitte (OpenStreetMap) einzeln abschaltbar
 
 **Netz**
 - Tab „In der Nähe": verbundene Geräte, Transportstatus, Weiterleitungs-Speicher
@@ -144,6 +170,11 @@ zum Hinzufügen per `adb shell am start -d "meshup://add?…"`.
   empfangene Gruppenstand — ein böswilliges Mitglied, das ihn schneller zustellt als der
   echte Admin, könnte so eine Sitzung „vorbelegen". Abhilfe wären von Admins signierte
   Gruppenstände (offener Punkt).
+- **Karten:** Kartenausschnitte kommen von den Kachelservern von OpenStreetMap — die sehen,
+  welche Gegend angezeigt wird. Abschaltbar unter Datenschutz. Die Kartenbibliothek
+  osmdroid (6.1.20) ist die neueste Version, das Projekt wird aber nicht mehr weiterentwickelt.
+- **Live-Standort** läuft als Vordergrunddienst mit der Berechtigung „während der Nutzung";
+  nach einem Neustart des Geräts nimmt die App ihn beim nächsten Öffnen wieder auf.
 - **Android 17:** Der Zugriff aufs lokale Netz ist eine eigene Berechtigung
   (`ACCESS_LOCAL_NETWORK`); die App fragt sie beim Start und im Tab „In der Nähe" an.
 - **Bluetooth-LE-L2CAP** verhält sich je nach Hersteller unterschiedlich; WLAN ist der
@@ -158,7 +189,9 @@ app/src/main/java/eu/threedns/meshup/
   crypto/      Noise, Primitive, Sicherheitsnummer
   mesh/        Engine, Protokoll (Umschlag, Inhalte), SecureLink, Transporte (TCP, BLE), Dienst
   data/        Room-3-Datenbank, Repository, Eingang, Ausgang, Identitäten, Einstellungen, Medien
-  files/       P2P-Dateitransfer, Streaming-DataSource, Video-Kompression
+  files/       P2P-Dateitransfer, Streaming-DataSource, Video-Kompression, Speichern auf dem Gerät
+  location/    Standort (LocationManager), OSM-Kacheln, statische Karten, Live-Standort-Dienst
+  net/         Linkvorschauen (Abruf und HTML-Parser)
   call/        Anrufsteuerung, Audio (ADPCM), Anruf-Dienst und -Bildschirm
   audio/       Audio-Routing, Sprachnachrichten (Aufnahme/Wiedergabe), Näherungssensor
   contact/     Kontaktkarte, Gruppeneinladung, NFC (HCE-Tag + Leser)
