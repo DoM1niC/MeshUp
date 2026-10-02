@@ -74,6 +74,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.setValue
@@ -195,6 +197,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val playback by vm.playback.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val myAvatar by vm.myAvatar.collectAsStateWithLifecycle()
+    val myName by vm.myName.collectAsStateWithLifecycle()
     val anonymousName by vm.anonymousName.collectAsStateWithLifecycle()
     val fileStates by vm.files.collectAsStateWithLifecycle()
     val transferStates by vm.transfers.collectAsStateWithLifecycle()
@@ -211,8 +214,17 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
 
-    var text by rememberSaveable { mutableStateOf("") }
+    // Text samt Cursor: nötig, um Emojis an der Cursorstelle einzufügen und beim Bearbeiten ans Ende zu springen.
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    val text = field.text
+    fun setText(value: String) {
+        field = TextFieldValue(value, TextRange(value.length))
+    }
+    var emojiPanel by rememberSaveable { mutableStateOf(false) }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var replyTo by remember { mutableStateOf<MessageRow?>(null) }
+    var editing by remember { mutableStateOf<MessageRow?>(null) }
+    val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var recordMode by remember { mutableStateOf(RecordMode.IDLE) }
     var pendingMedia by remember { mutableStateOf<Pair<Uri, Boolean>?>(null) }
@@ -223,7 +235,6 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var attachSheet by remember { mutableStateOf(false) }
     var timerDialog by remember { mutableStateOf(false) }
     var emojiPickerFor by remember { mutableStateOf<String?>(null) }
-    var emojiInput by remember { mutableStateOf(false) }
     var reactionsFor by remember { mutableStateOf<String?>(null) }
     var draftLoaded by rememberSaveable { mutableStateOf(false) }
 
@@ -231,7 +242,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         vm.onVisible()
         onPauseOrDispose {
             vm.onHidden()
-            vm.saveDraft(text)
+            vm.saveDraft(field.text)
             if (vm.isRecording) {
                 vm.stopRecording(send = false, replyTo = null)
                 recordMode = RecordMode.IDLE
@@ -241,7 +252,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     LaunchedEffect(Unit) {
         if (!draftLoaded) {
             draftLoaded = true
-            vm.draft()?.let { if (text.isEmpty()) text = it }
+            vm.draft()?.let { if (field.text.isEmpty()) setText(it) }
         }
     }
     // Neue Nachrichten, während der Chat offen ist, gelten sofort als gelesen.
@@ -394,6 +405,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         if (row.message.outgoing) "Du" else row.senderName ?: header.title
 
     BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
+    BackHandler(enabled = selection.isEmpty() && emojiPanel) { emojiPanel = false }
+    BackHandler(enabled = selection.isEmpty() && !emojiPanel && editing != null) {
+        editing = null
+        setText("")
+    }
+    // Beim Bearbeiten gleich die Tastatur öffnen.
+    LaunchedEffect(editing) { if (editing != null) runCatching { inputFocus.requestFocus() } }
     BackHandler(enabled = selection.isEmpty() && searchQuery != null) { vm.searchQuery.value = null }
 
     Scaffold(
@@ -443,10 +461,24 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             }
                         }
                         val info = selected.size == 1 && selected[0].message.outgoing && selected[0].message.kind != MessageKind.CALL
-                        if (savable.isNotEmpty() || info) {
+                        val editable = selected.size == 1 && eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
+                        if (savable.isNotEmpty() || info || editable) {
                             Box {
                                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, "Mehr") }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
+                                    if (editable) {
+                                        DropdownMenuItem(
+                                            text = { Text("Bearbeiten") },
+                                            onClick = {
+                                                selectionMenu = false
+                                                val target = selected[0]
+                                                selection = emptySet()
+                                                replyTo = null
+                                                editing = target
+                                                setText(target.message.text.orEmpty())
+                                            },
+                                        )
+                                    }
                                     if (savable.isNotEmpty()) {
                                         DropdownMenuItem(
                                             text = { Text("Speichern") },
@@ -621,6 +653,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         selected = m.id in selection,
                                         myKey = vm.selfKey,
                                         myAvatar = if (anonymousName != null) null else myAvatar,
+                                        myName = anonymousName ?: myName,
                                         senderAvatar = senderAvatars[m.senderKey],
                                         playback = playback,
                                         file = m.fileId?.let { fileStates[it] },
@@ -725,13 +758,25 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         BottomNotice("Warte auf Aufnahme — ein Admin nimmt dich auf, sobald seine Geräte erreichbar sind.") {}
                     isGroup && conversation?.active == false -> BottomNotice("Du kannst keine Nachrichten senden, weil du kein Mitglied dieser Gruppe mehr bist.") {}
                     else -> ChatInputBar(
-                        text = text,
-                        onTextChange = {
-                            text = it
-                            vm.onTextChanged(it)
+                        field = field,
+                        onFieldChange = {
+                            val changed = it.text != field.text
+                            field = it
+                            if (changed) vm.onTextChanged(it.text)
                         },
                         enterToSend = settings.enterToSend,
-                        reply = replyTo?.let { r ->
+                        reply = editing?.let { e ->
+                            {
+                                EditPreview(
+                                    original = e.message.text.orEmpty(),
+                                    accent = colors.unreadBadge,
+                                    onClose = {
+                                        editing = null
+                                        setText("")
+                                    },
+                                )
+                            }
+                        } ?: replyTo?.let { r ->
                             {
                                 ReplyPreview(
                                     name = nameFor(r),
@@ -746,20 +791,42 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 )
                             }
                         },
-                        preview = linkPreview?.let { p -> { DraftLinkPreview(p, onClose = { vm.dismissPreview() }) } },
+                        preview = linkPreview?.takeIf { editing == null }?.let { p -> { DraftLinkPreview(p, onClose = { vm.dismissPreview() }) } },
                         recordMode = recordMode,
                         recordElapsed = recElapsed,
                         recordLevel = recLevel,
                         onSend = {
-                            if (text.isNotBlank()) {
-                                vm.sendText(text, replyTo?.message?.id)
-                                text = ""
+                            val target = editing
+                            if (target != null) {
+                                if (field.text.isNotBlank()) {
+                                    vm.editMessage(target.message.id, field.text) { ok ->
+                                        if (!ok) scope.launch { snackbar.showSnackbar("Nicht geändert – Bearbeiten geht nur 15 Minuten lang") }
+                                    }
+                                    editing = null
+                                    setText("")
+                                }
+                            } else if (field.text.isNotBlank()) {
+                                vm.sendText(field.text, replyTo?.message?.id)
+                                setText("")
                                 replyTo = null
                             }
                         },
                         onAttach = { attachSheet = true },
                         onCamera = { openCamera() },
-                        onEmoji = { emojiInput = true },
+                        onEmoji = {
+                            if (emojiPanel) {
+                                emojiPanel = false
+                                runCatching { inputFocus.requestFocus() }
+                                keyboard?.show()
+                            } else {
+                                keyboard?.hide()
+                                emojiPanel = true
+                            }
+                        },
+                        emojiOpen = emojiPanel,
+                        onInputTap = { emojiPanel = false },
+                        editing = editing != null,
+                        focusRequester = inputFocus,
                         record = RecordCallbacks(
                             onStart = {
                                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -794,6 +861,24 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             },
                             onLock = { recordMode = RecordMode.LOCKED },
                         ),
+                    )
+                }
+                // Emoji-Fach an Stelle der Tastatur, wie bei WhatsApp.
+                if (emojiPanel) {
+                    EmojiPanel(
+                        onEmoji = { emoji ->
+                            val f = field
+                            val start = minOf(f.selection.start, f.selection.end)
+                            val end = maxOf(f.selection.start, f.selection.end)
+                            val next = f.text.replaceRange(start, end, emoji)
+                            field = TextFieldValue(next, TextRange(start + emoji.length))
+                            vm.onTextChanged(next)
+                        },
+                        onBackspace = {
+                            field = deleteBeforeCursor(field)
+                            vm.onTextChanged(field.text)
+                        },
+                        modifier = Modifier.navigationBarsPadding(),
                     )
                 }
             }
@@ -900,17 +985,6 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         )
     }
 
-    // Emojis ins Eingabefeld: Die Auswahl bleibt offen, damit man mehrere nacheinander wählen kann.
-    if (emojiInput) {
-        EmojiPickerSheet(
-            emojis = EMOJI_PALETTE,
-            onPick = { emoji ->
-                text += emoji
-                vm.onTextChanged(text)
-            },
-            onDismiss = { emojiInput = false },
-        )
-    }
     emojiPickerFor?.let { id ->
         EmojiPickerSheet(
             onPick = { emoji ->
@@ -1182,4 +1256,15 @@ private fun ChatSearchBar(
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
     )
+}
+
+/** Löscht das Zeichen vor dem Cursor – bei Emojis die ganze Sequenz (Hautfarbe, ZWJ, Flaggen). */
+private fun deleteBeforeCursor(f: TextFieldValue): TextFieldValue {
+    val sel = f.selection
+    if (!sel.collapsed) return TextFieldValue(f.text.removeRange(sel.min, sel.max), TextRange(sel.min))
+    if (sel.start == 0) return f
+    val it = android.icu.text.BreakIterator.getCharacterInstance()
+    it.setText(f.text)
+    val prev = it.preceding(sel.start).let { p -> if (p == android.icu.text.BreakIterator.DONE) 0 else p }
+    return TextFieldValue(f.text.removeRange(prev, sel.start), TextRange(prev))
 }

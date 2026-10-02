@@ -7,14 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,29 +34,6 @@ import eu.threedns.meshup.ui.components.Avatar
 
 /** Die sechs schnellen Reaktionen wie bei WhatsApp. */
 val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
-
-/** Auswahl für das Eingabefeld: Gesichter, Gesten, Herzen, Dinge. */
-val EMOJI_PALETTE = listOf(
-    "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊", "😇", "🥰", "😍", "🤩",
-    "😘", "😗", "😚", "😋", "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🤫", "🤔", "🤐", "🤨", "😐",
-    "😑", "😶", "😏", "😒", "🙄", "😬", "😮‍💨", "🤥", "😌", "😔", "😪", "🤤", "😴", "😷", "🤒", "🤕",
-    "🤢", "🤮", "🥵", "🥶", "🥴", "😵", "🤯", "🤠", "🥳", "😎", "🤓", "🧐", "😕", "😟", "🙁", "😮",
-    "😯", "😲", "😳", "🥺", "😦", "😧", "😨", "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓",
-    "😩", "😫", "🥱", "😤", "😡", "😠", "🤬", "😈", "💀", "💩", "🤡", "👻", "👽", "🤖", "😺", "🙈",
-    "👍", "👎", "👌", "✌️", "🤞", "🤟", "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️", "✋", "🤚", "🖐️",
-    "👋", "🤝", "🙏", "👏", "🙌", "👐", "🤲", "💪", "🫶", "✍️", "💅", "👀", "🧠", "🫡", "🤷", "🤦",
-    "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔", "❤️‍🔥", "💕", "💞", "💓", "💗", "💯",
-    "🔥", "✨", "⭐", "🌟", "💫", "🎉", "🎊", "🎁", "🎂", "🍻", "🥂", "🍾", "☕", "🍕", "🍔", "🍟",
-    "⚽", "🏀", "🎮", "🎵", "🎶", "📷", "📍", "🚗", "✈️", "🚀", "🏖️", "⛰️", "🌈", "☀️", "🌙", "⚡",
-    "✅", "❌", "⚠️", "❓", "❗", "💡", "📌", "🔒", "🕒", "📅", "💬", "👑", "🇩🇪", "🇦🇹", "🇨🇭", "🇸🇪",
-)
-
-private val MORE_REACTIONS = listOf(
-    "👍", "❤️", "😂", "😮", "😢", "🙏", "👎", "🔥", "🎉", "👏", "😍", "🥰", "😘", "😊", "😁", "🤣",
-    "😅", "😉", "😎", "🤔", "🙄", "😏", "😴", "🤯", "😱", "😡", "🥺", "😭", "🤗", "🤝", "💪", "🙌",
-    "👀", "💯", "✅", "❌", "⭐", "💡", "🎂", "🍻", "☕", "🍕", "⚽", "🚀", "🌈", "☀️", "🌙", "💔",
-    "💚", "💙", "💜", "🧡", "🤍", "🖤", "🤞", "✌️", "👌", "🫶", "🙈", "🥳", "😬", "🤷",
-)
 
 /** Leiste mit schnellen Reaktionen; das eigene Emoji ist hinterlegt, „+" öffnet die Auswahl. */
 @Composable
@@ -97,26 +70,9 @@ fun ReactionBar(current: String?, onPick: (String) -> Unit, onMore: () -> Unit, 
 
 /** Alle Emojis zur Auswahl. */
 @Composable
-fun EmojiPickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit, emojis: List<String> = MORE_REACTIONS) {
+fun EmojiPickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(52.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 420.dp)
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp),
-        ) {
-            items(emojis) { emoji ->
-                Box(
-                    Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .clickable { onPick(emoji) },
-                    contentAlignment = Alignment.Center,
-                ) { Text(emoji, fontSize = 28.sp) }
-            }
-        }
+        EmojiPanel(onEmoji = onPick, onBackspace = null, height = 420.dp, modifier = Modifier.navigationBarsPadding())
     }
 }
 

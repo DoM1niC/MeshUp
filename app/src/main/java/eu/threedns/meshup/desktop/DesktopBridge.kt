@@ -471,6 +471,7 @@ class DesktopBridge(
                 "time" to m.timestamp,
                 "status" to m.status,
                 "deleted" to m.deleted,
+                "edited" to (m.editedAt > 0),
                 "forwarded" to m.forwarded,
                 "system" to (m.kind == MessageKind.SYSTEM),
                 "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,

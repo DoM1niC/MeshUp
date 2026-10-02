@@ -122,12 +122,17 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun react(messageId: String, emoji: String?) = viewModelScope.launch { repo.react(messageId, emoji) }
 
+    fun editMessage(messageId: String, text: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
+        onResult(repo.editMessage(messageId, text))
+    }
+
     data class Preparing(val label: String, val progress: Float)
 
     private val _preparing = MutableStateFlow<Preparing?>(null)
     val preparing: StateFlow<Preparing?> = _preparing
     private var prepareJob: Job? = null
     val myAvatar = c.settings.profile.map { it.avatarPath }.state(c.settings.profile.value.avatarPath)
+    val myName = c.settings.profile.map { it.name }.state(c.settings.profile.value.name)
 
     private data class Live(
         val peers: List<eu.threedns.meshup.mesh.ConnectedPeer>,

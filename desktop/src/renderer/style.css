@@ -797,6 +797,10 @@ button {
   width: 82px;
 }
 
+.msg.edited .meta-space {
+  width: 132px;
+}
+
 .meta {
   position: absolute;
   right: 8px;

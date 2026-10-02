@@ -220,6 +220,7 @@ fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
         else -> colors.metaIn
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
+        if (m.editedAt > 0 && !m.deleted) Text("Bearbeitet ", fontSize = 11.sp, color = tint)
         Text(Format.time(m.timestamp), fontSize = 11.sp, color = tint)
         if (m.outgoing && !m.deleted) {
             Spacer(Modifier.width(3.dp))
@@ -268,6 +269,8 @@ fun MessageItem(
     senderAvatar: String?,
     playback: PlaybackState,
     actions: BubbleActions,
+    /** Eigener Name (oder Pseudonym) – für Initialen in eigenen Sprachnachrichten. */
+    myName: String? = null,
     file: FileStatus? = null,
     transfer: TransferInfo? = null,
     reactions: List<ReactionEntity> = emptyList(),
@@ -396,7 +399,7 @@ fun MessageItem(
                     // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
                     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
                         (if (forward != null) 50.dp else 0.dp)
-                    Bubble(row, tail, showSender, myKey, myAvatar, senderAvatar, playback, actions, file, transfer, highlight, maxWidth)
+                    Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth)
                 }
                 if (reactions.isNotEmpty()) {
                     ReactionChip(
@@ -501,6 +504,7 @@ private fun Bubble(
     showSender: Boolean,
     myKey: String,
     myAvatar: String?,
+    myName: String?,
     senderAvatar: String?,
     playback: PlaybackState,
     actions: BubbleActions,
@@ -564,7 +568,13 @@ private fun Bubble(
                         )
                     }
                 }
-                m.kind == MessageKind.VOICE -> VoiceContent(row, if (outgoing) myAvatar else senderAvatar, playback, actions)
+                m.kind == MessageKind.VOICE -> VoiceContent(
+                    row,
+                    avatar = if (outgoing) myAvatar else senderAvatar,
+                    avatarName = if (outgoing) myName else row.senderName,
+                    playback = playback,
+                    actions = actions,
+                )
                 m.kind == MessageKind.FILE -> {
                     FileContent(row, file, transfer, actions)
                     if (!m.text.isNullOrBlank()) {
@@ -848,7 +858,7 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun VoiceContent(row: MessageRow, avatar: String?, playback: PlaybackState, actions: BubbleActions) {
+private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, playback: PlaybackState, actions: BubbleActions) {
     val m = row.message
     val colors = MeshTheme.chat
     val active = playback.messageId == m.id
@@ -856,70 +866,89 @@ private fun VoiceContent(row: MessageRow, avatar: String?, playback: PlaybackSta
     val progress = if (active && playback.durationMs > 0) playback.positionMs.toFloat() / playback.durationMs else 0f
     val unplayed = !m.outgoing && !m.played
     val accent = if (unplayed) colors.unreadBadge else colors.tickRead
-    Column(Modifier.padding(start = 4.dp, end = 6.dp, top = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(min = 240.dp)) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = actions.onTogglePlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    if (playing) "Pause" else "Abspielen",
-                    tint = colors.metaIn,
-                    modifier = Modifier.size(34.dp),
-                )
-            }
-            Waveform(
-                levels = m.waveform,
-                progress = progress,
-                played = accent,
-                rest = colors.metaIn.copy(alpha = 0.45f),
-                onSeek = actions.onSeek,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(32.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            if (playing) {
+    val meta = if (m.outgoing) colors.metaOut else colors.metaIn
+    // Wie bei WhatsApp: eigenes Bild links, das des Absenders rechts; beim Abspielen statt des Bilds die Geschwindigkeit.
+    val side: @Composable () -> Unit = {
+        if (playing) {
+            Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
-                        .size(width = 42.dp, height = 26.dp)
+                        .size(width = 44.dp, height = 28.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(colors.metaIn.copy(alpha = 0.6f))
+                        .background(meta.copy(alpha = 0.55f))
                         .clickable(onClick = actions.onSpeed),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(speedLabel(playback.speed), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
-            } else {
-                Box {
-                    Avatar(avatar, 44.dp)
-                    Icon(
-                        Icons.Filled.Mic,
-                        null,
-                        tint = accent,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .offset((-4).dp, 2.dp)
-                            .size(18.dp),
-                    )
-                }
+            }
+        } else {
+            Box {
+                Avatar(avatar, 52.dp, name = avatarName, colorKey = m.senderKey)
+                Icon(
+                    Icons.Filled.Mic,
+                    null,
+                    tint = accent,
+                    modifier = Modifier
+                        .align(if (m.outgoing) Alignment.BottomEnd else Alignment.BottomStart)
+                        .offset(if (m.outgoing) 3.dp else (-3).dp, 1.dp)
+                        .size(20.dp),
+                )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 42.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (active && playback.positionMs > 0) Format.duration(playback.positionMs) else Format.duration(m.mediaDuration),
-                fontSize = 11.sp,
-                color = if (m.outgoing) colors.metaOut else colors.metaIn,
-                modifier = Modifier.weight(1f),
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .widthIn(min = 260.dp)
+            .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+    ) {
+        if (m.outgoing) {
+            side()
+            Spacer(Modifier.width(2.dp))
+        }
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(onClick = actions.onTogglePlay),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (playing) "Pause" else "Abspielen",
+                tint = meta,
+                modifier = Modifier.size(38.dp),
             )
-            if (active && playback.earpiece) {
-                Text("Hörmuschel", fontSize = 11.sp, color = colors.metaIn, modifier = Modifier.padding(end = 8.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Waveform(
+                levels = m.waveform,
+                progress = progress,
+                played = accent,
+                rest = meta.copy(alpha = 0.45f),
+                onSeek = actions.onSeek,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .height(26.dp),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (active && playback.positionMs > 0) Format.duration(playback.positionMs) else Format.duration(m.mediaDuration),
+                    fontSize = 11.sp,
+                    color = meta,
+                    modifier = Modifier.weight(1f),
+                )
+                if (active && playback.earpiece) {
+                    Text("Hörmuschel", fontSize = 11.sp, color = meta, modifier = Modifier.padding(end = 8.dp))
+                }
+                MessageMeta(row)
             }
-            MessageMeta(row)
+        }
+        if (!m.outgoing) {
+            Spacer(Modifier.width(8.dp))
+            side()
         }
     }
 }

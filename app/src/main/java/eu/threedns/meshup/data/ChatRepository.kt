@@ -33,6 +33,7 @@ import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LocationInfo
 import eu.threedns.meshup.mesh.protocol.Payload
 import kotlinx.coroutines.Dispatchers
+import eu.threedns.meshup.net.firstUrl
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -760,6 +761,34 @@ class ChatRepository(
         outbox.announce(all)
     }
 
+    /**
+     * Eigene Textnachricht oder Bildunterschrift ändern – wie bei WhatsApp nur innerhalb von
+     * 15 Minuten. Die Empfänger zeigen danach „Bearbeitet“.
+     */
+    suspend fun editMessage(id: String, newText: String): Boolean {
+        val m = messages.get(id) ?: return false
+        val text = newText.trim().take(MAX_TEXT)
+        if (!canEdit(m) || text.isEmpty() || text == m.text) return false
+        val conv = conversations.get(m.conversationId) ?: return false
+        val sender = senderOf(conv) ?: return false
+        val now = System.currentTimeMillis()
+        val payload = Payload.Edit(m.id, text, now)
+        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        applyEdit(m, text, now)
+        outbox.announce(ids)
+        return true
+    }
+
+    /** Neuer Text für eine Nachricht; eine Linkvorschau bleibt nur, wenn der Link noch drinsteht. */
+    suspend fun applyEdit(m: MessageEntity, text: String, editedAt: Long) {
+        messages.editText(m.id, text, editedAt)
+        if (m.linkUrl != null && firstUrl(text) != m.linkUrl) {
+            media.delete(m.linkImagePath)
+            messages.clearLink(m.id)
+        }
+        refreshLast(m.conversationId)
+    }
+
     suspend fun clearChat(conversationId: String) {
         messages.mediaPaths(conversationId).forEach { media.delete(it) }
         reactions.deleteForConversation(conversationId)
@@ -1232,6 +1261,13 @@ class ChatRepository(
         private val FORWARDABLE = setOf(MessageKind.TEXT, MessageKind.IMAGE, MessageKind.VOICE, MessageKind.FILE, MessageKind.LOCATION)
 
         fun isForwardable(m: MessageEntity) = !m.deleted && m.kind in FORWARDABLE
+
+        /** Wie bei WhatsApp: eigene Texte und Bildunterschriften, bis 15 Minuten nach dem Senden. */
+        const val EDIT_WINDOW_MS = 15 * 60_000L
+
+        fun canEdit(m: MessageEntity, now: Long = System.currentTimeMillis()) =
+            m.outgoing && !m.deleted && (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE) &&
+                now - m.timestamp in 0..EDIT_WINDOW_MS
 
         fun fallbackName(key: String) = "~" + key.take(8)
 

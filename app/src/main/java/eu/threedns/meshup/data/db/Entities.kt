@@ -166,6 +166,8 @@ data class MessageEntity(
     @ColumnInfo(defaultValue = "0") val locationUpdatedAt: Long = 0,
     /** Selbstlöschend: Zeitpunkt, ab dem die Nachricht verschwindet; 0 = nie. */
     @ColumnInfo(defaultValue = "0") val expiresAt: Long = 0,
+    /** Nachträglich bearbeitet (Uhrzeit des Absenders); 0 = nie. */
+    @ColumnInfo(defaultValue = "0") val editedAt: Long = 0,
 )
 
 /** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */

@@ -206,6 +206,7 @@ class IncomingHandler(
             is Payload.GroupUpdate -> onGroupUpdate(senderKey, decoded, recipientKey)
             is Payload.GroupLeave -> onGroupLeave(senderKey, decoded, recipientKey)
             is Payload.Delete -> onDelete(senderKey, decoded)
+            is Payload.Edit -> onEdit(senderKey, decoded)
             is Payload.JoinRequest -> onJoinRequest(senderKey, decoded, recipientKey)
             is Payload.JoinRejected -> onJoinRejected(senderKey, decoded, recipientKey)
             is Payload.LocationUpdate -> onLocationUpdate(senderKey, decoded, recipientKey)
@@ -641,6 +642,17 @@ class IncomingHandler(
             messages.markDeleted(id)
         }
         d.ids.mapNotNull { messages.get(it)?.conversationId }.distinct().forEach { notifier.notifyConversation(it) }
+    }
+
+    private suspend fun onEdit(senderKey: String, e: Payload.Edit) {
+        val m = messages.get(e.id) ?: return
+        if (m.senderKey != senderKey || m.outgoing || m.deleted) return
+        if (m.kind != MessageKind.TEXT && m.kind != MessageKind.IMAGE) return
+        // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen.
+        if (e.editedAt - m.sentAt > ChatRepository.EDIT_WINDOW_MS + 60_000 || e.editedAt <= m.editedAt) return
+        val text = e.text.take(ChatRepository.MAX_TEXT).takeIf { it.isNotBlank() } ?: return
+        repo.applyEdit(m, text, e.editedAt)
+        notifier.notifyConversation(m.conversationId)
     }
 
     companion object {

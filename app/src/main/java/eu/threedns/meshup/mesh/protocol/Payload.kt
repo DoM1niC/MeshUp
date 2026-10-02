@@ -103,6 +103,11 @@ sealed class Payload {
     @SerialName("delete")
     data class Delete(val ids: List<String>) : Payload()
 
+    /** Eigene Nachricht nachträglich geändert („Bearbeitet“). [editedAt] in der Uhr des Absenders. */
+    @Serializable
+    @SerialName("edit")
+    data class Edit(val id: String, val text: String, val editedAt: Long) : Payload()
+
     /**
      * Neue Position zu einem Live-Standort [messageId] desselben Absenders.
      * [liveUntil] ≤ [at] heißt: Freigabe beendet.

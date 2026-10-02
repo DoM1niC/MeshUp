@@ -590,7 +590,8 @@ function textWithLinks(text) {
 }
 
 function metaEl(m, onImage = false) {
-  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, fmtTime.format(m.time), m.outgoing && !m.deleted ? tickIcon(m.status) : null);
+  const edited = m.edited && !m.deleted ? 'Bearbeitet ' : '';
+  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? tickIcon(m.status) : null);
 }
 
 function quoteEl(reply) {
@@ -817,7 +818,7 @@ function messageEls() {
       continue;
     }
     const first = newDay || !groupable(prev) || !groupable(m) || prev.senderKey !== m.senderKey || prev.outgoing !== m.outgoing;
-    const row = h('div', { class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}`, 'data-id': m.id });
+    const row = h('div', { class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}`, 'data-id': m.id });
     if (group && !m.outgoing) {
       // Profilbild nur, wenn es einen Einzelchat mit dem Absender gibt (dort kennt das Handy das Bild).
       row.append(h('div', { class: 'gutter' }, first ? avatar(directAvatars.get(m.senderKey), 28, m.sender, m.senderKey) : null));

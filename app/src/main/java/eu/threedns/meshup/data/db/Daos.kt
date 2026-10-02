@@ -229,6 +229,10 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND kind != 2 ORDER BY timestamp DESC LIMIT :limit")
     suspend fun unreadForNotification(conversationId: String, limit: Int): List<MessageEntity>
 
+    /** Letzte Nachrichten beider Seiten – für die Benachrichtigung nach einer Antwort. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind NOT IN (2, 4) AND deleted = 0 ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun latestForNotification(conversationId: String, limit: Int): List<MessageEntity>
+
     @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
     suspend fun markRead(conversationId: String)
 
@@ -240,6 +244,12 @@ interface MessageDao {
 
     @Query("UPDATE messages SET deleted = 1, text = NULL, mediaPath = NULL, waveform = NULL, fileId = NULL WHERE id = :id")
     suspend fun markDeleted(id: String)
+
+    @Query("UPDATE messages SET text = :text, editedAt = :editedAt WHERE id = :id AND deleted = 0")
+    suspend fun editText(id: String, text: String, editedAt: Long)
+
+    @Query("UPDATE messages SET linkUrl = NULL, linkTitle = NULL, linkDescription = NULL, linkImagePath = NULL WHERE id = :id")
+    suspend fun clearLink(id: String)
 
     @Query("DELETE FROM messages WHERE id IN (:ids)")
     suspend fun delete(ids: List<String>)

@@ -34,6 +34,15 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -84,8 +93,8 @@ class RecordCallbacks(
 
 @Composable
 fun ChatInputBar(
-    text: String,
-    onTextChange: (String) -> Unit,
+    field: TextFieldValue,
+    onFieldChange: (TextFieldValue) -> Unit,
     enterToSend: Boolean,
     reply: (@Composable () -> Unit)?,
     /** Linkvorschau über dem Eingabefeld (wird mitgesendet). */
@@ -98,10 +107,22 @@ fun ChatInputBar(
     onAttach: () -> Unit,
     onCamera: () -> Unit,
     record: RecordCallbacks,
-    /** Smiley links im Feld: Emoji-Auswahl öffnen. */
+    /** Smiley links im Feld: Emoji-Fach öffnen oder (wenn offen) zurück zur Tastatur. */
     onEmoji: () -> Unit = {},
+    emojiOpen: Boolean = false,
+    /** Ins Textfeld getippt – z. B. um das Emoji-Fach zu schließen. */
+    onInputTap: () -> Unit = {},
+    /** Eine eigene Nachricht wird bearbeitet: Häkchen statt Senden, keine Anhänge, keine Aufnahme. */
+    editing: Boolean = false,
+    focusRequester: FocusRequester? = null,
 ) {
     val colors = MeshTheme.chat
+    val text = field.text
+    val interaction = remember { MutableInteractionSource() }
+    val currentOnInputTap by rememberUpdatedState(onInputTap)
+    LaunchedEffect(interaction) {
+        interaction.interactions.collect { if (it is PressInteraction.Release) currentOnInputTap() }
+    }
     var drag by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -130,7 +151,11 @@ fun ChatInputBar(
                 when (recordMode) {
                     RecordMode.IDLE -> {
                         IconButton(onClick = onEmoji) {
-                            Icon(Icons.Outlined.EmojiEmotions, "Emoji", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(
+                                if (emojiOpen) Icons.Outlined.Keyboard else Icons.Outlined.EmojiEmotions,
+                                if (emojiOpen) "Tastatur" else "Emoji",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         Box(
                             Modifier
@@ -139,8 +164,9 @@ fun ChatInputBar(
                         ) {
                             if (text.isEmpty()) Text("Nachricht", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
                             BasicTextField(
-                                value = text,
-                                onValueChange = onTextChange,
+                                value = field,
+                                onValueChange = onFieldChange,
+                                interactionSource = interaction,
                                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 maxLines = 6,
@@ -149,13 +175,17 @@ fun ChatInputBar(
                                     imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
                                 ),
                                 keyboardActions = KeyboardActions(onSend = { onSend() }),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                             )
                         }
-                        IconButton(onClick = onAttach) {
-                            Icon(Icons.Outlined.AttachFile, "Anhang", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!editing) {
+                            IconButton(onClick = onAttach) {
+                                Icon(Icons.Outlined.AttachFile, "Anhang", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        if (text.isEmpty()) {
+                        if (text.isEmpty() && !editing) {
                             IconButton(onClick = onCamera) {
                                 Icon(Icons.Outlined.CameraAlt, "Kamera", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -209,7 +239,7 @@ fun ChatInputBar(
                 }
             }
 
-            val showSend = text.isNotBlank() || recordMode == RecordMode.LOCKED
+            val showSend = text.isNotBlank() || recordMode == RecordMode.LOCKED || editing
             Box(
                 Modifier
                     .offset { if (recordMode == RecordMode.HOLDING) IntOffset(drag.x.roundToInt().coerceAtMost(0), drag.y.roundToInt().coerceAtMost(0)) else IntOffset.Zero }
@@ -258,8 +288,16 @@ fun ChatInputBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    if (showSend) Icons.AutoMirrored.Filled.Send else Icons.Filled.Mic,
-                    if (showSend) "Senden" else "Gedrückt halten für Sprachnachricht",
+                    when {
+                        editing -> Icons.Filled.Check
+                        showSend -> Icons.AutoMirrored.Filled.Send
+                        else -> Icons.Filled.Mic
+                    },
+                    when {
+                        editing -> "Änderung speichern"
+                        showSend -> "Senden"
+                        else -> "Gedrückt halten für Sprachnachricht"
+                    },
                     tint = colors.onSendButton,
                 )
             }
@@ -320,6 +358,36 @@ fun ReplyPreview(name: String, text: String, accent: Color, onClose: () -> Unit)
             Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2)
         }
         IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Antwort abbrechen", Modifier.size(18.dp)) }
+    }
+}
+
+/** Über dem Eingabefeld, solange eine eigene Nachricht bearbeitet wird. */
+@Composable
+fun EditPreview(original: String, accent: Color, onClose: () -> Unit) {
+    Row(
+        Modifier
+            .padding(start = 6.dp, end = 6.dp, top = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(4.dp)
+                .heightIn(min = 52.dp)
+                .background(accent),
+        )
+        Icon(Icons.Filled.Edit, null, tint = accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text("Nachricht bearbeiten", color = accent, fontSize = 13.sp, maxLines = 1)
+            Text(original, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2)
+        }
+        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Bearbeiten abbrechen", Modifier.size(18.dp)) }
     }
 }
 
