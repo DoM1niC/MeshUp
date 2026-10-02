@@ -402,11 +402,21 @@ class IncomingHandler(
         // Wie bei WhatsApp: wer selbst keine Lesebestätigungen sendet, sieht auch keine.
         if (!settings.settings.value.readReceipts) return
         val now = System.currentTimeMillis()
+        val newest = mutableMapOf<String, MessageEntity>()
         for (id in r.ids.take(500)) {
             val m = messages.get(id) ?: continue
             if (!m.outgoing) continue
             receipts.markRead(id, senderKey, minOf(now, maxOf(r.at, m.timestamp)))
             repo.refreshStatus(id)
+            if ((newest[m.conversationId]?.timestamp ?: Long.MIN_VALUE) < m.timestamp) newest[m.conversationId] = m
+        }
+        // Wer den Chat öffnet, liest alles darin. Ging eine frühere Bestätigung unterwegs verloren,
+        // bliebe eine ältere, längst zugestellte Nachricht sonst für immer ungelesen.
+        for (m in newest.values) {
+            for (id in receipts.deliveredUnreadBefore(m.conversationId, senderKey, m.timestamp)) {
+                receipts.markRead(id, senderKey, minOf(now, r.at))
+                repo.refreshStatus(id)
+            }
         }
     }
 

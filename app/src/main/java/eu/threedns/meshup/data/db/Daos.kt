@@ -490,6 +490,16 @@ interface ReceiptDao {
 
     @Query("DELETE FROM receipts WHERE messageId IN (:ids)")
     suspend fun deleteForMessages(ids: List<String>)
+
+    /** Ältere, zugestellte, aber noch nicht gelesene eigene Nachrichten an [recipientKey] in einem Chat. */
+    @Query(
+        """
+        SELECT r.messageId FROM receipts r INNER JOIN messages m ON m.id = r.messageId
+        WHERE m.conversationId = :conversationId AND m.outgoing = 1 AND m.timestamp < :before
+          AND r.recipientKey = :recipientKey AND r.deliveredAt IS NOT NULL AND r.readAt IS NULL
+        """,
+    )
+    suspend fun deliveredUnreadBefore(conversationId: String, recipientKey: String, before: Long): List<String>
 }
 
 @Dao
