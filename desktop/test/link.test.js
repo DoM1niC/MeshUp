@@ -34,9 +34,10 @@ test('Koppeln per QR-Inhalt, danach Verbindung ohne Geheimnis, RPC und Ereigniss
     throw new Error('unbekannt');
   };
   const sessionPromise = once(server, 'session');
-  const phone = await connectPhone({ address, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler });
+  const phone = await connectPhone({ address, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler, features: { calls: 1 } });
   const session = await sessionPromise;
   assert.equal(phone.info.app, 'MeshUp Desktop');
+  assert.equal(session.calls, 1, 'Anrufe laut Hello');
   assert.equal(store.phone.key, phoneKeys.publicKey.toString('hex'));
   assert.equal(store.phone.name, 'Annas Handy');
 
@@ -62,6 +63,7 @@ test('Koppeln per QR-Inhalt, danach Verbindung ohne Geheimnis, RPC und Ereigniss
   const again = await connectPhone({ address, desktopKey: pairing.key, identity: phoneKeys, secret: null, name: 'Annas Handy', handler });
   await second;
   assert.ok(server.session);
+  assert.equal(server.session.calls, 0, 'ältere App ohne Anrufe');
   again.close();
 });
 

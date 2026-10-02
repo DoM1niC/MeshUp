@@ -44,6 +44,16 @@ contextBridge.exposeInMainWorld('meshup', {
   saveBytes: (bytes, name) => ipcRenderer.invoke('save-bytes', bytes, name),
   showFile: (file) => ipcRenderer.send('show-file', file),
   onTransfer: on('transfer'),
+
+  // Anrufe: Ton und Bild als einfache Nachrichten statt RPC (main/call.js). callAudio: ein Paket
+  // seq | ADPCM-Block; callVideo: alle Fragmente eines Bildes; onCallMedia: (Art 'a'|'v', Absender, Bytes).
+  callAudio: (bytes) => ipcRenderer.send('call-audio', bytes),
+  callVideo: (fragments) => ipcRenderer.send('call-video', fragments),
+  onCallMedia: (cb) => {
+    const listener = (_e, kind, key, data) => cb(kind, key, data);
+    ipcRenderer.on('call-media', listener);
+    return () => ipcRenderer.removeListener('call-media', listener);
+  },
 });
 
 // Updates: Hauptprozess in main/updater.js, Anzeige in renderer/update.js.

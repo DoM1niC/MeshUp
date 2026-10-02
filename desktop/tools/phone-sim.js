@@ -25,8 +25,11 @@ function parsePairing(uri) {
   };
 }
 
-/** Verbindet sich als Handy. secret = null für eine bereits gekoppelte Verbindung. */
-async function connectPhone({ address, desktopKey, identity, secret, name = 'Testhandy', handler = () => ({}) }) {
+/**
+ * Verbindet sich als Handy. secret = null für eine bereits gekoppelte Verbindung; features geht
+ * zusätzlich ins Hello (z. B. {calls: 1} für Anrufe über den Computer).
+ */
+async function connectPhone({ address, desktopKey, identity, secret, name = 'Testhandy', handler = () => ({}), features = {} }) {
   const [host, port] = [address.slice(0, address.lastIndexOf(':')), Number(address.slice(address.lastIndexOf(':') + 1))];
   const socket = net.connect({ host, port });
   await new Promise((resolve, reject) => {
@@ -39,7 +42,7 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
   socket.write(frame(hs.writeMessage()));
   const info = JSON.parse(hs.readMessage(await reader.readFrame()).toString() || '{}');
   if (!hs.remoteStaticKey.equals(desktopKey)) throw new Error('Unerwarteter Desktop-Schlüssel');
-  const hello = { name, secret: secret ? secret.toString('base64url') : null, version: 1 };
+  const hello = { ...features, name, secret: secret ? secret.toString('base64url') : null, version: 1 };
   socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify(hello)))));
   const { send, recv } = hs.split();
 

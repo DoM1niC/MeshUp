@@ -17,6 +17,7 @@ const { advertise } = require('./mdns');
 const files = require('./files');
 const { AppTray } = require('./tray');
 const { startUpdater } = require('./updater');
+const { CallBridge } = require('./call');
 
 files.registerScheme();
 
@@ -37,6 +38,7 @@ const local = new files.LocalFiles();
 let cache;
 let tray = null;
 let quitting = false;
+let calls = null;
 
 // Meldungen aus dem Hauptprozess, die in der Oberfläche landen; Codes wie in link.js. Sprache wie
 // in der Oberfläche (i18n.js): Deutsch bei deutschem System, sonst Englisch.
@@ -55,6 +57,10 @@ const TEXTS = {
     TRAY_UNREAD: { one: '{count} unread message', other: '{count} unread messages' },
     TRAY_HINT_TITLE: 'MeshUp keeps running',
     TRAY_HINT_BODY: 'You’ll still get new messages. Open MeshUp again from the icon in the notification area.',
+    CALL_VOICE: 'Incoming voice call',
+    CALL_VIDEO: 'Incoming video call',
+    CALL_GROUP: 'Incoming group call',
+    CALL_GROUP_FROM: 'Group call from {name}',
   },
   de: {
     NOT_CONNECTED: 'Handy nicht verbunden',
@@ -70,6 +76,10 @@ const TEXTS = {
     TRAY_UNREAD: { one: '{count} ungelesene Nachricht', other: '{count} ungelesene Nachrichten' },
     TRAY_HINT_TITLE: 'MeshUp läuft weiter',
     TRAY_HINT_BODY: 'Neue Nachrichten kommen weiter an. Öffnen lässt sich MeshUp wieder über das Symbol im Infobereich.',
+    CALL_VOICE: 'Eingehender Sprachanruf',
+    CALL_VIDEO: 'Eingehender Videoanruf',
+    CALL_GROUP: 'Eingehender Gruppenanruf',
+    CALL_GROUP_FROM: 'Gruppenanruf von {name}',
   },
 };
 let texts = TEXTS.en;
@@ -107,6 +117,10 @@ async function state() {
     paired: !!store.phone,
     phone: store.phone,
     connected: !!session,
+    // Anrufe über den Computer, wenn das Handy sie im Hello anbietet (ältere App: 0, keine Knöpfe),
+    // und ein laufender Anruf für ein neues Fenster.
+    calls: session ? session.calls : 0,
+    call: session ? calls.snapshot() : null,
     pairing: { ...pairing, qr: await qrSvg(pairing.uri) },
     port: server.port,
   };
@@ -222,7 +236,11 @@ function openExternal(url) {
 }
 
 function wireSession(session) {
-  session.on('event', (m) => win?.webContents.send('event', m));
+  session.on('event', (m) => {
+    // Ton und Bild eines Anrufs gehen auf eigenem Weg in die Oberfläche (main/call.js).
+    if (calls.onEvent(m)) return;
+    win?.webContents.send('event', m);
+  });
 }
 
 /** Fehler einer IPC-Anfrage wie bei rpc übersetzen. */
@@ -350,10 +368,14 @@ function wireFiles() {
     if (typeof file === 'string' && file) shell.showItemInFolder(file);
   });
 
-  // Mikrofon nur für Sprachnachrichten; Kamera und alles andere nicht.
-  const audioOnly = (details) => (details?.mediaTypes?.length ? details.mediaTypes.every((t) => t === 'audio') : details?.mediaType === 'audio');
-  electronSession.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => callback(permission === 'media' && audioOnly(details)));
-  electronSession.defaultSession.setPermissionCheckHandler((_wc, permission, _origin, details) => permission === 'media' && audioOnly(details));
+  // Mikrofon für Sprachnachrichten und Anrufe, Kamera für Videoanrufe – nur für die eigene
+  // Oberfläche (aus src/renderer, nichts Nachgeladenes); Bildschirm und alles andere nicht.
+  const ownUi = (wc, url) => (!!wc && wc === win?.webContents) || String(url || '').startsWith('file://');
+  const cameraOrMic = (types) => types.length > 0 && types.every((t) => t === 'audio' || t === 'video');
+  electronSession.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) =>
+    callback(permission === 'media' && ownUi(wc, details?.requestingUrl) && cameraOrMic(details?.mediaTypes?.length ? details.mediaTypes : [details?.mediaType])),
+  );
+  electronSession.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => permission === 'media' && ownUi(wc, details?.requestingUrl || origin) && cameraOrMic([details?.mediaType]));
 }
 
 async function start() {
@@ -362,6 +384,15 @@ async function start() {
   const identity = store.identity();
   const extra = (process.env.MESHUP_EXTRA_ADDR || '').split(',').map((s) => s.trim()).filter(Boolean);
   server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra });
+  calls = new CallBridge({
+    window: () => win,
+    session: () => server.session,
+    show: showWindow,
+    texts: () => texts,
+    icon: ICON,
+    quiet: HIDDEN || !!SHOT,
+    throttle: !HIDDEN,
+  });
   server.on('pairing', (p) => {
     if (process.env.MESHUP_PRINT_PAIRING) console.log(`PAIRING ${p.uri}`);
     pushState();
@@ -372,7 +403,10 @@ async function start() {
     const chat = process.env.MESHUP_OPEN_CHAT;
     if (chat) setTimeout(() => win?.webContents.send('open-chat', chat), 1500);
   });
-  server.on('closed', () => pushState());
+  server.on('closed', () => {
+    if (!server.session) calls.reset();
+    pushState();
+  });
   server.on('rejected', (e) => console.warn('Verbindung abgelehnt:', e.message));
   await server.start();
   mdns = advertise({
@@ -382,6 +416,8 @@ async function start() {
     onError: (e) => console.warn('mDNS:', e?.message || e),
   });
 
+  ipcMain.on('call-audio', (_e, bytes) => calls.sendAudio(bytes));
+  ipcMain.on('call-video', (_e, fragments) => calls.sendVideo(fragments));
   ipcMain.handle('state', () => state());
   ipcMain.handle('rpc', async (_e, t, params) => {
     const session = server.session;

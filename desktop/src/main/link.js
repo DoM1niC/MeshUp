@@ -5,7 +5,7 @@
  * Schlüssel aus dem QR-Code oder findet uns per mDNS). Ablauf wie in DesktopLink.kt:
  *
  *   „MSHD“ 0x01 · Noise_XX (Prolog „MeshUp-desktop/1“), jede Noise-Nachricht als u16-Länge + Bytes.
- *   Nachricht 2 trägt {name, app, version}, Nachricht 3 vom Handy {name, secret|null, version}.
+ *   Nachricht 2 trägt {name, app, version}, Nachricht 3 vom Handy {name, secret|null, version, calls?}.
  *   Danach JSON in Stücken: u16-Länge | Chiffretext, Klartext = Flag (Bit 0 = letztes) | ≤ 60000 Byte.
  *
  * Ein neues Handy wird nur mit dem aktuellen Kopplungsgeheimnis angenommen, danach reicht sein Schlüssel.
@@ -122,6 +122,8 @@ class Session extends EventEmitter {
     this.recv = ciphers.recv;
     this.phoneKey = phoneKey;
     this.phoneName = phoneName;
+    /** Anrufe über den Computer: ab 1, wenn das Handy es im Hello meldet (ältere App: 0). */
+    this.calls = 0;
     this.address = `${socket.remoteAddress}:${socket.remotePort}`;
     this.pending = new Map();
     this.nextId = 1;
@@ -340,6 +342,7 @@ class DesktopServer extends EventEmitter {
 
     socket.removeAllListeners('timeout');
     const session = new Session(socket, reader, hs.split(), phoneKey, phoneName);
+    session.calls = Math.max(0, Math.floor(Number(hello.calls) || 0));
     if (paired) {
       this.store.setPhone({ key: phoneKey, name: phoneName, pairedAt: Date.now(), lastSeen: Date.now() });
       this.rotateSecret(); // Ein QR-Code koppelt genau ein Handy.
