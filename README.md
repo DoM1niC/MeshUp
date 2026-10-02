@@ -62,6 +62,9 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 **Anrufe**
 - Sprachanrufe direkt über die verschlüsselte Verbindung (16-kHz-ADPCM, ~8 KB/s) – auch
   über Mesh-Nodes; schlafende Kontakte werden vorher per Push geweckt
+- **Videoanrufe:** H.264 über dieselbe Verbindung (WLAN ≈ 640×480 bei 800 kbit/s, über
+  Mesh-Nodes weniger, über Bluetooth nur Ton); eigenes Bild klein und verschiebbar, Kamera
+  an/aus und wechseln, die Bitrate passt sich an; Rückfall auf Software-Codecs
 - Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio, Hörgeräte), Kabel/USB;
   ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
