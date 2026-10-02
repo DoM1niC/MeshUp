@@ -74,7 +74,7 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.theme.MeshUpTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import eu.threedns.meshup.ui.theme.Azure
+import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
 
 /** Anrufbildschirm — auch über dem Sperrbildschirm. */
@@ -105,7 +105,8 @@ class CallActivity : ComponentActivity() {
         }
         handle(intent)
         setContent {
-            MeshUpTheme(forceDark = true) {
+            val prefs = (application as eu.threedns.meshup.MeshUpApp).container.settings.settings.value
+            MeshUpTheme(forceDark = true, accent = prefs.accentColor, dynamic = prefs.dynamicColor) {
                 CallScreen(
                     manager = calls,
                     onAccept = { answer() },
@@ -175,7 +176,7 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Azure.A800, Color(0xFF0B141A), Color(0xFF0B141A)))),
+            .background(Brush.verticalGradient(listOf(MeshTheme.accent.a800, Color(0xFF0B141A), Color(0xFF0B141A)))),
     ) {
         Column(
             Modifier
@@ -255,7 +256,7 @@ private fun PulsingAvatar(path: String?, name: String, colorKey: String, pulse: 
                     .size(200.dp)
                     .scale(scale)
                     .clip(CircleShape)
-                    .background(Azure.A300.copy(alpha = 0.16f)),
+                    .background(MeshTheme.accent.a300.copy(alpha = 0.16f)),
             )
         }
         Avatar(path, 160.dp, name = name, colorKey = colorKey)

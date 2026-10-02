@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handle(intent)
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
-            MeshUpTheme(settings.theme) {
+            MeshUpTheme(settings.theme, accent = settings.accentColor, dynamic = settings.dynamicColor) {
                 CompositionLocalProvider(LocalContainer provides container) {
                     // Nach dem Wiederherstellen eines Kontos fehlen die Berechtigungen auf diesem Gerät.
                     val restored = remember { eu.threedns.meshup.data.AccountBackup.needsPermissions(this@MainActivity) }

@@ -62,6 +62,16 @@ data class AppSettings(
     val runInBackground: Boolean = true,
     val notifications: Boolean = true,
     val theme: Int = ThemeMode.SYSTEM,
+    /** Akzentfarbe (ARGB), 0 = 3DNS-Blau. */
+    val accentColor: Int = 0,
+    /** Farben vom System (Material You, ab Android 12). */
+    val dynamicColor: Boolean = false,
+    /** Eigenes Chat-Hintergrundbild (zugeschnitten) oder null für das Muster. */
+    val wallpaperPath: String? = null,
+    /** Abdunkeln des Hintergrundbilds im dunklen Design, 0–80 %. */
+    val wallpaperDim: Int = 30,
+    /** Muster aus kleinen Symbolen auf dem Standard-Hintergrund. */
+    val wallpaperPattern: Boolean = true,
     val enterToSend: Boolean = false,
     /** Feste Gegenstellen als "host:port" — z. B. über VPN erreichbare Geräte. */
     val manualPeers: Set<String> = emptySet(),
@@ -109,6 +119,11 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val background = booleanPreferencesKey("run_in_background")
         val notifications = booleanPreferencesKey("notifications")
         val theme = intPreferencesKey("theme")
+        val accent = intPreferencesKey("theme_accent")
+        val dynamicColor = booleanPreferencesKey("theme_dynamic")
+        val wallpaper = stringPreferencesKey("chat_wallpaper")
+        val wallpaperDim = intPreferencesKey("chat_wallpaper_dim")
+        val wallpaperPattern = booleanPreferencesKey("chat_wallpaper_pattern")
         val enterToSend = booleanPreferencesKey("enter_to_send")
         val manualPeers = stringSetPreferencesKey("manual_peers")
         val mediaQuality = intPreferencesKey("media_quality")
@@ -148,6 +163,11 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         runInBackground = this[Keys.background] ?: true,
         notifications = this[Keys.notifications] ?: true,
         theme = this[Keys.theme] ?: ThemeMode.SYSTEM,
+        accentColor = this[Keys.accent] ?: 0,
+        dynamicColor = this[Keys.dynamicColor] ?: false,
+        wallpaperPath = this[Keys.wallpaper],
+        wallpaperDim = this[Keys.wallpaperDim] ?: 30,
+        wallpaperPattern = this[Keys.wallpaperPattern] ?: true,
         enterToSend = this[Keys.enterToSend] ?: false,
         manualPeers = this[Keys.manualPeers] ?: emptySet(),
         mediaQuality = this[Keys.mediaQuality] ?: 1,
@@ -206,6 +226,11 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setRunInBackground(v: Boolean) = edit { it[Keys.background] = v }
     suspend fun setNotifications(v: Boolean) = edit { it[Keys.notifications] = v }
     suspend fun setTheme(v: Int) = edit { it[Keys.theme] = v }
+    suspend fun setAccentColor(v: Int) = edit { it[Keys.accent] = v }
+    suspend fun setDynamicColor(v: Boolean) = edit { it[Keys.dynamicColor] = v }
+    suspend fun setWallpaper(path: String?) = edit { setOrRemove(it, Keys.wallpaper, path) }
+    suspend fun setWallpaperDim(v: Int) = edit { it[Keys.wallpaperDim] = v.coerceIn(0, 80) }
+    suspend fun setWallpaperPattern(v: Boolean) = edit { it[Keys.wallpaperPattern] = v }
     suspend fun setEnterToSend(v: Boolean) = edit { it[Keys.enterToSend] = v }
     suspend fun setMediaQuality(v: Int) = edit { it[Keys.mediaQuality] = v }
 

@@ -52,7 +52,7 @@ import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.nav.LocalContainer
-import eu.threedns.meshup.ui.theme.Azure
+import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -188,7 +188,7 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
                     value = text,
                     onValueChange = { text = it },
                     textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                    cursorBrush = SolidColor(Azure.A300),
+                    cursorBrush = SolidColor(MeshTheme.accent.a300),
                     maxLines = 4,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send() }),
@@ -212,7 +212,7 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
                     Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(Azure.A500)
+                        .background(MeshTheme.accent.a500)
                         .clickable { send() },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.AutoMirrored.Filled.Send, "Senden", tint = Color.White, modifier = Modifier.size(20.dp)) }

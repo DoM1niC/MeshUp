@@ -48,11 +48,13 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import eu.threedns.meshup.ui.theme.Azure
+import eu.threedns.meshup.ui.theme.MeshTheme
 
 enum class CropShape(val aspect: Float, val circle: Boolean, val title: String) {
     AVATAR(1f, true, "Profilbild zuschneiden"),
     BANNER(3f, false, "Banner zuschneiden"),
+    /** Hochformat wie der Bildschirm (für den Chat-Hintergrund). */
+    WALLPAPER(0.5f, false, "Hintergrund zuschneiden"),
 }
 
 /**
@@ -192,7 +194,7 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
                 val sw = min((f.width / sc).roundToInt(), bitmap.width - sx).coerceAtLeast(1)
                 val sh = min((f.height / sc).roundToInt(), bitmap.height - sy).coerceAtLeast(1)
                 onDone(Bitmap.createBitmap(bitmap, sx, sy, sw, sh))
-            }) { Text("Fertig", color = Azure.A300) }
+            }) { Text("Fertig", color = MeshTheme.accent.a300) }
         }
     }
 }

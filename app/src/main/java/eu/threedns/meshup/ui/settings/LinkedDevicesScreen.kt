@@ -78,7 +78,6 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.QrScanner
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
-import eu.threedns.meshup.ui.theme.Azure
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.launch
 
@@ -443,6 +442,7 @@ private fun DetailRow(label: String, value: String) {
 @Composable
 private fun LinkIllustration(modifier: Modifier = Modifier) {
     val outline = Color(0xFF0B1F33)
+    val accent = MeshTheme.accent
     Canvas(modifier) {
         val u = size.width / 230f
         val stroke = Stroke(width = 2.2f * u, cap = StrokeCap.Round)
@@ -454,10 +454,10 @@ private fun LinkIllustration(modifier: Modifier = Modifier) {
             drawLine(color, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), strokeWidth = 2.2f * u, cap = StrokeCap.Round)
 
         // Handy
-        r(14f, 8f, 62f, 118f, 11f, Azure.A50)
+        r(14f, 8f, 62f, 118f, 11f, accent.a50)
         line(37f, 16f, 53f, 16f)
-        line(26f, 44f, 50f, 44f, Azure.A600)
-        line(26f, 54f, 42f, 54f, Azure.A600)
+        line(26f, 44f, 50f, 44f, accent.a600)
+        line(26f, 54f, 42f, 54f, accent.a600)
 
         // Laptop: Bildschirm, Tastatur
         val screen = Path().apply {
@@ -467,7 +467,7 @@ private fun LinkIllustration(modifier: Modifier = Modifier) {
             lineTo(136f * u, 100f * u)
             close()
         }
-        drawPath(screen, Azure.A500)
+        drawPath(screen, accent.a500)
         drawPath(screen, outline, style = stroke)
         val inner = Path().apply {
             moveTo(142f * u, 21f * u)
@@ -476,7 +476,7 @@ private fun LinkIllustration(modifier: Modifier = Modifier) {
             lineTo(143f * u, 92f * u)
             close()
         }
-        drawPath(inner, Azure.A400)
+        drawPath(inner, accent.a400)
         val base = Path().apply {
             moveTo(136f * u, 100f * u)
             lineTo(214f * u, 92f * u)
@@ -484,23 +484,23 @@ private fun LinkIllustration(modifier: Modifier = Modifier) {
             lineTo(118f * u, 136f * u)
             close()
         }
-        drawPath(base, Azure.A600)
+        drawPath(base, accent.a600)
         drawPath(base, outline, style = stroke)
         for (i in 1..3) {
             val t = i / 4f
-            line(136f + (118f - 136f) * t, 100f + 36f * t, 214f + 12f * t, 92f + 34f * t, Azure.A300)
+            line(136f + (118f - 136f) * t, 100f + 36f * t, 214f + 12f * t, 92f + 34f * t, accent.a300)
         }
         for (i in 1..5) {
             val t = i / 6f
-            line(136f + 78f * t, 100f - 8f * t, 118f + 108f * t, 136f - 10f * t, Azure.A300)
+            line(136f + 78f * t, 100f - 8f * t, 118f + 108f * t, 136f - 10f * t, accent.a300)
         }
 
         // Sprechblasen: Text, Herz, Kritzel
         r(48f, 58f, 50f, 26f, 9f, Color.White)
-        line(56f, 67f, 88f, 67f, Azure.A600)
-        line(56f, 75f, 78f, 75f, Azure.A600)
+        line(56f, 67f, 88f, 67f, accent.a600)
+        line(56f, 75f, 78f, 75f, accent.a600)
         r(102f, 52f, 34f, 30f, 9f, Color.White)
-        drawHeart(Offset(119f * u, 67f * u), 9f * u, Azure.A500)
+        drawHeart(Offset(119f * u, 67f * u), 9f * u, accent.a500)
         r(140f, 58f, 30f, 26f, 9f, Color.White)
         val squiggle = Path().apply {
             moveTo(146f * u, 75f * u)

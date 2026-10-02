@@ -213,6 +213,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    val wallpaperImage = eu.threedns.meshup.ui.components.rememberLocalImage(settings.wallpaperPath, 1600)
 
     // Text samt Cursor: nötig, um Emojis an der Cursorstelle einzufügen und beim Bearbeiten ans Ende zu springen.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
@@ -619,7 +620,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .fillMaxSize()
-                .chatWallpaper(),
+                .chatWallpaper(
+                    image = wallpaperImage,
+                    pattern = settings.wallpaperPattern,
+                    dim = settings.wallpaperDim / 100f,
+                ),
         ) {
             Column(
                 Modifier

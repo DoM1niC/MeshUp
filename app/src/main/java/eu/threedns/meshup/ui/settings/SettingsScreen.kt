@@ -287,12 +287,8 @@ private fun AppearancePage() {
             Text(label, style = MaterialTheme.typography.bodyLarge)
         }
     }
-    Text(
-        "Akzentfarbe: 3DNS-Blau.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-    )
+    ThemeColorSection(settings, scope)
+    WallpaperSection(settings, scope)
 }
 
 @Composable

@@ -78,7 +78,7 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.Forward
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
-import eu.threedns.meshup.ui.theme.Azure
+import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -106,6 +106,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
     val status by container.db.files().observeStatus(fileId).collectAsStateWithLifecycle(null)
     val progress by transfers.progress.collectAsStateWithLifecycle()
     val viewer = rememberViewerMessage(messageId)
+    val accent = MeshTheme.accent
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -263,7 +264,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                 },
         )
         if (buffering && playing) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = Azure.A300, strokeWidth = 3.dp)
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = accent.a300, strokeWidth = 3.dp)
         }
         AnimatedVisibility(controls && !(buffering && playing), enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
             Box(
@@ -316,7 +317,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                     LinearProgressIndicator(
                         progress = { s!!.haveCount.toFloat() / s.chunkCount.coerceAtLeast(1) },
                         modifier = Modifier.fillMaxWidth(),
-                        color = Azure.A400,
+                        color = accent.a400,
                         trackColor = Color.White.copy(alpha = 0.2f),
                     )
                 }
@@ -348,7 +349,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                             Box(
                                 Modifier
                                     .size(14.dp)
-                                    .background(Azure.A400, CircleShape),
+                                    .background(accent.a400, CircleShape),
                             )
                         },
                         track = { state ->
@@ -360,7 +361,7 @@ fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) 
                                     .height(3.dp),
                             ) {
                                 drawLine(Color.White.copy(alpha = 0.35f), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), size.height, StrokeCap.Round)
-                                drawLine(Azure.A400, Offset(0f, size.height / 2), Offset(size.width * fraction, size.height / 2), size.height, StrokeCap.Round)
+                                drawLine(accent.a400, Offset(0f, size.height / 2), Offset(size.width * fraction, size.height / 2), size.height, StrokeCap.Round)
                             }
                         },
                         modifier = Modifier

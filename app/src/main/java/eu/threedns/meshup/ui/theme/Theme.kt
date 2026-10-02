@@ -1,6 +1,14 @@
 package eu.threedns.meshup.ui.theme
 
 import android.app.Activity
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.runtime.remember
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.ColorScheme
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -66,6 +74,60 @@ object Azure {
     val A900 = Color(0xFF002640)
 }
 
+/** Zehn Abstufungen einer Akzentfarbe (50 hell … 900 dunkel), wie beim 3DNS-Blau. */
+@Immutable
+data class AccentPalette(
+    val a50: Color,
+    val a100: Color,
+    val a200: Color,
+    val a300: Color,
+    val a400: Color,
+    val a500: Color,
+    val a600: Color,
+    val a700: Color,
+    val a800: Color,
+    val a900: Color,
+)
+
+val AzurePalette = AccentPalette(Azure.A50, Azure.A100, Azure.A200, Azure.A300, Azure.A400, Azure.A500, Azure.A600, Azure.A700, Azure.A800, Azure.A900)
+
+/** Abstufungen aus einer frei gewählten Farbe: Farbton bleibt, Helligkeit wie beim 3DNS-Blau. */
+fun accentPalette(seed: Color): AccentPalette {
+    val hsl = FloatArray(3)
+    androidx.core.graphics.ColorUtils.colorToHSL(seed.toArgb(), hsl)
+    val hue = hsl[0]
+    val sat = hsl[1].coerceIn(0.25f, 1f)
+    val base = hsl[2].coerceIn(0.32f, 0.5f)
+    fun tone(l: Float, s: Float = sat) = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hue, s.coerceIn(0f, 1f), l)))
+    return AccentPalette(
+        a50 = tone(0.95f, sat * 0.9f),
+        a100 = tone(0.86f, sat * 0.9f),
+        a200 = tone(0.76f),
+        a300 = tone(0.65f),
+        a400 = tone(0.55f),
+        a500 = tone(base),
+        a600 = tone(base - 0.07f),
+        a700 = tone(base - 0.14f),
+        a800 = tone(base - 0.21f),
+        a900 = tone(maxOf(0.08f, base - 0.29f)),
+    )
+}
+
+/** Voreinstellungen für die Akzentfarbe (0 = 3DNS-Blau). */
+val ACCENT_PRESETS: List<Pair<String, Int>> = listOf(
+    "3DNS-Blau" to 0,
+    "Türkis" to 0xFF00897B.toInt(),
+    "Grün" to 0xFF2E7D32.toInt(),
+    "Limette" to 0xFF7CB342.toInt(),
+    "Gelb" to 0xFFF9A825.toInt(),
+    "Orange" to 0xFFEF6C00.toInt(),
+    "Rot" to 0xFFD32F2F.toInt(),
+    "Pink" to 0xFFD81B60.toInt(),
+    "Lila" to 0xFF7B1FA2.toInt(),
+    "Indigo" to 0xFF3949AB.toInt(),
+    "Graphit" to 0xFF546E7A.toInt(),
+)
+
 private val SenderNamesLight = listOf(
     Color(0xFF1F7AEC), Color(0xFFD62976), Color(0xFF00A884), Color(0xFFE26A00),
     Color(0xFF8E44AD), Color(0xFF009DE2), Color(0xFFC0392B), Color(0xFF2E8B57),
@@ -99,32 +161,32 @@ private val InitialsDark = listOf(
     Color(0xFF3A3418) to Color(0xFFFFD54F),
 )
 
-val LightChatColors = ChatColors(
+fun lightChatColors(p: AccentPalette) = ChatColors(
     wallpaper = Color(0xFFEFEAE2),
     doodle = Color(0xFF9C8E7A).copy(alpha = 0.10f),
-    bubbleOut = Color(0xFFD9EBFF),
+    bubbleOut = if (p == AzurePalette) Color(0xFFD9EBFF) else lerp(Color.White, p.a400, 0.18f),
     bubbleIn = Color(0xFFFFFFFF),
     onBubble = Color(0xFF111B21),
     metaOut = Color(0xFF667781),
     metaIn = Color(0xFF667781),
     tick = Color(0xFF8696A0),
-    tickRead = Azure.A500,
-    quoteOut = Color(0xFFC6DEF8),
+    tickRead = p.a500,
+    quoteOut = if (p == AzurePalette) Color(0xFFC6DEF8) else lerp(Color.White, p.a500, 0.26f),
     quoteIn = Color(0xFFF5F6F6),
     dateChip = Color(0xFFFFFFFF),
     onDateChip = Color(0xFF54656F),
     systemChip = Color(0xFFFFEECD),
     onSystemChip = Color(0xFF54656F),
-    unreadBadge = Azure.A500,
+    unreadBadge = p.a500,
     onUnreadBadge = Color(0xFFFFFFFF),
-    fab = Azure.A500,
+    fab = p.a500,
     onFab = Color(0xFFFFFFFF),
-    title = Azure.A500,
-    online = Azure.A500,
+    title = p.a500,
+    online = p.a500,
     missed = Color(0xFFEA0038),
-    selection = Azure.A500.copy(alpha = 0.2f),
+    selection = p.a500.copy(alpha = 0.2f),
     inputBar = Color(0xFFFFFFFF),
-    sendButton = Azure.A500,
+    sendButton = p.a500,
     onSendButton = Color(0xFFFFFFFF),
     avatarPlaceholder = Color(0xFFDFE5E7),
     onAvatarPlaceholder = Color(0xFFFFFFFF),
@@ -132,30 +194,30 @@ val LightChatColors = ChatColors(
     senderNames = SenderNamesLight,
 )
 
-val DarkChatColors = ChatColors(
+fun darkChatColors(p: AccentPalette) = ChatColors(
     wallpaper = Color(0xFF0B141A),
     doodle = Color(0xFFFFFFFF).copy(alpha = 0.035f),
-    bubbleOut = Color(0xFF0E3A60),
+    bubbleOut = if (p == AzurePalette) Color(0xFF0E3A60) else lerp(Color(0xFF0B141A), p.a500, 0.36f),
     bubbleIn = Color(0xFF23282B),
     onBubble = Color(0xFFE9EDEF),
     metaOut = Color(0xFFE9EDEF).copy(alpha = 0.6f),
     metaIn = Color(0xFF8696A0),
     tick = Color(0xFFE9EDEF).copy(alpha = 0.6f),
-    tickRead = Azure.A300,
-    quoteOut = Color(0xFF0A2C4A),
+    tickRead = p.a300,
+    quoteOut = if (p == AzurePalette) Color(0xFF0A2C4A) else lerp(Color(0xFF0B141A), p.a600, 0.33f),
     quoteIn = Color(0xFF1B2023),
     dateChip = Color(0xFF1C2226),
     onDateChip = Color(0xFF8696A0),
     systemChip = Color(0xFF1C2226),
     onSystemChip = Color(0xFFFFD279),
-    unreadBadge = Azure.A300,
+    unreadBadge = p.a300,
     onUnreadBadge = Color(0xFF0B141A),
     fab = Color(0xFFF0F2F5),
     onFab = Color(0xFF0B141A),
     title = Color(0xFFE9EDEF),
-    online = Azure.A300,
+    online = p.a300,
     missed = Color(0xFFF15C6D),
-    selection = Azure.A300.copy(alpha = 0.2f),
+    selection = p.a300.copy(alpha = 0.2f),
     inputBar = Color(0xFF1F2629),
     sendButton = Color(0xFFF0F2F5),
     onSendButton = Color(0xFF0B141A),
@@ -165,15 +227,15 @@ val DarkChatColors = ChatColors(
     senderNames = SenderNamesDark,
 )
 
-private val LightScheme = lightColorScheme(
-    primary = Azure.A500,
+private fun lightScheme(p: AccentPalette) = lightColorScheme(
+    primary = p.a500,
     onPrimary = Color.White,
-    primaryContainer = Azure.A50,
-    onPrimaryContainer = Azure.A700,
-    secondary = Azure.A600,
+    primaryContainer = p.a50,
+    onPrimaryContainer = p.a700,
+    secondary = p.a600,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD6E9FC),
-    onSecondaryContainer = Azure.A800,
+    secondaryContainer = if (p == AzurePalette) Color(0xFFD6E9FC) else lerp(Color.White, p.a300, 0.22f),
+    onSecondaryContainer = p.a800,
     background = Color.White,
     onBackground = Color(0xFF111B21),
     surface = Color.White,
@@ -190,15 +252,15 @@ private val LightScheme = lightColorScheme(
     error = Color(0xFFEA0038),
 )
 
-private val DarkScheme = darkColorScheme(
-    primary = Azure.A300,
-    onPrimary = Azure.A900,
-    primaryContainer = Azure.A800,
-    onPrimaryContainer = Azure.A100,
-    secondary = Azure.A300,
-    onSecondary = Azure.A900,
-    secondaryContainer = Color(0xFF1C3448),
-    onSecondaryContainer = Azure.A50,
+private fun darkScheme(p: AccentPalette) = darkColorScheme(
+    primary = p.a300,
+    onPrimary = p.a900,
+    primaryContainer = p.a800,
+    onPrimaryContainer = p.a100,
+    secondary = p.a300,
+    onSecondary = p.a900,
+    secondaryContainer = if (p == AzurePalette) Color(0xFF1C3448) else lerp(Color(0xFF0B141A), p.a500, 0.22f),
+    onSecondaryContainer = p.a50,
     background = Color(0xFF0B141A),
     onBackground = Color(0xFFE9EDEF),
     surface = Color(0xFF0B141A),
@@ -215,11 +277,45 @@ private val DarkScheme = darkColorScheme(
     error = Color(0xFFF15C6D),
 )
 
+val LightChatColors = lightChatColors(AzurePalette)
+val DarkChatColors = darkChatColors(AzurePalette)
+
 val LocalChatColors = staticCompositionLocalOf { LightChatColors }
+val LocalAccent = staticCompositionLocalOf { AzurePalette }
 
 object MeshTheme {
     val chat: ChatColors
         @Composable get() = LocalChatColors.current
+
+    /** Akzentfarbe in Abstufungen – 3DNS-Blau, frei gewählt oder vom System (Material You). */
+    val accent: AccentPalette
+        @Composable get() = LocalAccent.current
+}
+
+/** Material You: Chat-Farben aus dem dynamischen Farbschema des Systems. */
+private fun dynamicChatColors(scheme: ColorScheme, dark: Boolean, p: AccentPalette): ChatColors {
+    val base = if (dark) darkChatColors(p) else lightChatColors(p)
+    return base.copy(
+        wallpaper = if (dark) scheme.surface else scheme.surfaceContainerLow,
+        doodle = scheme.onSurface.copy(alpha = if (dark) 0.035f else 0.06f),
+        bubbleOut = scheme.primaryContainer,
+        bubbleIn = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
+        onBubble = scheme.onSurface,
+        quoteOut = lerp(scheme.primaryContainer, scheme.primary, 0.15f),
+        quoteIn = if (dark) scheme.surfaceContainerHighest else scheme.surfaceContainer,
+        dateChip = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
+        inputBar = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest,
+        tickRead = scheme.primary,
+        unreadBadge = scheme.primary,
+        onUnreadBadge = scheme.onPrimary,
+        online = scheme.primary,
+        title = if (dark) scheme.onSurface else scheme.primary,
+        selection = scheme.primary.copy(alpha = 0.2f),
+        fab = if (dark) scheme.primaryContainer else scheme.primary,
+        onFab = if (dark) scheme.onPrimaryContainer else scheme.onPrimary,
+        sendButton = if (dark) scheme.primaryContainer else scheme.primary,
+        onSendButton = if (dark) scheme.onPrimaryContainer else scheme.onPrimary,
+    )
 }
 
 @Composable
@@ -230,9 +326,18 @@ fun isDarkTheme(mode: Int): Boolean = when (mode) {
 }
 
 @Composable
-fun MeshUpTheme(mode: Int = ThemeMode.SYSTEM, forceDark: Boolean = false, content: @Composable () -> Unit) {
+fun MeshUpTheme(
+    mode: Int = ThemeMode.SYSTEM,
+    forceDark: Boolean = false,
+    /** Akzentfarbe (ARGB), 0 = 3DNS-Blau. */
+    accent: Int = 0,
+    /** Farben vom System (Material You, ab Android 12). */
+    dynamic: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val dark = forceDark || isDarkTheme(mode)
     val view = LocalView.current
+    val context = LocalContext.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -241,7 +346,26 @@ fun MeshUpTheme(mode: Int = ThemeMode.SYSTEM, forceDark: Boolean = false, conten
             controller.isAppearanceLightNavigationBars = !dark
         }
     }
-    CompositionLocalProvider(LocalChatColors provides if (dark) DarkChatColors else LightChatColors) {
-        MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme, content = content)
+    val useDynamic = dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val dynamicScheme = if (useDynamic) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        null
+    }
+    val palette = remember(accent, dynamicScheme?.primary) {
+        when {
+            dynamicScheme != null -> accentPalette(if (dark) dynamicScheme.primaryContainer else dynamicScheme.primary)
+            accent != 0 -> accentPalette(Color(accent))
+            else -> AzurePalette
+        }
+    }
+    val scheme = dynamicScheme ?: if (dark) darkScheme(palette) else lightScheme(palette)
+    val chat = when {
+        dynamicScheme != null -> dynamicChatColors(dynamicScheme, dark, palette)
+        dark -> darkChatColors(palette)
+        else -> lightChatColors(palette)
+    }
+    CompositionLocalProvider(LocalChatColors provides chat, LocalAccent provides palette) {
+        MaterialTheme(colorScheme = scheme, content = content)
     }
 }

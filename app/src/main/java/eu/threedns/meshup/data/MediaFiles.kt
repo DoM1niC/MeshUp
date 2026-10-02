@@ -67,6 +67,20 @@ class MediaFiles(private val context: Context) {
         bannerDir.listFiles { f -> f.name.startsWith("${safe(owner)}_") }?.forEach { it.delete() }
     }
 
+    /** Eigener Chat-Hintergrund (zugeschnitten); ersetzt den bisherigen. */
+    fun saveWallpaper(cropped: Bitmap): String {
+        val dir = File(context.filesDir, "wallpaper").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val scaled = if (cropped.height > 2400) Bitmap.createScaledBitmap(cropped, cropped.width * 2400 / cropped.height, 2400, true) else cropped
+        val file = File(dir, "wallpaper_${System.currentTimeMillis()}.jpg")
+        file.writeBytes(scaled.toJpeg(88))
+        return file.absolutePath
+    }
+
+    fun deleteWallpaper() {
+        File(context.filesDir, "wallpaper").deleteRecursively()
+    }
+
     fun saveVoice(messageId: String, bytes: ByteArray): String {
         val file = File(voiceDir, "${unique(messageId)}.ogg")
         file.writeBytes(bytes)

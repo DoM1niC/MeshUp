@@ -21,6 +21,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -29,8 +34,25 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 
 /** Chat-Hintergrund mit dezentem Kritzelmuster, angelehnt an WhatsApp. */
 @Composable
-fun Modifier.chatWallpaper(): Modifier {
+fun Modifier.chatWallpaper(image: ImageBitmap? = null, pattern: Boolean = true, dim: Float = 0f): Modifier {
     val colors = MeshTheme.chat
+    if (image != null) {
+        val dark = colors.wallpaper.luminance() < 0.5f
+        return this
+            .background(colors.wallpaper)
+            .drawWithCache {
+                // Wie ContentScale.Crop: Bild füllt die Fläche, mittig ausgeschnitten.
+                val scale = maxOf(size.width / image.width, size.height / image.height)
+                val w = (size.width / scale).toInt().coerceAtMost(image.width)
+                val h = (size.height / scale).toInt().coerceAtMost(image.height)
+                val src = IntOffset((image.width - w) / 2, (image.height - h) / 2)
+                onDrawBehind {
+                    drawImage(image, srcOffset = src, srcSize = IntSize(w, h), dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+                    if (dark && dim > 0f) drawRect(Color.Black.copy(alpha = dim))
+                }
+            }
+    }
+    if (!pattern) return this.background(colors.wallpaper)
     val painters = listOf(
         Icons.Outlined.ChatBubbleOutline, Icons.Outlined.FavoriteBorder, Icons.Outlined.StarOutline,
         Icons.Outlined.CameraAlt, Icons.Outlined.MusicNote, Icons.Outlined.Cloud, Icons.Outlined.Pets,

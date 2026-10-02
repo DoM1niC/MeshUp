@@ -52,7 +52,7 @@ object AccountBackup {
     const val MIN_PASSWORD = 8
 
     /** Immer dabei (klein): Profilbilder und Banner. */
-    private val PROFILE_DIRS = listOf("avatars", "banners")
+    private val PROFILE_DIRS = listOf("avatars", "banners", "wallpaper")
 
     /** Nur mit „Medien mitnehmen“: Fotos, Sprachnachrichten, große Dateien und Videos. */
     private val MEDIA_DIRS = listOf("media", "voice", "files")
