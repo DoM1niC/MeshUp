@@ -1,0 +1,57 @@
+package eu.threedns.meshup.notifications
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.RemoteInput
+import eu.threedns.meshup.MeshUpApp
+import kotlinx.coroutines.launch
+
+/** Aktionen aus Benachrichtigungen: Antworten, Gelesen, Anruf ablehnen/auflegen. */
+class NotificationActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val container = (context.applicationContext as MeshUpApp).container
+        when (intent.action) {
+            ACTION_DECLINE_CALL -> {
+                container.calls.decline()
+                return
+            }
+            ACTION_HANG_UP -> {
+                container.calls.hangUp()
+                return
+            }
+        }
+        val conversationId = intent.getStringExtra(Notifier.EXTRA_CONVERSATION) ?: return
+        val pending = goAsync()
+        container.appScope.launch {
+            try {
+                when (intent.action) {
+                    ACTION_REPLY -> {
+                        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()
+                        if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text)
+                        container.repository.markRead(conversationId)
+                    }
+                    ACTION_MARK_READ -> container.repository.markRead(conversationId)
+                }
+                container.notifier.cancelConversation(conversationId)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_REPLY = "eu.threedns.meshup.REPLY"
+        const val ACTION_MARK_READ = "eu.threedns.meshup.MARK_READ"
+        const val ACTION_DECLINE_CALL = "eu.threedns.meshup.DECLINE_CALL"
+        const val ACTION_HANG_UP = "eu.threedns.meshup.HANG_UP"
+    }
+}
+
+/** Nach dem Neustart wieder erreichbar sein (wenn im Hintergrund erlaubt). */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        (context.applicationContext as MeshUpApp).container.controller.onBoot()
+    }
+}

@@ -1,0 +1,359 @@
+package eu.threedns.meshup.ui.chat
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.audio.PlaybackState
+import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.FileStatus
+import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.TransferInfo
+import eu.threedns.meshup.files.VideoInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.GroupMemberEntity
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.data.db.ReceiptEntity
+import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.mesh.TransportKind
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class ChatHeader(
+    val title: String,
+    val subtitle: String,
+    val avatarPath: String?,
+    val isGroup: Boolean,
+    val online: Boolean,
+    val transport: TransportKind?,
+)
+
+class ChatViewModel(private val c: AppContainer, val conversationId: String) : ViewModel() {
+    private val repo = c.repository
+    val myKey = c.myKey
+
+    /** Eigener Schlüssel in diesem Chat (Pseudonym in anonymen Gruppen). */
+    val selfKey: String get() = conversation.value?.selfKey ?: myKey
+
+    /** Name, unter dem man in einer anonymen Gruppe auftritt — sonst null. */
+    val anonymousName: StateFlow<String?> by lazy {
+        combine(conversation, members) { conv, list ->
+            conv?.selfKey?.let { key -> list.firstOrNull { it.memberKey == key }?.name ?: "Anonym" }
+        }.state(null)
+    }
+
+    private fun <T> Flow<T>.state(initial: T): StateFlow<T> = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
+
+    private val limit = MutableStateFlow(PAGE)
+
+    val conversation: StateFlow<ConversationEntity?> = repo.conversation(conversationId).state(null)
+    val messages: StateFlow<List<MessageRow>> = limit.flatMapLatest { repo.messages(conversationId, it) }.state(emptyList())
+    val peer: StateFlow<ContactEntity?> = conversation
+        .flatMapLatest { conv -> conv?.peerKey?.let { repo.contact(it) } ?: flowOf(null) }
+        .state(null)
+    val members: StateFlow<List<GroupMemberEntity>> = repo.groupMembers(conversationId).state(emptyList())
+    val playback: StateFlow<PlaybackState> = c.voicePlayer.state
+    val recordingLevel = c.voiceRecorder.level
+    val recordingElapsed = c.voiceRecorder.elapsed
+    val settings = c.settings.settings
+    val files: StateFlow<Map<String, FileStatus>> =
+        c.db.files().observeForConversation(conversationId).map { list -> list.associateBy { it.fileId } }.state(emptyMap())
+    val transfers: StateFlow<Map<String, TransferInfo>> = c.transfers.progress
+
+    data class Preparing(val label: String, val progress: Float)
+
+    private val _preparing = MutableStateFlow<Preparing?>(null)
+    val preparing: StateFlow<Preparing?> = _preparing
+    private var prepareJob: Job? = null
+    val myAvatar = c.settings.profile.map { it.avatarPath }.state(c.settings.profile.value.avatarPath)
+
+    val header: StateFlow<ChatHeader> = combine(
+        conversation,
+        peer,
+        members,
+        c.engine.peers,
+        c.engine.typing,
+    ) { conv, contact, members, peers, typing ->
+        val isGroup = conv?.type == ConversationType.GROUP
+        if (isGroup) {
+            val typers = typing.filter { it.value.groupId == conversationId }.keys
+            val names = members.filter { !c.identities.isMine(it.memberKey) }.map { m -> m.name.ifBlank { "~" + m.memberKey.take(8) } }
+            val subtitle = when {
+                conv?.active == false && conv.groupVersion == 0L -> "Warte auf Aufnahme …"
+                conv?.active == false && conv.groupVersion == -1L -> "Beitritt abgelehnt"
+                conv?.active == false -> "Du bist kein Mitglied mehr"
+                typers.isNotEmpty() -> typers.joinToString { k -> members.firstOrNull { it.memberKey == k }?.name ?: "Jemand" } + " schreibt …"
+                else -> (listOf("Du") + names).joinToString()
+            }
+            ChatHeader(conv?.title ?: "Gruppe", subtitle, null, true, false, null)
+        } else {
+            val key = conv?.peerKey
+            val link = peers.firstOrNull { it.key == key }
+            val subtitle = when {
+                key != null && typing[key]?.groupId == null && typing.containsKey(key) -> "schreibt …"
+                link != null -> "online · ${link.transport.label}"
+                contact != null -> eu.threedns.meshup.ui.components.Format.lastSeen(contact.lastSeen)
+                else -> ""
+            }
+            ChatHeader(
+                title = contact?.displayName() ?: key?.let { "~" + it.take(8) } ?: "",
+                subtitle = subtitle,
+                avatarPath = contact?.avatarPath,
+                isGroup = false,
+                online = link != null,
+                transport = link?.transport,
+            )
+        }
+    }.state(ChatHeader("", "", null, false, false, null))
+
+    /** Ungelesene beim Öffnen — für den Trenner „N ungelesene Nachrichten". */
+    var unreadAtOpen: Int = 0
+        private set
+
+    init {
+        viewModelScope.launch {
+            unreadAtOpen = repo.getConversation(conversationId)?.unreadCount ?: 0
+        }
+    }
+
+    fun onVisible() {
+        c.activeConversation.value = conversationId
+        c.notifier.cancelConversation(conversationId)
+        viewModelScope.launch { repo.markRead(conversationId) }
+    }
+
+    fun onHidden() {
+        if (c.activeConversation.value == conversationId) c.activeConversation.value = null
+        stopTyping()
+    }
+
+    fun loadMore() {
+        if (messages.value.size >= limit.value) limit.value += PAGE
+    }
+
+    val canLoadMore: Boolean get() = messages.value.size >= limit.value
+
+    // ---------------------------------------------------------------- Senden
+
+    fun sendText(text: String, replyTo: String?) {
+        stopTyping()
+        viewModelScope.launch { repo.sendText(conversationId, text, replyTo) }
+    }
+
+    fun sendImage(uri: Uri, caption: String?, replyTo: String?, quality: MediaQuality, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { repo.sendImage(conversationId, uri, caption, replyTo, quality) }
+                .onFailure { onError("Bild konnte nicht gesendet werden") }
+        }
+    }
+
+    /** Foto oder Video in der gewählten Qualität senden. */
+    fun sendMedia(uri: Uri, video: Boolean, quality: MediaQuality, caption: String?, replyTo: String?, onError: (String) -> Unit) {
+        if (!video && quality != MediaQuality.ORIGINAL) {
+            sendImage(uri, caption, replyTo, quality, onError)
+            return
+        }
+        runPreparing(onError) {
+            if (video) {
+                repo.sendVideo(conversationId, uri, quality, caption, replyTo) { label, p -> _preparing.value = Preparing(label, p) }
+            } else {
+                repo.sendFile(conversationId, uri, caption, replyTo) { _preparing.value = Preparing("Wird vorbereitet", it) }
+            }
+        }
+    }
+
+    fun sendDocument(uri: Uri, onError: (String) -> Unit) {
+        runPreparing(onError) {
+            repo.sendFile(conversationId, uri) { _preparing.value = Preparing("Wird vorbereitet", it) }
+        }
+    }
+
+    private fun runPreparing(onError: (String) -> Unit, block: suspend () -> Unit) {
+        if (prepareJob?.isActive == true) {
+            onError("Bitte warten, bis die vorige Datei fertig ist")
+            return
+        }
+        _preparing.value = Preparing("Wird vorbereitet", 0f)
+        prepareJob = viewModelScope.launch {
+            try {
+                block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError(
+                    when (e) {
+                        is eu.threedns.meshup.files.FileTooLargeException -> e.message ?: "Datei zu groß"
+                        is IllegalStateException -> e.message ?: "Nicht möglich"
+                        else -> "Senden fehlgeschlagen: ${e.message ?: e::class.simpleName}"
+                    },
+                )
+            } finally {
+                _preparing.value = null
+            }
+        }
+    }
+
+    fun cancelPreparing() {
+        prepareJob?.cancel()
+        _preparing.value = null
+    }
+
+    fun download(fileId: String) = viewModelScope.launch { c.transfers.startDownload(fileId) }
+
+    fun pauseDownload(fileId: String) = viewModelScope.launch { c.transfers.pauseDownload(fileId) }
+
+    suspend fun decryptedPath(fileId: String): String = c.transfers.decryptedCopy(fileId).absolutePath
+
+    suspend fun shareableUri(fileId: String): Uri = c.transfers.shareableUri(fileId)
+
+    suspend fun saveToDownloads(fileId: String): Boolean = c.transfers.saveToDownloads(fileId)
+
+    suspend fun probeVideo(uri: Uri): VideoInfo? = withContext(Dispatchers.IO) { c.compressor.probe(uri) }
+
+    suspend fun sizeOf(uri: Uri): Long = withContext(Dispatchers.IO) { c.compressor.sizeOf(uri) }
+
+    suspend fun thumbnail(uri: Uri, mime: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        c.compressor.thumbnail(uri, mime, 1080)?.first?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+    }
+
+    fun mimeOf(uri: Uri): String = c.compressor.mimeOf(uri)
+
+    val isAnonymous: Boolean get() = conversation.value?.selfKey != null
+
+    fun saveDraft(text: String) {
+        viewModelScope.launch { repo.saveDraft(conversationId, text) }
+    }
+
+    // ---------------------------------------------------------------- Sprachnachrichten
+
+    fun startRecording(onLimit: () -> Unit): Boolean {
+        c.voicePlayer.stop()
+        return c.voiceRecorder.start(viewModelScope, onLimit)
+    }
+
+    /** send = false verwirft die Aufnahme. */
+    fun stopRecording(send: Boolean, replyTo: String?) {
+        if (!send) {
+            c.voiceRecorder.cancel()
+            return
+        }
+        val rec = c.voiceRecorder.stop() ?: return
+        viewModelScope.launch { repo.sendVoice(conversationId, rec.file, rec.durationMs, rec.waveform, replyTo) }
+    }
+
+    val isRecording: Boolean get() = c.voiceRecorder.isRecording
+
+    fun togglePlay(row: MessageRow) {
+        val m = row.message
+        val path = m.mediaPath ?: return
+        c.voicePlayer.onCompleted = { finished -> playNextAfter(finished) }
+        c.voicePlayer.toggle(m.id, path, m.mediaDuration)
+    }
+
+    fun seek(row: MessageRow, fraction: Float) {
+        val m = row.message
+        val path = m.mediaPath ?: return
+        c.voicePlayer.seek(m.id, fraction, path, m.mediaDuration)
+    }
+
+    fun cycleSpeed() = c.voicePlayer.cycleSpeed()
+
+    /** Wie bei WhatsApp: direkt folgende, ungehörte Sprachnachrichten automatisch abspielen. */
+    private fun playNextAfter(messageId: String) {
+        val list = messages.value // neueste zuerst
+        val index = list.indexOfFirst { it.message.id == messageId }
+        if (index <= 0) return
+        val next = list[index - 1].message
+        if (next.kind == MessageKind.VOICE && !next.played && !next.outgoing && next.mediaPath != null) {
+            c.voicePlayer.toggle(next.id, next.mediaPath, next.mediaDuration)
+        }
+    }
+
+    // ---------------------------------------------------------------- Tippen
+
+    private var lastTypingSent = 0L
+
+    fun onTextChanged(text: String) {
+        // Tipp-Signale laufen über direkte Verbindungen mit der Hauptidentität — als Pseudonym nie senden.
+        if (conversation.value?.selfKey != null) return
+        val recipients = recipients()
+        if (recipients.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (text.isNotEmpty() && now - lastTypingSent > 3000) {
+            lastTypingSent = now
+            c.engine.sendTyping(recipients, groupId(), true)
+        } else if (text.isEmpty() && lastTypingSent > 0) {
+            stopTyping()
+        }
+    }
+
+    private fun stopTyping() {
+        if (lastTypingSent == 0L || conversation.value?.selfKey != null) return
+        lastTypingSent = 0
+        c.engine.sendTyping(recipients(), groupId(), false)
+    }
+
+    private fun groupId() = conversationId.takeIf { conversation.value?.type == ConversationType.GROUP }
+
+    private fun recipients(): List<String> {
+        val conv = conversation.value ?: return emptyList()
+        return if (conv.type == ConversationType.GROUP) members.value.map { it.memberKey }.filter { !c.identities.isMine(it) } else listOfNotNull(conv.peerKey)
+    }
+
+    // ---------------------------------------------------------------- Aktionen
+
+    fun delete(ids: Collection<String>, forEveryone: Boolean) {
+        viewModelScope.launch {
+            if (forEveryone) repo.deleteForEveryone(ids.toList()) else repo.deleteForMe(ids.toList())
+        }
+    }
+
+    fun retry(id: String) = viewModelScope.launch { repo.retry(id) }
+
+    fun receipts(messageId: String): Flow<List<ReceiptEntity>> = repo.receipts(messageId)
+
+    suspend fun nameOf(key: String): String = repo.displayName(key)
+
+    fun startCall(): String? {
+        val key = conversation.value?.peerKey ?: return "Gruppenanrufe gibt es noch nicht"
+        return c.calls.startCall(key)
+    }
+
+    fun addContact() = viewModelScope.launch {
+        val key = conversation.value?.peerKey ?: return@launch
+        repo.addContact(key, peer.value?.name ?: "", verified = false)
+    }
+
+    fun setBlocked(blocked: Boolean) = viewModelScope.launch {
+        conversation.value?.peerKey?.let { repo.setBlocked(it, blocked) }
+    }
+
+    fun setMuted(muted: Boolean) = viewModelScope.launch { repo.setMuted(conversationId, muted) }
+
+    fun clearChat() = viewModelScope.launch { repo.clearChat(conversationId) }
+
+    suspend fun draft(): String? = repo.conversation(conversationId).first()?.draft
+
+    override fun onCleared() {
+        onHidden()
+        super.onCleared()
+    }
+
+    companion object {
+        private const val PAGE = 150
+    }
+}

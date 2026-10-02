@@ -1,0 +1,594 @@
+package eu.threedns.meshup.ui.group
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.ClipData
+import android.content.Intent
+import eu.threedns.meshup.contact.GroupInvite
+import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.GroupMemberEntity
+import eu.threedns.meshup.ui.components.QrCodeWithAvatar
+import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.AvatarList
+import eu.threedns.meshup.ui.contacts.ProfileHeader
+import eu.threedns.meshup.ui.contacts.Section
+import eu.threedns.meshup.ui.nav.ContactInfo
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.SelectMembers
+import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlinx.coroutines.launch
+
+/** Mitglieder auswählen; danach (bei neuer Gruppe) Namen vergeben. */
+@Composable
+fun SelectMembersScreen(addToGroup: String?) {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val contacts by container.repository.savedContacts().collectAsStateWithLifecycle(emptyList())
+    val existing by (addToGroup?.let { container.repository.groupMembers(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+        .collectAsStateWithLifecycle(emptyList())
+    val existingKeys = existing.map { it.memberKey }.toSet()
+    var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var naming by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val colors = MeshTheme.chat
+    val candidates = contacts.filter { it.key !in existingKeys && !it.blocked }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = { if (naming) naming = false else nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
+                },
+                title = {
+                    Column {
+                        Text(
+                            when {
+                                addToGroup != null -> "Mitglieder hinzufügen"
+                                naming -> "Neue Gruppe"
+                                else -> "Mitglieder auswählen"
+                            },
+                        )
+                        if (!naming) {
+                            Text(
+                                "${selected.size} von ${candidates.size} ausgewählt",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            val enabled = if (naming) name.isNotBlank() else selected.isNotEmpty()
+            if (enabled) {
+                FloatingActionButton(
+                    onClick = {
+                        when {
+                            addToGroup != null -> scope.launch {
+                                container.repository.addMembers(addToGroup, selected)
+                                nav.back()
+                            }
+                            !naming -> naming = true
+                            else -> scope.launch {
+                                val id = container.repository.createGroup(name, selected)
+                                nav.openChat(id)
+                            }
+                        }
+                    },
+                    containerColor = colors.fab,
+                    contentColor = colors.onFab,
+                ) {
+                    Icon(if (naming || addToGroup != null) Icons.Filled.Check else Icons.AutoMirrored.Filled.ArrowForward, "Weiter")
+                }
+            }
+        },
+    ) { padding ->
+        if (naming) {
+            Column(Modifier.padding(padding).padding(24.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(64) },
+                    label = { Text("Gruppenname") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(24.dp))
+                Text("Mitglieder: ${selected.size}", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(selected) { key ->
+                        val c = contacts.firstOrNull { it.key == key }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
+                            Avatar(c?.avatarPath, 52.dp)
+                            Text(c?.displayName() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Gruppennachrichten werden einzeln für jedes Mitglied verschlüsselt und über das Mesh zugestellt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            return@Scaffold
+        }
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+            if (selected.isNotEmpty()) {
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(selected) { key ->
+                            val c = contacts.firstOrNull { it.key == key }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .clickable { selected = selected - key },
+                            ) {
+                                Box {
+                                    Avatar(c?.avatarPath, 52.dp)
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        null,
+                                        tint = MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(18.dp)
+                                            .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
+                                            .padding(2.dp),
+                                    )
+                                }
+                                Text(c?.displayName() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+            if (candidates.isEmpty()) {
+                item {
+                    Text(
+                        "Keine (weiteren) Kontakte. Füge zuerst Kontakte per QR-Code, NFC oder Einladung hinzu.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+            items(candidates, key = { it.key }) { c ->
+                ContactSelectRow(c, c.key in selected) {
+                    selected = if (c.key in selected) selected - c.key else selected + c.key
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactSelectRow(c: ContactEntity, checked: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            Avatar(c.avatarPath, AvatarList)
+            if (checked) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    null,
+                    tint = MeshTheme.chat.online,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(20.dp)
+                        .background(MaterialTheme.colorScheme.surface, CircleShape),
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(c.displayName(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (c.about.isNotBlank()) {
+                Text(c.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+fun GroupInfoScreen(groupId: String) {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val repo = container.repository
+    val conversation by repo.conversation(groupId).collectAsStateWithLifecycle(null)
+    val members by repo.groupMembers(groupId).collectAsStateWithLifecycle(emptyList())
+    val bans by repo.groupBans(groupId).collectAsStateWithLifecycle(emptyList())
+    val contacts by repo.allContacts().collectAsStateWithLifecycle(emptyList())
+    val profile by container.settings.profile.collectAsStateWithLifecycle()
+    val byKey = contacts.associateBy { it.key }
+    val selfKey = conversation?.selfKey ?: container.myKey
+    val anonymousSelf = conversation?.selfKey != null
+    val active = conversation?.active == true
+    val iAmAdmin = active && members.any { it.memberKey == selfKey && it.admin }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var rename by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var inviteDialog by remember { mutableStateOf<GroupInvite?>(null) }
+    var confirmBan by remember { mutableStateOf<GroupMemberEntity?>(null) }
+
+    fun memberName(m: GroupMemberEntity): String = when {
+        m.memberKey == selfKey -> "Du"
+        m.anonymous -> m.name.ifBlank { "Anonym" }
+        else -> byKey[m.memberKey]?.displayName() ?: m.name.ifBlank { "~" + m.memberKey.take(8) }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+                title = { Text("Gruppeninfo") },
+                actions = {
+                    if (iAmAdmin) {
+                        IconButton(onClick = { rename = true }) { Icon(Icons.Filled.Edit, "Gruppennamen ändern") }
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        LazyColumn(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            item {
+                ProfileHeader(bannerPath = null, avatarPath = null, group = true)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(conversation?.title ?: "Gruppe", style = MaterialTheme.typography.headlineSmall)
+                    Text("Gruppe · ${memberCount(members.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (anonymousSelf) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Du bist hier anonym als „${members.firstOrNull { it.memberKey == selfKey }?.name ?: "Anonym"}“",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier
+                                .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+            item {
+                Section(title = memberCount(members.size)) {
+                    if (iAmAdmin) {
+                        IconRow(Icons.Filled.PersonAdd, "Mitglieder hinzufügen") { nav.open(SelectMembers(addToGroup = groupId)) }
+                        IconRow(Icons.Filled.Link, "Per Link oder QR-Code einladen", "Auch Unbekannte und anonyme Nutzer können beitreten") {
+                            scope.launch { inviteDialog = repo.invite(groupId) }
+                        }
+                    }
+                }
+            }
+            items(members, key = { it.memberKey }) { m ->
+                val me = m.memberKey == selfKey
+                val contact = byKey[m.memberKey]
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable {
+                                if (me) return@clickable
+                                if (iAmAdmin) menu = true else if (!m.anonymous) nav.open(ContactInfo(m.memberKey))
+                            }
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(
+                            when {
+                                me && !anonymousSelf -> profile.avatarPath
+                                me || m.anonymous -> null
+                                else -> contact?.avatarPath
+                            },
+                            44.dp,
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(memberName(m), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val about = when {
+                                m.anonymous -> "Anonymes Mitglied · ~" + m.memberKey.take(8)
+                                me -> profile.about
+                                else -> contact?.about
+                            }
+                            if (!about.isNullOrBlank()) {
+                                Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                        }
+                        if (m.admin) Chip("Admin")
+                        if (m.anonymous) {
+                            Spacer(Modifier.width(4.dp))
+                            Chip("Anonym")
+                        }
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (!m.anonymous) {
+                            DropdownMenuItem(text = { Text("Info anzeigen") }, onClick = { menu = false; nav.open(ContactInfo(m.memberKey)) })
+                        }
+                        DropdownMenuItem(
+                            text = { Text(if (m.admin) "Als Admin entfernen" else "Zum Admin machen") },
+                            onClick = { menu = false; scope.launch { repo.setAdmin(groupId, m.memberKey, !m.admin) } },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Entfernen") },
+                            leadingIcon = { Icon(Icons.Filled.PersonRemove, null) },
+                            onClick = {
+                                menu = false
+                                scope.launch {
+                                    repo.removeMember(groupId, m.memberKey)
+                                    snackbar.showSnackbar("${memberName(m)} entfernt — kann über den Link wieder beitreten")
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Entfernen und sperren", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = { menu = false; confirmBan = m },
+                        )
+                    }
+                }
+            }
+            if (bans.isNotEmpty() && (iAmAdmin || !anonymousSelf)) {
+                item {
+                    Section(title = "Gesperrt (${bans.size})") {
+                        Text(
+                            "Gesperrte können der Gruppe auch mit Einladungslink nicht beitreten.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(bans, key = { "ban-" + it.memberKey }) { ban ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(byKey[ban.memberKey]?.displayName() ?: ban.name.ifBlank { "~" + ban.memberKey.take(8) })
+                            Text("~" + ban.memberKey.take(8), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (iAmAdmin) {
+                            TextButton(onClick = { scope.launch { repo.unbanMember(groupId, ban.memberKey) } }) { Text("Freigeben") }
+                        }
+                    }
+                }
+            }
+            if (active) {
+                item {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable { confirmLeave = true }
+                            .padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(16.dp))
+                        Text("Gruppe verlassen", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(32.dp)) }
+        }
+    }
+
+    inviteDialog?.let { invite ->
+        AlertDialog(
+            onDismissRequest = { inviteDialog = null },
+            title = { Text("Gruppenlink") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    QrCodeWithAvatar(invite.toUri(), null, 220.dp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Wer diesen Link oder QR-Code hat, kann beitreten — auch anonym. Setze ihn zurück, um ihn ungültig zu machen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row {
+                        TextButton(onClick = {
+                            scope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("MeshUp-Gruppenlink", invite.toInvitation())))
+                                snackbar.showSnackbar("Gruppenlink kopiert")
+                            }
+                        }) { Text("Kopieren") }
+                        TextButton(onClick = {
+                            context.startActivity(
+                                Intent.createChooser(
+                                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invite.toInvitation()),
+                                    "Gruppenlink teilen",
+                                ),
+                            )
+                        }) { Text("Teilen") }
+                        TextButton(onClick = {
+                            scope.launch {
+                                repo.resetInvite(groupId)
+                                inviteDialog = repo.invite(groupId)
+                                snackbar.showSnackbar("Neuer Link erstellt — der alte gilt nicht mehr")
+                            }
+                        }) { Text("Zurücksetzen", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { inviteDialog = null }) { Text("Fertig") } },
+        )
+    }
+    confirmBan?.let { m ->
+        AlertDialog(
+            onDismissRequest = { confirmBan = null },
+            title = { Text("${memberName(m)} sperren?") },
+            text = {
+                Text(
+                    "Die Person wird entfernt und kann der Gruppe auch über den Einladungslink nicht mehr beitreten. " +
+                        "Die Sperre lässt sich später aufheben.\n\nDer Einladungslink wird dabei erneuert — sonst könnte die Person " +
+                        "mit einem neuen Pseudonym wiederkommen.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { repo.banMember(groupId, m.memberKey) }
+                    confirmBan = null
+                }) { Text("Sperren", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmBan = null }) { Text("Abbrechen") } },
+        )
+    }
+    if (rename) {
+        var value by remember { mutableStateOf(conversation?.title ?: "") }
+        AlertDialog(
+            onDismissRequest = { rename = false },
+            title = { Text("Gruppenname") },
+            text = { OutlinedTextField(value = value, onValueChange = { value = it.take(64) }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { repo.renameGroup(groupId, value) }
+                    rename = false
+                }) { Text("Speichern") }
+            },
+            dismissButton = { TextButton(onClick = { rename = false }) { Text("Abbrechen") } },
+        )
+    }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Gruppe „${conversation?.title}“ verlassen?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { repo.leaveGroup(groupId) }
+                    confirmLeave = false
+                }) { Text("Verlassen", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Abbrechen") } },
+        )
+    }
+}
+
+private fun memberCount(n: Int) = if (n == 1) "1 Mitglied" else "$n Mitglieder"
+
+@Composable
+private fun Chip(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+@Composable
+private fun IconRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .background(MeshTheme.chat.fab, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = MeshTheme.chat.onFab) }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

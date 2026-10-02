@@ -1,0 +1,77 @@
+package eu.threedns.meshup.contact
+
+import eu.threedns.meshup.crypto.KeyPair
+import eu.threedns.meshup.crypto.toHex
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ContactCardTest {
+    private val key = KeyPair.generate().publicKey.toHex()
+
+    @Test
+    fun roundTripWithUmlautsAndSpaces() {
+        val card = ContactCard(key, "Jürgen Müller & Co")
+        val parsed = ContactCard.parse(card.toUri())
+        assertEquals(card, parsed)
+    }
+
+    @Test
+    fun findsLinkInsideInvitationText() {
+        val card = ContactCard(key, "Anna")
+        assertEquals(card, ContactCard.find("Bla bla\n" + card.toInvitation() + "\nGruß"))
+    }
+
+    @Test
+    fun rejectsGarbage() {
+        assertNull(ContactCard.parse("meshup://add?k=abc&n=x"))
+        assertNull(ContactCard.parse("https://example.com"))
+        assertNull(ContactCard.find("kein Link hier"))
+    }
+
+    @Test
+    fun type4TagIsReadableViaApdus() {
+        val ndef = ByteArray(700) { it.toByte() } // größer als ein READ-BINARY-Block
+        val tag = NdefTag(ndef)
+        val read = NdefTag.readVia { tag.process(it) }
+        assertArrayEquals(ndef, read)
+    }
+
+    @Test
+    fun tagAnswersCapabilityContainer() {
+        val tag = NdefTag(ByteArray(10))
+        assertArrayEquals(NdefTag.SW_OK, tag.process(NdefTag.selectAid()))
+        assertArrayEquals(NdefTag.SW_OK, tag.process(NdefTag.selectFile(NdefTag.CC_FILE_ID)))
+        val cc = tag.process(NdefTag.readBinary(0, 15))
+        assertEquals(17, cc.size)
+        assertEquals(0x20, cc[2].toInt())
+    }
+}
+
+class SafetyNumberTest {
+    @Test
+    fun symmetricAndStable() {
+        val a = KeyPair.generate().publicKey.toHex()
+        val b = KeyPair.generate().publicKey.toHex()
+        val ab = eu.threedns.meshup.crypto.SafetyNumber.of(a, b)
+        assertEquals(ab, eu.threedns.meshup.crypto.SafetyNumber.of(b, a))
+        assertEquals(12, ab.size)
+        ab.forEach { assertEquals(5, it.length) }
+    }
+}
+
+class GroupInviteTest {
+    @Test
+    fun roundTrip() {
+        val invite = GroupInvite(
+            groupId = java.util.UUID.randomUUID().toString(),
+            secret = eu.threedns.meshup.crypto.Crypto.randomBytes(16).toHex(),
+            adminKey = KeyPair.generate().publicKey.toHex(),
+            name = "Wandergruppe Süd & Co",
+        )
+        assertEquals(invite, GroupInvite.parse(invite.toUri()))
+        assertEquals(invite, GroupInvite.find("Hi!\n" + invite.toInvitation()))
+        assertNull(ContactCard.find(invite.toInvitation()))
+    }
+}

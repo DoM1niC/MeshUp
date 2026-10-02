@@ -1,0 +1,44 @@
+package eu.threedns.meshup.data.db
+
+import android.content.Context
+import androidx.room3.Database
+import androidx.room3.Room
+import androidx.room3.RoomDatabase
+import androidx.sqlite.driver.AndroidSQLiteDriver
+
+@Database(
+    entities = [
+        ContactEntity::class,
+        ConversationEntity::class,
+        GroupMemberEntity::class,
+        MessageEntity::class,
+        ReceiptEntity::class,
+        EnvelopeEntity::class,
+        TombstoneEntity::class,
+        CallEntity::class,
+        GroupBanEntity::class,
+        IdentityEntity::class,
+        FileEntity::class,
+    ],
+    version = 1,
+    exportSchema = true,
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun contacts(): ContactDao
+    abstract fun conversations(): ConversationDao
+    abstract fun groups(): GroupDao
+    abstract fun messages(): MessageDao
+    abstract fun receipts(): ReceiptDao
+    abstract fun envelopes(): EnvelopeDao
+    abstract fun tombstones(): TombstoneDao
+    abstract fun calls(): CallDao
+    abstract fun identities(): IdentityDao
+    abstract fun files(): FileDao
+
+    companion object {
+        fun create(context: Context): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
+                .setDriver(AndroidSQLiteDriver())
+                .build()
+    }
+}

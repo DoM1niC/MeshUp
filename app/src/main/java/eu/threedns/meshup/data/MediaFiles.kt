@@ -1,0 +1,181 @@
+package eu.threedns.meshup.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
+import eu.threedns.meshup.crypto.Crypto
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.files.MediaQuality
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+class EncodedImage(val bytes: ByteArray, val width: Int, val height: Int)
+
+/** Ablage und Aufbereitung von Bildern (Nachrichten und Profilbilder). */
+class MediaFiles(private val context: Context) {
+    private val mediaDir = File(context.filesDir, "media").apply { mkdirs() }
+    private val avatarDir = File(context.filesDir, "avatars").apply { mkdirs() }
+    private val bannerDir = File(context.filesDir, "banners").apply { mkdirs() }
+    private val voiceDir = File(context.filesDir, "voice").apply { mkdirs() }
+
+    // Eindeutige Namen: eine fremde Nachricht mit gleicher ID kann so keine Datei überschreiben.
+    private fun unique(messageId: String) = "${safe(messageId)}-${Crypto.randomBytes(6).toHex()}"
+
+    fun saveThumbnail(messageId: String, bytes: ByteArray): String {
+        val file = File(mediaDir, "${unique(messageId)}_thumb.jpg")
+        file.writeBytes(bytes)
+        return file.absolutePath
+    }
+
+    fun saveMessageImage(messageId: String, bytes: ByteArray): String {
+        val file = File(mediaDir, "${unique(messageId)}.jpg")
+        file.writeBytes(bytes)
+        return file.absolutePath
+    }
+
+    /** Dateiname enthält den Hash, damit Bild-Caches bei Änderungen neu laden. */
+    fun saveAvatar(owner: String, bytes: ByteArray): Pair<String, String> {
+        val hash = avatarHash(bytes)
+        avatarDir.listFiles { f -> f.name.startsWith("${safe(owner)}_") }?.forEach { it.delete() }
+        val file = File(avatarDir, "${safe(owner)}_${hash.take(12)}.jpg")
+        file.writeBytes(bytes)
+        return file.absolutePath to hash
+    }
+
+    fun deleteAvatar(owner: String) {
+        avatarDir.listFiles { f -> f.name.startsWith("${safe(owner)}_") }?.forEach { it.delete() }
+    }
+
+    fun saveBanner(owner: String, bytes: ByteArray): Pair<String, String> {
+        val hash = avatarHash(bytes)
+        bannerDir.listFiles { f -> f.name.startsWith("${safe(owner)}_") }?.forEach { it.delete() }
+        val file = File(bannerDir, "${safe(owner)}_${hash.take(12)}.jpg")
+        file.writeBytes(bytes)
+        return file.absolutePath to hash
+    }
+
+    fun deleteBanner(owner: String) {
+        bannerDir.listFiles { f -> f.name.startsWith("${safe(owner)}_") }?.forEach { it.delete() }
+    }
+
+    fun saveVoice(messageId: String, bytes: ByteArray): String {
+        val file = File(voiceDir, "${unique(messageId)}.ogg")
+        file.writeBytes(bytes)
+        return file.absolutePath
+    }
+
+    /** Ziel für eine laufende Aufnahme. */
+    fun newRecordingFile(): File = File(context.cacheDir, "recording_${System.currentTimeMillis()}.ogg")
+
+    fun delete(path: String?) {
+        if (path == null) return
+        val file = File(path)
+        // Nur eigene Dateien löschen.
+        if (file.canonicalPath.startsWith(context.filesDir.canonicalPath)) file.delete()
+    }
+
+    fun read(path: String?): ByteArray? = path?.let { runCatching { File(it).readBytes() }.getOrNull() }
+
+    /**
+     * Bild für den Versand im Umschlag. Stufen: Niedrig 1280 px/~200 KB,
+     * Mittel 1600 px/~350 KB, Hoch 2560 px/~700 KB (passt noch in einen Umschlag).
+     * „Original" geht nicht hierüber, sondern als P2P-Datei.
+     */
+    fun encodeForMessage(uri: Uri, quality: MediaQuality = MediaQuality.MEDIUM): EncodedImage {
+        val (side, startQuality, limit) = when (quality) {
+            MediaQuality.LOW -> Triple(1280, 72, 200 * 1024)
+            MediaQuality.HIGH -> Triple(2560, 90, MAX_IMAGE_HIGH_BYTES)
+            else -> Triple(1600, 82, MAX_IMAGE_BYTES)
+        }
+        val bitmap = decodeOriented(uri, side) ?: error("Bild konnte nicht gelesen werden")
+        var maxSide = side
+        var current = bitmap.scaleDown(maxSide)
+        var q = startQuality
+        while (true) {
+            val bytes = current.toJpeg(q)
+            if (bytes.size <= limit || (q <= 50 && maxSide <= 800)) {
+                return EncodedImage(bytes, current.width, current.height)
+            }
+            if (q > 62) {
+                q -= 8
+            } else {
+                maxSide = (maxSide * 0.8).toInt()
+                current = bitmap.scaleDown(maxSide)
+                q = startQuality - 10
+            }
+        }
+    }
+
+    /** Für den Zuschnitt-Editor: richtig gedreht, längste Seite höchstens 2048 px. */
+    fun loadForCrop(uri: Uri): Bitmap? = decodeOriented(uri, 2048)?.scaleDown(2048)
+
+    /** Zugeschnittenes Profilbild (quadratisch) als JPEG. */
+    fun encodeAvatar(cropped: Bitmap): ByteArray =
+        encodeLimited(Bitmap.createScaledBitmap(cropped, AVATAR_SIZE, AVATAR_SIZE, true), MAX_AVATAR_BYTES)
+
+    /** Zugeschnittenes Banner (3:1) als JPEG. */
+    fun encodeBanner(cropped: Bitmap): ByteArray =
+        encodeLimited(Bitmap.createScaledBitmap(cropped, BANNER_WIDTH, BANNER_WIDTH / 3, true), MAX_BANNER_BYTES)
+
+    private fun encodeLimited(bitmap: Bitmap, maxBytes: Int): ByteArray {
+        var quality = 88
+        var bytes = bitmap.toJpeg(quality)
+        while (bytes.size > maxBytes && quality > 40) {
+            quality -= 8
+            bytes = bitmap.toJpeg(quality)
+        }
+        return bytes
+    }
+
+    private fun decodeOriented(uri: Uri, targetMaxSide: Int): Bitmap? {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= targetMaxSide) sample *= 2
+        val bitmap = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        val orientation = runCatching {
+            resolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return bitmap
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+
+    private fun Bitmap.scaleDown(maxSide: Int): Bitmap {
+        val longest = maxOf(width, height)
+        if (longest <= maxSide) return this
+        val f = maxSide.toFloat() / longest
+        return Bitmap.createScaledBitmap(this, (width * f).toInt().coerceAtLeast(1), (height * f).toInt().coerceAtLeast(1), true)
+    }
+
+    private fun Bitmap.toJpeg(quality: Int): ByteArray =
+        ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
+
+    private fun safe(name: String) = name.filter { it.isLetterOrDigit() || it == '-' }.take(80)
+
+    companion object {
+        const val MAX_IMAGE_BYTES = 350 * 1024
+        const val MAX_IMAGE_HIGH_BYTES = 700 * 1024
+        const val MAX_AVATAR_BYTES = 56 * 1024
+        const val AVATAR_SIZE = 384
+        const val MAX_BANNER_BYTES = 120 * 1024
+        const val BANNER_WIDTH = 1200
+        const val MAX_VOICE_BYTES = 680 * 1024
+
+        fun avatarHash(bytes: ByteArray): String = Crypto.sha256(bytes).copyOf(16).toHex()
+    }
+}

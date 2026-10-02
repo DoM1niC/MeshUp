@@ -1,0 +1,118 @@
+package eu.threedns.meshup.ui.settings
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.ImageEdit
+import eu.threedns.meshup.ui.components.CropShape
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import kotlinx.coroutines.launch
+
+@Composable
+fun EditProfileScreen() {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val profile by container.settings.profile.collectAsStateWithLifecycle()
+    var name by remember { mutableStateOf(profile.name) }
+    var about by remember { mutableStateOf(profile.about) }
+    var avatar by remember { mutableStateOf<ImageEdit>(ImageEdit.Keep) }
+    var banner by remember { mutableStateOf<ImageEdit>(ImageEdit.Keep) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val picker = rememberImagePicker { shape, bitmap ->
+        if (shape == CropShape.AVATAR) avatar = ImageEdit.Set(bitmap) else banner = ImageEdit.Set(bitmap)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+                title = { Text("Profil") },
+                actions = {
+                    if (saving) {
+                        CircularProgressIndicator(Modifier.padding(12.dp))
+                    } else {
+                        TextButton(enabled = name.isNotBlank(), onClick = {
+                            saving = true
+                            scope.launch {
+                                container.repository.updateProfile(name, about, avatar, banner)
+                                nav.back()
+                            }
+                        }) { Text("Speichern") }
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            EditableProfileHeader(
+                avatarPath = profile.avatarPath,
+                bannerPath = profile.bannerPath,
+                avatarEdit = avatar,
+                bannerEdit = banner,
+                onPick = picker.pick,
+                onRemove = { if (it == CropShape.AVATAR) avatar = ImageEdit.Remove else banner = ImageEdit.Remove },
+            )
+            Column(Modifier.padding(20.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(ChatRepository.MAX_NAME) },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    supportingText = { Text("Sehen alle, mit denen du verbunden bist — auch Geräte in der Nähe.") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = about,
+                    onValueChange = { about = it.take(ChatRepository.MAX_ABOUT) },
+                    label = { Text("Info") },
+                    placeholder = { Text("Hey, ich nutze MeshUp!") },
+                    supportingText = { Text("${about.length}/${ChatRepository.MAX_ABOUT}") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Profilbild und Banner gehen Ende-zu-Ende-verschlüsselt an deine Kontakte und werden direkt " +
+                        "verbundenen Geräten angezeigt.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

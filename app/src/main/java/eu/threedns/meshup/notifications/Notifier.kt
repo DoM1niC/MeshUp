@@ -1,0 +1,369 @@
+package eu.threedns.meshup.notifications
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
+import eu.threedns.meshup.MainActivity
+import eu.threedns.meshup.R
+import eu.threedns.meshup.call.CallActivity
+import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.SettingsRepository
+import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.data.displayName
+
+class Notifier(
+    private val context: Context,
+    private val db: AppDatabase,
+    private val settings: SettingsRepository,
+) {
+    private val manager = NotificationManagerCompat.from(context)
+
+    init {
+        createChannels()
+    }
+
+    private fun createChannels() {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val messages = NotificationChannel(CHANNEL_MESSAGES, "Nachrichten", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Neue Nachrichten und Kontaktanfragen"
+            enableVibration(true)
+        }
+        val calls = NotificationChannel(CHANNEL_CALLS, "Eingehende Anrufe", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Klingeln bei eingehenden Anrufen"
+            setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 800, 600, 800, 600)
+        }
+        val ongoing = NotificationChannel(CHANNEL_ONGOING_CALL, "Laufende Anrufe", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            setSound(null, null)
+            enableVibration(false)
+        }
+        val missed = NotificationChannel(CHANNEL_MISSED, "Verpasste Anrufe", NotificationManager.IMPORTANCE_DEFAULT)
+        val service = NotificationChannel(CHANNEL_SERVICE, "Verbindungsdienst", NotificationManager.IMPORTANCE_MIN).apply {
+            description = "Hält die Verbindung zu Geräten in der Nähe aufrecht"
+            setShowBadge(false)
+        }
+        nm.createNotificationChannels(listOf(messages, calls, ongoing, missed, service))
+    }
+
+    /** Prüft die Berechtigung direkt vor dem Senden (Android 13+ kann sie jederzeit entziehen). */
+    fun post(id: Int, notification: Notification) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        runCatching { manager.notify(id, notification) }
+    }
+
+    private fun canPost(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    // ---------------------------------------------------------------- Nachrichten
+
+    /** Zeigt bzw. aktualisiert die Benachrichtigung eines Chats aus den ungelesenen Nachrichten. */
+    suspend fun notifyConversation(conversationId: String, force: Boolean = false, fallbackText: String? = null) {
+        if (!settings.settings.value.notifications || !canPost()) return
+        val conv = db.conversations().get(conversationId) ?: return
+        if (conv.muted) return
+        val unread = db.messages().unreadForNotification(conversationId, 8).reversed()
+        if (unread.isEmpty() && !force) {
+            cancelConversation(conversationId)
+            return
+        }
+        val isGroup = conv.type == ConversationType.GROUP
+        val title = if (isGroup) conv.title ?: "Gruppe" else contactName(conv.peerKey!!)
+        val me = Person.Builder().setName("Du").setKey("me").build()
+        val style = NotificationCompat.MessagingStyle(me)
+            .setConversationTitle(if (isGroup) title else null)
+            .setGroupConversation(isGroup)
+        val persons = HashMap<String, Person>()
+        suspend fun person(key: String): Person = persons.getOrPut(key) {
+            val contact = db.contacts().get(key)
+            Person.Builder()
+                .setKey(key)
+                .setName(contact?.displayName() ?: ChatRepository.fallbackName(key))
+                .setIcon(contact?.avatarPath?.let { loadCircle(it) }?.let { IconCompat.createWithBitmap(it) })
+                .build()
+        }
+        if (unread.isEmpty()) {
+            style.addMessage(fallbackText ?: "Neue Aktivität", System.currentTimeMillis(), person(conv.peerKey ?: conv.id))
+        }
+        for (m in unread) {
+            val text = when (m.kind) {
+                MessageKind.IMAGE -> "📷 " + (m.text ?: "Foto")
+                MessageKind.VOICE -> "🎤 Sprachnachricht (${formatDuration(m.mediaDuration / 1000)})"
+                MessageKind.FILE -> {
+                    val f = m.fileId?.let { db.files().get(it) }
+                    (if (f?.mime?.startsWith("video/") == true) "🎬 " else "📎 ") + (m.text ?: f?.name ?: "Datei")
+                }
+                else -> m.text ?: ""
+            }
+            style.addMessage(text, m.timestamp, person(m.senderKey))
+        }
+
+        val notificationId = conversationId.hashCode()
+        val open = PendingIntent.getActivity(
+            context,
+            notificationId,
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_CHAT)
+                .putExtra(EXTRA_CONVERSATION, conversationId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val replyIntent = PendingIntent.getBroadcast(
+            context,
+            notificationId,
+            Intent(context, NotificationActionReceiver::class.java)
+                .setAction(NotificationActionReceiver.ACTION_REPLY)
+                .putExtra(EXTRA_CONVERSATION, conversationId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        val readIntent = PendingIntent.getBroadcast(
+            context,
+            notificationId + 1,
+            Intent(context, NotificationActionReceiver::class.java)
+                .setAction(NotificationActionReceiver.ACTION_MARK_READ)
+                .putExtra(EXTRA_CONVERSATION, conversationId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val replyAction = NotificationCompat.Action.Builder(R.drawable.ic_reply, "Antworten", replyIntent)
+            .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Nachricht").build())
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .setShowsUserInterface(false)
+            .build()
+        val readAction = NotificationCompat.Action.Builder(R.drawable.ic_done_all, "Als gelesen markieren", readIntent)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+            .setShowsUserInterface(false)
+            .build()
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setStyle(style)
+            .setContentTitle(title)
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setNumber(unread.size)
+            .addAction(replyAction)
+            .addAction(readAction)
+            .build()
+        post(notificationId, notification)
+    }
+
+    fun cancelConversation(conversationId: String) = manager.cancel(conversationId.hashCode())
+
+    private suspend fun contactName(key: String): String =
+        db.contacts().get(key)?.displayName() ?: ChatRepository.fallbackName(key)
+
+    // ---------------------------------------------------------------- Anrufe
+
+    private fun callPerson(name: String, avatarPath: String?): Person =
+        Person.Builder()
+            .setName(name)
+            .setImportant(true)
+            .setIcon(avatarPath?.let { loadCircle(it) }?.let { IconCompat.createWithBitmap(it) })
+            .build()
+
+    fun incomingCallNotification(callId: String, name: String, avatarPath: String?): Notification {
+        val fullScreen = PendingIntent.getActivity(
+            context,
+            REQUEST_CALL_SCREEN,
+            CallActivity.intent(context, null),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val answer = PendingIntent.getActivity(
+            context,
+            REQUEST_CALL_ANSWER,
+            CallActivity.intent(context, CallActivity.ACTION_ANSWER),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val decline = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CALL_DECLINE,
+            Intent(context, NotificationActionReceiver::class.java)
+                .setAction(NotificationActionReceiver.ACTION_DECLINE_CALL)
+                .putExtra(EXTRA_CALL_ID, callId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_call)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(name)
+            .setContentText("Eingehender MeshUp-Sprachanruf")
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setFullScreenIntent(fullScreen, true)
+            .setContentIntent(fullScreen)
+            .setOngoing(true)
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(callPerson(name, avatarPath), decline, answer))
+            .build()
+        n.flags = n.flags or Notification.FLAG_INSISTENT
+        return n
+    }
+
+    fun showIncomingCall(callId: String, name: String, avatarPath: String?) {
+        if (!canPost()) return
+        post(ID_INCOMING_CALL, incomingCallNotification(callId, name, avatarPath))
+    }
+
+    fun cancelIncomingCall() = manager.cancel(ID_INCOMING_CALL)
+
+    fun ongoingCallNotification(name: String, avatarPath: String?, connectedAt: Long?, status: String): Notification {
+        val open = PendingIntent.getActivity(
+            context,
+            REQUEST_CALL_SCREEN,
+            CallActivity.intent(context, null),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val hangUp = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CALL_HANGUP,
+            Intent(context, NotificationActionReceiver::class.java).setAction(NotificationActionReceiver.ACTION_HANG_UP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING_CALL)
+            .setSmallIcon(R.drawable.ic_call)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(name)
+            .setContentText(status)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setStyle(NotificationCompat.CallStyle.forOngoingCall(callPerson(name, avatarPath), hangUp))
+        if (connectedAt != null) builder.setUsesChronometer(true).setWhen(connectedAt)
+        return builder.build()
+    }
+
+    fun showMissedCall(peerKey: String, name: String, avatarPath: String?, time: Long) {
+        if (!canPost()) return
+        val open = PendingIntent.getActivity(
+            context,
+            peerKey.hashCode() + 7,
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_CHAT)
+                .putExtra(EXTRA_CONVERSATION, peerKey)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, CHANNEL_MISSED)
+            .setSmallIcon(R.drawable.ic_call_missed)
+            .setColor(BRAND_COLOR)
+            .setLargeIcon(avatarPath?.let { loadCircle(it) })
+            .setContentTitle("Verpasster Sprachanruf")
+            .setContentText(name)
+            .setWhen(time)
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        post(ID_MISSED_BASE + (peerKey.hashCode() and 0xffff), n)
+    }
+
+    // ---------------------------------------------------------------- Dienst
+
+    fun serviceNotification(peers: Int, relayed: Int): Notification {
+        val open = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val text = buildString {
+            append(
+                when (peers) {
+                    0 -> "Suche nach Geräten in der Nähe …"
+                    1 -> "1 Gerät verbunden"
+                    else -> "$peers Geräte verbunden"
+                },
+            )
+            if (relayed > 0) append(" · $relayed Nachrichten für andere unterwegs")
+        }
+        return NotificationCompat.Builder(context, CHANNEL_SERVICE)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle("MeshUp ist aktiv")
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    private fun loadCircle(path: String): Bitmap? = runCatching {
+        val src = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 2 }) ?: return null
+        val size = minOf(src.width, src.height)
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        val left = (src.width - size) / 2
+        val top = (src.height - size) / 2
+        canvas.drawBitmap(src, Rect(left, top, left + size, top + size), Rect(0, 0, size, size), paint)
+        out
+    }.getOrNull()
+
+    companion object {
+        const val CHANNEL_MESSAGES = "messages"
+        const val CHANNEL_CALLS = "calls_incoming"
+        const val CHANNEL_ONGOING_CALL = "calls_ongoing"
+        const val CHANNEL_MISSED = "calls_missed"
+        const val CHANNEL_SERVICE = "service"
+
+        const val ID_SERVICE = 1
+        const val ID_INCOMING_CALL = 2
+        const val ID_ONGOING_CALL = 3
+        private const val ID_MISSED_BASE = 100_000
+
+        private const val REQUEST_CALL_SCREEN = 10
+        private const val REQUEST_CALL_ANSWER = 11
+        private const val REQUEST_CALL_DECLINE = 12
+        private const val REQUEST_CALL_HANGUP = 13
+
+        const val ACTION_OPEN_CHAT = "eu.threedns.meshup.OPEN_CHAT"
+        const val EXTRA_CONVERSATION = "conversation"
+        const val EXTRA_CALL_ID = "call_id"
+        const val KEY_REPLY = "reply"
+
+        private const val BRAND_COLOR = 0xFF25D366.toInt()
+
+        fun formatDuration(seconds: Int): String {
+            val s = seconds.coerceAtLeast(0)
+            return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+        }
+    }
+}

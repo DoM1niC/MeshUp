@@ -1,0 +1,127 @@
+package eu.threedns.meshup
+
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.util.Log
+import eu.threedns.meshup.contact.ContactCard
+import eu.threedns.meshup.audio.VoicePlayer
+import eu.threedns.meshup.audio.VoiceRecorder
+import eu.threedns.meshup.call.CallManager
+import eu.threedns.meshup.crypto.KeyPair
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.Identities
+import eu.threedns.meshup.data.IdentityStore
+import eu.threedns.meshup.data.IncomingHandler
+import eu.threedns.meshup.data.MediaFiles
+import eu.threedns.meshup.data.Outbox
+import eu.threedns.meshup.data.SettingsRepository
+import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.files.MediaCompressor
+import eu.threedns.meshup.data.shortIdOf
+import eu.threedns.meshup.mesh.MeshEngine
+import eu.threedns.meshup.mesh.MeshService
+import eu.threedns.meshup.mesh.TransportKind
+import eu.threedns.meshup.mesh.transport.BleTransport
+import eu.threedns.meshup.mesh.transport.TcpTransport
+import eu.threedns.meshup.notifications.Notifier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+
+/** Handgemachte Abhängigkeiten — überschaubar genug ohne DI-Framework. */
+class AppContainer(val app: Application) {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val identityStore = IdentityStore(app)
+    val identity: KeyPair = identityStore.loadOrCreate()
+    val myKey: String = identity.publicKey.toHex()
+    val myShortId: String = shortIdOf(identity.publicKey)
+
+    val db: AppDatabase = AppDatabase.create(app)
+    val settings = SettingsRepository(app, appScope)
+    val media = MediaFiles(app)
+    val notifier = Notifier(app, db, settings)
+
+    /** Gerade geöffneter Chat — dort gibt es keine Benachrichtigung, sondern sofort „gelesen". */
+    val activeConversation = MutableStateFlow<String?>(null)
+
+    val identities = Identities(identity, db, identityStore)
+
+    private lateinit var engineRef: MeshEngine
+    val outbox = Outbox(db, identity, settings, media) { engineRef }
+    val compressor = MediaCompressor(app)
+    private lateinit var transfersRef: FileTransfers
+    val repository = ChatRepository(db, identities, settings, media, outbox, compressor) { transfersRef }
+    private val incoming = IncomingHandler(db, repository, settings, media, outbox, notifier, activeConversation) { transfersRef }
+
+    val engine: MeshEngine = MeshEngine(identity, db, incoming) { kind ->
+        val s = settings.settings.value
+        when (kind) {
+            TransportKind.BLUETOOTH -> s.bluetoothEnabled
+            else -> s.lanEnabled
+        }
+    }.also { engineRef = it }
+
+    val transfers = FileTransfers(app, db, engine).also { transfersRef = it }
+
+    val tcp = TcpTransport(app, engine) { settings.settings.value.manualPeers }
+    val ble = BleTransport(app, engine)
+
+    val voicePlayer = VoicePlayer(app)
+    val voiceRecorder = VoiceRecorder(app, media)
+    val calls = CallManager(app, engine, repository, notifier, voicePlayer)
+    val controller = MeshController(this)
+
+    init {
+        // Pseudonyme vor dem ersten Verbindungsaufbau kennen, sonst würden an sie
+        // adressierte Umschläge als fremde weitergeleitet statt geöffnet.
+        identities.onIdentity = { engine.addIdentity(it) }
+        runBlocking { identities.load() }
+        engine.registerTransport(tcp)
+        engine.registerTransport(ble)
+        appScope.launch {
+            settings.settings
+                .map { Triple(it.lanEnabled, it.bluetoothEnabled, it.relayEnabled) }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { engine.applyTransportSettings() }
+        }
+        voicePlayer.onStarted = { id -> appScope.launch { repository.markPlayed(id) } }
+        // Entwicklerhilfe: eigene Kontaktkarte im Log (nur Debug-Builds), z. B. für Tests per Deep-Link.
+        if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            appScope.launch {
+                settings.profile.map { it.name }.distinctUntilChanged().collect { name ->
+                    Log.i("MeshUp", "Kontaktkarte: ${ContactCard(myKey, name).toUri()}")
+                }
+            }
+        }
+    }
+}
+
+/** Wann die Engine läuft: im Vordergrund immer, im Hintergrund nur wenn erlaubt. */
+class MeshController(private val c: AppContainer) {
+    fun onAppForeground() {
+        if (!c.settings.settings.value.onboarded) return
+        if (!MeshService.start(c.app)) c.engine.start()
+    }
+
+    fun onAppBackground() {
+        if (c.settings.settings.value.runInBackground) return
+        if (c.calls.state.value != null) return
+        MeshService.stop(c.app)
+        c.engine.stop()
+    }
+
+    fun onBoot() {
+        val s = c.settings.settings.value
+        if (s.onboarded && s.runInBackground) MeshService.start(c.app)
+    }
+}

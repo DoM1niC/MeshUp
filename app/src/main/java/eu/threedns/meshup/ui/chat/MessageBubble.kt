@@ -1,0 +1,858 @@
+package eu.threedns.meshup.ui.chat
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallMade
+import androidx.compose.material.icons.automirrored.filled.CallMissed
+import androidx.compose.material.icons.automirrored.filled.CallReceived
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import eu.threedns.meshup.audio.PlaybackState
+import eu.threedns.meshup.data.db.FileStatus
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.files.TransferInfo
+import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.data.db.MessageStatus
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.StatusTicks
+import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val TailSize = 8.dp
+private val BubbleRadius = 8.dp
+
+/** Sprechblase mit „Ecke" oben an der Absenderseite, wie bei WhatsApp. */
+class BubbleShape(private val outgoing: Boolean, private val tail: Boolean) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val r = with(density) { BubbleRadius.toPx() }
+        val t = with(density) { TailSize.toPx() }
+        val w = size.width
+        val h = size.height
+        val left = if (outgoing) 0f else t
+        val right = if (outgoing) w - t else w
+        if (!tail) return Outline.Rounded(RoundRect(left, 0f, right, h, CornerRadius(r)))
+        val path = Path()
+        if (outgoing) {
+            path.moveTo(left + r, 0f)
+            path.lineTo(w - 2f, 0f)
+            path.quadraticTo(w, 0f, w - 1.5f, 2f)
+            path.lineTo(right, t * 1.4f)
+            path.lineTo(right, h - r)
+            path.quadraticTo(right, h, right - r, h)
+            path.lineTo(left + r, h)
+            path.quadraticTo(left, h, left, h - r)
+            path.lineTo(left, r)
+            path.quadraticTo(left, 0f, left + r, 0f)
+        } else {
+            path.moveTo(2f, 0f)
+            path.lineTo(right - r, 0f)
+            path.quadraticTo(right, 0f, right, r)
+            path.lineTo(right, h - r)
+            path.quadraticTo(right, h, right - r, h)
+            path.lineTo(left + r, h)
+            path.quadraticTo(left, h, left, h - r)
+            path.lineTo(left, t * 1.4f)
+            path.lineTo(1.5f, 2f)
+            path.quadraticTo(0f, 0f, 2f, 0f)
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+}
+
+fun senderColor(key: String, palette: List<Color>): Color = palette[(key.hashCode() and 0x7fffffff) % palette.size]
+
+private val UrlRegex = Regex("""(https?://[^\s]+|meshup://add\?[^\s]+)""")
+
+fun linkify(text: String, linkColor: Color): AnnotatedString = buildAnnotatedString {
+    var last = 0
+    for (match in UrlRegex.findAll(text)) {
+        append(text.substring(last, match.range.first))
+        withLink(
+            LinkAnnotation.Url(
+                match.value,
+                TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+            ),
+        ) { append(match.value) }
+        last = match.range.last + 1
+    }
+    append(text.substring(last))
+}
+
+/**
+ * Text und Zeit/Häkchen wie bei WhatsApp: passt die Zeit noch in die letzte
+ * Zeile, steht sie dort rechts; sonst rutscht sie in eine eigene Zeile.
+ */
+@Composable
+fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Unit, modifier: Modifier = Modifier) {
+    val layoutRef = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    Layout(
+        modifier = modifier,
+        content = {
+            Text(text, color = color, fontSize = 16.sp, lineHeight = 21.sp, onTextLayout = { layoutRef[0] = it })
+            meta()
+        },
+    ) { measurables, constraints ->
+        val textPlaceable = measurables[0].measure(constraints.copy(minWidth = 0))
+        val metaPlaceable = measurables[1].measure(Constraints())
+        val layout = layoutRef[0]
+        val lastLineWidth = layout?.let {
+            val line = it.lineCount - 1
+            (it.getLineRight(line) - it.getLineLeft(line)).roundToInt()
+        } ?: textPlaceable.width
+        val fitsInline = lastLineWidth + gap + metaPlaceable.width <= constraints.maxWidth
+        val width: Int
+        val height: Int
+        if (fitsInline) {
+            width = maxOf(textPlaceable.width, lastLineWidth + gap + metaPlaceable.width).coerceAtMost(constraints.maxWidth)
+            height = maxOf(textPlaceable.height, metaPlaceable.height)
+        } else {
+            width = maxOf(textPlaceable.width, metaPlaceable.width)
+            height = textPlaceable.height + metaPlaceable.height
+        }
+        layout(width.coerceAtLeast(constraints.minWidth), height) {
+            textPlaceable.place(0, 0)
+            metaPlaceable.place(width - metaPlaceable.width, height - metaPlaceable.height + 2)
+        }
+    }
+}
+
+@Composable
+fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val tint = when {
+        onImage -> Color.White
+        m.outgoing -> colors.metaOut
+        else -> colors.metaIn
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(Format.time(m.timestamp), fontSize = 11.sp, color = tint)
+        if (m.outgoing && !m.deleted) {
+            Spacer(Modifier.width(3.dp))
+            StatusTicks(m.status, size = 15.dp, tint = if (onImage) Color.White else colors.tick)
+        }
+    }
+}
+
+data class BubbleActions(
+    val onClick: () -> Unit,
+    val onLongClick: () -> Unit,
+    val onReply: () -> Unit,
+    val onImage: () -> Unit,
+    val onQuote: () -> Unit,
+    val onTogglePlay: () -> Unit,
+    val onSeek: (Float) -> Unit,
+    val onSpeed: () -> Unit,
+    val onRetry: () -> Unit,
+    val onCallBack: () -> Unit,
+    /** Datei antippen: Video abspielen, Bild/Datei öffnen (oder laden). */
+    val onFileOpen: () -> Unit = {},
+    /** Download starten bzw. anhalten. */
+    val onFileToggle: () -> Unit = {},
+)
+
+@Composable
+fun MessageItem(
+    row: MessageRow,
+    tail: Boolean,
+    showSender: Boolean,
+    selected: Boolean,
+    myKey: String,
+    myAvatar: String?,
+    senderAvatar: String?,
+    playback: PlaybackState,
+    actions: BubbleActions,
+    file: FileStatus? = null,
+    transfer: TransferInfo? = null,
+) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val swipe = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val trigger = with(density) { 64.dp.toPx() }
+    val maxSwipe = with(density) { 90.dp.toPx() }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(if (selected) colors.selection else Color.Transparent)
+            .combinedClickable(onClick = actions.onClick, onLongClick = actions.onLongClick, indication = null, interactionSource = null)
+            .pointerInput(m.id) {
+                var fired = false
+                detectHorizontalDragGestures(
+                    onDragStart = { fired = false },
+                    onDragEnd = {
+                        if (swipe.value >= trigger) actions.onReply()
+                        scope.launch { swipe.animateTo(0f) }
+                    },
+                    onDragCancel = { scope.launch { swipe.animateTo(0f) } },
+                ) { change, drag ->
+                    val next = (swipe.value + drag * 0.6f).coerceIn(0f, maxSwipe)
+                    if (abs(drag) > 0) change.consume()
+                    scope.launch { swipe.snapTo(next) }
+                    if (!fired && next >= trigger) {
+                        fired = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                }
+            }
+            .padding(horizontal = 6.dp, vertical = if (tail) 3.dp else 1.dp),
+    ) {
+        // Antwort-Symbol erscheint beim Wischen links.
+        Icon(
+            Icons.AutoMirrored.Filled.Reply,
+            null,
+            tint = colors.onDateChip,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 8.dp)
+                .alpha((swipe.value / trigger).coerceIn(0f, 1f))
+                .background(colors.dateChip, CircleShape)
+                .padding(6.dp)
+                .size(18.dp),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(swipe.value.roundToInt(), 0) },
+            horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
+        ) {
+            if (m.outgoing && m.status == MessageStatus.FAILED) {
+                Icon(
+                    Icons.Filled.Refresh,
+                    "Erneut senden",
+                    tint = colors.missed,
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .padding(end = 4.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = actions.onRetry)
+                        .padding(6.dp),
+                )
+            }
+            Bubble(row, tail, showSender, myKey, myAvatar, senderAvatar, playback, actions, file, transfer)
+        }
+    }
+}
+
+@Composable
+private fun Bubble(
+    row: MessageRow,
+    tail: Boolean,
+    showSender: Boolean,
+    myKey: String,
+    myAvatar: String?,
+    senderAvatar: String?,
+    playback: PlaybackState,
+    actions: BubbleActions,
+    file: FileStatus?,
+    transfer: TransferInfo?,
+) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val outgoing = m.outgoing
+    val background = if (outgoing) colors.bubbleOut else colors.bubbleIn
+    val isImageOnly = m.kind == MessageKind.IMAGE && m.text.isNullOrBlank() && !m.deleted
+    val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp)
+    Box(
+        Modifier
+            .widthIn(max = maxWidth)
+            .background(background, BubbleShape(outgoing, tail))
+            .padding(
+                start = if (outgoing) 3.dp else TailSize + 3.dp,
+                end = if (outgoing) TailSize + 3.dp else 3.dp,
+                top = 3.dp,
+                bottom = 3.dp,
+            ),
+    ) {
+        Column(Modifier.width(IntrinsicSize.Max)) {
+            if (showSender && !outgoing) {
+                Text(
+                    row.senderName ?: ("~" + m.senderKey.take(8)),
+                    color = senderColor(m.senderKey, colors.senderNames),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
+                )
+            }
+            if (m.replyToId != null && !m.deleted) {
+                Quote(row, myKey, outgoing, actions.onQuote)
+            }
+            when {
+                m.deleted -> Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Block, null, Modifier.size(16.dp), tint = colors.metaIn)
+                    Spacer(Modifier.width(6.dp))
+                    TextWithMeta(
+                        AnnotatedString(if (outgoing) "Du hast diese Nachricht gelöscht" else "Diese Nachricht wurde gelöscht"),
+                        colors.metaIn,
+                        meta = { MessageMeta(row) },
+                        modifier = Modifier.alpha(0.9f),
+                    )
+                }
+                m.kind == MessageKind.IMAGE -> {
+                    ImageContent(row, isImageOnly, actions.onImage)
+                    if (!isImageOnly) {
+                        TextWithMeta(
+                            linkify(m.text ?: "", colors.tickRead),
+                            colors.onBubble,
+                            meta = { MessageMeta(row) },
+                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                        )
+                    }
+                }
+                m.kind == MessageKind.VOICE -> VoiceContent(row, if (outgoing) myAvatar else senderAvatar, playback, actions)
+                m.kind == MessageKind.FILE -> {
+                    FileContent(row, file, transfer, actions)
+                    if (!m.text.isNullOrBlank()) {
+                        TextWithMeta(
+                            linkify(m.text, colors.tickRead),
+                            colors.onBubble,
+                            meta = { MessageMeta(row) },
+                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                        )
+                    }
+                }
+                m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack)
+                else -> TextWithMeta(
+                    linkify(m.text ?: "", colors.tickRead),
+                    colors.onBubble,
+                    meta = { MessageMeta(row) },
+                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: () -> Unit) {
+    val colors = MeshTheme.chat
+    val replyFromMe = row.replyOutgoing == true || row.replySenderKey == myKey
+    val accent = if (replyFromMe) colors.unreadBadge else row.replySenderKey?.let { senderColor(it, colors.senderNames) } ?: colors.metaIn
+    val name = if (replyFromMe) "Du" else row.replySenderName ?: row.replySenderKey?.let { "~" + it.take(8) } ?: ""
+    val preview = when {
+        row.replyKind == null -> "Nachricht nicht verfügbar"
+        row.replyDeleted == true -> "Gelöschte Nachricht"
+        row.replyKind == MessageKind.IMAGE -> "📷 " + (row.replyText ?: "Foto")
+        row.replyKind == MessageKind.VOICE -> "🎤 Sprachnachricht"
+        else -> row.replyText ?: ""
+    }
+    Row(
+        Modifier
+            .padding(2.dp)
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (outgoing) colors.quoteOut else colors.quoteIn)
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .background(accent),
+        )
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+        ) {
+            Text(name, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(preview, color = colors.metaIn, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (row.replyKind == MessageKind.IMAGE && row.replyMediaPath != null) {
+            val thumb = rememberLocalImage(row.replyMediaPath, 160)
+            if (thumb != null) {
+                Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageContent(row: MessageRow, overlayMeta: Boolean, onClick: () -> Unit) {
+    val m = row.message
+    val image = rememberLocalImage(m.mediaPath, 900)
+    val ratio = if (m.mediaWidth > 0 && m.mediaHeight > 0) (m.mediaWidth.toFloat() / m.mediaHeight).coerceIn(0.6f, 1.9f) else 1f
+    Box(
+        Modifier
+            .widthIn(min = 200.dp, max = 300.dp)
+            .aspectRatio(ratio)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.Black.copy(alpha = 0.08f))
+            .clickable(onClick = onClick),
+    ) {
+        if (image != null) {
+            Image(image, "Foto", contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        }
+        if (overlayMeta) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .background(
+                        Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)),
+                        RoundedCornerShape(8.dp),
+                    )
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+            ) { MessageMeta(row, onImage = true) }
+        }
+    }
+}
+
+@Composable
+private fun VoiceContent(row: MessageRow, avatar: String?, playback: PlaybackState, actions: BubbleActions) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val active = playback.messageId == m.id
+    val playing = active && playback.playing
+    val progress = if (active && playback.durationMs > 0) playback.positionMs.toFloat() / playback.durationMs else 0f
+    val unplayed = !m.outgoing && !m.played
+    val accent = if (unplayed) colors.unreadBadge else colors.tickRead
+    Column(Modifier.padding(start = 4.dp, end = 6.dp, top = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(min = 240.dp)) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = actions.onTogglePlay),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (playing) "Pause" else "Abspielen",
+                    tint = colors.metaIn,
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+            Waveform(
+                levels = m.waveform,
+                progress = progress,
+                played = accent,
+                rest = colors.metaIn.copy(alpha = 0.45f),
+                onSeek = actions.onSeek,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            if (playing) {
+                Box(
+                    Modifier
+                        .size(width = 42.dp, height = 26.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.metaIn.copy(alpha = 0.6f))
+                        .clickable(onClick = actions.onSpeed),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(speedLabel(playback.speed), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Box {
+                    Avatar(avatar, 44.dp)
+                    Icon(
+                        Icons.Filled.Mic,
+                        null,
+                        tint = accent,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset((-4).dp, 2.dp)
+                            .size(18.dp),
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 42.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (active && playback.positionMs > 0) Format.duration(playback.positionMs) else Format.duration(m.mediaDuration),
+                fontSize = 11.sp,
+                color = if (m.outgoing) colors.metaOut else colors.metaIn,
+                modifier = Modifier.weight(1f),
+            )
+            if (active && playback.earpiece) {
+                Text("Hörmuschel", fontSize = 11.sp, color = colors.metaIn, modifier = Modifier.padding(end = 8.dp))
+            }
+            MessageMeta(row)
+        }
+    }
+}
+
+private fun speedLabel(speed: Float) = when (speed) {
+    1.5f -> "1,5×"
+    2f -> "2×"
+    else -> "1×"
+}
+
+@Composable
+private fun Waveform(
+    levels: ByteArray?,
+    progress: Float,
+    played: Color,
+    rest: Color,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bars = remember(levels) {
+        val raw = levels?.map { (it.toInt() and 0xff) / 255f } ?: emptyList()
+        if (raw.isEmpty()) List(40) { 0.15f } else raw
+    }
+    Canvas(
+        modifier
+            .pointerInput(Unit) {
+                detectTapGestures { onSeek((it.x / size.width).coerceIn(0f, 1f)) }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    onSeek((change.position.x / size.width).coerceIn(0f, 1f))
+                }
+            },
+    ) {
+        val n = bars.size
+        val slot = size.width / n
+        val barWidth = (slot * 0.55f).coerceAtLeast(2f)
+        val minH = 3.dp.toPx()
+        for (i in 0 until n) {
+            val h = (minH + bars[i] * (size.height - minH)).coerceAtMost(size.height)
+            val x = i * slot + (slot - barWidth) / 2
+            val color = if ((i + 0.5f) / n <= progress) played else rest
+            drawRoundRect(color, Offset(x, (size.height - h) / 2), Size(barWidth, h), CornerRadius(barWidth / 2))
+        }
+        val thumbX = (progress * size.width).coerceIn(5.dp.toPx(), size.width - 5.dp.toPx())
+        drawCircle(played, 6.dp.toPx(), Offset(thumbX, size.height / 2))
+    }
+}
+
+/** Fortschrittstext: „34 % · 2,1 MB/s" oder Wartehinweis. */
+private fun transferText(file: FileStatus, transfer: TransferInfo?): String {
+    val percent = file.haveCount * 100 / file.chunkCount.coerceAtLeast(1)
+    return when {
+        transfer != null && transfer.peers > 0 && transfer.bytesPerSecond > 0 -> "$percent % · ${Format.bytes(transfer.bytesPerSecond)}/s"
+        transfer != null && transfer.peers > 0 -> "$percent % · verbunden"
+        else -> "$percent % · wartet auf Gerät"
+    }
+}
+
+@Composable
+private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?, actions: BubbleActions) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val mime = file?.mime ?: ""
+    val visual = (mime.startsWith("video/") || mime.startsWith("image/")) && m.mediaPath != null
+    val downloading = file != null && !file.complete && file.wanted
+    val fraction = if (file != null) file.haveCount.toFloat() / file.chunkCount.coerceAtLeast(1) else 0f
+
+    if (visual) {
+        val image = rememberLocalImage(m.mediaPath, 900)
+        val ratio = if (m.mediaWidth > 0 && m.mediaHeight > 0) (m.mediaWidth.toFloat() / m.mediaHeight).coerceIn(0.6f, 1.9f) else 16f / 9
+        val video = mime.startsWith("video/")
+        Box(
+            Modifier
+                .widthIn(min = 220.dp, max = 300.dp)
+                .aspectRatio(ratio)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = 0.6f))
+                .clickable(onClick = actions.onFileOpen),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (image != null) Image(image, file?.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            when {
+                video -> Box(
+                    Modifier
+                        .size(56.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(36.dp)) }
+                file != null && !file.complete -> ProgressButton(downloading, fraction, onClick = actions.onFileToggle, dark = true)
+            }
+            Row(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (video) {
+                    Icon(Icons.Filled.Videocam, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    if (m.mediaDuration > 0) Text(Format.duration(m.mediaDuration), color = Color.White, fontSize = 12.sp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    if (file != null && !file.complete && !file.own) transferText(file, transfer).takeIf { downloading } ?: Format.bytes(file.size)
+                    else Format.bytes(file?.size ?: 0),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                if (m.text.isNullOrBlank()) MessageMeta(row, onImage = true)
+            }
+            if (downloading && video) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth(),
+                    color = colors.unreadBadge,
+                    trackColor = Color.White.copy(alpha = 0.2f),
+                )
+            }
+        }
+        return
+    }
+
+    // Dokument
+    Column(Modifier.padding(4.dp)) {
+        Row(
+            Modifier
+                .widthIn(min = 240.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (m.outgoing) colors.quoteOut else colors.quoteIn)
+                .clickable(onClick = actions.onFileOpen)
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(fileColor(mime), RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(fileLabel(file?.name ?: "", mime), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(file?.name ?: "Datei", color = colors.onBubble, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    when {
+                        file == null -> ""
+                        file.complete || file.own -> Format.bytes(file.size) + " · " + fileLabel(file.name, mime)
+                        downloading -> transferText(file, transfer) + " von " + Format.bytes(file.size)
+                        else -> Format.bytes(file.size) + " · Antippen zum Laden"
+                    },
+                    color = colors.metaIn,
+                    fontSize = 12.sp,
+                )
+            }
+            if (file != null && !file.complete && !file.own) {
+                Spacer(Modifier.width(8.dp))
+                ProgressButton(downloading, fraction, onClick = actions.onFileToggle, dark = false)
+            }
+        }
+        if (m.text.isNullOrBlank()) {
+            Box(Modifier.fillMaxWidth().padding(top = 2.dp, end = 4.dp), contentAlignment = Alignment.CenterEnd) { MessageMeta(row) }
+        }
+    }
+}
+
+@Composable
+private fun ProgressButton(downloading: Boolean, fraction: Float, onClick: () -> Unit, dark: Boolean) {
+    val tint = if (dark) Color.White else MeshTheme.chat.metaIn
+    Box(
+        Modifier
+            .size(48.dp)
+            .background(if (dark) Color.Black.copy(alpha = 0.5f) else Color.Transparent, CircleShape)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (downloading) {
+            androidx.compose.material3.CircularProgressIndicator(
+                progress = { fraction.coerceAtLeast(0.02f) },
+                color = MeshTheme.chat.unreadBadge,
+                trackColor = tint.copy(alpha = 0.25f),
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(40.dp),
+            )
+            Icon(Icons.Filled.Close, "Anhalten", tint = tint, modifier = Modifier.size(20.dp))
+        } else {
+            Icon(Icons.Filled.Download, "Herunterladen", tint = tint, modifier = Modifier.size(26.dp))
+        }
+    }
+}
+
+private fun fileLabel(name: String, mime: String): String =
+    name.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 5 }?.uppercase()
+        ?: mime.substringAfter('/').take(4).uppercase().ifBlank { "DATEI" }
+
+private fun fileColor(mime: String): Color = when {
+    mime == "application/pdf" -> Color(0xFFE53935)
+    mime.startsWith("video/") -> Color(0xFF8E24AA)
+    mime.startsWith("image/") -> Color(0xFF00897B)
+    mime.startsWith("audio/") -> Color(0xFFF4511E)
+    mime.contains("zip") || mime.contains("compressed") -> Color(0xFF6D4C41)
+    mime.contains("sheet") || mime.contains("excel") -> Color(0xFF2E7D32)
+    mime.contains("word") || mime.contains("document") -> Color(0xFF1E88E5)
+    else -> Color(0xFF546E7A)
+}
+
+@Composable
+private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val missed = m.text?.contains("Verpasst") == true || m.text == "Keine Antwort" || m.text?.contains("abgelehnt", true) == true
+    Row(
+        Modifier
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .clickable(onClick = onCallBack),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .background(colors.metaIn.copy(alpha = 0.15f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                when {
+                    missed && !m.outgoing -> Icons.AutoMirrored.Filled.CallMissed
+                    m.outgoing -> Icons.AutoMirrored.Filled.CallMade
+                    else -> Icons.AutoMirrored.Filled.CallReceived
+                },
+                null,
+                tint = if (missed) colors.missed else colors.onBubble,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.widthIn(min = 120.dp)) {
+            Text(m.text ?: "Sprachanruf", color = colors.onBubble, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (m.mediaDuration > 0) Format.callDuration(m.mediaDuration) else "Antippen zum Zurückrufen",
+                    color = colors.metaIn,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(Format.time(m.timestamp), fontSize = 11.sp, color = colors.metaIn)
+            }
+        }
+    }
+}
+
+/** Datums-Chip („Heute", „Gestern" …) und Systemhinweise. */
+@Composable
+fun CenterChip(text: String, system: Boolean = false) {
+    val colors = MeshTheme.chat
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = if (system) colors.onSystemChip else colors.onDateChip,
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier
+                .widthIn(max = 320.dp)
+                .background(if (system) colors.systemChip else colors.dateChip, RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
+
+@Composable
+fun UnreadDivider(count: Int) {
+    val colors = MeshTheme.chat
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .background(colors.dateChip.copy(alpha = 0.7f))
+            .padding(vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (count == 1) "1 ungelesene Nachricht" else "$count ungelesene Nachrichten",
+            color = colors.onDateChip,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}

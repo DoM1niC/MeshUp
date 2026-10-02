@@ -1,0 +1,68 @@
+package eu.threedns.meshup.ui.home
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.data.db.ChatListRow
+import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.RelayStats
+import eu.threedns.meshup.mesh.ConnectedPeer
+import eu.threedns.meshup.mesh.TransportState
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class HomeViewModel(private val c: AppContainer) : ViewModel() {
+    private fun <T> stateOf(flow: kotlinx.coroutines.flow.Flow<T>, initial: T): StateFlow<T> =
+        flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
+
+    val chats: StateFlow<List<ChatListRow>> = stateOf(c.repository.chatList(), emptyList())
+    val contacts: StateFlow<Map<String, ContactEntity>> =
+        stateOf(c.repository.allContacts().map { list -> list.associateBy { it.key } }, emptyMap())
+    val calls = stateOf(c.db.calls().observeAll(), emptyList())
+    val peers: StateFlow<List<ConnectedPeer>> = c.engine.peers
+    val typing = c.engine.typing
+    val unreadChats = stateOf(c.repository.unreadChats, 0)
+    val relayStats = stateOf(c.db.envelopes().observeRelayStats(), RelayStats(0, 0))
+    val outbox = stateOf(c.db.envelopes().observeOutboxCount(), 0)
+    val tcpState: StateFlow<TransportState> = c.tcp.state
+    val bleState: StateFlow<TransportState> = c.ble.state
+    val settings = c.settings.settings
+    val profile = c.settings.profile
+
+    fun setPinned(ids: Collection<String>, pinned: Boolean) = viewModelScope.launch {
+        ids.forEach { c.repository.setPinned(it, pinned) }
+    }
+
+    fun setMuted(ids: Collection<String>, muted: Boolean) = viewModelScope.launch {
+        ids.forEach { c.repository.setMuted(it, muted) }
+    }
+
+    fun delete(ids: Collection<String>) = viewModelScope.launch {
+        ids.forEach { c.repository.deleteChat(it) }
+    }
+
+    fun markRead(ids: Collection<String>) = viewModelScope.launch {
+        ids.forEach { c.repository.markRead(it) }
+    }
+
+    suspend fun addPeer(peer: ConnectedPeer): String = c.repository.addContact(peer.key, peer.name, verified = false)
+
+    fun localAddresses(): List<String> = c.tcp.localAddresses()
+    fun port(): Int = c.tcp.port
+
+    suspend fun connect(address: String, remember: Boolean): Boolean {
+        if (remember) c.settings.addManualPeer(address.trim())
+        return c.tcp.connectTo(address) != null
+    }
+
+    fun removeManualPeer(address: String) = viewModelScope.launch { c.settings.removeManualPeer(address) }
+
+    fun restartBluetooth() = c.engine.restartTransport(eu.threedns.meshup.mesh.TransportKind.BLUETOOTH)
+
+    fun restartLan() = c.engine.restartTransport(eu.threedns.meshup.mesh.TransportKind.LAN)
+
+    fun startCall(key: String): String? = c.calls.startCall(key)
+}

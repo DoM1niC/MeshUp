@@ -1,0 +1,404 @@
+package eu.threedns.meshup.data.db
+
+import androidx.room3.Dao
+import androidx.room3.Embedded
+import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
+import androidx.room3.Query
+import androidx.room3.Upsert
+import kotlinx.coroutines.flow.Flow
+
+data class ChatListRow(
+    @Embedded val conversation: ConversationEntity,
+    val lastText: String?,
+    val lastKind: Int?,
+    val lastOutgoing: Boolean?,
+    val lastStatus: Int?,
+    val lastDeleted: Boolean?,
+    val lastSenderKey: String?,
+    val lastSenderName: String?,
+    val peerName: String?,
+    val peerAlias: String?,
+    val peerAvatar: String?,
+    val peerSaved: Boolean?,
+    val lastFileName: String?,
+    val lastFileMime: String?,
+)
+
+data class MessageRow(
+    @Embedded val message: MessageEntity,
+    val senderName: String?,
+    val replyText: String?,
+    val replyKind: Int?,
+    val replySenderKey: String?,
+    val replyOutgoing: Boolean?,
+    val replyDeleted: Boolean?,
+    val replyMediaPath: String?,
+    val replySenderName: String?,
+)
+
+data class RelayStats(val count: Int, val bytes: Long)
+
+@Dao
+interface ContactDao {
+    @Query("SELECT * FROM contacts WHERE `key` = :key")
+    suspend fun get(key: String): ContactEntity?
+
+    @Query("SELECT * FROM contacts WHERE `key` = :key")
+    fun observe(key: String): Flow<ContactEntity?>
+
+    @Query("SELECT * FROM contacts WHERE saved = 1 ORDER BY COALESCE(alias, name) COLLATE NOCASE")
+    fun observeSaved(): Flow<List<ContactEntity>>
+
+    @Query("SELECT * FROM contacts")
+    fun observeAll(): Flow<List<ContactEntity>>
+
+    @Query("SELECT * FROM contacts WHERE `key` IN (:keys)")
+    suspend fun getMany(keys: List<String>): List<ContactEntity>
+
+    @Upsert
+    suspend fun upsert(contact: ContactEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(contact: ContactEntity): Long
+
+    @Query("UPDATE contacts SET lastSeen = :time WHERE `key` = :key")
+    suspend fun touch(key: String, time: Long)
+
+    @Query("UPDATE contacts SET profileSentVersion = :version WHERE `key` = :key")
+    suspend fun setProfileSent(key: String, version: Long)
+
+    @Query("DELETE FROM contacts WHERE `key` = :key")
+    suspend fun delete(key: String)
+}
+
+@Dao
+interface ConversationDao {
+    @Query(
+        """
+        SELECT c.*,
+          m.text AS lastText, m.kind AS lastKind, m.outgoing AS lastOutgoing, m.status AS lastStatus,
+          m.deleted AS lastDeleted, m.senderKey AS lastSenderKey,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS lastSenderName,
+          p.name AS peerName, p.alias AS peerAlias, p.avatarPath AS peerAvatar, p.saved AS peerSaved,
+          f.name AS lastFileName, f.mime AS lastFileMime
+        FROM conversations c
+        LEFT JOIN messages m ON m.id = c.lastMessageId
+        LEFT JOIN files f ON f.fileId = m.fileId
+        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
+        LEFT JOIN group_members gm ON gm.groupId = c.id AND gm.memberKey = m.senderKey
+        LEFT JOIN contacts p ON p.`key` = c.peerKey
+        ORDER BY c.pinned DESC, c.lastActivity DESC
+        """,
+    )
+    fun observeList(): Flow<List<ChatListRow>>
+
+    @Query("SELECT * FROM conversations WHERE id = :id")
+    suspend fun get(id: String): ConversationEntity?
+
+    @Query("SELECT * FROM conversations WHERE id = :id")
+    fun observe(id: String): Flow<ConversationEntity?>
+
+    @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0")
+    fun observeUnreadChats(): Flow<Int>
+
+    @Upsert
+    suspend fun upsert(conversation: ConversationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(conversation: ConversationEntity): Long
+
+    @Query("UPDATE conversations SET lastMessageId = :messageId, lastActivity = MAX(lastActivity, :time) WHERE id = :id")
+    suspend fun setLast(id: String, messageId: String?, time: Long)
+
+    @Query("UPDATE conversations SET unreadCount = unreadCount + 1 WHERE id = :id")
+    suspend fun incrementUnread(id: String)
+
+    @Query("UPDATE conversations SET unreadCount = 0 WHERE id = :id")
+    suspend fun clearUnread(id: String)
+
+    @Query("UPDATE conversations SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: String, pinned: Boolean)
+
+    @Query("UPDATE conversations SET muted = :muted WHERE id = :id")
+    suspend fun setMuted(id: String, muted: Boolean)
+
+    @Query("UPDATE conversations SET draft = :draft WHERE id = :id")
+    suspend fun setDraft(id: String, draft: String?)
+
+    @Query("DELETE FROM conversations WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface GroupDao {
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId ORDER BY admin DESC, name COLLATE NOCASE")
+    fun observeMembers(groupId: String): Flow<List<GroupMemberEntity>>
+
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId")
+    suspend fun members(groupId: String): List<GroupMemberEntity>
+
+    @Upsert
+    suspend fun upsertAll(members: List<GroupMemberEntity>)
+
+    @Query("DELETE FROM group_members WHERE groupId = :groupId")
+    suspend fun deleteAll(groupId: String)
+
+    @Query("DELETE FROM group_members WHERE groupId = :groupId AND memberKey = :memberKey")
+    suspend fun delete(groupId: String, memberKey: String)
+
+    @Query("SELECT * FROM group_bans WHERE groupId = :groupId ORDER BY bannedAt DESC")
+    fun observeBans(groupId: String): Flow<List<GroupBanEntity>>
+
+    @Query("SELECT * FROM group_bans WHERE groupId = :groupId")
+    suspend fun bans(groupId: String): List<GroupBanEntity>
+
+    @Upsert
+    suspend fun upsertBans(bans: List<GroupBanEntity>)
+
+    @Query("DELETE FROM group_bans WHERE groupId = :groupId")
+    suspend fun deleteBans(groupId: String)
+
+    @Query("DELETE FROM group_bans WHERE groupId = :groupId AND memberKey = :memberKey")
+    suspend fun deleteBan(groupId: String, memberKey: String)
+}
+
+@Dao
+interface IdentityDao {
+    @Query("SELECT * FROM identities")
+    suspend fun all(): List<IdentityEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(identity: IdentityEntity)
+
+    @Query("DELETE FROM identities WHERE `key` = :key")
+    suspend fun delete(key: String)
+}
+
+@Dao
+interface MessageDao {
+    @Query(
+        """
+        SELECT m.*,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName,
+          r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
+          r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
+          COALESCE(rc.alias, NULLIF(rc.name, ''), rgm.name) AS replySenderName
+        FROM messages m
+        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
+        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
+        LEFT JOIN messages r ON r.id = m.replyToId
+        LEFT JOIN contacts rc ON rc.`key` = r.senderKey
+        LEFT JOIN group_members rgm ON rgm.groupId = m.conversationId AND rgm.memberKey = r.senderKey
+        WHERE m.conversationId = :conversationId
+        ORDER BY m.timestamp DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeConversation(conversationId: String, limit: Int): Flow<List<MessageRow>>
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun get(id: String): MessageEntity?
+
+    @Query("SELECT * FROM messages WHERE id IN (:ids)")
+    suspend fun getMany(ids: List<String>): List<MessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(message: MessageEntity): Long
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
+    suspend fun unread(conversationId: String): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND kind != 2 ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun unreadForNotification(conversationId: String, limit: Int): List<MessageEntity>
+
+    @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
+    suspend fun markRead(conversationId: String)
+
+    @Query("UPDATE messages SET status = :status WHERE id = :id")
+    suspend fun setStatus(id: String, status: Int)
+
+    @Query("UPDATE messages SET played = 1 WHERE id = :id")
+    suspend fun markPlayed(id: String)
+
+    @Query("UPDATE messages SET deleted = 1, text = NULL, mediaPath = NULL, waveform = NULL, fileId = NULL WHERE id = :id")
+    suspend fun markDeleted(id: String)
+
+    @Query("DELETE FROM messages WHERE id IN (:ids)")
+    suspend fun delete(ids: List<String>)
+
+    @Query("SELECT mediaPath FROM messages WHERE conversationId = :conversationId AND mediaPath IS NOT NULL")
+    suspend fun mediaPaths(conversationId: String): List<String>
+
+    @Query("SELECT fileId FROM messages WHERE conversationId = :conversationId AND fileId IS NOT NULL")
+    suspend fun fileIds(conversationId: String): List<String>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE fileId = :fileId")
+    suspend fun fileRefs(fileId: String): Int
+
+    @Query("DELETE FROM messages WHERE conversationId = :conversationId")
+    suspend fun deleteConversation(conversationId: String)
+
+    @Query("SELECT id FROM messages WHERE conversationId = :conversationId ORDER BY timestamp DESC LIMIT 1")
+    suspend fun latestId(conversationId: String): String?
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 1 AND deleted = 0 AND mediaPath IS NOT NULL ORDER BY timestamp DESC")
+    fun observeMedia(conversationId: String): Flow<List<MessageEntity>>
+}
+
+@Dao
+interface ReceiptDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(receipts: List<ReceiptEntity>)
+
+    @Query("SELECT * FROM receipts WHERE messageId = :messageId")
+    suspend fun forMessage(messageId: String): List<ReceiptEntity>
+
+    @Query("SELECT * FROM receipts WHERE messageId = :messageId")
+    fun observeForMessage(messageId: String): Flow<List<ReceiptEntity>>
+
+    @Query("SELECT * FROM receipts WHERE envelopeId = :envelopeId")
+    suspend fun forEnvelope(envelopeId: String): ReceiptEntity?
+
+    @Query("UPDATE receipts SET sentAt = COALESCE(sentAt, :time) WHERE envelopeId = :envelopeId")
+    suspend fun markSent(envelopeId: String, time: Long)
+
+    @Query("UPDATE receipts SET sentAt = COALESCE(sentAt, :time), deliveredAt = COALESCE(deliveredAt, :time) WHERE envelopeId = :envelopeId")
+    suspend fun markDelivered(envelopeId: String, time: Long)
+
+    @Query(
+        """
+        UPDATE receipts SET sentAt = COALESCE(sentAt, :time), deliveredAt = COALESCE(deliveredAt, :time),
+          readAt = COALESCE(readAt, :time)
+        WHERE messageId = :messageId AND recipientKey = :recipientKey
+        """,
+    )
+    suspend fun markRead(messageId: String, recipientKey: String, time: Long)
+
+    @Query("DELETE FROM receipts WHERE messageId IN (:ids)")
+    suspend fun deleteForMessages(ids: List<String>)
+}
+
+@Dao
+interface EnvelopeDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(envelope: EnvelopeEntity): Long
+
+    @Query("SELECT * FROM envelopes WHERE id = :id")
+    suspend fun get(id: String): EnvelopeEntity?
+
+    @Query("SELECT id FROM envelopes WHERE id IN (:ids)")
+    suspend fun existingIds(ids: List<String>): List<String>
+
+    @Query("SELECT id, tag, receivedFrom, own FROM envelopes WHERE expiresAt > :now ORDER BY createdAt")
+    suspend fun headers(now: Long): List<EnvelopeHeader>
+
+    @Query("SELECT id FROM envelopes WHERE tag = :tag AND expiresAt > :now ORDER BY createdAt")
+    suspend fun idsForTag(tag: String, now: Long): List<String>
+
+    @Query("UPDATE envelopes SET transmitted = 1 WHERE id = :id")
+    suspend fun markTransmitted(id: String)
+
+    @Query("DELETE FROM envelopes WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM envelopes WHERE messageId IN (:messageIds) AND own = 1")
+    suspend fun deleteOwnForMessages(messageIds: List<String>)
+
+    @Query("SELECT * FROM envelopes WHERE expiresAt <= :now AND own = 1")
+    suspend fun expiredOwn(now: Long): List<EnvelopeEntity>
+
+    @Query("DELETE FROM envelopes WHERE expiresAt <= :now")
+    suspend fun deleteExpired(now: Long)
+
+    @Query("SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes FROM envelopes WHERE own = 0")
+    suspend fun relayStats(): RelayStats
+
+    @Query("SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes FROM envelopes WHERE own = 0")
+    fun observeRelayStats(): Flow<RelayStats>
+
+    @Query("SELECT COUNT(*) FROM envelopes WHERE own = 1")
+    fun observeOutboxCount(): Flow<Int>
+
+    @Query("SELECT id FROM envelopes WHERE own = 0 ORDER BY storedAt LIMIT :limit")
+    suspend fun oldestRelayIds(limit: Int): List<String>
+
+    @Query("DELETE FROM envelopes WHERE own = 0")
+    suspend fun clearRelay()
+}
+
+@Dao
+interface TombstoneDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(tombstone: TombstoneEntity): Long
+
+    @Query("SELECT id FROM tombstones WHERE id IN (:ids)")
+    suspend fun existingIds(ids: List<String>): List<String>
+
+    @Query("SELECT * FROM tombstones WHERE id = :id")
+    suspend fun get(id: String): TombstoneEntity?
+
+    @Query("SELECT * FROM tombstones WHERE createdAt > :since AND expiresAt > :now AND ackSecret IS NOT NULL ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun since(since: Long, now: Long, limit: Int): List<TombstoneEntity>
+
+    @Query("DELETE FROM tombstones WHERE expiresAt <= :now")
+    suspend fun deleteExpired(now: Long)
+}
+
+data class CallRow(
+    @Embedded val call: CallEntity,
+    val name: String?,
+    val alias: String?,
+    val avatarPath: String?,
+)
+
+@Dao
+interface CallDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(call: CallEntity)
+
+    @Query(
+        """
+        SELECT c.*, p.name AS name, p.alias AS alias, p.avatarPath AS avatarPath
+        FROM calls c LEFT JOIN contacts p ON p.`key` = c.peerKey
+        ORDER BY c.startedAt DESC LIMIT 300
+        """,
+    )
+    fun observeAll(): Flow<List<CallRow>>
+
+    @Query("SELECT COUNT(*) FROM calls WHERE status = 1 AND startedAt > :since")
+    fun observeMissedSince(since: Long): Flow<Int>
+
+    @Query("DELETE FROM calls")
+    suspend fun clear()
+}
+
+@Dao
+interface FileDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(file: FileEntity): Long
+
+    @Query("SELECT * FROM files WHERE fileId = :fileId")
+    suspend fun get(fileId: String): FileEntity?
+
+    @Query("SELECT * FROM files WHERE wanted = 1 AND complete = 0")
+    suspend fun wantedIncomplete(): List<FileEntity>
+
+    @Query("SELECT fileId, name, mime, size, chunkCount, haveCount, complete, wanted, own FROM files WHERE fileId IN (SELECT fileId FROM messages WHERE conversationId = :conversationId AND fileId IS NOT NULL)")
+    fun observeForConversation(conversationId: String): Flow<List<FileStatus>>
+
+    @Query("SELECT fileId, name, mime, size, chunkCount, haveCount, complete, wanted, own FROM files WHERE fileId = :fileId")
+    fun observeStatus(fileId: String): Flow<FileStatus?>
+
+    @Query("UPDATE files SET have = :have, haveCount = :haveCount, complete = :complete WHERE fileId = :fileId")
+    suspend fun updateHave(fileId: String, have: ByteArray, haveCount: Int, complete: Boolean)
+
+    @Query("UPDATE files SET wanted = :wanted WHERE fileId = :fileId")
+    suspend fun setWanted(fileId: String, wanted: Boolean)
+
+    @Query("DELETE FROM files WHERE fileId = :fileId")
+    suspend fun delete(fileId: String)
+
+    @Query("SELECT COALESCE(SUM(size * haveCount / chunkCount), 0) FROM files")
+    fun observeStoredBytes(): Flow<Long>
+}

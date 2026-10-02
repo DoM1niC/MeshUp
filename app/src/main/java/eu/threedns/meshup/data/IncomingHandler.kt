@@ -1,0 +1,499 @@
+package eu.threedns.meshup.data
+
+import android.util.Log
+import eu.threedns.meshup.contact.GroupInvite
+import eu.threedns.meshup.crypto.Crypto
+import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.EnvelopeEntity
+import eu.threedns.meshup.data.db.GroupBanEntity
+import eu.threedns.meshup.data.db.GroupMemberEntity
+import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.data.db.MessageStatus
+import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.mesh.MeshCallbacks
+import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.Hello
+import eu.threedns.meshup.mesh.protocol.LinkProfile
+import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.notifications.Notifier
+import kotlinx.coroutines.flow.StateFlow
+
+/** Verarbeitet, was aus dem Mesh ankommt, und liefert der Engine Profil und Einstellungen. */
+class IncomingHandler(
+    private val db: AppDatabase,
+    private val repo: ChatRepository,
+    private val settings: SettingsRepository,
+    private val media: MediaFiles,
+    private val outbox: Outbox,
+    private val notifier: Notifier,
+    private val activeConversation: StateFlow<String?>,
+    private val transfers: () -> FileTransfers,
+) : MeshCallbacks {
+    private val contacts = db.contacts()
+    private val conversations = db.conversations()
+    private val groups = db.groups()
+    private val messages = db.messages()
+    private val receipts = db.receipts()
+    private val myKey get() = repo.myKey
+
+    // ---------------------------------------------------------------- Profil & Einstellungen
+
+    override fun currentHello(): Hello {
+        val p = settings.profile.value
+        return Hello(
+            name = p.name,
+            about = p.about,
+            avatarHash = p.avatarHash?.hexToBytes(),
+            bannerHash = p.bannerHash?.hexToBytes(),
+            relay = settings.settings.value.relayEnabled,
+        )
+    }
+
+    override suspend fun linkProfile(): LinkProfile {
+        val p = settings.profile.value
+        return LinkProfile(p.name, p.about, media.read(p.avatarPath), media.read(p.bannerPath))
+    }
+
+    override fun relayEnabled() = settings.settings.value.relayEnabled
+    override fun relayLimitBytes() = settings.settings.value.relayLimitMb * 1024L * 1024L
+
+    // ---------------------------------------------------------------- Verbindungen
+
+    override suspend fun onPeerConnected(key: String, hello: Hello): Boolean {
+        val c = contacts.get(key) ?: return true
+        if (c.blocked) return false
+        contacts.upsert(
+            c.copy(
+                name = hello.name.take(ChatRepository.MAX_NAME).ifBlank { c.name },
+                about = hello.about.take(ChatRepository.MAX_ABOUT),
+                lastSeen = System.currentTimeMillis(),
+            ),
+        )
+        // Bilder, die die Gegenseite entfernt hat, auch hier entfernen.
+        var updated = contacts.get(key)!!
+        if (hello.avatarHash == null && updated.avatarPath != null) {
+            media.deleteAvatar(key)
+            updated = updated.copy(avatarPath = null, avatarHash = null)
+        }
+        if (hello.bannerHash == null && updated.bannerPath != null) {
+            media.deleteBanner(key)
+            updated = updated.copy(bannerPath = null, bannerHash = null)
+        }
+        contacts.upsert(updated)
+        return true
+    }
+
+    override suspend fun onPeerDisconnected(key: String) {
+        contacts.touch(key, System.currentTimeMillis())
+    }
+
+    override suspend fun needsProfileMedia(key: String, avatarHash: String?, bannerHash: String?): Boolean {
+        val c = contacts.get(key) ?: return false
+        return (avatarHash != null && c.avatarHash != avatarHash) || (bannerHash != null && c.bannerHash != bannerHash)
+    }
+
+    override suspend fun onPeerProfile(key: String, profile: LinkProfile) {
+        val c = contacts.get(key) ?: return
+        applyProfile(c, profile.name, profile.about, profile.avatar, profile.banner)
+    }
+
+    /** [version] gesetzt = vollständiges Profil: fehlende Bilder bedeuten „entfernt". */
+    private suspend fun applyProfile(
+        c: ContactEntity,
+        name: String,
+        about: String,
+        avatar: ByteArray?,
+        banner: ByteArray?,
+        version: Long? = null,
+    ) {
+        var updated = c.copy(
+            name = name.take(ChatRepository.MAX_NAME).ifBlank { c.name },
+            about = about.take(ChatRepository.MAX_ABOUT),
+            profileVersion = version ?: c.profileVersion,
+        )
+        if (avatar != null && avatar.size <= MediaFiles.MAX_AVATAR_BYTES * 2) {
+            val (path, hash) = media.saveAvatar(c.key, avatar)
+            updated = updated.copy(avatarPath = path, avatarHash = hash)
+        } else if (avatar == null && version != null) {
+            media.deleteAvatar(c.key)
+            updated = updated.copy(avatarPath = null, avatarHash = null)
+        }
+        if (banner != null && banner.size <= MediaFiles.MAX_BANNER_BYTES * 2) {
+            val (path, hash) = media.saveBanner(c.key, banner)
+            updated = updated.copy(bannerPath = path, bannerHash = hash)
+        } else if (banner == null && version != null) {
+            media.deleteBanner(c.key)
+            updated = updated.copy(bannerPath = null, bannerHash = null)
+        }
+        contacts.upsert(updated)
+    }
+
+    // ---------------------------------------------------------------- Zustellstand
+
+    override suspend fun onEnvelopeSent(envelopeId: String) {
+        receipts.markSent(envelopeId, System.currentTimeMillis())
+        receipts.forEnvelope(envelopeId)?.let { repo.refreshStatus(it.messageId) }
+    }
+
+    override suspend fun onEnvelopeDelivered(envelopeId: String) {
+        receipts.markDelivered(envelopeId, System.currentTimeMillis())
+        receipts.forEnvelope(envelopeId)?.let { repo.refreshStatus(it.messageId) }
+    }
+
+    override suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>) {
+        envelopes.mapNotNull { it.messageId }.distinct().forEach { repo.markFailed(it) }
+    }
+
+    // ---------------------------------------------------------------- Inhalte
+
+    override suspend fun onEnvelopeOpened(senderKey: String, payload: ByteArray, recipientKey: String) {
+        val decoded = runCatching { Codec.decodePayload(payload) }.getOrElse {
+            Log.w(TAG, "Unbekannter Inhalt von ${senderKey.take(8)}: ${it.message}")
+            return
+        }
+        if (repo.identities.isMine(senderKey)) return
+        val sender = contacts.get(senderKey)
+        if (sender?.blocked == true) return
+        // An ein Pseudonym adressiert: nur, was zu dessen Gruppe gehört. Direktnachrichten
+        // und Profile würden die anonyme Identität mit einer echten verknüpfen.
+        val pseudonym = recipientKey != myKey
+        when (decoded) {
+            is Payload.Message -> if (!pseudonym || decoded.groupId != null) onMessage(senderKey, decoded, recipientKey)
+            is Payload.ReadReceipt -> onReadReceipt(senderKey, decoded)
+            is Payload.Profile -> if (!pseudonym) onProfile(senderKey, decoded)
+            is Payload.GroupUpdate -> onGroupUpdate(senderKey, decoded, recipientKey)
+            is Payload.GroupLeave -> onGroupLeave(senderKey, decoded, recipientKey)
+            is Payload.Delete -> onDelete(senderKey, decoded)
+            is Payload.JoinRequest -> onJoinRequest(senderKey, decoded, recipientKey)
+            is Payload.JoinRejected -> onJoinRejected(senderKey, decoded, recipientKey)
+        }
+    }
+
+    /** Gruppe, in der [self] unsere Identität ist — sonst null. */
+    private suspend fun groupFor(groupId: String, self: String): ConversationEntity? {
+        val conv = conversations.get(groupId) ?: return null
+        if (conv.type != ConversationType.GROUP || repo.selfOf(conv) != self) return null
+        return conv
+    }
+
+    private suspend fun onMessage(senderKey: String, m: Payload.Message, self: String) {
+        if (!MESSAGE_ID.matches(m.id)) return
+        if (m.groupId != null && !GroupInvite.isValidGroupId(m.groupId)) return
+        val conv: ConversationEntity = if (m.groupId != null) {
+            val existing = conversations.get(m.groupId)
+            when {
+                existing == null -> if (self == myKey) createPlaceholderGroup(m.groupId, senderKey) else return
+                existing.type != ConversationType.GROUP || repo.selfOf(existing) != self -> return
+                groups.bans(existing.id).any { it.memberKey == senderKey } -> return
+                groups.members(existing.id).none { it.memberKey == senderKey } -> {
+                    // Gerade erst beigetreten: Nachrichten können vor dem Gruppenstand eintreffen.
+                    if (existing.groupVersion > 0L) return
+                    groups.upsertAll(listOf(GroupMemberEntity(existing.id, senderKey, "", admin = false)))
+                    existing
+                }
+                else -> existing
+            }
+        } else {
+            repo.ensureContact(senderKey)
+            repo.ensureDirectConversation(senderKey)
+        }
+
+        val active = activeConversation.value == conv.id
+        // Große Datei: Manifest übernehmen. In anonymen Gruppen kein automatischer Download —
+        // die Blöcke liefen über Verbindungen mit der Hauptidentität.
+        val fileId = m.file?.let { offer ->
+            val auto = conv.selfKey == null && offer.size <= AUTO_DOWNLOAD_BYTES
+            transfers().registerIncoming(offer, m.id, auto) ?: return
+        }
+        val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
+        val mediaPath = when {
+            voice -> media.saveVoice(m.id, m.audio!!)
+            m.image != null -> media.saveMessageImage(m.id, m.image)
+            m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 -> media.saveThumbnail(m.id, m.file.thumbnail)
+            else -> null
+        }
+        val entity = MessageEntity(
+            id = m.id,
+            conversationId = conv.id,
+            senderKey = senderKey,
+            outgoing = false,
+            kind = when {
+                fileId != null -> MessageKind.FILE
+                voice -> MessageKind.VOICE
+                mediaPath != null -> MessageKind.IMAGE
+                else -> MessageKind.TEXT
+            },
+            text = m.text?.take(ChatRepository.MAX_TEXT),
+            mediaPath = mediaPath,
+            mediaWidth = if (fileId != null) m.file!!.width else m.imageWidth,
+            mediaHeight = if (fileId != null) m.file!!.height else m.imageHeight,
+            mediaDuration = when {
+                voice -> m.audioDurationMs.coerceIn(0, 30 * 60_000)
+                fileId != null -> m.file!!.durationMs.coerceAtLeast(0)
+                else -> 0
+            },
+            fileId = fileId,
+            waveform = if (voice) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
+            played = false,
+            replyToId = m.replyTo,
+            timestamp = System.currentTimeMillis(),
+            sentAt = m.sentAt,
+            status = MessageStatus.DELIVERED,
+            read = active,
+        )
+        if (entity.text == null && mediaPath == null && fileId == null) return
+        var stored = entity
+        if (!repo.insertIncoming(stored, countUnread = !active)) {
+            val existing = messages.get(m.id)
+            // Gleiche ID von einem anderen Absender: nicht verwerfen (sonst könnte ein Mitglied
+            // Nachrichten anderer „wegfangen"), sondern unter eigener ID ablegen.
+            val inserted = existing != null && existing.senderKey != senderKey &&
+                repo.insertIncoming(entity.copy(id = "${m.id}~${senderKey.take(8)}").also { stored = it }, countUnread = !active)
+            if (!inserted) {
+                media.delete(mediaPath)
+                return
+            }
+        }
+        if (active) {
+            repo.markRead(conv.id)
+        } else {
+            notifier.notifyConversation(conv.id)
+        }
+        if (stored.id != m.id) android.util.Log.w(TAG, "Nachrichten-ID ${m.id} doppelt vergeben, gespeichert als ${stored.id}")
+    }
+
+    private suspend fun createPlaceholderGroup(groupId: String, senderKey: String): ConversationEntity {
+        val now = System.currentTimeMillis()
+        val conv = ConversationEntity(
+            id = groupId,
+            type = ConversationType.GROUP,
+            title = "Gruppe",
+            createdAt = now,
+            lastActivity = now,
+            groupVersion = 0,
+        )
+        conversations.upsert(conv)
+        val name = contacts.get(senderKey)?.displayName() ?: ""
+        groups.upsertAll(
+            listOf(
+                GroupMemberEntity(groupId, senderKey, name, admin = true),
+                GroupMemberEntity(groupId, myKey, settings.profile.value.name, admin = false),
+            ),
+        )
+        return conv
+    }
+
+    private suspend fun onReadReceipt(senderKey: String, r: Payload.ReadReceipt) {
+        val now = System.currentTimeMillis()
+        for (id in r.ids.take(500)) {
+            val m = messages.get(id) ?: continue
+            if (!m.outgoing) continue
+            receipts.markRead(id, senderKey, minOf(now, maxOf(r.at, m.timestamp)))
+            repo.refreshStatus(id)
+        }
+    }
+
+    private suspend fun onProfile(senderKey: String, p: Payload.Profile) {
+        val c = repo.ensureContact(senderKey, p.name)
+        if (p.version > c.profileVersion || c.name.isBlank()) applyProfile(c, p.name, p.about, p.avatar, p.banner, p.version)
+        if (!p.intro || c.saved) return
+        // Kontaktanfrage: Chat anlegen, damit sie in der Liste auftaucht (mit „Hinzufügen/Blockieren").
+        val existed = conversations.get(senderKey) != null
+        val conv = repo.ensureDirectConversation(senderKey)
+        if (!existed) {
+            val name = repo.displayName(senderKey)
+            repo.addSystemMessage(conv.id, "$name hat dich als Kontakt hinzugefügt", senderKey)
+            notifier.notifyConversation(conv.id, force = true, fallbackText = "$name hat dich als Kontakt hinzugefügt")
+        }
+    }
+
+    private suspend fun onGroupUpdate(senderKey: String, u: Payload.GroupUpdate, self: String) {
+        if (!GroupInvite.isValidGroupId(u.groupId)) return
+        // Versionen weit in der Zukunft würden alle späteren Updates blockieren.
+        if (u.version > System.currentTimeMillis() + MAX_VERSION_SKEW_MS) return
+        val newMembers = u.members.filter { it.key.size == 32 }.associate { it.key.toHex() to it.name.take(ChatRepository.MAX_NAME) }
+        val admins = u.admins.filter { it.size == 32 }.map { it.toHex() }.toSet()
+        val anonymous = u.anonymous.filter { it.size == 32 }.map { it.toHex() }.toSet()
+        if (senderKey !in admins) return
+
+        val existing = conversations.get(u.groupId)
+        val oldMembers = groups.members(u.groupId)
+        if (existing != null) {
+            if (existing.type != ConversationType.GROUP || repo.selfOf(existing) != self) return
+            val placeholder = existing.groupVersion <= 0L
+            // Eigene Beitrittsanfrage: nur der Admin aus dem Link darf den ersten Stand liefern.
+            if (placeholder && existing.peerKey != null && existing.peerKey != senderKey) return
+            val senderWasAdmin = oldMembers.any { it.memberKey == senderKey && it.admin }
+            if (!placeholder && !senderWasAdmin) return
+            if (u.version <= existing.groupVersion) return
+        } else if (self !in newMembers) {
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val iAmMember = self in newMembers
+        val iAmAdmin = self in admins
+        val conv = (existing ?: ConversationEntity(
+            id = u.groupId,
+            type = ConversationType.GROUP,
+            createdAt = now,
+            lastActivity = now,
+            selfKey = self.takeIf { it != myKey },
+        )).copy(
+            title = u.name.take(ChatRepository.MAX_NAME).ifBlank { "Gruppe" },
+            groupVersion = u.version,
+            active = iAmMember,
+            peerKey = null,
+            inviteSecret = if (iAmAdmin) u.invite?.takeIf { it.size == 16 }?.toHex() ?: existing?.inviteSecret else null,
+        )
+        conversations.upsert(conv)
+        groups.deleteAll(u.groupId)
+        groups.upsertAll(newMembers.map { (key, name) -> GroupMemberEntity(u.groupId, key, name, key in admins, key in anonymous) })
+        groups.deleteBans(u.groupId)
+        groups.upsertBans(
+            u.banned.filter { it.key.size == 32 }.map { GroupBanEntity(u.groupId, it.key.toHex(), it.name.take(ChatRepository.MAX_NAME), now) },
+        )
+        // Namen der Mitglieder kennen; anonyme bewusst nicht als Kontakt anlegen.
+        newMembers.forEach { (key, name) -> if (!repo.identities.isMine(key) && key !in anonymous) repo.ensureContact(key, name) }
+
+        val by = memberLabel(senderKey, newMembers, anonymous)
+        val oldKeys = oldMembers.map { it.memberKey }.toSet()
+        if (existing == null || existing.groupVersion <= 0L) {
+            if (iAmMember) {
+                // Ein inaktiver Platzhalter stammt aus einer eigenen Beitrittsanfrage.
+                val joinedViaLink = existing != null && !existing.active
+                val text = if (joinedViaLink) {
+                    "Du bist der Gruppe „${conv.title}“ beigetreten"
+                } else {
+                    "$by hat dich zur Gruppe „${conv.title}“ hinzugefügt"
+                }
+                repo.addSystemMessage(u.groupId, text, senderKey)
+                notifier.notifyConversation(u.groupId, force = true, fallbackText = text)
+            }
+            return
+        }
+        if (existing.title != conv.title) {
+            repo.addSystemMessage(u.groupId, "$by hat den Gruppennamen in „${conv.title}“ geändert", senderKey)
+        }
+        val added = newMembers.keys - oldKeys
+        val removed = oldKeys - newMembers.keys
+        if (added.isNotEmpty()) {
+            val names = added.map { if (it == self) "dich" else memberLabel(it, newMembers, anonymous) }
+            repo.addSystemMessage(u.groupId, "$by hat ${names.joinToString()} hinzugefügt", senderKey)
+        }
+        if (removed.isNotEmpty()) {
+            val oldNames = oldMembers.associate { it.memberKey to it.name }
+            val names = removed.map { if (it == self) "dich" else oldNames[it]?.ifBlank { null } ?: repo.displayName(it) }
+            val bannedKeys = u.banned.map { it.key.toHex() }.toSet()
+            val verb = if (removed.all { it in bannedKeys }) "entfernt und gesperrt" else "entfernt"
+            repo.addSystemMessage(u.groupId, "$by hat ${names.joinToString()} $verb", senderKey)
+        }
+    }
+
+    private suspend fun memberLabel(key: String, members: Map<String, String>, anonymous: Set<String>): String {
+        if (repo.identities.isMine(key)) return "Du"
+        val name = members[key]?.ifBlank { null }
+        if (key in anonymous) return (name ?: "Anonym") + " (anonym)"
+        return contacts.get(key)?.displayName() ?: name ?: ChatRepository.fallbackName(key)
+    }
+
+    private suspend fun onGroupLeave(senderKey: String, l: Payload.GroupLeave, self: String) {
+        if (!GroupInvite.isValidGroupId(l.groupId)) return
+        groupFor(l.groupId, self) ?: return
+        val members = groups.members(l.groupId)
+        val leaving = members.firstOrNull { it.memberKey == senderKey } ?: return
+        groups.delete(l.groupId, senderKey)
+        val rest = members.filter { it.memberKey != senderKey }
+        // Ohne Admin wird die Gruppe sonst unveränderlich: dann sind alle Admin.
+        if (rest.isNotEmpty() && rest.none { it.admin }) groups.upsertAll(rest.map { it.copy(admin = true) })
+        val name = if (leaving.anonymous) leaving.name.ifBlank { "Anonym" } + " (anonym)" else repo.displayName(senderKey)
+        repo.addSystemMessage(l.groupId, "$name hat die Gruppe verlassen", senderKey)
+    }
+
+    /**
+     * Beitrittsanfrage über den Einladungslink: wir sind Admin, das Geheimnis
+     * stimmt und die Person ist nicht gesperrt → aufnehmen und neuen Stand verteilen.
+     */
+    private suspend fun onJoinRequest(senderKey: String, r: Payload.JoinRequest, self: String) {
+        if (!GroupInvite.isValidGroupId(r.groupId)) return
+        val conv = groupFor(r.groupId, self) ?: return
+        if (!conv.active || !repo.isAdmin(conv.id)) return
+        val secret = conv.inviteSecret?.hexToBytes() ?: return
+        if (!Crypto.constantTimeEquals(secret, r.secret)) {
+            Log.i(TAG, "Beitrittsanfrage mit ungültigem Link für ${conv.id}")
+            reject(conv, senderKey, Payload.JoinRejected.INVALID_LINK)
+            return
+        }
+        if (groups.bans(conv.id).any { it.memberKey == senderKey }) {
+            Log.i(TAG, "Gesperrter Schlüssel ${senderKey.take(8)} wollte ${conv.id} beitreten")
+            reject(conv, senderKey, Payload.JoinRejected.BANNED)
+            return
+        }
+        val name = r.name.trim().take(ChatRepository.MAX_NAME).ifBlank { "Anonym" }
+        val members = groups.members(conv.id)
+        if (members.none { it.memberKey == senderKey }) {
+            groups.upsertAll(listOf(GroupMemberEntity(conv.id, senderKey, name, admin = false, anonymous = r.anonymous)))
+            conversations.upsert(conv.copy(groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)))
+            val label = if (r.anonymous) "$name (anonym)" else contacts.get(senderKey)?.displayName() ?: name
+            repo.addSystemMessage(conv.id, "$label ist über den Einladungslink beigetreten", senderKey)
+        }
+        // Auch bei erneuter Anfrage: aktuellen Stand schicken (z. B. nach Neuinstallation).
+        repo.broadcastGroup(conv.id)
+    }
+
+    /** Höchstens eine Absage je Person und Stunde — sonst ließe sich der Admin als Spam-Schleuder nutzen. */
+    private val rejectedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private suspend fun reject(conv: ConversationEntity, requester: String, reason: Int) {
+        val now = System.currentTimeMillis()
+        val last = rejectedAt[requester]
+        if (last != null && now - last < 3600_000L) return
+        rejectedAt[requester] = now
+        val sender = repo.identities.keyPair(conv.selfKey) ?: return
+        val id = outbox.seal(requester, Payload.JoinRejected(conv.id, reason), sender = sender)
+        outbox.announce(listOf(id))
+    }
+
+    private suspend fun onJoinRejected(senderKey: String, r: Payload.JoinRejected, self: String) {
+        if (!GroupInvite.isValidGroupId(r.groupId)) return
+        val conv = groupFor(r.groupId, self) ?: return
+        // Nur gültig, solange wir auf Aufnahme warten — und nur vom Admin aus dem Link.
+        if (conv.active || conv.groupVersion != 0L) return
+        if (conv.peerKey != null && conv.peerKey != senderKey) return
+        val text = when (r.reason) {
+            Payload.JoinRejected.BANNED -> "Beitritt abgelehnt — du bist in dieser Gruppe gesperrt."
+            else -> "Beitritt abgelehnt — der Einladungslink ist ungültig oder wurde zurückgesetzt."
+        }
+        conversations.upsert(conv.copy(groupVersion = -1))
+        repo.addSystemMessage(conv.id, text, senderKey)
+        notifier.notifyConversation(conv.id, force = true, fallbackText = text)
+    }
+
+    private suspend fun onDelete(senderKey: String, d: Payload.Delete) {
+        for (id in d.ids.take(200)) {
+            val m = messages.get(id) ?: continue
+            if (m.senderKey != senderKey || m.outgoing) continue
+            media.delete(m.mediaPath)
+            messages.markDeleted(id)
+        }
+        d.ids.mapNotNull { messages.get(it)?.conversationId }.distinct().forEach { notifier.notifyConversation(it) }
+    }
+
+    companion object {
+        private const val TAG = "Incoming"
+        private const val WAVEFORM_MAX = 128
+        private const val MAX_VERSION_SKEW_MS = 24 * 3600_000L
+
+        /** Nachrichten-IDs: UUIDs und Ähnliches — keine Pfadzeichen, nichts Exotisches. */
+        private val MESSAGE_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+
+        /** Bis zu dieser Größe laden Dateien automatisch; größere auf Antippen (Videos streamen). */
+        const val AUTO_DOWNLOAD_BYTES = 50L * 1024 * 1024
+    }
+}

@@ -1,0 +1,183 @@
+package eu.threedns.meshup
+
+import android.content.Intent
+import android.nfc.NfcAdapter
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import eu.threedns.meshup.contact.ContactCard
+import eu.threedns.meshup.contact.GroupInvite
+import eu.threedns.meshup.notifications.Notifier
+import eu.threedns.meshup.ui.chat.ChatScreen
+import eu.threedns.meshup.ui.chat.ImageViewerScreen
+import eu.threedns.meshup.ui.chat.VideoPlayerScreen
+import eu.threedns.meshup.ui.contacts.AddContactScreen
+import eu.threedns.meshup.ui.contacts.ConfirmContactDialog
+import eu.threedns.meshup.ui.contacts.ContactInfoScreen
+import eu.threedns.meshup.ui.contacts.JoinGroupDialog
+import eu.threedns.meshup.ui.contacts.NewChatScreen
+import eu.threedns.meshup.ui.group.GroupInfoScreen
+import eu.threedns.meshup.ui.group.SelectMembersScreen
+import eu.threedns.meshup.ui.home.HomeScreen
+import eu.threedns.meshup.ui.nav.AddContact
+import eu.threedns.meshup.ui.nav.Chat
+import eu.threedns.meshup.ui.nav.ContactInfo
+import eu.threedns.meshup.ui.nav.EditProfile
+import eu.threedns.meshup.ui.nav.GroupInfo
+import eu.threedns.meshup.ui.nav.Home
+import eu.threedns.meshup.ui.nav.ImageViewer
+import eu.threedns.meshup.ui.nav.VideoPlayer
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.Navigator
+import eu.threedns.meshup.ui.nav.NewChat
+import eu.threedns.meshup.ui.nav.Onboarding
+import eu.threedns.meshup.ui.nav.SelectMembers
+import eu.threedns.meshup.ui.nav.Settings
+import eu.threedns.meshup.ui.onboarding.OnboardingScreen
+import eu.threedns.meshup.ui.settings.EditProfileScreen
+import eu.threedns.meshup.ui.settings.SettingsScreen
+import eu.threedns.meshup.ui.theme.MeshUpTheme
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+
+/** Was von außen hereinkommt: Benachrichtigung, Einladungslink, NFC-Tag. */
+sealed interface AppEvent {
+    data class OpenChat(val conversationId: String) : AppEvent
+    data class ContactLink(val card: ContactCard, val verified: Boolean) : AppEvent
+    data class JoinLink(val invite: GroupInvite) : AppEvent
+}
+
+class MainActivity : ComponentActivity() {
+    private val events = Channel<AppEvent>(Channel.BUFFERED)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        val container = (application as MeshUpApp).container
+        if (savedInstanceState == null) handle(intent)
+        setContent {
+            val settings by container.settings.settings.collectAsStateWithLifecycle()
+            MeshUpTheme(settings.theme) {
+                CompositionLocalProvider(LocalContainer provides container) {
+                    AppRoot(startOnboarding = !settings.onboarded, events = events)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        intent ?: return
+        when (intent.action) {
+            Notifier.ACTION_OPEN_CHAT -> intent.getStringExtra(Notifier.EXTRA_CONVERSATION)?.let {
+                events.trySend(AppEvent.OpenChat(it))
+            }
+            Intent.ACTION_VIEW, NfcAdapter.ACTION_NDEF_DISCOVERED -> {
+                val data = intent.dataString ?: return
+                GroupInvite.parse(data)?.let {
+                    events.trySend(AppEvent.JoinLink(it))
+                    return
+                }
+                val card = ContactCard.parse(data) ?: return
+                // Ein NFC-Tag wurde physisch berührt: das zählt als persönlicher Austausch.
+                events.trySend(AppEvent.ContactLink(card, verified = intent.action == NfcAdapter.ACTION_NDEF_DISCOVERED))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>) {
+    val backStack = rememberNavBackStack(if (startOnboarding) Onboarding else Home)
+    val navigator = remember(backStack) { Navigator(backStack) }
+    var pendingCard by remember { mutableStateOf<AppEvent.ContactLink?>(null) }
+    var pendingInvite by remember { mutableStateOf<GroupInvite?>(null) }
+
+    LaunchedEffect(events) {
+        events.receiveAsFlow().collect { event ->
+            if (backStack.lastOrNull() == Onboarding) return@collect
+            when (event) {
+                is AppEvent.OpenChat -> navigator.openChat(event.conversationId)
+                is AppEvent.ContactLink -> pendingCard = event
+                is AppEvent.JoinLink -> pendingInvite = event.invite
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalNavigator provides navigator) {
+        NavDisplay(
+            backStack = backStack,
+            onBack = { navigator.back() },
+            entryDecorators = listOf(
+                rememberSaveableStateHolderNavEntryDecorator(),
+                rememberViewModelStoreNavEntryDecorator(),
+            ),
+            transitionSpec = {
+                slideInHorizontally(initialOffsetX = { it }) togetherWith slideOutHorizontally(targetOffsetX = { -it / 4 })
+            },
+            popTransitionSpec = {
+                slideInHorizontally(initialOffsetX = { -it / 4 }) togetherWith slideOutHorizontally(targetOffsetX = { it })
+            },
+            predictivePopTransitionSpec = {
+                slideInHorizontally(initialOffsetX = { -it / 4 }) togetherWith slideOutHorizontally(targetOffsetX = { it })
+            },
+            entryProvider = entryProvider {
+                entry<Onboarding> { OnboardingScreen() }
+                entry<Home> { HomeScreen() }
+                entry<Chat> { ChatScreen(it.conversationId) }
+                entry<ContactInfo> { ContactInfoScreen(it.key) }
+                entry<GroupInfo> { GroupInfoScreen(it.groupId) }
+                entry<NewChat> { NewChatScreen(it.forCall) }
+                entry<SelectMembers> { SelectMembersScreen(it.addToGroup) }
+                entry<AddContact> { AddContactScreen(it.scan, it.verifyKey) }
+                entry<Settings> { SettingsScreen() }
+                entry<EditProfile> { EditProfileScreen() }
+                entry<ImageViewer> { ImageViewerScreen(it.path, it.title) }
+                entry<VideoPlayer> { VideoPlayerScreen(it.fileId, it.title) }
+            },
+        )
+        pendingInvite?.let { invite ->
+            JoinGroupDialog(
+                invite = invite,
+                onDismiss = { pendingInvite = null },
+                onJoined = { id ->
+                    pendingInvite = null
+                    navigator.openChat(id)
+                },
+            )
+        }
+        pendingCard?.let { event ->
+            ConfirmContactDialog(
+                card = event.card,
+                verified = event.verified,
+                onDismiss = { pendingCard = null },
+                onOpened = { id ->
+                    pendingCard = null
+                    navigator.openChat(id)
+                },
+            )
+        }
+    }
+}

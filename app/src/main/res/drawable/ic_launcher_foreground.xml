@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="2.2" android:scaleY="2.2" android:translateX="27.6" android:translateY="27.6">
+        <!-- Sprechblase -->
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M12,2C6.48,2 2,6.03 2,11c0,2.39 1.05,4.56 2.75,6.17L4,22l4.32,-2.16C9.47,20.27 10.71,20.5 12,20.5c5.52,0 10,-4.03 10,-9S17.52,2 12,2z" />
+        <!-- Mesh: drei verbundene Knoten -->
+        <path android:strokeColor="#FF1DAA61" android:strokeWidth="1.2" android:strokeLineJoin="round"
+            android:pathData="M7.5,13.2L12,7.4L16.5,13.2Z" />
+        <path android:fillColor="#FF1DAA61"
+            android:pathData="M7.5,13.2m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0M12,7.4m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0M16.5,13.2m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
+    </group>
+</vector>

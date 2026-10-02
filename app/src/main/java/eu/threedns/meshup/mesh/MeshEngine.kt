@@ -1,0 +1,840 @@
+package eu.threedns.meshup.mesh
+
+import android.util.Log
+import eu.threedns.meshup.crypto.Crypto
+import eu.threedns.meshup.crypto.KeyPair
+import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.data.db.EnvelopeEntity
+import eu.threedns.meshup.data.db.TombstoneEntity
+import eu.threedns.meshup.data.shortIdOf
+import eu.threedns.meshup.mesh.link.DuplexStream
+import eu.threedns.meshup.mesh.link.Frame
+import eu.threedns.meshup.mesh.link.FrameType
+import eu.threedns.meshup.mesh.link.SecureLink
+import eu.threedns.meshup.mesh.protocol.CallSignal
+import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.Envelope
+import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
+import eu.threedns.meshup.mesh.protocol.Hello
+import eu.threedns.meshup.mesh.protocol.LinkProfile
+import eu.threedns.meshup.mesh.protocol.TypingSignal
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+/** Was die Engine von der App-Logik braucht (Datenbank, Benachrichtigungen …). */
+interface MeshCallbacks {
+    fun currentHello(): Hello
+    suspend fun linkProfile(): LinkProfile
+    fun relayEnabled(): Boolean
+    fun relayLimitBytes(): Long
+
+    /** false = Verbindung ablehnen (z. B. blockiert). */
+    suspend fun onPeerConnected(key: String, hello: Hello): Boolean
+    suspend fun onPeerDisconnected(key: String)
+    suspend fun onPeerProfile(key: String, profile: LinkProfile)
+    /** Profilbild oder Banner der Gegenseite fehlt oder ist veraltet. */
+    suspend fun needsProfileMedia(key: String, avatarHash: String?, bannerHash: String?): Boolean
+
+    /** [recipientKey] = welche eigene Identität angeschrieben wurde (Haupt- oder Pseudonym). */
+    suspend fun onEnvelopeOpened(senderKey: String, payload: ByteArray, recipientKey: String)
+    suspend fun onEnvelopeSent(envelopeId: String)
+    suspend fun onEnvelopeDelivered(envelopeId: String)
+    suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>)
+}
+
+data class ConnectedPeer(
+    val key: String,
+    val shortId: String,
+    val name: String,
+    val about: String,
+    val transport: TransportKind,
+    val address: String,
+    val since: Long,
+    val relay: Boolean,
+)
+
+data class TypingState(val groupId: String?, val until: Long)
+
+/** Große Dateien — Blöcke nur über direkte Verbindungen. */
+interface FileFrameHandler {
+    fun onFilePeerUp(peerKey: String)
+    fun onFilePeerDown(peerKey: String)
+    fun onFileFrame(peerKey: String, type: Int, body: ByteArray)
+}
+
+/** Echtzeit-Verkehr (Anrufe) — nur über direkte Verbindungen. */
+interface RealtimeHandler {
+    fun onCallSignal(peerKey: String, signal: CallSignal)
+    fun onCallAudio(peerKey: String, data: ByteArray)
+    fun onPeerLinkChanged(peerKey: String, connected: Boolean)
+}
+
+class MeshEngine(
+    private val identity: KeyPair,
+    private val db: AppDatabase,
+    private val callbacks: MeshCallbacks,
+    private val transportEnabled: (TransportKind) -> Boolean,
+) : LinkHost {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val envelopes = db.envelopes()
+    private val tombstones = db.tombstones()
+
+    val myKey: String = identity.publicKey.toHex()
+    override val myShortId: String = shortIdOf(identity.publicKey)
+    private val myTag: String = EnvelopeCrypto.tagFor(identity.publicKey).toHex()
+
+    /** Alle eigenen Identitäten nach Empfänger-Tag: Hauptidentität und Pseudonyme. */
+    private val ownTags = ConcurrentHashMap<String, KeyPair>().apply { put(myTag, identity) }
+
+    fun addIdentity(keys: KeyPair) {
+        ownTags[EnvelopeCrypto.tagFor(keys.publicKey).toHex()] = keys
+    }
+
+    fun removeIdentity(publicKey: ByteArray) {
+        val tag = EnvelopeCrypto.tagFor(publicKey).toHex()
+        if (tag != myTag) ownTags.remove(tag)
+    }
+
+    private val sessions = ConcurrentHashMap<Long, Session>()
+
+    /** Nur zur Tarnung angeforderte, verworfene Umschläge — nicht erneut holen. */
+    private val coverSeen: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val sessionLock = Any()
+    private val nextId = AtomicLong(1)
+    private val intake = Mutex()
+
+    /** Bis wann wir einer Gegenstelle zuletzt Quittungen geschickt haben (nur für diesen Prozess). */
+    private val doneSyncedUntil = ConcurrentHashMap<String, Long>()
+
+    private val _peers = MutableStateFlow<List<ConnectedPeer>>(emptyList())
+    val peers: StateFlow<List<ConnectedPeer>> = _peers.asStateFlow()
+
+    private val _typing = MutableStateFlow<Map<String, TypingState>>(emptyMap())
+    val typing: StateFlow<Map<String, TypingState>> = _typing.asStateFlow()
+
+    private val transports = mutableListOf<Transport>()
+
+    @Volatile
+    var realtime: RealtimeHandler? = null
+
+    @Volatile
+    var files: FileFrameHandler? = null
+    private var housekeeping: Job? = null
+
+    @Volatile
+    var running = false
+        private set
+
+    fun registerTransport(transport: Transport) {
+        transports += transport
+    }
+
+    fun transport(kind: TransportKind): Transport? = transports.firstOrNull { it.kind == kind }
+
+    @Synchronized
+    fun start() {
+        if (running) return
+        running = true
+        Log.i(TAG, "Start, Kurz-ID $myShortId")
+        applyTransportSettings()
+        housekeeping = scope.launch {
+            while (isActive) {
+                runCatching { cleanup() }.onFailure { Log.w(TAG, "Aufräumen", it) }
+                delay(10 * 60_000L)
+            }
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        if (!running) return
+        running = false
+        Log.i(TAG, "Stopp")
+        transports.forEach { runCatching { it.stop() } }
+        housekeeping?.cancel()
+        sessions.values.toList().forEach { it.close() }
+    }
+
+    /** Transporte gemäß Einstellungen starten bzw. stoppen. */
+    @Synchronized
+    fun applyTransportSettings() {
+        for (t in transports) {
+            runCatching {
+                if (running && transportEnabled(t.kind)) t.start() else t.stop()
+            }.onFailure { Log.e(TAG, "Transport ${t.kind}", it) }
+        }
+    }
+
+    /** Transporte neu starten, z. B. nach Änderung von Einstellungen oder Berechtigungen. */
+    fun restartTransport(kind: TransportKind) {
+        val t = transport(kind) ?: return
+        t.stop()
+        if (running && transportEnabled(kind)) t.start()
+    }
+
+    fun shutdown() {
+        stop()
+        scope.cancel()
+    }
+
+    // ---------------------------------------------------------------- LinkHost
+
+    override fun hasLink(shortId: String, kind: TransportKind): Boolean =
+        sessions.values.any { it.shortId == shortId && it.kind.medium >= kind.medium }
+
+    override fun hasLinkToKey(key: String): Boolean = sessions.values.any { it.key == key }
+
+    fun isOnline(key: String): Boolean = hasLinkToKey(key)
+
+    override fun onStream(stream: DuplexStream, kind: TransportKind, initiator: Boolean) {
+        scope.launch { establish(stream, kind, initiator, null) }
+    }
+
+    override suspend fun connectStream(stream: DuplexStream, kind: TransportKind): String? {
+        val result = CompletableDeferred<String?>()
+        scope.launch { establish(stream, kind, initiator = true, result) }
+        return result.await()
+    }
+
+    private suspend fun establish(
+        stream: DuplexStream,
+        kind: TransportKind,
+        initiator: Boolean,
+        result: CompletableDeferred<String?>?,
+    ) {
+        if (!running) {
+            runCatching { stream.close() }
+            result?.complete(null)
+            return
+        }
+        // Blockierendes I/O lässt sich nur durch Schließen abbrechen.
+        val watchdog = scope.launch {
+            delay(HANDSHAKE_TIMEOUT_MS)
+            runCatching { stream.close() }
+        }
+        val link = try {
+            runInterruptible { SecureLink.handshake(stream, identity, callbacks.currentHello(), initiator) }
+        } catch (e: Exception) {
+            Log.d(TAG, "Handshake mit ${stream.description} fehlgeschlagen: ${e.message}")
+            runCatching { stream.close() }
+            result?.complete(null)
+            return
+        } finally {
+            watchdog.cancel()
+        }
+
+        val key = link.remoteKey.toHex()
+        if (!running) {
+            link.close()
+            result?.complete(null)
+            return
+        }
+        if (key == myKey || !callbacks.onPeerConnected(key, link.remoteHello)) {
+            link.close()
+            result?.complete(if (key == myKey) null else key)
+            return
+        }
+        val session = Session(nextId.getAndIncrement(), link, kind)
+        if (!register(session)) {
+            result?.complete(key)
+            return
+        }
+        result?.complete(key)
+        Log.i(TAG, "Verbunden mit ${session.hello.name} (${session.shortId}) über ${kind.label}: ${link.description}")
+        run(session)
+    }
+
+    /** Duplikate auflösen; beide Seiten treffen dieselbe Entscheidung. */
+    private fun register(new: Session): Boolean {
+        val toClose = mutableListOf<Session>()
+        synchronized(sessionLock) {
+            for (old in sessions.values.filter { it.key == new.key }) {
+                if (prefer(new, old)) {
+                    toClose += old
+                } else {
+                    new.close()
+                    return false
+                }
+            }
+            toClose.forEach { sessions.remove(it.id) }
+            sessions[new.id] = new
+            // Unter derselben Sperre wie unregister — sonst kann „getrennt" nach „verbunden" ankommen.
+            realtime?.onPeerLinkChanged(new.key, true)
+            files?.onFilePeerUp(new.key)
+        }
+        toClose.forEach { it.close() }
+        publishPeers()
+        return true
+    }
+
+    private fun prefer(a: Session, b: Session): Boolean {
+        if (a.kind.medium != b.kind.medium) return a.kind.medium > b.kind.medium
+        val aInitiator = if (a.link.initiator) myKey else a.key
+        val bInitiator = if (b.link.initiator) myKey else b.key
+        if (aInitiator != bInitiator) return aInitiator < bInitiator
+        return true // gleiche Richtung: die neuere gewinnt, die alte ist vermutlich tot
+    }
+
+    private fun unregister(session: Session) {
+        session.close()
+        val removed = synchronized(sessionLock) {
+            val removed = sessions.remove(session.id) != null
+            if (removed && sessions.values.none { it.key == session.key }) {
+                realtime?.onPeerLinkChanged(session.key, false)
+                files?.onFilePeerDown(session.key)
+            }
+            removed
+        }
+        if (removed) {
+            Log.i(TAG, "Getrennt von ${session.hello.name} (${session.shortId})")
+            publishPeers()
+            _typing.update { it - session.key }
+            scope.launch { runCatching { callbacks.onPeerDisconnected(session.key) } }
+        }
+    }
+
+    private fun publishPeers() {
+        _peers.value = sessions.values.sortedBy { it.since }.map {
+            ConnectedPeer(
+                key = it.key,
+                shortId = it.shortId,
+                name = it.hello.name,
+                about = it.hello.about,
+                transport = it.kind,
+                address = it.link.description,
+                since = it.since,
+                relay = it.hello.relay,
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- Sitzung
+
+    /**
+     * Ein ausgehender Frame. Große Inhalte (Umschläge, Dateiblöcke, Profil) werden
+     * über [supplier] erst beim Senden geladen — so hält die Warteschlange nur
+     * kleine Einträge, egal wie viel eine Gegenseite anfordert.
+     */
+    private class Outgoing(
+        val type: Int,
+        val body: ByteArray?,
+        val supplier: (suspend () -> ByteArray?)?,
+        val onSent: (suspend () -> Unit)?,
+        val counted: Boolean,
+    )
+
+    private inner class Session(val id: Long, val link: SecureLink, val kind: TransportKind) {
+        val key: String = link.remoteKey.toHex()
+        val shortId: String = shortIdOf(link.remoteKey)
+        val tag: String = EnvelopeCrypto.tagFor(link.remoteKey).toHex()
+        val hello: Hello = link.remoteHello
+        val since: Long = System.currentTimeMillis()
+        val outgoing = Channel<Outgoing>(Channel.UNLIMITED)
+        private val queued = AtomicInteger()
+
+        /** Anruf-Signale: höchste Priorität, gehen nie verloren. */
+        val signals = Channel<Outgoing>(Channel.UNLIMITED)
+
+        /** Vorrangige Frames (Anrufton): bei Rückstau fliegen die ältesten raus. */
+        val realtime = Channel<Outgoing>(REALTIME_QUEUE, BufferOverflow.DROP_OLDEST)
+
+        @Volatile var lastProfileServed = 0L
+
+        /** Umschlag-IDs, von denen wir wissen, dass die Gegenseite sie hat. */
+        val known: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        @Volatile var lastReceived = System.currentTimeMillis()
+
+        @Volatile var closed = false
+
+        fun send(type: Int, body: ByteArray = ByteArray(0), onSent: (suspend () -> Unit)? = null) =
+            enqueue(Outgoing(type, body, null, onSent, counted = true))
+
+        fun sendLazy(type: Int, supplier: suspend () -> ByteArray?, onSent: (suspend () -> Unit)? = null) =
+            enqueue(Outgoing(type, null, supplier, onSent, counted = true))
+
+        private fun enqueue(o: Outgoing) {
+            if (closed) return
+            // Wer uns mit Anfragen zuschüttet, ohne abzunehmen, fliegt raus.
+            if (queued.incrementAndGet() > MAX_QUEUED) {
+                Log.w(TAG, "Warteschlange zu ${shortId} übergelaufen — Verbindung getrennt")
+                close()
+                return
+            }
+            outgoing.trySend(o)
+        }
+
+        fun dequeued(o: Outgoing) {
+            if (o.counted) queued.decrementAndGet()
+        }
+
+        fun sendSignal(type: Int, body: ByteArray): Boolean =
+            !closed && signals.trySend(Outgoing(type, body, null, null, counted = false)).isSuccess
+
+        fun sendRealtime(type: Int, body: ByteArray): Boolean =
+            !closed && realtime.trySend(Outgoing(type, body, null, null, counted = false)).isSuccess
+
+        fun close() {
+            if (closed) return
+            closed = true
+            outgoing.close()
+            signals.close()
+            realtime.close()
+            link.close()
+        }
+    }
+
+    private suspend fun run(s: Session) {
+        val writer = scope.launch {
+            try {
+                while (isActive) {
+                    // Anruf-Signale vor Anrufton vor allem anderen.
+                    val o = s.signals.tryReceive().getOrNull()
+                        ?: s.realtime.tryReceive().getOrNull()
+                        ?: select {
+                            s.signals.onReceive { it }
+                            s.realtime.onReceive { it }
+                            s.outgoing.onReceive { it }
+                        }
+                    s.dequeued(o)
+                    val body = o.body ?: runCatching { o.supplier?.invoke() }.getOrNull() ?: continue
+                    runInterruptible { s.link.send(o.type, body) }
+                    o.onSent?.let { runCatching { it() }.onFailure { e -> Log.w(TAG, "onSent", e) } }
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "Schreiben an ${s.shortId} beendet: ${e.message}")
+                s.close()
+            }
+        }
+        val keepalive = scope.launch {
+            while (isActive && !s.closed) {
+                delay(KEEPALIVE_MS)
+                if (System.currentTimeMillis() - s.lastReceived > LINK_TIMEOUT_MS) {
+                    Log.d(TAG, "Zeitüberschreitung bei ${s.shortId}")
+                    s.close()
+                    break
+                }
+                s.send(FrameType.PING)
+            }
+        }
+        scope.launch { runCatching { onLinkUp(s) }.onFailure { Log.w(TAG, "Abgleich", it) } }
+        try {
+            withContext(Dispatchers.IO) {
+                while (!s.closed) {
+                    val frame = s.link.receive()
+                    s.lastReceived = System.currentTimeMillis()
+                    handleFrame(s, frame)
+                }
+            }
+        } catch (e: Exception) {
+            if (!s.closed) Log.d(TAG, "Lesen von ${s.shortId} beendet: ${e.message}")
+        } finally {
+            writer.cancel()
+            keepalive.cancel()
+            unregister(s)
+        }
+    }
+
+    private suspend fun onLinkUp(s: Session) {
+        val now = System.currentTimeMillis()
+        // 1. Was direkt an die Gegenseite adressiert ist — begrenzt, der Rest kommt über das Inventar.
+        val direct = envelopes.idsForTag(s.tag, now).take(DIRECT_PUSH_LIMIT).toSet()
+        direct.forEach { sendEnvelope(s, it) }
+        // 2. Inventar: Weiterleitende holen sich alles, die anderen nur, was an eines
+        //    ihrer Pseudonyme geht (das können wir ihnen nicht ansehen).
+        val entries = envelopes.headers(now).filter { it.id !in direct && it.receivedFrom != s.key }
+        entries.chunked(INVENTORY_CHUNK).forEach { chunk ->
+            s.send(FrameType.INVENTORY, packInventory(chunk.map { it.id to it.tag }))
+        }
+        // 3. Zustellquittungen, damit die Gegenseite Zugestelltes verwerfen kann.
+        val since = doneSyncedUntil[s.key] ?: 0L
+        val chunks = tombstones.since(since, now, DONE_SYNC_LIMIT).chunked(INVENTORY_CHUNK)
+        if (chunks.isEmpty()) doneSyncedUntil[s.key] = now
+        chunks.forEachIndexed { i, chunk ->
+            // Erst als erledigt merken, wenn der letzte Frame wirklich raus ist — sonst gehen
+            // Quittungen verloren, wenn die Verbindung kurz danach ersetzt wird.
+            s.send(FrameType.DONE, packDone(chunk.map { it.id to it.ackSecret!! })) {
+                if (i == chunks.lastIndex) doneSyncedUntil[s.key] = now
+            }
+        }
+        // 4. Profil- und Bannerbild nachladen, wenn sie sich geändert haben.
+        if (callbacks.needsProfileMedia(s.key, s.hello.avatarHash?.toHex(), s.hello.bannerHash?.toHex())) {
+            s.send(FrameType.PROFILE_REQUEST)
+        }
+    }
+
+    private suspend fun handleFrame(s: Session, frame: Frame) {
+        when (frame.type) {
+            FrameType.PING -> s.send(FrameType.PONG)
+            FrameType.PONG -> Unit
+            FrameType.ENVELOPE -> handleEnvelope(s, frame.body)
+            FrameType.INVENTORY -> handleInventory(s, frame.body)
+            FrameType.WANT -> unpackIds(frame.body).distinct().take(MAX_WANT).forEach { id ->
+                if (id !in s.known) sendEnvelope(s, id)
+            }
+            FrameType.DONE -> handleDone(s, frame.body)
+            FrameType.PROFILE_REQUEST -> {
+                val now = System.currentTimeMillis()
+                if (now - s.lastProfileServed >= PROFILE_INTERVAL_MS) {
+                    s.lastProfileServed = now
+                    s.sendLazy(FrameType.PROFILE, {
+                        Codec.cbor.encodeToByteArray(LinkProfile.serializer(), callbacks.linkProfile())
+                    })
+                }
+            }
+            FrameType.PROFILE -> runCatching {
+                Codec.cbor.decodeFromByteArray(LinkProfile.serializer(), frame.body)
+            }.getOrNull()?.let { callbacks.onPeerProfile(s.key, it) }
+            FrameType.TYPING -> runCatching {
+                Codec.cbor.decodeFromByteArray(TypingSignal.serializer(), frame.body)
+            }.getOrNull()?.let { signal ->
+                _typing.update {
+                    if (signal.typing) it + (s.key to TypingState(signal.groupId, System.currentTimeMillis() + TYPING_TTL_MS))
+                    else it - s.key
+                }
+                if (signal.typing) scheduleTypingExpiry()
+            }
+            FrameType.CALL_SIGNAL -> runCatching {
+                Codec.cbor.decodeFromByteArray(CallSignal.serializer(), frame.body)
+            }.getOrNull()?.let { realtime?.onCallSignal(s.key, it) }
+            FrameType.CALL_AUDIO -> realtime?.onCallAudio(s.key, frame.body)
+            FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
+                files?.onFileFrame(s.key, frame.type, frame.body)
+            else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
+        }
+    }
+
+    private fun sendEnvelope(s: Session, id: String) {
+        s.known += id
+        var loaded: EnvelopeEntity? = null
+        s.sendLazy(FrameType.ENVELOPE, { envelopes.get(id)?.also { loaded = it }?.data }) {
+            val entity = loaded ?: return@sendLazy
+            if (entity.own) {
+                if (!entity.transmitted) envelopes.markTransmitted(id)
+                callbacks.onEnvelopeSent(id)
+            }
+        }
+    }
+
+    private suspend fun handleInventory(s: Session, body: ByteArray) {
+        val entries = unpackInventory(body)
+        entries.forEach { s.known += it.first }
+        val ids = entries.map { it.first }
+        val have = HashSet<String>()
+        ids.chunked(SQL_CHUNK).forEach { chunk ->
+            have += envelopes.existingIds(chunk)
+            have += tombstones.existingIds(chunk)
+        }
+        // Mit Pseudonymen alles anfordern wie ein Weiterleitender: sonst verriete die
+        // Auswahl, welche Pseudonym-Tags zu diesem Gerät gehören.
+        val wantAll = callbacks.relayEnabled() || ownTags.size > 1
+        val want = entries.filter { (id, tag) ->
+            id !in have && id !in coverSeen && (ownTags.containsKey(tag) || wantAll)
+        }.map { it.first }
+        if (want.isNotEmpty()) s.send(FrameType.WANT, packIds(want.take(MAX_WANT)))
+    }
+
+    private suspend fun handleEnvelope(s: Session, bytes: ByteArray) {
+        val envelope = runCatching { Envelope.decode(bytes) }.getOrElse {
+            Log.d(TAG, "Ungültiger Umschlag von ${s.shortId}: ${it.message}")
+            return
+        }
+        val id = envelope.id.toHex()
+        s.known += id
+        val now = System.currentTimeMillis()
+        if (envelope.expiresAt <= now || envelope.createdAt > now + MAX_CLOCK_SKEW_MS ||
+            envelope.expiresAt > now + MAX_TTL_MS
+        ) return
+        if (!EnvelopeCrypto.hasValidId(envelope)) {
+            Log.w(TAG, "Umschlag mit gefälschter ID von ${s.shortId}")
+            return
+        }
+        val tag = envelope.tag.toHex()
+        val owner = ownTags[tag]
+
+        intake.withLock {
+            if (envelopes.existingIds(listOf(id)).isNotEmpty()) return
+            val tombstone = tombstones.get(id)
+            if (tombstone != null) {
+                // Schon zugestellt: Quittung noch einmal schicken, damit die Gegenseite aufräumt
+                // (nicht für Pseudonyme — das verriete, wem sie gehören).
+                if (tombstone.ackSecret != null && (owner == null || owner === identity)) {
+                    s.send(FrameType.DONE, packDone(listOf(id to tombstone.ackSecret)))
+                }
+                return
+            }
+
+            if (owner != null) {
+                val opened = runCatching { EnvelopeCrypto.open(owner, envelope) }.getOrElse {
+                    Log.d(TAG, "Umschlag $id ließ sich nicht öffnen: ${it.message}")
+                    return
+                }
+                // Erst verarbeiten, dann quittieren: scheitert die Verarbeitung (z. B. Speicher voll),
+                // bleibt der Umschlag unterwegs und kommt später erneut.
+                val processed = runCatching {
+                    callbacks.onEnvelopeOpened(opened.senderKey.toHex(), opened.payload, owner.publicKey.toHex())
+                }
+                if (processed.isFailure) {
+                    Log.e(TAG, "Verarbeitung von $id fehlgeschlagen — keine Quittung", processed.exceptionOrNull())
+                    return
+                }
+                tombstones.insert(TombstoneEntity(id, opened.ackSecret, now, envelope.expiresAt))
+                val done = packDone(listOf(id to opened.ackSecret))
+                if (owner === identity) {
+                    sessions.values.forEach { it.send(FrameType.DONE, done) }
+                } else {
+                    // Pseudonym: nicht sofort an den Überbringer zurück, sondern verzögert an alle.
+                    scope.launch {
+                        delay(PSEUDONYM_DONE_DELAY_MS + Crypto.random.nextInt(PSEUDONYM_DONE_JITTER_MS))
+                        sessions.values.forEach { it.send(FrameType.DONE, done) }
+                    }
+                }
+                return
+            }
+
+            if (!callbacks.relayEnabled()) {
+                // Nur zur Tarnung angefordert (siehe handleInventory): verwerfen, nicht erneut holen.
+                if (coverSeen.size > COVER_SEEN_MAX) coverSeen.clear()
+                coverSeen += id
+                return
+            }
+            if (envelope.hops >= MAX_HOPS) return
+            val forwarded = envelope.withHops(envelope.hops + 1)
+            val entity = EnvelopeEntity(
+                id = id,
+                tag = tag,
+                ackHash = envelope.ackHash.toHex(),
+                createdAt = envelope.createdAt,
+                expiresAt = envelope.expiresAt,
+                hops = forwarded.hops,
+                size = forwarded.size,
+                data = forwarded.encode(),
+                own = false,
+                receivedFrom = s.key,
+                storedAt = now,
+            )
+            envelopes.insert(entity)
+            enforceRelayLimit()
+            distribute(entity, exclude = s)
+        }
+    }
+
+    private suspend fun handleDone(s: Session, body: ByteArray) {
+        val entries = unpackDone(body)
+        val confirmed = mutableListOf<Pair<String, ByteArray>>()
+        val now = System.currentTimeMillis()
+        intake.withLock {
+            for ((id, secret) in entries) {
+                s.known += id
+                val entity = envelopes.get(id) ?: continue
+                if (!EnvelopeCrypto.verifyAck(entity.ackHash.hexToBytes(), secret)) {
+                    Log.w(TAG, "Falsche Quittung für $id von ${s.shortId}")
+                    continue
+                }
+                envelopes.delete(id)
+                tombstones.insert(TombstoneEntity(id, secret, now, entity.expiresAt))
+                if (entity.own) callbacks.onEnvelopeDelivered(id)
+                confirmed += id to secret
+            }
+        }
+        if (confirmed.isNotEmpty()) {
+            val packed = packDone(confirmed)
+            sessions.values.filter { it !== s }.forEach { it.send(FrameType.DONE, packed) }
+        }
+    }
+
+    /** Neuen Umschlag an passende Verbindungen verteilen. */
+    private suspend fun distribute(entity: EnvelopeEntity, exclude: Session?) {
+        for (s in sessions.values) {
+            if (s === exclude || entity.id in s.known) continue
+            if (s.tag == entity.tag) {
+                sendEnvelope(s, entity.id)
+            } else {
+                s.send(FrameType.INVENTORY, packInventory(listOf(entity.id to entity.tag)))
+            }
+        }
+    }
+
+    /** Eigene, frisch erzeugte Umschläge losschicken. */
+    fun announce(envelopeIds: List<String>) {
+        if (envelopeIds.isEmpty()) return
+        scope.launch {
+            for (id in envelopeIds) {
+                val entity = envelopes.get(id) ?: continue
+                distribute(entity, exclude = null)
+            }
+        }
+    }
+
+    fun sendTyping(peerKeys: Collection<String>, groupId: String?, typing: Boolean) {
+        val body = Codec.cbor.encodeToByteArray(TypingSignal.serializer(), TypingSignal(groupId, typing))
+        sessions.values.filter { it.key in peerKeys }.forEach { it.send(FrameType.TYPING, body) }
+    }
+
+    /** Profiländerung an alle direkt verbundenen Geräte schicken. */
+    fun broadcastProfile() {
+        scope.launch {
+            val body = Codec.cbor.encodeToByteArray(LinkProfile.serializer(), callbacks.linkProfile())
+            sessions.values.forEach { it.send(FrameType.PROFILE, body) }
+        }
+    }
+
+    /** Beste Verbindung zu einem Gerät (WLAN vor Bluetooth). */
+    private fun bestSession(key: String): Session? =
+        sessions.values.filter { it.key == key && !it.closed }.maxByOrNull { it.kind.medium }
+
+    fun sendCallSignal(peerKey: String, signal: CallSignal): Boolean {
+        val s = bestSession(peerKey) ?: return false
+        return s.sendSignal(FrameType.CALL_SIGNAL, Codec.cbor.encodeToByteArray(CallSignal.serializer(), signal))
+    }
+
+    fun sendCallAudio(peerKey: String, data: ByteArray): Boolean =
+        bestSession(peerKey)?.sendRealtime(FrameType.CALL_AUDIO, data) ?: false
+
+    fun transportTo(peerKey: String): TransportKind? = bestSession(peerKey)?.kind
+
+    fun sendFileFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
+        val s = bestSession(peerKey) ?: return false
+        s.send(type, body)
+        return true
+    }
+
+    /** Wie [sendFileFrame], lädt den Inhalt (z. B. einen Block) aber erst beim Senden. */
+    fun sendFileFrameLazy(peerKey: String, type: Int, supplier: suspend () -> ByteArray?): Boolean {
+        val s = bestSession(peerKey) ?: return false
+        s.sendLazy(type, supplier)
+        return true
+    }
+
+    fun connectedKeys(): List<String> = sessions.values.map { it.key }.distinct()
+
+    fun disconnect(key: String) {
+        sessions.values.filter { it.key == key }.forEach { it.close() }
+    }
+
+    private var typingExpiryJob: Job? = null
+
+    private fun scheduleTypingExpiry() {
+        if (typingExpiryJob?.isActive == true) return
+        typingExpiryJob = scope.launch {
+            while (_typing.value.isNotEmpty()) {
+                delay(1000)
+                val now = System.currentTimeMillis()
+                _typing.update { map -> map.filterValues { it.until > now } }
+            }
+        }
+    }
+
+    private suspend fun enforceRelayLimit() {
+        val limit = callbacks.relayLimitBytes()
+        var stats = envelopes.relayStats()
+        while (stats.bytes > limit && stats.count > 0) {
+            envelopes.oldestRelayIds(20).forEach { envelopes.delete(it) }
+            stats = envelopes.relayStats()
+        }
+    }
+
+    private suspend fun cleanup() {
+        val now = System.currentTimeMillis()
+        val expired = envelopes.expiredOwn(now)
+        if (expired.isNotEmpty()) callbacks.onEnvelopesExpired(expired)
+        envelopes.deleteExpired(now)
+        tombstones.deleteExpired(now)
+        enforceRelayLimit()
+    }
+
+    fun clearRelayStore() {
+        scope.launch { envelopes.clearRelay() }
+    }
+
+    // ---------------------------------------------------------------- Kodierung
+
+    private fun packInventory(entries: List<Pair<String, String>>): ByteArray {
+        val out = ByteArrayOutputStream(entries.size * 32)
+        entries.forEach { (id, tag) ->
+            out.write(id.hexToBytes())
+            out.write(tag.hexToBytes())
+        }
+        return out.toByteArray()
+    }
+
+    private fun unpackInventory(body: ByteArray): List<Pair<String, String>> {
+        val n = body.size / 32
+        return List(n) { i ->
+            body.copyOfRange(i * 32, i * 32 + 16).toHex() to body.copyOfRange(i * 32 + 16, i * 32 + 32).toHex()
+        }
+    }
+
+    private fun packIds(ids: List<String>): ByteArray {
+        val buf = ByteBuffer.allocate(ids.size * 16)
+        ids.forEach { buf.put(it.hexToBytes()) }
+        return buf.array()
+    }
+
+    private fun unpackIds(body: ByteArray): List<String> =
+        List(body.size / 16) { i -> body.copyOfRange(i * 16, i * 16 + 16).toHex() }
+
+    private fun packDone(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val buf = ByteBuffer.allocate(entries.size * 48)
+        entries.forEach { (id, secret) ->
+            buf.put(id.hexToBytes())
+            buf.put(secret)
+        }
+        return buf.array()
+    }
+
+    private fun unpackDone(body: ByteArray): List<Pair<String, ByteArray>> =
+        List(body.size / 48) { i ->
+            body.copyOfRange(i * 48, i * 48 + 16).toHex() to body.copyOfRange(i * 48 + 16, i * 48 + 48)
+        }
+
+    companion object {
+        private const val TAG = "Mesh"
+        private const val HANDSHAKE_TIMEOUT_MS = 20_000L
+        private const val KEEPALIVE_MS = 20_000L
+        private const val LINK_TIMEOUT_MS = 70_000L
+        private const val TYPING_TTL_MS = 6_000L
+        private const val REALTIME_QUEUE = 25
+        private const val MAX_QUEUED = 4096
+        private const val DIRECT_PUSH_LIMIT = 500
+        private const val PROFILE_INTERVAL_MS = 30_000L
+        private const val PSEUDONYM_DONE_DELAY_MS = 20_000L
+        private const val PSEUDONYM_DONE_JITTER_MS = 70_000
+        private const val COVER_SEEN_MAX = 20_000
+        private const val INVENTORY_CHUNK = 1000
+        private const val DONE_SYNC_LIMIT = 5000
+        private const val SQL_CHUNK = 500
+        private const val MAX_WANT = 1000
+        private const val MAX_HOPS = 12
+        private const val MAX_CLOCK_SKEW_MS = 24 * 3600_000L
+        private const val MAX_TTL_MS = 31 * 24 * 3600_000L
+
+        /** Gültigkeit eigener Umschläge. */
+        const val ENVELOPE_TTL_MS = 14 * 24 * 3600_000L
+    }
+}

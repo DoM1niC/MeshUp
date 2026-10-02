@@ -1,0 +1,368 @@
+package eu.threedns.meshup.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.db.ChatListRow
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.mesh.TypingState
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.AvatarList
+import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.StatusTicks
+import eu.threedns.meshup.ui.nav.AddContact
+import eu.threedns.meshup.ui.nav.Chat
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.theme.MeshTheme
+
+private enum class ChatFilter(val label: String) { ALL("Alle"), UNREAD("Ungelesen"), GROUPS("Gruppen") }
+
+@Composable
+fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String) -> Unit) {
+    val nav = LocalNavigator.current
+    val chats by vm.chats.collectAsStateWithLifecycle()
+    val peers by vm.peers.collectAsStateWithLifecycle()
+    val typing by vm.typing.collectAsStateWithLifecycle()
+    val onlineKeys = remember(peers) { peers.map { it.key }.toSet() }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
+
+    val visible = chats.filter { row ->
+        val matchesFilter = when (filter) {
+            ChatFilter.ALL -> true
+            ChatFilter.UNREAD -> row.conversation.unreadCount > 0
+            ChatFilter.GROUPS -> row.conversation.type == ConversationType.GROUP
+        }
+        val q = query.trim()
+        matchesFilter && (q.isEmpty() || row.title().contains(q, ignoreCase = true) || row.lastText?.contains(q, ignoreCase = true) == true)
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        item(key = "search") { SearchPill(query) { query = it } }
+        item(key = "filters") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 4.dp),
+            ) {
+                items(ChatFilter.entries) { f ->
+                    FilterChip(
+                        selected = filter == f,
+                        onClick = { filter = f },
+                        label = { Text(f.label) },
+                        shape = RoundedCornerShape(50),
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
+                    )
+                }
+            }
+        }
+        if (chats.isEmpty()) {
+            item(key = "empty") { EmptyChats { nav.open(AddContact()) } }
+        }
+        items(visible, key = { it.conversation.id }) { row ->
+            val id = row.conversation.id
+            ChatRow(
+                row = row,
+                online = row.conversation.peerKey in onlineKeys,
+                typing = typingText(row, typing),
+                selected = id in selection,
+                onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
+                onLongClick = { onToggleSelect(id) },
+            )
+        }
+        if (chats.isNotEmpty()) {
+            item(key = "footer") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Lock, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "Deine Nachrichten sind Ende-zu-Ende-verschlüsselt und laufen ohne Server",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun typingText(row: ChatListRow, typing: Map<String, TypingState>): String? {
+    val c = row.conversation
+    return if (c.type == ConversationType.DIRECT) {
+        typing[c.peerKey]?.takeIf { it.groupId == null }?.let { "schreibt …" }
+    } else {
+        typing.values.any { it.groupId == c.id }.takeIf { it }?.let { "jemand schreibt …" }
+    }
+}
+
+fun ChatListRow.title(): String = when (conversation.type) {
+    ConversationType.GROUP -> conversation.title ?: "Gruppe"
+    else -> peerAlias?.takeIf { it.isNotBlank() } ?: peerName?.takeIf { it.isNotBlank() }
+        ?: ChatRepository.fallbackName(conversation.peerKey ?: "")
+}
+
+@Composable
+private fun SearchPill(query: String, onChange: (String) -> Unit) {
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .height(44.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text("Suchen", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BasicTextField(
+                value = query,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Icon(
+                Icons.Filled.Close,
+                "Leeren",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.combinedClickable(onClick = { onChange("") }),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatRow(
+    row: ChatListRow,
+    online: Boolean,
+    typing: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val c = row.conversation
+    val colors = MeshTheme.chat
+    val unread = c.unreadCount > 0
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(if (selected) colors.selection else MaterialTheme.colorScheme.surface)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            Avatar(row.peerAvatar, AvatarList, group = c.type == ConversationType.GROUP)
+            if (selected) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    null,
+                    tint = colors.online,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(20.dp)
+                        .background(MaterialTheme.colorScheme.surface, CircleShape),
+                )
+            } else if (online) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(14.dp)
+                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                        .background(colors.online, CircleShape),
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    row.title(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    Format.listTime(c.lastActivity.takeIf { row.lastKind != null } ?: 0),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (unread) colors.unreadBadge else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    if (typing != null) {
+                        Text(typing, color = colors.unreadBadge, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    } else {
+                        Preview(row)
+                    }
+                }
+                if (c.muted) Icon(Icons.Filled.VolumeOff, "Stumm", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (c.pinned) Icon(Icons.Filled.PushPin, "Angeheftet", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (unread) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .widthIn(min = 22.dp)
+                            .height(22.dp)
+                            .background(colors.unreadBadge, RoundedCornerShape(50))
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (c.unreadCount > 99) "99+" else "${c.unreadCount}",
+                            color = colors.onUnreadBadge,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Preview(row: ChatListRow) {
+    val variant = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.bodyMedium
+    if (row.lastKind == null) {
+        Text(
+            if (row.conversation.draft != null) "Entwurf: ${row.conversation.draft}" else "",
+            color = variant,
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        return
+    }
+    if (row.lastOutgoing == true && row.lastKind != MessageKind.SYSTEM && row.lastKind != MessageKind.CALL && row.lastDeleted != true) {
+        StatusTicks(row.lastStatus ?: 0, size = 17.dp)
+        Spacer(Modifier.width(3.dp))
+    }
+    val isGroup = row.conversation.type == ConversationType.GROUP
+    if (isGroup && row.lastOutgoing == false && row.lastKind != MessageKind.SYSTEM && row.lastSenderName != null) {
+        Text("${row.lastSenderName}: ", color = variant, style = style, maxLines = 1)
+    }
+    val icon = when {
+        row.lastDeleted == true -> null
+        row.lastKind == MessageKind.IMAGE -> Icons.Filled.Photo
+        row.lastKind == MessageKind.VOICE -> Icons.Filled.Mic
+        row.lastKind == MessageKind.CALL -> Icons.Outlined.Call
+        row.lastKind == MessageKind.FILE && row.lastFileMime?.startsWith("video/") == true -> Icons.Filled.Videocam
+        row.lastKind == MessageKind.FILE -> Icons.Filled.AttachFile
+        else -> null
+    }
+    if (icon != null) {
+        Icon(icon, null, Modifier.size(17.dp), tint = variant)
+        Spacer(Modifier.width(3.dp))
+    }
+    val text = when {
+        row.lastDeleted == true -> if (row.lastOutgoing == true) "Du hast diese Nachricht gelöscht" else "Diese Nachricht wurde gelöscht"
+        row.lastKind == MessageKind.IMAGE -> row.lastText ?: "Foto"
+        row.lastKind == MessageKind.VOICE -> "Sprachnachricht"
+        row.lastKind == MessageKind.FILE -> row.lastText ?: row.lastFileName ?: "Datei"
+        else -> row.lastText ?: ""
+    }
+    Text(text, color = variant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun EmptyChats(onAdd: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(32.dp))
+        Text("Noch keine Chats", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Füge Kontakte per QR-Code, NFC oder Einladungslink hinzu — oder finde Leute in der Nähe. " +
+                "Alles läuft direkt zwischen den Geräten, ganz ohne Server.",
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = onAdd,
+            colors = ButtonDefaults.buttonColors(containerColor = MeshTheme.chat.fab, contentColor = MeshTheme.chat.onFab),
+        ) { Text("Kontakt hinzufügen") }
+    }
+}

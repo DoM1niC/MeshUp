@@ -1,0 +1,232 @@
+package eu.threedns.meshup.ui.home
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.AddIcCall
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.PersonAddAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import eu.threedns.meshup.ui.nav.AddContact
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.NewChat
+import eu.threedns.meshup.ui.nav.SelectMembers
+import eu.threedns.meshup.ui.nav.Settings
+import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlinx.coroutines.launch
+
+private enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
+    CHATS("Chats", Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
+    NEARBY("In der Nähe", Icons.Outlined.Hub, Icons.Filled.Hub),
+    CALLS("Anrufe", Icons.Outlined.Call, Icons.Filled.Call),
+}
+
+@Composable
+fun HomeScreen() {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val vm: HomeViewModel = viewModel { HomeViewModel(container) }
+    val chats by vm.chats.collectAsStateWithLifecycle()
+    val peers by vm.peers.collectAsStateWithLifecycle()
+    val unread by vm.unreadChats.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf(Tab.CHATS) }
+    var selection by remember { mutableStateOf(setOf<String>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val colors = MeshTheme.chat
+
+    BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
+    BackHandler(enabled = selection.isEmpty() && tab != Tab.CHATS) { tab = Tab.CHATS }
+
+    Scaffold(
+        topBar = {
+            if (selection.isNotEmpty()) {
+                val selected = chats.filter { it.conversation.id in selection }
+                val allPinned = selected.all { it.conversation.pinned }
+                val allMuted = selected.all { it.conversation.muted }
+                TopAppBar(
+                    title = { Text("${selection.size}") },
+                    navigationIcon = {
+                        IconButton(onClick = { selection = emptySet() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Abbrechen")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { vm.setPinned(selection, !allPinned); selection = emptySet() }) {
+                            Icon(Icons.Filled.PushPin, if (allPinned) "Lösen" else "Anheften")
+                        }
+                        IconButton(onClick = { vm.setMuted(selection, !allMuted); selection = emptySet() }) {
+                            Icon(Icons.Filled.VolumeOff, if (allMuted) "Stummschaltung aufheben" else "Stummschalten")
+                        }
+                        IconButton(onClick = { vm.markRead(selection); selection = emptySet() }) {
+                            Icon(Icons.Filled.DoneAll, "Als gelesen markieren")
+                        }
+                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Löschen") }
+                    },
+                )
+            } else {
+                var menu by remember { mutableStateOf(false) }
+                TopAppBar(
+                    title = {
+                        Text(
+                            if (tab == Tab.CHATS) "MeshUp" else tab.label,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (tab == Tab.CHATS) 24.sp else 22.sp,
+                            color = if (tab == Tab.CHATS) colors.title else MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
+                    actions = {
+                        IconButton(onClick = { nav.open(AddContact(scan = true)) }) {
+                            Icon(Icons.Filled.QrCodeScanner, "QR-Code scannen")
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Neue Gruppe") }, onClick = { menu = false; nav.open(SelectMembers()) })
+                                DropdownMenuItem(text = { Text("Kontakt hinzufügen") }, onClick = { menu = false; nav.open(AddContact()) })
+                                DropdownMenuItem(text = { Text("Mein QR-Code") }, onClick = { menu = false; nav.open(AddContact(scan = false)) })
+                                DropdownMenuItem(text = { Text("Einstellungen") }, onClick = { menu = false; nav.open(Settings) })
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                )
+            }
+        },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                Tab.entries.forEach { t ->
+                    val badge = when (t) {
+                        Tab.CHATS -> unread.takeIf { it > 0 }
+                        Tab.NEARBY -> peers.size.takeIf { it > 0 }
+                        Tab.CALLS -> null
+                    }
+                    NavigationBarItem(
+                        selected = tab == t,
+                        onClick = { tab = t; selection = emptySet() },
+                        icon = {
+                            BadgedBox(badge = {
+                                if (badge != null) Badge(containerColor = colors.unreadBadge, contentColor = colors.onUnreadBadge) { Text("$badge") }
+                            }) { Icon(if (tab == t) t.selectedIcon else t.icon, null) }
+                        },
+                        label = { Text(t.label, fontWeight = if (tab == t) FontWeight.SemiBold else FontWeight.Normal) },
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
+                    )
+                }
+            }
+        },
+        floatingActionButton = {
+            if (selection.isEmpty()) {
+                FloatingActionButton(
+                    onClick = {
+                        when (tab) {
+                            Tab.CHATS -> nav.open(NewChat())
+                            Tab.NEARBY -> nav.open(AddContact())
+                            Tab.CALLS -> nav.open(NewChat(forCall = true))
+                        }
+                    },
+                    containerColor = colors.fab,
+                    contentColor = colors.onFab,
+                ) {
+                    Icon(
+                        when (tab) {
+                            Tab.CHATS -> Icons.Outlined.AddComment
+                            Tab.NEARBY -> Icons.Outlined.PersonAddAlt
+                            Tab.CALLS -> Icons.Filled.AddIcCall
+                        },
+                        contentDescription = when (tab) {
+                            Tab.CHATS -> "Neuer Chat"
+                            Tab.NEARBY -> "Kontakt hinzufügen"
+                            Tab.CALLS -> "Neuer Anruf"
+                        },
+                    )
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Box(
+            Modifier
+                .padding(padding)
+                .fillMaxSize(),
+        ) {
+            when (tab) {
+                Tab.CHATS -> ChatsTab(
+                    vm = vm,
+                    selection = selection,
+                    onToggleSelect = { id -> selection = if (id in selection) selection - id else selection + id },
+                )
+                Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                Tab.CALLS -> CallsTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(if (selection.size == 1) "Diesen Chat löschen?" else "${selection.size} Chats löschen?") },
+            text = { Text("Nachrichten und Medien werden von diesem Gerät gelöscht. Gruppen verlässt du dabei.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.delete(selection)
+                    selection = emptySet()
+                    confirmDelete = false
+                }) { Text("Löschen", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Abbrechen") } },
+        )
+    }
+}

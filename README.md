@@ -1,0 +1,139 @@
+# MeshUp
+
+Serverloser Peer-to-Peer-Messenger für Android im Stil von WhatsApp. Kein Server,
+kein Konto, keine Telefonnummer: Geräte finden sich über WLAN und Bluetooth LE,
+Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-Geräte
+(Mesh, Store-and-forward) zum Empfänger.
+
+## Funktionen
+
+**Chats**
+- Einzel- und Gruppenchats, Antworten (wischen), Löschen für mich/alle, Kopieren, Nachrichteninfo
+- Häkchen wie gewohnt: 🕓 wartet · ✓ an ein Gerät übergeben · ✓✓ zugestellt · blaue ✓✓ gelesen
+- Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten
+- Fotos (Niedrig/Mittel/Hoch) mit Bildunterschrift, Vollbild mit Zoom
+- Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben
+  zum Einrasten; Wellenform, 1×/1,5×/2×, automatisches Weiterspielen
+- **Ohrhörer-Modus:** Handy ans Ohr → Näherungssensor schaltet Bildschirm aus und die
+  Wiedergabe springt eine Sekunde zurück auf die Hörmuschel
+
+**Große Dateien & Videos (P2P)**
+- Dokumente und Videos bis 2 GB, in verschlüsselten Blöcken von Gerät zu Gerät
+  (BitTorrent-ähnlich: jedes Gerät, das Blöcke hat, liefert mit)
+- **P2P-Videoplayer** (Media3/ExoPlayer) streamt schon während des Ladens; Spulen zieht
+  die Blöcke an der neuen Stelle vor
+- **Komprimieren vor dem Senden** in Niedrig (480p) / Mittel (720p) / Hoch (1080p) /
+  Original: Bitrate wird aus Auflösung und Bildrate berechnet, die **Bildrate bleibt**
+  (Media3 Transformer, H.264/AAC); geschätzte Dateigröße je Stufe vorab sichtbar
+
+**Anrufe**
+- Sprachanrufe direkt über die verschlüsselte Verbindung (16-kHz-ADPCM, ~8 KB/s)
+- Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio), Kabel/USB
+- Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
+- Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
+
+**Kontakte**
+- Hinzufügen per **QR-Code** (Kamera), **NFC** (Handys aneinanderhalten) oder
+  **Einladungslink** über die Zwischenablage/Teilen; QR und NFC gelten als persönlich
+  verifiziert
+- Sicherheitsnummer (60 Ziffern) und Verifizieren per QR-Scan
+- Profil mit Name, Info, **Profilbild und Banner mit Zuschneide-Editor**
+- Kontaktanfragen von Unbekannten mit „Hinzufügen/Blockieren"
+
+**Gruppen**
+- Admins, Mitglieder hinzufügen/entfernen, umbenennen, verlassen
+- **Einladungslink/QR-Code** für die Gruppe, zurücksetzbar
+- **Anonym beitreten:** eigenes Pseudonym-Schlüsselpaar nur für diese Gruppe — kein
+  Profilbild, kein Banner, keine Tipp-Signale, nicht mit der echten Identität verknüpfbar
+- **Moderation:** Entfernen (Kick) und Sperren (Ban); beim Sperren eines anonymen
+  Mitglieds wird der Einladungslink automatisch erneuert, damit es nicht mit neuem
+  Pseudonym wiederkommt; Abgelehnte bekommen eine Rückmeldung
+
+**Netz**
+- Tab „In der Nähe": verbundene Geräte, Transportstatus, Weiterleitungs-Speicher
+- Feste Adressen (host:port) für Netze ohne Gerätesuche, z. B. VPN/Tailscale/WireGuard
+- Läuft im Hintergrund (Vordergrunddienst), startet nach dem Neustart
+
+## So funktioniert es
+
+| Schicht | Umsetzung |
+|---|---|
+| Identität | X25519-Schlüsselpaar, privater Schlüssel per Android-Keystore (AES-GCM) verschlüsselt |
+| Verbindung | Noise_XX_25519_ChaChaPoly_SHA256 über jeden Bytestrom; beide Seiten authentifiziert |
+| Nachrichten | Umschläge mit Noise_X an den Empfängerschlüssel; Weiterleitende sehen nur ID, Empfänger-Tag, Quittungs-Hash, Ablaufzeit; Inhalt auf 128 Byte aufgefüllt |
+| Zustellung | Quittungsgeheimnis (aus dem DH des Umschlags) beweist Zustellung; Weiterleitende verwerfen den Umschlag erst nach gültiger Quittung |
+| Mesh | Inventar-Abgleich (INV/WANT/ENV), Quittungen (DONE) laufen durchs Netz zurück; Umschläge 14 Tage gültig, max. 12 Sprünge, Weiterleitungs-Speicher begrenzt |
+| WLAN | mDNS/DNS-SD `_meshup._tcp` + TCP (Port 47474) |
+| Bluetooth | BLE-Advertising (Service-UUID + Kurz-ID + PSM) und unsichere L2CAP-Kanäle (ab Android 10) |
+| Dateien | ChaCha20-Poly1305 je Block, SHA-256 je verschlüsseltem Block im Manifest; Manifest geht per Umschlag |
+
+Umschlag-IDs sind aus dem Inhalt abgeleitet (Empfänger-Tag, Quittungs-Hash, Zeiten,
+Ephemeral-Schlüssel); Weiterleitende verwerfen Umschläge mit falscher ID. So kann niemand
+einen fremden Umschlag mit gleicher ID vorwegnehmen und per eigener Quittung zensieren.
+Eigene Umschläge starten mit zufälligem Hop-Zähler, Quittungen für Pseudonyme gehen
+verzögert raus. Jede Verbindung hat eine begrenzte Warteschlange; große Inhalte werden
+erst beim Senden geladen.
+
+Die Noise-Implementierung ist gegen die offiziellen
+[cacophony](https://github.com/haskell-cryptography/cacophony)-Testvektoren geprüft.
+
+## Bauen
+
+Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
+
+```bash
+./gradlew :app:assembleDebug        # APK: app/build/outputs/apk/debug/
+./gradlew :app:testDebugUnitTest    # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen …)
+./gradlew :app:assemblePeer         # zweite Instanz „MeshUp B" (eigene Paket-ID) für Tests auf einem Gerät
+```
+
+Alle Abhängigkeiten stehen in `gradle/libs.versions.toml` auf dem neuesten stabilen Stand
+(Stand Oktober 2026), u. a. AGP 9.4, Kotlin 2.4, Compose BOM 2026.09, Navigation 3,
+Room 3, Media3 1.11, BouncyCastle 1.86.
+
+### Testen mit zwei Instanzen
+
+`app-debug.apk` und `app-peer.apk` lassen sich auf demselben Gerät/Emulator
+installieren. Beide finden sich per mDNS im selben Netz und verbinden sich automatisch.
+Debug-Builds schreiben die eigene Kontaktkarte ins Log (`adb logcat -s MeshUp`), z. B.
+zum Hinzufügen per `adb shell am start -d "meshup://add?…"`.
+
+## Grenzen und Hinweise
+
+- **Reichweite:** Ohne Server gibt es kein Internet-weites Finden. Nachrichten erreichen
+  Kontakte über direkte Verbindungen, über andere MeshUp-Geräte im Mesh oder über feste
+  Adressen (z. B. VPN).
+- **Anrufe und große Dateien** brauchen eine direkte Verbindung; über weitergeleitete
+  Umschläge geht nur Text, Fotos und Sprachnachrichten.
+- **Anonymität:** In anonymen Gruppen sind große Dateien deaktiviert (die Blöcke liefen
+  über Verbindungen mit der Hauptidentität). Geräte in direkter Funkreichweite sehen den
+  Profilnamen aus dem Verbindungsaufbau.
+- **Vorwärtsgeheimnis:** Umschläge nutzen pro Nachricht einen neuen ephemeren Schlüssel,
+  aber keinen Double Ratchet; wird ein privater Schlüssel kompromittiert, sind
+  mitgeschnittene Umschläge an ihn lesbar.
+- **Gruppenbeitritt:** Wer über einen Link beitritt, akzeptiert den ersten Gruppenstand nur
+  vom Admin aus dem Link. Wird man dagegen von jemandem *hinzugefügt*, gilt der erste
+  empfangene Gruppenstand — ein böswilliges Mitglied, das ihn schneller zustellt als der
+  echte Admin, könnte so eine Sitzung „vorbelegen". Abhilfe wären von Admins signierte
+  Gruppenstände (offener Punkt).
+- **Android 17:** Der Zugriff aufs lokale Netz ist eine eigene Berechtigung
+  (`ACCESS_LOCAL_NETWORK`); die App fragt sie beim Start und im Tab „In der Nähe" an.
+- **Bluetooth-LE-L2CAP** verhält sich je nach Hersteller unterschiedlich; WLAN ist der
+  schnellere und robustere Weg.
+- **Emulator:** Der Video-Decoder des Emulators scheitert ohne GPU-Beschleunigung; Player
+  und Kompressor weichen dann automatisch auf Software-Decoder aus.
+
+## Projektaufbau
+
+```
+app/src/main/java/eu/threedns/meshup/
+  crypto/      Noise, Primitive, Sicherheitsnummer
+  mesh/        Engine, Protokoll (Umschlag, Inhalte), SecureLink, Transporte (TCP, BLE), Dienst
+  data/        Room-3-Datenbank, Repository, Eingang, Ausgang, Identitäten, Einstellungen, Medien
+  files/       P2P-Dateitransfer, Streaming-DataSource, Video-Kompression
+  call/        Anrufsteuerung, Audio (ADPCM), Anruf-Dienst und -Bildschirm
+  audio/       Audio-Routing, Sprachnachrichten (Aufnahme/Wiedergabe), Näherungssensor
+  contact/     Kontaktkarte, Gruppeneinladung, NFC (HCE-Tag + Leser)
+  notifications/  Benachrichtigungen, Aktionen, Boot
+  ui/          Compose-Oberfläche (Navigation 3)
+```

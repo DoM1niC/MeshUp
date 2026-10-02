@@ -1,0 +1,201 @@
+package eu.threedns.meshup.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+enum class CropShape(val aspect: Float, val circle: Boolean, val title: String) {
+    AVATAR(1f, true, "Profilbild zuschneiden"),
+    BANNER(3f, false, "Banner zuschneiden"),
+}
+
+/**
+ * Zuschneiden per Geste: Bild verschieben und mit zwei Fingern zoomen, der
+ * Rahmen bleibt fest (Kreis fürs Profilbild, 3:1 fürs Banner). Doppeltippen
+ * setzt zurück, der Knopf unten dreht um 90°.
+ */
+@Composable
+fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone: (Bitmap) -> Unit) {
+    var bitmap by remember(source) { mutableStateOf(source) }
+    val image = remember(bitmap) { bitmap.asImageBitmap() }
+    var scale by remember(bitmap) { mutableFloatStateOf(0f) }
+    var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+    // Rahmen wird beim Layout berechnet; kein State, sonst schreibt die Komposition in sich selbst.
+    val frameRef = remember { FrameRef() }
+    val density = LocalDensity.current
+
+    fun minScale(f: Rect) = max(f.width / bitmap.width, f.height / bitmap.height)
+
+    fun clamp(o: Offset, s: Float, f: Rect): Offset {
+        val maxX = max(0f, (bitmap.width * s - f.width) / 2)
+        val maxY = max(0f, (bitmap.height * s - f.height) / 2)
+        return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Text(
+            shape.title,
+            color = Color.White,
+            fontSize = 18.sp,
+            modifier = Modifier.padding(16.dp),
+        )
+        BoxWithConstraints(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            val margin = with(density) { 24.dp.toPx() }
+            val w = constraints.maxWidth.toFloat()
+            val h = constraints.maxHeight.toFloat()
+            var fw = w - 2 * margin
+            var fh = fw / shape.aspect
+            if (fh > h - 2 * margin) {
+                fh = h - 2 * margin
+                fw = fh * shape.aspect
+            }
+            val f = Rect(Offset((w - fw) / 2, (h - fh) / 2), Size(fw, fh))
+            frameRef.rect = f
+            val current = if (scale == 0f) minScale(f) else scale
+
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(bitmap) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val fr = frameRef.rect
+                            val min = minScale(fr)
+                            val base = if (scale == 0f) min else scale
+                            val newScale = (base * zoom).coerceIn(min, min * 6)
+                            scale = newScale
+                            offset = clamp(offset + pan, newScale, fr)
+                        }
+                    }
+                    .pointerInput(bitmap) {
+                        detectTapGestures(onDoubleTap = {
+                            scale = 0f
+                            offset = Offset.Zero
+                        })
+                    },
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val iw = bitmap.width * current
+                    val ih = bitmap.height * current
+                    val left = f.center.x + offset.x - iw / 2
+                    val top = f.center.y + offset.y - ih / 2
+                    drawImage(
+                        image,
+                        dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                        dstSize = IntSize(iw.roundToInt(), ih.roundToInt()),
+                    )
+                    // Abdunkeln außerhalb des Rahmens.
+                    val mask = Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addRect(Rect(Offset.Zero, size))
+                        if (shape.circle) addOval(f) else addRoundRect(androidx.compose.ui.geometry.RoundRect(f, CornerRadius(8.dp.toPx())))
+                    }
+                    drawPath(mask, Color.Black.copy(alpha = 0.6f))
+                    if (shape.circle) {
+                        drawOval(Color.White, f.topLeft, f.size, style = Stroke(1.5.dp.toPx()))
+                    } else {
+                        drawRoundRect(Color.White, f.topLeft, f.size, CornerRadius(8.dp.toPx()), style = Stroke(1.5.dp.toPx()))
+                        // Drittel-Linien helfen beim Ausrichten.
+                        for (i in 1..2) {
+                            val x = f.left + f.width * i / 3
+                            drawLine(Color.White.copy(alpha = 0.35f), Offset(x, f.top), Offset(x, f.bottom), 1.dp.toPx())
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            "Ziehen zum Verschieben · Zwei Finger zum Zoomen",
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 13.sp,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(8.dp),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onCancel) { Text("Abbrechen", color = Color.White) }
+            IconButton(onClick = {
+                bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(90f) }, true)
+            }) {
+                Icon(Icons.AutoMirrored.Filled.RotateRight, "Drehen", tint = Color.White)
+            }
+            TextButton(onClick = {
+                val f = frameRef.rect
+                val sc = if (scale == 0f) minScale(f) else scale
+                val iw = bitmap.width * sc
+                val ih = bitmap.height * sc
+                val imageLeft = f.center.x + offset.x - iw / 2
+                val imageTop = f.center.y + offset.y - ih / 2
+                val sx = ((f.left - imageLeft) / sc).roundToInt().coerceIn(0, bitmap.width - 1)
+                val sy = ((f.top - imageTop) / sc).roundToInt().coerceIn(0, bitmap.height - 1)
+                val sw = min((f.width / sc).roundToInt(), bitmap.width - sx).coerceAtLeast(1)
+                val sh = min((f.height / sc).roundToInt(), bitmap.height - sy).coerceAtLeast(1)
+                onDone(Bitmap.createBitmap(bitmap, sx, sy, sw, sh))
+            }) { Text("Fertig", color = Color(0xFF25D366)) }
+        }
+    }
+}
+
+private class FrameRef {
+    var rect: Rect = Rect.Zero
+}
