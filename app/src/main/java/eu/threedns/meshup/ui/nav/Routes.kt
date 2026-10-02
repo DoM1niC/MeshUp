@@ -55,9 +55,12 @@ data class MediaViewer(val conversationId: String, val messageId: String) : NavK
 @Serializable
 data class Forward(val messageIds: List<String>, val from: String? = null) : NavKey
 
-/** Karte zu einer Standort-Nachricht (bei Live-Standorten mit allen laufenden im Chat). */
+/**
+ * Karte zu einer Standort-Nachricht, dazu alle, die gerade ihren Live-Standort mit mir teilen.
+ * Ohne [messageId] die Übersicht „Live-Standorte“.
+ */
 @Serializable
-data class LocationView(val messageId: String) : NavKey
+data class LocationView(val messageId: String? = null) : NavKey
 
 /** „Standort senden": aktueller Standort oder Live-Standort für [conversationId]. */
 @Serializable

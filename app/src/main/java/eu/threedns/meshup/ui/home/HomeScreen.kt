@@ -82,6 +82,7 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.nav.LinkedDevices
+import eu.threedns.meshup.ui.nav.LocationView
 
 private enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
     CHATS(R.string.home_tab_chats, Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
@@ -100,6 +101,7 @@ fun HomeScreen() {
     val unread by vm.unreadChats.collectAsStateWithLifecycle()
     val storiesVm: StoriesViewModel = viewModel { StoriesViewModel(container) }
     val storyAuthors by storiesVm.authors.collectAsStateWithLifecycle()
+    val liveLocations by vm.liveLocations.collectAsStateWithLifecycle()
     var storySheet by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.CHATS) }
     var selection by remember { mutableStateOf(setOf<String>()) }
@@ -159,6 +161,18 @@ fun HomeScreen() {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_add_contact)) }, onClick = { menu = false; nav.open(AddContact()) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_my_qr_code)) }, onClick = { menu = false; nav.open(AddContact(scan = false)) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_linked_devices)) }, onClick = { menu = false; nav.open(LinkedDevices()) })
+                                // Nur, solange jemand (auch ich) einen Live-Standort teilt: die Karte mit allen.
+                                val now = System.currentTimeMillis()
+                                val sharing = liveLocations.filter { it.message.liveUntil > now }
+                                    .map { if (it.message.outgoing) "" else it.message.senderKey }
+                                    .distinct().size
+                                if (sharing > 0) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.home_live_locations)) },
+                                        onClick = { menu = false; nav.open(LocationView()) },
+                                        trailingIcon = { Text("$sharing", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    )
+                                }
                                 if (tab == Tab.UPDATES) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.story_privacy)) }, onClick = { menu = false; nav.open(StoryPrivacySettings) })
                                 }

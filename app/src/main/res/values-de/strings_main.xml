@@ -19,6 +19,7 @@
     <string name="home_add_contact">Kontakt hinzufügen</string>
     <string name="home_my_qr_code">Mein QR-Code</string>
     <string name="home_linked_devices">Verknüpfte Geräte</string>
+    <string name="home_live_locations">Live-Standorte</string>
     <string name="home_settings">Einstellungen</string>
     <string name="home_new_chat">Neuer Chat</string>
     <string name="home_new_call">Neuer Anruf</string>

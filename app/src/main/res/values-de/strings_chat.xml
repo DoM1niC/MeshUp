@@ -310,9 +310,36 @@
     <string name="loc_location">Standort</string>
     <string name="loc_live_location">Live-Standort</string>
     <string name="loc_live_location_ended">Live-Standort beendet</string>
-    <string name="loc_live_until">Live bis %1$s</string>
     <string name="loc_updated_at">Stand %1$s</string>
     <string name="loc_open_in_maps">In Karten-App öffnen</string>
     <string name="loc_stop_sharing">Teilen beenden</string>
     <string name="loc_osm_attribution">© OpenStreetMap-Mitwirkende</string>
+    <string name="loc_attribution_open">Kartenlizenz öffnen</string>
+    <string name="loc_live_map_title">Live-Standorte</string>
+    <string name="loc_on_map">Auf der Karte</string>
+    <string name="loc_show_all">Alle zeigen</string>
+    <string name="loc_my_location">Mein Standort</string>
+    <string name="loc_locating_you">Dein Standort wird bestimmt …</string>
+    <string name="loc_list_collapse">Liste einklappen</string>
+    <string name="loc_list_expand">Liste ausklappen</string>
+    <string name="loc_nobody_sharing">Gerade teilt niemand seinen Live-Standort mit dir.</string>
+    <string name="loc_ago_now">gerade eben</string>
+    <plurals name="loc_ago_minutes">
+        <item quantity="one">vor %1$d Min.</item>
+        <item quantity="other">vor %1$d Min.</item>
+    </plurals>
+    <plurals name="loc_ago_hours">
+        <item quantity="one">vor %1$d Std.</item>
+        <item quantity="other">vor %1$d Std.</item>
+    </plurals>
+    <string name="loc_status_live">Live bis %1$s · aktualisiert %2$s</string>
+    <string name="loc_status_stale">Veraltet · aktualisiert %1$s</string>
+    <string name="loc_status_fixed">Geteilt %1$s</string>
+    <string name="loc_status_ended">Beendet · Stand %1$s</string>
+    <string name="loc_status_own">Live geteilt bis %1$s</string>
+    <plurals name="loc_status_own_chats">
+        <item quantity="one">In %1$d Chat live geteilt bis %2$s</item>
+        <item quantity="other">In %1$d Chats live geteilt bis %2$s</item>
+    </plurals>
+    <string name="loc_stop_short">Beenden</string>
 </resources>

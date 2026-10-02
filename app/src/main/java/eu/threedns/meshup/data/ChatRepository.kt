@@ -618,7 +618,16 @@ class ChatRepository(
 
     fun observeOwnLiveLocations(): Flow<List<MessageEntity>> = messages.observeOwnLive()
 
-    fun observeLiveLocations(conversationId: String): Flow<List<MessageEntity>> = messages.observeLive(conversationId)
+    /**
+     * Für die Karte: alle Live-Standorte, die nach [since] noch liefen – eigene und die, die
+     * andere mit mir geteilt haben, aus allen Chats und Gruppen. Mehr nicht: nur, was wirklich
+     * an mich ging (ohne blockierte Absender und verlassene Gruppen).
+     */
+    fun observeLiveMap(since: Long = System.currentTimeMillis()): Flow<List<eu.threedns.meshup.data.db.MapLocationRow>> =
+        messages.observeLiveMap(since)
+
+    /** Eine Standort-Nachricht mit Namen und Profilbild des Absenders (null, wenn gelöscht). */
+    fun observeMapLocation(messageId: String): Flow<eu.threedns.meshup.data.db.MapLocationRow?> = messages.observeMapLocation(messageId)
 
     fun observeMessage(id: String): Flow<MessageEntity?> = messages.observe(id)
 

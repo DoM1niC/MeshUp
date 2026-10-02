@@ -46,6 +46,9 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     )
     val profile = c.settings.profile
 
+    /** Live-Standorte (eigene und mit mir geteilte) – für den Menüpunkt „Live-Standorte“. */
+    val liveLocations = stateOf(c.repository.observeLiveMap(System.currentTimeMillis()), emptyList())
+
     fun setPinned(ids: Collection<String>, pinned: Boolean) = viewModelScope.launch {
         ids.forEach { c.repository.setPinned(it, pinned) }
     }

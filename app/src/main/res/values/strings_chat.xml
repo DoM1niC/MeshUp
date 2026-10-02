@@ -310,9 +310,36 @@
     <string name="loc_location">Location</string>
     <string name="loc_live_location">Live location</string>
     <string name="loc_live_location_ended">Live location ended</string>
-    <string name="loc_live_until">Live until %1$s</string>
     <string name="loc_updated_at">Updated %1$s</string>
     <string name="loc_open_in_maps">Open in maps app</string>
     <string name="loc_stop_sharing">Stop sharing</string>
     <string name="loc_osm_attribution">© OpenStreetMap contributors</string>
+    <string name="loc_attribution_open">Open map licence</string>
+    <string name="loc_live_map_title">Live locations</string>
+    <string name="loc_on_map">On the map</string>
+    <string name="loc_show_all">Show everyone</string>
+    <string name="loc_my_location">My location</string>
+    <string name="loc_locating_you">Finding your location…</string>
+    <string name="loc_list_collapse">Collapse list</string>
+    <string name="loc_list_expand">Expand list</string>
+    <string name="loc_nobody_sharing">Nobody is sharing their live location with you right now.</string>
+    <string name="loc_ago_now">just now</string>
+    <plurals name="loc_ago_minutes">
+        <item quantity="one">%1$d min ago</item>
+        <item quantity="other">%1$d min ago</item>
+    </plurals>
+    <plurals name="loc_ago_hours">
+        <item quantity="one">%1$d h ago</item>
+        <item quantity="other">%1$d h ago</item>
+    </plurals>
+    <string name="loc_status_live">Live until %1$s · updated %2$s</string>
+    <string name="loc_status_stale">Outdated · updated %1$s</string>
+    <string name="loc_status_fixed">Shared %1$s</string>
+    <string name="loc_status_ended">Ended · last update %1$s</string>
+    <string name="loc_status_own">Sharing live until %1$s</string>
+    <plurals name="loc_status_own_chats">
+        <item quantity="one">Sharing live in %1$d chat until %2$s</item>
+        <item quantity="other">Sharing live in %1$d chats until %2$s</item>
+    </plurals>
+    <string name="loc_stop_short">Stop</string>
 </resources>

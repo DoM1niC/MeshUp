@@ -37,6 +37,13 @@ data class MessageRow(
     val replySenderName: String?,
 )
 
+/** Standort für die Karte: Nachricht mit Namen und Profilbild des Absenders. */
+data class MapLocationRow(
+    @Embedded val message: MessageEntity,
+    val senderName: String?,
+    val senderAvatar: String?,
+)
+
 data class RelayStats(val count: Int, val bytes: Long)
 
 /** Foto oder Video für die Lightbox; bei Videos der Typ aus der Dateitabelle. */
@@ -331,9 +338,38 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE outgoing = 1 AND kind = 6 AND deleted = 0 AND liveUntil > 0 ORDER BY timestamp DESC")
     fun observeOwnLive(): Flow<List<MessageEntity>>
 
-    /** Live-Standorte eines Chats (laufende und beendete) — die Karte zeigt nur laufende. */
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 6 AND deleted = 0 AND liveUntil > 0 ORDER BY timestamp DESC")
-    fun observeLive(conversationId: String): Flow<List<MessageEntity>>
+    /**
+     * Live-Standorte aus allen Chats, die nach [since] noch liefen: eigene und solche, die andere
+     * mit mir geteilt haben. Ohne gelöschte, ohne blockierte Absender und ohne Gruppen, die man
+     * verlassen hat. Neueste Position zuerst.
+     */
+    @Query(
+        """
+        SELECT m.*, COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName, sc.avatarPath AS senderAvatar
+        FROM messages m
+        JOIN conversations c ON c.id = m.conversationId
+        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
+        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
+        WHERE m.kind = 6 AND m.deleted = 0 AND m.liveUntil > :since
+          AND m.latitude IS NOT NULL AND m.longitude IS NOT NULL
+          AND (m.outgoing = 1 OR COALESCE(sc.blocked, 0) = 0)
+          AND (c.type = 0 OR c.active = 1)
+        ORDER BY m.locationUpdatedAt DESC
+        """,
+    )
+    fun observeLiveMap(since: Long): Flow<List<MapLocationRow>>
+
+    /** Eine Standort-Nachricht mit Namen und Profilbild des Absenders. */
+    @Query(
+        """
+        SELECT m.*, COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName, sc.avatarPath AS senderAvatar
+        FROM messages m
+        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
+        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
+        WHERE m.id = :id AND m.kind = 6 AND m.deleted = 0
+        """,
+    )
+    fun observeMapLocation(id: String): Flow<MapLocationRow?>
 
     @Query("SELECT id FROM messages WHERE expiresAt > 0 AND expiresAt <= :now")
     suspend fun expiredIds(now: Long): List<String>

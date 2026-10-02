@@ -13,6 +13,7 @@ import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.floor
 import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sinh
 
@@ -82,7 +83,56 @@ object MapTiles {
 
     fun tileUrl(zoom: Int, x: Int, y: Int): String =
         OSM_TILE_URL.replace("{z}", zoom.toString()).replace("{x}", x.toString()).replace("{y}", y.toString())
+
+    /** Weltkoordinate 0..1 (Westen → Osten). */
+    private fun unitX(lon: Double): Double = (wrapLongitude(lon) + 180.0) / 360.0
+
+    /** Weltkoordinate 0..1 (Norden → Süden). */
+    private fun unitY(lat: Double): Double {
+        val s = sin(clampLatitude(lat) * PI / 180.0)
+        return 0.5 - ln((1.0 + s) / (1.0 - s)) / (4.0 * PI)
+    }
+
+    private fun unitToLat(y: Double): Double = atan(sinh(PI * (1.0 - 2.0 * y.coerceIn(0.0, 1.0)))) * 180.0 / PI
+
+    /**
+     * Kamera, die alle [points] (Breite, Länge) in eine Fläche von [width] × [height] Pixeln
+     * bringt – bei Kacheln von [tileSize] Pixeln, Zoom zwischen [minZoom] und [maxZoom].
+     * Ein einzelner Punkt oder Punkte fast übereinander landen in [maxZoom]. null ohne Punkte.
+     */
+    fun fit(
+        points: List<Pair<Double, Double>>,
+        width: Double,
+        height: Double,
+        tileSize: Double,
+        minZoom: Double,
+        maxZoom: Double,
+    ): MapCamera? {
+        if (points.isEmpty() || width <= 0 || height <= 0) return null
+        val xs = points.map { unitX(it.second) }
+        val ys = points.map { unitY(it.first) }
+        val dx = xs.max() - xs.min()
+        val dy = ys.max() - ys.min()
+        // Zoom, bei dem die Spanne gerade in die Fläche passt: Weltbreite = tileSize · 2^zoom.
+        val zx = if (dx > 0) ln(width / (dx * tileSize)) / ln(2.0) else Double.POSITIVE_INFINITY
+        val zy = if (dy > 0) ln(height / (dy * tileSize)) / ln(2.0) else Double.POSITIVE_INFINITY
+        val zoom = minOf(zx, zy, maxZoom).coerceAtLeast(minZoom)
+        val cx = (xs.max() + xs.min()) / 2
+        val cy = (ys.max() + ys.min()) / 2
+        return MapCamera(unitToLat(cy), cx * 360.0 - 180.0, zoom)
+    }
+
+    /** Dieselbe Kamera, um [dx] × [dy] Bildschirmpixel verschoben (positiv: nach Osten bzw. Süden). */
+    fun shift(camera: MapCamera, dx: Double, dy: Double, tileSize: Double): MapCamera {
+        val world = tileSize * 2.0.pow(camera.zoom)
+        val x = unitX(camera.lon) + dx / world
+        val y = (unitY(camera.lat) + dy / world).coerceIn(0.0, 1.0)
+        return camera.copy(lat = unitToLat(y), lon = wrapLongitude(x * 360.0 - 180.0))
+    }
 }
+
+/** Kartenausschnitt: Mitte in Grad und (gebrochene) Zoomstufe. */
+data class MapCamera(val lat: Double, val lon: Double, val zoom: Double)
 
 /**
  * Fünf Nachkommastellen (≈ 1 m) in der Schreibweise der Sprache: „51,05040° N, 13,73730° O“
