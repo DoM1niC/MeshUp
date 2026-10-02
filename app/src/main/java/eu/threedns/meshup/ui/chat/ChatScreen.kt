@@ -177,6 +177,9 @@ private sealed interface ChatItem {
     }
 }
 
+/** So lange leuchtet eine Nachricht nach dem Hinspringen auf. */
+private const val FLASH_MS = 1_400L
+
 /** Liste von neu nach alt (reverseLayout): Datums-Chips und Trenner stehen *nach* der Nachricht. */
 private fun buildItems(rows: List<MessageRow>, isGroup: Boolean, unreadAtOpen: Int, complete: Boolean): List<ChatItem> {
     val out = ArrayList<ChatItem>(rows.size + 16)
@@ -315,17 +318,25 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
     val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
 
-    /** Zu einer Nachricht springen — ältere Seiten werden dafür nachgeladen. */
-    suspend fun scrollTo(messageId: String) {
+    // Nachricht, die nach dem Hinspringen kurz aufleuchtet.
+    var flashId by remember { mutableStateOf<String?>(null) }
+
+    /** Zu einer Nachricht springen — ältere Seiten werden dafür nachgeladen; [flash] = danach kurz aufleuchten. */
+    suspend fun scrollTo(messageId: String, flash: Boolean = false) {
         vm.ensureLoaded(messageId)
         val index = withTimeoutOrNull(5_000) {
             snapshotFlow { currentItems.indexOfFirst { (it as? ChatItem.Msg)?.has(messageId) == true } }.first { it >= 0 }
         } ?: return
         listState.animateScrollToItem(index)
+        if (flash) {
+            flashId = messageId
+            kotlinx.coroutines.delay(FLASH_MS)
+            if (flashId == messageId) flashId = null
+        }
     }
 
     LaunchedEffect(Unit) { if (startSearch && vm.searchQuery.value == null) vm.searchQuery.value = "" }
-    LaunchedEffect(jumpTo) { jumpTo?.let { scrollTo(it) } }
+    LaunchedEffect(jumpTo) { jumpTo?.let { scrollTo(it, flash = true) } }
     // Beim Öffnen unten beim Neuesten beginnen — oder wie bei WhatsApp beim Trenner
     // „N ungelesene Nachrichten“, mit den ungelesenen darunter.
     var positioned by rememberSaveable { mutableStateOf(false) }
@@ -521,6 +532,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     actions = {
                         if (selected.size == 1 && !selected[0].message.deleted && selected[0].message.kind != MessageKind.SYSTEM) {
                             IconButton(onClick = { replyTo = selected[0]; selection = emptySet() }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.chat_reply)) }
+                        }
+                        // Stern wie bei WhatsApp: sind alle schon markiert, nimmt er die Markierung wieder weg.
+                        val starrable = selected.filter { eu.threedns.meshup.data.ChatRepository.canStar(it.message) }
+                        if (starrable.isNotEmpty()) {
+                            val allStarred = starrable.all { it.message.starredAt > 0 }
+                            IconButton(onClick = {
+                                vm.setStarred(starrable.map { it.message.id }, !allStarred)
+                                selection = emptySet()
+                            }) { StarIcon(off = allStarred, contentDescription = stringResource(if (allStarred) R.string.star_unmark else R.string.star_mark)) }
                         }
                         val texts = selected.mapNotNull { it.message.text?.takeIf { _ -> !it.message.deleted } }
                         if (texts.isNotEmpty()) {
@@ -765,6 +785,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         tail = item.tail,
                                         showSender = item.showSender,
                                         selected = ids.any { it in selection },
+                                        flash = flashId != null && item.has(flashId),
                                         album = item.album,
                                         myKey = vm.selfKey,
                                         myAvatar = if (anonymousName != null) null else myAvatar,
@@ -792,10 +813,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                     nav.open(MediaViewer(conversationId, m.id))
                                                 }
                                             },
-                                            onQuote = {
-                                                val index = items.indexOfFirst { (it as? ChatItem.Msg)?.has(m.replyToId) == true }
-                                                if (index >= 0) scope.launch { listState.animateScrollToItem(index) }
-                                            },
+                                            onQuote = { m.replyToId?.let { id -> scope.launch { scrollTo(id, flash = true) } } },
                                             onTogglePlay = { vm.togglePlay(row) },
                                             onSeek = { vm.seek(row, it) },
                                             onSpeed = { vm.cycleSpeed() },

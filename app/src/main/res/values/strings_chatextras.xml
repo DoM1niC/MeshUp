@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Markierte Nachrichten (Stern, nur lokal) -->
+    <string name="star_mark">Star</string>
+    <string name="star_unmark">Unstar</string>
+    <string name="star_starred">Starred</string>
+    <string name="star_title">Starred messages</string>
+    <string name="star_empty_title">No starred messages</string>
+    <string name="star_empty_text">Tap and hold any message, then tap the star to find it here again quickly.</string>
+    <string name="star_unstar_all">Unstar all</string>
+    <string name="star_unstar_all_title">Unstar all messages?</string>
+    <string name="star_unstar_all_text">The messages themselves stay in your chats.</string>
+    <string name="star_none">None</string>
+    <!-- „Anna ▸ Freunde“: Absender ▸ Chat -->
+    <string name="star_route">%1$s ▸ %2$s</string>
+</resources>

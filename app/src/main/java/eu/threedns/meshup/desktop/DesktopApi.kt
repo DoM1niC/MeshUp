@@ -128,6 +128,11 @@ internal class DesktopApi(
             repo.react(messageOf(request), request.str("emoji"))
             obj()
         }
+        "star" -> {
+            repo.setStarred(request.array("messages").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }, request.bool("starred") == true)
+            obj()
+        }
+        "starred" -> starredJson(request.str("chat"))
         "read" -> {
             repo.markRead(chatOf(request))
             obj()
@@ -494,6 +499,8 @@ internal class DesktopApi(
             },
             "story" to (m.storyId != null),
             "expires" to m.expiresAt,
+            "starred" to (m.starredAt > 0),
+            "canStar" to ChatRepository.canStar(m),
             "canEdit" to ChatRepository.canEdit(m, now),
             "canRevoke" to (m.outgoing && !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL),
             "forwardable" to (!m.deleted && m.kind in FORWARDABLE),
@@ -521,6 +528,45 @@ internal class DesktopApi(
             "voters" to voters,
             "options" to JsonArray(options.mapIndexed { i, text -> obj("text" to text, "count" to counts[i], "mine" to (i in mine)) }),
         )
+    }
+
+    /** Markierte Nachrichten aller Chats ([chat] null) oder eines Chats, neueste zuerst. */
+    private suspend fun starredJson(chat: String?): JsonObject {
+        val rows = repo.starred(chat).first()
+        return obj(
+            "messages" to JsonArray(
+                rows.map { r ->
+                    val m = r.message
+                    val group = r.chatType == ConversationType.GROUP
+                    obj(
+                        "id" to m.id,
+                        "chat" to m.conversationId,
+                        "chatTitle" to if (group) {
+                            r.chatTitle ?: Strings.get(R.string.data_group)
+                        } else {
+                            r.peerAlias?.takeIf { it.isNotBlank() } ?: r.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(m.conversationId)
+                        },
+                        "group" to group,
+                        "outgoing" to m.outgoing,
+                        "sender" to if (m.outgoing) Strings.get(R.string.data_you) else (r.senderName ?: ChatRepository.fallbackName(m.senderKey)),
+                        "senderKey" to m.senderKey,
+                        "kind" to m.kind,
+                        "text" to messagePreview(m, r.fileName),
+                        "time" to m.timestamp,
+                    )
+                },
+            ),
+        )
+    }
+
+    /** Eine Zeile Vorschau zu einer Nachricht (wie in der Chatliste). */
+    private fun messagePreview(m: MessageEntity, fileName: String?): String = when (m.kind) {
+        MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
+        MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
+        MessageKind.FILE -> "📎 " + (m.text ?: fileName ?: Strings.get(R.string.data_file))
+        MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
+        MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
+        else -> m.text ?: ""
     }
 
     /** Zitat ohne Text: Foto oder Sprachnachricht. */

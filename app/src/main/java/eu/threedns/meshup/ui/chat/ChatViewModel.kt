@@ -143,6 +143,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun react(messageId: String, emoji: String?) = viewModelScope.launch { repo.react(messageId, emoji) }
 
+    fun setStarred(ids: List<String>, starred: Boolean) = viewModelScope.launch { repo.setStarred(ids, starred) }
+
     fun editMessage(messageId: String, text: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
         onResult(repo.editMessage(messageId, text))
     }

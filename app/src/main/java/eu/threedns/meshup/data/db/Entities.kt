@@ -177,6 +177,8 @@ data class MessageEntity(
     /** Album: mehrere Fotos/Videos, zusammen gesendet und als Raster gezeigt; [albumIndex] = Position. */
     val albumId: String? = null,
     @ColumnInfo(defaultValue = "0") val albumIndex: Int = 0,
+    /** Markiert (Stern, nur auf diesem Gerät): seit wann; 0 = nicht markiert. */
+    @ColumnInfo(defaultValue = "0") val starredAt: Long = 0,
 )
 
 /** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */

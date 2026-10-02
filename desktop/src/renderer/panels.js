@@ -1,6 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar,
-   renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration */
+   renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
+   renderStarredPanel */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt bzw. Gruppe mit
@@ -119,6 +120,10 @@ async function renderPanel() {
     renderSearchPanel(panel);
     return;
   }
+  if (S.panel === 'starred') {
+    renderStarredPanel(panel);
+    return;
+  }
   const chat = S.open;
   panel.replaceChildren(panelHead(currentChat()?.group ? t('group_info') : t('contact_info')), h('div', { class: 'panel-body' }, h('div', { class: 'spinner center' })));
   try {
@@ -128,6 +133,11 @@ async function renderPanel() {
   } catch (e) {
     panel.replaceChildren(panelHead(t('contact_info')), h('div', { class: 'panel-body empty-list' }, errorText(e)));
   }
+}
+
+/** „Markierte Nachrichten“ in der Chatinfo – öffnet sie in der Leiste rechts. */
+function starredAction() {
+  return h('button', { class: 'info-action', onclick: () => openPanel('starred') }, icon('star'), h('span', {}, t('starred_messages')));
 }
 
 function panelHead(title) {
@@ -150,7 +160,7 @@ function contactInfoEl(info) {
       h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
     ),
     info.about ? h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('about')), h('div', {}, info.about)) : null,
-    h('div', { class: 'info-card' }, h('button', { class: 'info-action', onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing)))),
+    h('div', { class: 'info-card' }, h('button', { class: 'info-action', onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing))), starredAction()),
     info.groups?.length
       ? h(
           'div',
@@ -177,7 +187,7 @@ function groupInfoEl(info) {
       h('div', { class: 'info-sub' }, t('group_members', { count: info.members.length })),
       info.admin && info.active ? h('button', { class: 'link-btn', onclick: () => renameDialog(c, info.title) }, t('rename_group')) : null,
     ),
-    h('div', { class: 'info-card' }, h('button', { class: 'info-action', disabled: !(info.admin && info.active), onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing)))),
+    h('div', { class: 'info-card' }, h('button', { class: 'info-action', disabled: !(info.admin && info.active), onclick: () => timerDialog(c) }, icon('timer'), h('span', {}, t('disappearing')), h('span', { class: 'info-value' }, timerLabel(info.disappearing))), starredAction()),
     h(
       'div',
       { class: 'info-card' },

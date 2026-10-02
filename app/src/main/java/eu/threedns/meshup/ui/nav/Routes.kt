@@ -93,6 +93,10 @@ data class Backup(val restoreOnly: Boolean = false) : NavKey
 @Serializable
 data class MediaGallery(val conversationId: String, val title: String) : NavKey
 
+/** „Markierte Nachrichten“ – aus allen Chats oder nur aus [conversationId]. */
+@Serializable
+data class Starred(val conversationId: String? = null) : NavKey
+
 /** Status ansehen: die von [authorKey], danach die Verfasser aus [queue] (noch ungesehene). */
 @Serializable
 data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList()) : NavKey
@@ -129,10 +133,10 @@ class Navigator(val backStack: NavBackStack<NavKey>) {
         backStack.add(key)
     }
 
-    /** Zum Chat springen: alles über der Startseite verwerfen. */
-    fun openChat(conversationId: String) {
+    /** Zum Chat springen: alles über der Startseite verwerfen; [jumpTo] = dort zu dieser Nachricht. */
+    fun openChat(conversationId: String, jumpTo: String? = null) {
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-        backStack.add(Chat(conversationId))
+        backStack.add(Chat(conversationId, jumpTo = jumpTo))
     }
 }
 

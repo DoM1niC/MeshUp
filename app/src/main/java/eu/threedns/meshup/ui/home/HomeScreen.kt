@@ -161,6 +161,10 @@ fun HomeScreen() {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_add_contact)) }, onClick = { menu = false; nav.open(AddContact()) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_my_qr_code)) }, onClick = { menu = false; nav.open(AddContact(scan = false)) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_linked_devices)) }, onClick = { menu = false; nav.open(LinkedDevices()) })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.star_title)) },
+                                    onClick = { menu = false; nav.open(eu.threedns.meshup.ui.nav.Starred()) },
+                                )
                                 // Nur, solange jemand (auch ich) einen Live-Standort teilt: die Karte mit allen.
                                 val now = System.currentTimeMillis()
                                 val sharing = liveLocations.filter { it.message.liveUntil > now }

@@ -317,6 +317,15 @@
     call_to_phone: 'To phone',
     call_via: 'via {transport}',
     call_video_unavailable: 'Video isn’t working on this computer',
+
+    // Markierte Nachrichten
+    star: 'Star',
+    unstar: 'Unstar',
+    starred: 'Starred',
+    starred_messages: 'Starred messages',
+    no_starred: 'No starred messages',
+    no_starred_hint: 'Star a message from its menu to find it here again quickly.',
+    starred_route: '{sender} ▸ {chat}',
   };
 
   const de = {
@@ -624,6 +633,15 @@
     call_to_phone: 'Aufs Handy',
     call_via: 'über {transport}',
     call_video_unavailable: 'Video funktioniert auf diesem Computer nicht',
+
+    // Markierte Nachrichten
+    star: 'Markieren',
+    unstar: 'Markierung entfernen',
+    starred: 'Markiert',
+    starred_messages: 'Markierte Nachrichten',
+    no_starred: 'Keine markierten Nachrichten',
+    no_starred_hint: 'Markiere eine Nachricht über ihr Menü, um sie hier schnell wiederzufinden.',
+    starred_route: '{sender} ▸ {chat}',
   };
 
   const system = String(navigator.language || 'en');

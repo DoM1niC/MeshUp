@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -242,6 +244,10 @@ fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
         else -> colors.metaIn
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
+        if (m.starredAt > 0 && !m.deleted) {
+            Icon(Icons.Filled.Star, stringResource(R.string.star_starred), Modifier.size(12.dp), tint = tint)
+            Spacer(Modifier.width(3.dp))
+        }
         if (m.editedAt > 0 && !m.deleted) Text(stringResource(R.string.chat_edited) + " ", fontSize = 11.sp, color = tint)
         Text(Format.time(m.timestamp), fontSize = 11.sp, color = tint)
         if (m.outgoing && !m.deleted) {
@@ -314,9 +320,12 @@ fun MessageItem(
     story: eu.threedns.meshup.data.db.StoryEntity? = null,
     /** Album: alle Teile in zeitlicher Reihenfolge ([row] trägt dann Zeit und gemeinsamen Status). */
     album: List<MessageRow>? = null,
+    /** Kurz aufleuchten – nach dem Springen zur Nachricht (Markierte, Angepinnte, Suche). */
+    flash: Boolean = false,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
+    val flashColor by animateColorAsState(if (flash) colors.selection else Color.Transparent, tween(if (flash) 200 else 900), label = "flash")
     val haptics = LocalHapticFeedback.current
     val extras = remember(poll, pollVotes, pollPerson, story, album) { BubbleExtras(poll, pollVotes, pollPerson, story, album) }
     val scope = rememberCoroutineScope()
@@ -332,7 +341,7 @@ fun MessageItem(
     Box(
         Modifier
             .fillMaxWidth()
-            .background(if (selected) colors.selection else Color.Transparent)
+            .background(if (selected) colors.selection else flashColor)
             // Langes Drücken markiert die Nachricht — auch auf Links und Fotos, die den Druck sonst
             // selbst als Antippen werten würden. Deshalb hier vorab (Initial-Pass) erkennen und
             // den Rest der Geste verbrauchen.

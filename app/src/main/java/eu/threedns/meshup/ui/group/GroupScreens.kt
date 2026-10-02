@@ -84,6 +84,7 @@ import eu.threedns.meshup.ui.contacts.PillAction
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.ImageViewer
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
@@ -291,6 +292,7 @@ fun GroupInfoScreen(groupId: String) {
     val conversation by repo.conversation(groupId).collectAsStateWithLifecycle(null)
     val members by repo.groupMembers(groupId).collectAsStateWithLifecycle(emptyList())
     val bans by repo.groupBans(groupId).collectAsStateWithLifecycle(emptyList())
+    val starred by repo.starredCount(groupId).collectAsStateWithLifecycle(0)
     val contacts by repo.allContacts().collectAsStateWithLifecycle(emptyList())
     val profile by container.settings.profile.collectAsStateWithLifecycle()
     val byKey = contacts.associateBy { it.key }
@@ -402,6 +404,13 @@ fun GroupInfoScreen(groupId: String) {
                         )
                     }
                 }
+            }
+            item {
+                eu.threedns.meshup.ui.contacts.InfoRow(
+                    Icons.Outlined.StarOutline,
+                    stringResource(R.string.star_title),
+                    if (starred > 0) "$starred" else stringResource(R.string.star_none),
+                ) { nav.open(eu.threedns.meshup.ui.nav.Starred(groupId)) }
             }
             item {
                 Section(title = pluralStringResource(R.plurals.group_member_count, members.size, members.size)) {

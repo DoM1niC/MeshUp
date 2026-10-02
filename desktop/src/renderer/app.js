@@ -1,5 +1,6 @@
 'use strict';
-/* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall */
+/* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall,
+   showStarred, starredSidebar, refreshStarred */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -74,6 +75,7 @@ const ICONS = {
   timer: 'M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61 1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z',
   add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
   text: 'M2.5 4v3h5v12h3V7h5V4h-13zm19 5h-9v3h3v7h3v-7h3V9z',
+  star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
 };
 
 const LOGO =
@@ -435,6 +437,7 @@ function renderSidebar() {
   if (!side) return;
   if (S.sideMode === 'contacts') return side.replaceChildren(...contactsSidebar());
   if (S.sideMode === 'status') return side.replaceChildren(...statusSidebar());
+  if (S.sideMode === 'starred') return side.replaceChildren(...starredSidebar());
   const st = S.app;
   const me = S.profile;
   const head = h(
@@ -498,6 +501,7 @@ function openMainMenu(anchor) {
     st.connected ? h('button', { onclick: () => showContacts() }, t('new_chat')) : null,
     st.connected ? h('button', { onclick: () => newGroup() }, t('new_group')) : null,
     st.connected ? h('button', { onclick: () => showStatus() }, t('status')) : null,
+    st.connected ? h('button', { onclick: () => showStarred() }, t('starred_messages')) : null,
     h('button', { onclick: () => { closeFloating(); document.getElementById('search')?.focus(); } }, t('search_chats')),
     h(
       'button',
@@ -702,7 +706,8 @@ function textWithLinks(text) {
 
 function metaEl(m, onImage = false) {
   const edited = m.edited && !m.deleted ? `${t('edited')} ` : '';
-  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? tickIcon(m.status) : null);
+  const star = m.starred && !m.deleted ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null;
+  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, star, edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? tickIcon(m.status) : null);
 }
 
 function quoteEl(reply) {
@@ -1235,7 +1240,7 @@ function bigEmojiEl(m, count, showSender) {
   const col = h('div', { class: 'emoji-col', style: { position: 'relative' } });
   if (showSender) col.append(senderEl(m));
   col.append(h('div', { class: `big-emoji n${count}` }, m.text.trim()));
-  col.append(h('span', { class: 'emoji-meta' }, fmtTime.format(m.time), m.outgoing ? tickIcon(m.status) : null));
+  col.append(h('span', { class: 'emoji-meta' }, m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null, fmtTime.format(m.time), m.outgoing ? tickIcon(m.status) : null));
   const reactions = reactionsEl(m);
   if (reactions) col.append(reactions);
   return col;
@@ -1305,7 +1310,7 @@ function messageEls() {
     }
     const first = newDay || !groupable(prev) || !groupable(m) || prev.senderKey !== m.senderKey || prev.outgoing !== m.outgoing;
     const row = h('div', {
-      class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}`,
+      class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}${(album || [m]).some((x) => x.starred) ? ' starred' : ''}`,
       'data-id': m.id,
       'data-ids': album ? album.map((x) => x.id).join(' ') : null,
     });
@@ -1645,6 +1650,9 @@ function onEvent(m) {
     mergeLatest(m.messages);
     renderMessages();
     markRead();
+    // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
+    if (S.sideMode === 'starred') refreshStarred();
+    if (S.panel === 'starred') renderPanel();
   } else if (m.e === 'profile') {
     S.profile = m;
     renderSidebar();

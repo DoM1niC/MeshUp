@@ -22,6 +22,9 @@ Prüfsummen.
 - **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten und großen Dateien an
   mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
 - **Suche** im Chat (mit Treffer-Navigation) und über alle Chats
+- **Markierte Nachrichten** (Stern, nur auf dem eigenen Gerät): im Nachrichtenmenü markieren
+  oder die Markierung entfernen, kleiner Stern an der Blase; Übersicht „Markierte Nachrichten"
+  im Hauptmenü und je Chat in der Chat- bzw. Gruppeninfo – Antippen springt zur Nachricht
 - **Linkvorschau:** der Absender lädt Titel, Beschreibung und Bild der Seite und schickt
   sie mit — Empfänger rufen die Seite nie selbst ab
 - **Selbstlöschende Nachrichten** (24 Stunden, 7 oder 90 Tage) je Chat, Standard für neue Chats
@@ -170,7 +173,8 @@ Prüfsummen.
   koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,
   weiterleiten; **Fotos, Videos und Dateien senden** (auswählen, hineinziehen oder **mit Strg+V
   aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
-  Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Status ansehen und posten
+  Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Status ansehen und posten,
+  Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo)
 - **Anrufe am Computer:** Sprach- und Videoanrufe annehmen und selbst anrufen, Gruppenanrufe
   als Sprach- oder Videoanruf starten (Auswahl, wer angerufen wird) und laufenden beitreten –
   im Gruppen-Video ein Raster mit Kachel je Teilnehmer –, den **Bildschirm teilen** (ganzer

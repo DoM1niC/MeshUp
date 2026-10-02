@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Markierte Nachrichten (Stern, nur lokal) -->
+    <string name="star_mark">Markieren</string>
+    <string name="star_unmark">Markierung entfernen</string>
+    <string name="star_starred">Markiert</string>
+    <string name="star_title">Markierte Nachrichten</string>
+    <string name="star_empty_title">Keine markierten Nachrichten</string>
+    <string name="star_empty_text">Halte eine Nachricht gedrückt und tippe auf den Stern, um sie hier schnell wiederzufinden.</string>
+    <string name="star_unstar_all">Alle Markierungen entfernen</string>
+    <string name="star_unstar_all_title">Alle Markierungen entfernen?</string>
+    <string name="star_unstar_all_text">Die Nachrichten selbst bleiben in den Chats.</string>
+    <string name="star_none">Keine</string>
+    <!-- „Anna ▸ Freunde“: Absender ▸ Chat -->
+    <string name="star_route">%1$s ▸ %2$s</string>
+</resources>

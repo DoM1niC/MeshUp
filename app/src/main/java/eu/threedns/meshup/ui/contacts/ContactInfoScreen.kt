@@ -104,6 +104,7 @@ import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.MediaGallery
+import androidx.compose.material.icons.outlined.StarOutline
 import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
@@ -121,6 +122,7 @@ fun ContactInfoScreen(key: String) {
     val conversation by repo.conversation(key).collectAsStateWithLifecycle(null)
     val media by repo.mediaLinksDocs(key).collectAsStateWithLifecycle(emptyList())
     val groups by repo.commonGroups(key).collectAsStateWithLifecycle(emptyList())
+    val starred by repo.starredCount(key).collectAsStateWithLifecycle(0)
     val adminGroups by repo.adminGroups().collectAsStateWithLifecycle(emptyList())
     val peers by container.engine.peers.collectAsStateWithLifecycle()
     val presence by container.engine.presence.collectAsStateWithLifecycle()
@@ -209,6 +211,11 @@ fun ContactInfoScreen(key: String) {
                 MediaStrip(thumbs, media.size, onAll = { nav.open(MediaGallery(key, name)) }) { m ->
                     if (m.kind == MessageKind.IMAGE) m.mediaPath?.let { nav.open(ImageViewer(it, name, m.id)) } else nav.open(MediaGallery(key, name))
                 }
+                InfoRow(
+                    Icons.Outlined.StarOutline,
+                    stringResource(R.string.star_title),
+                    if (starred > 0) "$starred" else stringResource(R.string.star_none),
+                ) { nav.open(eu.threedns.meshup.ui.nav.Starred(key)) }
 
                 InfoSwitch(
                     Icons.Outlined.NotificationsOff,

@@ -4337,3 +4337,143 @@ body.has-call-bar #root {
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------ Chat-Extras: markierte Nachrichten */
+
+.meta .star,
+.emoji-meta .star {
+  display: inline-grid;
+}
+
+.meta .star .icon,
+.emoji-meta .star .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.msg.starred .meta-space {
+  width: 80px;
+}
+
+.msg.out.starred .meta-space {
+  width: 98px;
+}
+
+.msg.edited.starred .meta-space {
+  width: 148px;
+}
+
+.starred-list {
+  background: var(--app-bg);
+}
+
+.panel-body.starred-list {
+  gap: 0;
+  padding: 6px 0 16px;
+}
+
+.starred-row {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 18px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.starred-row:hover {
+  background: var(--hover);
+}
+
+.starred-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.starred-who {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.starred-time {
+  color: var(--text-2);
+  font-size: 12px;
+  flex: none;
+}
+
+.starred-bubble {
+  justify-self: start;
+  max-width: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 6px 8px 5px 9px;
+  border-radius: 8px;
+  background: var(--bubble-in);
+  box-shadow: var(--shadow);
+}
+
+.starred-row.out .starred-bubble {
+  justify-self: end;
+  background: var(--bubble-out);
+}
+
+.starred-text {
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.starred-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.starred-meta .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.starred-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 48px 28px;
+  text-align: center;
+  color: var(--text-2);
+}
+
+.starred-empty b {
+  color: var(--text);
+  font-weight: 500;
+  font-size: 16px;
+}
+
+.starred-badge {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+.starred-badge .icon {
+  width: 44px;
+  height: 44px;
+}

@@ -131,10 +131,14 @@ fun albumCandidate(row: MessageRow): Boolean {
         ((m.kind == MessageKind.IMAGE && m.mediaPath != null) || m.kind == MessageKind.FILE)
 }
 
-/** Zeile für Zeit und Häkchen des Albums: Zeit des letzten Teils, schlechtester Status aller Teile. */
+/**
+ * Zeile für Zeit und Häkchen des Albums: Zeit des letzten Teils, schlechtester Status aller Teile;
+ * der Stern, sobald ein Teil markiert ist.
+ */
 fun albumMetaRow(items: List<MessageRow>): MessageRow {
     val first = items.first()
     val statuses = items.map { it.message.status }
     val status = if (MessageStatus.FAILED in statuses) MessageStatus.FAILED else statuses.min()
-    return first.copy(message = first.message.copy(status = status, timestamp = items.maxOf { it.message.timestamp }))
+    val starredAt = items.maxOf { it.message.starredAt }
+    return first.copy(message = first.message.copy(status = status, timestamp = items.maxOf { it.message.timestamp }, starredAt = starredAt))
 }

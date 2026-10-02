@@ -23,6 +23,8 @@ Was geht:
 - Chatinfo rechts (Kontakt, Gruppe mit Mitgliedern und Admin-Aktionen), Suche im Chat und über
   alle Chats, stummschalten, anheften, Favoriten, selbstlöschende Nachrichten, leeren, löschen,
   blockieren, Gruppe verlassen
+- **Markierte Nachrichten:** Stern im Nachrichtenmenü setzen oder entfernen; alle markierten über
+  das Menü ⋮, die eines Chats in der Chatinfo – ein Klick springt zur Nachricht
 - Neuer Chat mit Kontakten, **neue Gruppe**
 - **Status:** ansehen und beantworten, eigene Text- und Fotostatus posten, Aufrufe sehen
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im

@@ -52,6 +52,20 @@ data class ViewerMediaRow(
     val fileMime: String?,
 )
 
+/** Markierte Nachricht für die Übersicht: mit Absender, Chat und (bei Dateien) Name und Typ. */
+data class StarredRow(
+    @Embedded val message: MessageEntity,
+    val senderName: String?,
+    val senderAvatar: String?,
+    val chatType: Int,
+    val chatTitle: String?,
+    val chatAvatar: String?,
+    val peerName: String?,
+    val peerAlias: String?,
+    val fileName: String?,
+    val fileMime: String?,
+)
+
 @Dao
 interface ContactDao {
     @Query("SELECT * FROM contacts WHERE `key` = :key")
@@ -288,8 +302,33 @@ interface MessageDao {
     @Query("UPDATE messages SET waveform = :waveform WHERE id = :id AND deleted = 0")
     suspend fun setWaveform(id: String, waveform: ByteArray)
 
-    @Query("UPDATE messages SET deleted = 1, text = NULL, mediaPath = NULL, waveform = NULL, fileId = NULL WHERE id = :id")
+    @Query("UPDATE messages SET deleted = 1, text = NULL, mediaPath = NULL, waveform = NULL, fileId = NULL, starredAt = 0 WHERE id = :id")
     suspend fun markDeleted(id: String)
+
+    @Query("UPDATE messages SET starredAt = :at WHERE id IN (:ids)")
+    suspend fun setStarred(ids: List<String>, at: Long)
+
+    /** Markierte Nachrichten aller Chats ([conversationId] null) oder eines Chats, neueste zuerst. */
+    @Query(
+        """
+        SELECT m.*,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName, sc.avatarPath AS senderAvatar,
+          c.type AS chatType, c.title AS chatTitle, c.avatarPath AS chatAvatar, p.name AS peerName, p.alias AS peerAlias,
+          f.name AS fileName, f.mime AS fileMime
+        FROM messages m
+        INNER JOIN conversations c ON c.id = m.conversationId
+        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
+        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
+        LEFT JOIN contacts p ON p.`key` = c.peerKey
+        LEFT JOIN files f ON f.fileId = m.fileId
+        WHERE m.starredAt > 0 AND m.deleted = 0 AND (:conversationId IS NULL OR m.conversationId = :conversationId)
+        ORDER BY m.timestamp DESC
+        """,
+    )
+    fun observeStarred(conversationId: String?): Flow<List<StarredRow>>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND starredAt > 0 AND deleted = 0")
+    fun observeStarredCount(conversationId: String): Flow<Int>
 
     @Query("UPDATE messages SET text = :text, editedAt = :editedAt WHERE id = :id AND deleted = 0")
     suspend fun editText(id: String, text: String, editedAt: Long)

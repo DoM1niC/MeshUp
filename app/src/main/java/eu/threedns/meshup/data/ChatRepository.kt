@@ -793,6 +793,19 @@ class ChatRepository(
         outbox.announce(ids)
     }
 
+    // ---------------------------------------------------------------- Markierte Nachrichten
+
+    /** Markierte Nachrichten (Stern) aller Chats oder eines Chats. Nur lokal – die anderen erfahren davon nichts. */
+    fun starred(conversationId: String? = null): Flow<List<eu.threedns.meshup.data.db.StarredRow>> = messages.observeStarred(conversationId)
+
+    fun starredCount(conversationId: String): Flow<Int> = messages.observeStarredCount(conversationId)
+
+    /** Stern setzen bzw. entfernen (siehe [canStar]). */
+    suspend fun setStarred(ids: Collection<String>, starred: Boolean) {
+        val targets = messages.getMany(ids.distinct()).filter { !starred || canStar(it) }.map { it.id }
+        if (targets.isNotEmpty()) messages.setStarred(targets, if (starred) System.currentTimeMillis() else 0)
+    }
+
     // ---------------------------------------------------------------- Selbstlöschende Nachrichten & Favoriten
 
     suspend fun setDisappearing(conversationId: String, ms: Long) {
@@ -1418,6 +1431,9 @@ class ChatRepository(
         private val FORWARDABLE = setOf(MessageKind.TEXT, MessageKind.IMAGE, MessageKind.VOICE, MessageKind.FILE, MessageKind.LOCATION)
 
         fun isForwardable(m: MessageEntity) = !m.deleted && m.kind in FORWARDABLE
+
+        /** Markieren geht bei allem, was jemand geschrieben oder geschickt hat – nicht bei Hinweisen und Anrufen. */
+        fun canStar(m: MessageEntity) = !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL
 
         /** Wie bei WhatsApp: eigene Texte und Bildunterschriften, bis 15 Minuten nach dem Senden. */
         const val EDIT_WINDOW_MS = 15 * 60_000L
