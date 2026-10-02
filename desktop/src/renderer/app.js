@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshLinks, MeshI18n */
+/* global MeshLinks, MeshI18n, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -563,6 +563,7 @@ function renderChatList() {
             'div',
             { class: 'line' },
             h('span', { class: 'preview' }, preview),
+            c.groupCall ? h('span', { class: 'call-live', title: t('call_group_running') }, icon('call')) : null,
             c.muted ? icon('muted', 'muted-icon') : null,
             c.pinned ? icon('pin', 'muted-icon') : null,
             c.unread > 0 ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : String(c.unread)) : null,
@@ -606,12 +607,15 @@ function renderConversation() {
     'div',
     { class: 'conv-head' },
     h('div', { class: 'conv-who', title: chat?.group ? t('group_info') : t('contact_info'), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, chat?.group), h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null)),
+    h('div', { class: 'call-btns', id: 'call-btns' }, callButtons(chat)),
     h('button', { class: 'icon-btn', title: t('search_in_chat'), disabled: !S.app.connected, onclick: () => openPanel('search') }, icon('search')),
     h('button', { class: 'icon-btn', title: t('menu'), disabled: !S.app.connected, onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),
   );
+  // Laufender Gruppenanruf: Hinweis mit „Beitreten“ (call.js).
+  const join = h('div', { id: 'call-join' }, ...[joinBanner(chat)].filter(Boolean));
   const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
-  conv.replaceChildren(head, messages, toBottom, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), composer());
+  conv.replaceChildren(head, join, messages, toBottom, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), composer());
   if (!conv.dataset.drop) {
     conv.dataset.drop = '1';
     wireDrop(conv);
@@ -643,6 +647,7 @@ function updateConversationHead() {
   const status = chat?.typing ? (chat.recording ? t('recording_audio') : t('typing')) : chat?.group ? t('group') : chat?.status || '';
   const who = head.querySelector('.who');
   who?.replaceChildren(h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null);
+  refreshCallHead();
 }
 
 // ------------------------------------------------------------------ Nachrichten
@@ -1400,6 +1405,8 @@ function onEvent(m) {
   } else if (m.e === 'profile') {
     S.profile = m;
     renderSidebar();
+  } else if (/^call/.test(m.e)) {
+    onCallMessage(m);
   }
 }
 
@@ -1407,6 +1414,8 @@ function onState(st) {
   const wasConnected = S.app?.connected;
   const wasPaired = S.app?.paired;
   S.app = st;
+  // Ohne Handy kein Anruf am Computer (das Handy schickt den Stand nach dem Verbinden neu).
+  if (wasConnected && !st.connected) onCallDisconnected();
   if (!st.paired) {
     S.profile = null;
     S.chats = [];
@@ -1417,6 +1426,8 @@ function onState(st) {
     return;
   }
   if (S.layout !== 'main' || wasConnected !== st.connected || !wasPaired) renderMain();
+  // Neues Fenster während eines Anrufs: Stand aus dem Hauptprozess übernehmen.
+  if (st.connected && st.call) onCallSnapshot(st.call);
   renderComposer();
   if (st.connected && !wasConnected) loadAll();
 }
@@ -1431,6 +1442,8 @@ document.addEventListener('keydown', (e) => {
       document.querySelectorAll('.viewer, .overlay').forEach((el) => el.remove());
     } else if (document.querySelector('.popover, .menu, .emoji-panel')) {
       closeFloating();
+    } else if (callLayerOpen()) {
+      minimizeCall();
     } else if (S.recording) {
       stopRecording(true);
     } else if (S.editing) {

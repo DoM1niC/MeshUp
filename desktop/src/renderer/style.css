@@ -3159,3 +3159,708 @@ button.member-row:hover {
 .menu button:disabled:hover {
   background: none;
 }
+
+/* ------------------------------------------------------------ Anrufe (call.js) */
+
+/* Anrufknöpfe im Chatkopf */
+.call-btns {
+  display: flex;
+  gap: 2px;
+}
+
+.call-btns:empty {
+  display: none;
+}
+
+/* Laufender Gruppenanruf: Hinweis im Chat, Symbol in der Chatliste */
+.call-join {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 12px 0;
+  padding: 8px 8px 8px 10px;
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.call-join-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.call-join-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.call-join-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.call-join-text span {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.call-join-btn {
+  flex: none;
+  padding: 8px 18px;
+  border-radius: 20px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.call-join-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.call-join-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chat-row .call-live {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.chat-row .call-live .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Anrufansicht: immer dunkel wie in der App, über dem ganzen Fenster */
+.call-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  color: #fff;
+  background: linear-gradient(180deg, #003966 0%, #0b141a 58%, #0b141a 100%);
+  user-select: none;
+}
+
+.call-layer.enter {
+  animation: call-in 0.18s ease-out;
+}
+
+@keyframes call-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+.call-head {
+  grid-row: 1;
+  position: relative;
+  z-index: 2;
+  min-height: 60px;
+  padding: 14px 72px 0;
+  display: flex;
+  justify-content: center;
+}
+
+.call-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  color: #8696a0;
+  font-size: 13px;
+}
+
+.call-lock .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.call-icon-btn {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #d1d7db;
+}
+
+.call-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.call-icon-btn .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.call-stage {
+  grid-row: 2;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 8px 24px;
+  overflow: hidden;
+}
+
+.call-hero {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.call-name {
+  margin: 0;
+  max-width: 80vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.call-status {
+  color: #d1d7db;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.call-sub {
+  color: #8696a0;
+  font-size: 13px;
+}
+
+.call-notice {
+  margin-top: 6px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 13px;
+}
+
+/* Profilbild mit Ring: pulsiert beim Klingeln, wird kräftig beim Sprechen */
+.call-avatar {
+  position: relative;
+  margin-top: clamp(16px, 6vh, 56px);
+  display: grid;
+  place-items: center;
+}
+
+.call-avatar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(77, 166, 255, 0.16);
+  transform: scale(0.82);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.call-avatar.pulse::before {
+  animation: call-pulse 0.9s ease-in-out infinite alternate;
+}
+
+.call-avatar.speaking::before {
+  transform: scale(1);
+  background: rgba(77, 166, 255, 0.3);
+}
+
+.call-avatar .avatar {
+  position: relative;
+}
+
+@keyframes call-pulse {
+  from {
+    transform: scale(0.89);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+/* Knöpfe: rund mit Beschriftung, im Gespräch in einer Leiste wie in der App */
+.call-controls {
+  grid-row: 3;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 56px;
+  min-height: 96px;
+  padding: 16px 24px 32px;
+}
+
+.call-pill {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 16px 28px 12px;
+  border-radius: 32px;
+  background: #1f2c34;
+}
+
+.call-ctl {
+  min-width: 64px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: #d1d7db;
+  font-size: 12px;
+}
+
+.call-ctl button {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #2a3942;
+  color: #fff;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.call-ctl button:hover:not(:disabled) {
+  background: #3b4a54;
+}
+
+.call-ctl button:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.call-ctl button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.call-ctl .icon {
+  width: 26px;
+  height: 26px;
+}
+
+.call-ctl.on button {
+  background: #fff;
+  color: #0b141a;
+}
+
+.call-ctl.on button:hover:not(:disabled) {
+  background: #d1d7db;
+}
+
+.call-ctl.end button,
+.call-ctl.decline button {
+  background: #ea0038;
+}
+
+.call-ctl.end button:hover:not(:disabled),
+.call-ctl.decline button:hover:not(:disabled) {
+  background: #ff2a5c;
+}
+
+.call-ctl.accept button {
+  background: #25d366;
+}
+
+.call-ctl.accept button:hover:not(:disabled) {
+  background: #3fe07c;
+}
+
+.call-ctl.take button {
+  background: #0078d4;
+}
+
+.call-ctl.take button:hover:not(:disabled) {
+  background: #1a8cff;
+}
+
+.call-ctl.decline button,
+.call-ctl.accept button,
+.call-ctl.audio-only button {
+  width: 72px;
+  height: 72px;
+}
+
+.call-ctl.decline .icon,
+.call-ctl.accept .icon,
+.call-ctl.audio-only .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.call-ctl.decline span,
+.call-ctl.accept span,
+.call-ctl.audio-only span,
+.call-ctl.take span {
+  color: #fff;
+  font-size: 14px;
+}
+
+/* Videoanruf: Bild der Gegenseite über die ganze Fläche, eigene Vorschau gespiegelt in der Ecke */
+.call-layer.video {
+  background: #0b141a;
+}
+
+/* Absolut im Raster: ohne grid-row läge die Bühne nur in der mittleren Zeile. */
+.call-layer.video .call-stage {
+  grid-row: 1 / -1;
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  display: block;
+}
+
+.call-layer.video .call-head {
+  background: linear-gradient(rgba(11, 20, 26, 0.7), transparent);
+}
+
+.call-layer.video .call-controls {
+  background: linear-gradient(transparent, rgba(11, 20, 26, 0.8));
+}
+
+.call-layer.video .call-pill {
+  background: rgba(31, 44, 52, 0.88);
+}
+
+.call-remote {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #0b141a;
+}
+
+.call-placeholder {
+  position: absolute;
+  inset: 0;
+  align-content: center;
+  background: linear-gradient(180deg, #003966 0%, #0b141a 58%, #0b141a 100%);
+}
+
+.call-video-info {
+  position: absolute;
+  top: 64px;
+  left: 24px;
+  z-index: 3;
+  display: grid;
+  gap: 2px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.call-video-info b {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.call-video-info span {
+  color: #d1d7db;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.call-preview {
+  position: absolute;
+  right: 24px;
+  bottom: 140px;
+  z-index: 3;
+  width: min(240px, 26vw);
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 18px;
+  transform: scaleX(-1);
+  background: #111b21;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+
+/* Gruppenanruf: Kacheln je Teilnehmer mit Zustand und Ring beim Sprechen */
+.call-group {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 20px;
+}
+
+.call-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.call-group-head .call-name {
+  font-size: 22px;
+}
+
+.call-group-head .call-status {
+  font-size: 14px;
+}
+
+.call-grid {
+  align-self: center;
+  justify-self: center;
+  width: min(980px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+
+/* Spalten nach Anzahl: 2 · 3 · 2×2 · 3 · 4 – so bleiben die Kacheln gleich groß. */
+.call-grid.n1,
+.call-grid.n2,
+.call-grid.n4 {
+  grid-template-columns: repeat(2, minmax(170px, 250px));
+  justify-content: center;
+}
+
+.call-grid.n3,
+.call-grid.n5,
+.call-grid.n6 {
+  grid-template-columns: repeat(3, minmax(170px, 250px));
+  justify-content: center;
+}
+
+.call-grid.n7,
+.call-grid.n8 {
+  grid-template-columns: repeat(4, minmax(160px, 230px));
+  justify-content: center;
+}
+
+.call-tile {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 22px 12px 16px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition: opacity 0.2s ease;
+}
+
+.call-tile.gone {
+  opacity: 0.5;
+}
+
+.call-tile-avatar {
+  padding: 4px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 0 transparent;
+  transition: box-shadow 0.15s ease;
+}
+
+.call-tile.speaking .call-tile-avatar {
+  box-shadow: 0 0 0 3px #4da6ff;
+}
+
+.call-tile-avatar.pulse {
+  animation: call-tile-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes call-tile-pulse {
+  50% {
+    box-shadow: 0 0 0 6px rgba(77, 166, 255, 0.28);
+  }
+}
+
+.call-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.call-tile-state {
+  min-height: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #8696a0;
+  font-size: 12.5px;
+}
+
+.call-tile-state .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Schmale Leiste oben: verkleinerter Anruf, Anruf auf dem Handy, Klingeln */
+body.has-call-bar #root {
+  height: calc(100% - 44px);
+  margin-top: 44px;
+}
+
+.call-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 75;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 0 16px;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+
+.call-bar-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  animation: call-dot 1.4s ease-in-out infinite;
+}
+
+.call-bar.ringing .call-bar-dot {
+  animation-duration: 0.7s;
+}
+
+@keyframes call-dot {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.call-bar-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.call-bar-text b {
+  font-weight: 600;
+}
+
+.call-bar-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.call-bar-muted {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.call-bar-muted .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.call-bar-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.call-bar-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: color-mix(in srgb, var(--on-accent) 16%, transparent);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.call-bar-btn:hover {
+  background: color-mix(in srgb, var(--on-accent) 26%, transparent);
+}
+
+.call-bar-btn .icon,
+.call-bar-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.call-bar-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--on-accent) 16%, transparent);
+}
+
+.call-bar-icon:hover {
+  background: color-mix(in srgb, var(--on-accent) 26%, transparent);
+}
+
+.call-bar-icon.on {
+  background: var(--on-accent);
+  color: var(--accent);
+}
+
+.call-bar-btn.danger,
+.call-bar-icon.danger {
+  background: #ea0038;
+  color: #fff;
+}
+
+.call-bar-btn.accept {
+  background: #25d366;
+  color: #fff;
+}
+
+.call-bar-btn.danger:hover,
+.call-bar-icon.danger:hover {
+  background: #ff2a5c;
+}
+
+.call-bar-btn.accept:hover {
+  background: #3fe07c;
+}
+
+.call-bar-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-layer.enter,
+  .call-avatar.pulse::before,
+  .call-tile-avatar.pulse,
+  .call-bar-dot {
+    animation: none;
+  }
+}
