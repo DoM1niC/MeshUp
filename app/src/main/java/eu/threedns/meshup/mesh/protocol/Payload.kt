@@ -195,6 +195,13 @@ data class LinkProfile(
 @Serializable
 data class TypingSignal(val groupId: String? = null, val typing: Boolean)
 
+/**
+ * Online-Status über direkte Verbindungen: [active] = App gerade geöffnet. [lastActiveAgoMs] =
+ * wie lange das her ist — relativ, damit falsch gehende Uhren nicht stören; null = verborgen.
+ */
+@Serializable
+data class PresenceSignal(val active: Boolean, val lastActiveAgoMs: Long? = null)
+
 object Codec {
     val cbor = Cbor { ignoreUnknownKeys = true }
 

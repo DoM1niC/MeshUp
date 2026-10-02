@@ -39,6 +39,13 @@ object Visibility {
     const val NOBODY = 2
 }
 
+/** Wer sieht, wenn ich online bin (App geöffnet). */
+object OnlineVisibility {
+    const val EVERYONE = 0
+    /** Dieselben wie bei „Zuletzt online“. */
+    const val SAME_AS_LAST_SEEN = 1
+}
+
 object ThemeMode {
     const val SYSTEM = 0
     const val LIGHT = 1
@@ -63,6 +70,10 @@ data class AppSettings(
     // Datenschutz
     val profilePhotoVisibility: Int = Visibility.EVERYONE,
     val aboutVisibility: Int = Visibility.EVERYONE,
+    /** Wer sieht, wann ich zuletzt online war. */
+    val lastSeenVisibility: Int = Visibility.EVERYONE,
+    /** Wer sieht, wenn ich gerade online bin — [OnlineVisibility]. */
+    val onlineVisibility: Int = OnlineVisibility.EVERYONE,
     val typingIndicators: Boolean = true,
     /** Wer mich zu Gruppen hinzufügen darf: [Visibility.EVERYONE] oder [Visibility.CONTACTS]. */
     val groupsAddPolicy: Int = Visibility.EVERYONE,
@@ -103,6 +114,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val mediaQuality = intPreferencesKey("media_quality")
         val photoVisibility = intPreferencesKey("privacy_photo")
         val aboutVisibility = intPreferencesKey("privacy_about")
+        val lastSeenVisibility = intPreferencesKey("privacy_last_seen")
+        val onlineVisibility = intPreferencesKey("privacy_online")
+        val lastActive = longPreferencesKey("presence_last_active")
         val typing = booleanPreferencesKey("privacy_typing")
         val groupsAdd = intPreferencesKey("privacy_groups")
         val silenceUnknown = booleanPreferencesKey("privacy_silence_unknown")
@@ -139,6 +153,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         mediaQuality = this[Keys.mediaQuality] ?: 1,
         profilePhotoVisibility = this[Keys.photoVisibility] ?: Visibility.EVERYONE,
         aboutVisibility = this[Keys.aboutVisibility] ?: Visibility.EVERYONE,
+        lastSeenVisibility = this[Keys.lastSeenVisibility] ?: Visibility.EVERYONE,
+        onlineVisibility = this[Keys.onlineVisibility] ?: OnlineVisibility.EVERYONE,
         typingIndicators = this[Keys.typing] ?: true,
         groupsAddPolicy = this[Keys.groupsAdd] ?: Visibility.EVERYONE,
         silenceUnknownCallers = this[Keys.silenceUnknown] ?: false,
@@ -207,6 +223,19 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     private fun bumpProfile(prefs: MutablePreferences) {
         prefs[Keys.version] = maxOf(System.currentTimeMillis(), (prefs[Keys.version] ?: 0) + 1)
     }
+
+    /** Wartet, bis [profile] die zuletzt gespeicherte Version zeigt (nach einer Änderung). */
+    suspend fun awaitProfile(): MyProfile {
+        val version = store.data.first()[Keys.version] ?: 0
+        return profile.first { it.version >= version }
+    }
+
+    suspend fun setLastSeenVisibility(v: Int) = edit { it[Keys.lastSeenVisibility] = v }
+    suspend fun setOnlineVisibility(v: Int) = edit { it[Keys.onlineVisibility] = v }
+
+    /** Wann die App zuletzt geöffnet war — für „zuletzt online“ bei anderen. Nicht Teil von [settings]. */
+    suspend fun lastActive(): Long = store.data.first()[Keys.lastActive] ?: 0L
+    suspend fun setLastActive(time: Long) = edit { it[Keys.lastActive] = time }
 
     suspend fun setTypingIndicators(v: Boolean) = edit { it[Keys.typing] = v }
     suspend fun setGroupsAddPolicy(v: Int) = edit { it[Keys.groupsAdd] = v }

@@ -34,6 +34,7 @@ import eu.threedns.meshup.mesh.protocol.LocationInfo
 import eu.threedns.meshup.mesh.protocol.Payload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -1169,6 +1170,24 @@ class ChatRepository(
         }
         settings.updateProfile(profile)
         outbox.broadcastProfile()
+    }
+
+    /**
+     * Sichtbarkeit von Profilbild oder Info geändert: Direkt verbundene Geräte bekommen das Profil
+     * sofort. Wer etwas nicht mehr sehen darf, bekommt das eingeschränkte Profil zusätzlich übers
+     * Mesh — nicht erst mit der nächsten Nachricht. Es ist ohne Bilder und damit klein.
+     */
+    suspend fun onProfilePrivacyChanged() {
+        settings.awaitProfile()
+        outbox.broadcastProfile()
+        val s = settings.settings.value
+        val ids = mutableListOf<String>()
+        for (c in contacts.observeAll().first()) {
+            if (c.blocked || c.profileSentVersion <= 0 || identities.isMine(c.key)) continue
+            if (outbox.visibleTo(c.key, s.profilePhotoVisibility) && outbox.visibleTo(c.key, s.aboutVisibility)) continue
+            outbox.profileIfNeeded(c.key)?.let { ids += it }
+        }
+        outbox.announce(ids)
     }
 
     // ---------------------------------------------------------------- Anrufe

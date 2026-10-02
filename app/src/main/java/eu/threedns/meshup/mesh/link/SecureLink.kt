@@ -34,6 +34,7 @@ object FrameType {
     const val PROFILE_REQUEST = 0x20
     const val PROFILE = 0x21
     const val TYPING = 0x30
+    const val PRESENCE = 0x31
     const val CALL_SIGNAL = 0x40
     const val CALL_AUDIO = 0x41
     const val FILE_QUERY = 0x50

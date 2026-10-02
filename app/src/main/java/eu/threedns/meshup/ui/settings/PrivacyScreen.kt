@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.OnlineVisibility
 import eu.threedns.meshup.data.Visibility
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.ui.components.Avatar
@@ -52,7 +53,9 @@ private fun visibilityLabel(v: Int) = when (v) {
     else -> "Alle"
 }
 
-private enum class PrivacyDialog { PHOTO, ABOUT, TIMER, GROUPS, LIVE, BLOCKED }
+private fun onlineLabel(v: Int) = if (v == OnlineVisibility.EVERYONE) "Alle" else "Wie „Zuletzt online“"
+
+private enum class PrivacyDialog { LAST_SEEN, PHOTO, ABOUT, TIMER, GROUPS, LIVE, BLOCKED }
 
 /** Datenschutz wie bei WhatsApp — angepasst an ein Netz ohne Server. */
 @Composable
@@ -85,11 +88,19 @@ fun PrivacyScreen() {
                 .verticalScroll(rememberScrollState()),
         ) {
             SectionHeader("Wer kann meine persönlichen Infos sehen?")
+            PrivacyRow(
+                "Zuletzt online und online",
+                if (settings.onlineVisibility == OnlineVisibility.EVERYONE && settings.lastSeenVisibility != Visibility.EVERYONE) {
+                    visibilityLabel(settings.lastSeenVisibility) + " · online: Alle"
+                } else {
+                    visibilityLabel(settings.lastSeenVisibility)
+                },
+            ) { dialog = PrivacyDialog.LAST_SEEN }
             PrivacyRow("Profilbild", visibilityLabel(settings.profilePhotoVisibility) + " · gilt auch für dein Banner") { dialog = PrivacyDialog.PHOTO }
             PrivacyRow("Info", visibilityLabel(settings.aboutVisibility)) { dialog = PrivacyDialog.ABOUT }
             PrivacySwitch(
                 "Tipp-Anzeige",
-                "Andere sehen „schreibt …“, während du tippst. Online sehen dich direkt verbundene Geräte in einem Netz ohne Server immer.",
+                "Andere sehen „schreibt …“, während du tippst.",
                 settings.typingIndicators,
             ) { scope.launch { s.setTypingIndicators(it) } }
             PrivacySwitch(
@@ -136,11 +147,19 @@ fun PrivacyScreen() {
     }
 
     when (dialog) {
+        PrivacyDialog.LAST_SEEN -> LastSeenDialog(
+            lastSeen = settings.lastSeenVisibility,
+            online = settings.onlineVisibility,
+            onLastSeen = { scope.launch { s.setLastSeenVisibility(it) } },
+            onOnline = { scope.launch { s.setOnlineVisibility(it) } },
+            onDismiss = { dialog = null },
+        )
         PrivacyDialog.PHOTO -> ChoiceDialog(
             "Wer kann mein Profilbild sehen?",
             listOf(Visibility.EVERYONE, Visibility.CONTACTS, Visibility.NOBODY).map { it.toLong() to visibilityLabel(it) },
             settings.profilePhotoVisibility.toLong(),
-            note = "„Meine Kontakte“ sind Personen, die du gespeichert hast. Geräte, die dein Bild schon haben, behalten es, bis es sich ändert.",
+            note = "„Meine Kontakte“ sind Personen, die du gespeichert hast. Wer dein Bild nicht mehr sehen darf, verliert es — " +
+                "direkt verbundene Geräte sofort, alle anderen, sobald sie wieder erreichbar sind.",
             onSelect = { scope.launch { s.setProfilePhotoVisibility(it.toInt()) } },
             onDismiss = { dialog = null },
         )
@@ -257,6 +276,52 @@ private fun PrivacySwitch(title: String, subtitle: String, checked: Boolean, onC
         }
         Spacer(Modifier.width(16.dp))
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** „Zuletzt online und online“ wie bei WhatsApp: zwei Auswahlen in einem Dialog, sofort wirksam. */
+@Composable
+private fun LastSeenDialog(lastSeen: Int, online: Int, onLastSeen: (Int) -> Unit, onOnline: (Int) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Zuletzt online und online") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Wer kann sehen, wann ich zuletzt online war?", style = MaterialTheme.typography.titleSmall)
+                listOf(Visibility.EVERYONE, Visibility.CONTACTS, Visibility.NOBODY).forEach { v ->
+                    RadioRow(visibilityLabel(v), v == lastSeen) { onLastSeen(v) }
+                }
+                Spacer(Modifier.size(12.dp))
+                Text("Wer kann sehen, wenn ich online bin?", style = MaterialTheme.typography.titleSmall)
+                listOf(OnlineVisibility.EVERYONE, OnlineVisibility.SAME_AS_LAST_SEEN).forEach { v ->
+                    RadioRow(onlineLabel(v), v == online) { onOnline(v) }
+                }
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    "Online heißt: MeshUp ist auf deinem Handy gerade geöffnet. Andere sehen das nur, solange ihr direkt " +
+                        "verbunden seid. Wenn du deinen Zuletzt-online- oder Online-Status nicht teilst, siehst du ihn bei " +
+                        "anderen auch nicht.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Fertig") } },
+    )
+}
+
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(label)
     }
 }
 

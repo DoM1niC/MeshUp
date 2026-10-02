@@ -9,6 +9,7 @@ import eu.threedns.meshup.audio.VoiceRecorder
 import eu.threedns.meshup.call.CallManager
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.AppPresence
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.Identities
 import eu.threedns.meshup.data.IdentityStore
@@ -64,7 +65,10 @@ class AppContainer(val app: Application) {
     val mediaExport = MediaExport(app)
     private lateinit var transfersRef: FileTransfers
     val repository = ChatRepository(db, identities, settings, media, outbox, compressor, mediaExport) { transfersRef }
-    private val incoming = IncomingHandler(db, repository, settings, media, outbox, notifier, activeConversation) { transfersRef }
+
+    /** App geöffnet? Daraus wird „online“ bei anderen. */
+    val presence = AppPresence(settings, appScope)
+    private val incoming = IncomingHandler(db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence)
 
     val engine: MeshEngine = MeshEngine(identity, db, incoming) { kind ->
         val s = settings.settings.value
@@ -101,6 +105,21 @@ class AppContainer(val app: Application) {
                 .collect { engine.applyTransportSettings() }
         }
         voicePlayer.onStarted = { id -> appScope.launch { repository.markPlayed(id) } }
+        // Datenschutz geändert: verbundene Geräte sehen das sofort, nicht erst beim nächsten Verbinden.
+        appScope.launch {
+            settings.settings
+                .map { it.lastSeenVisibility to it.onlineVisibility }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { engine.broadcastPresence() }
+        }
+        appScope.launch {
+            settings.settings
+                .map { it.profilePhotoVisibility to it.aboutVisibility }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { runCatching { repository.onProfilePrivacyChanged() }.onFailure { Log.w("MeshUp", "Profil nach Datenschutz-Änderung", it) } }
+        }
         // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
         appScope.launch {
             while (true) {
@@ -122,6 +141,7 @@ class AppContainer(val app: Application) {
 /** Wann die Engine läuft: im Vordergrund immer, im Hintergrund nur wenn erlaubt. */
 class MeshController(private val c: AppContainer) {
     fun onAppForeground() {
+        if (c.presence.set(true)) c.engine.broadcastPresence()
         if (!c.settings.settings.value.onboarded) return
         if (!MeshService.start(c.app)) c.engine.start()
         // Laufende Live-Standorte nach einem Neustart des Prozesses wieder aufnehmen.
@@ -131,6 +151,7 @@ class MeshController(private val c: AppContainer) {
     }
 
     fun onAppBackground() {
+        if (c.presence.set(false)) c.engine.broadcastPresence()
         if (c.settings.settings.value.runInBackground) return
         if (c.calls.state.value != null) return
         MeshService.stop(c.app)

@@ -20,6 +20,7 @@ import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkProfile
 import eu.threedns.meshup.mesh.protocol.TypingSignal
+import eu.threedns.meshup.mesh.protocol.PresenceSignal
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,10 @@ interface MeshCallbacks {
     suspend fun onPeerConnected(key: String, hello: Hello): Boolean
     suspend fun onPeerDisconnected(key: String)
     suspend fun onPeerProfile(key: String, profile: LinkProfile)
+    /** Eigener Online-Status für ein direkt verbundenes Gerät — je nach Datenschutz; null = nichts senden. */
+    suspend fun presenceFor(peerKey: String): PresenceSignal?
+    /** Online-Status der Gegenseite; [lastActive] in eigener Uhrzeit, 0 = verborgen. */
+    suspend fun onPeerPresence(key: String, active: Boolean, lastActive: Long)
     /** Profilbild oder Banner der Gegenseite fehlt oder ist veraltet. */
     suspend fun needsProfileMedia(key: String, avatarHash: String?, bannerHash: String?): Boolean
 
@@ -80,6 +85,9 @@ data class ConnectedPeer(
 )
 
 data class TypingState(val groupId: String?, val until: Long)
+
+/** Online-Status eines direkt verbundenen Geräts: App geöffnet, zuletzt online (0 = verborgen). */
+data class PeerPresence(val active: Boolean, val lastActive: Long)
 
 /** Große Dateien — Blöcke nur über direkte Verbindungen. */
 interface FileFrameHandler {
@@ -137,6 +145,10 @@ class MeshEngine(
 
     private val _typing = MutableStateFlow<Map<String, TypingState>>(emptyMap())
     val typing: StateFlow<Map<String, TypingState>> = _typing.asStateFlow()
+
+    /** Was direkt verbundene Geräte über ihren Online-Status mitteilen. */
+    private val _presence = MutableStateFlow<Map<String, PeerPresence>>(emptyMap())
+    val presence: StateFlow<Map<String, PeerPresence>> = _presence.asStateFlow()
 
     private val transports = mutableListOf<Transport>()
 
@@ -303,9 +315,11 @@ class MeshEngine(
 
     private fun unregister(session: Session) {
         session.close()
+        var lastLink = false
         val removed = synchronized(sessionLock) {
             val removed = sessions.remove(session.id) != null
             if (removed && sessions.values.none { it.key == session.key }) {
+                lastLink = true
                 realtime?.onPeerLinkChanged(session.key, false)
                 files?.onFilePeerDown(session.key)
             }
@@ -315,7 +329,15 @@ class MeshEngine(
             Log.i(TAG, "Getrennt von ${session.hello.name} (${session.shortId})")
             publishPeers()
             _typing.update { it - session.key }
-            scope.launch { runCatching { callbacks.onPeerDisconnected(session.key) } }
+            // Ohne Verbindung kein Online-Status mehr. War die App offen, gilt „zuletzt online“ = jetzt.
+            val presence = if (lastLink) _presence.value[session.key] else null
+            if (lastLink) _presence.update { it - session.key }
+            scope.launch {
+                runCatching { callbacks.onPeerDisconnected(session.key) }
+                if (presence?.active == true && presence.lastActive > 0) {
+                    runCatching { callbacks.onPeerPresence(session.key, false, System.currentTimeMillis()) }
+                }
+            }
         }
     }
 
@@ -462,6 +484,8 @@ class MeshEngine(
     }
 
     private suspend fun onLinkUp(s: Session) {
+        // 0. Eigener Online-Status — klein, deshalb vor dem Abgleich.
+        callbacks.presenceFor(s.key)?.let { s.send(FrameType.PRESENCE, Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), it)) }
         val now = System.currentTimeMillis()
         // 1. Was direkt an die Gegenseite adressiert ist — begrenzt, der Rest kommt über das Inventar.
         val direct = envelopes.idsForTag(s.tag, now).take(DIRECT_PUSH_LIMIT).toSet()
@@ -519,6 +543,14 @@ class MeshEngine(
                     else it - s.key
                 }
                 if (signal.typing) scheduleTypingExpiry()
+            }
+            FrameType.PRESENCE -> runCatching {
+                Codec.cbor.decodeFromByteArray(PresenceSignal.serializer(), frame.body)
+            }.getOrNull()?.let { signal ->
+                val now = System.currentTimeMillis()
+                val lastActive = signal.lastActiveAgoMs?.let { now - it.coerceIn(0, now) } ?: 0L
+                _presence.update { it + (s.key to PeerPresence(signal.active, lastActive)) }
+                callbacks.onPeerPresence(s.key, signal.active, lastActive)
             }
             FrameType.CALL_SIGNAL -> runCatching {
                 Codec.cbor.decodeFromByteArray(CallSignal.serializer(), frame.body)
@@ -695,6 +727,17 @@ class MeshEngine(
     fun sendTyping(peerKeys: Collection<String>, groupId: String?, typing: Boolean) {
         val body = Codec.cbor.encodeToByteArray(TypingSignal.serializer(), TypingSignal(groupId, typing))
         sessions.values.filter { it.key in peerKeys }.forEach { it.send(FrameType.TYPING, body) }
+    }
+
+    /** Eigenen Online-Status an alle direkt verbundenen Geräte — für jedes je nach Datenschutz. */
+    fun broadcastPresence() {
+        scope.launch {
+            sessions.values.groupBy { it.key }.forEach { (key, list) ->
+                val signal = runCatching { callbacks.presenceFor(key) }.getOrNull() ?: return@forEach
+                val body = Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), signal)
+                list.forEach { it.send(FrameType.PRESENCE, body) }
+            }
+        }
     }
 
     /** Profiländerung an alle direkt verbundenen Geräte schicken. */

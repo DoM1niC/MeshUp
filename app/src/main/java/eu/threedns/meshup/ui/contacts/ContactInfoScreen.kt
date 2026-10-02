@@ -91,6 +91,7 @@ import eu.threedns.meshup.data.shortIdOf
 import eu.threedns.meshup.ui.chat.TimerDialog
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.PresenceText
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.AddContact
 import eu.threedns.meshup.ui.nav.Chat
@@ -117,6 +118,8 @@ fun ContactInfoScreen(key: String) {
     val groups by repo.commonGroups(key).collectAsStateWithLifecycle(emptyList())
     val adminGroups by repo.adminGroups().collectAsStateWithLifecycle(emptyList())
     val peers by container.engine.peers.collectAsStateWithLifecycle()
+    val presence by container.engine.presence.collectAsStateWithLifecycle()
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
     val link = peers.firstOrNull { it.key == key }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -166,11 +169,13 @@ fun ContactInfoScreen(key: String) {
                         fontSize = 17.sp,
                         letterSpacing = 1.sp,
                     )
-                    Text(
-                        if (link != null) "In der Nähe · ${link.transport.label}" else Format.lastSeen(contact?.lastSeen ?: 0),
-                        color = if (link != null) MeshTheme.chat.online else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    val status = PresenceText.status(key, contact, presence, settings)
+                    if (status.isNotEmpty()) {
+                        Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (link != null) {
+                        Text("In der Nähe · ${link.transport.label}", color = MeshTheme.chat.online, style = MaterialTheme.typography.bodySmall)
+                    }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         PillAction(Icons.AutoMirrored.Outlined.Chat, "Nachricht") {

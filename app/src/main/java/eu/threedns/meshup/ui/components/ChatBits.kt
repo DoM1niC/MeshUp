@@ -76,14 +76,15 @@ object Format {
         }
     }
 
+    /** „zuletzt online heute um 14:32“ — leer, wenn unbekannt oder verborgen (0). */
     fun lastSeen(time: Long): String {
-        if (time <= 0) return "nicht in der Nähe"
+        if (time <= 0) return ""
         val now = System.currentTimeMillis()
         return when {
-            now - time < 60_000 -> "zuletzt in der Nähe gerade eben"
-            isSameDay(time, now) -> "zuletzt in der Nähe heute um ${time(time)}"
-            isYesterday(time) -> "zuletzt in der Nähe gestern um ${time(time)}"
-            else -> "zuletzt in der Nähe am ${SimpleDateFormat("dd.MM.yy", locale).format(Date(time))}"
+            isSameDay(time, now) -> "zuletzt online heute um ${time(time)}"
+            isYesterday(time) -> "zuletzt online gestern um ${time(time)}"
+            now - time < 6 * 24 * 3600_000L -> "zuletzt online am ${SimpleDateFormat("EEEE", locale).format(Date(time))} um ${time(time)}"
+            else -> "zuletzt online am ${SimpleDateFormat("dd.MM.yy", locale).format(Date(time))} um ${time(time)}"
         }
     }
 

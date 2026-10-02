@@ -26,6 +26,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val calls = stateOf(c.db.calls().observeAll(), emptyList())
     val peers: StateFlow<List<ConnectedPeer>> = c.engine.peers
     val typing = c.engine.typing
+    val presence = c.engine.presence
     val unreadChats = stateOf(c.repository.unreadChats, 0)
     val relayStats = stateOf(c.db.envelopes().observeRelayStats(), RelayStats(0, 0))
     val outbox = stateOf(c.db.envelopes().observeOutboxCount(), 0)

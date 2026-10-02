@@ -109,13 +109,17 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     private var prepareJob: Job? = null
     val myAvatar = c.settings.profile.map { it.avatarPath }.state(c.settings.profile.value.avatarPath)
 
-    val header: StateFlow<ChatHeader> = combine(
-        conversation,
-        peer,
-        members,
-        c.engine.peers,
-        c.engine.typing,
-    ) { conv, contact, members, peers, typing ->
+    private data class Live(
+        val peers: List<eu.threedns.meshup.mesh.ConnectedPeer>,
+        val typing: Map<String, eu.threedns.meshup.mesh.TypingState>,
+        val presence: Map<String, eu.threedns.meshup.mesh.PeerPresence>,
+        val settings: eu.threedns.meshup.data.AppSettings,
+    )
+
+    private val live = combine(c.engine.peers, c.engine.typing, c.engine.presence, c.settings.settings, ::Live)
+
+    val header: StateFlow<ChatHeader> = combine(conversation, peer, members, live) { conv, contact, members, live ->
+        val (peers, typing, presence, settings) = live
         val isGroup = conv?.type == ConversationType.GROUP
         if (isGroup) {
             val typers = typing.filter { it.value.groupId == conversationId }.keys
@@ -133,9 +137,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             val link = peers.firstOrNull { it.key == key }
             val subtitle = when {
                 key != null && typing[key]?.groupId == null && typing.containsKey(key) -> "schreibt …"
-                link != null -> "online · ${link.transport.label}"
-                contact != null -> eu.threedns.meshup.ui.components.Format.lastSeen(contact.lastSeen)
-                else -> ""
+                else -> eu.threedns.meshup.ui.components.PresenceText.status(key, contact, presence, settings)
             }
             ChatHeader(
                 title = contact?.displayName() ?: key?.let { "~" + it.take(8) } ?: "",

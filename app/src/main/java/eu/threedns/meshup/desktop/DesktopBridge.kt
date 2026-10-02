@@ -10,6 +10,7 @@ import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.ui.components.PresenceText
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ChatListRow
@@ -332,7 +333,7 @@ class DesktopBridge(
 
         @OptIn(FlowPreview::class)
         private suspend fun pushChats() {
-            combine(repo.chatList(), engine.peers, engine.typing) { _, _, _ -> Unit }
+            combine(repo.chatList(), engine.presence, engine.typing, settings.settings) { _, _, _, _ -> Unit }
                 .debounce(PUSH_DEBOUNCE_MS)
                 .collect { send(obj("t" to "event", "e" to "chats", "chats" to chatsJson())) }
         }
@@ -354,12 +355,17 @@ class DesktopBridge(
 
         private suspend fun chatsJson(): JsonArray {
             val rows = repo.chatList().first()
-            val online = engine.peers.value.map { it.key }.toSet()
             val typing = engine.typing.value
-            return JsonArray(rows.map { chatJson(it, online, typing.keys, typing.values.mapNotNull { t -> t.groupId }.toSet()) })
+            val keys = rows.mapNotNull { it.conversation.peerKey }
+            val contacts = if (keys.isEmpty()) emptyMap() else db.contacts().getMany(keys).associateBy { it.key }
+            // Wie in der App: „online“ = App geöffnet und geteilt, dazu „zuletzt online …“.
+            val presence = engine.presence.value
+            val s = settings.settings.value
+            val status = keys.associateWith { PresenceText.status(it, contacts[it], presence, s) }
+            return JsonArray(rows.map { chatJson(it, status, typing.keys, typing.values.mapNotNull { t -> t.groupId }.toSet()) })
         }
 
-        private fun chatJson(row: ChatListRow, online: Set<String>, typingPeers: Set<String>, typingGroups: Set<String>): JsonObject {
+        private fun chatJson(row: ChatListRow, status: Map<String, String>, typingPeers: Set<String>, typingGroups: Set<String>): JsonObject {
             val c = row.conversation
             val group = c.type == ConversationType.GROUP
             val title = if (group) {
@@ -382,7 +388,8 @@ class DesktopBridge(
                 "muted" to c.muted,
                 "pinned" to c.pinned,
                 "favorite" to c.favorite,
-                "online" to (!group && c.peerKey in online),
+                "online" to (!group && status[c.peerKey] == "online"),
+                "status" to (if (group) null else status[c.peerKey]?.takeIf { it.isNotEmpty() }),
                 "typing" to (if (group) c.id in typingGroups else c.peerKey in typingPeers),
             )
         }

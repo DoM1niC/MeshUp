@@ -83,9 +83,9 @@ private enum class ChatFilter(val label: String) { ALL("Alle"), UNREAD("Ungelese
 fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String) -> Unit) {
     val nav = LocalNavigator.current
     val chats by vm.chats.collectAsStateWithLifecycle()
-    val peers by vm.peers.collectAsStateWithLifecycle()
     val typing by vm.typing.collectAsStateWithLifecycle()
-    val onlineKeys = remember(peers) { peers.map { it.key }.toSet() }
+    val presence by vm.presence.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
     val hits by vm.messageHits.collectAsStateWithLifecycle()
@@ -133,7 +133,8 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
             val id = row.conversation.id
             ChatRow(
                 row = row,
-                online = row.conversation.peerKey in onlineKeys,
+                // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“.
+                online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings),
                 typing = typingText(row, typing),
                 selected = id in selection,
                 onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },

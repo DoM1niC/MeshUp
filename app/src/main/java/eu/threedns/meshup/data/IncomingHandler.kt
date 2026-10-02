@@ -21,6 +21,7 @@ import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkProfile
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.mesh.protocol.PresenceSignal
 import eu.threedns.meshup.notifications.Notifier
 import kotlinx.coroutines.flow.StateFlow
 
@@ -34,6 +35,7 @@ class IncomingHandler(
     private val notifier: Notifier,
     private val activeConversation: StateFlow<String?>,
     private val transfers: () -> FileTransfers,
+    private val presence: AppPresence,
 ) : MeshCallbacks {
     private val contacts = db.contacts()
     private val conversations = db.conversations()
@@ -48,12 +50,15 @@ class IncomingHandler(
         val p = settings.profile.value
         // Der Gruß geht an jedes Gerät in Reichweite — eingeschränkte Info nur per Profil an Kontakte.
         val aboutPublic = settings.settings.value.aboutVisibility == Visibility.EVERYONE
+        // Bei „Niemand“ fehlt die Prüfsumme: Gegenstellen löschen ein altes Bild schon beim Verbinden.
+        // Bei „Meine Kontakte“ fragen sie per PROFILE_REQUEST nach und bekommen es nur, wenn sie dürfen.
+        val photoShared = settings.settings.value.profilePhotoVisibility != Visibility.NOBODY
         return Hello(
             name = p.name,
             about = if (aboutPublic) p.about else "",
             aboutHidden = !aboutPublic,
-            avatarHash = p.avatarHash?.hexToBytes(),
-            bannerHash = p.bannerHash?.hexToBytes(),
+            avatarHash = if (photoShared) p.avatarHash?.hexToBytes() else null,
+            bannerHash = if (photoShared) p.bannerHash?.hexToBytes() else null,
             relay = settings.settings.value.relayEnabled,
         )
     }
@@ -70,6 +75,27 @@ class IncomingHandler(
         )
     }
 
+    override suspend fun presenceFor(peerKey: String): PresenceSignal {
+        val s = settings.settings.value
+        val lastSeen = outbox.visibleTo(peerKey, s.lastSeenVisibility)
+        val online = lastSeen || s.onlineVisibility == OnlineVisibility.EVERYONE
+        val active = presence.active.value
+        val last = presence.lastActive
+        return PresenceSignal(
+            active = active && online,
+            lastActiveAgoMs = when {
+                !lastSeen || last <= 0 -> null
+                active -> 0
+                else -> (System.currentTimeMillis() - last).coerceAtLeast(0)
+            },
+        )
+    }
+
+    override suspend fun onPeerPresence(key: String, active: Boolean, lastActive: Long) {
+        // „Zuletzt online“ kommt nur noch vom Gegenüber selbst; 0 = es teilt ihn nicht.
+        contacts.touch(key, lastActive)
+    }
+
     override fun relayEnabled() = settings.settings.value.relayEnabled
     override fun relayLimitBytes() = settings.settings.value.relayLimitMb * 1024L * 1024L
 
@@ -82,7 +108,6 @@ class IncomingHandler(
             c.copy(
                 name = hello.name.take(ChatRepository.MAX_NAME).ifBlank { c.name },
                 about = if (hello.aboutHidden) c.about else hello.about.take(ChatRepository.MAX_ABOUT),
-                lastSeen = System.currentTimeMillis(),
             ),
         )
         // Bilder, die die Gegenseite entfernt hat, auch hier entfernen.
@@ -99,9 +124,7 @@ class IncomingHandler(
         return true
     }
 
-    override suspend fun onPeerDisconnected(key: String) {
-        contacts.touch(key, System.currentTimeMillis())
-    }
+    override suspend fun onPeerDisconnected(key: String) = Unit
 
     override suspend fun needsProfileMedia(key: String, avatarHash: String?, bannerHash: String?): Boolean {
         val c = contacts.get(key) ?: return false
@@ -110,10 +133,12 @@ class IncomingHandler(
 
     override suspend fun onPeerProfile(key: String, profile: LinkProfile) {
         val c = contacts.get(key) ?: return
-        applyProfile(c, profile.name, profile.about, profile.avatar, profile.banner)
+        // Das Profil über die Verbindung ist immer vollständig und schon nach Datenschutz gefiltert:
+        // fehlt das Bild, darf man es (nicht mehr) sehen.
+        applyProfile(c, profile.name, profile.about, profile.avatar, profile.banner, complete = true)
     }
 
-    /** [version] gesetzt = vollständiges Profil: fehlende Bilder bedeuten „entfernt". */
+    /** [complete] = vollständiges Profil: fehlende Bilder bedeuten „entfernt" bzw. „nicht sichtbar". */
     private suspend fun applyProfile(
         c: ContactEntity,
         name: String,
@@ -121,6 +146,7 @@ class IncomingHandler(
         avatar: ByteArray?,
         banner: ByteArray?,
         version: Long? = null,
+        complete: Boolean = version != null,
     ) {
         var updated = c.copy(
             name = name.take(ChatRepository.MAX_NAME).ifBlank { c.name },
@@ -130,14 +156,14 @@ class IncomingHandler(
         if (avatar != null && avatar.size <= MediaFiles.MAX_AVATAR_BYTES * 2) {
             val (path, hash) = media.saveAvatar(c.key, avatar)
             updated = updated.copy(avatarPath = path, avatarHash = hash)
-        } else if (avatar == null && version != null) {
+        } else if (avatar == null && complete) {
             media.deleteAvatar(c.key)
             updated = updated.copy(avatarPath = null, avatarHash = null)
         }
         if (banner != null && banner.size <= MediaFiles.MAX_BANNER_BYTES * 2) {
             val (path, hash) = media.saveBanner(c.key, banner)
             updated = updated.copy(bannerPath = path, bannerHash = hash)
-        } else if (banner == null && version != null) {
+        } else if (banner == null && complete) {
             media.deleteBanner(c.key)
             updated = updated.copy(bannerPath = null, bannerHash = null)
         }
