@@ -253,8 +253,9 @@ data class LinkProfile(
     val pushEndpoint: String? = null,
 )
 
+/** „tippt …“; [recording] = nimmt gerade eine Sprachnachricht auf (ältere Versionen zeigen dann „tippt …“). */
 @Serializable
-data class TypingSignal(val groupId: String? = null, val typing: Boolean)
+data class TypingSignal(val groupId: String? = null, val typing: Boolean, val recording: Boolean = false)
 
 /**
  * Online-Status über direkte Verbindungen: [active] = App gerade geöffnet. [lastActiveAgoMs] =

@@ -479,9 +479,15 @@ async function startRecording() {
   const started = performance.now();
   const rec = { chat, recorder, stream, ctx, started, levels, cancelled: false, replyTo: S.replyTo?.id || null };
   S.recording = rec;
+  // Wie in der App: Die Gegenseite sieht „nimmt Sprachnachricht auf …“ (Signal läuft nach 6 s ab).
+  const announce = () => api.rpc('typing', { chat, typing: true, recording: true }).catch(() => {});
+  announce();
+  rec.signal = setInterval(announce, 3000);
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   recorder.onstop = async () => {
     clearInterval(rec.timer);
+    clearInterval(rec.signal);
+    api.rpc('typing', { chat, typing: false }).catch(() => {});
     stream.getTracks().forEach((tr) => tr.stop());
     ctx.close().catch(() => {});
     S.recording = null;

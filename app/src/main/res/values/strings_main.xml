@@ -36,6 +36,8 @@
     <string name="home_footer_encrypted">Your messages are end-to-end encrypted and never pass through a server</string>
     <string name="home_typing">typing…</string>
     <string name="home_someone_typing">someone is typing…</string>
+    <string name="home_recording">recording audio…</string>
+    <string name="home_someone_recording">someone is recording audio…</string>
     <string name="home_group">Group</string>
     <string name="home_search_hint">Search…</string>
     <string name="home_clear">Clear</string>

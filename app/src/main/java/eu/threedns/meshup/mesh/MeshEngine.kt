@@ -88,7 +88,8 @@ data class ConnectedPeer(
     val relay: Boolean,
 )
 
-data class TypingState(val groupId: String?, val until: Long)
+/** Tippt gerade; [recording] = nimmt stattdessen eine Sprachnachricht auf. */
+data class TypingState(val groupId: String?, val until: Long, val recording: Boolean = false)
 
 /** Online-Status eines direkt verbundenen Geräts: App geöffnet, zuletzt online (0 = verborgen). */
 data class PeerPresence(val active: Boolean, val lastActive: Long)
@@ -719,7 +720,7 @@ class MeshEngine(
                 Codec.cbor.decodeFromByteArray(TypingSignal.serializer(), frame.body)
             }.getOrNull()?.let { signal ->
                 _typing.update {
-                    if (signal.typing) it + (s.key to TypingState(signal.groupId, System.currentTimeMillis() + TYPING_TTL_MS))
+                    if (signal.typing) it + (s.key to TypingState(signal.groupId, System.currentTimeMillis() + TYPING_TTL_MS, signal.recording))
                     else it - s.key
                 }
                 if (signal.typing) scheduleTypingExpiry()
@@ -905,8 +906,8 @@ class MeshEngine(
         }
     }
 
-    fun sendTyping(peerKeys: Collection<String>, groupId: String?, typing: Boolean) {
-        val body = Codec.cbor.encodeToByteArray(TypingSignal.serializer(), TypingSignal(groupId, typing))
+    fun sendTyping(peerKeys: Collection<String>, groupId: String?, typing: Boolean, recording: Boolean = false) {
+        val body = Codec.cbor.encodeToByteArray(TypingSignal.serializer(), TypingSignal(groupId, typing, recording && typing))
         sessions.values.filter { it.key in peerKeys }.forEach { it.send(FrameType.TYPING, body) }
     }
 

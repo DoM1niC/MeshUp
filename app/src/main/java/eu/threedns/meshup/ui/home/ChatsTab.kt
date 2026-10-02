@@ -184,14 +184,19 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     }
 }
 
-/** Text-Ressource für „schreibt …“ in der Chatliste oder null. */
+/** Text-Ressource für „schreibt …“ bzw. „nimmt Sprachnachricht auf …“ in der Chatliste oder null. */
 @StringRes
 private fun typingText(row: ChatListRow, typing: Map<String, TypingState>): Int? {
     val c = row.conversation
     return if (c.type == ConversationType.DIRECT) {
-        typing[c.peerKey]?.takeIf { it.groupId == null }?.let { R.string.home_typing }
+        typing[c.peerKey]?.takeIf { it.groupId == null }?.let { if (it.recording) R.string.home_recording else R.string.home_typing }
     } else {
-        typing.values.any { it.groupId == c.id }.takeIf { it }?.let { R.string.home_someone_typing }
+        val inGroup = typing.values.filter { it.groupId == c.id }
+        when {
+            inGroup.any { it.recording } -> R.string.home_someone_recording
+            inGroup.isNotEmpty() -> R.string.home_someone_typing
+            else -> null
+        }
     }
 }
 

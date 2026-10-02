@@ -41,6 +41,11 @@
         <item quantity="one">%1$s is typing…</item>
         <item quantity="other">%1$s are typing…</item>
     </plurals>
+    <string name="chat_header_recording">recording audio…</string>
+    <plurals name="chat_header_group_recording">
+        <item quantity="one">%1$s is recording audio…</item>
+        <item quantity="other">%1$s are recording audio…</item>
+    </plurals>
     <string name="chat_header_waiting">Waiting to be admitted…</string>
     <string name="chat_header_rejected">Request to join declined</string>
     <string name="chat_header_not_member">You\'re no longer a member</string>

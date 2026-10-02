@@ -160,7 +160,7 @@ internal class DesktopApi(
         "info" -> messageInfo(messageOf(request))
         "votes" -> pollVoters(messageOf(request))
         "reactors" -> reactors(messageOf(request))
-        "typing" -> typing(chatOf(request), request.bool("typing") == true)
+        "typing" -> typing(chatOf(request), request.bool("typing") == true, request.bool("recording") == true)
         "chatSet" -> chatSet(request)
         "clearChat" -> {
             repo.clearChat(chatOf(request))
@@ -259,8 +259,11 @@ internal class DesktopApi(
         // Nicht am Text „online“ festmachen – der ist übersetzt.
         val online = keys.filter { PresenceText.isOnline(it, presence, s) }.toSet()
         val admin = repo.adminGroups().first().mapTo(HashSet()) { it.id }
+        // Wer in einer Gruppe tippt, tippt nicht im Einzelchat (wie in der Chatliste der App).
+        val typingPeers = typing.filterValues { it.groupId == null }.keys
         val typingGroups = typing.values.mapNotNull { it.groupId }.toSet()
-        return JsonArray(rows.map { chatJson(session, it, contacts, status, online, typing.keys, typingGroups, admin) })
+        val recording = typing.filterValues { it.recording }.let { r -> r.filterValues { it.groupId == null }.keys + r.values.mapNotNull { it.groupId } }
+        return JsonArray(rows.map { chatJson(session, it, contacts, status, online, typingPeers, typingGroups, recording, admin) })
     }
 
     private fun chatJson(
@@ -271,6 +274,7 @@ internal class DesktopApi(
         online: Set<String>,
         typingPeers: Set<String>,
         typingGroups: Set<String>,
+        recording: Set<String>,
         admin: Set<String>,
     ): JsonObject {
         val c = row.conversation
@@ -298,6 +302,7 @@ internal class DesktopApi(
             "online" to (!group && c.peerKey in online),
             "status" to (if (group) null else status[c.peerKey]?.takeIf { it.isNotEmpty() }),
             "typing" to (if (group) c.id in typingGroups else c.peerKey in typingPeers),
+            "recording" to (if (group) c.id in recording else c.peerKey in recording),
             "peerKey" to c.peerKey,
             "disappearing" to c.disappearingMs,
             "active" to c.active,
@@ -708,8 +713,8 @@ internal class DesktopApi(
 
     // ---------------------------------------------------------------- Chats
 
-    /** Tipp-Signal wie in der App: nie als Pseudonym und nur, wenn eingeschaltet. */
-    private suspend fun typing(chat: String, typing: Boolean): JsonObject {
+    /** Tipp- bzw. Aufnahme-Signal wie in der App: nie als Pseudonym und nur, wenn eingeschaltet. */
+    private suspend fun typing(chat: String, typing: Boolean, recording: Boolean): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         if (conv.selfKey != null || !settings.settings.value.typingIndicators) return obj()
         val group = conv.type == ConversationType.GROUP
@@ -718,7 +723,7 @@ internal class DesktopApi(
         } else {
             listOfNotNull(conv.peerKey)
         }
-        if (recipients.isNotEmpty()) engine.sendTyping(recipients, conv.id.takeIf { group }, typing)
+        if (recipients.isNotEmpty()) engine.sendTyping(recipients, conv.id.takeIf { group }, typing, recording)
         return obj()
     }
 

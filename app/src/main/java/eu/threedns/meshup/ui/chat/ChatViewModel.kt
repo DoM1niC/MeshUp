@@ -166,26 +166,28 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         val (peers, typing, presence, settings, _) = live
         val isGroup = conv?.type == ConversationType.GROUP
         if (isGroup) {
-            val typers = typing.filter { it.value.groupId == conversationId }.keys
+            val active = typing.filter { it.value.groupId == conversationId }
+            val recorders = active.filter { it.value.recording }.keys
+            val typers = active.keys - recorders
+            val nameOf = { k: String -> members.firstOrNull { it.memberKey == k }?.name ?: Strings.get(R.string.chat_someone) }
             val names = members.filter { !c.identities.isMine(it.memberKey) }.map { m -> m.name.ifBlank { "~" + m.memberKey.take(8) } }
             val subtitle = when {
                 conv?.active == false && conv.groupVersion == 0L -> Strings.get(R.string.chat_header_waiting)
                 conv?.active == false && conv.groupVersion == -1L -> Strings.get(R.string.chat_header_rejected)
                 conv?.active == false -> Strings.get(R.string.chat_header_not_member)
-                typers.isNotEmpty() -> Strings.plural(
-                    R.plurals.chat_header_group_typing,
-                    typers.size,
-                    typers.joinToString { k -> members.firstOrNull { it.memberKey == k }?.name ?: Strings.get(R.string.chat_someone) },
-                )
+                // Wie bei WhatsApp: Aufnehmen hat Vorrang vor Tippen.
+                recorders.isNotEmpty() -> Strings.plural(R.plurals.chat_header_group_recording, recorders.size, recorders.joinToString { nameOf(it) })
+                typers.isNotEmpty() -> Strings.plural(R.plurals.chat_header_group_typing, typers.size, typers.joinToString { nameOf(it) })
                 else -> (names + Strings.get(R.string.chat_you)).joinToString()
             }
-            val someoneTyping = conv?.active != false && typers.isNotEmpty()
+            val someoneTyping = conv?.active != false && active.isNotEmpty()
             ChatHeader(conv?.title ?: Strings.get(R.string.chat_group), subtitle, conv?.avatarPath, true, false, null, typing = someoneTyping)
         } else {
             val key = conv?.peerKey
             val link = peers.firstOrNull { it.key == key }
             val peerTyping = key != null && typing[key]?.groupId == null && typing.containsKey(key)
             val subtitle = when {
+                peerTyping && typing[key]?.recording == true -> Strings.get(R.string.chat_header_recording)
                 peerTyping -> Strings.get(R.string.chat_header_typing)
                 else -> eu.threedns.meshup.ui.components.PresenceText.status(key, contact, presence, settings)
             }
@@ -419,13 +421,42 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     // ---------------------------------------------------------------- Sprachnachrichten
 
+    private var recordingSignal: Job? = null
+
     fun startRecording(onLimit: () -> Unit): Boolean {
         c.voicePlayer.stop()
-        return c.voiceRecorder.start(viewModelScope, onLimit)
+        val started = c.voiceRecorder.start(viewModelScope, onLimit)
+        if (started) announceRecording()
+        return started
+    }
+
+    /**
+     * Wie „schreibt …“: Solange aufgenommen wird, sieht die Gegenseite „nimmt Sprachnachricht auf …“.
+     * Das Signal läuft nach 6 s ab, deshalb alle 3 s erneut. Nie als Pseudonym, nur wenn eingeschaltet.
+     */
+    private fun announceRecording() {
+        if (conversation.value?.selfKey != null || !c.settings.settings.value.typingIndicators) return
+        recordingSignal?.cancel()
+        recordingSignal = viewModelScope.launch {
+            while (c.voiceRecorder.isRecording) {
+                val recipients = recipients()
+                if (recipients.isNotEmpty()) c.engine.sendTyping(recipients, groupId(), typing = true, recording = true)
+                delay(RECORDING_SIGNAL_MS)
+            }
+        }
+    }
+
+    private fun endRecordingSignal() {
+        val job = recordingSignal ?: return
+        recordingSignal = null
+        job.cancel()
+        lastTypingSent = 0
+        c.engine.sendTyping(recipients(), groupId(), false)
     }
 
     /** send = false verwirft die Aufnahme. */
     fun stopRecording(send: Boolean, replyTo: String?) {
+        endRecordingSignal()
         if (!send) {
             c.voiceRecorder.cancel()
             return
@@ -564,6 +595,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     companion object {
         private const val PAGE = 150
+        private const val RECORDING_SIGNAL_MS = 3_000L
         private const val LINK_PREVIEW_AGENT = "Mozilla/5.0 (compatible; MeshUp-Linkvorschau/0.1; +https://git.3dns.eu/dom1nic/meshup)"
     }
 }

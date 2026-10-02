@@ -548,7 +548,7 @@ function renderChatList() {
   list.replaceChildren(
     ...chats.map((c) => {
       const preview = c.typing
-        ? h('span', { class: 'typing' }, t('typing'))
+        ? h('span', { class: 'typing' }, c.recording ? t('recording_audio') : t('typing'))
         : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, c.lastText || '')];
       const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, c.group), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
       return h(
@@ -601,7 +601,7 @@ function renderConversation() {
     conv.replaceChildren(welcome());
     return;
   }
-  const status = chat?.typing ? t('typing') : chat?.group ? t('group') : chat?.status || '';
+  const status = chat?.typing ? (chat.recording ? t('recording_audio') : t('typing')) : chat?.group ? t('group') : chat?.status || '';
   const head = h(
     'div',
     { class: 'conv-head' },
@@ -640,7 +640,7 @@ function updateConversationHead() {
   const head = conv?.querySelector('.conv-head');
   if (!head) return;
   const chat = currentChat();
-  const status = chat?.typing ? t('typing') : chat?.group ? t('group') : chat?.status || '';
+  const status = chat?.typing ? (chat.recording ? t('recording_audio') : t('typing')) : chat?.group ? t('group') : chat?.status || '';
   const who = head.querySelector('.who');
   who?.replaceChildren(h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null);
 }
