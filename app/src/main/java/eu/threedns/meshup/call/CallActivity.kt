@@ -199,7 +199,12 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
                 Text("über ${it.label}", color = Color(0xFF8696A0), fontSize = 13.sp)
             }
             Spacer(Modifier.weight(1f))
-            PulsingAvatar(s.avatarPath, pulse = s.phase == CallPhase.INCOMING || s.phase == CallPhase.RINGING || s.phase == CallPhase.CALLING)
+            PulsingAvatar(
+                s.avatarPath,
+                name = s.name,
+                colorKey = s.peerKey,
+                pulse = s.phase == CallPhase.INCOMING || s.phase == CallPhase.RINGING || s.phase == CallPhase.CALLING,
+            )
             Spacer(Modifier.weight(1f))
 
             if (s.phase == CallPhase.INCOMING) {
@@ -238,19 +243,22 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
     }
 }
 
+/** Profilbild; solange es klingelt, pulsiert ein Ring in 3DNS-Blau darum – im Gespräch nicht mehr. */
 @Composable
-private fun PulsingAvatar(path: String?, pulse: Boolean) {
-    val transition = rememberInfiniteTransition(label = "pulse")
-    val scale by transition.animateFloat(1f, if (pulse) 1.12f else 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "s")
-    Box(contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .size(200.dp)
-                .scale(scale)
-                .clip(CircleShape)
-                .background(Color(0x2225D366)),
-        )
-        Avatar(path, 160.dp)
+private fun PulsingAvatar(path: String?, name: String, colorKey: String, pulse: Boolean) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(200.dp)) {
+        if (pulse) {
+            val transition = rememberInfiniteTransition(label = "pulse")
+            val scale by transition.animateFloat(1f, 1.12f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "s")
+            Box(
+                Modifier
+                    .size(200.dp)
+                    .scale(scale)
+                    .clip(CircleShape)
+                    .background(Azure.A300.copy(alpha = 0.16f)),
+            )
+        }
+        Avatar(path, 160.dp, name = name, colorKey = colorKey)
     }
 }
 
