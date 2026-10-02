@@ -18,9 +18,11 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
+import eu.threedns.meshup.R
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
@@ -48,7 +50,7 @@ fun QrCodeWithAvatar(content: String, avatarPath: String?, size: Dp, color: Colo
             .padding(8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Image(image, contentDescription = "QR-Code", filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
+        Image(image, contentDescription = stringResource(R.string.components_qr_code), filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
         Avatar(
             avatarPath,
             size * 0.2f,

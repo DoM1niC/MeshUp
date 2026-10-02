@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +82,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.crypto.SafetyNumber
 import eu.threedns.meshup.crypto.hexToBytes
@@ -102,6 +105,7 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.MediaGallery
 import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
 
@@ -157,7 +161,7 @@ fun ContactInfoScreen(key: String) {
                         Text(name, fontSize = 26.sp, textAlign = TextAlign.Center)
                         if (contact?.verified == true) {
                             Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Outlined.Verified, "Verifiziert", tint = MeshTheme.chat.online, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Outlined.Verified, stringResource(R.string.contacts_verified), tint = MeshTheme.chat.online, modifier = Modifier.size(22.dp))
                         }
                     }
                     if (contact?.alias != null && contact?.name?.isNotBlank() == true && contact?.alias != contact?.name) {
@@ -174,15 +178,15 @@ fun ContactInfoScreen(key: String) {
                         Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                     if (link != null) {
-                        Text("In der Nähe · ${link.transport.label}", color = MeshTheme.chat.online, style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.contacts_nearby_via, link.transport.label), color = MeshTheme.chat.online, style = MaterialTheme.typography.bodySmall)
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        PillAction(Icons.AutoMirrored.Outlined.Chat, "Nachricht") {
+                        PillAction(Icons.AutoMirrored.Outlined.Chat, stringResource(R.string.contacts_message)) {
                             scope.launch { nav.openChat(repo.startChat(key)) }
                         }
-                        PillAction(Icons.Outlined.Call, "Anrufen") { call() }
-                        PillAction(Icons.Outlined.Search, "Suchen") {
+                        PillAction(Icons.Outlined.Call, stringResource(R.string.contacts_call)) { call() }
+                        PillAction(Icons.Outlined.Search, stringResource(R.string.contacts_search)) {
                             scope.launch { nav.open(Chat(repo.startChat(key), search = true)) }
                         }
                     }
@@ -190,10 +194,10 @@ fun ContactInfoScreen(key: String) {
                 }
 
                 if (!contact?.about.isNullOrBlank()) {
-                    InfoRow(Icons.Outlined.Info, contact?.about ?: "", "Info")
+                    InfoRow(Icons.Outlined.Info, contact?.about ?: "", stringResource(R.string.contacts_about))
                 }
                 if (contact?.saved != true) {
-                    InfoRow(Icons.Outlined.PersonAdd, "Zu Kontakten hinzufügen", tint = MaterialTheme.colorScheme.primary) {
+                    InfoRow(Icons.Outlined.PersonAdd, stringResource(R.string.contacts_add_to_contacts), tint = MaterialTheme.colorScheme.primary) {
                         scope.launch { repo.addContact(key, contact?.name ?: "", verified = false) }
                     }
                 }
@@ -203,22 +207,27 @@ fun ContactInfoScreen(key: String) {
                     if (m.kind == MessageKind.IMAGE) m.mediaPath?.let { nav.open(ImageViewer(it, name, m.id)) } else nav.open(MediaGallery(key, name))
                 }
 
-                InfoSwitch(Icons.Outlined.NotificationsOff, "Stummschalten", "Keine Benachrichtigungen aus diesem Chat", conversation?.muted == true) { muted ->
+                InfoSwitch(
+                    Icons.Outlined.NotificationsOff,
+                    stringResource(R.string.contacts_mute),
+                    stringResource(R.string.contacts_mute_subtitle),
+                    conversation?.muted == true,
+                ) { muted ->
                     scope.launch {
                         repo.ensureDirectConversation(key)
                         repo.setMuted(key, muted)
                     }
                 }
-                InfoRow(Icons.Outlined.Lock, "Verschlüsselung", "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt. Tippe zum Verifizieren.") {
+                InfoRow(Icons.Outlined.Lock, stringResource(R.string.contacts_encryption), stringResource(R.string.contacts_encryption_subtitle)) {
                     safetyDialog = true
                 }
-                InfoRow(Icons.Outlined.Timer, "Selbstlöschende Nachrichten", ChatRepository.timerLabel(conversation?.disappearingMs ?: 0)) {
+                InfoRow(Icons.Outlined.Timer, stringResource(R.string.contacts_disappearing_messages), ChatRepository.timerLabel(conversation?.disappearingMs ?: 0)) {
                     timerDialog = true
                 }
                 val favorite = conversation?.favorite == true
                 InfoRow(
                     if (favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                    if (favorite) "Aus Favoriten entfernen" else "Zu Favoriten hinzufügen",
+                    stringResource(if (favorite) R.string.contacts_remove_from_favorites else R.string.contacts_add_to_favorites),
                 ) {
                     scope.launch {
                         repo.ensureDirectConversation(key)
@@ -227,12 +236,23 @@ fun ContactInfoScreen(key: String) {
                 }
                 Divider()
 
-                SectionLabel(if (groups.isEmpty()) "Keine gemeinsamen Gruppen" else "${groups.size} gemeinsame ${if (groups.size == 1) "Gruppe" else "Gruppen"}")
-                InfoRow(Icons.Outlined.Groups, "Gruppe mit $name erstellen", circle = true) {
+                SectionLabel(
+                    if (groups.isEmpty()) {
+                        stringResource(R.string.contacts_no_common_groups)
+                    } else {
+                        pluralStringResource(R.plurals.contacts_common_groups, groups.size, groups.size)
+                    },
+                )
+                InfoRow(Icons.Outlined.Groups, stringResource(R.string.contacts_create_group_with, name), circle = true) {
                     nav.open(SelectMembers(preselected = listOf(key)))
                 }
                 if (adminGroups.any { g -> groups.none { it.id == g.id } }) {
-                    InfoRow(Icons.Outlined.GroupAdd, "Zu Gruppen hinzufügen", "Füge diesen Kontakt Gruppen hinzu, in denen du Admin bist.", circle = true) {
+                    InfoRow(
+                        Icons.Outlined.GroupAdd,
+                        stringResource(R.string.contacts_add_to_groups),
+                        stringResource(R.string.contacts_add_to_groups_subtitle),
+                        circle = true,
+                    ) {
                         addToGroup = true
                     }
                 }
@@ -246,18 +266,22 @@ fun ContactInfoScreen(key: String) {
                     ) {
                         Avatar(g.avatarPath, 44.dp, group = true)
                         Spacer(Modifier.width(18.dp))
-                        Text(g.title ?: "Gruppe", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(g.title ?: stringResource(R.string.contacts_group), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Divider()
 
                 val danger = MaterialTheme.colorScheme.error
-                InfoRow(Icons.Outlined.DeleteSweep, "Chat leeren", tint = danger) { confirmClear = true }
-                InfoRow(Icons.Outlined.Block, if (contact?.blocked == true) "$name freigeben" else "$name blockieren", tint = danger) {
+                InfoRow(Icons.Outlined.DeleteSweep, stringResource(R.string.contacts_clear_chat), tint = danger) { confirmClear = true }
+                InfoRow(
+                    Icons.Outlined.Block,
+                    stringResource(if (contact?.blocked == true) R.string.contacts_unblock_name else R.string.contacts_block_name, name),
+                    tint = danger,
+                ) {
                     if (contact?.blocked == true) scope.launch { repo.setBlocked(key, false) } else confirmBlock = true
                 }
                 if (contact?.saved == true) {
-                    InfoRow(Icons.Outlined.PersonRemove, "Kontakt löschen", tint = danger) { scope.launch { repo.deleteContact(key) } }
+                    InfoRow(Icons.Outlined.PersonRemove, stringResource(R.string.contacts_delete_contact), tint = danger) { scope.launch { repo.deleteContact(key) } }
                 }
                 Spacer(Modifier.height(32.dp))
             }
@@ -270,11 +294,11 @@ fun ContactInfoScreen(key: String) {
                 onBack = { nav.back() },
             ) {
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.contacts_menu)) }
                     MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (contact?.saved == true) DropdownMenuItem(text = { Text("Namen ändern") }, onClick = { menu = false; rename = true })
-                        DropdownMenuItem(text = { Text("Verifizieren") }, onClick = { menu = false; nav.open(AddContact(verifyKey = key)) })
-                        DropdownMenuItem(text = { Text("Chat öffnen") }, onClick = { menu = false; scope.launch { nav.openChat(repo.startChat(key)) } })
+                        if (contact?.saved == true) DropdownMenuItem(text = { Text(stringResource(R.string.contacts_edit_name)) }, onClick = { menu = false; rename = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.contacts_verify)) }, onClick = { menu = false; nav.open(AddContact(verifyKey = key)) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.contacts_open_chat)) }, onClick = { menu = false; scope.launch { nav.openChat(repo.startChat(key)) } })
                     }
                 }
             }
@@ -286,10 +310,10 @@ fun ContactInfoScreen(key: String) {
         var value by remember { mutableStateOf(contact?.alias ?: contact?.name ?: "") }
         AlertDialog(
             onDismissRequest = { rename = false },
-            title = { Text("Namen ändern") },
+            title = { Text(stringResource(R.string.contacts_edit_name)) },
             text = {
                 Column {
-                    Text("Nur für dich sichtbar.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.contacts_only_visible_to_you), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(value = value, onValueChange = { value = it.take(64) }, singleLine = true)
                 }
@@ -298,16 +322,16 @@ fun ContactInfoScreen(key: String) {
                 TextButton(onClick = {
                     scope.launch { repo.renameContact(key, value) }
                     rename = false
-                }) { Text("Speichern") }
+                }) { Text(stringResource(R.string.contacts_save)) }
             },
-            dismissButton = { TextButton(onClick = { rename = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { rename = false }) { Text(stringResource(R.string.contacts_cancel)) } },
         )
     }
     if (confirmBlock) {
         AlertDialog(
             onDismissRequest = { confirmBlock = false },
-            title = { Text("$name blockieren?") },
-            text = { Text("Blockierte Kontakte können dich nicht mehr anrufen oder dir Nachrichten senden. Nachrichten für andere leitet dein Gerät weiterhin weiter.") },
+            title = { Text(stringResource(R.string.contacts_block_title, name)) },
+            text = { Text(stringResource(R.string.contacts_block_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -315,35 +339,34 @@ fun ContactInfoScreen(key: String) {
                         container.engine.disconnect(key)
                     }
                     confirmBlock = false
-                }) { Text("Blockieren", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.contacts_block), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text(stringResource(R.string.contacts_cancel)) } },
         )
     }
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Chat leeren?") },
-            text = { Text("Alle Nachrichten und Medien dieses Chats werden von diesem Gerät gelöscht.") },
+            title = { Text(stringResource(R.string.contacts_clear_chat_title)) },
+            text = { Text(stringResource(R.string.contacts_clear_chat_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch { repo.clearChat(key) }
                     confirmClear = false
-                }) { Text("Leeren", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.contacts_clear), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.contacts_cancel)) } },
         )
     }
     if (safetyDialog) {
         val safety = remember(key) { SafetyNumber.of(container.myKey, key) }
         AlertDialog(
             onDismissRequest = { safetyDialog = false },
-            title = { Text("Verschlüsselung") },
+            title = { Text(stringResource(R.string.contacts_encryption)) },
             text = {
                 Column {
                     Text(
-                        "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt. Vergleicht diese Sicherheitsnummer " +
-                            "oder scannt gegenseitig eure QR-Codes, um sicherzugehen.",
+                        stringResource(R.string.contacts_safety_text),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Spacer(Modifier.height(12.dp))
@@ -356,9 +379,9 @@ fun ContactInfoScreen(key: String) {
                 TextButton(onClick = {
                     safetyDialog = false
                     nav.open(AddContact(verifyKey = key))
-                }) { Text("Code scannen") }
+                }) { Text(stringResource(R.string.contacts_scan_code)) }
             },
-            dismissButton = { TextButton(onClick = { safetyDialog = false }) { Text("Schließen") } },
+            dismissButton = { TextButton(onClick = { safetyDialog = false }) { Text(stringResource(R.string.contacts_close)) } },
         )
     }
     if (timerDialog) {
@@ -379,7 +402,7 @@ fun ContactInfoScreen(key: String) {
         val candidates = adminGroups.filter { g -> groups.none { it.id == g.id } }
         AlertDialog(
             onDismissRequest = { addToGroup = false },
-            title = { Text("Zu Gruppe hinzufügen") },
+            title = { Text(stringResource(R.string.contacts_add_to_group)) },
             text = {
                 Column {
                     candidates.forEach { g ->
@@ -391,7 +414,7 @@ fun ContactInfoScreen(key: String) {
                                     addToGroup = false
                                     scope.launch {
                                         repo.addMembers(g.id, listOf(key))
-                                        snackbar.showSnackbar("$name zu „${g.title}“ hinzugefügt")
+                                        snackbar.showSnackbar(Strings.get(R.string.contacts_added_to_group, name, g.title.toString()))
                                     }
                                 }
                                 .padding(vertical = 8.dp),
@@ -399,12 +422,12 @@ fun ContactInfoScreen(key: String) {
                         ) {
                             Avatar(g.avatarPath, 40.dp, group = true)
                             Spacer(Modifier.width(12.dp))
-                            Text(g.title ?: "Gruppe")
+                            Text(g.title ?: stringResource(R.string.contacts_group))
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { addToGroup = false }) { Text("Abbrechen") } },
+            confirmButton = { TextButton(onClick = { addToGroup = false }) { Text(stringResource(R.string.contacts_cancel)) } },
         )
     }
 }
@@ -428,7 +451,7 @@ fun ProfileTopBar(
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.contacts_back)) }
         if (compact) {
             Avatar(avatarPath, 36.dp, group = group, name = title, colorKey = colorKey)
             Spacer(Modifier.width(12.dp))
@@ -468,7 +491,7 @@ fun ProfileHeader(
                     .background(Brush.linearGradient(listOf(colors.unreadBadge, colors.unreadBadge.copy(alpha = 0.55f))))
                     .clickable(onClick = onBannerClick),
             ) {
-                if (banner != null) Image(banner, "Banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (banner != null) Image(banner, stringResource(R.string.contacts_banner), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -597,8 +620,8 @@ fun MediaStrip(thumbs: List<MessageEntity>, total: Int, onAll: () -> Unit, onOpe
             .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Medien, Links und Doks", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Text(if (total > 0) "$total" else "Keine", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.contacts_media_links_docs), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(if (total > 0) "$total" else stringResource(R.string.contacts_none), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (thumbs.isNotEmpty()) {

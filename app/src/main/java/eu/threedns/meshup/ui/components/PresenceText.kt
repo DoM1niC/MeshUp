@@ -1,10 +1,12 @@
 package eu.threedns.meshup.ui.components
 
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.AppSettings
 import eu.threedns.meshup.data.OnlineVisibility
 import eu.threedns.meshup.data.Visibility
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.mesh.PeerPresence
+import eu.threedns.meshup.util.Strings
 
 /**
  * Online-Status anderer — wie bei WhatsApp gegenseitig: Wer den eigenen Zuletzt-online-Status
@@ -21,7 +23,7 @@ object PresenceText {
 
     /** „online“, „zuletzt online heute um 14:32“ oder leer, wenn unbekannt oder verborgen. */
     fun status(key: String?, contact: ContactEntity?, presence: Map<String, PeerPresence>, s: AppSettings): String = when {
-        isOnline(key, presence, s) -> "online"
+        isOnline(key, presence, s) -> Strings.get(R.string.components_online)
         canSeeLastSeen(s) -> Format.lastSeen(contact?.lastSeen ?: 0)
         else -> ""
     }

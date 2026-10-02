@@ -50,9 +50,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.CallRow
 import eu.threedns.meshup.ui.nav.AddContact
 import eu.threedns.meshup.ui.nav.NewChat
+import eu.threedns.meshup.util.Strings
 
 /** Aufeinanderfolgende gleiche Anrufe mit derselben Person — WhatsApp zeigt sie als „Name (2)“. */
 private class CallGroup(val row: CallRow, val count: Int)
@@ -75,10 +78,10 @@ private fun callTime(time: Long): String {
     val now = java.util.Calendar.getInstance()
     val then = java.util.Calendar.getInstance().apply { timeInMillis = time }
     val clock = Format.time(time)
-    if (Format.isSameDay(time, now.timeInMillis)) return "Heute, $clock"
-    if (Format.isSameDay(time, now.timeInMillis - 24 * 3600_000L)) return "Gestern, $clock"
-    val pattern = if (then.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR)) "d. MMMM" else "d. MMMM yyyy"
-    return java.text.SimpleDateFormat(pattern, java.util.Locale.GERMANY).format(java.util.Date(time)) + ", " + clock
+    if (Format.isSameDay(time, now.timeInMillis)) return Strings.get(R.string.home_call_today, clock)
+    if (Format.isSameDay(time, now.timeInMillis - 24 * 3600_000L)) return Strings.get(R.string.home_call_yesterday, clock)
+    val withYear = then.get(java.util.Calendar.YEAR) != now.get(java.util.Calendar.YEAR)
+    return Format.date(time, withYear) + ", " + clock
 }
 
 @Composable
@@ -98,14 +101,14 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                QuickCall(Icons.Outlined.Call, "Anrufen") { nav.open(NewChat(forCall = true)) }
-                QuickCall(Icons.Outlined.QrCodeScanner, "Hinzufügen") { nav.open(AddContact(scan = true)) }
-                QuickCall(Icons.Outlined.QrCode2, "Mein Code") { nav.open(AddContact(scan = false)) }
+                QuickCall(Icons.Outlined.Call, stringResource(R.string.home_call)) { nav.open(NewChat(forCall = true)) }
+                QuickCall(Icons.Outlined.QrCodeScanner, stringResource(R.string.home_add)) { nav.open(AddContact(scan = true)) }
+                QuickCall(Icons.Outlined.QrCode2, stringResource(R.string.home_my_code)) { nav.open(AddContact(scan = false)) }
             }
         }
         item {
             Text(
-                "Letzte",
+                stringResource(R.string.home_recent),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp),
@@ -114,7 +117,7 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
         if (calls.isEmpty()) {
             item {
                 Text(
-                    "Noch keine Anrufe. Anrufe laufen direkt von Gerät zu Gerät, wenn ihr per WLAN oder Bluetooth verbunden seid.",
+                    stringResource(R.string.home_no_calls),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -162,7 +165,7 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 IconButton(onClick = { vm.startCall(call.peerKey)?.let(onMessage) }) {
                     Icon(
                         Icons.Outlined.Call,
-                        "Anrufen",
+                        stringResource(R.string.home_call),
                         tint = if (call.peerKey in online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                 }

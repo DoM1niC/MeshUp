@@ -12,7 +12,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import eu.threedns.meshup.MeshUpApp
+import eu.threedns.meshup.R
 import eu.threedns.meshup.notifications.Notifier
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
 /**
@@ -31,7 +33,7 @@ class CallService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val notification = notifier.ongoingCallNotification(s.name.ifBlank { "Anruf" }, s.avatarPath, s.connectedAt, statusText(s))
+        val notification = notifier.ongoingCallNotification(s.name.ifBlank { Strings.get(R.string.call_call) }, s.avatarPath, s.connectedAt, statusText(s))
         val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
         if (micGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -49,7 +51,12 @@ class CallService : LifecycleService() {
                     if (state == null) {
                         stopSelf()
                     } else {
-                        val n = notifier.ongoingCallNotification(state.name.ifBlank { "Anruf" }, state.avatarPath, state.connectedAt, statusText(state))
+                        val n = notifier.ongoingCallNotification(
+                            state.name.ifBlank { Strings.get(R.string.call_call) },
+                            state.avatarPath,
+                            state.connectedAt,
+                            statusText(state),
+                        )
                         notifier.post(Notifier.ID_ONGOING_CALL, n)
                     }
                 }
@@ -61,12 +68,12 @@ class CallService : LifecycleService() {
     private var observing = false
 
     private fun statusText(s: CallState): String = when (s.phase) {
-        CallPhase.CALLING -> "Verbinde …"
-        CallPhase.RINGING -> "Klingelt …"
-        CallPhase.INCOMING -> "Eingehender Anruf"
-        CallPhase.CONNECTED -> "Ende-zu-Ende-verschlüsselter Sprachanruf"
-        CallPhase.RECONNECTING -> "Verbindung wird wiederhergestellt …"
-        CallPhase.ENDED -> s.endReason ?: "Anruf beendet"
+        CallPhase.CALLING -> Strings.get(R.string.call_connecting)
+        CallPhase.RINGING -> Strings.get(R.string.call_ringing)
+        CallPhase.INCOMING -> Strings.get(R.string.call_incoming)
+        CallPhase.CONNECTED -> Strings.get(R.string.call_ongoing_e2e)
+        CallPhase.RECONNECTING -> Strings.get(R.string.call_reconnecting)
+        CallPhase.ENDED -> s.endReason ?: Strings.get(R.string.call_ended)
     }
 
     override fun onDestroy() {

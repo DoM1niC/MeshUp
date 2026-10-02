@@ -41,10 +41,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.R
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.contact.ContactCard
 import eu.threedns.meshup.data.displayName
@@ -56,6 +59,7 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
 /** Kontaktauswahl — für einen neuen Chat oder einen Anruf. */
@@ -73,11 +77,15 @@ fun NewChatScreen(forCall: Boolean) {
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.contacts_back)) } },
                 title = {
                     Column {
-                        Text(if (forCall) "Anruf starten" else "Kontakt auswählen")
-                        Text("${contacts.size} Kontakte", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(if (forCall) R.string.contacts_start_call else R.string.contacts_select_contact))
+                        Text(
+                            pluralStringResource(R.plurals.contacts_count, contacts.size, contacts.size),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 },
             )
@@ -86,14 +94,22 @@ fun NewChatScreen(forCall: Boolean) {
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (!forCall) {
-                item { ActionRow(Icons.Filled.Group, "Neue Gruppe") { nav.replace(SelectMembers()) } }
-                item { ActionRow(Icons.Filled.PersonAdd, "Kontakt hinzufügen", "QR-Code, NFC oder Einladung") { nav.replace(AddContact(scan = true)) } }
-                item { ActionRow(Icons.Filled.QrCode2, "Mein QR-Code") { nav.replace(AddContact(scan = false)) } }
-                item { ActionRow(Icons.Filled.Share, "Freunde einladen", "Einladungslink teilen") { shareInvitation(context, container) } }
+                item { ActionRow(Icons.Filled.Group, stringResource(R.string.contacts_new_group)) { nav.replace(SelectMembers()) } }
+                item {
+                    ActionRow(Icons.Filled.PersonAdd, stringResource(R.string.contacts_add_contact), stringResource(R.string.contacts_add_contact_subtitle)) {
+                        nav.replace(AddContact(scan = true))
+                    }
+                }
+                item { ActionRow(Icons.Filled.QrCode2, stringResource(R.string.contacts_my_qr_code)) { nav.replace(AddContact(scan = false)) } }
+                item {
+                    ActionRow(Icons.Filled.Share, stringResource(R.string.contacts_invite_friends), stringResource(R.string.contacts_share_invite_link)) {
+                        shareInvitation(context, container)
+                    }
+                }
             }
             item {
                 Text(
-                    "Kontakte",
+                    stringResource(R.string.contacts_contacts),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
@@ -102,8 +118,7 @@ fun NewChatScreen(forCall: Boolean) {
             if (contacts.isEmpty()) {
                 item {
                     Text(
-                        "Noch keine Kontakte. Scanne den QR-Code eines Freundes, haltet die Handys per NFC aneinander " +
-                            "oder schickt euch einen Einladungslink.",
+                        stringResource(R.string.contacts_no_contacts),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
@@ -151,11 +166,11 @@ fun NewChatScreen(forCall: Boolean) {
                             Text(c.displayName(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (c.verified) {
                                 Spacer(Modifier.width(4.dp))
-                                Icon(Icons.Outlined.Verified, "Verifiziert", Modifier.size(16.dp), tint = MeshTheme.chat.online)
+                                Icon(Icons.Outlined.Verified, stringResource(R.string.contacts_verified), Modifier.size(16.dp), tint = MeshTheme.chat.online)
                             }
                         }
                         Text(
-                            c.about.ifBlank { if (c.key in online) "In der Nähe" else "Hey, ich nutze MeshUp!" },
+                            c.about.ifBlank { stringResource(if (c.key in online) R.string.contacts_nearby else R.string.contacts_default_about) },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -199,5 +214,5 @@ fun shareInvitation(context: Context, container: AppContainer) {
     val intent = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, myCard(container).toInvitation())
-    context.startActivity(Intent.createChooser(intent, "Einladung teilen"))
+    context.startActivity(Intent.createChooser(intent, Strings.get(R.string.contacts_share_invitation)))
 }

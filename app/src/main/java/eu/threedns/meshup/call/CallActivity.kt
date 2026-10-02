@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +69,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import eu.threedns.meshup.MeshUpApp
+import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.AudioRoute
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
@@ -165,12 +167,12 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
         }
     }
     val status = when (s.phase) {
-        CallPhase.CALLING -> "Verbinde …"
-        CallPhase.RINGING -> "Klingelt …"
-        CallPhase.INCOMING -> "Eingehender Sprachanruf"
+        CallPhase.CALLING -> stringResource(R.string.call_connecting)
+        CallPhase.RINGING -> stringResource(R.string.call_ringing)
+        CallPhase.INCOMING -> stringResource(R.string.call_incoming_voice)
         CallPhase.CONNECTED -> Format.duration(((now - (s.connectedAt ?: now))).toInt())
-        CallPhase.RECONNECTING -> "Verbindung wird wiederhergestellt …"
-        CallPhase.ENDED -> s.endReason ?: "Anruf beendet"
+        CallPhase.RECONNECTING -> stringResource(R.string.call_reconnecting)
+        CallPhase.ENDED -> s.endReason ?: stringResource(R.string.call_ended)
     }
 
     Box(
@@ -189,7 +191,7 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp), tint = Color(0xFF8696A0))
                 Spacer(Modifier.width(6.dp))
-                Text("Ende-zu-Ende-verschlüsselt", color = Color(0xFF8696A0), fontSize = 13.sp)
+                Text(stringResource(R.string.call_e2e_encrypted), color = Color(0xFF8696A0), fontSize = 13.sp)
             }
             Spacer(Modifier.height(24.dp))
             Text(s.name.ifBlank { "…" }, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
@@ -197,7 +199,7 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
             Text(status, color = Color(0xFFD1D7DB), fontSize = 17.sp)
             s.transport?.let {
                 Spacer(Modifier.height(4.dp))
-                Text("über ${it.label}", color = Color(0xFF8696A0), fontSize = 13.sp)
+                Text(stringResource(R.string.call_via, it.label), color = Color(0xFF8696A0), fontSize = 13.sp)
             }
             Spacer(Modifier.weight(1f))
             PulsingAvatar(
@@ -210,8 +212,8 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
 
             if (s.phase == CallPhase.INCOMING) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    BigButton(Icons.Filled.CallEnd, "Ablehnen", Color(0xFFEA0038)) { manager.decline() }
-                    BigButton(Icons.Filled.Call, "Annehmen", Color(0xFF25D366), onClick = onAccept)
+                    BigButton(Icons.Filled.CallEnd, stringResource(R.string.call_decline), Color(0xFFEA0038)) { manager.decline() }
+                    BigButton(Icons.Filled.Call, stringResource(R.string.call_accept), Color(0xFF25D366), onClick = onAccept)
                 }
             } else {
                 Row(
@@ -226,7 +228,7 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
                     RouteButton(s, manager)
                     ToggleButton(
                         icon = if (s.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                        label = if (s.muted) "Stumm" else "Mikrofon",
+                        label = stringResource(if (s.muted) R.string.call_muted else R.string.call_microphone),
                         active = s.muted,
                     ) { manager.toggleMute() }
                     Box(
@@ -236,7 +238,7 @@ private fun CallScreen(manager: CallManager, onAccept: () -> Unit) {
                             .background(Color(0xFFEA0038))
                             .clickable(enabled = s.phase != CallPhase.ENDED) { manager.hangUp() },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.CallEnd, "Auflegen", tint = Color.White, modifier = Modifier.size(30.dp)) }
+                    ) { Icon(Icons.Filled.CallEnd, stringResource(R.string.call_hang_up), tint = Color.White, modifier = Modifier.size(30.dp)) }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -306,7 +308,7 @@ private fun RouteButton(s: CallState, manager: CallManager) {
     Box {
         ToggleButton(
             icon = routeIcon(s.route),
-            label = s.routes.firstOrNull { it.route == s.route }?.label ?: "Audio",
+            label = s.routes.firstOrNull { it.route == s.route }?.label ?: stringResource(R.string.call_audio),
             active = s.route == AudioRoute.SPEAKER,
         ) { if (extended) menu = true else manager.toggleSpeaker() }
         MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

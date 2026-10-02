@@ -11,6 +11,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import androidx.annotation.RequiresApi
+import eu.threedns.meshup.R
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -156,10 +158,10 @@ class AudioRouter(private val context: Context) {
         // Vor Android 12 tauchen Hörmuscheln nicht in der Ausgabeliste auf; Telefonie-Hardware ist ein guter Hinweis.
         val hasEarpiece = devices.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE } ||
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && context.packageManager.hasSystemFeature("android.hardware.telephony"))
-        if (hasEarpiece) list += RouteOption(AudioRoute.EARPIECE, "Telefon")
-        list += RouteOption(AudioRoute.SPEAKER, "Lautsprecher")
+        if (hasEarpiece) list += RouteOption(AudioRoute.EARPIECE, Strings.get(R.string.audio_phone))
+        list += RouteOption(AudioRoute.SPEAKER, Strings.get(R.string.audio_speaker))
         devices.firstOrNull { it.type in HEADSET_TYPES }?.let {
-            list += RouteOption(AudioRoute.WIRED, it.productName?.toString()?.takeIf { n -> n.isNotBlank() } ?: "Kopfhörer")
+            list += RouteOption(AudioRoute.WIRED, it.productName?.toString()?.takeIf { n -> n.isNotBlank() } ?: Strings.get(R.string.audio_headphones))
         }
         devices.firstOrNull { it.type in BLUETOOTH_TYPES }?.let {
             list += RouteOption(AudioRoute.BLUETOOTH, it.productName?.toString()?.takeIf { n -> n.isNotBlank() } ?: "Bluetooth")

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.util.Log
+import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.AudioRoute
 import eu.threedns.meshup.audio.AudioRouter
 import eu.threedns.meshup.audio.ProximityScreenLock
@@ -19,6 +20,7 @@ import eu.threedns.meshup.mesh.RealtimeHandler
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.protocol.CallSignal
 import eu.threedns.meshup.notifications.Notifier
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -85,8 +87,8 @@ class CallManager(
 
     /** Liefert eine Fehlermeldung oder null bei Erfolg. */
     fun startCall(peerKey: String): String? {
-        if (_state.value != null) return "Es läuft bereits ein Anruf"
-        if (!engine.isOnline(peerKey)) return "Anrufe gehen nur bei direkter Verbindung (WLAN oder Bluetooth in der Nähe)"
+        if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
+        if (!engine.isOnline(peerKey)) return Strings.get(R.string.call_error_no_direct_connection)
         val callId = UUID.randomUUID().toString()
         startedAt = System.currentTimeMillis()
         _state.value = CallState(callId, peerKey, "", null, outgoing = true, phase = CallPhase.CALLING, transport = engine.transportTo(peerKey))
@@ -98,7 +100,7 @@ class CallManager(
             delay(RING_TIMEOUT_MS)
             if (_state.value?.phase in setOf(CallPhase.CALLING, CallPhase.RINGING)) {
                 engine.sendCallSignal(peerKey, CallSignal(callId, CallSignal.END))
-                finish(CallStatus.MISSED, "Keine Antwort")
+                finish(CallStatus.MISSED, Strings.get(R.string.call_end_no_answer))
             }
         }
         CallService.start(context)
@@ -120,7 +122,7 @@ class CallManager(
         val s = _state.value ?: return
         if (s.phase != CallPhase.INCOMING) return
         engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
-        finish(CallStatus.DECLINED, "Abgelehnt")
+        finish(CallStatus.DECLINED, Strings.get(R.string.call_end_declined))
     }
 
     fun hangUp() {
@@ -131,7 +133,7 @@ class CallManager(
             else -> {
                 engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.END))
                 val connected = s.connectedAt != null
-                finish(if (connected) CallStatus.COMPLETED else CallStatus.MISSED, "Anruf beendet")
+                finish(if (connected) CallStatus.COMPLETED else CallStatus.MISSED, Strings.get(R.string.call_ended))
             }
         }
     }
@@ -183,7 +185,7 @@ class CallManager(
                 delay(RECONNECT_GRACE_MS)
                 if (!engine.isOnline(peerKey)) {
                     val connectedBefore = _state.value?.connectedAt != null
-                    finish(if (connectedBefore) CallStatus.COMPLETED else CallStatus.FAILED, "Verbindung verloren")
+                    finish(if (connectedBefore) CallStatus.COMPLETED else CallStatus.FAILED, Strings.get(R.string.call_end_connection_lost))
                 }
             }
         }
@@ -227,7 +229,7 @@ class CallManager(
                 notifier.showIncomingCall(signal.callId, name, contact?.avatarPath)
                 timeoutJob = scope.launch {
                     delay(RING_TIMEOUT_MS + 2000)
-                    if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, "Verpasst")
+                    if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, Strings.get(R.string.call_end_missed))
                 }
             }
             CallSignal.RINGING -> if (s != null && s.callId == signal.callId && s.phase == CallPhase.CALLING) {
@@ -240,14 +242,14 @@ class CallManager(
             }
             CallSignal.REJECT -> if (s != null && s.callId == signal.callId) {
                 val busy = signal.reason == CallSignal.REASON_BUSY
-                finish(CallStatus.DECLINED, if (busy) "Besetzt" else "Abgelehnt")
+                finish(CallStatus.DECLINED, Strings.get(if (busy) R.string.call_end_busy else R.string.call_end_declined))
             }
             CallSignal.END -> if (s != null && s.callId == signal.callId) {
                 val status = when {
                     s.connectedAt != null -> CallStatus.COMPLETED
                     else -> CallStatus.MISSED
                 }
-                finish(status, "Anruf beendet")
+                finish(status, Strings.get(R.string.call_ended))
             }
         }
     }

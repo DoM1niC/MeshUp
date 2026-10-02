@@ -87,6 +87,10 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
+import eu.threedns.meshup.util.Strings
 
 /** Mitglieder auswählen; danach (bei neuer Gruppe) Namen vergeben. */
 @Composable
@@ -108,20 +112,24 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = { if (naming) naming = false else nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
+                    IconButton(onClick = { if (naming) naming = false else nav.back() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.group_back))
+                    }
                 },
                 title = {
                     Column {
                         Text(
-                            when {
-                                addToGroup != null -> "Mitglieder hinzufügen"
-                                naming -> "Neue Gruppe"
-                                else -> "Mitglieder auswählen"
-                            },
+                            stringResource(
+                                when {
+                                    addToGroup != null -> R.string.group_add_members
+                                    naming -> R.string.group_new_group
+                                    else -> R.string.group_select_members
+                                },
+                            ),
                         )
                         if (!naming) {
                             Text(
-                                "${selected.size} von ${candidates.size} ausgewählt",
+                                stringResource(R.string.group_selected_of, selected.size, candidates.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -150,7 +158,10 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                     containerColor = colors.fab,
                     contentColor = colors.onFab,
                 ) {
-                    Icon(if (naming || addToGroup != null) Icons.Filled.Check else Icons.AutoMirrored.Filled.ArrowForward, "Weiter")
+                    Icon(
+                        if (naming || addToGroup != null) Icons.Filled.Check else Icons.AutoMirrored.Filled.ArrowForward,
+                        stringResource(R.string.group_next),
+                    )
                 }
             }
         },
@@ -160,12 +171,12 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(64) },
-                    label = { Text("Gruppenname") },
+                    label = { Text(stringResource(R.string.group_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(24.dp))
-                Text("Mitglieder: ${selected.size}", style = MaterialTheme.typography.titleSmall)
+                Text(pluralStringResource(R.plurals.group_members_label, selected.size, selected.size), style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(selected) { key ->
@@ -178,7 +189,7 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "Gruppennachrichten werden einzeln für jedes Mitglied verschlüsselt und über das Mesh zugestellt.",
+                    stringResource(R.string.group_encryption_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -222,7 +233,7 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
             if (candidates.isEmpty()) {
                 item {
                     Text(
-                        "Keine (weiteren) Kontakte. Füge zuerst Kontakte per QR-Code, NFC oder Einladung hinzu.",
+                        stringResource(R.string.group_no_more_contacts),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
                     )
@@ -304,20 +315,23 @@ fun GroupInfoScreen(groupId: String) {
         }
     }
 
+    val youLabel = stringResource(R.string.group_you)
+    val anonymousLabel = stringResource(R.string.group_anonymous)
+
     fun memberName(m: GroupMemberEntity): String = when {
-        m.memberKey == selfKey -> "Du"
-        m.anonymous -> m.name.ifBlank { "Anonym" }
+        m.memberKey == selfKey -> youLabel
+        m.anonymous -> m.name.ifBlank { anonymousLabel }
         else -> byKey[m.memberKey]?.displayName() ?: m.name.ifBlank { "~" + m.memberKey.take(8) }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
-                title = { Text("Gruppeninfo") },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.group_back)) } },
+                title = { Text(stringResource(R.string.group_info)) },
                 actions = {
                     if (iAmAdmin) {
-                        IconButton(onClick = { rename = true }) { Icon(Icons.Filled.Edit, "Gruppennamen ändern") }
+                        IconButton(onClick = { rename = true }) { Icon(Icons.Filled.Edit, stringResource(R.string.group_edit_name)) }
                     }
                 },
             )
@@ -330,7 +344,7 @@ fun GroupInfoScreen(groupId: String) {
                 .fillMaxSize(),
         ) {
             item {
-                val title = conversation?.title ?: "Gruppe"
+                val title = conversation?.title ?: stringResource(R.string.group_group)
                 if (iAmAdmin) {
                     EditableProfileHeader(
                         avatarPath = conversation?.avatarPath,
@@ -365,18 +379,21 @@ fun GroupInfoScreen(groupId: String) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(title, fontSize = 26.sp)
-                    Text("Gruppe · ${memberCount(members.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.group_subtitle, pluralStringResource(R.plurals.group_member_count, members.size, members.size)),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        PillAction(Icons.Outlined.Search, "Suchen") { nav.open(Chat(groupId, search = true)) }
+                        PillAction(Icons.Outlined.Search, stringResource(R.string.group_search)) { nav.open(Chat(groupId, search = true)) }
                         if (iAmAdmin) {
-                            PillAction(Icons.Outlined.PersonAddAlt, "Hinzufügen") { nav.open(SelectMembers(addToGroup = groupId)) }
+                            PillAction(Icons.Outlined.PersonAddAlt, stringResource(R.string.group_add)) { nav.open(SelectMembers(addToGroup = groupId)) }
                         }
                     }
                     if (anonymousSelf) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Du bist hier anonym als „${members.firstOrNull { it.memberKey == selfKey }?.name ?: "Anonym"}“",
+                            stringResource(R.string.group_anonymous_as, members.firstOrNull { it.memberKey == selfKey }?.name ?: anonymousLabel),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier
@@ -387,10 +404,10 @@ fun GroupInfoScreen(groupId: String) {
                 }
             }
             item {
-                Section(title = memberCount(members.size)) {
+                Section(title = pluralStringResource(R.plurals.group_member_count, members.size, members.size)) {
                     if (iAmAdmin) {
-                        IconRow(Icons.Filled.PersonAdd, "Mitglieder hinzufügen") { nav.open(SelectMembers(addToGroup = groupId)) }
-                        IconRow(Icons.Filled.Link, "Per Link oder QR-Code einladen", "Auch Unbekannte und anonyme Nutzer können beitreten") {
+                        IconRow(Icons.Filled.PersonAdd, stringResource(R.string.group_add_members)) { nav.open(SelectMembers(addToGroup = groupId)) }
+                        IconRow(Icons.Filled.Link, stringResource(R.string.group_invite_via_link), stringResource(R.string.group_invite_via_link_subtitle)) {
                             scope.launch { inviteDialog = repo.invite(groupId) }
                         }
                     }
@@ -426,7 +443,7 @@ fun GroupInfoScreen(groupId: String) {
                         Column(Modifier.weight(1f)) {
                             Text(memberName(m), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val about = when {
-                                m.anonymous -> "Anonymes Mitglied · ~" + m.memberKey.take(8)
+                                m.anonymous -> stringResource(R.string.group_anonymous_member, m.memberKey.take(8))
                                 me -> profile.about
                                 else -> contact?.about
                             }
@@ -434,33 +451,33 @@ fun GroupInfoScreen(groupId: String) {
                                 Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                         }
-                        if (m.admin) Chip("Admin")
+                        if (m.admin) Chip(stringResource(R.string.group_admin))
                         if (m.anonymous) {
                             Spacer(Modifier.width(4.dp))
-                            Chip("Anonym")
+                            Chip(anonymousLabel)
                         }
                     }
                     MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (!m.anonymous) {
-                            DropdownMenuItem(text = { Text("Info anzeigen") }, onClick = { menu = false; nav.open(ContactInfo(m.memberKey)) })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.group_view_info)) }, onClick = { menu = false; nav.open(ContactInfo(m.memberKey)) })
                         }
                         DropdownMenuItem(
-                            text = { Text(if (m.admin) "Als Admin entfernen" else "Zum Admin machen") },
+                            text = { Text(stringResource(if (m.admin) R.string.group_dismiss_admin else R.string.group_make_admin)) },
                             onClick = { menu = false; scope.launch { repo.setAdmin(groupId, m.memberKey, !m.admin) } },
                         )
                         DropdownMenuItem(
-                            text = { Text("Entfernen") },
+                            text = { Text(stringResource(R.string.group_remove)) },
                             leadingIcon = { Icon(Icons.Filled.PersonRemove, null) },
                             onClick = {
                                 menu = false
                                 scope.launch {
                                     repo.removeMember(groupId, m.memberKey)
-                                    snackbar.showSnackbar("${memberName(m)} entfernt — kann über den Link wieder beitreten")
+                                    snackbar.showSnackbar(Strings.get(R.string.group_member_removed, memberName(m)))
                                 }
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Entfernen und sperren", color = MaterialTheme.colorScheme.error) },
+                            text = { Text(stringResource(R.string.group_remove_and_ban), color = MaterialTheme.colorScheme.error) },
                             leadingIcon = { Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error) },
                             onClick = { menu = false; confirmBan = m },
                         )
@@ -469,9 +486,9 @@ fun GroupInfoScreen(groupId: String) {
             }
             if (bans.isNotEmpty() && (iAmAdmin || !anonymousSelf)) {
                 item {
-                    Section(title = "Gesperrt (${bans.size})") {
+                    Section(title = stringResource(R.string.group_banned_count, bans.size)) {
                         Text(
-                            "Gesperrte können der Gruppe auch mit Einladungslink nicht beitreten.",
+                            stringResource(R.string.group_banned_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -492,7 +509,7 @@ fun GroupInfoScreen(groupId: String) {
                             Text("~" + ban.memberKey.take(8), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (iAmAdmin) {
-                            TextButton(onClick = { scope.launch { repo.unbanMember(groupId, ban.memberKey) } }) { Text("Freigeben") }
+                            TextButton(onClick = { scope.launch { repo.unbanMember(groupId, ban.memberKey) } }) { Text(stringResource(R.string.group_unban)) }
                         }
                     }
                 }
@@ -510,7 +527,7 @@ fun GroupInfoScreen(groupId: String) {
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.width(16.dp))
-                        Text("Gruppe verlassen", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.group_leave), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
@@ -519,15 +536,19 @@ fun GroupInfoScreen(groupId: String) {
     }
 
     inviteDialog?.let { invite ->
+        val clipLabel = stringResource(R.string.group_link_clip_label)
+        val copied = stringResource(R.string.group_link_copied)
+        val shareTitle = stringResource(R.string.group_share_link)
+        val resetDone = stringResource(R.string.group_link_reset)
         AlertDialog(
             onDismissRequest = { inviteDialog = null },
-            title = { Text("Gruppenlink") },
+            title = { Text(stringResource(R.string.group_link)) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     QrCodeWithAvatar(invite.toUri(), null, 220.dp)
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Wer diesen Link oder QR-Code hat, kann beitreten — auch anonym. Setze ihn zurück, um ihn ungültig zu machen.",
+                        stringResource(R.string.group_link_text),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -535,82 +556,74 @@ fun GroupInfoScreen(groupId: String) {
                     Row {
                         TextButton(onClick = {
                             scope.launch {
-                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("MeshUp-Gruppenlink", invite.toInvitation())))
-                                snackbar.showSnackbar("Gruppenlink kopiert")
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(clipLabel, invite.toInvitation())))
+                                snackbar.showSnackbar(copied)
                             }
-                        }) { Text("Kopieren") }
+                        }) { Text(stringResource(R.string.group_copy)) }
                         TextButton(onClick = {
                             context.startActivity(
                                 Intent.createChooser(
                                     Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invite.toInvitation()),
-                                    "Gruppenlink teilen",
+                                    shareTitle,
                                 ),
                             )
-                        }) { Text("Teilen") }
+                        }) { Text(stringResource(R.string.group_share)) }
                         TextButton(onClick = {
                             scope.launch {
                                 repo.resetInvite(groupId)
                                 inviteDialog = repo.invite(groupId)
-                                snackbar.showSnackbar("Neuer Link erstellt — der alte gilt nicht mehr")
+                                snackbar.showSnackbar(resetDone)
                             }
-                        }) { Text("Zurücksetzen", color = MaterialTheme.colorScheme.error) }
+                        }) { Text(stringResource(R.string.group_reset), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { inviteDialog = null }) { Text("Fertig") } },
+            confirmButton = { TextButton(onClick = { inviteDialog = null }) { Text(stringResource(R.string.group_done)) } },
         )
     }
     confirmBan?.let { m ->
         AlertDialog(
             onDismissRequest = { confirmBan = null },
-            title = { Text("${memberName(m)} sperren?") },
-            text = {
-                Text(
-                    "Die Person wird entfernt und kann der Gruppe auch über den Einladungslink nicht mehr beitreten. " +
-                        "Die Sperre lässt sich später aufheben.\n\nDer Einladungslink wird dabei erneuert — sonst könnte die Person " +
-                        "mit einem neuen Pseudonym wiederkommen.",
-                )
-            },
+            title = { Text(stringResource(R.string.group_ban_title, memberName(m))) },
+            text = { Text(stringResource(R.string.group_ban_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch { repo.banMember(groupId, m.memberKey) }
                     confirmBan = null
-                }) { Text("Sperren", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.group_ban), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmBan = null }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { confirmBan = null }) { Text(stringResource(R.string.group_cancel)) } },
         )
     }
     if (rename) {
         var value by remember { mutableStateOf(conversation?.title ?: "") }
         AlertDialog(
             onDismissRequest = { rename = false },
-            title = { Text("Gruppenname") },
+            title = { Text(stringResource(R.string.group_name)) },
             text = { OutlinedTextField(value = value, onValueChange = { value = it.take(64) }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch { repo.renameGroup(groupId, value) }
                     rename = false
-                }) { Text("Speichern") }
+                }) { Text(stringResource(R.string.group_save)) }
             },
-            dismissButton = { TextButton(onClick = { rename = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { rename = false }) { Text(stringResource(R.string.group_cancel)) } },
         )
     }
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Gruppe „${conversation?.title}“ verlassen?") },
+            title = { Text(stringResource(R.string.group_leave_title, conversation?.title.toString())) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch { repo.leaveGroup(groupId) }
                     confirmLeave = false
-                }) { Text("Verlassen", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.group_leave_confirm), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.group_cancel)) } },
         )
     }
 }
-
-private fun memberCount(n: Int) = if (n == 1) "1 Mitglied" else "$n Mitglieder"
 
 @Composable
 private fun Chip(text: String) {

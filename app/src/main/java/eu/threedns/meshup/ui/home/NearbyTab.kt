@@ -50,10 +50,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.mesh.ConnectedPeer
 import eu.threedns.meshup.mesh.TransportFix
@@ -66,6 +69,7 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
 @Composable
@@ -98,16 +102,15 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
                     .padding(16.dp),
             ) {
-                Text("Ohne Server, ohne Internet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.home_nearby_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "MeshUp verbindet sich direkt mit Geräten in der Nähe. Nachrichten an Kontakte, die gerade nicht " +
-                        "erreichbar sind, reisen verschlüsselt über andere Geräte weiter, bis sie ankommen.",
+                    stringResource(R.string.home_nearby_text),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
-                TransportRow(Icons.Filled.Wifi, "WLAN & Hotspot", tcp, onFix = { lanPermission.launch(TcpTransport.requiredPermissions()) })
+                TransportRow(Icons.Filled.Wifi, stringResource(R.string.home_transport_wifi), tcp, onFix = { lanPermission.launch(TcpTransport.requiredPermissions()) })
                 TransportRow(Icons.Filled.Bluetooth, "Bluetooth", ble, onFix = { fix ->
                     when (fix) {
                         TransportFix.GRANT_PERMISSION -> permissionLauncher.launch(BleTransport.requiredPermissions())
@@ -116,13 +119,14 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                         }
                     }
                 })
+                val ownUnderway = pluralStringResource(R.plurals.home_relay_outbox, outbox, outbox)
                 StatusLine(
                     Icons.Filled.Inventory2,
-                    "Weiterleitung",
+                    stringResource(R.string.home_relay),
                     if (settings.relayEnabled) {
-                        "${relay.count} Nachrichten für andere (${Format.bytes(relay.bytes)}) · $outbox eigene unterwegs"
+                        pluralStringResource(R.plurals.home_relay_messages, relay.count, relay.count, Format.bytes(relay.bytes)) + " · " + ownUnderway
                     } else {
-                        "Aus · $outbox eigene unterwegs"
+                        stringResource(R.string.home_off) + " · " + ownUnderway
                     },
                     MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -134,7 +138,7 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Verbunden (${peers.size})",
+                    stringResource(R.string.home_connected_count, peers.size),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
@@ -142,15 +146,14 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 TextButton(onClick = { connectDialog = true }) {
                     Icon(Icons.Filled.Lan, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Mit Adresse verbinden")
+                    Text(stringResource(R.string.home_connect_address))
                 }
             }
         }
         if (peers.isEmpty()) {
             item {
                 Text(
-                    "Noch niemand in der Nähe. Andere MeshUp-Nutzer im selben WLAN oder in Bluetooth-Reichweite " +
-                        "erscheinen hier automatisch.",
+                    stringResource(R.string.home_nobody_nearby),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
@@ -169,7 +172,7 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 onAdd = {
                     scope.launch {
                         val id = vm.addPeer(peer)
-                        onMessage("${peer.name.ifBlank { "Kontakt" }} hinzugefügt")
+                        onMessage(Strings.get(R.string.home_contact_added, peer.name.ifBlank { Strings.get(R.string.home_contact) }))
                         nav.open(Chat(id))
                     }
                 },
@@ -178,7 +181,7 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
         if (settings.manualPeers.isNotEmpty()) {
             item {
                 Text(
-                    "Feste Adressen",
+                    stringResource(R.string.home_saved_addresses),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
@@ -194,7 +197,7 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                     Icon(Icons.Filled.Lan, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(16.dp))
                     Text(address, Modifier.weight(1f))
-                    IconButton(onClick = { vm.removeManualPeer(address) }) { Icon(Icons.Filled.Close, "Entfernen") }
+                    IconButton(onClick = { vm.removeManualPeer(address) }) { Icon(Icons.Filled.Close, stringResource(R.string.home_remove)) }
                 }
             }
         }
@@ -207,9 +210,9 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
             onConnect = { address, remember ->
                 connectDialog = false
                 scope.launch {
-                    onMessage("Verbinde mit $address …")
+                    onMessage(Strings.get(R.string.home_connecting_to, address))
                     val ok = vm.connect(address, remember)
-                    onMessage(if (ok) "Verbunden" else "Keine Verbindung zu $address")
+                    onMessage(if (ok) Strings.get(R.string.home_connected) else Strings.get(R.string.home_no_connection_to, address))
                 }
             },
         )
@@ -220,8 +223,8 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
 private fun TransportRow(icon: ImageVector, label: String, state: TransportState, onFix: ((TransportFix) -> Unit)?) {
     val colors = MeshTheme.chat
     val (text, color) = when (state) {
-        TransportState.Off -> "Aus" to MaterialTheme.colorScheme.onSurfaceVariant
-        TransportState.Starting -> "Startet …" to MaterialTheme.colorScheme.onSurfaceVariant
+        TransportState.Off -> stringResource(R.string.home_off) to MaterialTheme.colorScheme.onSurfaceVariant
+        TransportState.Starting -> stringResource(R.string.home_starting) to MaterialTheme.colorScheme.onSurfaceVariant
         is TransportState.Active -> state.detail to colors.online
         is TransportState.Unavailable -> state.reason to MaterialTheme.colorScheme.error
     }
@@ -230,7 +233,7 @@ private fun TransportRow(icon: ImageVector, label: String, state: TransportState
         val fix = (state as? TransportState.Unavailable)?.fix
         if (fix != null && onFix != null) {
             OutlinedButton(onClick = { onFix(fix) }) {
-                Text(if (fix == TransportFix.GRANT_PERMISSION) "Erlauben" else "Einschalten")
+                Text(stringResource(if (fix == TransportFix.GRANT_PERMISSION) R.string.home_allow else R.string.home_turn_on))
             }
         }
     }
@@ -284,11 +287,12 @@ private fun PeerRow(
                 Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (verified) {
                     Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Outlined.Verified, "Verifiziert", Modifier.size(16.dp), tint = colors.online)
+                    Icon(Icons.Outlined.Verified, stringResource(R.string.home_verified), Modifier.size(16.dp), tint = colors.online)
                 }
             }
             Text(
-                "${peer.transport.label} · seit ${Format.time(peer.since)}" + if (peer.about.isNotBlank()) " · ${peer.about}" else "",
+                "${peer.transport.label} · ${stringResource(R.string.home_since, Format.time(peer.since))}" +
+                    if (peer.about.isNotBlank()) " · ${peer.about}" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -296,10 +300,10 @@ private fun PeerRow(
             )
         }
         if (saved) {
-            IconButton(onClick = onCall) { Icon(Icons.Outlined.Call, "Anrufen", tint = MaterialTheme.colorScheme.primary) }
-            IconButton(onClick = onChat) { Icon(Icons.AutoMirrored.Outlined.Chat, "Chat", tint = MaterialTheme.colorScheme.primary) }
+            IconButton(onClick = onCall) { Icon(Icons.Outlined.Call, stringResource(R.string.home_call), tint = MaterialTheme.colorScheme.primary) }
+            IconButton(onClick = onChat) { Icon(Icons.AutoMirrored.Outlined.Chat, stringResource(R.string.home_chat), tint = MaterialTheme.colorScheme.primary) }
         } else {
-            OutlinedButton(onClick = onAdd) { Text("Hinzufügen") }
+            OutlinedButton(onClick = onAdd) { Text(stringResource(R.string.home_add)) }
         }
     }
 }
@@ -310,16 +314,16 @@ private fun ConnectDialog(addresses: List<String>, onDismiss: () -> Unit, onConn
     var remember by remember { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Mit Adresse verbinden") },
+        title = { Text(stringResource(R.string.home_connect_address)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Für Netze ohne Gerätesuche, z. B. VPN, Tailscale oder WireGuard. Port ist standardmäßig 47474.",
+                    stringResource(R.string.home_connect_hint),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (addresses.isNotEmpty()) {
                     Text(
-                        "Deine Adresse: ${addresses.joinToString()}",
+                        stringResource(R.string.home_your_address, addresses.joinToString()),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -328,17 +332,17 @@ private fun ConnectDialog(addresses: List<String>, onDismiss: () -> Unit, onConn
                     value = address,
                     onValueChange = { address = it },
                     singleLine = true,
-                    label = { Text("Host oder IP[:Port]") },
+                    label = { Text(stringResource(R.string.home_host_or_ip)) },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = remember, onCheckedChange = { remember = it })
-                    Text("Merken und automatisch verbinden")
+                    Text(stringResource(R.string.home_remember_connect))
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = address.isNotBlank(), onClick = { onConnect(address.trim(), remember) }) { Text("Verbinden") }
+            TextButton(enabled = address.isNotBlank(), onClick = { onConnect(address.trim(), remember) }) { Text(stringResource(R.string.home_connect)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.home_cancel)) } },
     )
 }

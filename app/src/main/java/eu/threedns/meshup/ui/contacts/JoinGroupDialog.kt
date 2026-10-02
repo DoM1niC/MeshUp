@@ -21,9 +21,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.toHex
@@ -39,7 +41,8 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
     val scope = rememberCoroutineScope()
     val profile by container.settings.profile.collectAsStateWithLifecycle()
     val realName = profile.name
-    val randomName = remember { "Anonym-" + Crypto.randomBytes(2).toHex().uppercase() }
+    val randomSuffix = remember { Crypto.randomBytes(2).toHex().uppercase() }
+    val randomName = stringResource(R.string.contacts_anonymous_name, randomSuffix)
     var anonymous by remember { mutableStateOf(false) }
     var name by remember(realName) { mutableStateOf(realName) }
     var busy by remember { mutableStateOf(false) }
@@ -47,7 +50,7 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Avatar(null, 64.dp, group = true) },
-        title = { Text("„${invite.name.ifBlank { "Gruppe" }}“ beitreten?") },
+        title = { Text(stringResource(R.string.contacts_join_group_title, invite.name.ifBlank { stringResource(R.string.contacts_group) })) },
         text = {
             Column {
                 Row(
@@ -60,9 +63,9 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Anonym beitreten", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.contacts_join_anonymously), fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Eigene Identität nur für diese Gruppe: kein Profilbild, kein Banner, nicht mit dir verknüpfbar.",
+                            stringResource(R.string.contacts_join_anonymously_text),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -78,12 +81,12 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
                     value = name,
                     onValueChange = { name = it.take(ChatRepository.MAX_NAME) },
                     singleLine = true,
-                    label = { Text(if (anonymous) "Fantasiename" else "Name in der Gruppe") },
+                    label = { Text(stringResource(if (anonymous) R.string.contacts_pseudonym else R.string.contacts_name_in_group)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Ein Admin nimmt dich auf, sobald seine Geräte erreichbar sind. Admins können Mitglieder entfernen oder sperren.",
+                    stringResource(R.string.contacts_join_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -96,8 +99,8 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
                     val id = container.repository.joinGroup(invite, name, anonymous)
                     onJoined(id)
                 }
-            }) { Text("Beitreten") }
+            }) { Text(stringResource(R.string.contacts_join)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.contacts_cancel)) } },
     )
 }

@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.components
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
@@ -10,10 +11,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.Strings
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -27,11 +31,11 @@ import java.util.Locale
 fun StatusTicks(status: Int, modifier: Modifier = Modifier, size: Dp = 16.dp, tint: Color = MeshTheme.chat.tick) {
     val colors = MeshTheme.chat
     when (status) {
-        MessageStatus.PENDING -> Icon(Icons.Outlined.Schedule, "Wartet", modifier.size(size - 3.dp), tint = tint)
-        MessageStatus.SENT -> Icon(Icons.Filled.Done, "Gesendet", modifier.size(size), tint = tint)
-        MessageStatus.DELIVERED -> Icon(Icons.Filled.DoneAll, "Zugestellt", modifier.size(size), tint = tint)
-        MessageStatus.READ -> Icon(Icons.Filled.DoneAll, "Gelesen", modifier.size(size), tint = colors.tickRead)
-        MessageStatus.FAILED -> Icon(Icons.Filled.ErrorOutline, "Fehlgeschlagen", modifier.size(size), tint = colors.missed)
+        MessageStatus.PENDING -> Icon(Icons.Outlined.Schedule, stringResource(R.string.components_status_pending), modifier.size(size - 3.dp), tint = tint)
+        MessageStatus.SENT -> Icon(Icons.Filled.Done, stringResource(R.string.components_status_sent), modifier.size(size), tint = tint)
+        MessageStatus.DELIVERED -> Icon(Icons.Filled.DoneAll, stringResource(R.string.components_status_delivered), modifier.size(size), tint = tint)
+        MessageStatus.READ -> Icon(Icons.Filled.DoneAll, stringResource(R.string.components_status_read), modifier.size(size), tint = colors.tickRead)
+        MessageStatus.FAILED -> Icon(Icons.Filled.ErrorOutline, stringResource(R.string.components_status_failed), modifier.size(size), tint = colors.missed)
     }
 }
 
@@ -50,7 +54,25 @@ object Format {
         return sameDay(cal(time), y)
     }
 
-    fun time(time: Long): String = SimpleDateFormat("HH:mm", locale).format(Date(time))
+    /**
+     * Datumsmuster in der Schreibweise der Sprache, z. B. „d. MMMM“ (Deutsch) oder „MMMM d“
+     * (US-Englisch). Ohne Android (Unit-Tests) gilt das deutsche Muster.
+     */
+    private fun pattern(skeleton: String, fallback: String): String =
+        runCatching { DateFormat.getBestDateTimePattern(locale, skeleton) }.getOrNull() ?: fallback
+
+    private fun format(pattern: String, time: Long): String = SimpleDateFormat(pattern, locale).format(Date(time))
+
+    private fun weekday(time: Long): String = format("EEEE", time)
+
+    /** Kurzes Datum: „02.10.26“ (Deutsch), „10/02/26“ (US-Englisch). */
+    private fun shortDate(time: Long): String = format(pattern("ddMMyy", "dd.MM.yy"), time)
+
+    fun time(time: Long): String = format("HH:mm", time)
+
+    /** „1. September“ bzw. „1. September 2025“ — Reihenfolge und Schreibweise je nach Sprache. */
+    fun date(time: Long, withYear: Boolean): String =
+        if (withYear) format(pattern("dMMMMyyyy", "d. MMMM yyyy"), time) else format(pattern("dMMMM", "d. MMMM"), time)
 
     /** Zeitstempel in der Chatliste. */
     fun listTime(time: Long): String {
@@ -58,9 +80,9 @@ object Format {
         val now = System.currentTimeMillis()
         return when {
             isSameDay(time, now) -> time(time)
-            isYesterday(time) -> "Gestern"
-            now - time < 6 * 24 * 3600_000L -> SimpleDateFormat("EEEE", locale).format(Date(time))
-            else -> SimpleDateFormat("dd.MM.yy", locale).format(Date(time))
+            isYesterday(time) -> Strings.get(R.string.components_yesterday)
+            now - time < 6 * 24 * 3600_000L -> weekday(time)
+            else -> shortDate(time)
         }
     }
 
@@ -68,11 +90,10 @@ object Format {
     fun dayHeader(time: Long): String {
         val now = System.currentTimeMillis()
         return when {
-            isSameDay(time, now) -> "Heute"
-            isYesterday(time) -> "Gestern"
-            now - time < 6 * 24 * 3600_000L -> SimpleDateFormat("EEEE", locale).format(Date(time))
-            cal(time).get(Calendar.YEAR) == cal(now).get(Calendar.YEAR) -> SimpleDateFormat("d. MMMM", locale).format(Date(time))
-            else -> SimpleDateFormat("d. MMMM yyyy", locale).format(Date(time))
+            isSameDay(time, now) -> Strings.get(R.string.components_today)
+            isYesterday(time) -> Strings.get(R.string.components_yesterday)
+            now - time < 6 * 24 * 3600_000L -> weekday(time)
+            else -> date(time, withYear = cal(time).get(Calendar.YEAR) != cal(now).get(Calendar.YEAR))
         }
     }
 
@@ -80,15 +101,16 @@ object Format {
     fun lastSeen(time: Long): String {
         if (time <= 0) return ""
         val now = System.currentTimeMillis()
+        val clock = time(time)
         return when {
-            isSameDay(time, now) -> "zuletzt online heute um ${time(time)}"
-            isYesterday(time) -> "zuletzt online gestern um ${time(time)}"
-            now - time < 6 * 24 * 3600_000L -> "zuletzt online am ${SimpleDateFormat("EEEE", locale).format(Date(time))} um ${time(time)}"
-            else -> "zuletzt online am ${SimpleDateFormat("dd.MM.yy", locale).format(Date(time))} um ${time(time)}"
+            isSameDay(time, now) -> Strings.get(R.string.components_last_seen_today, clock)
+            isYesterday(time) -> Strings.get(R.string.components_last_seen_yesterday, clock)
+            now - time < 6 * 24 * 3600_000L -> Strings.get(R.string.components_last_seen_on, weekday(time), clock)
+            else -> Strings.get(R.string.components_last_seen_on, shortDate(time), clock)
         }
     }
 
-    fun fullDateTime(time: Long): String = SimpleDateFormat("dd.MM.yyyy, HH:mm", locale).format(Date(time))
+    fun fullDateTime(time: Long): String = format(pattern("ddMMyyyy", "dd.MM.yyyy") + ", HH:mm", time)
 
     fun duration(ms: Int): String {
         val s = (ms / 1000).coerceAtLeast(0)
@@ -96,14 +118,14 @@ object Format {
     }
 
     fun callDuration(seconds: Int): String = when {
-        seconds < 60 -> "$seconds Sek."
-        seconds < 3600 -> "${seconds / 60} Min."
-        else -> "%d:%02d Std.".format(seconds / 3600, seconds / 60 % 60)
+        seconds < 60 -> Strings.get(R.string.components_duration_seconds, seconds)
+        seconds < 3600 -> Strings.get(R.string.components_duration_minutes, seconds / 60)
+        else -> Strings.get(R.string.components_duration_hours, seconds / 3600, seconds / 60 % 60)
     }
 
     fun bytes(bytes: Long): String = when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> "%.0f KB".format(locale, bytes / 1024.0)
-        else -> "%.1f MB".format(locale, bytes / (1024.0 * 1024))
+        bytes < 1024 -> Strings.get(R.string.components_size_bytes, bytes)
+        bytes < 1024 * 1024 -> Strings.get(R.string.components_size_kb, bytes / 1024.0)
+        else -> Strings.get(R.string.components_size_mb, bytes / (1024.0 * 1024))
     }
 }

@@ -76,8 +76,17 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import eu.threedns.meshup.data.db.SearchHit
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import eu.threedns.meshup.R
+import eu.threedns.meshup.util.Strings
 
-private enum class ChatFilter(val label: String) { ALL("Alle"), UNREAD("Ungelesen"), FAVORITES("Favoriten"), GROUPS("Gruppen") }
+private enum class ChatFilter(@StringRes val label: Int) {
+    ALL(R.string.home_filter_all),
+    UNREAD(R.string.home_filter_unread),
+    FAVORITES(R.string.home_filter_favorites),
+    GROUPS(R.string.home_filter_groups),
+}
 
 @Composable
 fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String) -> Unit) {
@@ -114,7 +123,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                     FilterChip(
                         selected = filter == f,
                         onClick = { filter = f },
-                        label = { Text(f.label) },
+                        label = { Text(stringResource(f.label)) },
                         shape = RoundedCornerShape(50),
                         border = null,
                         colors = FilterChipDefaults.filterChipColors(
@@ -135,7 +144,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 row = row,
                 // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“.
                 online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings),
-                typing = typingText(row, typing),
+                typing = typingText(row, typing)?.let { stringResource(it) },
                 selected = id in selection,
                 onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
                 onLongClick = { onToggleSelect(id) },
@@ -144,7 +153,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
         if (query.isNotBlank() && hits.isNotEmpty()) {
             item(key = "hits-title") {
                 Text(
-                    "Nachrichten",
+                    stringResource(R.string.home_search_messages),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
@@ -164,7 +173,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                     Icon(Icons.Outlined.Lock, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        "Deine Nachrichten sind Ende-zu-Ende-verschlüsselt und laufen ohne Server",
+                        stringResource(R.string.home_footer_encrypted),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -174,17 +183,19 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     }
 }
 
-private fun typingText(row: ChatListRow, typing: Map<String, TypingState>): String? {
+/** Text-Ressource für „schreibt …“ in der Chatliste oder null. */
+@StringRes
+private fun typingText(row: ChatListRow, typing: Map<String, TypingState>): Int? {
     val c = row.conversation
     return if (c.type == ConversationType.DIRECT) {
-        typing[c.peerKey]?.takeIf { it.groupId == null }?.let { "schreibt …" }
+        typing[c.peerKey]?.takeIf { it.groupId == null }?.let { R.string.home_typing }
     } else {
-        typing.values.any { it.groupId == c.id }.takeIf { it }?.let { "jemand schreibt …" }
+        typing.values.any { it.groupId == c.id }.takeIf { it }?.let { R.string.home_someone_typing }
     }
 }
 
 fun ChatListRow.title(): String = when (conversation.type) {
-    ConversationType.GROUP -> conversation.title ?: "Gruppe"
+    ConversationType.GROUP -> conversation.title ?: Strings.get(R.string.home_group)
     else -> peerAlias?.takeIf { it.isNotBlank() } ?: peerName?.takeIf { it.isNotBlank() }
         ?: ChatRepository.fallbackName(conversation.peerKey ?: "")
 }
@@ -203,7 +214,7 @@ private fun SearchPill(query: String, onChange: (String) -> Unit) {
         Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text("Suchen …", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (query.isEmpty()) Text(stringResource(R.string.home_search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
             BasicTextField(
                 value = query,
                 onValueChange = onChange,
@@ -216,7 +227,7 @@ private fun SearchPill(query: String, onChange: (String) -> Unit) {
         if (query.isNotEmpty()) {
             Icon(
                 Icons.Filled.Close,
-                "Leeren",
+                stringResource(R.string.home_clear),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.combinedClickable(onClick = { onChange("") }),
             )
@@ -294,8 +305,8 @@ private fun ChatRow(
                         Preview(row)
                     }
                 }
-                if (c.muted) Icon(Icons.Filled.VolumeOff, "Stumm", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (c.pinned) Icon(Icons.Filled.PushPin, "Angeheftet", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (c.muted) Icon(Icons.Filled.VolumeOff, stringResource(R.string.home_muted), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (c.pinned) Icon(Icons.Filled.PushPin, stringResource(R.string.home_pinned), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (unread) {
                     Spacer(Modifier.width(6.dp))
                     Box(
@@ -325,7 +336,7 @@ private fun Preview(row: ChatListRow) {
     val style = MaterialTheme.typography.bodyMedium
     if (row.lastKind == null) {
         Text(
-            if (row.conversation.draft != null) "Entwurf: ${row.conversation.draft}" else "",
+            row.conversation.draft?.let { stringResource(R.string.home_draft, it) } ?: "",
             color = variant,
             style = style,
             maxLines = 1,
@@ -356,11 +367,11 @@ private fun Preview(row: ChatListRow) {
         Spacer(Modifier.width(3.dp))
     }
     val text = when {
-        row.lastDeleted == true -> if (row.lastOutgoing == true) "Du hast diese Nachricht gelöscht" else "Diese Nachricht wurde gelöscht"
-        row.lastKind == MessageKind.IMAGE -> row.lastText ?: "Foto"
-        row.lastKind == MessageKind.VOICE -> "Sprachnachricht"
-        row.lastKind == MessageKind.FILE -> row.lastText ?: row.lastFileName ?: "Datei"
-        row.lastKind == MessageKind.LOCATION -> "Standort"
+        row.lastDeleted == true -> stringResource(if (row.lastOutgoing == true) R.string.home_you_deleted_message else R.string.home_message_deleted)
+        row.lastKind == MessageKind.IMAGE -> row.lastText ?: stringResource(R.string.home_photo)
+        row.lastKind == MessageKind.VOICE -> stringResource(R.string.home_voice_message)
+        row.lastKind == MessageKind.FILE -> row.lastText ?: row.lastFileName ?: stringResource(R.string.home_file)
+        row.lastKind == MessageKind.LOCATION -> stringResource(R.string.home_location)
         else -> row.lastText ?: ""
     }
     Text(text, color = variant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -375,11 +386,10 @@ private fun EmptyChats(onAdd: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(32.dp))
-        Text("Noch keine Chats", style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.home_no_chats), style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Füge Kontakte per QR-Code, NFC oder Einladungslink hinzu — oder finde Leute in der Nähe. " +
-                "Alles läuft direkt zwischen den Geräten, ganz ohne Server.",
+            stringResource(R.string.home_no_chats_text),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -387,7 +397,7 @@ private fun EmptyChats(onAdd: () -> Unit) {
         Button(
             onClick = onAdd,
             colors = ButtonDefaults.buttonColors(containerColor = MeshTheme.chat.fab, contentColor = MeshTheme.chat.onFab),
-        ) { Text("Kontakt hinzufügen") }
+        ) { Text(stringResource(R.string.home_add_contact)) }
     }
 }
 
@@ -395,7 +405,7 @@ private fun EmptyChats(onAdd: () -> Unit) {
 @Composable
 private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
     val title = when {
-        hit.type == ConversationType.GROUP -> hit.title ?: "Gruppe"
+        hit.type == ConversationType.GROUP -> hit.title ?: stringResource(R.string.home_group)
         else -> hit.peerAlias?.takeIf { it.isNotBlank() } ?: hit.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(hit.conversationId)
     }
     val text = hit.text.orEmpty()
@@ -403,9 +413,11 @@ private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
     val at = text.indexOf(q, ignoreCase = true)
     // Ausschnitt rund um den Treffer, damit er auch in langen Nachrichten sichtbar ist.
     val snippet = if (at > 40) "…" + text.substring(at - 30) else text
+    // „Du: …“ — der Ausschnitt steht am Ende, die Länge des Präfixes hängt von der Sprache ab.
+    val line = if (hit.outgoing) stringResource(R.string.home_search_you, snippet) else snippet
     val highlighted = buildAnnotatedString {
-        append(if (hit.outgoing) "Du: $snippet" else snippet)
-        val base = if (hit.outgoing) 4 else 0
+        append(line)
+        val base = line.length - snippet.length
         var i = snippet.indexOf(q, ignoreCase = true)
         while (q.isNotEmpty() && i >= 0) {
             addStyle(SpanStyle(color = MeshTheme.chat.unreadBadge, fontWeight = FontWeight.SemiBold), base + i, base + i + q.length)

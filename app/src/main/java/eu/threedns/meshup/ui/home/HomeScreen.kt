@@ -47,12 +47,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import eu.threedns.meshup.R
 import eu.threedns.meshup.ui.nav.AddContact
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -64,10 +68,10 @@ import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.nav.LinkedDevices
 
-private enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
-    CHATS("Chats", Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
-    CALLS("Anrufe", Icons.Outlined.Call, Icons.Filled.Call),
-    NEARBY("In der Nähe", Icons.Outlined.Hub, Icons.Filled.Hub),
+private enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
+    CHATS(R.string.home_tab_chats, Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
+    CALLS(R.string.home_tab_calls, Icons.Outlined.Call, Icons.Filled.Call),
+    NEARBY(R.string.home_tab_nearby, Icons.Outlined.Hub, Icons.Filled.Hub),
 }
 
 @Composable
@@ -98,20 +102,20 @@ fun HomeScreen() {
                     title = { Text("${selection.size}") },
                     navigationIcon = {
                         IconButton(onClick = { selection = emptySet() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Abbrechen")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.home_cancel))
                         }
                     },
                     actions = {
                         IconButton(onClick = { vm.setPinned(selection, !allPinned); selection = emptySet() }) {
-                            Icon(Icons.Filled.PushPin, if (allPinned) "Lösen" else "Anheften")
+                            Icon(Icons.Filled.PushPin, stringResource(if (allPinned) R.string.home_unpin else R.string.home_pin))
                         }
                         IconButton(onClick = { vm.setMuted(selection, !allMuted); selection = emptySet() }) {
-                            Icon(Icons.Filled.VolumeOff, if (allMuted) "Stummschaltung aufheben" else "Stummschalten")
+                            Icon(Icons.Filled.VolumeOff, stringResource(if (allMuted) R.string.home_unmute else R.string.home_mute))
                         }
                         IconButton(onClick = { vm.markRead(selection); selection = emptySet() }) {
-                            Icon(Icons.Filled.DoneAll, "Als gelesen markieren")
+                            Icon(Icons.Filled.DoneAll, stringResource(R.string.home_mark_read))
                         }
-                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Löschen") }
+                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.home_delete)) }
                     },
                 )
             } else {
@@ -119,7 +123,7 @@ fun HomeScreen() {
                 TopAppBar(
                     title = {
                         Text(
-                            if (tab == Tab.CHATS) "MeshUp" else tab.label,
+                            if (tab == Tab.CHATS) "MeshUp" else stringResource(tab.label),
                             fontWeight = if (tab == Tab.CHATS) FontWeight.Bold else FontWeight.Normal,
                             fontSize = 26.sp,
                             color = if (tab == Tab.CHATS) colors.title else MaterialTheme.colorScheme.onSurface,
@@ -127,16 +131,16 @@ fun HomeScreen() {
                     },
                     actions = {
                         IconButton(onClick = { nav.open(AddContact(scan = true)) }) {
-                            Icon(Icons.Filled.QrCodeScanner, "QR-Code scannen")
+                            Icon(Icons.Filled.QrCodeScanner, stringResource(R.string.home_scan_qr))
                         }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.home_menu)) }
                             MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("Neue Gruppe") }, onClick = { menu = false; nav.open(SelectMembers()) })
-                                DropdownMenuItem(text = { Text("Kontakt hinzufügen") }, onClick = { menu = false; nav.open(AddContact()) })
-                                DropdownMenuItem(text = { Text("Mein QR-Code") }, onClick = { menu = false; nav.open(AddContact(scan = false)) })
-                                DropdownMenuItem(text = { Text("Verknüpfte Geräte") }, onClick = { menu = false; nav.open(LinkedDevices()) })
-                                DropdownMenuItem(text = { Text("Einstellungen") }, onClick = { menu = false; nav.open(Settings) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.home_new_group)) }, onClick = { menu = false; nav.open(SelectMembers()) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.home_add_contact)) }, onClick = { menu = false; nav.open(AddContact()) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.home_my_qr_code)) }, onClick = { menu = false; nav.open(AddContact(scan = false)) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.home_linked_devices)) }, onClick = { menu = false; nav.open(LinkedDevices()) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.home_settings)) }, onClick = { menu = false; nav.open(Settings) })
                             }
                         }
                     },
@@ -160,7 +164,7 @@ fun HomeScreen() {
                                 if (badge != null) Badge(containerColor = colors.unreadBadge, contentColor = colors.onUnreadBadge) { Text("$badge") }
                             }) { Icon(if (tab == t) t.selectedIcon else t.icon, null) }
                         },
-                        label = { Text(t.label, fontWeight = if (tab == t) FontWeight.SemiBold else FontWeight.Normal) },
+                        label = { Text(stringResource(t.label), fontWeight = if (tab == t) FontWeight.SemiBold else FontWeight.Normal) },
                         colors = NavigationBarItemDefaults.colors(
                             indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                             selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -188,11 +192,13 @@ fun HomeScreen() {
                             Tab.NEARBY -> Icons.Outlined.PersonAddAlt
                             Tab.CALLS -> Icons.Filled.AddIcCall
                         },
-                        contentDescription = when (tab) {
-                            Tab.CHATS -> "Neuer Chat"
-                            Tab.NEARBY -> "Kontakt hinzufügen"
-                            Tab.CALLS -> "Neuer Anruf"
-                        },
+                        contentDescription = stringResource(
+                            when (tab) {
+                                Tab.CHATS -> R.string.home_new_chat
+                                Tab.NEARBY -> R.string.home_add_contact
+                                Tab.CALLS -> R.string.home_new_call
+                            },
+                        ),
                     )
                 }
             }
@@ -219,16 +225,16 @@ fun HomeScreen() {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text(if (selection.size == 1) "Diesen Chat löschen?" else "${selection.size} Chats löschen?") },
-            text = { Text("Nachrichten und Medien werden von diesem Gerät gelöscht. Gruppen verlässt du dabei.") },
+            title = { Text(pluralStringResource(R.plurals.home_delete_chats_title, selection.size, selection.size)) },
+            text = { Text(stringResource(R.string.home_delete_chats_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     vm.delete(selection)
                     selection = emptySet()
                     confirmDelete = false
-                }) { Text("Löschen", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.home_delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.home_cancel)) } },
         )
     }
 }
