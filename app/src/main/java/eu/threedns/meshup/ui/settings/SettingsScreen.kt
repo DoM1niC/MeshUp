@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.PhonelinkSetup
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
@@ -139,7 +140,7 @@ fun SettingsScreen() {
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(4.dp))
-            CategoryRow(Icons.Outlined.Key, "Konto", "Kurz-ID, Schlüssel, Mein QR-Code") { nav.open(SettingsPage(SettingsPages.ACCOUNT)) }
+            CategoryRow(Icons.Outlined.Key, "Konto", "Kurz-ID, Schlüssel, Konto übertragen") { nav.open(SettingsPage(SettingsPages.ACCOUNT)) }
             CategoryRow(Icons.Outlined.Lock, "Datenschutz", "Blockierte Kontakte, selbstlöschende Nachrichten") { nav.open(Privacy) }
             CategoryRow(Icons.Outlined.Computer, "Verknüpfte Geräte", "MeshUp am Computer nutzen") { nav.open(LinkedDevices()) }
             CategoryRow(Icons.AutoMirrored.Outlined.Chat, "Chats", "Eingabe, Medienqualität beim Senden") { nav.open(SettingsPage(SettingsPages.CHATS)) }
@@ -210,6 +211,9 @@ private fun AccountPage(snackbar: SnackbarHostState) {
     }
     ClickRow(Icons.Outlined.Key, "Deine Kurz-ID", formatShortId(container.myShortId)) { copy("Kurz-ID", formatShortId(container.myShortId)) }
     ClickRow(Icons.Outlined.QrCode2, "Mein QR-Code", "Zum Hinzufügen per Kamera oder NFC") { nav.open(AddContact(scan = false)) }
+    ClickRow(Icons.Outlined.PhonelinkSetup, "Konto übertragen", "Auf ein neues Gerät umziehen: als verschlüsselte Datei exportieren oder wiederherstellen") {
+        nav.open(eu.threedns.meshup.ui.nav.AccountTransfer())
+    }
     Row(
         Modifier
             .fillMaxWidth()

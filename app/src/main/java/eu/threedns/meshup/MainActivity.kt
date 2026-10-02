@@ -93,7 +93,9 @@ class MainActivity : ComponentActivity() {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
             MeshUpTheme(settings.theme) {
                 CompositionLocalProvider(LocalContainer provides container) {
-                    AppRoot(startOnboarding = !settings.onboarded, events = events)
+                    // Nach dem Wiederherstellen eines Kontos fehlen die Berechtigungen auf diesem Gerät.
+                    val restored = remember { eu.threedns.meshup.data.AccountBackup.needsPermissions(this@MainActivity) }
+                    AppRoot(startOnboarding = !settings.onboarded || restored, events = events, onboardingStep = if (restored) 2 else 0)
                 }
             }
         }
@@ -129,7 +131,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>) {
+private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboardingStep: Int = 0) {
     val backStack = rememberNavBackStack(if (startOnboarding) Onboarding else Home)
     val navigator = remember(backStack) { Navigator(backStack) }
     var pendingCard by remember { mutableStateOf<AppEvent.ContactLink?>(null) }
@@ -165,7 +167,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>) {
                 slideInHorizontally(initialOffsetX = { -it / 4 }) togetherWith slideOutHorizontally(targetOffsetX = { it })
             },
             entryProvider = entryProvider {
-                entry<Onboarding> { OnboardingScreen() }
+                entry<Onboarding> { OnboardingScreen(onboardingStep) }
                 entry<Home> { HomeScreen() }
                 entry<Chat> { ChatScreen(it.conversationId, it.search, it.jumpTo) }
                 entry<ContactInfo> { ContactInfoScreen(it.key) }
@@ -182,6 +184,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>) {
                 entry<Privacy> { PrivacyScreen() }
                 entry<SettingsPage> { SettingsPageScreen(it.page) }
                 entry<LinkedDevices> { LinkedDevicesScreen(it.pairUri) }
+                entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                 entry<SendLocation> { SendLocationScreen(it.conversationId) }
                 entry<LocationView> { LocationViewScreen(it.messageId) }
             },

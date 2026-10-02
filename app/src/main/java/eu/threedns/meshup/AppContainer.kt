@@ -44,7 +44,8 @@ import eu.threedns.meshup.desktop.DesktopBridge
 class AppContainer(val app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private val identityStore = IdentityStore(app)
+    /** Versiegelt Schlüssel mit dem Android Keystore (auch für die Kontoübertragung). */
+    val identityStore = IdentityStore(app)
     val identity: KeyPair = identityStore.loadOrCreate()
     val myKey: String = identity.publicKey.toHex()
     val myShortId: String = shortIdOf(identity.publicKey)

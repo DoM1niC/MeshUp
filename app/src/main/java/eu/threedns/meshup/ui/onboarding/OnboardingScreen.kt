@@ -71,8 +71,8 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.launch
 
 @Composable
-fun OnboardingScreen() {
-    var step by rememberSaveable { mutableIntStateOf(0) }
+fun OnboardingScreen(startStep: Int = 0) {
+    var step by rememberSaveable { mutableIntStateOf(startStep) }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) { Box(
         Modifier
             .fillMaxSize()
@@ -129,6 +129,11 @@ private fun Welcome(onNext: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = colors.fab, contentColor = colors.onFab),
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Los geht's", fontSize = 16.sp) }
+        val nav = eu.threedns.meshup.ui.nav.LocalNavigator.current
+        androidx.compose.material3.TextButton(
+            onClick = { nav.open(eu.threedns.meshup.ui.nav.AccountTransfer(restoreOnly = true)) },
+            modifier = Modifier.padding(top = 8.dp),
+        ) { Text("Konto von einem anderen Gerät wiederherstellen") }
     }
 }
 
@@ -211,6 +216,7 @@ private fun PermissionStep() {
     fun finish() {
         scope.launch {
             container.settings.setOnboarded()
+            eu.threedns.meshup.data.AccountBackup.permissionsDone(context)
             if (!MeshService.start(context)) container.engine.start()
             container.engine.restartTransport(eu.threedns.meshup.mesh.TransportKind.BLUETOOTH)
             container.engine.restartTransport(eu.threedns.meshup.mesh.TransportKind.LAN)

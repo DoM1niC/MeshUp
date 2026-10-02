@@ -230,6 +230,13 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         return profile.first { it.version >= version }
     }
 
+    /** Nach einem Umzug in ein anderes Benutzerprofil: Bildpfade des eigenen Profils anpassen. */
+    suspend fun rewriteProfilePaths(old: String, new: String) = edit { prefs ->
+        for (key in listOf(Keys.avatarPath, Keys.bannerPath)) {
+            prefs[key]?.takeIf { it.startsWith(old) }?.let { prefs[key] = new + it.removePrefix(old) }
+        }
+    }
+
     suspend fun setLastSeenVisibility(v: Int) = edit { it[Keys.lastSeenVisibility] = v }
     suspend fun setOnlineVisibility(v: Int) = edit { it[Keys.onlineVisibility] = v }
 

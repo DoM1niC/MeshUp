@@ -106,6 +106,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Neustart nach dem Wiederherstellen eines Kontos (eigener Prozess). -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name=".call.CallActivity"
             android:exported="false"

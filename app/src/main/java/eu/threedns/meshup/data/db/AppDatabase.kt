@@ -7,6 +7,9 @@ import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.sqlite.driver.AndroidSQLiteDriver
 
+/** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
+const val DB_VERSION = 3
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -22,7 +25,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
         FileEntity::class,
         ReactionEntity::class,
     ],
-    version = 3,
+    version = DB_VERSION,
     exportSchema = true,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )

@@ -159,6 +159,7 @@ class DesktopBridge(
         var backoff = MIN_BACKOFF_MS
         while (currentCoroutineContext().isActive) {
             val device = store.get(key) ?: return
+            if (discovery == null) startDiscovery()
             val p = pending.remove(key) ?: connectAny(device)
             if (p == null) {
                 delay(backoff)
@@ -209,6 +210,9 @@ class DesktopBridge(
     private fun startDiscovery() {
         val nsd = nsd ?: return
         if (discovery != null) return
+        // Ohne Erlaubnis fürs lokale Netz (Android 17) zeigt das System sonst eine Geräteauswahl –
+        // dann nur die gespeicherten Adressen nutzen; nach der Erlaubnis startet die Suche beim nächsten Versuch.
+        if (!eu.threedns.meshup.mesh.transport.TcpTransport.hasPermission(context)) return
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) = Unit
             override fun onDiscoveryStopped(serviceType: String) = Unit

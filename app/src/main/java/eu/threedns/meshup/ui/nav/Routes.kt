@@ -70,6 +70,10 @@ data class LinkedDevices(val pairUri: String? = null) : NavKey
 @Serializable
 data class SettingsPage(val page: String) : NavKey
 
+/** Konto als verschlüsselte Datei exportieren bzw. wiederherstellen; [restoreOnly] beim Einrichten. */
+@Serializable
+data class AccountTransfer(val restoreOnly: Boolean = false) : NavKey
+
 /** „Medien, Links und Doks" eines Chats. */
 @Serializable
 data class MediaGallery(val conversationId: String, val title: String) : NavKey
