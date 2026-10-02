@@ -1,9 +1,7 @@
 package eu.threedns.meshup.files
 
-import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
-import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.FileProvider
 import eu.threedns.meshup.crypto.Crypto
@@ -62,6 +60,7 @@ class FileTransfers(
 ) : FileFrameHandler {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dao = db.files()
+    private val mediaExport = MediaExport(context)
     private val dir = File(context.filesDir, "files").apply { mkdirs() }
 
     /** Geöffnete Dateien mit Bitfeld im Speicher. */
@@ -362,25 +361,14 @@ class FileTransfers(
     suspend fun shareableUri(fileId: String): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.files", decryptedCopy(fileId))
 
-    /** In „Downloads" speichern. */
-    suspend fun saveToDownloads(fileId: String): Boolean = withContext(Dispatchers.IO) {
-        val a = load(fileId) ?: return@withContext false
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, a.meta.name)
-            put(MediaStore.Downloads.MIME_TYPE, a.meta.mime)
-            put(MediaStore.Downloads.IS_PENDING, 1)
-        }
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return@withContext false
-        try {
-            export(fileId, resolver.openOutputStream(uri) ?: throw IOException("Kein Ausgabestrom"))
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Speichern fehlgeschlagen", e)
-            resolver.delete(uri, null, null)
-            false
-        }
+    /**
+     * Auf dem Gerät ablegen: Fotos/Videos in der Galerie, Audio unter „Recordings", Rest in
+     * „Download". Liefert den Ordner oder null.
+     */
+    suspend fun saveToDevice(fileId: String): String? = withContext(Dispatchers.IO) {
+        val a = load(fileId) ?: return@withContext null
+        if (!a.complete) return@withContext null
+        mediaExport.save(a.meta.name, a.meta.mime, a.meta.createdAt) { out -> export(fileId, out) }
     }
 
     // ---------------------------------------------------------------- Engine

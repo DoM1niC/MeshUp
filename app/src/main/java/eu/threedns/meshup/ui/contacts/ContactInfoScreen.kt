@@ -2,12 +2,12 @@ package eu.threedns.meshup.ui.contacts
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,17 +25,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +58,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,24 +75,36 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.crypto.SafetyNumber
 import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.data.shortIdOf
+import eu.threedns.meshup.ui.chat.TimerDialog
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.AddContact
+import eu.threedns.meshup.ui.nav.Chat
+import eu.threedns.meshup.ui.nav.GroupInfo
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.MediaGallery
+import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.launch
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 
+/** Kontaktinfo im Stil von WhatsApp: großes Bild, Aktionen als Pillen, flache Liste. */
 @Composable
 fun ContactInfoScreen(key: String) {
     val container = LocalContainer.current
@@ -89,161 +113,169 @@ fun ContactInfoScreen(key: String) {
     val repo = container.repository
     val contact by repo.contact(key).collectAsStateWithLifecycle(null)
     val conversation by repo.conversation(key).collectAsStateWithLifecycle(null)
-    val media by repo.media(key).collectAsStateWithLifecycle(emptyList())
+    val media by repo.mediaLinksDocs(key).collectAsStateWithLifecycle(emptyList())
+    val groups by repo.commonGroups(key).collectAsStateWithLifecycle(emptyList())
+    val adminGroups by repo.adminGroups().collectAsStateWithLifecycle(emptyList())
     val peers by container.engine.peers.collectAsStateWithLifecycle()
     val link = peers.firstOrNull { it.key == key }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val scroll = rememberScrollState()
     var rename by remember { mutableStateOf(false) }
     var confirmBlock by remember { mutableStateOf(false) }
-    val safety = remember(key) { SafetyNumber.of(container.myKey, key) }
-    val name = contact?.displayName() ?: "~" + key.take(8)
+    var confirmClear by remember { mutableStateOf(false) }
+    var safetyDialog by remember { mutableStateOf(false) }
+    var timerDialog by remember { mutableStateOf(false) }
+    var addToGroup by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val name = contact?.displayName() ?: ChatRepository.fallbackName(key)
+    val thumbs = media.filter { it.kind == MessageKind.IMAGE || (it.kind == MessageKind.FILE && it.mediaPath != null) }
+    val compact by remember { derivedStateOf { scroll.value > 520 } }
+
+    fun call() {
+        val error = container.calls.startCall(key)
+        if (error != null) scope.launch { snackbar.showSnackbar(error) } else context.startActivity(CallActivity.intent(context, null))
+    }
 
     // Surface statt Box: setzt die Textfarbe passend zum hellen/dunklen Design.
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            ProfileHeader(
-                bannerPath = contact?.bannerPath,
-                avatarPath = contact?.avatarPath,
-                onAvatarClick = { contact?.avatarPath?.let { nav.open(ImageViewer(it, name)) } },
-                onBannerClick = { contact?.bannerPath?.let { nav.open(ImageViewer(it, name)) } },
-            )
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                    if (contact?.verified == true) {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Outlined.Verified, "Verifiziert", tint = MeshTheme.chat.online)
-                    }
-                }
-                if (contact?.alias != null && contact?.name?.isNotBlank() == true && contact?.alias != contact?.name) {
-                    Text("~${contact?.name}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(
-                    formatShortId(shortIdOf(key.hexToBytes())),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 2.sp,
-                    style = MaterialTheme.typography.bodySmall,
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                ProfileHeader(
+                    bannerPath = contact?.bannerPath,
+                    avatarPath = contact?.avatarPath,
+                    name = name,
+                    colorKey = key,
+                    onAvatarClick = { contact?.avatarPath?.let { nav.open(ImageViewer(it, name)) } },
+                    onBannerClick = { contact?.bannerPath?.let { nav.open(ImageViewer(it, name)) } },
                 )
-                Text(
-                    if (link != null) "In der Nähe · ${link.transport.label}" else Format.lastSeen(contact?.lastSeen ?: 0),
-                    color = if (link != null) MeshTheme.chat.online else MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    QuickAction(Icons.AutoMirrored.Outlined.Chat, "Nachricht") {
-                        scope.launch {
-                            repo.ensureDirectConversation(key)
-                            nav.openChat(key)
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, fontSize = 26.sp, textAlign = TextAlign.Center)
+                        if (contact?.verified == true) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Outlined.Verified, "Verifiziert", tint = MeshTheme.chat.online, modifier = Modifier.size(22.dp))
                         }
                     }
-                    QuickAction(Icons.Outlined.Call, "Anrufen") {
-                        val error = container.calls.startCall(key)
-                        if (error != null) scope.launch { snackbar.showSnackbar(error) } else context.startActivity(CallActivity.intent(context, null))
+                    if (contact?.alias != null && contact?.name?.isNotBlank() == true && contact?.alias != contact?.name) {
+                        Text("~${contact?.name}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    QuickAction(Icons.Outlined.QrCodeScanner, "Verifizieren") { nav.open(AddContact(verifyKey = key)) }
-                }
-            }
-
-            if (!contact?.about.isNullOrBlank()) {
-                Section {
-                    Text(contact?.about ?: "", style = MaterialTheme.typography.bodyLarge)
-                    Text("Info", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            if (media.isNotEmpty()) {
-                Section(title = "Medien (${media.size})") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(media.take(20), key = { it.id }) { m ->
-                            val thumb = rememberLocalImage(m.mediaPath, 240)
-                            Box(
-                                Modifier
-                                    .size(84.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable { m.mediaPath?.let { nav.open(ImageViewer(it, name)) } },
-                            ) {
-                                if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            }
-                        }
-                    }
-                }
-            }
-
-            Section {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(16.dp))
-                    Text("Stummschalten", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(
-                        checked = conversation?.muted == true,
-                        onCheckedChange = { muted -> scope.launch { repo.ensureDirectConversation(key); repo.setMuted(key, muted) } },
+                    Text(
+                        formatShortId(shortIdOf(key.hexToBytes())),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 17.sp,
+                        letterSpacing = 1.sp,
                     )
-                }
-            }
-
-            Section(title = "Verschlüsselung") {
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt. Vergleicht diese Sicherheitsnummer " +
-                                "oder scannt gegenseitig eure QR-Codes, um sicherzugehen.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        safety.chunked(4).forEach { line ->
-                            Text(
-                                line.joinToString("  "),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 16.sp,
-                                letterSpacing = 1.sp,
-                            )
+                    Text(
+                        if (link != null) "In der Nähe · ${link.transport.label}" else Format.lastSeen(contact?.lastSeen ?: 0),
+                        color = if (link != null) MeshTheme.chat.online else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PillAction(Icons.AutoMirrored.Outlined.Chat, "Nachricht") {
+                            scope.launch { nav.openChat(repo.startChat(key)) }
+                        }
+                        PillAction(Icons.Outlined.Call, "Anrufen") { call() }
+                        PillAction(Icons.Outlined.Search, "Suchen") {
+                            scope.launch { nav.open(Chat(repo.startChat(key), search = true)) }
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
                 }
-            }
 
-            Section {
+                if (!contact?.about.isNullOrBlank()) {
+                    InfoRow(Icons.Outlined.Info, contact?.about ?: "", "Info")
+                }
                 if (contact?.saved != true) {
-                    DangerRow(Icons.Filled.PersonAdd, "Zu Kontakten hinzufügen", MaterialTheme.colorScheme.primary) {
+                    InfoRow(Icons.Outlined.PersonAdd, "Zu Kontakten hinzufügen", tint = MaterialTheme.colorScheme.primary) {
                         scope.launch { repo.addContact(key, contact?.name ?: "", verified = false) }
                     }
-                } else {
-                    DangerRow(Icons.Filled.Edit, "Namen ändern", MaterialTheme.colorScheme.onSurface) { rename = true }
                 }
-                DangerRow(
-                    Icons.Filled.Block,
-                    if (contact?.blocked == true) "$name freigeben" else "$name blockieren",
-                    MaterialTheme.colorScheme.error,
-                ) { if (contact?.blocked == true) scope.launch { repo.setBlocked(key, false) } else confirmBlock = true }
+                Divider()
+
+                MediaStrip(thumbs, media.size, onAll = { nav.open(MediaGallery(key, name)) }) { m ->
+                    if (m.kind == MessageKind.IMAGE) m.mediaPath?.let { nav.open(ImageViewer(it, name, m.id)) } else nav.open(MediaGallery(key, name))
+                }
+
+                InfoSwitch(Icons.Outlined.NotificationsOff, "Stummschalten", "Keine Benachrichtigungen aus diesem Chat", conversation?.muted == true) { muted ->
+                    scope.launch {
+                        repo.ensureDirectConversation(key)
+                        repo.setMuted(key, muted)
+                    }
+                }
+                InfoRow(Icons.Outlined.Lock, "Verschlüsselung", "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt. Tippe zum Verifizieren.") {
+                    safetyDialog = true
+                }
+                InfoRow(Icons.Outlined.Timer, "Selbstlöschende Nachrichten", ChatRepository.timerLabel(conversation?.disappearingMs ?: 0)) {
+                    timerDialog = true
+                }
+                val favorite = conversation?.favorite == true
+                InfoRow(
+                    if (favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                    if (favorite) "Aus Favoriten entfernen" else "Zu Favoriten hinzufügen",
+                ) {
+                    scope.launch {
+                        repo.ensureDirectConversation(key)
+                        repo.setFavorite(key, !favorite)
+                    }
+                }
+                Divider()
+
+                SectionLabel(if (groups.isEmpty()) "Keine gemeinsamen Gruppen" else "${groups.size} gemeinsame ${if (groups.size == 1) "Gruppe" else "Gruppen"}")
+                InfoRow(Icons.Outlined.Groups, "Gruppe mit $name erstellen", circle = true) {
+                    nav.open(SelectMembers(preselected = listOf(key)))
+                }
+                if (adminGroups.any { g -> groups.none { it.id == g.id } }) {
+                    InfoRow(Icons.Outlined.GroupAdd, "Zu Gruppen hinzufügen", "Füge diesen Kontakt Gruppen hinzu, in denen du Admin bist.", circle = true) {
+                        addToGroup = true
+                    }
+                }
+                groups.forEach { g ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { nav.open(GroupInfo(g.id)) }
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(g.avatarPath, 44.dp, group = true)
+                        Spacer(Modifier.width(18.dp))
+                        Text(g.title ?: "Gruppe", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Divider()
+
+                val danger = MaterialTheme.colorScheme.error
+                InfoRow(Icons.Outlined.DeleteSweep, "Chat leeren", tint = danger) { confirmClear = true }
+                InfoRow(Icons.Outlined.Block, if (contact?.blocked == true) "$name freigeben" else "$name blockieren", tint = danger) {
+                    if (contact?.blocked == true) scope.launch { repo.setBlocked(key, false) } else confirmBlock = true
+                }
                 if (contact?.saved == true) {
-                    DangerRow(Icons.Filled.PersonRemove, "Kontakt löschen", MaterialTheme.colorScheme.error) {
-                        scope.launch { repo.deleteContact(key) }
+                    InfoRow(Icons.Outlined.PersonRemove, "Kontakt löschen", tint = danger) { scope.launch { repo.deleteContact(key) } }
+                }
+                Spacer(Modifier.height(32.dp))
+            }
+
+            ProfileTopBar(
+                title = name,
+                avatarPath = contact?.avatarPath,
+                colorKey = key,
+                compact = compact,
+                onBack = { nav.back() },
+            ) {
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Menü") }
+                    MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (contact?.saved == true) DropdownMenuItem(text = { Text("Namen ändern") }, onClick = { menu = false; rename = true })
+                        DropdownMenuItem(text = { Text("Verifizieren") }, onClick = { menu = false; nav.open(AddContact(verifyKey = key)) })
+                        DropdownMenuItem(text = { Text("Chat öffnen") }, onClick = { menu = false; scope.launch { nav.openChat(repo.startChat(key)) } })
                     }
                 }
             }
-            Spacer(Modifier.height(32.dp))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-
-        IconButton(
-            onClick = { nav.back() },
-            modifier = Modifier
-                .statusBarsPadding()
-                .padding(4.dp)
-                .background(Color.Black.copy(alpha = 0.3f), CircleShape),
-        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück", tint = Color.White) }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-    } }
+    }
 
     if (rename) {
         var value by remember { mutableStateOf(contact?.alias ?: contact?.name ?: "") }
@@ -283,37 +315,159 @@ fun ContactInfoScreen(key: String) {
             dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text("Abbrechen") } },
         )
     }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Chat leeren?") },
+            text = { Text("Alle Nachrichten und Medien dieses Chats werden von diesem Gerät gelöscht.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { repo.clearChat(key) }
+                    confirmClear = false
+                }) { Text("Leeren", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Abbrechen") } },
+        )
+    }
+    if (safetyDialog) {
+        val safety = remember(key) { SafetyNumber.of(container.myKey, key) }
+        AlertDialog(
+            onDismissRequest = { safetyDialog = false },
+            title = { Text("Verschlüsselung") },
+            text = {
+                Column {
+                    Text(
+                        "Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt. Vergleicht diese Sicherheitsnummer " +
+                            "oder scannt gegenseitig eure QR-Codes, um sicherzugehen.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    safety.chunked(4).forEach { line ->
+                        Text(line.joinToString("  "), fontFamily = FontFamily.Monospace, fontSize = 16.sp, letterSpacing = 1.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    safetyDialog = false
+                    nav.open(AddContact(verifyKey = key))
+                }) { Text("Code scannen") }
+            },
+            dismissButton = { TextButton(onClick = { safetyDialog = false }) { Text("Schließen") } },
+        )
+    }
+    if (timerDialog) {
+        TimerDialog(
+            current = conversation?.disappearingMs ?: 0,
+            enabled = true,
+            onSelect = { ms ->
+                timerDialog = false
+                scope.launch {
+                    repo.ensureDirectConversation(key)
+                    repo.setDisappearing(key, ms)
+                }
+            },
+            onDismiss = { timerDialog = false },
+        )
+    }
+    if (addToGroup) {
+        val candidates = adminGroups.filter { g -> groups.none { it.id == g.id } }
+        AlertDialog(
+            onDismissRequest = { addToGroup = false },
+            title = { Text("Zu Gruppe hinzufügen") },
+            text = {
+                Column {
+                    candidates.forEach { g ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    addToGroup = false
+                                    scope.launch {
+                                        repo.addMembers(g.id, listOf(key))
+                                        snackbar.showSnackbar("$name zu „${g.title}“ hinzugefügt")
+                                    }
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(g.avatarPath, 40.dp, group = true)
+                            Spacer(Modifier.width(12.dp))
+                            Text(g.title ?: "Gruppe")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { addToGroup = false }) { Text("Abbrechen") } },
+        )
+    }
 }
 
-/** Banner (3:1) mit überlappendem, großem Profilbild. */
+/** Obere Leiste über dem Profil: nach dem Scrollen mit kleinem Bild und Namen (wie bei WhatsApp). */
+@Composable
+fun ProfileTopBar(
+    title: String,
+    avatarPath: String?,
+    colorKey: String,
+    compact: Boolean,
+    group: Boolean = false,
+    onBack: () -> Unit,
+    actions: @Composable () -> Unit = {},
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(if (compact) MaterialTheme.colorScheme.surface else Color.Transparent)
+            .statusBarsPadding()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
+        if (compact) {
+            Avatar(avatarPath, 36.dp, group = group, name = title, colorKey = colorKey)
+            Spacer(Modifier.width(12.dp))
+            Text(title, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        actions()
+    }
+    if (compact) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/**
+ * Kopf eines Profils: großes rundes Bild. Hat das Profil ein Banner, liegt das Bild halb
+ * darüber (MeshUp-Eigenheit); sonst wie bei WhatsApp frei auf dem Hintergrund.
+ */
 @Composable
 fun ProfileHeader(
     bannerPath: String?,
     avatarPath: String?,
     group: Boolean = false,
+    name: String? = null,
+    colorKey: String? = null,
     onAvatarClick: () -> Unit = {},
     onBannerClick: () -> Unit = {},
     avatarOverlay: (@Composable () -> Unit)? = null,
 ) {
     val banner = rememberLocalImage(bannerPath, 1200)
     val colors = MeshTheme.chat
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface),
-    ) {
-        val bannerHeight = maxWidth / 3
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(bannerHeight)
-                .background(Brush.linearGradient(listOf(colors.fab, colors.fab.copy(alpha = 0.55f))))
-                .clickable(enabled = bannerPath != null, onClick = onBannerClick),
-        ) {
-            if (banner != null) Image(banner, "Banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val bannerHeight: Dp = if (bannerPath != null) maxWidth / 3 else 0.dp
+        if (bannerPath != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(bannerHeight)
+                    .background(Brush.linearGradient(listOf(colors.unreadBadge, colors.unreadBadge.copy(alpha = 0.55f))))
+                    .clickable(onClick = onBannerClick),
+            ) {
+                if (banner != null) Image(banner, "Banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(bannerHeight - AvatarHeaderSize / 2))
+            Spacer(Modifier.height(if (bannerPath != null) bannerHeight - AvatarHeaderSize / 2 else 64.dp))
             Box {
                 Box(
                     Modifier
@@ -322,59 +476,158 @@ fun ProfileHeader(
                         .padding(4.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onAvatarClick),
-                ) { Avatar(avatarPath, AvatarHeaderSize - 8.dp, group = group) }
+                ) { Avatar(avatarPath, AvatarHeaderSize - 8.dp, group = group, name = name, colorKey = colorKey) }
                 avatarOverlay?.invoke()
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
         }
     }
 }
 
-private val AvatarHeaderSize = 124.dp
+private val AvatarHeaderSize = 136.dp
 
+/** Aktion unter dem Namen: Pille mit Symbol, Beschriftung darunter. */
 @Composable
-private fun QuickAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+fun PillAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     Column(
         Modifier
-            .width(96.dp)
             .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(4.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        Box(
+            Modifier
+                .size(width = 72.dp, height = 46.dp)
+                .clip(RoundedCornerShape(23.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null) }
+        Spacer(Modifier.height(6.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 @Composable
-fun Section(title: String? = null, content: @Composable () -> Unit) {
-    Spacer(Modifier.height(10.dp))
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (title != null) Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
-        content()
-    }
-}
-
-@Composable
-private fun DangerRow(icon: ImageVector, text: String, color: Color, onClick: () -> Unit) {
+fun InfoRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    tint: Color = Color.Unspecified,
+    circle: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = color)
-        Spacer(Modifier.width(16.dp))
-        Text(text, color = color, style = MaterialTheme.typography.bodyLarge)
+        if (circle) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .background(MeshTheme.chat.fab, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, tint = MeshTheme.chat.onFab) }
+        } else {
+            Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) {
+                Icon(icon, null, tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else tint)
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else tint)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+fun InfoSwitch(icon: ImageVector, title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun Divider() {
+    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** „Medien, Links und Doks" mit Anzahl und einer Reihe Vorschaubilder. */
+@Composable
+fun MediaStrip(thumbs: List<MessageEntity>, total: Int, onAll: () -> Unit, onOpen: (MessageEntity) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onAll)
+            .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Medien, Links und Doks", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(if (total > 0) "$total" else "Keine", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (thumbs.isNotEmpty()) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(thumbs.take(20), key = { it.id }) { m ->
+                val thumb = rememberLocalImage(m.mediaPath, 300)
+                Box(
+                    Modifier
+                        .size(104.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { onOpen(m) },
+                ) {
+                    if (thumb != null) Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    if (m.kind == MessageKind.FILE && m.mediaDuration > 0) {
+                        Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.align(Alignment.Center))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Alter Abschnitt mit Hintergrund — noch von der Gruppeninfo genutzt. */
+@Composable
+fun Section(title: String? = null, content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (title != null) Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        content()
     }
 }

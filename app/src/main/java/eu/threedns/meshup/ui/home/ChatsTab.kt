@@ -70,8 +70,14 @@ import eu.threedns.meshup.ui.nav.AddContact
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import eu.threedns.meshup.data.db.SearchHit
 
-private enum class ChatFilter(val label: String) { ALL("Alle"), UNREAD("Ungelesen"), GROUPS("Gruppen") }
+private enum class ChatFilter(val label: String) { ALL("Alle"), UNREAD("Ungelesen"), FAVORITES("Favoriten"), GROUPS("Gruppen") }
 
 @Composable
 fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String) -> Unit) {
@@ -82,11 +88,14 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     val onlineKeys = remember(peers) { peers.map { it.key }.toSet() }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
+    val hits by vm.messageHits.collectAsStateWithLifecycle()
+    LaunchedEffect(query) { vm.messageQuery.value = query }
 
     val visible = chats.filter { row ->
         val matchesFilter = when (filter) {
             ChatFilter.ALL -> true
             ChatFilter.UNREAD -> row.conversation.unreadCount > 0
+            ChatFilter.FAVORITES -> row.conversation.favorite
             ChatFilter.GROUPS -> row.conversation.type == ConversationType.GROUP
         }
         val q = query.trim()
@@ -130,6 +139,17 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
                 onLongClick = { onToggleSelect(id) },
             )
+        }
+        if (query.isNotBlank() && hits.isNotEmpty()) {
+            item(key = "hits-title") {
+                Text(
+                    "Nachrichten",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                )
+            }
+            items(hits, key = { "hit-" + it.id }) { hit -> SearchHitRow(hit, query) { nav.open(Chat(hit.conversationId, jumpTo = hit.id)) } }
         }
         if (chats.isNotEmpty()) {
             item(key = "footer") {
@@ -182,7 +202,7 @@ private fun SearchPill(query: String, onChange: (String) -> Unit) {
         Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text("Suchen", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (query.isEmpty()) Text("Suchen …", color = MaterialTheme.colorScheme.onSurfaceVariant)
             BasicTextField(
                 value = query,
                 onValueChange = onChange,
@@ -224,7 +244,8 @@ private fun ChatRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            Avatar(row.peerAvatar, AvatarList, group = c.type == ConversationType.GROUP)
+            val group = c.type == ConversationType.GROUP
+            Avatar(if (group) c.avatarPath else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
             if (selected) {
                 Icon(
                     Icons.Filled.CheckCircle,
@@ -326,6 +347,7 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.CALL -> Icons.Outlined.Call
         row.lastKind == MessageKind.FILE && row.lastFileMime?.startsWith("video/") == true -> Icons.Filled.Videocam
         row.lastKind == MessageKind.FILE -> Icons.Filled.AttachFile
+        row.lastKind == MessageKind.LOCATION -> Icons.Filled.LocationOn
         else -> null
     }
     if (icon != null) {
@@ -337,6 +359,7 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.IMAGE -> row.lastText ?: "Foto"
         row.lastKind == MessageKind.VOICE -> "Sprachnachricht"
         row.lastKind == MessageKind.FILE -> row.lastText ?: row.lastFileName ?: "Datei"
+        row.lastKind == MessageKind.LOCATION -> "Standort"
         else -> row.lastText ?: ""
     }
     Text(text, color = variant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -364,5 +387,41 @@ private fun EmptyChats(onAdd: () -> Unit) {
             onClick = onAdd,
             colors = ButtonDefaults.buttonColors(containerColor = MeshTheme.chat.fab, contentColor = MeshTheme.chat.onFab),
         ) { Text("Kontakt hinzufügen") }
+    }
+}
+
+/** Treffer der Nachrichtensuche: Chat, Ausschnitt mit Hervorhebung, Datum. */
+@Composable
+private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
+    val title = when {
+        hit.type == ConversationType.GROUP -> hit.title ?: "Gruppe"
+        else -> hit.peerAlias?.takeIf { it.isNotBlank() } ?: hit.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(hit.conversationId)
+    }
+    val text = hit.text.orEmpty()
+    val q = query.trim()
+    val at = text.indexOf(q, ignoreCase = true)
+    // Ausschnitt rund um den Treffer, damit er auch in langen Nachrichten sichtbar ist.
+    val snippet = if (at > 40) "…" + text.substring(at - 30) else text
+    val highlighted = buildAnnotatedString {
+        append(if (hit.outgoing) "Du: $snippet" else snippet)
+        val base = if (hit.outgoing) 4 else 0
+        var i = snippet.indexOf(q, ignoreCase = true)
+        while (q.isNotEmpty() && i >= 0) {
+            addStyle(SpanStyle(color = MeshTheme.chat.unreadBadge, fontWeight = FontWeight.SemiBold), base + i, base + i + q.length)
+            i = snippet.indexOf(q, i + q.length, ignoreCase = true)
+        }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(highlighted, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(Format.listTime(hit.timestamp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

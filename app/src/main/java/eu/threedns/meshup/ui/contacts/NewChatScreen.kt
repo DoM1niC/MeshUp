@@ -124,7 +124,7 @@ fun NewChatScreen(forCall: Boolean) {
                                 }
                             } else {
                                 scope.launch {
-                                    container.repository.ensureDirectConversation(c.key)
+                                    container.repository.startChat(c.key)
                                     nav.replace(Chat(c.key))
                                 }
                             }
@@ -133,7 +133,7 @@ fun NewChatScreen(forCall: Boolean) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box {
-                        Avatar(c.avatarPath, AvatarList)
+                        Avatar(c.avatarPath, AvatarList, name = c.displayName(), colorKey = c.key)
                         if (c.key in online) {
                             Box(
                                 Modifier

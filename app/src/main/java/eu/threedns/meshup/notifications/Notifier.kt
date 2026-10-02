@@ -46,11 +46,22 @@ class Notifier(
 
     private fun createChannels() {
         val nm = context.getSystemService(NotificationManager::class.java)
-        val messages = NotificationChannel(CHANNEL_MESSAGES, "Nachrichten", NotificationManager.IMPORTANCE_HIGH).apply {
+        // Wie bei WhatsApp getrennt: Ton, Vibration, Licht und Priorität stellt man je Kanal in Android ein.
+        nm.deleteNotificationChannel(LEGACY_CHANNEL_MESSAGES)
+        val direct = NotificationChannel(CHANNEL_DIRECT, "Einzelchats", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Neue Nachrichten und Kontaktanfragen"
             enableVibration(true)
+            enableLights(true)
         }
-        val calls = NotificationChannel(CHANNEL_CALLS, "Eingehende Anrufe", NotificationManager.IMPORTANCE_HIGH).apply {
+        val groups = NotificationChannel(CHANNEL_GROUPS, "Gruppenchats", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Neue Nachrichten in Gruppen"
+            enableVibration(true)
+            enableLights(true)
+        }
+        val reactions = NotificationChannel(CHANNEL_REACTIONS, "Reaktionen", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Reaktionen auf deine Nachrichten"
+        }
+        val calls = NotificationChannel(CHANNEL_CALLS, "Anrufe", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Klingeln bei eingehenden Anrufen"
             setSound(
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
@@ -71,7 +82,11 @@ class Notifier(
             description = "Hält die Verbindung zu Geräten in der Nähe aufrecht"
             setShowBadge(false)
         }
-        nm.createNotificationChannels(listOf(messages, calls, ongoing, missed, service))
+        val live = NotificationChannel(CHANNEL_LIVE_LOCATION, "Live-Standort", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "Solange du deinen Live-Standort teilst"
+            setShowBadge(false)
+        }
+        nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, live))
     }
 
     /** Prüft die Berechtigung direkt vor dem Senden (Android 13+ kann sie jederzeit entziehen). */
@@ -121,6 +136,7 @@ class Notifier(
                     val f = m.fileId?.let { db.files().get(it) }
                     (if (f?.mime?.startsWith("video/") == true) "🎬 " else "📎 ") + (m.text ?: f?.name ?: "Datei")
                 }
+                MessageKind.LOCATION -> if (m.liveUntil > 0) "📍 Live-Standort" else "📍 Standort"
                 else -> m.text ?: ""
             }
             style.addMessage(text, m.timestamp, person(m.senderKey))
@@ -162,7 +178,7 @@ class Notifier(
             .setShowsUserInterface(false)
             .build()
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+        val notification = NotificationCompat.Builder(context, if (isGroup) CHANNEL_GROUPS else CHANNEL_DIRECT)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
             .setStyle(style)
@@ -180,6 +196,60 @@ class Notifier(
     }
 
     fun cancelConversation(conversationId: String) = manager.cancel(conversationId.hashCode())
+
+    /** Dauerhafte Benachrichtigung, solange der Live-Standort geteilt wird — mit „Beenden". */
+    fun liveLocationNotification(chats: Int, until: Long, stop: PendingIntent): Notification {
+        val open = PendingIntent.getActivity(
+            context,
+            ID_LIVE_LOCATION,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(context, CHANNEL_LIVE_LOCATION)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle("Live-Standort wird geteilt")
+            .setContentText(
+                (if (chats == 1) "In einem Chat" else "In $chats Chats") +
+                    if (until > 0) " bis ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale.GERMANY).format(java.util.Date(until))}" else "",
+            )
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_LOCATION_SHARING)
+            .addAction(0, "Beenden", stop)
+            .build()
+    }
+
+    /** „Laura hat mit ❤️ auf deine Nachricht reagiert" — nur für eigene Nachrichten. */
+    suspend fun notifyReaction(conversationId: String, reactorKey: String, emoji: String, preview: String) {
+        val s = settings.settings.value
+        if (!s.notifications || !canPost()) return
+        val conv = db.conversations().get(conversationId) ?: return
+        val isGroup = conv.type == ConversationType.GROUP
+        if (conv.muted || (isGroup && !s.reactionNotificationsGroup) || (!isGroup && !s.reactionNotificationsDirect)) return
+        val who = contactName(reactorKey)
+        val id = ("r:" + conversationId).hashCode()
+        val open = PendingIntent.getActivity(
+            context,
+            id,
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_CHAT)
+                .putExtra(EXTRA_CONVERSATION, conversationId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_REACTIONS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(if (isGroup) conv.title ?: "Gruppe" else who)
+            .setContentText("${if (isGroup) "$who: " else ""}Hat mit $emoji auf „${preview.take(60)}“ reagiert")
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+            .build()
+        post(id, notification)
+    }
 
     private suspend fun contactName(key: String): String =
         db.contacts().get(key)?.displayName() ?: ChatRepository.fallbackName(key)
@@ -338,7 +408,11 @@ class Notifier(
     }.getOrNull()
 
     companion object {
-        const val CHANNEL_MESSAGES = "messages"
+        private const val LEGACY_CHANNEL_MESSAGES = "messages"
+        const val CHANNEL_DIRECT = "messages_direct"
+        const val CHANNEL_GROUPS = "messages_groups"
+        const val CHANNEL_REACTIONS = "reactions"
+        const val CHANNEL_LIVE_LOCATION = "live_location"
         const val CHANNEL_CALLS = "calls_incoming"
         const val CHANNEL_ONGOING_CALL = "calls_ongoing"
         const val CHANNEL_MISSED = "calls_missed"
@@ -347,6 +421,7 @@ class Notifier(
         const val ID_SERVICE = 1
         const val ID_INCOMING_CALL = 2
         const val ID_ONGOING_CALL = 3
+        const val ID_LIVE_LOCATION = 4
         private const val ID_MISSED_BASE = 100_000
 
         private const val REQUEST_CALL_SCREEN = 10
@@ -359,7 +434,7 @@ class Notifier(
         const val EXTRA_CALL_ID = "call_id"
         const val KEY_REPLY = "reply"
 
-        private const val BRAND_COLOR = 0xFF25D366.toInt()
+        private const val BRAND_COLOR = 0xFF0078D4.toInt()
 
         fun formatDuration(seconds: Int): String {
             val s = seconds.coerceAtLeast(0)

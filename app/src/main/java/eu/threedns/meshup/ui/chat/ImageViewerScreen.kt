@@ -1,25 +1,47 @@
 package eu.threedns.meshup.ui.chat
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Shortcut
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,17 +50,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.location.coordinatesText
+import eu.threedns.meshup.ui.nav.Forward
+import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
-fun ImageViewerScreen(path: String, title: String) {
+fun ImageViewerScreen(path: String, title: String, messageId: String? = null) {
     val nav = LocalNavigator.current
+    val container = LocalContainer.current
     val image = rememberLocalImage(path, 2048)
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var chrome by remember { mutableStateOf(true) }
+    var details by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val state = rememberTransformableState { zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 6f)
         offset = if (scale == 1f) Offset.Zero else offset + pan
@@ -86,8 +123,87 @@ fun ImageViewerScreen(path: String, title: String) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück", tint = Color.White) }
-                Text(title, color = Color.White, fontSize = 18.sp)
+                Text(title, color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (messageId != null) {
+                    IconButton(onClick = { nav.open(Forward(listOf(messageId))) }) {
+                        Icon(Icons.AutoMirrored.Filled.Shortcut, "Weiterleiten", tint = Color.White)
+                    }
+                }
+                IconButton(onClick = {
+                    scope.launch {
+                        val folder = if (messageId != null) container.repository.saveMedia(messageId) else container.repository.saveImageFile(path)
+                        snackbar.showSnackbar(MediaExport.savedMessage(folder))
+                    }
+                }) { Icon(Icons.Filled.Download, "Speichern", tint = Color.White) }
+                IconButton(onClick = { details = true }) { Icon(Icons.Outlined.Info, "Details", tint = Color.White) }
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+    }
+    if (details) DetailsSheet(path) { details = false }
+}
+
+/** Kameradaten (EXIF), Auflösung, Größe und — falls im Bild — der Aufnahmeort. */
+@Composable
+private fun DetailsSheet(path: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val info by produceState<ImageDetails?>(null, path) { value = withContext(Dispatchers.IO) { readImageDetails(path) } }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+        ) {
+            Text("Details", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.size(12.dp))
+            val d = info ?: return@Column
+            if (d.camera.isEmpty()) {
+                Text(
+                    "Keine Kameradaten (EXIF) im Bild. Komprimierte Fotos tragen nur Kamera, Belichtung und Aufnahmezeit — " +
+                        "Standort und Seriennummern entfernt MeshUp vor dem Senden.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.size(8.dp))
+            }
+            d.camera.forEach { (label, value) -> DetailRow(label, value) }
+            if (d.camera.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            d.file.forEach { (label, value) -> DetailRow(label, value) }
+            d.location?.let { (lat, lon) ->
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon")))
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.LocationOn, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Aufnahmeort", fontWeight = FontWeight.Medium)
+                        Text(
+                            coordinatesText(lat, lon) + (d.altitude?.let { " · ${it.toInt()} m" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text("In Karten öffnen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(150.dp))
+        Text(value, modifier = Modifier.weight(1f))
     }
 }

@@ -36,10 +36,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +67,9 @@ import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlin.math.roundToInt
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.fillMaxSize
 
 enum class RecordMode { IDLE, HOLDING, LOCKED }
 
@@ -88,18 +87,19 @@ fun ChatInputBar(
     onTextChange: (String) -> Unit,
     enterToSend: Boolean,
     reply: (@Composable () -> Unit)?,
+    /** Linkvorschau über dem Eingabefeld (wird mitgesendet). */
+    preview: (@Composable () -> Unit)? = null,
     recordMode: RecordMode,
     recordElapsed: Long,
     recordLevel: Float,
     onSend: () -> Unit,
-    onGallery: () -> Unit,
+    /** Büroklammer: Anhang-Leiste öffnen. */
+    onAttach: () -> Unit,
     onCamera: () -> Unit,
-    onDocument: (() -> Unit)?,
     record: RecordCallbacks,
 ) {
     val colors = MeshTheme.chat
     var drag by remember { mutableStateOf(Offset.Zero) }
-    var attachMenu by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val cancelThreshold = with(density) { 110.dp.toPx() }
@@ -119,6 +119,7 @@ fun ChatInputBar(
                 .background(colors.inputBar),
         ) {
             if (reply != null && recordMode == RecordMode.IDLE) reply()
+            if (preview != null && recordMode == RecordMode.IDLE) preview()
             Row(
                 Modifier.heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -146,29 +147,8 @@ fun ChatInputBar(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        Box {
-                            IconButton(onClick = { attachMenu = true }) {
-                                Icon(Icons.Outlined.AttachFile, "Anhang", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Galerie (Foto & Video)") },
-                                    leadingIcon = { Icon(Icons.Outlined.Image, null) },
-                                    onClick = { attachMenu = false; onGallery() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Kamera") },
-                                    leadingIcon = { Icon(Icons.Outlined.CameraAlt, null) },
-                                    onClick = { attachMenu = false; onCamera() },
-                                )
-                                if (onDocument != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Dokument / große Datei") },
-                                        leadingIcon = { Icon(Icons.Outlined.Description, null) },
-                                        onClick = { attachMenu = false; onDocument() },
-                                    )
-                                }
-                            }
+                        IconButton(onClick = onAttach) {
+                            Icon(Icons.Outlined.AttachFile, "Anhang", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (text.isEmpty()) {
                             IconButton(onClick = onCamera) {
@@ -231,7 +211,7 @@ fun ChatInputBar(
                     .scale(if (recordMode == RecordMode.HOLDING) 1.2f else 1f)
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(colors.fab)
+                    .background(colors.sendButton)
                     .then(
                         if (showSend) {
                             Modifier.clickable { if (recordMode == RecordMode.LOCKED) record.onSend() else onSend() }
@@ -275,7 +255,7 @@ fun ChatInputBar(
                 Icon(
                     if (showSend) Icons.AutoMirrored.Filled.Send else Icons.Filled.Mic,
                     if (showSend) "Senden" else "Gedrückt halten für Sprachnachricht",
-                    tint = colors.onFab,
+                    tint = colors.onSendButton,
                 )
             }
         }
@@ -335,5 +315,65 @@ fun ReplyPreview(name: String, text: String, accent: Color, onClose: () -> Unit)
             Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2)
         }
         IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Antwort abbrechen", Modifier.size(18.dp)) }
+    }
+}
+
+/** Linkvorschau über dem Eingabefeld, bevor sie mit der Nachricht verschickt wird. */
+@Composable
+fun DraftLinkPreview(state: ChatViewModel.DraftPreview, onClose: () -> Unit) {
+    val p = state.preview
+    val image = p?.image?.let { bytes ->
+        androidx.compose.runtime.remember(bytes) {
+            runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+        }
+    }
+    Row(
+        Modifier
+            .padding(start = 6.dp, end = 6.dp, top = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                image != null -> androidx.compose.foundation.Image(
+                    image,
+                    null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                state.loading -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                else -> Icon(Icons.Filled.Link, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Text(
+                p?.title ?: if (state.loading) "Vorschau wird geladen …" else state.url,
+                fontSize = 14.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            p?.description?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            Text(
+                p?.siteName ?: state.url.substringAfter("://").substringBefore('/'),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                maxLines = 1,
+            )
+        }
+        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Vorschau entfernen", Modifier.size(18.dp)) }
     }
 }

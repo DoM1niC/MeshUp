@@ -36,6 +36,12 @@ class MediaFiles(private val context: Context) {
         return file.absolutePath
     }
 
+    fun saveLinkImage(messageId: String, bytes: ByteArray): String {
+        val file = File(mediaDir, "${unique(messageId)}_link.jpg")
+        file.writeBytes(bytes)
+        return file.absolutePath
+    }
+
     /** Dateiname enthält den Hash, damit Bild-Caches bei Änderungen neu laden. */
     fun saveAvatar(owner: String, bytes: ByteArray): Pair<String, String> {
         val hash = avatarHash(bytes)
@@ -83,8 +89,11 @@ class MediaFiles(private val context: Context) {
      * Bild für den Versand im Umschlag. Stufen: Niedrig 1280 px/~200 KB,
      * Mittel 1600 px/~350 KB, Hoch 2560 px/~700 KB (passt noch in einen Umschlag).
      * „Original" geht nicht hierüber, sondern als P2P-Datei.
+     *
+     * [keepExif]: unbedenkliche Kameradaten übernehmen (siehe [SAFE_EXIF_TAGS]) — nie Standort,
+     * Seriennummern oder Urheber. In anonymen Gruppen false.
      */
-    fun encodeForMessage(uri: Uri, quality: MediaQuality = MediaQuality.MEDIUM): EncodedImage {
+    fun encodeForMessage(uri: Uri, quality: MediaQuality = MediaQuality.MEDIUM, keepExif: Boolean = true): EncodedImage {
         val (side, startQuality, limit) = when (quality) {
             MediaQuality.LOW -> Triple(1280, 72, 200 * 1024)
             MediaQuality.HIGH -> Triple(2560, 90, MAX_IMAGE_HIGH_BYTES)
@@ -97,7 +106,7 @@ class MediaFiles(private val context: Context) {
         while (true) {
             val bytes = current.toJpeg(q)
             if (bytes.size <= limit || (q <= 50 && maxSide <= 800)) {
-                return EncodedImage(bytes, current.width, current.height)
+                return EncodedImage(if (keepExif) withSafeExif(bytes, uri) else bytes, current.width, current.height)
             }
             if (q > 62) {
                 q -= 8
@@ -128,6 +137,26 @@ class MediaFiles(private val context: Context) {
             bytes = bitmap.toJpeg(quality)
         }
         return bytes
+    }
+
+    /** Kopiert die erlaubten EXIF-Angaben aus [source] in das neu kodierte JPEG. */
+    private fun withSafeExif(jpeg: ByteArray, source: Uri): ByteArray {
+        val src = runCatching { context.contentResolver.openInputStream(source)?.use { ExifInterface(it) } }.getOrNull() ?: return jpeg
+        val values = SAFE_EXIF_TAGS.mapNotNull { tag -> src.getAttribute(tag)?.takeIf { it.isNotBlank() }?.let { tag to it } }
+        if (values.isEmpty()) return jpeg
+        val tmp = File.createTempFile("exif", ".jpg", context.cacheDir)
+        return try {
+            tmp.writeBytes(jpeg)
+            ExifInterface(tmp).apply {
+                values.forEach { (tag, value) -> setAttribute(tag, value) }
+                saveAttributes()
+            }
+            tmp.readBytes()
+        } catch (e: Exception) {
+            jpeg
+        } finally {
+            tmp.delete()
+        }
     }
 
     private fun decodeOriented(uri: Uri, targetMaxSide: Int): Bitmap? {
@@ -177,5 +206,25 @@ class MediaFiles(private val context: Context) {
         const val MAX_VOICE_BYTES = 680 * 1024
 
         fun avatarHash(bytes: ByteArray): String = Crypto.sha256(bytes).copyOf(16).toHex()
+
+        /** Kameradaten, die mit komprimierten Fotos mitgehen dürfen — ohne Standort und Kennungen. */
+        val SAFE_EXIF_TAGS = listOf(
+            ExifInterface.TAG_MAKE,
+            ExifInterface.TAG_MODEL,
+            ExifInterface.TAG_LENS_MAKE,
+            ExifInterface.TAG_LENS_MODEL,
+            ExifInterface.TAG_DATETIME_ORIGINAL,
+            ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+            ExifInterface.TAG_EXPOSURE_TIME,
+            ExifInterface.TAG_F_NUMBER,
+            ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
+            ExifInterface.TAG_FOCAL_LENGTH,
+            ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
+            ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
+            ExifInterface.TAG_EXPOSURE_PROGRAM,
+            ExifInterface.TAG_METERING_MODE,
+            ExifInterface.TAG_FLASH,
+            ExifInterface.TAG_WHITE_BALANCE,
+        )
     }
 }

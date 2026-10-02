@@ -10,6 +10,7 @@ import eu.threedns.meshup.audio.ProximityScreenLock
 import eu.threedns.meshup.audio.RouteOption
 import eu.threedns.meshup.audio.VoicePlayer
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.CallEntity
 import eu.threedns.meshup.data.db.CallStatus
 import eu.threedns.meshup.data.displayName
@@ -58,6 +59,7 @@ class CallManager(
     private val context: Context,
     private val engine: MeshEngine,
     private val repo: ChatRepository,
+    private val settings: SettingsRepository,
     private val notifier: Notifier,
     private val voicePlayer: VoicePlayer,
 ) : RealtimeHandler {
@@ -202,6 +204,12 @@ class CallManager(
                 val contact = repo.getContact(peerKey)
                 if (contact?.blocked == true) {
                     engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
+                    return
+                }
+                // Datenschutz → „Unbekannte Anrufer stummschalten": kein Klingeln, nur ein Eintrag in der Anrufliste.
+                if (settings.settings.value.silenceUnknownCallers && contact?.saved != true) {
+                    engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
+                    logMissed(peerKey, signal.callId)
                     return
                 }
                 startedAt = System.currentTimeMillis()

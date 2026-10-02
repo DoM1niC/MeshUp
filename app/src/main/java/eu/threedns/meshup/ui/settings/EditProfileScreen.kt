@@ -107,8 +107,8 @@ fun EditProfileScreen() {
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Profilbild und Banner gehen Ende-zu-Ende-verschlüsselt an deine Kontakte und werden direkt " +
-                        "verbundenen Geräten angezeigt.",
+                    "Profilbild und Banner gehen Ende-zu-Ende-verschlüsselt an deine Kontakte. Wer sie und deine Info " +
+                        "sieht, legst du unter Einstellungen → Datenschutz fest.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -12,8 +12,9 @@ data object Onboarding : NavKey
 @Serializable
 data object Home : NavKey
 
+/** Chat; [search] öffnet gleich die Suche, [jumpTo] springt zu einer Nachricht (Treffer der globalen Suche). */
 @Serializable
-data class Chat(val conversationId: String) : NavKey
+data class Chat(val conversationId: String, val search: Boolean = false, val jumpTo: String? = null) : NavKey
 
 @Serializable
 data class ContactInfo(val key: String) : NavKey
@@ -27,7 +28,7 @@ data class NewChat(val forCall: Boolean = false) : NavKey
 
 /** Mitglieder wählen: neue Gruppe oder [addToGroup] erweitern. */
 @Serializable
-data class SelectMembers(val addToGroup: String? = null) : NavKey
+data class SelectMembers(val addToGroup: String? = null, val preselected: List<String> = emptyList()) : NavKey
 
 /** „Kontakt hinzufügen": Mein Code / Scannen. [verifyKey] = Schlüssel per Scan bestätigen. */
 @Serializable
@@ -39,11 +40,35 @@ data object Settings : NavKey
 @Serializable
 data object EditProfile : NavKey
 
+/** Bild im Vollbild; [messageId] gesetzt = Nachricht (Speichern/Weiterleiten möglich). */
 @Serializable
-data class ImageViewer(val path: String, val title: String) : NavKey
+data class ImageViewer(val path: String, val title: String, val messageId: String? = null) : NavKey
 
 @Serializable
-data class VideoPlayer(val fileId: String, val title: String) : NavKey
+data class VideoPlayer(val fileId: String, val title: String, val messageId: String? = null) : NavKey
+
+/** „Weiterleiten an …" — [from] = Chat, aus dem weitergeleitet wird. */
+@Serializable
+data class Forward(val messageIds: List<String>, val from: String? = null) : NavKey
+
+/** Karte zu einer Standort-Nachricht (bei Live-Standorten mit allen laufenden im Chat). */
+@Serializable
+data class LocationView(val messageId: String) : NavKey
+
+/** „Standort senden": aktueller Standort oder Live-Standort für [conversationId]. */
+@Serializable
+data class SendLocation(val conversationId: String) : NavKey
+
+@Serializable
+data object Privacy : NavKey
+
+/** Unterseite der Einstellungen (siehe SettingsPages). */
+@Serializable
+data class SettingsPage(val page: String) : NavKey
+
+/** „Medien, Links und Doks" eines Chats. */
+@Serializable
+data class MediaGallery(val conversationId: String, val title: String) : NavKey
 
 class Navigator(val backStack: NavBackStack<NavKey>) {
     fun open(key: NavKey) {

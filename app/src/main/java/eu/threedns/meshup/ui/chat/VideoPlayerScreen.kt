@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Shortcut
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
@@ -57,13 +58,14 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import kotlinx.coroutines.launch
+import eu.threedns.meshup.ui.theme.Azure
 
 /**
  * Spielt ein Video direkt aus dem P2P-Transfer ab — auch während es noch lädt.
  * Beim Spulen werden die Blöcke an der neuen Stelle vorgezogen.
  */
 @Composable
-fun VideoPlayerScreen(fileId: String, title: String) {
+fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
@@ -196,11 +198,15 @@ fun VideoPlayerScreen(fileId: String, title: String) {
                         )
                     }
                 }
+                if (messageId != null && (status?.complete == true || status?.own == true)) {
+                    IconButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.Forward(listOf(messageId))) }) {
+                        Icon(Icons.AutoMirrored.Filled.Shortcut, "Weiterleiten", tint = Color.White)
+                    }
+                }
                 if (status?.complete == true) {
                     IconButton(onClick = {
                         scope.launch {
-                            val ok = transfers.saveToDownloads(fileId)
-                            snackbar.showSnackbar(if (ok) "In „Downloads“ gespeichert" else "Speichern fehlgeschlagen")
+                            snackbar.showSnackbar(eu.threedns.meshup.files.MediaExport.savedMessage(transfers.saveToDevice(fileId)))
                         }
                     }) { Icon(Icons.Filled.Download, "Speichern", tint = Color.White) }
                     IconButton(onClick = {
@@ -224,7 +230,7 @@ fun VideoPlayerScreen(fileId: String, title: String) {
                 LinearProgressIndicator(
                     progress = { s.haveCount.toFloat() / s.chunkCount.coerceAtLeast(1) },
                     modifier = Modifier.fillMaxWidth(),
-                    color = Color(0xFF25D366),
+                    color = Azure.A400,
                     trackColor = Color.White.copy(alpha = 0.2f),
                 )
             }

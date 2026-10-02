@@ -46,18 +46,28 @@ class IncomingHandler(
 
     override fun currentHello(): Hello {
         val p = settings.profile.value
+        // Der Gruß geht an jedes Gerät in Reichweite — eingeschränkte Info nur per Profil an Kontakte.
+        val aboutPublic = settings.settings.value.aboutVisibility == Visibility.EVERYONE
         return Hello(
             name = p.name,
-            about = p.about,
+            about = if (aboutPublic) p.about else "",
+            aboutHidden = !aboutPublic,
             avatarHash = p.avatarHash?.hexToBytes(),
             bannerHash = p.bannerHash?.hexToBytes(),
             relay = settings.settings.value.relayEnabled,
         )
     }
 
-    override suspend fun linkProfile(): LinkProfile {
+    override suspend fun linkProfile(peerKey: String): LinkProfile {
         val p = settings.profile.value
-        return LinkProfile(p.name, p.about, media.read(p.avatarPath), media.read(p.bannerPath))
+        val privacy = settings.settings.value
+        val photo = outbox.visibleTo(peerKey, privacy.profilePhotoVisibility)
+        return LinkProfile(
+            name = p.name,
+            about = if (outbox.visibleTo(peerKey, privacy.aboutVisibility)) p.about else "",
+            avatar = if (photo) media.read(p.avatarPath) else null,
+            banner = if (photo) media.read(p.bannerPath) else null,
+        )
     }
 
     override fun relayEnabled() = settings.settings.value.relayEnabled
@@ -71,7 +81,7 @@ class IncomingHandler(
         contacts.upsert(
             c.copy(
                 name = hello.name.take(ChatRepository.MAX_NAME).ifBlank { c.name },
-                about = hello.about.take(ChatRepository.MAX_ABOUT),
+                about = if (hello.aboutHidden) c.about else hello.about.take(ChatRepository.MAX_ABOUT),
                 lastSeen = System.currentTimeMillis(),
             ),
         )
@@ -172,8 +182,35 @@ class IncomingHandler(
             is Payload.Delete -> onDelete(senderKey, decoded)
             is Payload.JoinRequest -> onJoinRequest(senderKey, decoded, recipientKey)
             is Payload.JoinRejected -> onJoinRejected(senderKey, decoded, recipientKey)
+            is Payload.LocationUpdate -> onLocationUpdate(senderKey, decoded, recipientKey)
+            is Payload.ChatTimer -> onChatTimer(senderKey, decoded, recipientKey)
+            is Payload.Reaction -> onReaction(senderKey, decoded, recipientKey)
         }
     }
+
+    /** Gruppenbild aus einem Gruppenstand: Hash null = entfernt; ein neues Bild nur mit passenden Bytes. */
+    private fun groupImage(
+        groupId: String,
+        hash: ByteArray?,
+        bytes: ByteArray?,
+        oldPath: String?,
+        oldHash: String?,
+        banner: Boolean,
+    ): Pair<String?, String?> {
+        if (hash == null) {
+            if (banner) media.deleteBanner(groupId) else media.deleteAvatar(groupId)
+            return null to null
+        }
+        val hex = hash.toHex()
+        if (hex == oldHash) return oldPath to oldHash
+        val limit = if (banner) MediaFiles.MAX_BANNER_BYTES * 2 else MediaFiles.MAX_AVATAR_BYTES * 2
+        if (bytes == null || bytes.size > limit || MediaFiles.avatarHash(bytes) != hex) return oldPath to oldHash
+        return if (banner) media.saveBanner(groupId, bytes) else media.saveAvatar(groupId, bytes)
+    }
+
+    /** Darf [senderKey] uns neu in eine Gruppe aufnehmen? (Datenschutz → Gruppen) */
+    private suspend fun mayAddToGroup(senderKey: String): Boolean =
+        settings.settings.value.groupsAddPolicy == Visibility.EVERYONE || contacts.get(senderKey)?.saved == true
 
     /** Gruppe, in der [self] unsere Identität ist — sonst null. */
     private suspend fun groupFor(groupId: String, self: String): ConversationEntity? {
@@ -188,7 +225,7 @@ class IncomingHandler(
         val conv: ConversationEntity = if (m.groupId != null) {
             val existing = conversations.get(m.groupId)
             when {
-                existing == null -> if (self == myKey) createPlaceholderGroup(m.groupId, senderKey) else return
+                existing == null -> if (self == myKey && mayAddToGroup(senderKey)) createPlaceholderGroup(m.groupId, senderKey) else return
                 existing.type != ConversationType.GROUP || repo.selfOf(existing) != self -> return
                 groups.bans(existing.id).any { it.memberKey == senderKey } -> return
                 groups.members(existing.id).none { it.memberKey == senderKey } -> {
@@ -212,6 +249,9 @@ class IncomingHandler(
             transfers().registerIncoming(offer, m.id, auto) ?: return
         }
         val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
+        val now = System.currentTimeMillis()
+        val location = m.location?.takeIf { fileId == null && !voice && m.image == null && validCoordinates(it.lat, it.lon) }
+        val link = m.link?.takeIf { it.url.length <= 2048 && (it.url.startsWith("https://") || it.url.startsWith("http://")) }
         val mediaPath = when {
             voice -> media.saveVoice(m.id, m.audio!!)
             m.image != null -> media.saveMessageImage(m.id, m.image)
@@ -227,6 +267,7 @@ class IncomingHandler(
                 fileId != null -> MessageKind.FILE
                 voice -> MessageKind.VOICE
                 mediaPath != null -> MessageKind.IMAGE
+                location != null -> MessageKind.LOCATION
                 else -> MessageKind.TEXT
             },
             text = m.text?.take(ChatRepository.MAX_TEXT),
@@ -242,12 +283,24 @@ class IncomingHandler(
             waveform = if (voice) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
             played = false,
             replyToId = m.replyTo,
-            timestamp = System.currentTimeMillis(),
+            timestamp = now,
             sentAt = m.sentAt,
             status = MessageStatus.DELIVERED,
             read = active,
+            forwarded = m.forwarded,
+            linkUrl = link?.url,
+            linkTitle = link?.title?.take(MAX_LINK_TITLE),
+            linkDescription = link?.description?.take(MAX_LINK_DESCRIPTION),
+            linkImagePath = link?.image?.takeIf { it.size <= MAX_LINK_IMAGE }?.let { media.saveLinkImage(m.id, it) },
+            latitude = location?.lat,
+            longitude = location?.lon,
+            accuracy = location?.accuracy?.coerceIn(0f, 100_000f) ?: 0f,
+            // Restlaufzeit statt Absenderuhr: Geräte mit falsch gehender Uhr verfälschen sonst die Dauer.
+            liveUntil = location?.liveUntil?.takeIf { it > 0 }?.let { now + (it - m.sentAt).coerceIn(0, MAX_LIVE_MS) } ?: 0,
+            locationUpdatedAt = if (location != null) now else 0,
+            expiresAt = if (m.expiresInMs > 0) now + m.expiresInMs.coerceAtMost(MAX_TIMER_MS) else 0,
         )
-        if (entity.text == null && mediaPath == null && fileId == null) return
+        if (entity.text == null && mediaPath == null && fileId == null && location == null) return
         var stored = entity
         if (!repo.insertIncoming(stored, countUnread = !active)) {
             val existing = messages.get(m.id)
@@ -257,6 +310,7 @@ class IncomingHandler(
                 repo.insertIncoming(entity.copy(id = "${m.id}~${senderKey.take(8)}").also { stored = it }, countUnread = !active)
             if (!inserted) {
                 media.delete(mediaPath)
+                media.delete(entity.linkImagePath)
                 return
             }
         }
@@ -290,6 +344,8 @@ class IncomingHandler(
     }
 
     private suspend fun onReadReceipt(senderKey: String, r: Payload.ReadReceipt) {
+        // Wie bei WhatsApp: wer selbst keine Lesebestätigungen sendet, sieht auch keine.
+        if (!settings.settings.value.readReceipts) return
         val now = System.currentTimeMillis()
         for (id in r.ids.take(500)) {
             val m = messages.get(id) ?: continue
@@ -298,6 +354,73 @@ class IncomingHandler(
             repo.refreshStatus(id)
         }
     }
+
+    /** Neue Position eines Live-Standorts — nur vom ursprünglichen Absender, nie verlängert. */
+    private suspend fun onLocationUpdate(senderKey: String, u: Payload.LocationUpdate, self: String) {
+        val m = messages.get(u.messageId) ?: return
+        if (m.outgoing || m.senderKey != senderKey || m.kind != MessageKind.LOCATION || m.deleted || m.liveUntil == 0L) return
+        val conv = conversations.get(m.conversationId) ?: return
+        if (repo.selfOf(conv) != self || !validCoordinates(u.lat, u.lon)) return
+        val now = System.currentTimeMillis()
+        // Updates überholen sich unterwegs: nur neuere übernehmen.
+        if (u.at <= m.sentAt + (m.locationUpdatedAt - m.timestamp).coerceAtLeast(0) && m.locationUpdatedAt > m.timestamp) return
+        val ended = u.liveUntil <= u.at
+        val liveUntil = if (ended) minOf(m.liveUntil, now) else m.liveUntil
+        messages.updateLocation(m.id, u.lat, u.lon, u.accuracy.coerceIn(0f, 100_000f), now, liveUntil)
+    }
+
+    /** Reaktion eines Chat-Teilnehmers; ältere Änderungen überholen neuere nicht. */
+    private suspend fun onReaction(senderKey: String, r: Payload.Reaction, self: String) {
+        if (!MESSAGE_ID.matches(r.messageId) || r.emoji.length > MAX_EMOJI || r.emoji.any { it.isLetter() }) return
+        val m = messages.get(r.messageId) ?: return
+        if (m.deleted || m.kind == MessageKind.SYSTEM || m.kind == MessageKind.CALL) return
+        val conv = conversations.get(m.conversationId) ?: return
+        if (repo.selfOf(conv) != self) return
+        val allowed = if (conv.type == ConversationType.GROUP) {
+            r.groupId == conv.id && groups.members(conv.id).any { it.memberKey == senderKey }
+        } else {
+            r.groupId == null && conv.id == senderKey
+        }
+        if (!allowed) return
+        val reactions = db.reactions()
+        val existing = reactions.get(m.id, senderKey)
+        if (existing != null && existing.at > r.at) return
+        if (r.emoji.isEmpty()) {
+            reactions.delete(m.id, senderKey)
+            return
+        }
+        val now = System.currentTimeMillis()
+        reactions.upsert(eu.threedns.meshup.data.db.ReactionEntity(m.id, senderKey, r.emoji, minOf(r.at, now)))
+        if (m.outgoing && existing?.emoji != r.emoji && activeConversation.value != conv.id) {
+            val preview = when (m.kind) {
+                MessageKind.IMAGE -> m.text ?: "Foto"
+                MessageKind.VOICE -> "Sprachnachricht"
+                MessageKind.LOCATION -> "Standort"
+                MessageKind.FILE -> m.text ?: "Datei"
+                else -> m.text ?: ""
+            }
+            notifier.notifyReaction(conv.id, senderKey, r.emoji, preview)
+        }
+    }
+
+    /** Selbstlöschende Nachrichten: im Direktchat vom Gegenüber, in Gruppen nur von Admins. */
+    private suspend fun onChatTimer(senderKey: String, t: Payload.ChatTimer, self: String) {
+        if (t.disappearingMs !in 0..MAX_TIMER_MS) return
+        val conv = if (t.groupId == null) {
+            if (self != myKey) return
+            conversations.get(senderKey)?.takeIf { it.type == ConversationType.DIRECT } ?: return
+        } else {
+            val group = groupFor(t.groupId, self) ?: return
+            if (groups.members(group.id).none { it.memberKey == senderKey && it.admin }) return
+            group
+        }
+        if (conv.disappearingMs == t.disappearingMs) return
+        conversations.setDisappearing(conv.id, t.disappearingMs)
+        repo.addSystemMessage(conv.id, ChatRepository.timerText(repo.displayName(senderKey), me = false, t.disappearingMs), senderKey)
+    }
+
+    private fun validCoordinates(lat: Double, lon: Double) =
+        lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
     private suspend fun onProfile(senderKey: String, p: Payload.Profile) {
         val c = repo.ensureContact(senderKey, p.name)
@@ -332,13 +455,15 @@ class IncomingHandler(
             val senderWasAdmin = oldMembers.any { it.memberKey == senderKey && it.admin }
             if (!placeholder && !senderWasAdmin) return
             if (u.version <= existing.groupVersion) return
-        } else if (self !in newMembers) {
+        } else if (self !in newMembers || !mayAddToGroup(senderKey)) {
             return
         }
 
         val now = System.currentTimeMillis()
         val iAmMember = self in newMembers
         val iAmAdmin = self in admins
+        val (avatarPath, avatarHash) = groupImage(u.groupId, u.avatarHash, u.avatar, existing?.avatarPath, existing?.avatarHash, banner = false)
+        val (bannerPath, bannerHash) = groupImage(u.groupId, u.bannerHash, u.banner, existing?.bannerPath, existing?.bannerHash, banner = true)
         val conv = (existing ?: ConversationEntity(
             id = u.groupId,
             type = ConversationType.GROUP,
@@ -351,6 +476,10 @@ class IncomingHandler(
             active = iAmMember,
             peerKey = null,
             inviteSecret = if (iAmAdmin) u.invite?.takeIf { it.size == 16 }?.toHex() ?: existing?.inviteSecret else null,
+            avatarPath = avatarPath,
+            avatarHash = avatarHash,
+            bannerPath = bannerPath,
+            bannerHash = bannerHash,
         )
         conversations.upsert(conv)
         groups.deleteAll(u.groupId)
@@ -380,6 +509,9 @@ class IncomingHandler(
         }
         if (existing.title != conv.title) {
             repo.addSystemMessage(u.groupId, "$by hat den Gruppennamen in „${conv.title}“ geändert", senderKey)
+        }
+        if (existing.avatarHash != conv.avatarHash) {
+            repo.addSystemMessage(u.groupId, if (conv.avatarHash != null) "$by hat das Gruppenbild geändert" else "$by hat das Gruppenbild entfernt", senderKey)
         }
         val added = newMembers.keys - oldKeys
         val removed = oldKeys - newMembers.keys
@@ -444,7 +576,7 @@ class IncomingHandler(
             repo.addSystemMessage(conv.id, "$label ist über den Einladungslink beigetreten", senderKey)
         }
         // Auch bei erneuter Anfrage: aktuellen Stand schicken (z. B. nach Neuinstallation).
-        repo.broadcastGroup(conv.id)
+        repo.broadcastGroup(conv.id, imagesFor = listOf(senderKey))
     }
 
     /** Höchstens eine Absage je Person und Stunde — sonst ließe sich der Admin als Spam-Schleuder nutzen. */
@@ -495,5 +627,14 @@ class IncomingHandler(
 
         /** Bis zu dieser Größe laden Dateien automatisch; größere auf Antippen (Videos streamen). */
         const val AUTO_DOWNLOAD_BYTES = 50L * 1024 * 1024
+
+        private const val MAX_EMOJI = 16
+        private const val MAX_LINK_TITLE = 200
+        private const val MAX_LINK_DESCRIPTION = 300
+        private const val MAX_LINK_IMAGE = 64 * 1024
+        /** Längste Live-Standort-Freigabe (8 Stunden) plus Spielraum. */
+        private const val MAX_LIVE_MS = 8 * 3600_000L + 60_000L
+        /** Längste Dauer für selbstlöschende Nachrichten (90 Tage). */
+        const val MAX_TIMER_MS = 90 * 24 * 3600_000L
     }
 }

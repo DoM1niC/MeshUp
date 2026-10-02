@@ -18,6 +18,7 @@ import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.mesh.TransportKind
@@ -29,9 +30,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import eu.threedns.meshup.net.LinkPreview
+import eu.threedns.meshup.net.LinkPreviewFetcher
+import eu.threedns.meshup.net.firstUrl
+import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
+import kotlinx.coroutines.delay
 
 data class ChatHeader(
     val title: String,
@@ -73,6 +81,26 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val files: StateFlow<Map<String, FileStatus>> =
         c.db.files().observeForConversation(conversationId).map { list -> list.associateBy { it.fileId } }.state(emptyMap())
     val transfers: StateFlow<Map<String, TransferInfo>> = c.transfers.progress
+    val reactions: StateFlow<Map<String, List<ReactionEntity>>> =
+        repo.reactions(conversationId).map { list -> list.groupBy { it.messageId } }.state(emptyMap())
+
+    // ---------------------------------------------------------------- Suche im Chat
+
+    /** null = keine Suche aktiv. */
+    val searchQuery = MutableStateFlow<String?>(null)
+    val searchResults: StateFlow<List<String>> = searchQuery
+        .debounce(200)
+        .mapLatest { q -> if (q.isNullOrBlank()) emptyList() else repo.search(conversationId, q) }
+        .state(emptyList())
+    val searchIndex = MutableStateFlow(0)
+
+    /** Sorgt dafür, dass [messageId] in der geladenen Liste steckt (ältere Seiten nachladen). */
+    suspend fun ensureLoaded(messageId: String) {
+        val position = repo.positionOf(conversationId, messageId)
+        if (position >= limit.value - 5) limit.value = position + PAGE / 2
+    }
+
+    fun react(messageId: String, emoji: String?) = viewModelScope.launch { repo.react(messageId, emoji) }
 
     data class Preparing(val label: String, val progress: Float)
 
@@ -99,7 +127,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                 typers.isNotEmpty() -> typers.joinToString { k -> members.firstOrNull { it.memberKey == k }?.name ?: "Jemand" } + " schreibt …"
                 else -> (listOf("Du") + names).joinToString()
             }
-            ChatHeader(conv?.title ?: "Gruppe", subtitle, null, true, false, null)
+            ChatHeader(conv?.title ?: "Gruppe", subtitle, conv?.avatarPath, true, false, null)
         } else {
             val key = conv?.peerKey
             val link = peers.firstOrNull { it.key == key }
@@ -151,7 +179,54 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun sendText(text: String, replyTo: String?) {
         stopTyping()
-        viewModelScope.launch { repo.sendText(conversationId, text, replyTo) }
+        val preview = _linkPreview.value?.takeIf { it.url == firstUrl(text) }?.preview
+        val link = preview?.let { LinkPreviewInfo(it.url, it.title, it.description, it.image) }
+        previewJob?.cancel()
+        _linkPreview.value = null
+        dismissedUrl = null
+        viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link) }
+    }
+
+    // ---------------------------------------------------------------- Linkvorschau
+
+    /** Vorschau zum Link im Eingabefeld; [preview] null = lädt noch oder nichts gefunden. */
+    data class DraftPreview(val url: String, val loading: Boolean, val preview: LinkPreview?)
+
+    private val _linkPreview = MutableStateFlow<DraftPreview?>(null)
+    val linkPreview: StateFlow<DraftPreview?> = _linkPreview
+    private var previewJob: Job? = null
+    private var dismissedUrl: String? = null
+    private val previewCache = HashMap<String, LinkPreview>()
+    private val fetcher by lazy { LinkPreviewFetcher(LINK_PREVIEW_AGENT) }
+
+    private fun updatePreview(text: String) {
+        val url = firstUrl(text)?.takeIf { c.settings.settings.value.linkPreviews }
+        if (url == null || url == dismissedUrl) {
+            previewJob?.cancel()
+            _linkPreview.value = null
+            return
+        }
+        if (_linkPreview.value?.url == url) return
+        previewJob?.cancel()
+        previewCache[url]?.let {
+            _linkPreview.value = DraftPreview(url, false, it)
+            return
+        }
+        _linkPreview.value = DraftPreview(url, loading = true, preview = null)
+        previewJob = viewModelScope.launch {
+            delay(600)
+            // Nur Erfolge merken — nach einem Netzfehler soll derselbe Link es erneut versuchen dürfen.
+            val result = fetcher.fetch(url)
+            if (result != null) previewCache[url] = result
+            _linkPreview.value = result?.let { DraftPreview(url, false, it) }
+        }
+    }
+
+    /** Vorschau verwerfen — für diesen Link nicht erneut laden. */
+    fun dismissPreview() {
+        dismissedUrl = _linkPreview.value?.url
+        previewJob?.cancel()
+        _linkPreview.value = null
     }
 
     fun sendImage(uri: Uri, caption: String?, replyTo: String?, quality: MediaQuality, onError: (String) -> Unit) {
@@ -220,7 +295,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     suspend fun shareableUri(fileId: String): Uri = c.transfers.shareableUri(fileId)
 
-    suspend fun saveToDownloads(fileId: String): Boolean = c.transfers.saveToDownloads(fileId)
+    /** Datei auf dem Gerät ablegen; liefert die Meldung für die Snackbar. */
+    suspend fun saveFile(fileId: String): String = eu.threedns.meshup.files.MediaExport.savedMessage(c.transfers.saveToDevice(fileId))
 
     suspend fun probeVideo(uri: Uri): VideoInfo? = withContext(Dispatchers.IO) { c.compressor.probe(uri) }
 
@@ -288,8 +364,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     private var lastTypingSent = 0L
 
     fun onTextChanged(text: String) {
+        updatePreview(text)
         // Tipp-Signale laufen über direkte Verbindungen mit der Hauptidentität — als Pseudonym nie senden.
-        if (conversation.value?.selfKey != null) return
+        if (conversation.value?.selfKey != null || !c.settings.settings.value.typingIndicators) return
         val recipients = recipients()
         if (recipients.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -324,6 +401,31 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun retry(id: String) = viewModelScope.launch { repo.retry(id) }
 
+    /** Medien der Nachrichten speichern; liefert die Meldung für die Snackbar. */
+    suspend fun saveMedia(ids: List<String>): String {
+        val folders = ids.map { repo.saveMedia(it) }
+        val ok = folders.filterNotNull()
+        return when {
+            ok.isEmpty() -> "Speichern fehlgeschlagen"
+            ids.size == 1 -> eu.threedns.meshup.files.MediaExport.savedMessage(ok.first())
+            ok.size < ids.size -> "${ok.size} von ${ids.size} gespeichert"
+            else -> "${ok.size} Medien gespeichert"
+        }
+    }
+
+    fun stopLive(messageId: String) = viewModelScope.launch { repo.stopLiveLocation(messageId) }
+
+    /** Selbstlöschende Nachrichten: im Direktchat immer, in Gruppen nur als Admin. */
+    val canChangeTimer: Boolean
+        get() {
+            val conv = conversation.value ?: return false
+            if (conv.type != ConversationType.GROUP) return true
+            val me = selfKey
+            return conv.active && members.value.any { it.memberKey == me && it.admin }
+        }
+
+    fun setDisappearing(ms: Long) = viewModelScope.launch { repo.setDisappearing(conversationId, ms) }
+
     fun receipts(messageId: String): Flow<List<ReceiptEntity>> = repo.receipts(messageId)
 
     suspend fun nameOf(key: String): String = repo.displayName(key)
@@ -355,5 +457,6 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     companion object {
         private const val PAGE = 150
+        private const val LINK_PREVIEW_AGENT = "Mozilla/5.0 (compatible; MeshUp-Linkvorschau/0.1; +https://git.3dns.eu/dom1nic/meshup)"
     }
 }

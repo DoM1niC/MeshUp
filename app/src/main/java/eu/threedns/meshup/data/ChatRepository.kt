@@ -24,10 +24,13 @@ import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
+import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.GroupMember
+import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
+import eu.threedns.meshup.mesh.protocol.LocationInfo
 import eu.threedns.meshup.mesh.protocol.Payload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +46,7 @@ class ChatRepository(
     private val media: MediaFiles,
     private val outbox: Outbox,
     private val compressor: MediaCompressor,
+    private val export: MediaExport,
     private val transfers: () -> FileTransfers,
 ) {
     val myKey: String = identities.mainKey
@@ -61,6 +65,7 @@ class ChatRepository(
     private val messages = db.messages()
     private val receipts = db.receipts()
     private val envelopes = db.envelopes()
+    private val reactions = db.reactions()
 
     // ---------------------------------------------------------------- Lesen
 
@@ -68,6 +73,18 @@ class ChatRepository(
     fun conversation(id: String): Flow<ConversationEntity?> = conversations.observe(id)
     fun messages(conversationId: String, limit: Int): Flow<List<MessageRow>> = messages.observeConversation(conversationId, limit)
     fun media(conversationId: String): Flow<List<MessageEntity>> = messages.observeMedia(conversationId)
+    fun mediaLinksDocs(conversationId: String): Flow<List<MessageEntity>> = messages.observeMediaLinksDocs(conversationId)
+    fun commonGroups(key: String): Flow<List<ConversationEntity>> = conversations.observeGroupsOf(key)
+    fun reactions(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ReactionEntity>> = reactions.observeForConversation(conversationId)
+    fun searchAll(query: String): Flow<List<eu.threedns.meshup.data.db.SearchHit>> = messages.searchAll(likePattern(query))
+
+    /** Treffer der Textsuche in einem Chat (IDs, neueste zuerst). */
+    suspend fun search(conversationId: String, query: String): List<String> =
+        if (query.isBlank()) emptyList() else messages.search(conversationId, likePattern(query))
+
+    /** Position einer Nachricht von unten (0 = neueste) — zum Nachladen vor dem Hinspringen. */
+    suspend fun positionOf(conversationId: String, messageId: String): Int = messages.newerThan(conversationId, messageId)
+    fun adminGroups(): Flow<List<ConversationEntity>> = conversations.observeAdminGroups(myKey)
     fun contact(key: String): Flow<ContactEntity?> = contacts.observe(key)
     fun savedContacts(): Flow<List<ContactEntity>> = contacts.observeSaved()
     fun allContacts(): Flow<List<ContactEntity>> = contacts.observeAll()
@@ -99,10 +116,25 @@ class ChatRepository(
                 name = existing.name.ifBlank { name },
             ) ?: ContactEntity(key = key, name = name, saved = true, verified = verified, createdAt = now),
         )
+        val isNew = conversations.get(key) == null
         val conv = ensureDirectConversation(key)
         // Damit die Gegenseite weiß, wer wir sind, auch bevor wir schreiben.
         if (existing?.saved != true) outbox.announce(listOf(outbox.introduce(key)))
+        if (isNew) applyDefaultTimer(conv.id)
         return conv.id
+    }
+
+    /** Chat, den man selbst beginnt (Kontaktauswahl): neue Chats bekommen die Standard-Nachrichtendauer. */
+    suspend fun startChat(key: String): String {
+        val isNew = conversations.get(key) == null
+        val conv = ensureDirectConversation(key)
+        if (isNew) applyDefaultTimer(conv.id)
+        return conv.id
+    }
+
+    private suspend fun applyDefaultTimer(conversationId: String) {
+        val default = settings.settings.value.defaultDisappearingMs
+        if (default > 0) setDisappearing(conversationId, default)
     }
 
     suspend fun renameContact(key: String, alias: String?) {
@@ -159,10 +191,24 @@ class ChatRepository(
         else -> if (conv.active) groups.members(conv.id).map { it.memberKey }.filter { !identities.isMine(it) } else emptyList()
     }
 
-    suspend fun sendText(conversationId: String, text: String, replyTo: String? = null): String? {
+    suspend fun sendText(conversationId: String, text: String, replyTo: String? = null, link: LinkPreviewInfo? = null): String? {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
-        return sendMessage(conversationId, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, replyTo)
+        val preview = link?.takeIf { trimmed.contains(it.url.removePrefix("https://").removePrefix("http://").take(40)) }
+        return sendMessage(conversationId, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, replyTo, Extras(link = preview))
+    }
+
+    /** Standort senden; [liveForMs] > 0 = Live-Standort für diese Dauer. */
+    suspend fun sendLocation(conversationId: String, lat: Double, lon: Double, accuracy: Float, liveForMs: Long = 0): String? {
+        val liveUntil = if (liveForMs > 0) System.currentTimeMillis() + liveForMs else 0
+        return sendMessage(
+            conversationId,
+            MessageKind.LOCATION,
+            null,
+            null,
+            null,
+            Extras(location = LocationInfo(lat, lon, accuracy, liveUntil)),
+        )
     }
 
     suspend fun sendImage(
@@ -172,7 +218,9 @@ class ChatRepository(
         replyTo: String? = null,
         quality: MediaQuality = MediaQuality.MEDIUM,
     ): String? {
-        val image = withContext(Dispatchers.IO) { media.encodeForMessage(uri, quality) }
+        // Als Pseudonym keine Kameradaten mitschicken — sie könnten das Gerät verraten.
+        val anonymous = conversations.get(conversationId)?.selfKey != null
+        val image = withContext(Dispatchers.IO) { media.encodeForMessage(uri, quality, keepExif = !anonymous) }
         val attachment = Attachment(
             kind = MessageKind.IMAGE,
             bytes = image.bytes,
@@ -298,6 +346,7 @@ class ChatRepository(
         caption: String?,
         thumbPath: String?,
         replyTo: String?,
+        forwarded: Boolean = false,
     ): String {
         val now = System.currentTimeMillis()
         val recipients = recipientsOf(conv)
@@ -317,6 +366,8 @@ class ChatRepository(
             timestamp = now,
             sentAt = now,
             status = if (recipients.isEmpty()) MessageStatus.READ else MessageStatus.PENDING,
+            forwarded = forwarded,
+            expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -329,6 +380,8 @@ class ChatRepository(
             text = entity.text,
             replyTo = replyTo,
             file = offer,
+            forwarded = forwarded,
+            expiresInMs = conv.disappearingMs,
         )
         val sender = senderOf(conv) ?: return id
         val all = mutableListOf<String>()
@@ -352,12 +405,20 @@ class ChatRepository(
         val waveform: ByteArray? = null,
     )
 
+    /** Zusätze einer ausgehenden Nachricht. */
+    private class Extras(
+        val forwarded: Boolean = false,
+        val link: LinkPreviewInfo? = null,
+        val location: LocationInfo? = null,
+    )
+
     private suspend fun sendMessage(
         conversationId: String,
         kind: Int,
         text: String?,
         attachment: Attachment?,
         replyTo: String?,
+        extras: Extras = Extras(),
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
         if (conv.type == ConversationType.GROUP && !conv.active) return null
@@ -367,6 +428,8 @@ class ChatRepository(
         val mediaPath = attachment?.let {
             if (it.kind == MessageKind.VOICE) media.saveVoice(id, it.bytes) else media.saveMessageImage(id, it.bytes)
         }
+        val link = extras.link
+        val location = extras.location
         val recipients = recipientsOf(conv)
         val entity = MessageEntity(
             id = id,
@@ -385,11 +448,22 @@ class ChatRepository(
             timestamp = now,
             sentAt = now,
             status = if (recipients.isEmpty()) MessageStatus.READ else MessageStatus.PENDING,
+            forwarded = extras.forwarded,
+            linkUrl = link?.url,
+            linkTitle = link?.title,
+            linkDescription = link?.description,
+            linkImagePath = link?.image?.let { media.saveLinkImage(id, it) },
+            latitude = location?.lat,
+            longitude = location?.lon,
+            accuracy = location?.accuracy ?: 0f,
+            liveUntil = location?.liveUntil ?: 0,
+            locationUpdatedAt = if (location != null) now else 0,
+            expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
             conversations.setLast(conv.id, id, now)
-            conversations.setDraft(conv.id, null)
+            if (kind != MessageKind.LOCATION) conversations.setDraft(conv.id, null)
         }
         val payload = payloadFor(entity, conv, attachment?.bytes)
         val sender = senderOf(conv) ?: return id
@@ -419,8 +493,215 @@ class ChatRepository(
             audio = bytes.takeIf { voice },
             audioDurationMs = if (voice) m.mediaDuration else 0,
             waveform = m.waveform.takeIf { voice },
+            forwarded = m.forwarded,
+            link = m.linkUrl?.let { LinkPreviewInfo(it, m.linkTitle, m.linkDescription, media.read(m.linkImagePath)) },
+            location = if (m.kind == MessageKind.LOCATION && m.latitude != null && m.longitude != null) {
+                LocationInfo(m.latitude, m.longitude, m.accuracy, m.liveUntil)
+            } else {
+                null
+            },
+            expiresInMs = if (m.expiresAt > 0) (m.expiresAt - m.timestamp).coerceAtLeast(1) else 0,
         )
     }
+
+    // ---------------------------------------------------------------- Live-Standort
+
+    /** Neue Position an alle Empfänger eines laufenden Live-Standorts. false = Freigabe vorbei. */
+    suspend fun updateLiveLocation(messageId: String, lat: Double, lon: Double, accuracy: Float): Boolean {
+        val m = messages.get(messageId) ?: return false
+        val now = System.currentTimeMillis()
+        if (!m.outgoing || m.kind != MessageKind.LOCATION || m.deleted || m.liveUntil <= now) return false
+        messages.updateLocation(messageId, lat, lon, accuracy, now, m.liveUntil)
+        sendLocationUpdate(m, Payload.LocationUpdate(messageId, lat, lon, accuracy, now, m.liveUntil))
+        return true
+    }
+
+    suspend fun stopLiveLocation(messageId: String) {
+        val m = messages.get(messageId) ?: return
+        val now = System.currentTimeMillis()
+        if (!m.outgoing || m.kind != MessageKind.LOCATION || m.liveUntil <= now) return
+        val lat = m.latitude ?: return
+        val lon = m.longitude ?: return
+        messages.updateLocation(messageId, lat, lon, m.accuracy, now, now)
+        sendLocationUpdate(m, Payload.LocationUpdate(messageId, lat, lon, m.accuracy, now, now))
+    }
+
+    suspend fun ownLiveLocations(): List<MessageEntity> = messages.ownLive(System.currentTimeMillis())
+
+    fun observeOwnLiveLocations(): Flow<List<MessageEntity>> = messages.observeOwnLive()
+
+    fun observeLiveLocations(conversationId: String): Flow<List<MessageEntity>> = messages.observeLive(conversationId)
+
+    fun observeMessage(id: String): Flow<MessageEntity?> = messages.observe(id)
+
+    /**
+     * Nur die neueste Position zählt: noch nicht zugestellte ältere Updates werden ersetzt,
+     * und die Umschläge leben nur kurz, damit sie das Mesh nicht verstopfen.
+     */
+    private suspend fun sendLocationUpdate(m: MessageEntity, update: Payload.LocationUpdate) {
+        val conv = conversations.get(m.conversationId) ?: return
+        val sender = senderOf(conv) ?: return
+        val tag = "${m.id}#loc"
+        envelopes.deleteOwnForMessages(listOf(tag))
+        val ids = recipientsOf(conv).map { r -> outbox.seal(r, update, tag, sender, ttlMillis = LIVE_UPDATE_TTL_MS) }
+        outbox.announce(ids)
+    }
+
+    // ---------------------------------------------------------------- Weiterleiten & Speichern
+
+    data class ForwardResult(val sent: Int, val skipped: Int, val reason: String?)
+
+    /**
+     * Nachrichten weiterleiten — als neue Nachrichten mit dem Hinweis „Weitergeleitet".
+     * Große Dateien gehen als dasselbe Manifest weiter: Der Empfänger holt die Blöcke P2P
+     * (auch von uns), nichts wird neu verschlüsselt.
+     */
+    suspend fun forward(messageIds: List<String>, conversationIds: List<String>): ForwardResult {
+        val source = messages.getMany(messageIds)
+            .filter { !it.deleted && it.kind in FORWARDABLE }
+            .sortedBy { it.timestamp }
+        var sent = 0
+        var skipped = 0
+        var reason: String? = null
+        for (convId in conversationIds.distinct()) {
+            val conv = conversations.get(convId) ?: continue
+            for (m in source) {
+                val id = try {
+                    forwardOne(m, conv)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    reason = e.message
+                    null
+                }
+                if (id != null) sent++ else skipped++
+            }
+        }
+        return ForwardResult(sent, skipped, reason)
+    }
+
+    private suspend fun forwardOne(m: MessageEntity, conv: ConversationEntity): String? {
+        val forwarded = Extras(
+            forwarded = true,
+            link = m.linkUrl?.let { LinkPreviewInfo(it, m.linkTitle, m.linkDescription, media.read(m.linkImagePath)) },
+        )
+        return when (m.kind) {
+            MessageKind.TEXT -> sendMessage(conv.id, MessageKind.TEXT, m.text, null, null, forwarded)
+            MessageKind.IMAGE -> {
+                val bytes = media.read(m.mediaPath) ?: throw IllegalStateException("Bild ist nicht mehr vorhanden")
+                // Als Pseudonym keine Kameradaten weitergeben.
+                val clean = if (conv.selfKey != null) JpegMetadata.strip(bytes) else bytes
+                sendMessage(conv.id, MessageKind.IMAGE, m.text, Attachment(MessageKind.IMAGE, clean, m.mediaWidth, m.mediaHeight), null, forwarded)
+            }
+            MessageKind.VOICE -> {
+                val bytes = media.read(m.mediaPath) ?: throw IllegalStateException("Sprachnachricht ist nicht mehr vorhanden")
+                val attachment = Attachment(MessageKind.VOICE, bytes, durationMs = m.mediaDuration, waveform = m.waveform)
+                sendMessage(conv.id, MessageKind.VOICE, null, attachment, null, forwarded)
+            }
+            MessageKind.LOCATION -> {
+                val lat = m.latitude ?: return null
+                val lon = m.longitude ?: return null
+                // Ein Live-Standort geht als fester Standort (letzte Position) weiter.
+                sendMessage(conv.id, MessageKind.LOCATION, null, null, null, Extras(forwarded = true, location = LocationInfo(lat, lon, m.accuracy)))
+            }
+            MessageKind.FILE -> forwardFile(m, conv)
+            else -> null
+        }
+    }
+
+    private suspend fun forwardFile(m: MessageEntity, conv: ConversationEntity): String? {
+        if (conv.selfKey != null) throw IllegalStateException("In anonymen Gruppen sind große Dateien nicht möglich")
+        if (conv.type == ConversationType.GROUP && !conv.active) return null
+        if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
+        val f = db.files().get(m.fileId ?: return null) ?: throw IllegalStateException("Datei ist nicht mehr vorhanden")
+        if (!f.complete) throw IllegalStateException("Datei erst vollständig laden, dann weiterleiten")
+        val id = UUID.randomUUID().toString()
+        val thumb = media.read(m.mediaPath)
+        val offer = FileOffer(
+            fileId = f.fileId.hexToBytes(),
+            name = f.name,
+            mime = f.mime,
+            size = f.size,
+            chunkSize = f.chunkSize,
+            key = f.key,
+            hashes = f.hashes,
+            thumbnail = thumb,
+            width = m.mediaWidth,
+            height = m.mediaHeight,
+            durationMs = m.mediaDuration,
+        )
+        val thumbPath = thumb?.let { media.saveThumbnail(id, it) }
+        return sendFileMessage(conv, id, offer, m.text, thumbPath, replyTo = null, forwarded = true)
+    }
+
+    /** Medium einer Nachricht in der Galerie, unter „Recordings" oder in „Download" ablegen. Liefert den Ordner. */
+    suspend fun saveMedia(messageId: String): String? = withContext(Dispatchers.IO) {
+        val m = messages.get(messageId) ?: return@withContext null
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date(m.timestamp))
+        when (m.kind) {
+            MessageKind.IMAGE -> m.mediaPath?.let { path ->
+                export.save("MeshUp_$stamp.jpg", "image/jpeg", m.sentAt) { out -> File(path).inputStream().use { it.copyTo(out) } }
+            }
+            MessageKind.VOICE -> m.mediaPath?.let { path ->
+                export.save("MeshUp_Sprachnachricht_$stamp.ogg", "audio/ogg") { out -> File(path).inputStream().use { it.copyTo(out) } }
+            }
+            MessageKind.FILE -> m.fileId?.let { transfers().saveToDevice(it) }
+            else -> null
+        }
+    }
+
+    /** Beliebiges Bild (z. B. Profilbild) speichern. */
+    suspend fun saveImageFile(path: String): String? = withContext(Dispatchers.IO) {
+        val file = File(path)
+        if (!file.exists()) return@withContext null
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date())
+        val name = if (file.parentFile?.parentFile?.name == "open") file.name else "MeshUp_$stamp.jpg"
+        export.save(name, android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "image/jpeg") { out ->
+            file.inputStream().use { it.copyTo(out) }
+        }
+    }
+
+    // ---------------------------------------------------------------- Reaktionen
+
+    /** Eigene Reaktion setzen; dasselbe Emoji erneut oder null nimmt sie zurück. */
+    suspend fun react(messageId: String, emoji: String?) {
+        val m = messages.get(messageId) ?: return
+        if (m.deleted || m.kind == MessageKind.SYSTEM || m.kind == MessageKind.CALL) return
+        val conv = conversations.get(m.conversationId) ?: return
+        if (conv.type == ConversationType.GROUP && !conv.active) return
+        val me = selfOf(conv)
+        val now = System.currentTimeMillis()
+        val existing = reactions.get(messageId, me)
+        val value = emoji?.takeIf { it != existing?.emoji } ?: ""
+        if (value.isEmpty()) reactions.delete(messageId, me) else reactions.upsert(eu.threedns.meshup.data.db.ReactionEntity(messageId, me, value, now))
+        val sender = senderOf(conv) ?: return
+        // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — die anderen kennen nur die ID.
+        val payload = Payload.Reaction(messageId.substringBefore('~'), value, conv.id.takeIf { conv.type == ConversationType.GROUP }, now)
+        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        outbox.announce(ids)
+    }
+
+    // ---------------------------------------------------------------- Selbstlöschende Nachrichten & Favoriten
+
+    suspend fun setDisappearing(conversationId: String, ms: Long) {
+        val conv = conversations.get(conversationId) ?: return
+        if (conv.disappearingMs == ms) return
+        if (conv.type == ConversationType.GROUP && (!conv.active || !isAdmin(conversationId))) return
+        conversations.setDisappearing(conversationId, ms)
+        addSystemMessage(conversationId, timerText("Du", me = true, ms))
+        val sender = senderOf(conv) ?: return
+        val payload = Payload.ChatTimer(conversationId.takeIf { conv.type == ConversationType.GROUP }, ms)
+        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        outbox.announce(ids)
+    }
+
+    /** Abgelaufene selbstlöschende Nachrichten entfernen (läuft regelmäßig im Hintergrund). */
+    suspend fun deleteExpired(now: Long = System.currentTimeMillis()) {
+        val ids = messages.expiredIds(now)
+        if (ids.isNotEmpty()) deleteForMe(ids)
+    }
+
+    suspend fun setFavorite(conversationId: String, favorite: Boolean) = conversations.setFavorite(conversationId, favorite)
 
     suspend fun markPlayed(messageId: String) = messages.markPlayed(messageId)
 
@@ -444,7 +725,11 @@ class ChatRepository(
 
     suspend fun deleteForMe(ids: List<String>) {
         val list = messages.getMany(ids)
-        list.forEach { media.delete(it.mediaPath) }
+        list.forEach {
+            media.delete(it.mediaPath)
+            media.delete(it.linkImagePath)
+        }
+        reactions.deleteForMessages(ids)
         envelopes.deleteOwnForMessages(ids)
         receipts.deleteForMessages(ids)
         messages.delete(ids)
@@ -475,6 +760,7 @@ class ChatRepository(
 
     suspend fun clearChat(conversationId: String) {
         messages.mediaPaths(conversationId).forEach { media.delete(it) }
+        reactions.deleteForConversation(conversationId)
         val files = messages.fileIds(conversationId)
         messages.deleteConversation(conversationId)
         deleteUnreferencedFiles(files)
@@ -613,6 +899,7 @@ class ChatRepository(
         }
         addSystemMessage(groupId, "Du hast die Gruppe „${name.trim()}“ erstellt")
         broadcastGroup(groupId)
+        applyDefaultTimer(groupId)
         return groupId
     }
 
@@ -635,7 +922,42 @@ class ChatRepository(
         added.forEach { groups.deleteBan(groupId, it) }
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
         addSystemMessage(groupId, "Du hast ${added.map { displayName(it) }.joinToString()} hinzugefügt")
-        broadcastGroup(groupId)
+        broadcastGroup(groupId, imagesFor = added)
+    }
+
+    /** Gruppenbild und -banner ändern (nur Admins). */
+    suspend fun updateGroupImages(groupId: String, avatar: ImageEdit, banner: ImageEdit) {
+        var conv = conversations.get(groupId) ?: return
+        if (conv.type != ConversationType.GROUP || !conv.active || !isAdmin(groupId)) return
+        withContext(Dispatchers.IO) {
+            when (avatar) {
+                ImageEdit.Keep -> Unit
+                ImageEdit.Remove -> {
+                    media.deleteAvatar(groupId)
+                    conv = conv.copy(avatarPath = null, avatarHash = null)
+                }
+                is ImageEdit.Set -> {
+                    val (path, hash) = media.saveAvatar(groupId, media.encodeAvatar(avatar.bitmap))
+                    conv = conv.copy(avatarPath = path, avatarHash = hash)
+                }
+            }
+            when (banner) {
+                ImageEdit.Keep -> Unit
+                ImageEdit.Remove -> {
+                    media.deleteBanner(groupId)
+                    conv = conv.copy(bannerPath = null, bannerHash = null)
+                }
+                is ImageEdit.Set -> {
+                    val (path, hash) = media.saveBanner(groupId, media.encodeBanner(banner.bitmap))
+                    conv = conv.copy(bannerPath = path, bannerHash = hash)
+                }
+            }
+        }
+        conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
+        if (avatar !is ImageEdit.Keep) {
+            addSystemMessage(groupId, if (conv.avatarHash != null) "Du hast das Gruppenbild geändert" else "Du hast das Gruppenbild entfernt")
+        }
+        broadcastGroup(groupId, imagesChanged = true)
     }
 
     /** Entfernen („Kick"): Über den Einladungslink kann die Person wieder beitreten. */
@@ -777,7 +1099,16 @@ class ChatRepository(
 
     private fun nextVersion(conv: ConversationEntity) = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)
 
-    suspend fun broadcastGroup(groupId: String, extraRecipients: List<String> = emptyList()) {
+    /**
+     * Gruppenstand an alle Mitglieder. Gruppenbilder gehen nur mit, wenn sie sich geändert haben
+     * ([imagesChanged]) oder an neue Mitglieder ([imagesFor]) — sonst nur ihr Hash.
+     */
+    suspend fun broadcastGroup(
+        groupId: String,
+        extraRecipients: List<String> = emptyList(),
+        imagesFor: Collection<String> = emptyList(),
+        imagesChanged: Boolean = false,
+    ) {
         val conv = conversations.get(groupId) ?: return
         val members = groups.members(groupId)
         val bans = groups.bans(groupId)
@@ -789,15 +1120,21 @@ class ChatRepository(
             version = conv.groupVersion,
             anonymous = members.filter { it.anonymous }.map { it.memberKey.hexToBytes() },
             banned = bans.map { GroupMember(it.memberKey.hexToBytes(), it.name) },
+            avatarHash = conv.avatarHash?.hexToBytes(),
+            bannerHash = conv.bannerHash?.hexToBytes(),
         )
         val adminKeys = members.filter { it.admin }.map { it.memberKey }.toSet()
-        val withInvite = conv.inviteSecret?.let { base.copy(invite = it.hexToBytes()) } ?: base
+        val avatarBytes = media.read(conv.avatarPath)
+        val bannerBytes = media.read(conv.bannerPath)
         val sender = senderOf(conv) ?: return
         val all = mutableListOf<String>()
         (members.map { it.memberKey } + extraRecipients).distinct().filter { !identities.isMine(it) }.forEach { r ->
             val member = members.firstOrNull { it.memberKey == r }
             if (member?.anonymous != true) ensureContact(r, member?.name ?: "")
-            all += outbox.sealWithProfile(r, if (r in adminKeys) withInvite else base, sender = sender).second
+            var update = base
+            if (r in adminKeys) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
+            if (imagesChanged || r in imagesFor) update = update.copy(avatar = avatarBytes, banner = bannerBytes)
+            all += outbox.sealWithProfile(r, update, sender = sender).second
         }
         outbox.announce(all)
     }
@@ -869,7 +1206,41 @@ class ChatRepository(
         const val MAX_ABOUT = 140
         const val MAX_TEXT = 8000
 
+        /** Live-Standort-Updates sind nach einer Stunde wertlos. */
+        private const val LIVE_UPDATE_TTL_MS = 3600_000L
+
+        private val FORWARDABLE = setOf(MessageKind.TEXT, MessageKind.IMAGE, MessageKind.VOICE, MessageKind.FILE, MessageKind.LOCATION)
+
+        fun isForwardable(m: MessageEntity) = !m.deleted && m.kind in FORWARDABLE
+
         fun fallbackName(key: String) = "~" + key.take(8)
+
+        /** LIKE-Muster für eine Suche: Platzhalter im Suchtext maskieren. */
+        fun likePattern(query: String): String =
+            "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+        /** Wählbare Dauern für selbstlöschende Nachrichten. */
+        val TIMER_OPTIONS = listOf(0L, 24 * 3600_000L, 7 * 24 * 3600_000L, 90 * 24 * 3600_000L)
+
+        fun timerLabel(ms: Long): String = when {
+            ms <= 0 -> "Aus"
+            ms % (24 * 3600_000L) == 0L && ms / (24 * 3600_000L) > 1 -> "${ms / (24 * 3600_000L)} Tage"
+            ms % 3600_000L == 0L -> "${ms / 3600_000L} Stunden".replace("^1 Stunden$".toRegex(), "1 Stunde")
+            else -> "${ms / 60_000L} Minuten"
+        }
+
+        /** Systemnachricht zu einer geänderten Nachrichtendauer. */
+        fun timerText(who: String, me: Boolean, ms: Long): String {
+            val verb = if (me) "hast" else "hat"
+            if (ms <= 0) return "$who $verb selbstlöschende Nachrichten deaktiviert."
+            val days = ms / (24 * 3600_000L)
+            val after = when {
+                ms % (24 * 3600_000L) == 0L && days == 1L -> "24 Stunden"
+                ms % (24 * 3600_000L) == 0L -> "$days Tagen"
+                else -> timerLabel(ms)
+            }
+            return "$who $verb selbstlöschende Nachrichten aktiviert. Neue Nachrichten verschwinden nach $after."
+        }
     }
 }
 

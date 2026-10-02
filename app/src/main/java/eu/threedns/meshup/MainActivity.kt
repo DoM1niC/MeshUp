@@ -26,7 +26,9 @@ import eu.threedns.meshup.contact.ContactCard
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.ui.chat.ChatScreen
+import eu.threedns.meshup.ui.chat.ForwardScreen
 import eu.threedns.meshup.ui.chat.ImageViewerScreen
+import eu.threedns.meshup.ui.chat.MediaGalleryScreen
 import eu.threedns.meshup.ui.chat.VideoPlayerScreen
 import eu.threedns.meshup.ui.contacts.AddContactScreen
 import eu.threedns.meshup.ui.contacts.ConfirmContactDialog
@@ -42,21 +44,31 @@ import eu.threedns.meshup.ui.nav.ContactInfo
 import eu.threedns.meshup.ui.nav.EditProfile
 import eu.threedns.meshup.ui.nav.GroupInfo
 import eu.threedns.meshup.ui.nav.Home
+import eu.threedns.meshup.ui.nav.Forward
 import eu.threedns.meshup.ui.nav.ImageViewer
+import eu.threedns.meshup.ui.nav.MediaGallery
 import eu.threedns.meshup.ui.nav.VideoPlayer
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.Navigator
 import eu.threedns.meshup.ui.nav.NewChat
 import eu.threedns.meshup.ui.nav.Onboarding
+import eu.threedns.meshup.ui.nav.Privacy
 import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.nav.Settings
 import eu.threedns.meshup.ui.onboarding.OnboardingScreen
 import eu.threedns.meshup.ui.settings.EditProfileScreen
+import eu.threedns.meshup.ui.settings.PrivacyScreen
 import eu.threedns.meshup.ui.settings.SettingsScreen
 import eu.threedns.meshup.ui.theme.MeshUpTheme
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import eu.threedns.meshup.ui.location.LocationViewScreen
+import eu.threedns.meshup.ui.location.SendLocationScreen
+import eu.threedns.meshup.ui.nav.LocationView
+import eu.threedns.meshup.ui.nav.SendLocation
+import eu.threedns.meshup.ui.settings.SettingsPageScreen
+import eu.threedns.meshup.ui.nav.SettingsPage
 
 /** Was von außen hereinkommt: Benachrichtigung, Einladungslink, NFC-Tag. */
 sealed interface AppEvent {
@@ -146,16 +158,22 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>) {
             entryProvider = entryProvider {
                 entry<Onboarding> { OnboardingScreen() }
                 entry<Home> { HomeScreen() }
-                entry<Chat> { ChatScreen(it.conversationId) }
+                entry<Chat> { ChatScreen(it.conversationId, it.search, it.jumpTo) }
                 entry<ContactInfo> { ContactInfoScreen(it.key) }
                 entry<GroupInfo> { GroupInfoScreen(it.groupId) }
                 entry<NewChat> { NewChatScreen(it.forCall) }
-                entry<SelectMembers> { SelectMembersScreen(it.addToGroup) }
+                entry<SelectMembers> { SelectMembersScreen(it.addToGroup, it.preselected) }
                 entry<AddContact> { AddContactScreen(it.scan, it.verifyKey) }
                 entry<Settings> { SettingsScreen() }
                 entry<EditProfile> { EditProfileScreen() }
-                entry<ImageViewer> { ImageViewerScreen(it.path, it.title) }
-                entry<VideoPlayer> { VideoPlayerScreen(it.fileId, it.title) }
+                entry<ImageViewer> { ImageViewerScreen(it.path, it.title, it.messageId) }
+                entry<VideoPlayer> { VideoPlayerScreen(it.fileId, it.title, it.messageId) }
+                entry<Forward> { ForwardScreen(it.messageIds, it.from) }
+                entry<MediaGallery> { MediaGalleryScreen(it.conversationId, it.title) }
+                entry<Privacy> { PrivacyScreen() }
+                entry<SettingsPage> { SettingsPageScreen(it.page) }
+                entry<SendLocation> { SendLocationScreen(it.conversationId) }
+                entry<LocationView> { LocationViewScreen(it.messageId) }
             },
         )
         pendingInvite?.let { invite ->

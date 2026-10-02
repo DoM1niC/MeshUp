@@ -102,6 +102,31 @@ sealed class Payload {
     @Serializable
     @SerialName("delete")
     data class Delete(val ids: List<String>) : Payload()
+
+    /**
+     * Neue Position zu einem Live-Standort [messageId] desselben Absenders.
+     * [liveUntil] ≤ [at] heißt: Freigabe beendet.
+     */
+    @Serializable
+    @SerialName("loc")
+    data class LocationUpdate(
+        val messageId: String,
+        val lat: Double,
+        val lon: Double,
+        val accuracy: Float = 0f,
+        val at: Long,
+        val liveUntil: Long,
+    ) : Payload()
+
+    /** Reaktion auf eine Nachricht; leeres [emoji] = zurückgenommen. [at] ordnet Änderungen. */
+    @Serializable
+    @SerialName("react")
+    data class Reaction(val messageId: String, val emoji: String, val groupId: String? = null, val at: Long) : Payload()
+
+    /** Selbstlöschende Nachrichten an/aus; in Gruppen nur von Admins. */
+    @Serializable
+    @SerialName("timer")
+    data class ChatTimer(val groupId: String? = null, val disappearingMs: Long) : Payload()
 }
 
 @Serializable

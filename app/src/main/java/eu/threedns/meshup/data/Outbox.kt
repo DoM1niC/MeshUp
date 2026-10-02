@@ -23,14 +23,20 @@ class Outbox(
     private val contacts = db.contacts()
 
     /** Legt den Umschlag ab, verschickt ihn aber noch nicht (siehe [announce]). */
-    suspend fun seal(recipientKey: String, payload: Payload, messageId: String? = null, sender: KeyPair = identity): String {
+    suspend fun seal(
+        recipientKey: String,
+        payload: Payload,
+        messageId: String? = null,
+        sender: KeyPair = identity,
+        ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
+    ): String {
         val now = System.currentTimeMillis()
         val sealed = EnvelopeCrypto.seal(
             sender = sender,
             recipientKey = recipientKey.hexToBytes(),
             payload = Codec.encodePayload(payload),
             createdAt = now,
-            ttlMillis = MeshEngine.ENVELOPE_TTL_MS,
+            ttlMillis = ttlMillis,
         )
         // Zufälliger Start-Hop: ein Umschlag mit 0 Hops verriete sonst, wer ihn geschrieben hat.
         val e = sealed.envelope.withHops(Crypto.random.nextInt(INITIAL_HOPS))
@@ -76,28 +82,38 @@ class Outbox(
         val profile = settings.profile.value
         val contact = contacts.get(recipientKey)
         if (contact != null && contact.profileSentVersion >= profile.version) return null
-        val id = seal(recipientKey, profilePayload())
+        val id = seal(recipientKey, profilePayload(recipientKey))
         contacts.setProfileSent(recipientKey, profile.version)
         return id
     }
 
     /** Vorstellung nach dem Hinzufügen — immer, auch wenn das Profil schon bekannt ist. */
     suspend fun introduce(recipientKey: String): String {
-        val id = seal(recipientKey, profilePayload(intro = true))
+        val id = seal(recipientKey, profilePayload(recipientKey, intro = true))
         contacts.setProfileSent(recipientKey, settings.profile.value.version)
         return id
     }
 
-    fun profilePayload(intro: Boolean = false): Payload.Profile {
+    /** Eigenes Profil für [recipientKey] — Profilbild, Banner und Info nur, wenn er sie sehen darf. */
+    suspend fun profilePayload(recipientKey: String, intro: Boolean = false): Payload.Profile {
         val profile = settings.profile.value
+        val privacy = settings.settings.value
+        val photo = visibleTo(recipientKey, privacy.profilePhotoVisibility)
         return Payload.Profile(
             name = profile.name,
-            about = profile.about,
-            avatar = media.read(profile.avatarPath),
-            banner = media.read(profile.bannerPath),
+            about = if (visibleTo(recipientKey, privacy.aboutVisibility)) profile.about else "",
+            avatar = if (photo) media.read(profile.avatarPath) else null,
+            banner = if (photo) media.read(profile.bannerPath) else null,
             version = profile.version,
             intro = intro,
         )
+    }
+
+    /** Darf [key] etwas mit dieser Sichtbarkeit sehen? „Meine Kontakte" = gespeicherte Kontakte. */
+    suspend fun visibleTo(key: String?, visibility: Int): Boolean = when (visibility) {
+        Visibility.EVERYONE -> true
+        Visibility.CONTACTS -> key != null && contacts.get(key)?.saved == true
+        else -> false
     }
 
     fun announce(ids: List<String>) = engine().announce(ids)

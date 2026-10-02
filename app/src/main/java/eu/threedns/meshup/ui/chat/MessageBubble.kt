@@ -94,6 +94,18 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import eu.threedns.meshup.ui.location.coordinatesText
+import eu.threedns.meshup.ui.location.LocationMapPreview
+import androidx.compose.material.icons.automirrored.filled.Shortcut
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontStyle
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import eu.threedns.meshup.data.db.ReactionEntity
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 
 private val TailSize = 8.dp
 private val BubbleRadius = 8.dp
@@ -228,6 +240,14 @@ data class BubbleActions(
     val onFileOpen: () -> Unit = {},
     /** Download starten bzw. anhalten. */
     val onFileToggle: () -> Unit = {},
+    /** Linkvorschau antippen. */
+    val onLink: (String) -> Unit = {},
+    /** Standort antippen (Karte öffnen). */
+    val onLocation: () -> Unit = {},
+    /** Eigenen Live-Standort beenden. */
+    val onStopLive: () -> Unit = {},
+    /** Reaktionen unter der Blase antippen: wer hat wie reagiert. */
+    val onReactions: () -> Unit = {},
 )
 
 @Composable
@@ -243,6 +263,9 @@ fun MessageItem(
     actions: BubbleActions,
     file: FileStatus? = null,
     transfer: TransferInfo? = null,
+    reactions: List<ReactionEntity> = emptyList(),
+    /** Suchbegriff, der im Text hervorgehoben wird. */
+    highlight: String? = null,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
@@ -257,7 +280,30 @@ fun MessageItem(
         Modifier
             .fillMaxWidth()
             .background(if (selected) colors.selection else Color.Transparent)
-            .combinedClickable(onClick = actions.onClick, onLongClick = actions.onLongClick, indication = null, interactionSource = null)
+            // Langes Drücken markiert die Nachricht — auch auf Links und Fotos, die den Druck sonst
+            // selbst als Antippen werten würden. Deshalb hier vorab (Initial-Pass) erkennen und
+            // den Rest der Geste verbrauchen.
+            .pointerInput(actions) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                        }
+                        true
+                    }
+                    if (released == null) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        actions.onLongClick()
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
+            }
+            .clickable(onClick = actions.onClick, indication = null, interactionSource = null)
             .pointerInput(m.id) {
                 var fired = false
                 detectHorizontalDragGestures(
@@ -311,7 +357,18 @@ fun MessageItem(
                         .padding(6.dp),
                 )
             }
-            Bubble(row, tail, showSender, myKey, myAvatar, senderAvatar, playback, actions, file, transfer)
+            Column(horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
+                Bubble(row, tail, showSender, myKey, myAvatar, senderAvatar, playback, actions, file, transfer, highlight)
+                if (reactions.isNotEmpty()) {
+                    ReactionChip(
+                        reactions,
+                        onClick = actions.onReactions,
+                        modifier = Modifier
+                            .offset(y = (-4).dp)
+                            .padding(horizontal = 14.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -328,10 +385,12 @@ private fun Bubble(
     actions: BubbleActions,
     file: FileStatus?,
     transfer: TransferInfo?,
+    highlight: String?,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
     val outgoing = m.outgoing
+    val mark = colors.unreadBadge.copy(alpha = 0.35f)
     val background = if (outgoing) colors.bubbleOut else colors.bubbleIn
     val isImageOnly = m.kind == MessageKind.IMAGE && m.text.isNullOrBlank() && !m.deleted
     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp)
@@ -358,6 +417,7 @@ private fun Bubble(
                     modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
                 )
             }
+            if (m.forwarded && !m.deleted) ForwardedLabel()
             if (m.replyToId != null && !m.deleted) {
                 Quote(row, myKey, outgoing, actions.onQuote)
             }
@@ -376,7 +436,7 @@ private fun Bubble(
                     ImageContent(row, isImageOnly, actions.onImage)
                     if (!isImageOnly) {
                         TextWithMeta(
-                            linkify(m.text ?: "", colors.tickRead),
+                            linkify(m.text ?: "", colors.tickRead).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
                             modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
@@ -388,7 +448,7 @@ private fun Bubble(
                     FileContent(row, file, transfer, actions)
                     if (!m.text.isNullOrBlank()) {
                         TextWithMeta(
-                            linkify(m.text, colors.tickRead),
+                            linkify(m.text, colors.tickRead).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
                             modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
@@ -396,13 +456,196 @@ private fun Bubble(
                     }
                 }
                 m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack)
-                else -> TextWithMeta(
-                    linkify(m.text ?: "", colors.tickRead),
-                    colors.onBubble,
-                    meta = { MessageMeta(row) },
-                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
+                m.kind == MessageKind.LOCATION -> LocationContent(row, actions)
+                else -> {
+                    if (m.linkUrl != null) LinkCard(row, actions.onLink)
+                    TextWithMeta(
+                        linkify(m.text ?: "", colors.tickRead).highlighted(highlight, mark),
+                        colors.onBubble,
+                        meta = { MessageMeta(row) },
+                        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Reaktionen unter der Blase: bis zu drei Emojis, dazu die Anzahl. */
+@Composable
+private fun ReactionChip(reactions: List<ReactionEntity>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MeshTheme.chat
+    val top = reactions.groupingBy { it.emoji }.eachCount().entries.sortedByDescending { it.value }.take(3).map { it.key }
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(colors.wallpaper)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(50))
+            .background(colors.bubbleIn)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(top.joinToString(""), fontSize = 14.sp)
+        if (reactions.size > 1) {
+            Spacer(Modifier.width(3.dp))
+            Text("${reactions.size}", fontSize = 12.sp, color = colors.metaIn)
+        }
+    }
+}
+
+/** Suchtreffer im Text farbig hinterlegen (ohne Groß-/Kleinschreibung). */
+private fun AnnotatedString.highlighted(query: String?, color: Color): AnnotatedString {
+    val q = query?.trim().orEmpty()
+    if (q.isEmpty()) return this
+    val ranges = mutableListOf<IntRange>()
+    var start = text.indexOf(q, ignoreCase = true)
+    while (start >= 0) {
+        ranges += start until start + q.length
+        start = text.indexOf(q, start + q.length, ignoreCase = true)
+    }
+    if (ranges.isEmpty()) return this
+    return buildAnnotatedString {
+        append(this@highlighted)
+        ranges.forEach { addStyle(SpanStyle(background = color), it.first, it.last + 1) }
+    }
+}
+
+@Composable
+private fun ForwardedLabel() {
+    val colors = MeshTheme.chat
+    Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Filled.Shortcut, null, Modifier.size(14.dp), tint = colors.metaIn)
+        Spacer(Modifier.width(3.dp))
+        Text("Weitergeleitet", color = colors.metaIn, fontSize = 12.5.sp, fontStyle = FontStyle.Italic)
+    }
+}
+
+/** Vom Absender erzeugte Linkvorschau: Bild, Titel, Beschreibung, Domain. */
+@Composable
+private fun LinkCard(row: MessageRow, onOpen: (String) -> Unit) {
+    val m = row.message
+    val url = m.linkUrl ?: return
+    val colors = MeshTheme.chat
+    val image = rememberLocalImage(m.linkImagePath, 720)
+    val host = remember(url) { runCatching { java.net.URI(url).host?.removePrefix("www.") }.getOrNull() ?: url }
+    // Breite Bilder groß über dem Text, quadratische (Logos, Profilbilder) klein daneben — wie bei WhatsApp.
+    val wide = image != null && image.width.toFloat() / image.height.coerceAtLeast(1) >= 1.3f
+    val texts: @Composable () -> Unit = {
+        m.linkTitle?.let {
+            Text(it, color = colors.onBubble, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        m.linkDescription?.let {
+            Text(it, color = colors.metaIn, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Text(host, color = colors.metaIn, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Column(
+        Modifier
+            .padding(start = 3.dp, end = 3.dp, top = 3.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (m.outgoing) colors.quoteOut else colors.quoteIn)
+            .clickable { onOpen(url) },
+    ) {
+        if (wide) {
+            Image(
+                image!!,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio((image.width.toFloat() / image.height).coerceAtMost(2.4f)),
+            )
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) { texts() }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (image != null) {
+                    Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(76.dp))
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 7.dp)) { texts() }
+            }
+        }
+    }
+}
+
+/** Standort bzw. Live-Standort mit Kartenausschnitt. */
+@Composable
+private fun LocationContent(row: MessageRow, actions: BubbleActions) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val lat = m.latitude ?: return
+    val lon = m.longitude ?: return
+    // Läuft ein Live-Standort ab, soll die Blase das ohne neue Daten merken.
+    val now by produceState(System.currentTimeMillis(), m.liveUntil) {
+        value = System.currentTimeMillis()
+        while (m.liveUntil > value) {
+            delay((m.liveUntil - value + 500).coerceIn(1_000, 30_000))
+            value = System.currentTimeMillis()
+        }
+    }
+    val live = m.liveUntil > 0
+    val running = live && m.liveUntil > now
+    Column(Modifier.width(260.dp)) {
+        Box(
+            Modifier
+                .padding(3.dp)
+                .fillMaxWidth()
+                .height(140.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = actions.onLocation),
+        ) {
+            LocationMapPreview(lat, lon, Modifier.matchParentSize())
+            if (running) {
+                Text(
+                    "LIVE",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(Color(0xFFE53935), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
+        }
+        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp)) {
+            Text(
+                when {
+                    running -> "Live-Standort"
+                    live -> "Live-Standort beendet"
+                    else -> "Standort"
+                },
+                color = colors.onBubble,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            TextWithMeta(
+                AnnotatedString(
+                    when {
+                        running -> "Bis ${Format.time(m.liveUntil)} · aktualisiert ${Format.time(m.locationUpdatedAt.takeIf { it > 0 } ?: m.timestamp)}"
+                        m.accuracy > 0 -> "Genauigkeit ±${m.accuracy.toInt()} m"
+                        else -> coordinatesText(lat, lon)
+                    },
+                ),
+                colors.metaIn,
+                meta = { MessageMeta(row) },
+            )
+        }
+        if (running && m.outgoing) {
+            Text(
+                "Teilen beenden",
+                color = colors.missed,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = actions.onStopLive)
+                    .padding(vertical = 10.dp),
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -418,6 +661,7 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
         row.replyDeleted == true -> "Gelöschte Nachricht"
         row.replyKind == MessageKind.IMAGE -> "📷 " + (row.replyText ?: "Foto")
         row.replyKind == MessageKind.VOICE -> "🎤 Sprachnachricht"
+        row.replyKind == MessageKind.LOCATION -> "📍 Standort"
         else -> row.replyText ?: ""
     }
     Row(

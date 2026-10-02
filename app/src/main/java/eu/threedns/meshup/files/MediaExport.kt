@@ -1,0 +1,68 @@
+package eu.threedns.meshup.files
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Log
+import java.io.IOException
+import java.io.OutputStream
+
+/**
+ * Legt Dateien in den öffentlichen Ordnern ab: Fotos und Videos in der Galerie, Audio unter
+ * „Recordings", alles andere in „Download" — jeweils im Unterordner „MeshUp". Ab Android 10
+ * braucht das keine Speicherberechtigung.
+ */
+class MediaExport(private val context: Context) {
+
+    /** Liefert den Ordner (z. B. „Pictures/MeshUp") für die Meldung oder null bei Fehlern. */
+    suspend fun save(name: String, mime: String, takenAt: Long? = null, write: suspend (OutputStream) -> Unit): String? {
+        val (collection, folder) = target(mime)
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+            if (takenAt != null && (mime.startsWith("image/") || mime.startsWith("video/"))) {
+                put(MediaStore.MediaColumns.DATE_TAKEN, takenAt)
+            }
+        }
+        val resolver = context.contentResolver
+        val uri = runCatching { resolver.insert(collection, values) }.getOrNull() ?: return null
+        return try {
+            (resolver.openOutputStream(uri) ?: throw IOException("Kein Ausgabestrom")).use { write(it) }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            folder
+        } catch (e: Exception) {
+            Log.e(TAG, "Speichern von $name fehlgeschlagen", e)
+            runCatching { resolver.delete(uri, null, null) }
+            null
+        }
+    }
+
+    private fun target(mime: String): Pair<Uri, String> {
+        val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+        return when {
+            mime.startsWith("image/") -> MediaStore.Images.Media.getContentUri(volume) to "${Environment.DIRECTORY_PICTURES}/$FOLDER"
+            mime.startsWith("video/") -> MediaStore.Video.Media.getContentUri(volume) to "${Environment.DIRECTORY_MOVIES}/$FOLDER"
+            mime.startsWith("audio/") -> MediaStore.Audio.Media.getContentUri(volume) to
+                "${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Environment.DIRECTORY_RECORDINGS else Environment.DIRECTORY_MUSIC}/$FOLDER"
+            else -> MediaStore.Downloads.getContentUri(volume) to "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER"
+        }
+    }
+
+    companion object {
+        private const val TAG = "MediaExport"
+        private const val FOLDER = "MeshUp"
+
+        /** Meldung nach dem Speichern, z. B. „In der Galerie gespeichert (Pictures/MeshUp)". */
+        fun savedMessage(folder: String?): String = when {
+            folder == null -> "Speichern fehlgeschlagen"
+            folder.startsWith(Environment.DIRECTORY_PICTURES) || folder.startsWith(Environment.DIRECTORY_MOVIES) ->
+                "In der Galerie gespeichert ($folder)"
+            else -> "Gespeichert in $folder"
+        }
+    }
+}

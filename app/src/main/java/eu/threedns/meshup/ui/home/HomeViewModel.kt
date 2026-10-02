@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
 
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
     private fun <T> stateOf(flow: kotlinx.coroutines.flow.Flow<T>, initial: T): StateFlow<T> =
@@ -30,6 +32,16 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val tcpState: StateFlow<TransportState> = c.tcp.state
     val bleState: StateFlow<TransportState> = c.ble.state
     val settings = c.settings.settings
+
+    /** Suche in allen Chats (ab zwei Zeichen). */
+    val messageQuery = kotlinx.coroutines.flow.MutableStateFlow("")
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    val messageHits: StateFlow<List<eu.threedns.meshup.data.db.SearchHit>> = stateOf(
+        messageQuery.debounce(250).flatMapLatest { q ->
+            if (q.trim().length < 2) kotlinx.coroutines.flow.flowOf(emptyList()) else c.repository.searchAll(q)
+        },
+        emptyList(),
+    )
     val profile = c.settings.profile
 
     fun setPinned(ids: Collection<String>, pinned: Boolean) = viewModelScope.launch {

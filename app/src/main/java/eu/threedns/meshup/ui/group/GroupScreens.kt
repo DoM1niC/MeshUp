@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -77,17 +76,28 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.launch
+import eu.threedns.meshup.ui.settings.EditableProfileHeader
+import eu.threedns.meshup.ui.settings.rememberImagePicker
+import eu.threedns.meshup.ui.components.CropShape
+import eu.threedns.meshup.data.ImageEdit
+import eu.threedns.meshup.ui.contacts.PillAction
+import eu.threedns.meshup.ui.nav.Chat
+import eu.threedns.meshup.ui.nav.ImageViewer
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.PersonAddAlt
+import androidx.compose.ui.unit.sp
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 
 /** Mitglieder auswählen; danach (bei neuer Gruppe) Namen vergeben. */
 @Composable
-fun SelectMembersScreen(addToGroup: String?) {
+fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyList()) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val contacts by container.repository.savedContacts().collectAsStateWithLifecycle(emptyList())
     val existing by (addToGroup?.let { container.repository.groupMembers(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()))
         .collectAsStateWithLifecycle(emptyList())
     val existingKeys = existing.map { it.memberKey }.toSet()
-    var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var selected by rememberSaveable { mutableStateOf(preselected) }
     var naming by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -161,7 +171,7 @@ fun SelectMembersScreen(addToGroup: String?) {
                     items(selected) { key ->
                         val c = contacts.firstOrNull { it.key == key }
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
-                            Avatar(c?.avatarPath, 52.dp)
+                            Avatar(c?.avatarPath, 52.dp, name = c?.displayName(), colorKey = key)
                             Text(c?.displayName() ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -191,7 +201,7 @@ fun SelectMembersScreen(addToGroup: String?) {
                                     .clickable { selected = selected - key },
                             ) {
                                 Box {
-                                    Avatar(c?.avatarPath, 52.dp)
+                                    Avatar(c?.avatarPath, 52.dp, name = c?.displayName(), colorKey = key)
                                     Icon(
                                         Icons.Filled.Close,
                                         null,
@@ -237,7 +247,7 @@ private fun ContactSelectRow(c: ContactEntity, checked: Boolean, onClick: () -> 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            Avatar(c.avatarPath, AvatarList)
+            Avatar(c.avatarPath, AvatarList, name = c.displayName(), colorKey = c.key)
             if (checked) {
                 Icon(
                     Icons.Filled.CheckCircle,
@@ -283,6 +293,16 @@ fun GroupInfoScreen(groupId: String) {
     var confirmLeave by remember { mutableStateOf(false) }
     var inviteDialog by remember { mutableStateOf<GroupInvite?>(null) }
     var confirmBan by remember { mutableStateOf<GroupMemberEntity?>(null) }
+    // Gruppenbild/-banner: wählen, zuschneiden und sofort an alle Mitglieder verteilen (nur Admins).
+    val picker = rememberImagePicker { shape, bitmap ->
+        scope.launch {
+            if (shape == CropShape.AVATAR) {
+                repo.updateGroupImages(groupId, ImageEdit.Set(bitmap), ImageEdit.Keep)
+            } else {
+                repo.updateGroupImages(groupId, ImageEdit.Keep, ImageEdit.Set(bitmap))
+            }
+        }
+    }
 
     fun memberName(m: GroupMemberEntity): String = when {
         m.memberKey == selfKey -> "Du"
@@ -307,20 +327,52 @@ fun GroupInfoScreen(groupId: String) {
         LazyColumn(
             Modifier
                 .padding(padding)
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                .fillMaxSize(),
         ) {
             item {
-                ProfileHeader(bannerPath = null, avatarPath = null, group = true)
+                val title = conversation?.title ?: "Gruppe"
+                if (iAmAdmin) {
+                    EditableProfileHeader(
+                        avatarPath = conversation?.avatarPath,
+                        bannerPath = conversation?.bannerPath,
+                        avatarEdit = ImageEdit.Keep,
+                        bannerEdit = ImageEdit.Keep,
+                        onPick = picker.pick,
+                        onRemove = { shape ->
+                            scope.launch {
+                                if (shape == CropShape.AVATAR) {
+                                    repo.updateGroupImages(groupId, ImageEdit.Remove, ImageEdit.Keep)
+                                } else {
+                                    repo.updateGroupImages(groupId, ImageEdit.Keep, ImageEdit.Remove)
+                                }
+                            }
+                        },
+                        group = true,
+                    )
+                } else {
+                    ProfileHeader(
+                        bannerPath = conversation?.bannerPath,
+                        avatarPath = conversation?.avatarPath,
+                        group = true,
+                        onAvatarClick = { conversation?.avatarPath?.let { nav.open(ImageViewer(it, title)) } },
+                        onBannerClick = { conversation?.bannerPath?.let { nav.open(ImageViewer(it, title)) } },
+                    )
+                }
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(bottom = 16.dp),
+                        .padding(bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(conversation?.title ?: "Gruppe", style = MaterialTheme.typography.headlineSmall)
+                    Text(title, fontSize = 26.sp)
                     Text("Gruppe · ${memberCount(members.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PillAction(Icons.Outlined.Search, "Suchen") { nav.open(Chat(groupId, search = true)) }
+                        if (iAmAdmin) {
+                            PillAction(Icons.Outlined.PersonAddAlt, "Hinzufügen") { nav.open(SelectMembers(addToGroup = groupId)) }
+                        }
+                    }
                     if (anonymousSelf) {
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -367,6 +419,8 @@ fun GroupInfoScreen(groupId: String) {
                                 else -> contact?.avatarPath
                             },
                             44.dp,
+                            name = memberName(m),
+                            colorKey = m.memberKey,
                         )
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
@@ -386,7 +440,7 @@ fun GroupInfoScreen(groupId: String) {
                             Chip("Anonym")
                         }
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (!m.anonymous) {
                             DropdownMenuItem(text = { Text("Info anzeigen") }, onClick = { menu = false; nav.open(ContactInfo(m.memberKey)) })
                         }

@@ -19,6 +19,7 @@ import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
+import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.data.shortIdOf
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.MeshService
@@ -29,6 +30,7 @@ import eu.threedns.meshup.notifications.Notifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -58,8 +60,9 @@ class AppContainer(val app: Application) {
     private lateinit var engineRef: MeshEngine
     val outbox = Outbox(db, identity, settings, media) { engineRef }
     val compressor = MediaCompressor(app)
+    val mediaExport = MediaExport(app)
     private lateinit var transfersRef: FileTransfers
-    val repository = ChatRepository(db, identities, settings, media, outbox, compressor) { transfersRef }
+    val repository = ChatRepository(db, identities, settings, media, outbox, compressor, mediaExport) { transfersRef }
     private val incoming = IncomingHandler(db, repository, settings, media, outbox, notifier, activeConversation) { transfersRef }
 
     val engine: MeshEngine = MeshEngine(identity, db, incoming) { kind ->
@@ -77,7 +80,7 @@ class AppContainer(val app: Application) {
 
     val voicePlayer = VoicePlayer(app)
     val voiceRecorder = VoiceRecorder(app, media)
-    val calls = CallManager(app, engine, repository, notifier, voicePlayer)
+    val calls = CallManager(app, engine, repository, settings, notifier, voicePlayer)
     val controller = MeshController(this)
 
     init {
@@ -95,6 +98,13 @@ class AppContainer(val app: Application) {
                 .collect { engine.applyTransportSettings() }
         }
         voicePlayer.onStarted = { id -> appScope.launch { repository.markPlayed(id) } }
+        // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
+        appScope.launch {
+            while (true) {
+                runCatching { repository.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Nachrichten", it) }
+                delay(30_000)
+            }
+        }
         // Entwicklerhilfe: eigene Kontaktkarte im Log (nur Debug-Builds), z. B. für Tests per Deep-Link.
         if (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             appScope.launch {
@@ -111,6 +121,10 @@ class MeshController(private val c: AppContainer) {
     fun onAppForeground() {
         if (!c.settings.settings.value.onboarded) return
         if (!MeshService.start(c.app)) c.engine.start()
+        // Laufende Live-Standorte nach einem Neustart des Prozesses wieder aufnehmen.
+        c.appScope.launch {
+            if (c.repository.ownLiveLocations().isNotEmpty()) eu.threedns.meshup.location.LiveLocationService.start(c.app)
+        }
     }
 
     fun onAppBackground() {

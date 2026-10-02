@@ -49,7 +49,8 @@ import java.util.concurrent.atomic.AtomicLong
 /** Was die Engine von der App-Logik braucht (Datenbank, Benachrichtigungen …). */
 interface MeshCallbacks {
     fun currentHello(): Hello
-    suspend fun linkProfile(): LinkProfile
+    /** Profil für ein direkt verbundenes Gerät — je nach Datenschutz mit oder ohne Bild und Info. */
+    suspend fun linkProfile(peerKey: String): LinkProfile
     fun relayEnabled(): Boolean
     fun relayLimitBytes(): Long
 
@@ -503,7 +504,7 @@ class MeshEngine(
                 if (now - s.lastProfileServed >= PROFILE_INTERVAL_MS) {
                     s.lastProfileServed = now
                     s.sendLazy(FrameType.PROFILE, {
-                        Codec.cbor.encodeToByteArray(LinkProfile.serializer(), callbacks.linkProfile())
+                        Codec.cbor.encodeToByteArray(LinkProfile.serializer(), callbacks.linkProfile(s.key))
                     })
                 }
             }
@@ -699,8 +700,10 @@ class MeshEngine(
     /** Profiländerung an alle direkt verbundenen Geräte schicken. */
     fun broadcastProfile() {
         scope.launch {
-            val body = Codec.cbor.encodeToByteArray(LinkProfile.serializer(), callbacks.linkProfile())
-            sessions.values.forEach { it.send(FrameType.PROFILE, body) }
+            sessions.values.forEach { session ->
+                val body = Codec.cbor.encodeToByteArray(LinkProfile.serializer(), callbacks.linkProfile(session.key))
+                session.send(FrameType.PROFILE, body)
+            }
         }
     }
 
