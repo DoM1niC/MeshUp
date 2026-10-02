@@ -1284,12 +1284,21 @@ class ChatRepository(
     suspend fun logCall(call: CallEntity) {
         db.calls().insert(call)
         val conv = ensureDirectConversation(call.peerKey)
+        // Videoanrufe mit eigenem Text; „Keine Antwort", „Abgelehnt" und Fehler sind für beide gleich.
         val text = Strings.get(
             when (call.status) {
-                CallStatus.MISSED -> if (call.outgoing) R.string.data_call_no_answer else R.string.data_call_missed
-                CallStatus.DECLINED -> if (call.outgoing) R.string.data_call_declined else R.string.data_call_declined_incoming
+                CallStatus.MISSED -> when {
+                    call.outgoing -> R.string.data_call_no_answer
+                    call.video -> R.string.video_call_missed
+                    else -> R.string.data_call_missed
+                }
+                CallStatus.DECLINED -> when {
+                    call.outgoing -> R.string.data_call_declined
+                    call.video -> R.string.video_call_declined
+                    else -> R.string.data_call_declined_incoming
+                }
                 CallStatus.FAILED -> R.string.data_call_failed
-                else -> R.string.data_call_voice
+                else -> if (call.video) R.string.video_call else R.string.data_call_voice
             },
         )
         val m = MessageEntity(

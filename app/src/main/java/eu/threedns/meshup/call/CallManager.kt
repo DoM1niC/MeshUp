@@ -1,9 +1,14 @@
 package eu.threedns.meshup.call
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.util.Log
+import android.widget.Toast
+import androidx.annotation.StringRes
+import androidx.core.content.ContextCompat
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.AudioRoute
 import eu.threedns.meshup.audio.AudioRouter
@@ -51,13 +56,24 @@ data class CallState(
     val routes: List<RouteOption> = emptyList(),
     val transport: TransportKind? = null,
     val endReason: String? = null,
-)
+    /** Videoanruf (beide Seiten können Video). */
+    val video: Boolean = false,
+    /** Eigene Kamera eingeschaltet — der Wunsch; ohne Kamera-Berechtigung bleibt sie trotzdem aus. */
+    val cameraOn: Boolean = false,
+    val frontCamera: Boolean = true,
+    /** Kamera der Gegenseite sendet (laut VIDEO_ON/VIDEO_OFF). */
+    val remoteCameraOn: Boolean = false,
+    /** Gegenseite hat nur pausiert (Anrufbildschirm verlassen o. Ä.), nicht ausgeschaltet. */
+    val remotePaused: Boolean = false,
+) {
+    /** Kein Video über Bluetooth — dafür ist die Verbindung zu langsam. */
+    val videoBlocked: Boolean get() = video && transport == TransportKind.BLUETOOTH
+}
 
 /**
- * Sprachanrufe von Gerät zu Gerät. Signalisierung und Ton laufen über die
- * bestehende Noise-verschlüsselte Verbindung — ein Anruf braucht daher eine
- * direkte Verbindung (WLAN oder Bluetooth), über weitergeleitete Umschläge geht
- * kein Echtzeit-Ton.
+ * Sprach- und Videoanrufe von Gerät zu Gerät. Signalisierung, Ton und Bild laufen über die
+ * bestehende Noise-verschlüsselte Verbindung (WLAN, Bluetooth oder Mesh-Node) — über
+ * weitergeleitete Umschläge geht nichts in Echtzeit.
  */
 class CallManager(
     private val context: Context,
@@ -76,27 +92,53 @@ class CallManager(
     val state: StateFlow<CallState?> = _state.asStateFlow()
 
     @Volatile private var audio: CallAudio? = null
+
+    /** Bild eines Videoanrufs; null bei Sprachanrufen. */
+    @Volatile var video: CallVideo? = null
+        private set
     private var timeoutJob: Job? = null
     private var reconnectJob: Job? = null
     private var routeJob: Job? = null
     private var ringback: ToneGenerator? = null
     private var startedAt = 0L
 
+    /** Anrufbildschirm sichtbar — nur dann laufen Kamera und Bild. */
+    private var uiVisible = false
+
+    /** Zuletzt an die Gegenseite gemeldet: sendet die eigene Kamera? null = noch nichts gemeldet. */
+    private var cameraAnnounced: Boolean? = null
+
+    /** Zuletzt im Vordergrunddienst angemeldet: mit Kamera? */
+    private var serviceCamera = false
+
     init {
         engine.realtime = this
+        // Kamera, Senden und Vordergrunddienst folgen jeder Zustandsänderung.
+        scope.launch { _state.collect { updateVideo() } }
     }
 
     // ---------------------------------------------------------------- Bedienung
 
     /** Liefert eine Fehlermeldung oder null bei Erfolg. */
-    fun startCall(peerKey: String): String? {
+    fun startCall(peerKey: String, video: Boolean = false): String? {
         if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
         val online = engine.isOnline(peerKey)
         // Nicht verbunden: per Push wecken und kurz auf die Verbindung warten.
         if (!online && !push.canWake(peerKey)) return Strings.get(R.string.call_error_no_direct_connection)
         val callId = UUID.randomUUID().toString()
         startedAt = System.currentTimeMillis()
-        _state.value = CallState(callId, peerKey, "", null, outgoing = true, phase = CallPhase.CALLING, transport = engine.transportTo(peerKey))
+        if (video) this.video = newVideo(peerKey, callId)
+        _state.value = CallState(
+            callId,
+            peerKey,
+            "",
+            null,
+            outgoing = true,
+            phase = CallPhase.CALLING,
+            transport = engine.transportTo(peerKey),
+            video = video,
+            cameraOn = video,
+        )
         scope.launch { fillContact(peerKey) }
         voicePlayer.stop()
         CallService.start(context)
@@ -119,7 +161,8 @@ class CallManager(
     }
 
     private fun offer(callId: String, peerKey: String) {
-        engine.sendCallSignal(peerKey, CallSignal(callId, CallSignal.OFFER))
+        val video = _state.value?.video == true
+        engine.sendCallSignal(peerKey, CallSignal(callId, CallSignal.OFFER, video = video))
         startRouting()
         timeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS)
@@ -134,7 +177,7 @@ class CallManager(
         val s = _state.value ?: return
         if (s.phase != CallPhase.INCOMING) return
         notifier.cancelIncomingCall()
-        engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.ACCEPT))
+        engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
         voicePlayer.stop()
         startRouting()
         connect()
@@ -177,6 +220,53 @@ class CallManager(
         router.select(if (current == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER)
     }
 
+    /** Eigene Kamera an/aus (Videoanruf). Die Berechtigung holt der Anrufbildschirm vorher. */
+    fun setCameraOn(on: Boolean) {
+        if (_state.value?.video != true) return
+        _state.update { it?.copy(cameraOn = on) }
+    }
+
+    /** Vorder- oder Rückkamera. */
+    fun switchCamera() {
+        _state.update { it?.copy(frontCamera = !it.frontCamera) }
+        // Ganz neues Motiv: lieber gleich mit einem Schlüsselbild weiter.
+        video?.requestKeyframe()
+    }
+
+    /** Ergebnis der Berechtigungsabfrage für die Kamera. Ohne geht der Anruf ohne eigenes Bild weiter. */
+    fun onCameraPermission(granted: Boolean) {
+        val s = _state.value ?: return
+        if (!s.video) return
+        if (granted) {
+            updateVideo()
+            return
+        }
+        if (s.cameraOn) _state.update { it?.copy(cameraOn = false) }
+        toast(R.string.video_camera_denied)
+    }
+
+    /** Die Kamera ließ sich nicht öffnen (belegt, nicht vorhanden …). */
+    fun onCameraError() {
+        if (_state.value?.cameraOn != true) return
+        _state.update { it?.copy(cameraOn = false) }
+        toast(R.string.video_camera_unavailable)
+    }
+
+    /** Anrufbildschirm sichtbar oder nicht: Ohne ihn ruht das Bild (Kamera aus, nichts dekodieren). */
+    fun setUiVisible(visible: Boolean) {
+        if (uiVisible == visible) return
+        uiVisible = visible
+        video?.setVisible(visible)
+        updateVideo()
+    }
+
+    /** Sollte der Vordergrunddienst gerade die Kamera mit anmelden? */
+    fun cameraInUse(): Boolean {
+        val s = _state.value ?: return false
+        return s.video && s.cameraOn && !s.videoBlocked && hasCameraPermission() &&
+            s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.RECONNECTING)
+    }
+
     // ---------------------------------------------------------------- Netzwerk
 
     override fun onCallSignal(peerKey: String, signal: CallSignal) {
@@ -186,6 +276,11 @@ class CallManager(
     override fun onCallAudio(peerKey: String, data: ByteArray) {
         val s = _state.value ?: return
         if (s.peerKey == peerKey) audio?.receive(data)
+    }
+
+    override fun onCallVideo(peerKey: String, data: ByteArray) {
+        val s = _state.value ?: return
+        if (s.peerKey == peerKey) video?.receive(data)
     }
 
     override fun onPeerLinkChanged(peerKey: String, connected: Boolean) {
@@ -222,7 +317,7 @@ class CallManager(
                     if (s.callId != signal.callId) {
                         engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY))
                         // Der Anruf zählt trotzdem als verpasst.
-                        logMissed(peerKey, signal.callId)
+                        logMissed(peerKey, signal.callId, signal.video)
                     }
                     return
                 }
@@ -234,11 +329,12 @@ class CallManager(
                 // Datenschutz → „Unbekannte Anrufer stummschalten": kein Klingeln, nur ein Eintrag in der Anrufliste.
                 if (settings.settings.value.silenceUnknownCallers && contact?.saved != true) {
                     engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
-                    logMissed(peerKey, signal.callId)
+                    logMissed(peerKey, signal.callId, signal.video)
                     return
                 }
                 startedAt = System.currentTimeMillis()
                 val name = contact?.displayName() ?: repo.displayName(peerKey)
+                if (signal.video) video = newVideo(peerKey, signal.callId)
                 _state.value = CallState(
                     callId = signal.callId,
                     peerKey = peerKey,
@@ -247,9 +343,12 @@ class CallManager(
                     outgoing = false,
                     phase = CallPhase.INCOMING,
                     transport = engine.transportTo(peerKey),
+                    video = signal.video,
+                    cameraOn = signal.video,
+                    remoteCameraOn = signal.video,
                 )
                 engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.RINGING))
-                notifier.showIncomingCall(signal.callId, name, contact?.avatarPath)
+                notifier.showIncomingCall(signal.callId, name, contact?.avatarPath, signal.video)
                 timeoutJob = scope.launch {
                     delay(RING_TIMEOUT_MS + 2000)
                     if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, Strings.get(R.string.call_end_missed))
@@ -261,6 +360,14 @@ class CallManager(
             }
             CallSignal.ACCEPT -> if (s != null && s.callId == signal.callId && s.outgoing && s.connectedAt == null) {
                 stopRingback()
+                if (s.video && !signal.video) {
+                    // Ältere Version ohne Video: als Sprachanruf weiter.
+                    releaseVideo()
+                    _state.update { it?.copy(video = false, cameraOn = false) }
+                    toast(R.string.video_peer_unsupported)
+                } else if (s.video) {
+                    _state.update { it?.copy(remoteCameraOn = true) }
+                }
                 connect()
             }
             CallSignal.REJECT -> if (s != null && s.callId == signal.callId) {
@@ -274,6 +381,15 @@ class CallManager(
                 }
                 finish(status, Strings.get(R.string.call_ended))
             }
+            CallSignal.VIDEO_ON -> if (s != null && s.callId == signal.callId && s.video) {
+                _state.update { it?.copy(remoteCameraOn = true, remotePaused = false) }
+            }
+            CallSignal.VIDEO_OFF -> if (s != null && s.callId == signal.callId && s.video) {
+                video?.remoteStopped()
+                _state.update { it?.copy(remoteCameraOn = false, remotePaused = signal.reason == CallSignal.REASON_PAUSED) }
+            }
+            CallSignal.KEYFRAME -> if (s != null && s.callId == signal.callId) video?.requestKeyframe()
+            CallSignal.VIDEO_SLOW -> if (s != null && s.callId == signal.callId) video?.onRemoteSlow()
         }
     }
 
@@ -294,11 +410,62 @@ class CallManager(
         callAudio.start()
         _state.update { it?.copy(phase = CallPhase.CONNECTED, connectedAt = System.currentTimeMillis()) }
         updateProximity()
-        Log.i(TAG, "Anruf verbunden über ${engine.transportTo(s.peerKey)?.label}")
+        Log.i(TAG, "Anruf verbunden über ${engine.transportTo(s.peerKey)?.label}" + if (s.video) " (Video)" else "")
     }
 
+    private fun newVideo(peerKey: String, callId: String) = CallVideo(
+        sendFrame = { packets -> engine.sendCallVideo(peerKey, packets) },
+        sendSignal = { type -> engine.sendCallSignal(peerKey, CallSignal(callId, type)) },
+        onFailure = { sending -> scope.launch { onVideoFailure(callId, sending) } },
+    ).also { it.setVisible(uiVisible) }
+
+    /** Kein Encoder (dann ohne eigenes Bild weiter) bzw. kein Decoder funktioniert. */
+    private fun onVideoFailure(callId: String, sending: Boolean) {
+        val s = _state.value ?: return
+        if (s.callId != callId || !s.video) return
+        if (sending && s.cameraOn) _state.update { it?.copy(cameraOn = false) }
+        toast(R.string.video_unavailable)
+    }
+
+    private fun releaseVideo() {
+        video?.release()
+        video = null
+        cameraAnnounced = null
+    }
+
+    /**
+     * Kamera-Senden an den Zustand anpassen: nur verbunden, mit Kamera, mit sichtbarem
+     * Anrufbildschirm und nicht über Bluetooth. Änderungen erfährt die Gegenseite per
+     * VIDEO_ON/VIDEO_OFF; der Vordergrunddienst meldet die Kamera an bzw. ab.
+     */
+    private fun updateVideo() {
+        val s = _state.value
+        val camera = cameraInUse()
+        if (camera != serviceCamera && s != null && s.phase != CallPhase.ENDED) {
+            serviceCamera = camera
+            CallService.start(context)
+        }
+        val v = video ?: return
+        if (s == null) return
+        val profile = if (s.video) VideoProfile.forTransport(s.transport) else null
+        v.setProfile(profile)
+        val connected = s.phase == CallPhase.CONNECTED
+        val sending = connected && camera && uiVisible && profile != null
+        v.setSending(sending)
+        if (connected && cameraAnnounced != sending) {
+            cameraAnnounced = sending
+            val reason = if (s.cameraOn && hasCameraPermission()) CallSignal.REASON_PAUSED else CallSignal.REASON_CAMERA_OFF
+            engine.sendCallSignal(s.peerKey, CallSignal(s.callId, if (sending) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF, reason))
+        }
+    }
+
+    private fun hasCameraPermission() =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
     private fun startRouting() {
-        router.start()
+        // Videoanrufe wie bei WhatsApp über den Lautsprecher, außer ein Headset ist verbunden.
+        val video = _state.value?.video == true
+        router.start(if (video && !router.headsetConnected()) AudioRoute.SPEAKER else null)
         routeJob?.cancel()
         routeJob = scope.launch {
             combine(router.current, router.available) { route, routes -> route to routes }.collect { (route, routes) ->
@@ -308,11 +475,11 @@ class CallManager(
         }
     }
 
-    /** Bildschirm am Ohr ausschalten — nur wenn der Ton aus der Hörmuschel kommt. */
+    /** Bildschirm am Ohr ausschalten — nur wenn der Ton aus der Hörmuschel kommt, nie bei Video. */
     private fun updateProximity() {
         val s = _state.value
         val active = s != null && s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.RECONNECTING)
-        if (active && s.route == AudioRoute.EARPIECE) screenLock.acquire() else screenLock.release()
+        if (active && !s.video && s.route == AudioRoute.EARPIECE) screenLock.acquire() else screenLock.release()
     }
 
     private fun startRingback() {
@@ -328,6 +495,10 @@ class CallManager(
         ringback = null
     }
 
+    private fun toast(@StringRes text: Int) {
+        Toast.makeText(context, Strings.get(text), Toast.LENGTH_LONG).show()
+    }
+
     private fun finish(status: Int, reason: String) {
         val s = _state.value ?: return
         if (s.phase == CallPhase.ENDED) return
@@ -337,6 +508,8 @@ class CallManager(
         stopRingback()
         audio?.stop()
         audio = null
+        releaseVideo()
+        serviceCamera = false
         router.stop()
         screenLock.release()
         notifier.cancelIncomingCall()
@@ -345,9 +518,9 @@ class CallManager(
         val duration = s.connectedAt?.let { ((System.currentTimeMillis() - it) / 1000).toInt() } ?: 0
         val finalStatus = if (s.connectedAt != null) CallStatus.COMPLETED else status
         scope.launch {
-            repo.logCall(CallEntity(s.callId, s.peerKey, s.outgoing, startedAt, duration, finalStatus))
+            repo.logCall(CallEntity(s.callId, s.peerKey, s.outgoing, startedAt, duration, finalStatus, video = s.video))
             if (!s.outgoing && finalStatus == CallStatus.MISSED) {
-                notifier.showMissedCall(s.peerKey, s.name, s.avatarPath, startedAt)
+                notifier.showMissedCall(s.peerKey, s.name, s.avatarPath, startedAt, s.video)
             }
         }
         _state.value = s.copy(phase = CallPhase.ENDED, endReason = reason)
@@ -357,11 +530,11 @@ class CallManager(
         }
     }
 
-    private suspend fun logMissed(peerKey: String, callId: String) {
+    private suspend fun logMissed(peerKey: String, callId: String, video: Boolean) {
         val now = System.currentTimeMillis()
-        repo.logCall(CallEntity(callId, peerKey, false, now, 0, CallStatus.MISSED))
+        repo.logCall(CallEntity(callId, peerKey, false, now, 0, CallStatus.MISSED, video = video))
         val contact = repo.getContact(peerKey)
-        notifier.showMissedCall(peerKey, contact?.displayName() ?: repo.displayName(peerKey), contact?.avatarPath, now)
+        notifier.showMissedCall(peerKey, contact?.displayName() ?: repo.displayName(peerKey), contact?.avatarPath, now, video)
     }
 
     companion object {

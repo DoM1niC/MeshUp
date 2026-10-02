@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,11 +26,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.CallStatus
 import eu.threedns.meshup.ui.components.Avatar
@@ -67,7 +70,7 @@ private fun groupCalls(calls: List<CallRow>): List<CallGroup> {
         val c = row.call
         val same = last != null && last.row.call.peerKey == c.peerKey && last.row.call.outgoing == c.outgoing &&
             (last.row.call.status == CallStatus.MISSED) == (c.status == CallStatus.MISSED) &&
-            Format.isSameDay(last.row.call.startedAt, c.startedAt)
+            last.row.call.video == c.video && Format.isSameDay(last.row.call.startedAt, c.startedAt)
         if (same) out[out.lastIndex] = CallGroup(last!!.row, last.count + 1) else out += CallGroup(row, 1)
     }
     return out
@@ -87,6 +90,7 @@ private fun callTime(time: Long): String {
 @Composable
 fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
     val nav = LocalNavigator.current
+    val context = LocalContext.current
     val calls by vm.calls.collectAsStateWithLifecycle()
     val peers by vm.peers.collectAsStateWithLifecycle()
     val online = peers.map { it.key }.toSet()
@@ -162,10 +166,14 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                         )
                     }
                 }
-                IconButton(onClick = { vm.startCall(call.peerKey)?.let(onMessage) }) {
+                // Zurückrufen wie zuletzt: Videoanrufe wieder per Video.
+                IconButton(onClick = {
+                    val error = vm.startCall(call.peerKey, call.video)
+                    if (error != null) onMessage(error) else context.startActivity(CallActivity.intent(context, null))
+                }) {
                     Icon(
-                        Icons.Outlined.Call,
-                        stringResource(R.string.home_call),
+                        if (call.video) Icons.Outlined.Videocam else Icons.Outlined.Call,
+                        stringResource(if (call.video) R.string.video_call else R.string.home_call),
                         tint = if (call.peerKey in online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                 }

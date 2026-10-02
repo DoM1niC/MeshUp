@@ -100,6 +100,8 @@ interface FileFrameHandler {
 interface RealtimeHandler {
     fun onCallSignal(peerKey: String, signal: CallSignal)
     fun onCallAudio(peerKey: String, data: ByteArray)
+    /** Ein Fragment eines Videobildes (siehe call.VideoPackets); kommt im Netzwerk-Thread. */
+    fun onCallVideo(peerKey: String, data: ByteArray)
     fun onPeerLinkChanged(peerKey: String, connected: Boolean)
 }
 
@@ -386,6 +388,12 @@ class MeshEngine(
         /** Vorrangige Frames (Anrufton): bei Rückstau fliegen die ältesten raus. */
         val realtime = Channel<Outgoing>(REALTIME_QUEUE, BufferOverflow.DROP_OLDEST)
 
+        /** Videobilder: nach Ton und Signalen; bei Rückstau verwirft der Absender ganze Bilder. */
+        val video = Channel<Outgoing>(Channel.UNLIMITED)
+
+        /** Video-Bytes, die noch nicht auf der Leitung sind — Maß für den Rückstau. */
+        val videoBacklog = AtomicInteger()
+
         @Volatile var lastProfileServed = 0L
 
         /** Umschlag-IDs, von denen wir wissen, dass die Gegenseite sie hat. */
@@ -422,31 +430,60 @@ class MeshEngine(
         fun sendRealtime(type: Int, body: ByteArray): Boolean =
             !closed && realtime.trySend(Outgoing(type, body, null, null, counted = false)).isSuccess
 
+        /**
+         * Alle Fragmente eines Videobildes oder keins: Ein halbes Bild nützt dem Empfänger nichts.
+         * Ein einzelnes großes Bild (Schlüsselbild) darf über die Grenze, wenn sonst nichts wartet.
+         */
+        fun sendVideo(type: Int, fragments: List<ByteArray>): Boolean {
+            if (closed || fragments.isEmpty()) return false
+            val size = fragments.sumOf { it.size }
+            val backlog = videoBacklog.get()
+            if (backlog > 0 && backlog + size > VIDEO_BACKLOG_BYTES) return false
+            videoBacklog.addAndGet(size)
+            for (f in fragments) {
+                if (video.trySend(Outgoing(type, f, null, null, counted = false)).isFailure) return false
+            }
+            return true
+        }
+
         fun close() {
             if (closed) return
             closed = true
             outgoing.close()
             signals.close()
             realtime.close()
+            video.close()
             link.close()
         }
     }
 
     private suspend fun run(s: Session) {
         val writer = scope.launch {
+            // Video und der übrige Verkehr wechseln sich ab, damit keiner den anderen aushungert.
+            var videoTurn = true
             try {
                 while (isActive) {
-                    // Anruf-Signale vor Anrufton vor allem anderen.
+                    // Anruf-Signale vor Anrufton vor allem anderen; Video wartet nie davor.
                     val o = s.signals.tryReceive().getOrNull()
                         ?: s.realtime.tryReceive().getOrNull()
+                        ?: (if (videoTurn) s.video.tryReceive().getOrNull() ?: s.outgoing.tryReceive().getOrNull()
+                        else s.outgoing.tryReceive().getOrNull() ?: s.video.tryReceive().getOrNull())
                         ?: select {
                             s.signals.onReceive { it }
                             s.realtime.onReceive { it }
+                            s.video.onReceive { it }
                             s.outgoing.onReceive { it }
                         }
+                    // Ton und Signale zählen nicht mit, sonst käme bei laufendem Anruf nur noch Video dran.
+                    when (o.type) {
+                        FrameType.CALL_VIDEO -> videoTurn = false
+                        FrameType.CALL_SIGNAL, FrameType.CALL_AUDIO -> Unit
+                        else -> videoTurn = true
+                    }
                     s.dequeued(o)
                     val body = o.body ?: runCatching { o.supplier?.invoke() }.getOrNull() ?: continue
                     runInterruptible { s.link.send(o.type, body) }
+                    if (o.type == FrameType.CALL_VIDEO) s.videoBacklog.addAndGet(-body.size)
                     o.onSent?.let { runCatching { it() }.onFailure { e -> Log.w(TAG, "onSent", e) } }
                 }
             } catch (e: Exception) {
@@ -556,6 +593,7 @@ class MeshEngine(
                 Codec.cbor.decodeFromByteArray(CallSignal.serializer(), frame.body)
             }.getOrNull()?.let { realtime?.onCallSignal(s.key, it) }
             FrameType.CALL_AUDIO -> realtime?.onCallAudio(s.key, frame.body)
+            FrameType.CALL_VIDEO -> realtime?.onCallVideo(s.key, frame.body)
             FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
                 files?.onFileFrame(s.key, frame.type, frame.body)
             else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
@@ -762,6 +800,13 @@ class MeshEngine(
     fun sendCallAudio(peerKey: String, data: ByteArray): Boolean =
         bestSession(peerKey)?.sendRealtime(FrameType.CALL_AUDIO, data) ?: false
 
+    /**
+     * Ein Videobild (alle Fragmente) an die beste Verbindung. false = verworfen, weil die
+     * Leitung nicht nachkommt — Ton und Signale warten nie hinter Video.
+     */
+    fun sendCallVideo(peerKey: String, fragments: List<ByteArray>): Boolean =
+        bestSession(peerKey)?.sendVideo(FrameType.CALL_VIDEO, fragments) ?: false
+
     fun transportTo(peerKey: String): TransportKind? = bestSession(peerKey)?.kind
 
     fun sendFileFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
@@ -866,6 +911,9 @@ class MeshEngine(
         private const val LINK_TIMEOUT_MS = 70_000L
         private const val TYPING_TTL_MS = 6_000L
         private const val REALTIME_QUEUE = 25
+
+        /** Höchstens so viele Video-Bytes in der Warteschlange einer Verbindung (≈ 0,3 s bei 800 kbit/s). */
+        private const val VIDEO_BACKLOG_BYTES = 32 * 1024
         private const val MAX_QUEUED = 4096
         private const val DIRECT_PUSH_LIMIT = 500
         private const val PROFILE_INTERVAL_MS = 30_000L

@@ -29,6 +29,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Videoanrufe: Kamera im Anruf-Dienst -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -41,7 +43,7 @@
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
-    <!-- QR-Code und NFC -->
+    <!-- QR-Code, Videoanrufe und NFC -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.NFC" />
 
@@ -117,11 +119,13 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Eigene Aufgabe je App-ID: sonst landen die Anrufbildschirme von MeshUp und MeshUp B
+             (Test-Build) im selben Task und verdecken sich gegenseitig. -->
         <activity
             android:name=".call.CallActivity"
             android:exported="false"
             android:launchMode="singleTask"
-            android:taskAffinity="eu.threedns.meshup.call"
+            android:taskAffinity="${applicationId}.call"
             android:excludeFromRecents="true"
             android:screenOrientation="portrait"
             android:showWhenLocked="true"
@@ -161,7 +165,7 @@
         <service
             android:name=".call.CallService"
             android:exported="false"
-            android:foregroundServiceType="phoneCall|microphone" />
+            android:foregroundServiceType="phoneCall|microphone|camera" />
 
         <service
             android:name=".contact.ContactCardApduService"

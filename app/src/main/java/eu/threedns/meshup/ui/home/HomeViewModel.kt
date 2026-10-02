@@ -78,5 +78,5 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     fun restartLan() = c.engine.restartTransport(eu.threedns.meshup.mesh.TransportKind.LAN)
 
-    fun startCall(key: String): String? = c.calls.startCall(key)
+    fun startCall(key: String, video: Boolean = false): String? = c.calls.startCall(key, video)
 }

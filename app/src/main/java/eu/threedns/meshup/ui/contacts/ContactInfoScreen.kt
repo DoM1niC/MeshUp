@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -139,8 +140,8 @@ fun ContactInfoScreen(key: String) {
     val thumbs = media.filter { it.kind == MessageKind.IMAGE || (it.kind == MessageKind.FILE && it.mediaPath != null) }
     val compact by remember { derivedStateOf { scroll.value > 520 } }
 
-    fun call() {
-        val error = container.calls.startCall(key)
+    fun call(video: Boolean = false) {
+        val error = container.calls.startCall(key, video)
         if (error != null) scope.launch { snackbar.showSnackbar(error) } else context.startActivity(CallActivity.intent(context, null))
     }
 
@@ -181,11 +182,13 @@ fun ContactInfoScreen(key: String) {
                         Text(stringResource(R.string.contacts_nearby_via, link.transport.label), color = MeshTheme.chat.online, style = MaterialTheme.typography.bodySmall)
                     }
                     Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    // Vier Knöpfe müssen auch auf schmale Handys (360 dp) passen.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillAction(Icons.AutoMirrored.Outlined.Chat, stringResource(R.string.contacts_message)) {
                             scope.launch { nav.openChat(repo.startChat(key)) }
                         }
                         PillAction(Icons.Outlined.Call, stringResource(R.string.contacts_call)) { call() }
+                        PillAction(Icons.Outlined.Videocam, stringResource(R.string.video_action)) { call(video = true) }
                         PillAction(Icons.Outlined.Search, stringResource(R.string.contacts_search)) {
                             scope.launch { nav.open(Chat(repo.startChat(key), search = true)) }
                         }

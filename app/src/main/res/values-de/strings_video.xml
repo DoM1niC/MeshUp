@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Videoanrufe: Einträge in Chat und Anrufliste -->
+    <string name="video_call">Videoanruf</string>
+    <string name="video_call_missed">Verpasster Videoanruf</string>
+    <string name="video_call_declined">Videoanruf abgelehnt</string>
+
+    <!-- Anrufbildschirm und Benachrichtigungen -->
+    <string name="video_incoming">Eingehender Videoanruf</string>
+    <string name="video_ongoing_e2e">Ende-zu-Ende-verschlüsselter Videoanruf</string>
+    <string name="video_action">Video</string>
+    <string name="video_camera_on">Kamera einschalten</string>
+    <string name="video_camera_off">Kamera ausschalten</string>
+    <string name="video_switch_camera">Kamera wechseln</string>
+    <string name="video_remote_camera_off">Kamera aus</string>
+    <string name="video_remote_paused">Video pausiert</string>
+    <string name="video_bluetooth">Kein Video über Bluetooth – nur Ton</string>
+
+    <!-- Hinweise -->
+    <string name="video_peer_unsupported">Das andere Gerät kann noch keine Videoanrufe – weiter als Sprachanruf</string>
+    <string name="video_camera_denied">Kein Kamerazugriff – weiter ohne Video</string>
+    <string name="video_camera_unavailable">Kamera nicht verfügbar</string>
+    <string name="video_unavailable">Video funktioniert auf diesem Gerät nicht</string>
+</resources>

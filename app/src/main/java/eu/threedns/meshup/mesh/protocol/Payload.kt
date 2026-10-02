@@ -264,12 +264,18 @@ object Codec {
     fun decodePayload(bytes: ByteArray): Payload = cbor.decodeFromByteArray(Payload.serializer(), bytes)
 }
 
-/** Anruf-Signalisierung, nur über direkte Verbindungen. */
+/**
+ * Anruf-Signalisierung, nur über direkte Verbindungen. Ältere Versionen kennen [video] und die
+ * Video-Typen nicht: Das Feld überlesen sie, unbekannte Typen ignorieren sie — ein Videoanruf
+ * wird mit ihnen zum Sprachanruf.
+ */
 @Serializable
 data class CallSignal(
     val callId: String,
     val type: Int,
     val reason: Int = 0,
+    /** OFFER: Videoanruf. ACCEPT: Angerufener kann Video (fehlt bei älteren Versionen). */
+    val video: Boolean = false,
 ) {
     companion object {
         const val OFFER = 1
@@ -278,7 +284,21 @@ data class CallSignal(
         const val REJECT = 4
         const val END = 5
 
+        /** Eigene Kamera sendet wieder bzw. nicht mehr ([reason]: aus oder nur pausiert). */
+        const val VIDEO_ON = 6
+        const val VIDEO_OFF = 7
+
+        /** Bitte um ein Schlüsselbild, z. B. nach einer Lücke im Bild. */
+        const val KEYFRAME = 8
+
+        /** Bilder kommen mit wachsender Verzögerung an: bitte die Bitrate senken. */
+        const val VIDEO_SLOW = 9
+
         const val REASON_DECLINED = 0
         const val REASON_BUSY = 1
+
+        /** VIDEO_OFF: Kamera ausgeschaltet bzw. nur pausiert (Anrufbildschirm verlassen, Bluetooth). */
+        const val REASON_CAMERA_OFF = 0
+        const val REASON_PAUSED = 1
     }
 }

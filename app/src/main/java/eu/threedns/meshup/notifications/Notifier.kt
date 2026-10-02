@@ -305,7 +305,7 @@ class Notifier(
             .setIcon(avatarPath?.let { loadCircle(it) }?.let { IconCompat.createWithBitmap(it) })
             .build()
 
-    fun incomingCallNotification(callId: String, name: String, avatarPath: String?): Notification {
+    fun incomingCallNotification(callId: String, name: String, avatarPath: String?, video: Boolean = false): Notification {
         val fullScreen = PendingIntent.getActivity(
             context,
             REQUEST_CALL_SCREEN,
@@ -327,29 +327,29 @@ class Notifier(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
-            .setSmallIcon(R.drawable.ic_call)
+            .setSmallIcon(if (video) R.drawable.ic_videocam else R.drawable.ic_call)
             .setColor(BRAND_COLOR)
             .setContentTitle(name)
-            .setContentText(Strings.get(R.string.notif_incoming_call))
+            .setContentText(Strings.get(if (video) R.string.video_incoming else R.string.notif_incoming_call))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setFullScreenIntent(fullScreen, true)
             .setContentIntent(fullScreen)
             .setOngoing(true)
-            .setStyle(NotificationCompat.CallStyle.forIncomingCall(callPerson(name, avatarPath), decline, answer))
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(callPerson(name, avatarPath), decline, answer).setIsVideo(video))
             .build()
         n.flags = n.flags or Notification.FLAG_INSISTENT
         return n
     }
 
-    fun showIncomingCall(callId: String, name: String, avatarPath: String?) {
+    fun showIncomingCall(callId: String, name: String, avatarPath: String?, video: Boolean = false) {
         if (!canPost()) return
-        post(ID_INCOMING_CALL, incomingCallNotification(callId, name, avatarPath))
+        post(ID_INCOMING_CALL, incomingCallNotification(callId, name, avatarPath, video))
     }
 
     fun cancelIncomingCall() = manager.cancel(ID_INCOMING_CALL)
 
-    fun ongoingCallNotification(name: String, avatarPath: String?, connectedAt: Long?, status: String): Notification {
+    fun ongoingCallNotification(name: String, avatarPath: String?, connectedAt: Long?, status: String, video: Boolean = false): Notification {
         val open = PendingIntent.getActivity(
             context,
             REQUEST_CALL_SCREEN,
@@ -363,7 +363,7 @@ class Notifier(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING_CALL)
-            .setSmallIcon(R.drawable.ic_call)
+            .setSmallIcon(if (video) R.drawable.ic_videocam else R.drawable.ic_call)
             .setColor(BRAND_COLOR)
             .setContentTitle(name)
             .setContentText(status)
@@ -371,12 +371,12 @@ class Notifier(
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setStyle(NotificationCompat.CallStyle.forOngoingCall(callPerson(name, avatarPath), hangUp))
+            .setStyle(NotificationCompat.CallStyle.forOngoingCall(callPerson(name, avatarPath), hangUp).setIsVideo(video))
         if (connectedAt != null) builder.setUsesChronometer(true).setWhen(connectedAt)
         return builder.build()
     }
 
-    fun showMissedCall(peerKey: String, name: String, avatarPath: String?, time: Long) {
+    fun showMissedCall(peerKey: String, name: String, avatarPath: String?, time: Long, video: Boolean = false) {
         if (!canPost()) return
         val open = PendingIntent.getActivity(
             context,
@@ -391,7 +391,7 @@ class Notifier(
             .setSmallIcon(R.drawable.ic_call_missed)
             .setColor(BRAND_COLOR)
             .setLargeIcon(avatarPath?.let { loadCircle(it) })
-            .setContentTitle(Strings.get(R.string.data_call_missed))
+            .setContentTitle(Strings.get(if (video) R.string.video_call_missed else R.string.data_call_missed))
             .setContentText(name)
             .setWhen(time)
             .setShowWhen(true)

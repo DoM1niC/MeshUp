@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -390,8 +391,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         }
     }
 
-    fun startCall() {
-        val error = vm.startCall()
+    fun startCall(video: Boolean = false) {
+        val error = vm.startCall(video)
         if (error != null) scope.launch { snackbar.showSnackbar(error) } else context.startActivity(CallActivity.intent(context, null))
     }
 
@@ -585,8 +586,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     },
                     actions = {
                         if (!isGroup) {
+                            val callTint = if (header.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            IconButton(onClick = { startCall(video = true) }) {
+                                Icon(Icons.Outlined.Videocam, stringResource(R.string.video_call), tint = callTint)
+                            }
                             IconButton(onClick = { startCall() }) {
-                                Icon(Icons.Outlined.Call, stringResource(R.string.chat_voice_call), tint = if (header.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Outlined.Call, stringResource(R.string.chat_voice_call), tint = callTint)
                             }
                         }
                         Box {
@@ -712,7 +717,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             onSeek = { vm.seek(row, it) },
                                             onSpeed = { vm.cycleSpeed() },
                                             onRetry = { vm.retry(m.id) },
-                                            onCallBack = { if (!isGroup) startCall() },
+                                            onCallBack = { if (!isGroup) scope.launch { startCall(vm.wasVideoCall(m.id)) } },
                                             onFileOpen = {
                                                 if (selection.isNotEmpty()) {
                                                     selection = if (m.id in selection) selection - m.id else selection + m.id

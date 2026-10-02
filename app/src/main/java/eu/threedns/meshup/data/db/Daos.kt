@@ -565,6 +565,9 @@ interface CallDao {
     )
     fun observeAll(): Flow<List<CallRow>>
 
+    @Query("SELECT * FROM calls WHERE id = :id")
+    suspend fun get(id: String): CallEntity?
+
     @Query("SELECT COUNT(*) FROM calls WHERE status = 1 AND startedAt > :since")
     fun observeMissedSince(since: Long): Flow<Int>
 

@@ -247,6 +247,8 @@ data class CallEntity(
     val startedAt: Long,
     val durationSec: Int,
     val status: Int,
+    /** Videoanruf — die Anrufliste zeigt ihn mit Kamera und ruft auch per Video zurück. */
+    @ColumnInfo(defaultValue = "0") val video: Boolean = false,
 )
 
 /**

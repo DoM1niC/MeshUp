@@ -489,10 +489,14 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     suspend fun nameOf(key: String): String = repo.displayName(key)
 
-    fun startCall(): String? {
+    fun startCall(video: Boolean = false): String? {
         val key = conversation.value?.peerKey ?: return Strings.get(R.string.chat_group_calls_unavailable)
-        return c.calls.startCall(key)
+        return c.calls.startCall(key, video)
     }
+
+    /** War der Anruf hinter diesem Chat-Eintrag ein Videoanruf? Dann wird auch per Video zurückgerufen. */
+    suspend fun wasVideoCall(messageId: String): Boolean =
+        c.db.calls().get(messageId.removePrefix("call-"))?.video == true
 
     fun addContact() = viewModelScope.launch {
         val key = conversation.value?.peerKey ?: return@launch

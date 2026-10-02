@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.mesh.ConnectedPeer
 import eu.threedns.meshup.mesh.TransportFix
@@ -77,6 +79,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
     val nav = LocalNavigator.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val peers by vm.peers.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
@@ -172,7 +175,10 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 saved = contact?.saved == true,
                 verified = contact?.verified == true,
                 onChat = { nav.open(Chat(peer.key)) },
-                onCall = { vm.startCall(peer.key)?.let(onMessage) },
+                onCall = {
+                    val error = vm.startCall(peer.key)
+                    if (error != null) onMessage(error) else context.startActivity(CallActivity.intent(context, null))
+                },
                 onAdd = {
                     scope.launch {
                         val id = vm.addPeer(peer)

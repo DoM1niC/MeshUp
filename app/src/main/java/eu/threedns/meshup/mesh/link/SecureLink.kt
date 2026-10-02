@@ -37,6 +37,7 @@ object FrameType {
     const val PRESENCE = 0x31
     const val CALL_SIGNAL = 0x40
     const val CALL_AUDIO = 0x41
+    const val CALL_VIDEO = 0x42
     const val FILE_QUERY = 0x50
     const val FILE_HAVE = 0x51
     const val FILE_REQUEST = 0x52

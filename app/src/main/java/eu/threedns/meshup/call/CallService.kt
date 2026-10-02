@@ -9,7 +9,9 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import eu.threedns.meshup.MeshUpApp
 import eu.threedns.meshup.R
@@ -18,8 +20,9 @@ import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
 /**
- * Vordergrunddienst während eines Anrufs (Typ phoneCall + microphone), damit
- * Mikrofon und Ton auch bei ausgeschaltetem Bildschirm weiterlaufen.
+ * Vordergrunddienst während eines Anrufs (Typ phoneCall + microphone, bei Video mit Kamera
+ * zusätzlich camera), damit Mikrofon und Ton auch bei ausgeschaltetem Bildschirm weiterlaufen.
+ * Bei jeder Änderung (Kamera an/aus) erneut gestartet — startForeground passt die Typen an.
  */
 class CallService : LifecycleService() {
 
@@ -33,16 +36,22 @@ class CallService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val notification = notifier.ongoingCallNotification(s.name.ifBlank { Strings.get(R.string.call_call) }, s.avatarPath, s.connectedAt, statusText(s))
+        val notification = notifier.ongoingCallNotification(s.name.ifBlank { Strings.get(R.string.call_call) }, s.avatarPath, s.connectedAt, statusText(s), s.video)
         val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
         if (micGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        val withCamera = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && cameraAllowed() && calls.cameraInUse()
         try {
-            ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, notification, type)
+            ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, notification, if (withCamera) type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else type)
         } catch (e: Exception) {
-            Log.e(TAG, "Vordergrunddienst für Anruf nicht möglich", e)
-            stopSelf()
-            return START_NOT_STICKY
+            // Mit Kamera abgelehnt (z. B. gerade im Hintergrund): dann wenigstens Ton.
+            val fallback = withCamera && runCatching { ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, notification, type) }.isSuccess
+            if (!fallback) {
+                Log.e(TAG, "Vordergrunddienst für Anruf nicht möglich", e)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            Log.w(TAG, "Vordergrunddienst ohne Kamera: ${e.message}")
         }
         if (!observing) {
             observing = true
@@ -56,6 +65,7 @@ class CallService : LifecycleService() {
                             state.avatarPath,
                             state.connectedAt,
                             statusText(state),
+                            state.video,
                         )
                         notifier.post(Notifier.ID_ONGOING_CALL, n)
                     }
@@ -67,11 +77,21 @@ class CallService : LifecycleService() {
 
     private var observing = false
 
+    /**
+     * Kamera als Dienst-Typ nur mit Berechtigung — ab Android 14 außerdem nur, solange die App im
+     * Vordergrund ist; aus dem Hintergrund lehnt Android das ab.
+     */
+    private fun cameraAllowed(): Boolean {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        return ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    }
+
     private fun statusText(s: CallState): String = when (s.phase) {
         CallPhase.CALLING -> Strings.get(R.string.call_connecting)
         CallPhase.RINGING -> Strings.get(R.string.call_ringing)
-        CallPhase.INCOMING -> Strings.get(R.string.call_incoming)
-        CallPhase.CONNECTED -> Strings.get(R.string.call_ongoing_e2e)
+        CallPhase.INCOMING -> Strings.get(if (s.video) R.string.video_incoming else R.string.call_incoming)
+        CallPhase.CONNECTED -> Strings.get(if (s.video) R.string.video_ongoing_e2e else R.string.call_ongoing_e2e)
         CallPhase.RECONNECTING -> Strings.get(R.string.call_reconnecting)
         CallPhase.ENDED -> s.endReason ?: Strings.get(R.string.call_ended)
     }
