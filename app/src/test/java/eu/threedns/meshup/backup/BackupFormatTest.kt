@@ -136,6 +136,24 @@ class BackupFormatTest {
     }
 
     @Test
+    fun storedRecipientStillEncrypts() {
+        // So bewahrt MeshUp den Backup-Schlüssel für automatische Backups auf (ohne Passwort).
+        val stored = recipient.encode()
+        assertEquals(BackupRecipient.ENCODED_SIZE, stored.size)
+        val restored = BackupRecipient.decode(stored)!!
+        assertArrayEquals(recipient.publicKey, restored.publicKey)
+        assertArrayEquals(recipient.salt, restored.salt)
+        assertEquals(recipient.kdf, restored.kdf)
+        assertTrue(BackupFormat.matches(password, restored))
+        val data = random(4000)
+        assertArrayEquals(data, decrypt(encrypt(data, restored)))
+        // Fremde, verkürzte oder unsinnige Daten werden abgelehnt.
+        assertEquals(null, BackupRecipient.decode(stored.copyOf(57)))
+        assertEquals(null, BackupRecipient.decode(stored.copyOf().also { it[0] = 2 }))
+        assertEquals(null, BackupRecipient.decode(stored.copyOf().also { ByteBuffer.wrap(it).putInt(49, 1 shl 30) }))
+    }
+
+    @Test
     fun tamperedChunkIsDetected() {
         val file = encrypt(random(5000))
         for (index in 0..4) {

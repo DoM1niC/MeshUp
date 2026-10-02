@@ -455,6 +455,34 @@ class BackupRecipient(val publicKey: ByteArray, val salt: ByteArray, val kdf: Kd
     init {
         require(publicKey.size == 32 && salt.size == 16) { "Backup-Schlüssel ungültig" }
     }
+
+    /**
+     * Zum Aufbewahren, 58 Byte (Zahlen Big Endian): Version 1 | Schlüssel 32 | Salz 16 |
+     * Speicher u32 | Durchläufe u32 | Parallelität u8.
+     */
+    fun encode(): ByteArray = ByteBuffer.allocate(ENCODED_SIZE)
+        .put(ENCODED_VERSION.toByte())
+        .put(publicKey)
+        .put(salt)
+        .putInt(kdf.memoryKib)
+        .putInt(kdf.iterations)
+        .put(kdf.parallelism.toByte())
+        .array()
+
+    companion object {
+        const val ENCODED_SIZE = 58
+        private const val ENCODED_VERSION = 1
+
+        /** Gegenstück zu [encode]; null bei fremden oder unsinnigen Daten. */
+        fun decode(bytes: ByteArray): BackupRecipient? {
+            if (bytes.size != ENCODED_SIZE || bytes[0].toInt() != ENCODED_VERSION) return null
+            val buf = ByteBuffer.wrap(bytes, 1, ENCODED_SIZE - 1)
+            val key = ByteArray(32).also { buf.get(it) }
+            val salt = ByteArray(16).also { buf.get(it) }
+            val kdf = KdfParams(buf.int, buf.int, buf.get().toInt() and 0xff)
+            return if (kdf.isSane()) BackupRecipient(key, salt, kdf) else null
+        }
+    }
 }
 
 /** Warum sich ein Backup nicht öffnen lässt; der Text kommt aus den Ressourcen. */

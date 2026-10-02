@@ -193,6 +193,12 @@
             android:name=".notifications.NotificationActionReceiver"
             android:exported="false" />
 
+        <!-- Automatisches Backup (täglich bzw. wöchentlich, geplant im JobScheduler). -->
+        <service
+            android:name=".backup.BackupJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Update in der App: Status der Installation und Nachlauf nach dem Update. -->
         <receiver
             android:name=".update.UpdateReceiver"

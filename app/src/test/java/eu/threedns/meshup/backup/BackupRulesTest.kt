@@ -44,6 +44,25 @@ class BackupRulesTest {
     }
 
     @Test
+    fun dueAfterMostOfThePeriod() {
+        val hour = 3600_000L
+        val now = 1_800_000_000_000L
+        val daily = BackupFrequency.DAILY
+        assertFalse(BackupFrequency.OFF.isDue(0, now))
+        assertTrue(daily.isDue(0, now)) // noch nie gesichert
+        assertFalse(daily.isDue(now - 2 * hour, now)) // eben erst („Jetzt sichern“)
+        assertFalse(daily.isDue(now - 16 * hour, now))
+        // Der Job startet im letzten Viertel des Tages: zwei Läufe liegen mindestens 18 h auseinander.
+        assertTrue(daily.isDue(now - 18 * hour, now))
+        assertTrue(daily.isDue(now - 30 * hour, now))
+        assertTrue(daily.isDue(now + hour, now)) // Uhr zurückgestellt
+        val weekly = BackupFrequency.WEEKLY
+        assertFalse(weekly.isDue(now - 4 * 24 * hour, now))
+        assertTrue(weekly.isDue(now - 6 * 24 * hour, now))
+        assertEquals(6 * hour, daily.flexMillis)
+    }
+
+    @Test
     fun namesSortByTime() {
         val tag = BackupNames.tag(ByteArray(32) { 7 })
         assertEquals(8, tag.length)

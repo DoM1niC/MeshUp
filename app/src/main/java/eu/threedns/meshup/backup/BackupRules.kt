@@ -85,7 +85,25 @@ enum class BackupFrequency(val days: Int) {
 
     val periodMillis: Long get() = days * 24L * 3600_000L
 
+    /**
+     * Spielraum des JobSchedulers: der Job startet irgendwann im letzten Viertel jedes Zeitraums,
+     * zwei Läufe liegen also mindestens drei Viertel auseinander.
+     */
+    val flexMillis: Long get() = periodMillis / 4
+
+    /**
+     * Ist ein automatisches Backup fällig? Nach dem letzten erfolgreichen ([lastSuccess]) muss
+     * gut ein Zeitraum vergangen sein – mit Spielraum für den Startzeitpunkt des Jobs, aber nicht
+     * so viel, dass „Jetzt sichern“ und der nächste Job zwei Backups kurz hintereinander machen.
+     * Eine zurückgestellte Uhr (letztes Backup „in der Zukunft“) zählt als fällig.
+     */
+    fun isDue(lastSuccess: Long, now: Long): Boolean = this != OFF &&
+        (lastSuccess <= 0 || now < lastSuccess || now - lastSuccess >= periodMillis - flexMillis - DUE_SLACK_MS)
+
     companion object {
+        /** Der Job darf etwas früher als nach drei Vierteln starten (Uhr, Ungenauigkeit des Systems). */
+        private const val DUE_SLACK_MS = 3600_000L
+
         fun of(days: Int): BackupFrequency = entries.firstOrNull { it.days == days } ?: OFF
     }
 }

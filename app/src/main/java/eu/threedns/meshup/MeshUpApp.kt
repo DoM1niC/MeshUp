@@ -15,8 +15,11 @@ class MeshUpApp : Application() {
     override fun onCreate() {
         super.onCreate()
         eu.threedns.meshup.util.Strings.init(this)
-        // Ein vorbereitetes Konto (Umzug von einem anderen Gerät) übernehmen, bevor irgendetwas
-        // die Datenbank, die Einstellungen oder den Schlüssel öffnet.
+        // Nur der Hauptprozess: RestartActivity läuft in „:restart“, braucht weder Datenbank noch
+        // Engine und darf ein vorbereitetes Konto nicht übernehmen, solange der alte Prozess noch lebt.
+        if (getProcessName() != packageName) return
+        // Ein vorbereitetes Konto (Backup oder Umzug von einem anderen Gerät) übernehmen, bevor
+        // irgendetwas die Datenbank, die Einstellungen oder den Schlüssel öffnet.
         val movedFrom = runCatching { AccountBackup.applyPending(this) }
             .onFailure { android.util.Log.e("MeshUp", "Konto-Import fehlgeschlagen", it) }
             .getOrNull()
@@ -35,6 +38,6 @@ class MeshUpApp : Application() {
         val before = eu.threedns.meshup.util.Strings.locale.value
         eu.threedns.meshup.util.Strings.onConfigurationChanged()
         // Sprache gewechselt: Kanalnamen der Benachrichtigungen gleich mitziehen.
-        if (eu.threedns.meshup.util.Strings.locale.value != before) container.notifier.createChannels()
+        if (eu.threedns.meshup.util.Strings.locale.value != before && ::container.isInitialized) container.notifier.createChannels()
     }
 }

@@ -64,6 +64,9 @@ class AppContainer(val app: Application) {
     /** Update in der App aus dem Nightly-Release (prüft selbst beim Start und beim Öffnen). */
     val updater = eu.threedns.meshup.update.AppUpdater(app, settings, appScope)
 
+    /** Verschlüsselte Backups: von Hand und automatisch in einen gewählten Ordner. */
+    val backups = eu.threedns.meshup.backup.BackupManager(this)
+
     /** Gerade geöffneter Chat — dort gibt es keine Benachrichtigung, sondern sofort „gelesen". */
     val activeConversation = MutableStateFlow<String?>(null)
 

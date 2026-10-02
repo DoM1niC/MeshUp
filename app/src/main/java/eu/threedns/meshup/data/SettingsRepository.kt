@@ -366,9 +366,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         return profile.first { it.version >= version }
     }
 
-    /** Nach einem Umzug in ein anderes Benutzerprofil: Bildpfade des eigenen Profils anpassen. */
+    /** Nach einem Umzug in ein anderes Benutzerprofil: Bildpfade des eigenen Profils und des Chat-Hintergrunds anpassen. */
     suspend fun rewriteProfilePaths(old: String, new: String) = edit { prefs ->
-        for (key in listOf(Keys.avatarPath, Keys.bannerPath)) {
+        for (key in listOf(Keys.avatarPath, Keys.bannerPath, Keys.wallpaper)) {
             prefs[key]?.takeIf { it.startsWith(old) }?.let { prefs[key] = new + it.removePrefix(old) }
         }
     }
