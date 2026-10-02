@@ -7,6 +7,10 @@ coreKtx              = "1.19.1"
 lifecycle            = "2.11.0"
 activityCompose      = "1.13.0"
 composeBom           = "2026.09.00"
+# Ausnahme: Material 3 als Alpha über der BOM (dort 1.4.0) – für die
+# M3-Expressive-Komponenten (wellige Fortschrittsanzeigen, LoadingIndicator,
+# verbundene Schaltflächen). Zieht Compose UI/Foundation 1.13.0-alpha mit.
+material3            = "1.5.0-alpha29"
 navigation3          = "1.2.0"
 room3                = "3.0.3"
 sqlite               = "2.7.1"
@@ -37,7 +41,7 @@ androidx-compose-ui-graphics         = { group = "androidx.compose.ui", name = "
 androidx-compose-ui-tooling          = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-compose-ui-tooling-preview  = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-compose-foundation          = { group = "androidx.compose.foundation", name = "foundation" }
-androidx-compose-material3           = { group = "androidx.compose.material3", name = "material3" }
+androidx-compose-material3           = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 
 androidx-navigation3-runtime         = { group = "androidx.navigation3", name = "navigation3-runtime", version.ref = "navigation3" }

@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -184,6 +185,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
     var position by remember(player) { mutableLongStateOf(0L) }
     var duration by remember(player) { mutableLongStateOf(0L) }
     var seeking by remember(player) { mutableStateOf<Float?>(null) }
+    val seekBar = remember(player) { SliderState() }
     var speed by remember(player) { mutableFloatStateOf(1f) }
     var controls by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -224,6 +226,8 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
         while (true) {
             position = player.currentPosition
             duration = player.duration.takeIf { it > 0 } ?: 0L
+            // Die Zeitleiste folgt der Wiedergabe, solange niemand am Regler zieht.
+            if (seeking == null) seekBar.value = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
             if (controls && player.isPlaying && System.currentTimeMillis() - lastTouch > 3000) controls = false
             delay(200)
         }
@@ -353,9 +357,10 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                     val shown = seeking?.let { (it * duration).toLong() } ?: position
                     Text(clock(shown), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Slider(
-                        value = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                        state = seekBar,
                         onValueChange = {
                             lastTouch = System.currentTimeMillis()
+                            seekBar.value = it
                             seeking = it
                         },
                         onValueChangeFinished = {
@@ -371,8 +376,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                             )
                         },
                         track = { state ->
-                            val range = state.valueRange
-                            val fraction = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+                            val fraction = state.coercedValueAsFraction
                             Canvas(
                                 Modifier
                                     .fillMaxWidth()

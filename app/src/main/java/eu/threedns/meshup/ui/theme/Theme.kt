@@ -11,7 +11,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.ColorScheme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -371,6 +372,7 @@ fun MeshUpTheme(
         else -> lightChatColors(palette)
     }
     CompositionLocalProvider(LocalChatColors provides chat, LocalAccent provides palette) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        // M3 Expressive: federnde Bewegungen; Farben bleiben die eigenen.
+        MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), content = content)
     }
 }
