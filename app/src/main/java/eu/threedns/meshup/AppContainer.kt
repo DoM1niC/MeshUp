@@ -100,7 +100,9 @@ class AppContainer(val app: Application) {
         watchKeys = db.contacts().observeRelayWatch()
             .map { keys -> keys.filterNot { identities.isMine(it) }.toSet() }
             .distinctUntilChanged(),
-        wanted = db.envelopes().observeOwnRecipients().map { it.toSet() }.distinctUntilChanged(),
+        // Ohne Status-Umschläge: an viele Kontakte zugleich würden sie das Anfragelimit des Nodes
+        // aufbrauchen. Kontakte sind beobachtet und bekommen ihren Status, sobald beide am Node sind.
+        wanted = db.envelopes().observeWakeRecipients().map { it.toSet() }.distinctUntilChanged(),
     )
 
     /** Wecken per Push (UnifiedPush/ntfy) statt Dauer-Dienst im Hintergrund. */

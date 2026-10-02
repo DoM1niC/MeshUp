@@ -512,13 +512,12 @@ interface EnvelopeDao {
     @Query("SELECT COUNT(*) FROM envelopes WHERE own = 1")
     fun observeOutboxCount(): Flow<Int>
 
-    /** Wie [observeOwnRecipients], aber ohne Status-Umschläge: für Status weckt niemand per Push. */
+    /**
+     * Empfänger eigener, noch nicht zugestellter Umschläge – ohne Status: für Status weckt niemand
+     * per Push, und es wird kein Tunnel über einen Mesh-Node angefragt.
+     */
     @Query("SELECT DISTINCT recipientKey FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL AND (messageId IS NULL OR messageId NOT LIKE 'story:%')")
     fun observeWakeRecipients(): Flow<List<String>>
-
-    /** Empfänger eigener, noch nicht zugestellter Umschläge. */
-    @Query("SELECT DISTINCT recipientKey FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL")
-    fun observeOwnRecipients(): Flow<List<String>>
 
     @Query("SELECT id FROM envelopes WHERE own = 0 ORDER BY storedAt LIMIT :limit")
     suspend fun oldestRelayIds(limit: Int): List<String>
