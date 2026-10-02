@@ -15,6 +15,8 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck, mit Übersicht, wer wie reagiert hat
+- **Umfragen:** Frage mit 2–12 Antworten, eine oder mehrere wählbar; Balken und Profilbilder
+  zeigen, wer was gewählt hat, „Stimmen ansehen" mit Zeitpunkt; Stimmen lassen sich ändern
 - **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten und großen Dateien an
   mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
 - **Suche** im Chat (mit Treffer-Navigation) und über alle Chats
@@ -32,6 +34,15 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
   Wiedergabe springt eine Sekunde zurück auf die Hörmuschel
 - **Medien-Benachrichtigung** für Sprachnachrichten: anhalten, weiter und spulen – auch auf
   dem Sperrbildschirm und über Kopfhörer-Tasten; die Wiedergabe läuft beim Verlassen weiter
+
+**Status (Stories)**
+- Fotos, Videos (bis 30 Sekunden, 720p) und Textstatus mit Hintergrundfarben und Schriften,
+  24 Stunden sichtbar; Tab „Aktuelles" mit Ringen um die Profilbilder
+- Editor: Text verschieben, zoomen, drehen und auf den Papierkorb ziehen, Zeichnen mit Farben,
+  Emojis, Bildunterschrift – beim Senden ins Foto bzw. ins Video eingebrannt
+- Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten; Antworten landen mit
+  Status-Zitat im Chat, bei eigenen Status die Aufrufe
+- Wer den Status sieht: Meine Kontakte, außer …, nur teilen mit …; Videos kommen P2P in Blöcken
 
 **Große Dateien & Videos (P2P)**
 - Dokumente und Videos bis 2 GB, in verschlüsselten Blöcken von Gerät zu Gerät
@@ -227,7 +238,7 @@ app/src/main/java/eu/threedns/meshup/
   contact/     Kontaktkarte, Gruppeneinladung, NFC (HCE-Tag + Leser)
   notifications/  Benachrichtigungen, Aktionen, Boot
   push/        Wecken per UnifiedPush (Anmeldung beim Verteiler, Weckrufe)
-  ui/          Compose-Oberfläche (Navigation 3)
+  ui/          Compose-Oberfläche (Navigation 3), darin stories/ für Status, Editor und Betrachter
 desktop/       MeshUp Desktop (Electron)
 relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten)
 ```
