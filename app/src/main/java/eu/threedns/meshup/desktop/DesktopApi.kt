@@ -1,0 +1,988 @@
+package eu.threedns.meshup.desktop
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.util.Base64
+import android.util.Log
+import androidx.annotation.StringRes
+import eu.threedns.meshup.R
+import eu.threedns.meshup.crypto.KeyPair
+import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.SettingsRepository
+import eu.threedns.meshup.data.StoryRepository
+import eu.threedns.meshup.data.choiceSet
+import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.data.db.ChatListRow
+import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.FileStatus
+import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.data.db.PollEntity
+import eu.threedns.meshup.data.db.PollVoteEntity
+import eu.threedns.meshup.data.db.ReactionEntity
+import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.data.optionList
+import eu.threedns.meshup.data.shortIdOf
+import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.location.StaticMap
+import eu.threedns.meshup.mesh.MeshEngine
+import eu.threedns.meshup.mesh.protocol.AlbumInfo
+import eu.threedns.meshup.ui.components.PresenceText
+import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Was der Computer am Handy tun kann. Jede Anfrage `{t, …}` wird hier beantwortet – über dieselben
+ * Wege wie in der App (ChatRepository, FileTransfers, StoryRepository); der Computer hat keine eigene
+ * Identität. Dateien kommen in Stücken (`upload`) und gehen in Stücken (`fileChunk`), damit auch
+ * große Videos durch die Verbindung passen (höchstens 16 MiB je Nachricht).
+ */
+internal class DesktopApi(
+    private val context: Context,
+    private val identity: KeyPair,
+    private val myShortId: String,
+    private val settings: SettingsRepository,
+    private val repo: ChatRepository,
+    private val db: AppDatabase,
+    private val engine: MeshEngine,
+    private val transfers: FileTransfers,
+    private val stories: StoryRepository,
+    /** Läuft weiter, auch wenn der Computer die Verbindung verliert (z. B. Video umkodieren und senden). */
+    private val scope: CoroutineScope,
+    /** Ereignis an alle verbundenen Computer. */
+    private val broadcast: suspend (JsonObject) -> Unit,
+) {
+    /** Was eine Verbindung den Anfragen bereitstellt. */
+    interface Session {
+        /** Kennung für ein Bild (Profil, Gruppe), das der Computer per „avatar“ abholen darf. */
+        fun register(path: String): String
+        fun pathOf(id: String?): String?
+        suspend fun send(message: JsonObject)
+
+        /** Beobachtung des geöffneten Chats – eine je Verbindung. */
+        var openJob: Job?
+    }
+
+    private val uploadDir = File(context.cacheDir, "desktop-uploads")
+    private val staticMap by lazy { StaticMap(context) }
+    private val lastProgress = ConcurrentHashMap<String, Long>()
+
+    /** Reste abgebrochener Übertragungen aufräumen. */
+    fun cleanUploads() {
+        uploadDir.listFiles()?.forEach { it.deleteRecursively() }
+    }
+
+    suspend fun handle(session: Session, scope: CoroutineScope, request: JsonObject): JsonObject = when (request.str("t")) {
+        "profile" -> profileJson(session)
+        "chats" -> obj("chats" to chatsJson(session))
+        "avatar" -> media(session.pathOf(request.str("avatarId")), "image/jpeg")
+        "open" -> open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT)
+        "close" -> {
+            session.openJob?.cancel()
+            obj()
+        }
+        "more" -> more(session, chatOf(request), request.long("before") ?: Long.MAX_VALUE, request.int("limit") ?: DEFAULT_LIMIT)
+        "around" -> around(session, chatOf(request), messageOf(request))
+        "send" -> {
+            val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
+            obj("messageId" to (repo.sendText(chatOf(request), text, request.str("replyTo")) ?: fail(R.string.desktop_error_send_failed)))
+        }
+        "react" -> {
+            repo.react(messageOf(request), request.str("emoji"))
+            obj()
+        }
+        "read" -> {
+            repo.markRead(chatOf(request))
+            obj()
+        }
+        "media" -> messageMedia(request)
+        "upload" -> upload(request)
+        "sendMedia" -> sendMedia(request)
+        "sendVoice" -> sendVoice(request)
+        "poll" -> {
+            val options = request.array("options").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            val id = repo.sendPoll(chatOf(request), request.str("question").orEmpty(), options, request.bool("multiple") == true)
+            obj("messageId" to (id ?: fail(R.string.desktop_error_poll_invalid)))
+        }
+        "vote" -> {
+            repo.vote(messageOf(request), request.array("choices").mapNotNull { (it as? JsonPrimitive)?.intOrNull }.toSet())
+            obj()
+        }
+        "edit" -> {
+            if (!repo.editMessage(messageOf(request), request.str("text").orEmpty())) fail(R.string.desktop_error_not_allowed)
+            obj()
+        }
+        "delete" -> {
+            val ids = request.array("messages").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            if (request.bool("everyone") == true) repo.deleteForEveryone(ids) else repo.deleteForMe(ids)
+            obj()
+        }
+        "forward" -> {
+            val result = repo.forward(
+                request.array("messages").mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+                request.array("chats").mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+            )
+            obj("sent" to result.sent, "skipped" to result.skipped, "reason" to result.reason)
+        }
+        "retry" -> {
+            repo.retry(messageOf(request))
+            obj()
+        }
+        "info" -> messageInfo(messageOf(request))
+        "votes" -> pollVoters(messageOf(request))
+        "reactors" -> reactors(messageOf(request))
+        "typing" -> typing(chatOf(request), request.bool("typing") == true)
+        "chatSet" -> chatSet(request)
+        "clearChat" -> {
+            repo.clearChat(chatOf(request))
+            obj()
+        }
+        "deleteChat" -> {
+            repo.deleteChat(chatOf(request))
+            obj()
+        }
+        "chatInfo" -> chatInfo(session, chatOf(request))
+        "contacts" -> contactsJson(session)
+        "startChat" -> obj("chat" to repo.startChat(keyOf(request)))
+        "block" -> {
+            repo.setBlocked(keyOf(request), request.bool("blocked") == true)
+            obj()
+        }
+        "createGroup" -> {
+            val name = request.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: fail(R.string.desktop_error_no_text)
+            obj("chat" to repo.createGroup(name, request.array("members").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }))
+        }
+        "group" -> groupAction(request)
+        "fileInfo" -> fileInfo(request)
+        "fileChunk" -> fileChunk(request)
+        "download" -> {
+            transfers.startDownload(fileOf(request))
+            obj()
+        }
+        "search" -> search(request)
+        "stories" -> storiesJson(session)
+        "storyMedia" -> media(storyOf(request).mediaPath, "image/jpeg")
+        "storySeen" -> {
+            stories.markViewed(storyOf(request).id)
+            obj()
+        }
+        "storyReply" -> {
+            val story = storyOf(request)
+            val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
+            obj("messageId" to (repo.sendStoryReply(story.authorKey, story.id, text) ?: fail(R.string.desktop_error_send_failed)))
+        }
+        "storyPost" -> storyPost(request)
+        "storyDelete" -> {
+            stories.delete(storyOf(request).id)
+            obj()
+        }
+        "storyViews" -> storyViews(storyOf(request).id)
+        else -> fail(R.string.desktop_error_unknown_request)
+    }
+
+    // ---------------------------------------------------------------- Ereignisse
+
+    @OptIn(FlowPreview::class)
+    suspend fun pushChats(session: Session) {
+        combine(repo.chatList(), engine.presence, engine.typing, settings.settings) { _, _, _, _ -> Unit }
+            .debounce(PUSH_DEBOUNCE_MS)
+            .collect { session.send(event("chats", "chats" to chatsJson(session))) }
+    }
+
+    suspend fun pushProfile(session: Session) {
+        settings.profile.drop(1).distinctUntilChanged().collect {
+            session.send(JsonObject(profileJson(session) + event("profile")))
+        }
+    }
+
+    @OptIn(FlowPreview::class)
+    suspend fun pushStories(session: Session) {
+        combine(stories.observeAll(), repo.savedContacts(), stories.observeOwnViews()) { _, _, _ -> Unit }
+            .drop(1)
+            .debounce(PUSH_DEBOUNCE_MS)
+            .collect { session.send(JsonObject(storiesJson(session) + event("stories"))) }
+    }
+
+    private fun event(name: String, vararg pairs: Pair<String, Any?>): JsonObject = obj("t" to "event", "e" to name, *pairs)
+
+    // ---------------------------------------------------------------- Profil und Chatliste
+
+    private fun profileJson(session: Session): JsonObject {
+        val p = settings.profile.value
+        return obj(
+            "name" to p.name,
+            "about" to p.about,
+            "key" to identity.publicKey.toHex(),
+            "shortId" to myShortId,
+            "avatarId" to p.avatarPath?.let(session::register),
+        )
+    }
+
+    private suspend fun chatsJson(session: Session): JsonArray {
+        val rows = repo.chatList().first()
+        val typing = engine.typing.value
+        val keys = rows.mapNotNull { it.conversation.peerKey }
+        val contacts = if (keys.isEmpty()) emptyMap() else db.contacts().getMany(keys).associateBy { it.key }
+        // Wie in der App: „online“ = App geöffnet und geteilt, dazu „zuletzt online …“.
+        val presence = engine.presence.value
+        val s = settings.settings.value
+        val status = keys.associateWith { PresenceText.status(it, contacts[it], presence, s) }
+        // Nicht am Text „online“ festmachen – der ist übersetzt.
+        val online = keys.filter { PresenceText.isOnline(it, presence, s) }.toSet()
+        val admin = repo.adminGroups().first().mapTo(HashSet()) { it.id }
+        val typingGroups = typing.values.mapNotNull { it.groupId }.toSet()
+        return JsonArray(rows.map { chatJson(session, it, contacts, status, online, typing.keys, typingGroups, admin) })
+    }
+
+    private fun chatJson(
+        session: Session,
+        row: ChatListRow,
+        contacts: Map<String, ContactEntity>,
+        status: Map<String, String>,
+        online: Set<String>,
+        typingPeers: Set<String>,
+        typingGroups: Set<String>,
+        admin: Set<String>,
+    ): JsonObject {
+        val c = row.conversation
+        val group = c.type == ConversationType.GROUP
+        val title = if (group) {
+            c.title ?: Strings.get(R.string.data_group)
+        } else {
+            row.peerAlias?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(c.peerKey ?: c.id)
+        }
+        val contact = c.peerKey?.let { contacts[it] }
+        return obj(
+            "id" to c.id,
+            "title" to title,
+            "group" to group,
+            "avatarId" to (if (group) c.avatarPath else row.peerAvatar)?.let(session::register),
+            "lastText" to previewText(row),
+            "lastKind" to row.lastKind,
+            "lastOutgoing" to row.lastOutgoing,
+            "lastStatus" to row.lastStatus,
+            "lastTime" to (if (row.lastKind != null) c.lastActivity else 0L),
+            "unread" to c.unreadCount,
+            "muted" to c.muted,
+            "pinned" to c.pinned,
+            "favorite" to c.favorite,
+            "online" to (!group && c.peerKey in online),
+            "status" to (if (group) null else status[c.peerKey]?.takeIf { it.isNotEmpty() }),
+            "typing" to (if (group) c.id in typingGroups else c.peerKey in typingPeers),
+            "peerKey" to c.peerKey,
+            "disappearing" to c.disappearingMs,
+            "active" to c.active,
+            "admin" to (c.id in admin),
+            "anonymous" to (c.selfKey != null),
+            "saved" to (contact?.saved == true),
+            "blocked" to (contact?.blocked == true),
+        )
+    }
+
+    private fun previewText(row: ChatListRow): String? {
+        val text = when {
+            row.lastKind == null -> return null
+            row.lastDeleted == true -> Strings.get(if (row.lastOutgoing == true) R.string.desktop_deleted_own else R.string.desktop_deleted)
+            row.lastKind == MessageKind.IMAGE -> "📷 " + (row.lastText ?: Strings.get(R.string.data_photo))
+            row.lastKind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
+            row.lastKind == MessageKind.FILE -> "📎 " + (row.lastText ?: row.lastFileName ?: Strings.get(R.string.data_file))
+            row.lastKind == MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
+            row.lastKind == MessageKind.POLL -> Strings.get(R.string.poll_preview, row.lastText ?: "")
+            else -> row.lastText ?: ""
+        }
+        val group = row.conversation.type == ConversationType.GROUP
+        return if (group && row.lastOutgoing == false && row.lastKind != MessageKind.SYSTEM && row.lastSenderName != null) {
+            "${row.lastSenderName}: $text"
+        } else {
+            text
+        }
+    }
+
+    // ---------------------------------------------------------------- Nachrichten
+
+    @OptIn(FlowPreview::class)
+    private suspend fun open(session: Session, scope: CoroutineScope, chat: String, limit: Int): JsonObject {
+        val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
+        val n = limit.coerceIn(1, MAX_LIMIT)
+        session.openJob?.cancel()
+        repo.markRead(conv.id)
+        val initial = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
+        session.openJob = scope.launch {
+            combine(
+                repo.messages(conv.id, n),
+                repo.reactions(conv.id),
+                db.files().observeForConversation(conv.id),
+                repo.polls(conv.id),
+                repo.pollVotes(conv.id),
+            ) { _, _, _, _, _ -> Unit }
+                .drop(1)
+                .debounce(PUSH_DEBOUNCE_MS)
+                .collect {
+                    session.send(event("messages", "chat" to conv.id, "messages" to messagesJson(session, conv.id, repo.messages(conv.id, n).first())))
+                }
+        }
+        return obj("chat" to conv.id, "messages" to initial)
+    }
+
+    private suspend fun more(session: Session, chat: String, before: Long, limit: Int): JsonObject {
+        val n = limit.coerceIn(1, MAX_LIMIT)
+        val rows = repo.messages(chat, MAX_LIMIT * 4).first().filter { it.message.timestamp < before }.take(n)
+        return obj("chat" to chat, "messages" to messagesJson(session, chat, rows))
+    }
+
+    /** Alles von der Nachricht bis heute – zum Springen zu einem Suchtreffer oder Zitat. */
+    private suspend fun around(session: Session, chat: String, messageId: String): JsonObject {
+        val newer = repo.positionOf(chat, messageId)
+        val limit = (newer + AROUND_MARGIN).coerceIn(1, MAX_AROUND)
+        val rows = repo.messages(chat, limit).first()
+        return obj("chat" to chat, "messages" to messagesJson(session, chat, rows), "hasMore" to (rows.size >= limit))
+    }
+
+    private suspend fun messagesJson(session: Session, chat: String, rows: List<MessageRow>): JsonArray {
+        val conv = repo.getConversation(chat)
+        val group = conv?.type == ConversationType.GROUP
+        val peerName = if (!group) conv?.peerKey?.let { repo.displayName(it) } else null
+        val reactions = repo.reactions(chat).first().groupBy { it.messageId }
+        val files = db.files().observeForConversation(chat).first().associateBy { it.fileId }
+        val polls = repo.polls(chat).first().associateBy { it.messageId }
+        val votes = repo.pollVotes(chat).first().groupBy { it.messageId }
+        val me = conv?.let { repo.selfOf(it) }
+        val now = System.currentTimeMillis()
+        // Die Liste kommt neueste zuerst; der Computer will sie chronologisch.
+        return JsonArray(
+            rows.reversed().map {
+                val id = it.message.id
+                messageJson(session, it, group, peerName, reactions[id].orEmpty(), files, polls[id], votes[id].orEmpty(), me, now)
+            },
+        )
+    }
+
+    private fun messageJson(
+        session: Session,
+        row: MessageRow,
+        group: Boolean,
+        peerName: String?,
+        reactions: List<ReactionEntity>,
+        files: Map<String, FileStatus>,
+        poll: PollEntity?,
+        votes: List<PollVoteEntity>,
+        me: String?,
+        now: Long,
+    ): JsonObject {
+        val m = row.message
+        val sender = when {
+            m.outgoing -> Strings.get(R.string.data_you)
+            group -> row.senderName ?: ChatRepository.fallbackName(m.senderKey)
+            else -> peerName ?: row.senderName ?: ChatRepository.fallbackName(m.senderKey)
+        }
+        val file = m.fileId?.let { files[it] }
+        return obj(
+            "id" to m.id,
+            "outgoing" to m.outgoing,
+            "sender" to sender,
+            "senderKey" to m.senderKey,
+            "kind" to m.kind,
+            "text" to m.text,
+            "time" to m.timestamp,
+            "status" to m.status,
+            "deleted" to m.deleted,
+            "edited" to (m.editedAt > 0),
+            "forwarded" to m.forwarded,
+            "system" to (m.kind == MessageKind.SYSTEM),
+            "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
+            "voice" to if (m.kind == MessageKind.VOICE) {
+                obj("ms" to m.mediaDuration, "waveform" to m.waveform?.let(::b64), "played" to m.played)
+            } else {
+                null
+            },
+            "file" to file?.let {
+                obj(
+                    "name" to it.name,
+                    "size" to it.size,
+                    "mime" to it.mime,
+                    "complete" to it.complete,
+                    "have" to it.haveCount,
+                    "chunks" to it.chunkCount,
+                    "own" to it.own,
+                    "wanted" to it.wanted,
+                    "thumb" to (m.mediaPath != null),
+                    "w" to m.mediaWidth,
+                    "h" to m.mediaHeight,
+                    "ms" to m.mediaDuration,
+                )
+            },
+            "link" to m.linkUrl?.let { obj("url" to it, "title" to m.linkTitle, "description" to m.linkDescription, "hasImage" to (m.linkImagePath != null)) },
+            "location" to if (m.kind == MessageKind.LOCATION && m.latitude != null && m.longitude != null) {
+                obj(
+                    "lat" to m.latitude,
+                    "lon" to m.longitude,
+                    "accuracy" to m.accuracy,
+                    "live" to (m.liveUntil > now),
+                    "until" to m.liveUntil,
+                    "updated" to m.locationUpdatedAt,
+                )
+            } else {
+                null
+            },
+            "poll" to poll?.let { pollJson(it, votes, me) },
+            "album" to m.albumId?.let { obj("id" to it, "index" to m.albumIndex) },
+            "reply" to if (m.replyToId != null && (row.replyText != null || row.replyKind != null)) {
+                obj(
+                    "id" to m.replyToId,
+                    "kind" to row.replyKind,
+                    "text" to (row.replyText ?: replyPreview(row.replyKind)),
+                    "sender" to if (row.replyOutgoing == true) Strings.get(R.string.data_you) else (row.replySenderName ?: ""),
+                )
+            } else {
+                null
+            },
+            "story" to (m.storyId != null),
+            "expires" to m.expiresAt,
+            "canEdit" to ChatRepository.canEdit(m, now),
+            "canRevoke" to (m.outgoing && !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL),
+            "forwardable" to (!m.deleted && m.kind in FORWARDABLE),
+            "reactions" to JsonArray(
+                reactions.groupBy { it.emoji }.map { (emoji, list) ->
+                    obj("emoji" to emoji, "count" to list.size, "mine" to list.any { repo.identities.isMine(it.reactorKey) })
+                },
+            ),
+        )
+    }
+
+    private fun pollJson(poll: PollEntity, votes: List<PollVoteEntity>, me: String?): JsonObject {
+        val options = poll.optionList()
+        val counts = IntArray(options.size)
+        var mine = emptySet<Int>()
+        var voters = 0
+        for (v in votes) {
+            val choices = v.choiceSet()
+            if (choices.isNotEmpty()) voters++
+            choices.forEach { if (it in counts.indices) counts[it]++ }
+            if (v.voterKey == me) mine = choices
+        }
+        return obj(
+            "multiple" to poll.multiple,
+            "voters" to voters,
+            "options" to JsonArray(options.mapIndexed { i, text -> obj("text" to text, "count" to counts[i], "mine" to (i in mine)) }),
+        )
+    }
+
+    /** Zitat ohne Text: Foto oder Sprachnachricht. */
+    private fun replyPreview(kind: Int?): String = when (kind) {
+        MessageKind.IMAGE -> Strings.get(R.string.data_photo)
+        MessageKind.VOICE -> Strings.get(R.string.data_voice_message)
+        MessageKind.FILE -> Strings.get(R.string.data_file)
+        MessageKind.LOCATION -> Strings.get(R.string.data_location)
+        else -> ""
+    }
+
+    private suspend fun messageMedia(request: JsonObject): JsonObject {
+        val m = repo.getMessage(messageOf(request)) ?: fail(R.string.desktop_error_message_not_found)
+        return when {
+            request.bool("link") == true -> media(m.linkImagePath, "image/jpeg")
+            request.bool("map") == true -> mapPreview(m, request.int("w"), request.int("h"))
+            request.bool("thumb") == true -> media(m.mediaPath, "image/jpeg")
+            m.kind == MessageKind.IMAGE -> media(m.mediaPath, "image/jpeg")
+            m.kind == MessageKind.VOICE -> media(m.mediaPath, "audio/ogg")
+            else -> fail(R.string.desktop_error_phone_only)
+        }
+    }
+
+    /** Kartenausschnitt wie in der Blase (ohne Nadel – die zeichnet der Computer). */
+    private suspend fun mapPreview(m: MessageEntity, w: Int?, h: Int?): JsonObject {
+        if (!settings.settings.value.mapPreviews) fail(R.string.desktop_error_maps_off)
+        val lat = m.latitude ?: fail(R.string.desktop_error_file_missing)
+        val lon = m.longitude ?: fail(R.string.desktop_error_file_missing)
+        val bitmap = staticMap.render(lat, lon, MAP_ZOOM, (w ?: 600).coerceIn(64, 1024), (h ?: 300).coerceIn(64, 1024))
+            ?: fail(R.string.desktop_error_file_missing)
+        val bytes = withContext(Dispatchers.Default) {
+            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        }
+        return obj("mime" to "image/jpeg", "data" to b64(bytes))
+    }
+
+    private suspend fun media(path: String?, mime: String): JsonObject = withContext(Dispatchers.IO) {
+        val bytes = path?.let { runCatching { File(it).readBytes() }.getOrNull() } ?: fail(R.string.desktop_error_file_missing)
+        if (bytes.size > MAX_MEDIA) fail(R.string.desktop_error_file_too_large)
+        obj("mime" to mime, "data" to b64(bytes))
+    }
+
+    // ---------------------------------------------------------------- Senden vom Computer
+
+    /** Ein Stück einer Datei vom Computer; das erste (offset 0) beginnt sie neu. */
+    private suspend fun upload(request: JsonObject): JsonObject = withContext(Dispatchers.IO) {
+        val id = uploadIdOf(request)
+        val offset = request.long("offset") ?: 0L
+        val data = Base64.decode(request.str("data").orEmpty(), Base64.DEFAULT)
+        if (data.size > MAX_UPLOAD_CHUNK || offset + data.size > MAX_UPLOAD) fail(R.string.desktop_error_file_too_large)
+        val dir = File(uploadDir, id)
+        if (offset == 0L) {
+            pruneUploads()
+            dir.deleteRecursively()
+            dir.mkdirs()
+        }
+        val file = File(dir, FileTransfers.sanitizeName(request.str("name") ?: "Datei"))
+        if ((file.exists() && file.length() != offset) || (!file.exists() && offset != 0L)) fail(R.string.desktop_error_upload)
+        FileOutputStream(file, true).use { it.write(data) }
+        obj("received" to file.length())
+    }
+
+    private fun pruneUploads() {
+        val old = System.currentTimeMillis() - UPLOAD_MAX_AGE_MS
+        uploadDir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }
+    }
+
+    /** Fertig übertragene Datei; [size] prüft, ob alles angekommen ist. */
+    private fun uploadedFile(id: String, size: Long?): File {
+        val file = File(uploadDir, id).listFiles()?.singleOrNull() ?: fail(R.string.desktop_error_upload)
+        if (size != null && file.length() != size) fail(R.string.desktop_error_upload)
+        return file
+    }
+
+    private class Item(val file: File, val name: String, val mime: String, val kind: String, val caption: String?)
+
+    /**
+     * Fotos, Videos und Dateien senden – wie aus der App: mehrere Fotos/Videos als Album, in der
+     * gewählten Qualität. Läuft im Hintergrund weiter; Fortschritt und Ergebnis als Ereignis.
+     */
+    private fun sendMedia(request: JsonObject): JsonObject {
+        val chat = chatOf(request)
+        val items = request.array("items").mapNotNull { it as? JsonObject }.map { item ->
+            val file = uploadedFile(uploadIdOf(item), item.long("size"))
+            Item(
+                file = file,
+                name = item.str("name") ?: file.name,
+                mime = item.str("mime") ?: "application/octet-stream",
+                kind = item.str("as") ?: "file",
+                caption = item.str("caption")?.trim()?.ifBlank { null },
+            )
+        }
+        if (items.isEmpty()) fail(R.string.desktop_error_upload)
+        val quality = when (request.str("quality")) {
+            "low" -> MediaQuality.LOW
+            "high" -> MediaQuality.HIGH
+            "original" -> MediaQuality.ORIGINAL
+            else -> MediaQuality.MEDIUM
+        }
+        val job = UUID.randomUUID().toString()
+        scope.launch {
+            var error: String? = null
+            try {
+                sendItems(chat, job, items, quality, request.str("replyTo"))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Senden vom Computer fehlgeschlagen", e)
+                error = e.message ?: Strings.get(R.string.desktop_error_send_failed)
+            } finally {
+                items.forEach { it.file.parentFile?.deleteRecursively() }
+                lastProgress.remove(job)
+                broadcast(event("progress", "chat" to chat, "job" to job, "done" to true, "error" to error))
+            }
+        }
+        return obj("job" to job)
+    }
+
+    private suspend fun sendItems(chat: String, job: String, items: List<Item>, quality: MediaQuality, replyTo: String?) {
+        val visual = items.filter { it.kind == "image" || it.kind == "video" }
+        val docs = items.filter { it !in visual }
+        val albumId = if (visual.size > 1) UUID.randomUUID().toString() else null
+        val start = System.currentTimeMillis()
+        val total = items.size
+        var reply = replyTo
+        (visual + docs).forEachIndexed { index, item ->
+            val step = if (total > 1) Strings.get(R.string.album_progress, index + 1, total) else Strings.get(R.string.desktop_sending)
+            progress(chat, job, step, index.toFloat() / total)
+            val album = if (item in visual) albumId?.let { AlbumInfo(it, index) } else null
+            val time = album?.let { start + index }
+            val uri = Uri.fromFile(item.file)
+            val onProgress = { p: Float -> progress(chat, job, step, (index + p) / total) }
+            when {
+                item.kind == "video" -> repo.sendVideo(chat, uri, quality, item.caption, reply, album, time) { label, p ->
+                    progress(chat, job, "$step · $label", (index + p) / total)
+                }
+                item.kind == "image" && quality != MediaQuality.ORIGINAL -> repo.sendImage(chat, uri, item.caption, reply, quality, album, time)
+                else -> repo.sendFile(chat, uri, item.caption, reply, nameOverride = item.name, mimeOverride = item.mime, album = album, timestamp = time, onProgress = onProgress)
+            } ?: throw IllegalStateException(Strings.get(R.string.desktop_error_send_failed))
+            reply = null
+            item.file.parentFile?.deleteRecursively()
+        }
+    }
+
+    /** Fortschritt an die Computer – höchstens alle 300 ms je Auftrag. */
+    private fun progress(chat: String, job: String, label: String, value: Float) {
+        val now = System.currentTimeMillis()
+        val last = lastProgress[job] ?: 0L
+        if (now - last < PROGRESS_INTERVAL_MS) return
+        lastProgress[job] = now
+        scope.launch { broadcast(event("progress", "chat" to chat, "job" to job, "label" to label, "progress" to value.coerceIn(0f, 1f))) }
+    }
+
+    /** Sprachnachricht vom Computer (Opus in WebM) – umgepackt in Ogg wie aus der App. */
+    private suspend fun sendVoice(request: JsonObject): JsonObject {
+        val chat = chatOf(request)
+        val input = uploadedFile(uploadIdOf(request), request.long("size"))
+        val output = File(context.cacheDir, "desktop_voice_${UUID.randomUUID()}.ogg")
+        val duration = try {
+            withContext(Dispatchers.IO) { VoiceRemux.webmToOgg(input, output) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Sprachnachricht vom Computer nicht lesbar", e)
+            output.delete()
+            fail(R.string.desktop_error_voice)
+        } finally {
+            input.parentFile?.deleteRecursively()
+        }
+        val waveform = request.str("waveform")?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
+            ?.takeIf { it.size in 1..MAX_WAVEFORM } ?: ByteArray(DEFAULT_WAVEFORM)
+        val ms = (request.int("durationMs")?.takeIf { it > 0 } ?: duration).coerceIn(1, MAX_VOICE_MS)
+        val id = repo.sendVoice(chat, output, ms, waveform, request.str("replyTo")) ?: fail(R.string.desktop_error_send_failed)
+        return obj("messageId" to id)
+    }
+
+    // ---------------------------------------------------------------- Details zu Nachrichten
+
+    private suspend fun messageInfo(messageId: String): JsonObject {
+        val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
+        val receipts = repo.receipts(messageId).first().map { r ->
+            obj(
+                "key" to r.recipientKey,
+                "name" to repo.displayName(r.recipientKey),
+                "sent" to r.sentAt,
+                "delivered" to r.deliveredAt,
+                "read" to r.readAt,
+            )
+        }
+        return obj("time" to m.timestamp, "sentAt" to m.sentAt, "edited" to m.editedAt, "receipts" to JsonArray(receipts))
+    }
+
+    private suspend fun pollVoters(messageId: String): JsonObject {
+        val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
+        val poll = repo.polls(m.conversationId).first().firstOrNull { it.messageId == messageId } ?: fail(R.string.desktop_error_message_not_found)
+        val votes = repo.pollVotes(m.conversationId).first().filter { it.messageId == messageId }
+        val names = votes.associate { it.voterKey to repo.displayName(it.voterKey) }
+        val options = poll.optionList().mapIndexed { i, text ->
+            val voters = votes.filter { i in it.choiceSet() }.sortedBy { it.at }.map { v ->
+                obj("key" to v.voterKey, "name" to names[v.voterKey], "at" to v.at, "mine" to repo.identities.isMine(v.voterKey))
+            }
+            obj("text" to text, "voters" to JsonArray(voters))
+        }
+        return obj("question" to m.text, "multiple" to poll.multiple, "options" to JsonArray(options))
+    }
+
+    private suspend fun reactors(messageId: String): JsonObject {
+        val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
+        val list = repo.reactions(m.conversationId).first().filter { it.messageId == messageId }.sortedBy { it.at }.map { r ->
+            obj("key" to r.reactorKey, "name" to repo.displayName(r.reactorKey), "emoji" to r.emoji, "mine" to repo.identities.isMine(r.reactorKey))
+        }
+        return obj("reactions" to JsonArray(list))
+    }
+
+    // ---------------------------------------------------------------- Chats
+
+    /** Tipp-Signal wie in der App: nie als Pseudonym und nur, wenn eingeschaltet. */
+    private suspend fun typing(chat: String, typing: Boolean): JsonObject {
+        val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
+        if (conv.selfKey != null || !settings.settings.value.typingIndicators) return obj()
+        val group = conv.type == ConversationType.GROUP
+        val recipients = if (group) {
+            repo.members(conv.id).map { it.memberKey }.filter { !repo.identities.isMine(it) }
+        } else {
+            listOfNotNull(conv.peerKey)
+        }
+        if (recipients.isNotEmpty()) engine.sendTyping(recipients, conv.id.takeIf { group }, typing)
+        return obj()
+    }
+
+    private suspend fun chatSet(request: JsonObject): JsonObject {
+        val chat = chatOf(request)
+        request.bool("pinned")?.let { repo.setPinned(chat, it) }
+        request.bool("muted")?.let { repo.setMuted(chat, it) }
+        request.bool("favorite")?.let { repo.setFavorite(chat, it) }
+        request.long("disappearing")?.let {
+            if (it !in ChatRepository.TIMER_OPTIONS) fail(R.string.desktop_error_not_allowed)
+            repo.setDisappearing(chat, it)
+        }
+        return obj()
+    }
+
+    private suspend fun chatInfo(session: Session, chat: String): JsonObject {
+        val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
+        if (conv.type == ConversationType.GROUP) {
+            val members = repo.members(conv.id)
+            val contacts = db.contacts().getMany(members.map { it.memberKey }).associateBy { it.key }
+            return obj(
+                "group" to true,
+                "title" to (conv.title ?: Strings.get(R.string.data_group)),
+                "avatarId" to conv.avatarPath?.let(session::register),
+                "bannerId" to conv.bannerPath?.let(session::register),
+                "active" to conv.active,
+                "admin" to repo.isAdmin(conv.id),
+                "anonymous" to (conv.selfKey != null),
+                "disappearing" to conv.disappearingMs,
+                "members" to JsonArray(
+                    members.map { mm ->
+                        val c = contacts[mm.memberKey]
+                        obj(
+                            "key" to mm.memberKey,
+                            "name" to (c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.takeIf { it.isNotBlank() } ?: mm.name),
+                            "about" to c?.about,
+                            "admin" to mm.admin,
+                            "anonymous" to mm.anonymous,
+                            "me" to repo.identities.isMine(mm.memberKey),
+                            "avatarId" to c?.avatarPath?.let(session::register),
+                        )
+                    },
+                ),
+            )
+        }
+        val key = conv.peerKey ?: fail(R.string.desktop_error_contact_missing)
+        val c = repo.getContact(key)
+        val groups = repo.commonGroups(key).first()
+        return obj(
+            "group" to false,
+            "key" to key,
+            "shortId" to shortIdOf(key.hexToBytes()),
+            "name" to c?.name,
+            "alias" to c?.alias,
+            "about" to c?.about,
+            "avatarId" to c?.avatarPath?.let(session::register),
+            "bannerId" to c?.bannerPath?.let(session::register),
+            "saved" to (c?.saved == true),
+            "verified" to (c?.verified == true),
+            "blocked" to (c?.blocked == true),
+            "disappearing" to conv.disappearingMs,
+            "groups" to JsonArray(groups.map { g -> obj("id" to g.id, "title" to g.title, "avatarId" to g.avatarPath?.let(session::register)) }),
+        )
+    }
+
+    private suspend fun contactsJson(session: Session): JsonObject {
+        val list = repo.savedContacts().first().map { c ->
+            obj(
+                "key" to c.key,
+                "name" to (c.alias?.takeIf { it.isNotBlank() } ?: c.name.ifBlank { ChatRepository.fallbackName(c.key) }),
+                "about" to c.about,
+                "avatarId" to c.avatarPath?.let(session::register),
+                "shortId" to shortIdOf(c.key.hexToBytes()),
+                "verified" to c.verified,
+                "blocked" to c.blocked,
+            )
+        }
+        return obj("contacts" to JsonArray(list))
+    }
+
+    private suspend fun groupAction(request: JsonObject): JsonObject {
+        val chat = chatOf(request)
+        when (request.str("action")) {
+            "rename" -> repo.renameGroup(chat, request.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: fail(R.string.desktop_error_no_text))
+            "add" -> repo.addMembers(chat, request.array("keys").mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+            "remove" -> repo.removeMember(chat, keyOf(request))
+            "admin" -> repo.setAdmin(chat, keyOf(request), request.bool("admin") == true)
+            "leave" -> repo.leaveGroup(chat)
+            else -> fail(R.string.desktop_error_unknown_request)
+        }
+        return obj()
+    }
+
+    private suspend fun search(request: JsonObject): JsonObject {
+        val query = request.str("query")?.trim().orEmpty()
+        val chat = request.str("chat")
+        if (query.length < MIN_QUERY) return obj("hits" to JsonArray(emptyList()), "ids" to JsonArray(emptyList()))
+        if (chat != null) return obj("ids" to JsonArray(repo.search(chat, query).map { JsonPrimitive(it) }))
+        val hits = repo.searchAll(query).first().take(MAX_HITS).map { h ->
+            val group = h.type == ConversationType.GROUP
+            obj(
+                "id" to h.id,
+                "chat" to h.conversationId,
+                "text" to h.text,
+                "time" to h.timestamp,
+                "outgoing" to h.outgoing,
+                "group" to group,
+                "title" to (if (group) h.title else h.peerAlias?.takeIf { it.isNotBlank() } ?: h.peerName),
+            )
+        }
+        return obj("hits" to JsonArray(hits))
+    }
+
+    // ---------------------------------------------------------------- Dateien
+
+    private suspend fun fileOf(request: JsonObject): String {
+        request.str("message")?.let { id -> return repo.getMessage(id)?.fileId ?: fail(R.string.desktop_error_file_missing) }
+        request.str("story")?.let { id -> return stories.get(id)?.fileId ?: fail(R.string.desktop_error_file_missing) }
+        fail(R.string.desktop_error_message_missing)
+    }
+
+    private suspend fun fileInfo(request: JsonObject): JsonObject {
+        val f = db.files().get(fileOf(request)) ?: fail(R.string.desktop_error_file_missing)
+        return obj(
+            "name" to f.name,
+            "mime" to f.mime,
+            "size" to f.size,
+            "chunkSize" to f.chunkSize,
+            "chunks" to f.chunkCount,
+            "have" to f.haveCount,
+            "complete" to f.complete,
+            "wanted" to f.wanted,
+        )
+    }
+
+    private suspend fun fileChunk(request: JsonObject): JsonObject {
+        val fileId = fileOf(request)
+        val index = request.int("index") ?: 0
+        val bytes = withContext(Dispatchers.IO) { transfers.readPlain(fileId, index) } ?: fail(R.string.desktop_error_file_incomplete)
+        return obj("index" to index, "data" to b64(bytes))
+    }
+
+    // ---------------------------------------------------------------- Status
+
+    private suspend fun storiesJson(session: Session): JsonObject {
+        val now = System.currentTimeMillis()
+        val myKey = stories.myKey
+        val saved = repo.savedContacts().first().filter { !it.blocked }.associateBy { it.key }
+        val views = stories.observeOwnViews().first().groupBy { it.storyId }
+        val byAuthor = stories.observeAll().first()
+            .filter { it.expiresAt > now && (it.authorKey == myKey || it.authorKey in saved) }
+            .groupBy { it.authorKey }
+        val profile = settings.profile.value
+        val authors = byAuthor.entries
+            .sortedWith(compareByDescending<Map.Entry<String, List<StoryEntity>>> { it.key == myKey }.thenByDescending { e -> e.value.maxOf { it.createdAt } })
+            .map { (key, list) ->
+                val mine = key == myKey
+                val c = saved[key]
+                obj(
+                    "key" to key,
+                    "mine" to mine,
+                    "name" to if (mine) profile.name else (c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.ifBlank { null } ?: ChatRepository.fallbackName(key)),
+                    "avatarId" to (if (mine) profile.avatarPath else c?.avatarPath)?.let(session::register),
+                    "unseen" to list.any { !it.viewed },
+                    "stories" to JsonArray(list.sortedBy { it.createdAt }.map { storyJson(it, if (mine) views[it.id]?.size ?: 0 else null) }),
+                )
+            }
+        return obj("authors" to JsonArray(authors))
+    }
+
+    private fun storyJson(s: StoryEntity, views: Int?): JsonObject = obj(
+        "id" to s.id,
+        "kind" to s.kind,
+        "text" to s.text,
+        "background" to String.format(Locale.ROOT, "#%06X", s.background and 0xFFFFFF),
+        "font" to s.font,
+        "w" to s.width,
+        "h" to s.height,
+        "ms" to s.durationMs,
+        "created" to s.createdAt,
+        "expires" to s.expiresAt,
+        "viewed" to s.viewed,
+        "views" to views,
+        "hasMedia" to (s.mediaPath != null),
+        "video" to (s.fileId != null),
+    )
+
+    private suspend fun storyOf(request: JsonObject): StoryEntity =
+        stories.get(request.str("story") ?: fail(R.string.desktop_error_story_not_found)) ?: fail(R.string.desktop_error_story_not_found)
+
+    private suspend fun storyViews(storyId: String): JsonObject {
+        val views = stories.observeOwnViews().first().filter { it.storyId == storyId }.sortedByDescending { it.viewedAt }
+        return obj("views" to JsonArray(views.map { v -> obj("key" to v.viewerKey, "name" to repo.displayName(v.viewerKey), "at" to v.viewedAt) }))
+    }
+
+    /** Textstatus oder Foto vom Computer (Foto ohne Editor, mit Bildunterschrift). */
+    private suspend fun storyPost(request: JsonObject): JsonObject {
+        val uploadId = request.str("upload")
+        val id = if (uploadId == null) {
+            val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
+            val background = request.str("background")?.removePrefix("#")?.toLongOrNull(16)?.let { (it or 0xFF000000).toInt() } ?: 0
+            stories.postText(text, background, request.int("font") ?: 0)
+        } else {
+            val file = uploadedFile(uploadIdOf(request), request.long("size"))
+            try {
+                val bitmap = withContext(Dispatchers.IO) { decodeScaled(file) } ?: fail(R.string.desktop_error_image)
+                stories.postImage(bitmap, request.str("caption"))
+            } finally {
+                file.parentFile?.deleteRecursively()
+            }
+        }
+        return obj("story" to (id ?: fail(R.string.desktop_error_send_failed)))
+    }
+
+    /** Foto mit EXIF-Drehung, auf höchstens [STORY_MAX_SIDE] Pixel verkleinert. */
+    private fun decodeScaled(file: File): Bitmap? = runCatching {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            val side = maxOf(info.size.width, info.size.height)
+            if (side > STORY_MAX_SIDE) {
+                val scale = STORY_MAX_SIDE.toFloat() / side
+                decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    }.getOrNull()
+
+    // ---------------------------------------------------------------- Hilfen
+
+    private fun chatOf(request: JsonObject): String = request.str("chat") ?: fail(R.string.desktop_error_chat_missing)
+
+    private fun messageOf(request: JsonObject): String = request.str("message") ?: fail(R.string.desktop_error_message_missing)
+
+    private fun keyOf(request: JsonObject): String =
+        request.str("key")?.takeIf { KEY.matches(it) } ?: fail(R.string.desktop_error_contact_missing)
+
+    private fun uploadIdOf(request: JsonObject): String =
+        request.str("upload")?.takeIf { UPLOAD_ID.matches(it) } ?: fail(R.string.desktop_error_upload)
+
+    private fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+    companion object {
+        private const val TAG = "DesktopApi"
+        private const val PUSH_DEBOUNCE_MS = 250L
+        private const val PROGRESS_INTERVAL_MS = 300L
+        private const val DEFAULT_LIMIT = 80
+        private const val MAX_LIMIT = 300
+        private const val AROUND_MARGIN = 30
+        private const val MAX_AROUND = 2000
+        private const val MAX_MEDIA = 8 * 1024 * 1024
+        private const val MAX_UPLOAD_CHUNK = 4 * 1024 * 1024
+        private const val MAX_UPLOAD = 2L * 1024 * 1024 * 1024
+        private const val UPLOAD_MAX_AGE_MS = 12 * 3600_000L
+        private const val MAX_VOICE_MS = 5 * 60_000
+        private const val MAX_WAVEFORM = 256
+        private const val DEFAULT_WAVEFORM = 48
+        private const val MAP_ZOOM = 15
+        private const val MIN_QUERY = 2
+        private const val MAX_HITS = 200
+        private const val STORY_MAX_SIDE = 2048
+        private val KEY = Regex("^[0-9a-f]{64}$")
+        private val UPLOAD_ID = Regex("^[0-9A-Za-z-]{8,64}$")
+        private val FORWARDABLE = setOf(MessageKind.TEXT, MessageKind.IMAGE, MessageKind.VOICE, MessageKind.FILE, MessageKind.LOCATION)
+
+        /** Fehler für den Computer; dessen Oberfläche zeigt den Text an. */
+        fun fail(@StringRes message: Int): Nothing = throw IllegalStateException(Strings.get(message))
+    }
+}

@@ -114,7 +114,7 @@ class AppContainer(val app: Application) {
     val voiceSession = VoiceMediaSession(app, voicePlayer, repository, settings)
     val voiceRecorder = VoiceRecorder(app, media)
     val calls = CallManager(app, engine, repository, settings, notifier, voicePlayer, push)
-    val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId)
+    val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId, transfers, stories)
     val controller = MeshController(this)
 
     init {

@@ -169,6 +169,16 @@
     <string name="desktop_error_phone_only">Only available on the phone</string>
     <string name="desktop_error_file_missing">File not available</string>
     <string name="desktop_error_file_too_large">File too large</string>
+    <string name="desktop_error_upload">Transfer from the computer incomplete — please try again</string>
+    <string name="desktop_error_not_allowed">Not possible for this message</string>
+    <string name="desktop_error_contact_missing">Contact missing</string>
+    <string name="desktop_error_story_not_found">Status not found</string>
+    <string name="desktop_error_poll_invalid">The poll needs a question and 2 to 12 answers</string>
+    <string name="desktop_error_file_incomplete">The file isn\'t on the phone yet — it\'s downloading</string>
+    <string name="desktop_error_voice">Couldn\'t convert the voice message</string>
+    <string name="desktop_error_maps_off">Map previews are turned off on the phone</string>
+    <string name="desktop_error_image">Couldn\'t read the image</string>
+    <string name="desktop_sending">Sending from the computer…</string>
 
     <!-- Standort und Karten -->
     <string name="loc_svc_osm_attribution">© OpenStreetMap contributors</string>

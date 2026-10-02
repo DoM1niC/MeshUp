@@ -169,6 +169,16 @@
     <string name="desktop_error_phone_only">Nur auf dem Handy verfügbar</string>
     <string name="desktop_error_file_missing">Datei nicht vorhanden</string>
     <string name="desktop_error_file_too_large">Datei zu groß</string>
+    <string name="desktop_error_upload">Übertragung vom Computer unvollständig – bitte noch einmal</string>
+    <string name="desktop_error_not_allowed">Bei dieser Nachricht nicht möglich</string>
+    <string name="desktop_error_contact_missing">Kontakt fehlt</string>
+    <string name="desktop_error_story_not_found">Status nicht gefunden</string>
+    <string name="desktop_error_poll_invalid">Die Umfrage braucht eine Frage und 2 bis 12 Antworten</string>
+    <string name="desktop_error_file_incomplete">Die Datei ist noch nicht auf dem Handy – sie wird geladen</string>
+    <string name="desktop_error_voice">Sprachnachricht konnte nicht umgewandelt werden</string>
+    <string name="desktop_error_maps_off">Kartenausschnitte sind am Handy ausgeschaltet</string>
+    <string name="desktop_error_image">Bild konnte nicht gelesen werden</string>
+    <string name="desktop_sending">Wird vom Computer gesendet …</string>
 
     <!-- Standort und Karten -->
     <string name="loc_svc_osm_attribution">© OpenStreetMap-Mitwirkende</string>

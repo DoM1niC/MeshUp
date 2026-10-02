@@ -4,28 +4,20 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
-import android.util.Base64
 import android.util.Log
-import androidx.annotation.StringRes
 import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.ChatRepository
-import eu.threedns.meshup.ui.components.PresenceText
 import eu.threedns.meshup.data.SettingsRepository
+import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.db.AppDatabase
-import eu.threedns.meshup.data.db.ChatListRow
-import eu.threedns.meshup.data.db.ConversationType
-import eu.threedns.meshup.data.db.FileStatus
-import eu.threedns.meshup.data.db.MessageKind
-import eu.threedns.meshup.data.db.MessageRow
-import eu.threedns.meshup.data.db.ReactionEntity
+import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
@@ -33,11 +25,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -74,13 +61,19 @@ class DesktopBridge(
     private val context: Context,
     private val identity: KeyPair,
     private val settings: SettingsRepository,
-    private val repo: ChatRepository,
-    private val db: AppDatabase,
-    private val engine: MeshEngine,
-    private val myShortId: String,
+    repo: ChatRepository,
+    db: AppDatabase,
+    engine: MeshEngine,
+    myShortId: String,
+    transfers: FileTransfers,
+    stories: StoryRepository,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
+    private val api = DesktopApi(context, identity, myShortId, settings, repo, db, engine, transfers, stories, scope) { message ->
+        sessions.forEach { runCatching { it.send(message) } }
+    }
     private val jobs = ConcurrentHashMap<String, Job>()
     private val pending = ConcurrentHashMap<String, Pending>()
     private val discovered = ConcurrentHashMap<String, InetSocketAddress>()
@@ -96,6 +89,7 @@ class DesktopBridge(
     private class Pending(val link: DesktopLink, val address: String, val buffered: List<JsonObject>)
 
     fun start() {
+        scope.launch { api.cleanUploads() }
         scope.launch { store.devices.collect { sync(it) } }
     }
 
@@ -268,24 +262,37 @@ class DesktopBridge(
 
     // ---------------------------------------------------------------- Sitzung
 
-    /** Eine Verbindung zu einem Desktop: beantwortet Anfragen, schiebt Änderungen nach. */
-    private inner class DesktopSession(private val link: DesktopLink) {
+    /** Eine Verbindung zu einem Desktop: beantwortet Anfragen (siehe [DesktopApi]), schiebt Änderungen nach. */
+    private inner class DesktopSession(private val link: DesktopLink) : DesktopApi.Session {
         private val avatars = ConcurrentHashMap<String, String>()
-        private var openJob: Job? = null
+        override var openJob: Job? = null
+
+        /** Bild-ID aus dem Dateinamen — der enthält den Hash und ändert sich mit dem Bild. */
+        override fun register(path: String): String = File(path).name.also { avatars[it] = path }
+
+        override fun pathOf(id: String?): String? = id?.let { avatars[it] }
+
+        override suspend fun send(message: JsonObject) = withContext(Dispatchers.IO) { link.send(message) }
 
         suspend fun run(buffered: List<JsonObject>) = coroutineScope {
-            launch { pushChats() }
-            launch { pushProfile() }
-            launch {
-                while (isActive) {
-                    delay(PING_INTERVAL_MS)
-                    send(obj("t" to "ping"))
+            sessions += this@DesktopSession
+            try {
+                launch { api.pushChats(this@DesktopSession) }
+                launch { api.pushProfile(this@DesktopSession) }
+                launch { api.pushStories(this@DesktopSession) }
+                launch {
+                    while (isActive) {
+                        delay(PING_INTERVAL_MS)
+                        send(obj("t" to "ping"))
+                    }
                 }
-            }
-            buffered.forEach { dispatch(this, it) }
-            while (true) {
-                val message = runInterruptible(Dispatchers.IO) { link.receive() }
-                dispatch(this, message)
+                buffered.forEach { dispatch(this, it) }
+                while (true) {
+                    val message = runInterruptible(Dispatchers.IO) { link.receive() }
+                    dispatch(this, message)
+                }
+            } finally {
+                sessions -= this@DesktopSession
             }
         }
 
@@ -297,38 +304,10 @@ class DesktopBridge(
             }
         }
 
-        private suspend fun send(message: JsonObject) = withContext(Dispatchers.IO) { link.send(message) }
-
         private suspend fun handle(scope: CoroutineScope, request: JsonObject) {
             val id = request["id"]?.jsonPrimitive?.intOrNull ?: return
             val response = try {
-                val result = when (request.str("t")) {
-                    "profile" -> profileJson()
-                    "chats" -> obj("chats" to chatsJson())
-                    "avatar" -> media(avatars[request.str("avatarId")], "image/jpeg")
-                    "open" -> open(scope, request.str("chat") ?: fail(R.string.desktop_error_chat_missing), request.int("limit") ?: DEFAULT_LIMIT)
-                    "close" -> {
-                        openJob?.cancel()
-                        obj()
-                    }
-                    "more" -> more(request.str("chat") ?: fail(R.string.desktop_error_chat_missing), request.long("before") ?: Long.MAX_VALUE, request.int("limit") ?: DEFAULT_LIMIT)
-                    "send" -> {
-                        val chat = request.str("chat") ?: fail(R.string.desktop_error_chat_missing)
-                        val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
-                        val messageId = repo.sendText(chat, text, request.str("replyTo")) ?: fail(R.string.desktop_error_send_failed)
-                        obj("messageId" to messageId)
-                    }
-                    "react" -> {
-                        repo.react(request.str("message") ?: fail(R.string.desktop_error_message_missing), request.str("emoji"))
-                        obj()
-                    }
-                    "read" -> {
-                        repo.markRead(request.str("chat") ?: fail(R.string.desktop_error_chat_missing))
-                        obj()
-                    }
-                    "media" -> messageMedia(request.str("message") ?: fail(R.string.desktop_error_message_missing), request.bool("link") == true)
-                    else -> fail(R.string.desktop_error_unknown_request)
-                }
+                val result = api.handle(this, scope, request)
                 JsonObject(result + ("id" to JsonPrimitive(id)) + ("ok" to JsonPrimitive(true)))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -336,207 +315,6 @@ class DesktopBridge(
                 obj("id" to id, "ok" to false, "error" to (e.message ?: Strings.get(R.string.desktop_error_generic)))
             }
             send(response)
-        }
-
-        @OptIn(FlowPreview::class)
-        private suspend fun pushChats() {
-            combine(repo.chatList(), engine.presence, engine.typing, settings.settings) { _, _, _, _ -> Unit }
-                .debounce(PUSH_DEBOUNCE_MS)
-                .collect { send(obj("t" to "event", "e" to "chats", "chats" to chatsJson())) }
-        }
-
-        private suspend fun pushProfile() {
-            settings.profile.drop(1).distinctUntilChanged().collect {
-                send(JsonObject(profileJson() + ("t" to JsonPrimitive("event")) + ("e" to JsonPrimitive("profile"))))
-            }
-        }
-
-        private fun profileJson(): JsonObject {
-            val p = settings.profile.value
-            val avatarId = p.avatarPath?.let { register(it) }
-            return obj("name" to p.name, "about" to p.about, "key" to identity.publicKey.toHex(), "shortId" to myShortId, "avatarId" to avatarId)
-        }
-
-        /** Bild-ID aus dem Dateinamen — der enthält den Hash und ändert sich mit dem Bild. */
-        private fun register(path: String): String = File(path).name.also { avatars[it] = path }
-
-        private suspend fun chatsJson(): JsonArray {
-            val rows = repo.chatList().first()
-            val typing = engine.typing.value
-            val keys = rows.mapNotNull { it.conversation.peerKey }
-            val contacts = if (keys.isEmpty()) emptyMap() else db.contacts().getMany(keys).associateBy { it.key }
-            // Wie in der App: „online“ = App geöffnet und geteilt, dazu „zuletzt online …“.
-            val presence = engine.presence.value
-            val s = settings.settings.value
-            val status = keys.associateWith { PresenceText.status(it, contacts[it], presence, s) }
-            // Nicht am Text „online“ festmachen – der ist übersetzt.
-            val online = keys.filter { PresenceText.isOnline(it, presence, s) }.toSet()
-            return JsonArray(rows.map { chatJson(it, status, online, typing.keys, typing.values.mapNotNull { t -> t.groupId }.toSet()) })
-        }
-
-        private fun chatJson(
-            row: ChatListRow,
-            status: Map<String, String>,
-            online: Set<String>,
-            typingPeers: Set<String>,
-            typingGroups: Set<String>,
-        ): JsonObject {
-            val c = row.conversation
-            val group = c.type == ConversationType.GROUP
-            val title = if (group) {
-                c.title ?: Strings.get(R.string.data_group)
-            } else {
-                row.peerAlias?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(c.peerKey ?: c.id)
-            }
-            val avatar = (if (group) c.avatarPath else row.peerAvatar)?.let { register(it) }
-            return obj(
-                "id" to c.id,
-                "title" to title,
-                "group" to group,
-                "avatarId" to avatar,
-                "lastText" to previewText(row),
-                "lastKind" to row.lastKind,
-                "lastOutgoing" to row.lastOutgoing,
-                "lastStatus" to row.lastStatus,
-                "lastTime" to (if (row.lastKind != null) c.lastActivity else 0L),
-                "unread" to c.unreadCount,
-                "muted" to c.muted,
-                "pinned" to c.pinned,
-                "favorite" to c.favorite,
-                "online" to (!group && c.peerKey in online),
-                "status" to (if (group) null else status[c.peerKey]?.takeIf { it.isNotEmpty() }),
-                "typing" to (if (group) c.id in typingGroups else c.peerKey in typingPeers),
-            )
-        }
-
-        private fun previewText(row: ChatListRow): String? {
-            val text = when {
-                row.lastKind == null -> return null
-                row.lastDeleted == true -> Strings.get(if (row.lastOutgoing == true) R.string.desktop_deleted_own else R.string.desktop_deleted)
-                row.lastKind == MessageKind.IMAGE -> "📷 " + (row.lastText ?: Strings.get(R.string.data_photo))
-                row.lastKind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
-                row.lastKind == MessageKind.FILE -> "📎 " + (row.lastText ?: row.lastFileName ?: Strings.get(R.string.data_file))
-                row.lastKind == MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
-                row.lastKind == MessageKind.POLL -> Strings.get(R.string.poll_preview, row.lastText ?: "")
-                else -> row.lastText ?: ""
-            }
-            val group = row.conversation.type == ConversationType.GROUP
-            return if (group && row.lastOutgoing == false && row.lastKind != MessageKind.SYSTEM && row.lastSenderName != null) {
-                "${row.lastSenderName}: $text"
-            } else {
-                text
-            }
-        }
-
-        @OptIn(FlowPreview::class)
-        private suspend fun open(scope: CoroutineScope, chat: String, limit: Int): JsonObject {
-            val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
-            val n = limit.coerceIn(1, MAX_LIMIT)
-            openJob?.cancel()
-            repo.markRead(conv.id)
-            val initial = messagesJson(conv.id, n)
-            openJob = scope.launch {
-                combine(repo.messages(conv.id, n), repo.reactions(conv.id), db.files().observeForConversation(conv.id)) { _, _, _ -> Unit }
-                    .drop(1)
-                    .debounce(PUSH_DEBOUNCE_MS)
-                    .collect { send(obj("t" to "event", "e" to "messages", "chat" to conv.id, "messages" to messagesJson(conv.id, n))) }
-            }
-            return obj("chat" to conv.id, "messages" to initial)
-        }
-
-        private suspend fun more(chat: String, before: Long, limit: Int): JsonObject {
-            val n = limit.coerceIn(1, MAX_LIMIT)
-            val rows = repo.messages(chat, MAX_LIMIT * 4).first().filter { it.message.timestamp < before }.take(n)
-            return obj("chat" to chat, "messages" to messagesJson(chat, rows))
-        }
-
-        private suspend fun messagesJson(chat: String, limit: Int): JsonArray = messagesJson(chat, repo.messages(chat, limit).first())
-
-        private suspend fun messagesJson(chat: String, rows: List<MessageRow>): JsonArray {
-            val conv = repo.getConversation(chat)
-            val group = conv?.type == ConversationType.GROUP
-            val peerName = if (!group) conv?.peerKey?.let { repo.displayName(it) } else null
-            val reactions = repo.reactions(chat).first().groupBy { it.messageId }
-            val files = db.files().observeForConversation(chat).first().associateBy { it.fileId }
-            // Die Liste kommt neueste zuerst; der Desktop will sie chronologisch.
-            return JsonArray(rows.reversed().map { messageJson(it, group, peerName, reactions[it.message.id].orEmpty(), files) })
-        }
-
-        private fun messageJson(
-            row: MessageRow,
-            group: Boolean,
-            peerName: String?,
-            reactions: List<ReactionEntity>,
-            files: Map<String, FileStatus>,
-        ): JsonObject {
-            val m = row.message
-            val sender = when {
-                m.outgoing -> Strings.get(R.string.data_you)
-                group -> row.senderName ?: ChatRepository.fallbackName(m.senderKey)
-                else -> peerName ?: row.senderName ?: ChatRepository.fallbackName(m.senderKey)
-            }
-            val file = m.fileId?.let { files[it] }
-            val now = System.currentTimeMillis()
-            return obj(
-                "id" to m.id,
-                "outgoing" to m.outgoing,
-                "sender" to sender,
-                "senderKey" to m.senderKey,
-                "kind" to m.kind,
-                // Umfragen am Computer nur als Frage – abstimmen geht am Handy.
-                "text" to if (m.kind == MessageKind.POLL) Strings.get(R.string.poll_preview, m.text ?: "") else m.text,
-                "time" to m.timestamp,
-                "status" to m.status,
-                "deleted" to m.deleted,
-                "edited" to (m.editedAt > 0),
-                "forwarded" to m.forwarded,
-                "system" to (m.kind == MessageKind.SYSTEM),
-                "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
-                "voice" to if (m.kind == MessageKind.VOICE) obj("ms" to m.mediaDuration) else null,
-                "file" to file?.let { obj("name" to it.name, "size" to it.size, "mime" to it.mime) },
-                "link" to m.linkUrl?.let { obj("url" to it, "title" to m.linkTitle, "description" to m.linkDescription, "hasImage" to (m.linkImagePath != null)) },
-                "location" to if (m.kind == MessageKind.LOCATION && m.latitude != null && m.longitude != null) {
-                    obj("lat" to m.latitude, "lon" to m.longitude, "live" to (m.liveUntil > now), "until" to m.liveUntil)
-                } else {
-                    null
-                },
-                "reply" to if (m.replyToId != null && (row.replyText != null || row.replyKind != null)) {
-                    obj(
-                        "text" to (row.replyText ?: replyPreview(row.replyKind)),
-                        "sender" to if (row.replyOutgoing == true) Strings.get(R.string.data_you) else (row.replySenderName ?: ""),
-                    )
-                } else {
-                    null
-                },
-                "reactions" to JsonArray(
-                    reactions.groupBy { it.emoji }.map { (emoji, list) ->
-                        obj("emoji" to emoji, "count" to list.size, "mine" to list.any { repo.identities.isMine(it.reactorKey) })
-                    },
-                ),
-            )
-        }
-
-        /** Zitat ohne Text: Foto oder Sprachnachricht. */
-        private fun replyPreview(kind: Int?): String = when (kind) {
-            MessageKind.IMAGE -> Strings.get(R.string.data_photo)
-            MessageKind.VOICE -> Strings.get(R.string.data_voice_message)
-            else -> ""
-        }
-
-        private suspend fun messageMedia(messageId: String, linkImage: Boolean): JsonObject {
-            val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
-            return when {
-                linkImage -> media(m.linkImagePath, "image/jpeg")
-                m.kind == MessageKind.IMAGE -> media(m.mediaPath, "image/jpeg")
-                m.kind == MessageKind.VOICE -> media(m.mediaPath, "audio/ogg")
-                else -> fail(R.string.desktop_error_phone_only)
-            }
-        }
-
-        private suspend fun media(path: String?, mime: String): JsonObject = withContext(Dispatchers.IO) {
-            val bytes = path?.let { runCatching { File(it).readBytes() }.getOrNull() } ?: fail(R.string.desktop_error_file_missing)
-            if (bytes.size > MAX_MEDIA) fail(R.string.desktop_error_file_too_large)
-            obj("mime" to mime, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP))
         }
     }
 
@@ -546,12 +324,8 @@ class DesktopBridge(
         private const val MIN_BACKOFF_MS = 3_000L
         private const val MAX_BACKOFF_MS = 60_000L
         private const val PING_INTERVAL_MS = 30_000L
-        private const val PUSH_DEBOUNCE_MS = 250L
         private const val CONFIRM_TIMEOUT_MS = 6_000L
         private const val RESOLVE_TIMEOUT_MS = 8_000L
-        private const val DEFAULT_LIMIT = 80
-        private const val MAX_LIMIT = 300
-        private const val MAX_MEDIA = 8 * 1024 * 1024
 
         fun parseAddress(text: String): InetSocketAddress? {
             val i = text.lastIndexOf(':')
@@ -561,8 +335,6 @@ class DesktopBridge(
             return runCatching { InetSocketAddress(text.substring(0, i).removeSurrounding("[", "]"), port) }.getOrNull()
         }
 
-        /** Fehler für den Desktop; dessen Oberfläche zeigt den Text an. */
-        private fun fail(@StringRes message: Int): Nothing = throw IllegalStateException(Strings.get(message))
     }
 }
 
@@ -580,8 +352,10 @@ private fun toJson(v: Any?): JsonElement = when (v) {
 
 internal fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
 
-private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
+internal fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
 
-private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+internal fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 
-private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+internal fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+
+internal fun JsonObject.array(key: String): List<JsonElement> = (this[key] as? JsonArray).orEmpty()
