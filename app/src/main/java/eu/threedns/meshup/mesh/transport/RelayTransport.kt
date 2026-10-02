@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -51,6 +52,7 @@ import java.net.Socket
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -63,6 +65,8 @@ import java.util.concurrent.atomic.AtomicReference
  * uns ebenfalls beobachten). [wanted] = Schlüssel, für die etwas wartet (unzugestellte Nachrichten,
  * auch an Gruppenmitglieder) – zu denen fragen wir auch ohne Erreichbarkeitsmeldung einen Tunnel an.
  * [networkChanges] = Wechsel des Standardnetzes (WLAN ↔ Mobilfunk): dann sofort neu verbinden.
+ * Für den Gegenüber eines laufenden Anrufs ([LinkHost.callPeer]) wird ohne Zögern ein neuer Tunnel
+ * aufgebaut, sobald die Verbindung abreißt oder hängt.
  */
 class RelayTransport(
     private val identity: KeyPair,
@@ -81,8 +85,11 @@ class RelayTransport(
     private val failed = ConcurrentHashMap.newKeySet<String>()
     private val myKey = identity.publicKey.toHex()
 
-    /** Zählt Netzwechsel; eine wartende Wiederverbindung bricht ihre Pause dann ab. */
+    /** Zählt Netzwechsel; eine bestehende Steuerverbindung zieht dann ins neue Netz um. */
     private val networkEpoch = MutableStateFlow(0L)
+
+    /** Zählt Anlässe, eine Wartepause abzubrechen: Netzwechsel und Anrufbeginn. */
+    private val wakeups = MutableStateFlow(0L)
 
     @Synchronized
     override fun start() {
@@ -95,7 +102,13 @@ class RelayTransport(
             return
         }
         _state.value = TransportState.Starting
-        s.launch { networkChanges.collect { networkEpoch.update { it + 1 } } }
+        s.launch {
+            networkChanges.collect {
+                networkEpoch.update { it + 1 }
+                wakeups.update { it + 1 }
+            }
+        }
+        s.launch { host.callPeer.collect { if (it != null) wakeups.update { n -> n + 1 } } }
         list.forEach { node -> s.launch { runNode(node) } }
     }
 
@@ -123,6 +136,7 @@ class RelayTransport(
         var backoff = MIN_BACKOFF_MS
         while (currentScopeActive()) {
             val epoch = networkEpoch.value
+            val wake = wakeups.value
             val link = try {
                 runInterruptible { RelayControl.connect(node, identity) }
             } catch (e: Exception) {
@@ -132,8 +146,10 @@ class RelayTransport(
             if (link == null) {
                 failed += node
                 publishState()
-                // Neues Netz (z. B. Mobilfunk nach WLAN aus): sofort wieder versuchen statt bis zu 2 min warten.
-                backoff = if (pauseUnlessNetworkChanged(epoch, backoff)) MIN_BACKOFF_MS else (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
+                // Neues Netz (z. B. Mobilfunk nach WLAN aus) oder ein Anruf beginnt: sofort wieder versuchen
+                // statt bis zu 2 min zu warten. Während eines Anrufs ohnehin nie lange.
+                val max = if (host.callPeer.value != null) CALL_MAX_BACKOFF_MS else MAX_BACKOFF_MS
+                backoff = if (pauseUnlessWoken(wake, backoff.coerceAtMost(max))) MIN_BACKOFF_MS else (backoff * 2).coerceAtMost(max)
                 continue
             }
             backoff = MIN_BACKOFF_MS
@@ -141,8 +157,9 @@ class RelayTransport(
             links[node] = link
             publishState()
             Log.i(TAG, "Mit Mesh-Node $node verbunden (${link.info.str("name") ?: "?"})")
+            val since = System.currentTimeMillis()
             try {
-                serve(node, link)
+                serve(node, link, epoch)
             } catch (e: Exception) {
                 Log.i(TAG, "Mesh-Node $node getrennt: ${e.message}")
             } finally {
@@ -150,19 +167,22 @@ class RelayTransport(
                 links.remove(node)
                 publishState()
             }
-            pauseUnlessNetworkChanged(networkEpoch.value, MIN_BACKOFF_MS)
+            // Lief die Verbindung eine Weile (Netzwechsel, Funkloch), gleich wieder; sonst kurz Luft holen.
+            val stable = System.currentTimeMillis() - since > STABLE_MS
+            pauseUnlessWoken(wake, if (stable) QUICK_RETRY_MS else MIN_BACKOFF_MS)
         }
     }
 
-    /** Wartet [ms], außer das Netz wechselt (oder wechselte seit [epoch]); true = Netzwechsel. */
-    private suspend fun pauseUnlessNetworkChanged(epoch: Long, ms: Long): Boolean {
-        if (networkEpoch.value != epoch) return true
-        return withTimeoutOrNull(ms) { networkEpoch.first { it != epoch } } != null
+    /** Wartet [ms], außer es gibt einen Anlass (oder gab ihn seit [wake]); true = Anlass. */
+    private suspend fun pauseUnlessWoken(wake: Long, ms: Long): Boolean {
+        if (wakeups.value != wake) return true
+        return withTimeoutOrNull(ms) { wakeups.first { it != wake } } != null
     }
 
     private fun currentScopeActive() = scope?.isActive == true
 
-    private suspend fun serve(node: String, link: RelayControl) = coroutineScope {
+    /** [epoch] = Stand der Netzwechsel beim Verbinden. */
+    private suspend fun serve(node: String, link: RelayControl, epoch: Long) = coroutineScope {
         val refs = ConcurrentHashMap<Int, String>()
         val nextRef = AtomicInteger(1)
         val pendingSince = ConcurrentHashMap<String, Long>()
@@ -170,21 +190,39 @@ class RelayTransport(
         val online = ConcurrentHashMap.newKeySet<String>()
         val waiting = AtomicReference(emptySet<String>())
 
-        fun requestTunnel(key: String) {
+        // Seit wann eine Anfrage (connect, ping) ohne Antwort (ready/unavailable, pong) ist; 0 = keine offen.
+        // Andere Meldungen des Nodes zählen nicht: Kommt nur unsere Richtung nicht mehr durch, hängt es trotzdem.
+        val askedAt = AtomicLong(0)
+
+        fun ask(message: JsonObject) {
+            askedAt.compareAndSet(0, System.currentTimeMillis())
+            link.send(message)
+        }
+
+        fun requestTunnel(key: String, retryMs: Long = TUNNEL_RETRY_MS) {
             if (key == myKey || host.hasLinkToKey(key)) return
             val now = System.currentTimeMillis()
-            // Nicht ständig neu anfragen, solange ein Tunnel im Aufbau ist.
-            if ((pendingSince[key] ?: 0) > now - TUNNEL_RETRY_MS) return
+            // Nicht ständig neu anfragen, solange ein Tunnel im Aufbau ist – und nichts nachschieben, solange der
+            // Node schweigt: Sonst kommen nach einem Funkloch alle gestauten Anfragen auf einmal an.
+            if ((pendingSince[key] ?: 0) > now - retryMs) return
+            val asked = askedAt.get()
+            if (asked != 0L && now - asked > UNANSWERED_MS) return
             pendingSince[key] = now
             val ref = nextRef.getAndIncrement()
             refs[ref] = key
-            link.send(obj("t" to "connect", "key" to key, "ref" to ref))
+            ask(obj("t" to "connect", "key" to key, "ref" to ref))
+            Log.d(TAG, "Tunnel zu ${key.take(8)} angefragt")
         }
 
-        /** Beide sehen einander: nur das Gerät mit dem kleineren Schlüssel fragt sofort an, das andere nach einer Weile. */
+        /**
+         * Beide sehen einander: nur das Gerät mit dem kleineren Schlüssel fragt sofort an, das andere nach einer
+         * Weile. Im Anruf zählt jede Sekunde – da fragt jeder sofort, doppelte Tunnel räumt die Engine auf.
+         */
         fun onPeerOnline(key: String) {
             if (host.hasLinkToKey(key)) return
-            if (myKey < key) {
+            if (key == host.callPeer.value) {
+                requestTunnel(key, CALL_TUNNEL_RETRY_MS)
+            } else if (myKey < key) {
                 requestTunnel(key)
             } else {
                 launch {
@@ -202,7 +240,44 @@ class RelayTransport(
         launch {
             while (isActive) {
                 delay(PING_INTERVAL_MS)
-                link.send(obj("t" to "ping"))
+                ask(obj("t" to "ping"))
+            }
+        }
+        launch {
+            // Der Node beantwortet jede Anfrage sofort. Bleibt alles still, hängt die Steuerverbindung
+            // (Funkloch, neue IP) – neu verbinden, statt bis zur Zeitüberschreitung ins Leere zu fragen.
+            while (isActive) {
+                delay(WATCHDOG_TICK_MS)
+                val asked = askedAt.get()
+                if (asked != 0L && System.currentTimeMillis() - asked > REPLY_TIMEOUT_MS) {
+                    Log.i(TAG, "Mesh-Node $node antwortet nicht – neu verbinden")
+                    link.close()
+                    break
+                }
+            }
+        }
+        launch {
+            // Neues Standardnetz (WLAN ↔ Mobilfunk): Die Steuerverbindung zieht sofort mit um, statt auf dem
+            // alten Netz zu hängen. Bestehende Tunnel (laufende Anrufe) bleiben davon unberührt.
+            networkEpoch.first { it != epoch }
+            Log.i(TAG, "Netzwechsel – Mesh-Node $node neu verbinden")
+            link.close()
+        }
+        launch {
+            // Anruf ohne brauchbare Verbindung (Netzwechsel, Funkloch): alle 2 s einen Tunnel anfragen, auch
+            // ohne Erreichbarkeitsmeldung. Das Gerät mit dem kleineren Schlüssel sofort, das andere eine Runde
+            // später – sonst kreuzen sich oft zwei Tunnel.
+            host.callPeer.collectLatest { key ->
+                if (key == null || key == myKey) return@collectLatest
+                var missing = 0
+                while (true) {
+                    if (host.hasLinkToKey(key)) {
+                        missing = 0
+                    } else if (++missing > (if (myKey < key) 0 else 1)) {
+                        requestTunnel(key, CALL_TUNNEL_RETRY_MS)
+                    }
+                    delay(CALL_CHECK_MS)
+                }
             }
         }
         launch {
@@ -218,6 +293,8 @@ class RelayTransport(
             host.linkLost.collect { key ->
                 pendingSince.remove(key)
                 when (key) {
+                    // Wer den Abriss zuerst merkt (etwa beim eigenen Netzwechsel), fragt sofort an.
+                    host.callPeer.value -> requestTunnel(key, CALL_TUNNEL_RETRY_MS)
                     in online -> onPeerOnline(key)
                     in waiting.get() -> requestTunnel(key)
                 }
@@ -236,6 +313,7 @@ class RelayTransport(
             val m = runInterruptible { link.receive() }
             when (m.str("t")) {
                 "ping" -> link.send(obj("t" to "pong"))
+                "pong" -> askedAt.set(0)
                 "online" -> {
                     val keys = m["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
                     online.retainAll(keys.toSet())
@@ -246,12 +324,15 @@ class RelayTransport(
                     val key = m.str("key") ?: continue
                     if (m["online"]?.jsonPrimitive?.contentOrNull == "true") {
                         online += key
+                        // Neu angemeldet: Anfragen an die alte Steuerverbindung laufen ins Leere.
+                        pendingSince.remove(key)
                         onPeerOnline(key)
                     } else {
                         online -= key
                     }
                 }
                 "ready" -> {
+                    askedAt.set(0)
                     val ref = m["ref"]?.jsonPrimitive?.intOrNull ?: continue
                     val key = refs.remove(ref) ?: continue
                     val token = m.str("token") ?: continue
@@ -268,6 +349,7 @@ class RelayTransport(
                 }
                 "incoming" -> {
                     val token = m.str("token") ?: continue
+                    Log.d(TAG, "Tunnel von ${m.str("from")?.take(8)} angeboten")
                     launch {
                         val stream = runCatching { runInterruptible { RelayControl.openData(node, token) } }.getOrNull() ?: return@launch
                         // Annehmen entscheidet die Engine (blockierte Kontakte werden nach dem Handshake abgewiesen).
@@ -275,7 +357,10 @@ class RelayTransport(
                     }
                 }
                 // Nicht erreichbar: keine Sperre bis zum nächsten Versuch, der kommt ohnehin erst später.
-                "unavailable" -> m["ref"]?.jsonPrimitive?.intOrNull?.let { refs.remove(it) }?.let { pendingSince.remove(it) }
+                "unavailable" -> m["ref"]?.jsonPrimitive?.intOrNull?.also { askedAt.set(0) }?.let { refs.remove(it) }?.let {
+                    pendingSince.remove(it)
+                    Log.d(TAG, "${it.take(8)} ist nicht am Mesh-Node")
+                }
             }
         }
     }
@@ -285,6 +370,22 @@ class RelayTransport(
         const val DEFAULT_NODE = "mesh-node1.3xd.eu:47480"
         private const val MIN_BACKOFF_MS = 3_000L
         private const val MAX_BACKOFF_MS = 120_000L
+
+        /** Während eines Anrufs höchstens so lange zwischen zwei Verbindungsversuchen. */
+        private const val CALL_MAX_BACKOFF_MS = 2_000L
+
+        /** Steuerverbindung lief so lange: danach gleich ([QUICK_RETRY_MS]) neu verbinden. */
+        private const val STABLE_MS = 10_000L
+        private const val QUICK_RETRY_MS = 500L
+        private const val WATCHDOG_TICK_MS = 1_000L
+        private const val REPLY_TIMEOUT_MS = 6_000L
+
+        /** So lange unbeantwortet: keine weiteren Anfragen auf diese Steuerverbindung. */
+        private const val UNANSWERED_MS = 1_500L
+
+        /** Anruf ohne Verbindung: so oft prüfen bzw. höchstens so oft einen Tunnel anfragen. */
+        private const val CALL_CHECK_MS = 2_000L
+        private const val CALL_TUNNEL_RETRY_MS = 5_000L
         private const val PING_INTERVAL_MS = 30_000L
         private const val TUNNEL_RETRY_MS = 30_000L
         private const val SECOND_SIDE_DELAY_MS = 4_000L

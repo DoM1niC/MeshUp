@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import eu.threedns.meshup.R
+import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.data.shortIdOf
 import eu.threedns.meshup.mesh.TransportFix
 import android.net.ConnectivityManager
 import android.net.Network
@@ -187,9 +189,12 @@ class TcpTransport(
     private suspend fun connectLoop() {
         while (scope != null) {
             val now = System.currentTimeMillis()
+            // Läuft ein Anruf über den Mesh-Node, das Gegenüber im WLAN öfter versuchen: direkt ist besser.
+            val callShortId = host.callPeer.value?.let { shortIdOf(it.hexToBytes()) }
             for (ep in endpoints.values) {
                 if (ep.connecting || host.hasLink(ep.shortId, TransportKind.LAN)) continue
-                if (now - ep.lastAttempt < backoff(ep.failures)) continue
+                val wait = backoff(ep.failures).let { if (ep.shortId == callShortId) minOf(it, CALL_BACKOFF_MS) else it }
+                if (now - ep.lastAttempt < wait) continue
                 // Gleichzeitiges Wählen vermeiden: die größere Kurz-ID wartet kurz.
                 if (!host.shouldInitiateFirst(ep.shortId) && now - ep.firstSeen < YIELD_MS) continue
                 ep.connecting = true
@@ -431,6 +436,7 @@ class TcpTransport(
         private const val YIELD_MS = 8000L
         private const val BASE_BACKOFF_MS = 4000L
         private const val MAX_BACKOFF_MS = 120_000L
+        private const val CALL_BACKOFF_MS = 6_000L
 
         /** Android 17 (API 37) verlangt eine Laufzeit-Berechtigung für das lokale Netz. */
         const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"

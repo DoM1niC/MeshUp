@@ -151,8 +151,21 @@ class MeshEngine(
 
     private val _linkLost = MutableSharedFlow<String>(extraBufferCapacity = 64)
 
-    /** Letzte Verbindung zu einem Gerät abgerissen – der Mesh-Node versucht es dann sofort. */
+    /** Letzte Verbindung zu einem Gerät abgerissen (oder hängt) – der Mesh-Node versucht es dann sofort. */
     override val linkLost: SharedFlow<String> = _linkLost.asSharedFlow()
+
+    private val _callPeer = MutableStateFlow<String?>(null)
+
+    /** Gerät mit laufendem Anruf: die Verbindung dorthin wird sekündlich geprüft (siehe [watchCall]). */
+    override val callPeer: StateFlow<String?> = _callPeer.asStateFlow()
+
+    /** Anruf beginnt (auch eingehend, solange es klingelt) bzw. endet (null). */
+    fun setCallPeer(key: String?) {
+        val old = _callPeer.value
+        if (old == key) return
+        _callPeer.value = key
+        sessions.values.filter { it.key == old || it.key == key }.forEach { it.link.setRealtime(it.key == key) }
+    }
 
     private val _typing = MutableStateFlow<Map<String, TypingState>>(emptyMap())
     val typing: StateFlow<Map<String, TypingState>> = _typing.asStateFlow()
@@ -335,8 +348,11 @@ class MeshEngine(
     private suspend fun probeRivals(new: Session) {
         val rivals = synchronized(sessionLock) { sessions.values.filter { it.key == new.key && it.usable && !prefer(new, it) } }
         for (old in rivals) {
-            if (isAlive(old)) continue
-            old.stale = true
+            if (isAlive(old)) {
+                Log.d(TAG, "${old.kind.label}-Verbindung zu ${old.shortId} lebt — ${new.kind.label} überflüssig")
+                continue
+            }
+            old.markStale()
             Log.i(TAG, "${old.kind.label}-Verbindung zu ${old.shortId} antwortet nicht mehr — ${new.kind.label} übernimmt")
         }
     }
@@ -345,7 +361,9 @@ class MeshEngine(
     private suspend fun isAlive(s: Session): Boolean {
         val since = System.currentTimeMillis()
         if (!s.sendSignal(FrameType.PING, ByteArray(0))) return false
-        val answered = withTimeoutOrNull(PROBE_TIMEOUT_MS) {
+        // Im Anruf kommt sonst alle 20 ms Ton – da reicht eine kurze Frist.
+        val timeout = if (s.key == _callPeer.value) CALL_PROBE_TIMEOUT_MS else PROBE_TIMEOUT_MS
+        val answered = withTimeoutOrNull(timeout) {
             while (s.lastReceived < since && !s.closed) delay(PROBE_POLL_MS)
         } != null
         return answered && !s.closed
@@ -358,8 +376,11 @@ class MeshEngine(
             val removed = sessions.remove(session.id) != null
             if (removed && sessions.values.none { it.key == session.key }) {
                 lastLink = true
-                _linkLost.tryEmit(session.key)
-                realtime?.onPeerLinkChanged(session.key, false)
+                // Hing sie schon (siehe watchCall), wissen Mesh-Node und Anruf bereits Bescheid.
+                if (!session.lossAnnounced) {
+                    _linkLost.tryEmit(session.key)
+                    realtime?.onPeerLinkChanged(session.key, false)
+                }
                 files?.onFilePeerDown(session.key)
             }
             removed
@@ -380,8 +401,9 @@ class MeshEngine(
         }
     }
 
+    /** Nur brauchbare Verbindungen – eine hängende zählt nicht als „verbunden“. */
     private fun publishPeers() {
-        _peers.value = sessions.values.sortedBy { it.since }.map {
+        _peers.value = sessions.values.filter { it.usable }.sortedBy { it.since }.map {
             ConnectedPeer(
                 key = it.key,
                 shortId = it.shortId,
@@ -446,7 +468,20 @@ class MeshEngine(
         /** Antwortet nicht mehr; wird von der nächsten Verbindung zu diesem Gerät ersetzt. */
         @Volatile var stale = false
 
+        @Volatile var staleSince = 0L
+
+        /** Als hängend gemeldet (Mesh-Node, Anruf) – beim Trennen nicht noch einmal. */
+        @Volatile var lossAnnounced = false
+
+        /** Seit wann sie als Anrufverbindung überwacht wird; 0 = gar nicht. */
+        @Volatile var callWatchSince = 0L
+
         val usable: Boolean get() = !closed && !stale
+
+        fun markStale() {
+            staleSince = System.currentTimeMillis()
+            stale = true
+        }
 
         fun send(type: Int, body: ByteArray = ByteArray(0), onSent: (suspend () -> Unit)? = null) =
             enqueue(Outgoing(type, body, null, onSent, counted = true))
@@ -503,6 +538,7 @@ class MeshEngine(
     }
 
     private suspend fun run(s: Session) {
+        if (s.key == _callPeer.value) s.link.setRealtime(true)
         val writer = scope.launch {
             // Video und der übrige Verkehr wechseln sich ab, damit keiner den anderen aushungert.
             var videoTurn = true
@@ -540,13 +576,20 @@ class MeshEngine(
         val keepalive = scope.launch {
             var lastPing = System.currentTimeMillis()
             while (isActive && !s.closed) {
-                delay(LIVENESS_TICK_MS)
+                delay(if (s.key == _callPeer.value) CALL_TICK_MS else LIVENESS_TICK_MS)
                 val now = System.currentTimeMillis()
                 if (now - s.lastReceived > LINK_TIMEOUT_MS) {
                     Log.d(TAG, "Zeitüberschreitung bei ${s.shortId}")
                     s.close()
                     break
                 }
+                if (s.stale && s.lastReceived > s.staleSince) recover(s)
+                if (s.key == _callPeer.value) {
+                    watchCall(s, now)
+                    lastPing = now
+                    continue
+                }
+                s.callWatchSince = 0
                 // Umschläge gesendet, seitdem aber nichts gehört: nachfragen, statt bis zum Keepalive
                 // ins Leere zu schreiben. Danach übernimmt der Mesh-Node oder ein Push weckt.
                 val sent = s.lastEnvelopeSent
@@ -580,6 +623,43 @@ class MeshEngine(
             keepalive.cancel()
             unregister(s)
         }
+    }
+
+    /**
+     * Anrufverbindung: jede Sekunde ein PING mit Vorrang. Kommt drei Sekunden lang gar nichts (Netzwechsel,
+     * Funkloch), gilt sie als hängend: der Anruf zeigt „Verbindung wird wiederhergestellt“, und der
+     * Mesh-Node baut sofort einen neuen Weg auf. Erholt sie sich vorher, geht es auf ihr weiter ([recover]).
+     */
+    private fun watchCall(s: Session, now: Long) {
+        if (s.callWatchSince == 0L) s.callWatchSince = now
+        s.sendSignal(FrameType.PING, ByteArray(0))
+        if (s.stale || now - maxOf(s.lastReceived, s.callWatchSince) <= CALL_STALL_MS) return
+        synchronized(sessionLock) {
+            if (s.closed || s.stale) return
+            s.markStale()
+            if (sessions[s.id] === s && sessions.values.none { it.key == s.key && it.usable }) {
+                s.lossAnnounced = true
+                _linkLost.tryEmit(s.key)
+                realtime?.onPeerLinkChanged(s.key, false)
+            }
+        }
+        Log.i(TAG, "${s.kind.label}-Verbindung zu ${s.shortId} hängt seit ${(now - s.lastReceived) / 1000} s — suche neuen Weg")
+        publishPeers()
+    }
+
+    /** Eine hängende Verbindung meldet sich wieder, und keine andere hat übernommen: weiter auf ihr. */
+    private fun recover(s: Session) {
+        synchronized(sessionLock) {
+            if (!s.stale || s.closed || sessions[s.id] !== s) return
+            if (sessions.values.any { it !== s && it.key == s.key && it.usable }) return
+            s.stale = false
+            if (s.lossAnnounced) {
+                s.lossAnnounced = false
+                realtime?.onPeerLinkChanged(s.key, true)
+            }
+        }
+        Log.i(TAG, "${s.kind.label}-Verbindung zu ${s.shortId} antwortet wieder")
+        publishPeers()
     }
 
     private suspend fun onLinkUp(s: Session) {
@@ -851,9 +931,9 @@ class MeshEngine(
         }
     }
 
-    /** Beste Verbindung zu einem Gerät (WLAN vor Bluetooth). */
+    /** Beste Verbindung zu einem Gerät (WLAN vor Bluetooth); eine hängende nur, wenn es keine andere gibt. */
     private fun bestSession(key: String): Session? =
-        sessions.values.filter { it.key == key && !it.closed }.maxByOrNull { it.kind.medium }
+        sessions.values.filter { it.key == key && !it.closed }.maxWithOrNull(compareBy({ it.usable }, { it.kind.medium }))
 
     fun sendCallSignal(peerKey: String, signal: CallSignal): Boolean {
         val s = bestSession(peerKey) ?: return false
@@ -977,6 +1057,11 @@ class MeshEngine(
         private const val SEND_PROBE_MS = 8_000L
         private const val PROBE_TIMEOUT_MS = 5_000L
         private const val PROBE_POLL_MS = 100L
+
+        /** Anrufverbindung: so oft prüfen, und so lange Stille heißt „hängt“. */
+        private const val CALL_TICK_MS = 1_000L
+        private const val CALL_STALL_MS = 3_000L
+        private const val CALL_PROBE_TIMEOUT_MS = 1_000L
         private const val TYPING_TTL_MS = 6_000L
         private const val REALTIME_QUEUE = 25
 

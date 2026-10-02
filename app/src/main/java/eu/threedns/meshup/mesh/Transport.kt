@@ -6,6 +6,7 @@ import eu.threedns.meshup.mesh.link.DuplexStream
 import eu.threedns.meshup.util.Strings
 import eu.threedns.meshup.util.UiText
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -27,6 +28,8 @@ enum class TransportKind(@StringRes val labelRes: Int, val medium: Int) {
 }
 
 enum class TransportFix { GRANT_PERMISSION, ENABLE_BLUETOOTH }
+
+private val NO_CALL: StateFlow<String?> = MutableStateFlow(null)
 
 sealed interface TransportState {
     data object Off : TransportState
@@ -51,8 +54,11 @@ interface LinkHost {
 
     fun hasLinkToKey(key: String): Boolean
 
-    /** Schlüssel, zu denen gerade die letzte Verbindung abgerissen ist. */
+    /** Schlüssel, zu denen gerade die letzte Verbindung abgerissen ist (oder hängt). */
     val linkLost: Flow<String> get() = emptyFlow()
+
+    /** Gerät, mit dem gerade ein Anruf läuft (null = keiner): dorthin ohne Zögern neu verbinden. */
+    val callPeer: StateFlow<String?> get() = NO_CALL
 
     /**
      * Wer bei gleichzeitiger Entdeckung zuerst wählt: das Gerät mit der kleineren
