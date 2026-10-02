@@ -33,10 +33,11 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -89,6 +90,7 @@ import kotlinx.coroutines.launch
  * „Verknüpfte Geräte“ wie bei WhatsApp: MeshUp Desktop per QR-Code koppeln. Die Chats
  * bleiben auf diesem Handy; der Computer greift verschlüsselt über das Netzwerk darauf zu.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LinkedDevicesScreen(pairUri: String?) {
     val container = LocalContainer.current
@@ -215,7 +217,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
                     .height(48.dp),
             ) {
                 if (busy) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MeshTheme.chat.onSendButton)
+                    LoadingIndicator(Modifier.size(24.dp), color = MeshTheme.chat.onSendButton)
                     Spacer(Modifier.width(12.dp))
                     Text(stringResource(R.string.settings_linked_linking), fontWeight = FontWeight.SemiBold)
                 } else {

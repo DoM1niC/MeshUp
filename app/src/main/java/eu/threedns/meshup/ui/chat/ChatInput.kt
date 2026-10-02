@@ -46,8 +46,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -396,6 +398,7 @@ fun EditPreview(original: String, accent: Color, onClose: () -> Unit) {
 }
 
 /** Linkvorschau über dem Eingabefeld, bevor sie mit der Nachricht verschickt wird. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DraftLinkPreview(state: ChatViewModel.DraftPreview, onClose: () -> Unit) {
     val p = state.preview
@@ -425,7 +428,7 @@ fun DraftLinkPreview(state: ChatViewModel.DraftPreview, onClose: () -> Unit) {
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                state.loading -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                state.loading -> LoadingIndicator(Modifier.size(28.dp))
                 else -> Icon(Icons.Filled.Link, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

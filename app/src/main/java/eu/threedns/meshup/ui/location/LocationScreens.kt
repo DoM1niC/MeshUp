@@ -28,10 +28,11 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.ShareLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -87,6 +88,7 @@ private fun liveDurationLabel(ms: Long): String {
 }
 
 /** „Standort senden": aktueller Standort oder Live-Standort für einen Chat. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SendLocationScreen(conversationId: String) {
     val container = LocalContainer.current
@@ -145,7 +147,7 @@ fun SendLocationScreen(conversationId: String) {
                         listOf(MapMarker("me", loc.latitude, loc.longitude, stringResource(R.string.loc_you), own = true)),
                         Modifier.fillMaxSize(),
                     )
-                    loading -> CircularProgressIndicator()
+                    loading -> LoadingIndicator()
                     !provider.isEnabled() -> Hint(stringResource(R.string.loc_services_off), stringResource(R.string.loc_turn_on)) {
                         runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                     }

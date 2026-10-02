@@ -9,8 +9,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
@@ -25,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -55,6 +60,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -66,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -796,23 +803,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     }
                 }
 
-                preparing?.let { p ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(start = 16.dp, end = 4.dp, top = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.chat_preparing_progress, p.label, (p.progress * 100).toInt()), style = MaterialTheme.typography.bodySmall)
-                            androidx.compose.material3.LinearProgressIndicator(
-                                progress = { p.progress },
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
-                                color = colors.unreadBadge,
-                            )
-                        }
-                        IconButton(onClick = { vm.cancelPreparing() }) { Icon(Icons.Filled.Close, stringResource(R.string.chat_cancel)) }
+                // Fortschritt beim Vorbereiten über dem Eingabefeld, mit Bewegung ein- und ausgeblendet;
+                // beim Ausblenden bleibt der letzte Stand stehen, bis die Karte weg ist.
+                val preparingTransition = updateTransition(preparing, label = "preparing")
+                preparingTransition.AnimatedVisibility(
+                    visible = { it != null },
+                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                ) {
+                    (preparingTransition.targetState ?: preparingTransition.currentState)?.let { p ->
+                        PreparingCard(p, onCancel = { vm.cancelPreparing() })
                     }
                 }
                 when {
@@ -1206,6 +1206,54 @@ private fun BottomNotice(text: String, onClick: () -> Unit) {
             .navigationBarsPadding()
             .padding(16.dp),
     )
+}
+
+/**
+ * Fortschritt beim Vorbereiten (Video komprimieren, Datei verschlüsseln …) als Karte über dem
+ * Eingabefeld: oben Schritt und Prozent, darunter die wellige M3-Expressive-Leiste, rechts Abbrechen.
+ */
+@Composable
+private fun PreparingCard(p: ChatViewModel.Preparing, onCancel: () -> Unit) {
+    val colors = MeshTheme.chat
+    // Sprünge zwischen den Meldungen weich nachziehen; die Welle läuft dabei weiter.
+    val progress by animateFloatAsState(p.progress.coerceIn(0f, 1f), WavyProgressIndicatorDefaults.ProgressAnimationSpec, label = "preparing")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 6.dp, end = 6.dp, top = 6.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.inputBar)
+            .padding(start = 18.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    p.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    stringResource(R.string.chat_preparing_percent, (p.progress * 100).toInt()),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.unreadBadge,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            LinearWavyProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth(),
+                color = colors.unreadBadge,
+            )
+        }
+        IconButton(onClick = onCancel) {
+            Icon(Icons.Filled.Close, stringResource(R.string.chat_cancel), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable

@@ -39,10 +39,11 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -116,6 +117,7 @@ private enum class EditMode { NONE, TEXT, DRAW }
  * vergrößern und drehen, zum Löschen auf den Papierkorb ziehen), Zeichnen mit Farben und Emojis.
  * Beim Senden wird alles ins Foto bzw. ins Video eingebrannt.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StoryEditorScreen(uriString: String, video: Boolean) {
     val container = LocalContainer.current
@@ -177,7 +179,7 @@ fun StoryEditorScreen(uriString: String, video: Boolean) {
     ) {
         val ratio = aspect
         if (ratio == null) {
-            CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
+            LoadingIndicator(color = Color.White, modifier = Modifier.align(Alignment.Center))
         } else {
             Box(
                 Modifier

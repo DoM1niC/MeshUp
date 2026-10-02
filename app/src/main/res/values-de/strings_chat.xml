@@ -78,7 +78,7 @@
     <string name="chat_hold_to_record">Halte gedrückt, um eine Sprachnachricht aufzunehmen</string>
     <string name="chat_clip_label">Nachricht</string>
     <string name="chat_scroll_to_bottom">Nach unten</string>
-    <string name="chat_preparing_progress">%1$s … %2$d %%</string>
+    <string name="chat_preparing_percent">%1$d %%</string>
     <string name="chat_voice_message_duration">Sprachnachricht (%1$s)</string>
 
     <!-- Chat: Anhänge -->

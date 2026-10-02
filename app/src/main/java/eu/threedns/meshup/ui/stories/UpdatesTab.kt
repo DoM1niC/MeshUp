@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,9 +31,11 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,12 +112,13 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box {
-                    if (mine.isEmpty()) {
-                        Avatar(profile.avatarPath, 56.dp, name = profile.name, colorKey = vm.myKey)
-                    } else {
-                        StoryRingAvatar(profile.avatarPath, profile.name, vm.myKey, mine.map { true }, 56.dp, own = true)
+                    val upload = uploading
+                    when {
+                        upload != null -> UploadRingAvatar(profile.avatarPath, profile.name, vm.myKey, upload, 56.dp)
+                        mine.isEmpty() -> Avatar(profile.avatarPath, 56.dp, name = profile.name, colorKey = vm.myKey)
+                        else -> StoryRingAvatar(profile.avatarPath, profile.name, vm.myKey, mine.map { true }, 56.dp, own = true)
                     }
-                    if (mine.isEmpty()) {
+                    if (mine.isEmpty() && upload == null) {
                         Box(
                             Modifier
                                 .align(Alignment.BottomEnd)
@@ -225,6 +230,26 @@ fun StoryRingAvatar(path: String?, name: String?, colorKey: String, seen: List<B
             }
         }
         Avatar(path, size - 8.dp, name = name, colorKey = colorKey)
+    }
+}
+
+/**
+ * Eigenes Profilbild, während ein Video-Status umkodiert wird: der Fortschritt als welliger
+ * M3-Expressive-Ring. Das Bild wird kleiner, damit die Wellen nicht hineinragen.
+ */
+@Composable
+private fun UploadRingAvatar(path: String?, name: String?, colorKey: String, progress: Float, size: Dp) {
+    val animated by animateFloatAsState(progress.coerceIn(0f, 1f), WavyProgressIndicatorDefaults.ProgressAnimationSpec, label = "upload")
+    val stroke = with(LocalDensity.current) { remember(this) { Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round) } }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        CircularWavyProgressIndicator(
+            progress = { animated },
+            modifier = Modifier.matchParentSize(),
+            color = MeshTheme.accent.a500,
+            stroke = stroke,
+            trackStroke = stroke,
+        )
+        Avatar(path, size - 16.dp, name = name, colorKey = colorKey)
     }
 }
 

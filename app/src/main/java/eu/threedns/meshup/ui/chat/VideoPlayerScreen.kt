@@ -29,10 +29,11 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHost
@@ -105,6 +106,7 @@ private fun speedLabel(speed: Float) = "%.1fx".format(java.util.Locale.getDefaul
 fun VideoPlayerScreen(fileId: String, title: String, messageId: String? = null) = VideoPlayerContent(fileId, title, messageId, active = true)
 
 /** Der Player als Seite; in der Lightbox spielt nur die gerade gezeigte Seite ([active]). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active: Boolean) {
     val container = LocalContainer.current
@@ -286,7 +288,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                 },
         )
         if (buffering && playing) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center).size(56.dp), color = accent.a300, strokeWidth = 3.dp)
+            LoadingIndicator(Modifier.align(Alignment.Center).size(56.dp), color = accent.a300)
         }
         AnimatedVisibility(controls && !(buffering && playing), enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
             Box(
@@ -336,9 +338,11 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                     },
                 )
                 if (loading) {
-                    LinearProgressIndicator(
+                    LinearWavyProgressIndicator(
                         progress = { s!!.haveCount.toFloat() / s.chunkCount.coerceAtLeast(1) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                         color = accent.a400,
                         trackColor = Color.White.copy(alpha = 0.2f),
                     )

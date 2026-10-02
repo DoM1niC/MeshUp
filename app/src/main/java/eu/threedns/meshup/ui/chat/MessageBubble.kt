@@ -38,7 +38,9 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,6 +59,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -1163,11 +1167,12 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
                 if (m.text.isNullOrBlank()) MessageMeta(row, onImage = true)
             }
             if (downloading && video) {
-                androidx.compose.material3.LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     color = colors.unreadBadge,
                     trackColor = Color.White.copy(alpha = 0.2f),
                 )
@@ -1232,11 +1237,14 @@ private fun ProgressButton(downloading: Boolean, fraction: Float, onClick: () ->
         contentAlignment = Alignment.Center,
     ) {
         if (downloading) {
-            androidx.compose.material3.CircularProgressIndicator(
+            // Wellenring wie bei M3 Expressive, schlank genug für die Sprechblase.
+            val stroke = with(LocalDensity.current) { remember(this) { Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round) } }
+            CircularWavyProgressIndicator(
                 progress = { fraction.coerceAtLeast(0.02f) },
                 color = MeshTheme.chat.unreadBadge,
                 trackColor = tint.copy(alpha = 0.25f),
-                strokeWidth = 3.dp,
+                stroke = stroke,
+                trackStroke = stroke,
                 modifier = Modifier.size(40.dp),
             )
             Icon(Icons.Filled.Close, stringResource(R.string.chat_download_pause), tint = tint, modifier = Modifier.size(20.dp))

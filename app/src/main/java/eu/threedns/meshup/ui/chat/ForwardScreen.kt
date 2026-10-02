@@ -23,9 +23,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -66,6 +67,7 @@ import eu.threedns.meshup.util.Strings
 private data class Target(val id: String, val title: String, val subtitle: String, val avatar: String?, val group: Boolean)
 
 /** „Weiterleiten an …": Chats und Kontakte auswählen, dann alles auf einmal senden. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ForwardScreen(messageIds: List<String>, from: String?) {
     val container = LocalContainer.current
@@ -185,7 +187,7 @@ fun ForwardScreen(messageIds: List<String>, from: String?) {
                             contentAlignment = Alignment.Center,
                         ) {
                             if (sending) {
-                                CircularProgressIndicator(Modifier.size(24.dp), color = colors.onSendButton, strokeWidth = 2.dp)
+                                LoadingIndicator(Modifier.size(32.dp), color = colors.onSendButton)
                             } else {
                                 Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = colors.onSendButton)
                             }

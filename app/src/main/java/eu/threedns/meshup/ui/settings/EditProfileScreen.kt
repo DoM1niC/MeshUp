@@ -11,9 +11,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -38,6 +39,7 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditProfileScreen() {
     val container = LocalContainer.current
@@ -60,7 +62,7 @@ fun EditProfileScreen() {
                 title = { Text(stringResource(R.string.settings_profile)) },
                 actions = {
                     if (saving) {
-                        CircularProgressIndicator(Modifier.padding(12.dp))
+                        LoadingIndicator(Modifier.padding(horizontal = 8.dp))
                     } else {
                         TextButton(enabled = name.isNotBlank(), onClick = {
                             saving = true

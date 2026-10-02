@@ -36,9 +36,10 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -465,6 +466,7 @@ fun storyFont(font: Int): FontFamily = when (font) {
 }
 
 /** Videostatus über die P2P-Datei (streamt schon beim Laden); meldet Fortschritt und Ende. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StoryVideo(story: StoryEntity, paused: Boolean, onProgress: (Float) -> Unit, onEnd: () -> Unit) {
     val context = LocalContext.current
@@ -530,7 +532,7 @@ private fun StoryVideo(story: StoryEntity, paused: Boolean, onProgress: (Float) 
         )
         if (buffering) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Color.White)
+                LoadingIndicator(color = Color.White)
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.story_loading_video), color = Color.White)
             }
