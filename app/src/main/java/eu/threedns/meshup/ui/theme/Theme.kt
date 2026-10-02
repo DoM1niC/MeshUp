@@ -1,6 +1,7 @@
 package eu.threedns.meshup.ui.theme
 
 import android.app.Activity
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
@@ -21,6 +22,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ThemeMode
 
 /** Farben, die Material 3 nicht abdeckt: Chat-Hintergrund, Sprechblasen, Häkchen … */
@@ -113,19 +115,22 @@ fun accentPalette(seed: Color): AccentPalette {
     )
 }
 
+/** Voreinstellung für die Akzentfarbe: Name als Text-Ressource, Farbe als ARGB (0 = 3DNS-Blau). */
+data class AccentPreset(@StringRes val label: Int, val argb: Int)
+
 /** Voreinstellungen für die Akzentfarbe (0 = 3DNS-Blau). */
-val ACCENT_PRESETS: List<Pair<String, Int>> = listOf(
-    "3DNS-Blau" to 0,
-    "Türkis" to 0xFF00897B.toInt(),
-    "Grün" to 0xFF2E7D32.toInt(),
-    "Limette" to 0xFF7CB342.toInt(),
-    "Gelb" to 0xFFF9A825.toInt(),
-    "Orange" to 0xFFEF6C00.toInt(),
-    "Rot" to 0xFFD32F2F.toInt(),
-    "Pink" to 0xFFD81B60.toInt(),
-    "Lila" to 0xFF7B1FA2.toInt(),
-    "Indigo" to 0xFF3949AB.toInt(),
-    "Graphit" to 0xFF546E7A.toInt(),
+val ACCENT_PRESETS: List<AccentPreset> = listOf(
+    AccentPreset(R.string.settings_accent_azure, 0),
+    AccentPreset(R.string.settings_accent_teal, 0xFF00897B.toInt()),
+    AccentPreset(R.string.settings_accent_green, 0xFF2E7D32.toInt()),
+    AccentPreset(R.string.settings_accent_lime, 0xFF7CB342.toInt()),
+    AccentPreset(R.string.settings_accent_yellow, 0xFFF9A825.toInt()),
+    AccentPreset(R.string.settings_accent_orange, 0xFFEF6C00.toInt()),
+    AccentPreset(R.string.settings_accent_red, 0xFFD32F2F.toInt()),
+    AccentPreset(R.string.settings_accent_pink, 0xFFD81B60.toInt()),
+    AccentPreset(R.string.settings_accent_purple, 0xFF7B1FA2.toInt()),
+    AccentPreset(R.string.settings_accent_indigo, 0xFF3949AB.toInt()),
+    AccentPreset(R.string.settings_accent_graphite, 0xFF546E7A.toInt()),
 )
 
 private val SenderNamesLight = listOf(

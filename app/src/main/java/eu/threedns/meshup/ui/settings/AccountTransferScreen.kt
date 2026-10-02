@@ -55,17 +55,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.AccountBackup
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,7 +122,7 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                 password = ""
                 repeat = ""
             }.onFailure {
-                snackbar.showSnackbar("Export fehlgeschlagen: ${it.message}")
+                snackbar.showSnackbar(Strings.get(R.string.settings_transfer_export_failed, it.message.toString()))
             }
             secret.fill(' ')
             progress = null
@@ -132,6 +136,7 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
         }
     }
 
+    val restoreFailed = stringResource(R.string.settings_transfer_restore_failed)
     fun restore(uri: Uri) {
         val secret = importPassword.toCharArray()
         importing = 0L
@@ -147,7 +152,7 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                 importUri = null
                 restored = it
             }.onFailure {
-                importError = it.message ?: "Wiederherstellen fehlgeschlagen"
+                importError = it.message ?: restoreFailed
             }
             secret.fill(' ')
             importing = null
@@ -157,8 +162,8 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
-                title = { Text(if (restoreOnly) "Konto wiederherstellen" else "Konto übertragen") },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) } },
+                title = { Text(stringResource(if (restoreOnly) R.string.settings_transfer_restore_title else R.string.settings_transfer_account)) },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -178,13 +183,12 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Outlined.PhonelinkSetup, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(48.dp)) }
             Text(
-                "Auf ein neues Gerät umziehen",
+                stringResource(R.string.settings_transfer_headline),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(top = 16.dp),
             )
             Text(
-                "Dein Konto ist dein Schlüssel – es liegt nur auf diesem Gerät. Für den Umzug packt MeshUp Schlüssel, " +
-                    "Kontakte, Gruppen, Chats und auf Wunsch Medien in eine Datei, verschlüsselt mit deinem Passwort.",
+                stringResource(R.string.settings_transfer_intro),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -192,27 +196,27 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
             )
 
             if (!restoreOnly) {
-                SectionTitle("Exportieren")
+                SectionTitle(stringResource(R.string.settings_transfer_export))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Fotos, Videos und Dateien mitnehmen", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.settings_transfer_include_media), style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            size?.let { "Etwa ${Format.bytes(it)}" } ?: "Größe wird berechnet …",
+                            size?.let { stringResource(R.string.settings_transfer_size_estimate, Format.bytes(it)) } ?: stringResource(R.string.settings_transfer_size_calculating),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     Switch(checked = includeMedia, onCheckedChange = { includeMedia = it }, enabled = progress == null)
                 }
-                PasswordField("Passwort", password, show, { show = !show }, enabled = progress == null) { password = it }
-                PasswordField("Passwort wiederholen", repeat, show, { show = !show }, enabled = progress == null) { repeat = it }
+                PasswordField(stringResource(R.string.settings_transfer_password), password, show, { show = !show }, enabled = progress == null) { password = it }
+                PasswordField(stringResource(R.string.settings_transfer_password_repeat), repeat, show, { show = !show }, enabled = progress == null) { repeat = it }
                 val tooShort = password.isNotEmpty() && password.length < AccountBackup.MIN_PASSWORD
                 val mismatch = repeat.isNotEmpty() && repeat != password
                 Text(
                     when {
-                        tooShort -> "Mindestens ${AccountBackup.MIN_PASSWORD} Zeichen"
-                        mismatch -> "Die Passwörter stimmen nicht überein"
-                        else -> "Ohne das Passwort lässt sich die Datei nicht öffnen – auch nicht von uns. Gut merken!"
+                        tooShort -> pluralStringResource(R.plurals.settings_transfer_password_too_short, AccountBackup.MIN_PASSWORD, AccountBackup.MIN_PASSWORD)
+                        mismatch -> stringResource(R.string.settings_transfer_password_mismatch)
+                        else -> stringResource(R.string.settings_transfer_password_hint)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (tooShort || mismatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -221,7 +225,7 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                 val p = progress
                 if (p != null) {
                     LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp))
-                    Text("Wird verschlüsselt … ${(p * 100).toInt()} %", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.settings_transfer_encrypting, (p * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
                 } else {
                     Button(
                         onClick = {
@@ -232,18 +236,14 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(containerColor = MeshTheme.chat.sendButton, contentColor = MeshTheme.chat.onSendButton),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).height(48.dp),
-                    ) { Text("Konto exportieren", fontWeight = FontWeight.SemiBold) }
+                    ) { Text(stringResource(R.string.settings_transfer_export_button), fontWeight = FontWeight.SemiBold) }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
 
-            SectionTitle("Wiederherstellen")
+            SectionTitle(stringResource(R.string.settings_transfer_restore))
             Text(
-                if (restoreOnly) {
-                    "Wähle die exportierte Datei von deinem alten Gerät und gib das Passwort ein."
-                } else {
-                    "Ersetzt das Konto auf diesem Gerät durch das aus der Datei – mit allen Chats."
-                },
+                stringResource(if (restoreOnly) R.string.settings_transfer_restore_only_info else R.string.settings_transfer_restore_info),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
@@ -253,13 +253,12 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                 enabled = importing == null,
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).height(48.dp),
-            ) { Text("Datei wählen …") }
+            ) { Text(stringResource(R.string.settings_transfer_choose_file)) }
             Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Verschlüsselt mit Argon2id und ChaCha20-Poly1305. Die Datei verlässt dein Gerät nur, wenn du sie selbst " +
-                        "kopierst – per Kabel, Cloud oder Nearby Share.",
+                    stringResource(R.string.settings_transfer_security_info),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -270,61 +269,58 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
     importUri?.let { uri ->
         AlertDialog(
             onDismissRequest = { if (importing == null) importUri = null },
-            title = { Text("Passwort der Kontodatei") },
+            title = { Text(stringResource(R.string.settings_transfer_file_password)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = importPassword,
                         onValueChange = { importPassword = it },
-                        label = { Text("Passwort") },
+                        label = { Text(stringResource(R.string.settings_transfer_password)) },
                         singleLine = true,
                         enabled = importing == null,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
-                    importing?.let { Text("Wird entschlüsselt … ${Format.bytes(it)}", style = MaterialTheme.typography.bodySmall) }
+                    importing?.let { Text(stringResource(R.string.settings_transfer_decrypting, Format.bytes(it)), style = MaterialTheme.typography.bodySmall) }
                     importError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     if (!restoreOnly) {
                         Row(verticalAlignment = Alignment.Top) {
                             Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Das Konto auf diesem Gerät wird dabei ersetzt.", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.settings_transfer_replace_warning), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { restore(uri) }, enabled = importing == null && importPassword.isNotEmpty()) { Text("Wiederherstellen") }
+                TextButton(onClick = { restore(uri) }, enabled = importing == null && importPassword.isNotEmpty()) { Text(stringResource(R.string.settings_transfer_restore)) }
             },
-            dismissButton = { TextButton(onClick = { importUri = null }, enabled = importing == null) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { importUri = null }, enabled = importing == null) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
     exported?.let { bytes ->
         AlertDialog(
             onDismissRequest = { exported = null },
-            title = { Text("Konto exportiert") },
-            text = {
-                Text(
-                    "Die Datei (${Format.bytes(bytes)}) ist gespeichert. Auf dem neuen Gerät: MeshUp installieren, beim Start " +
-                        "„Konto wiederherstellen“ wählen, Datei öffnen und das Passwort eingeben.\n\n" +
-                        "Nutze MeshUp danach nicht mehr auf diesem Gerät – sonst kommen Nachrichten nur auf einem der beiden an.",
-                )
-            },
-            confirmButton = { TextButton(onClick = { exported = null }) { Text("OK") } },
+            title = { Text(stringResource(R.string.settings_transfer_exported_title)) },
+            text = { Text(stringResource(R.string.settings_transfer_exported_text, Format.bytes(bytes))) },
+            confirmButton = { TextButton(onClick = { exported = null }) { Text(stringResource(R.string.settings_ok)) } },
         )
     }
     restored?.let { manifest ->
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Konto bereit") },
+            title = { Text(stringResource(R.string.settings_transfer_ready_title)) },
             text = {
+                val date = SimpleDateFormat(stringResource(R.string.settings_transfer_date_pattern), Locale.getDefault()).format(Date(manifest.createdAt))
                 Text(
-                    "Das Konto von „${manifest.name.ifBlank { "dir" }}“ vom " +
-                        "${SimpleDateFormat("d. MMMM yyyy, HH:mm", Locale.GERMANY).format(Date(manifest.createdAt))} " +
-                        "wird übernommen. MeshUp startet dafür neu.",
+                    if (manifest.name.isBlank()) {
+                        stringResource(R.string.settings_transfer_ready_text_own, date)
+                    } else {
+                        stringResource(R.string.settings_transfer_ready_text, manifest.name, date)
+                    },
                 )
             },
-            confirmButton = { TextButton(onClick = { restartApp(context) }) { Text("Neu starten") } },
+            confirmButton = { TextButton(onClick = { restartApp(context) }) { Text(stringResource(R.string.settings_transfer_restart)) } },
         )
     }
 }
@@ -351,7 +347,7 @@ private fun PasswordField(label: String, value: String, show: Boolean, onToggle:
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         trailingIcon = {
             IconButton(onClick = onToggle) {
-                Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (show) "Verbergen" else "Anzeigen")
+                Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, stringResource(if (show) R.string.settings_transfer_hide_password else R.string.settings_transfer_show_password))
             }
         },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),

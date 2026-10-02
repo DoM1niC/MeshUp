@@ -43,9 +43,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.AppSettings
 import eu.threedns.meshup.ui.components.CropShape
 import eu.threedns.meshup.ui.components.chatWallpaper
@@ -65,7 +67,7 @@ fun ThemeColorSection(settings: AppSettings, scope: CoroutineScope) {
     val s = LocalContainer.current.settings
     val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     var custom by remember { mutableStateOf(false) }
-    SectionHeader("Farbe")
+    SectionHeader(stringResource(R.string.settings_color))
     Row(
         Modifier
             .fillMaxWidth()
@@ -74,9 +76,9 @@ fun ThemeColorSection(settings: AppSettings, scope: CoroutineScope) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Farben vom System", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.settings_dynamic_color), style = MaterialTheme.typography.bodyLarge)
             Text(
-                if (dynamicAvailable) "Passend zu deinem Hintergrundbild (Material You)" else "Ab Android 12",
+                stringResource(if (dynamicAvailable) R.string.settings_dynamic_color_summary else R.string.settings_dynamic_color_unavailable),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -93,11 +95,11 @@ fun ThemeColorSection(settings: AppSettings, scope: CoroutineScope) {
     ) {
         ACCENT_PRESETS.forEach { (label, argb) ->
             val color = if (argb == 0) Azure.A500 else Color(argb)
-            Swatch(color, selected = enabled && settings.accentColor == argb, enabled = enabled, label = label) {
+            Swatch(color, selected = enabled && settings.accentColor == argb, enabled = enabled, label = stringResource(label)) {
                 scope.launch { s.setAccentColor(argb) }
             }
         }
-        val isCustom = settings.accentColor != 0 && ACCENT_PRESETS.none { it.second == settings.accentColor }
+        val isCustom = settings.accentColor != 0 && ACCENT_PRESETS.none { it.argb == settings.accentColor }
         Box(
             Modifier
                 .size(44.dp)
@@ -106,10 +108,10 @@ fun ThemeColorSection(settings: AppSettings, scope: CoroutineScope) {
                 .then(if (isCustom && enabled) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
                 .clickable(enabled = enabled) { custom = true },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Outlined.Colorize, "Eigene Farbe", tint = Color.White) }
+        ) { Icon(Icons.Outlined.Colorize, stringResource(R.string.settings_custom_color), tint = Color.White) }
     }
     Text(
-        if (enabled) "Akzent für Knöpfe, eigene Sprechblasen, Häkchen und Hervorhebungen." else "Mit Farben vom System richtet sich der Akzent nach deinem Hintergrundbild.",
+        stringResource(if (enabled) R.string.settings_accent_info else R.string.settings_accent_dynamic_info),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
@@ -152,7 +154,7 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
     val color = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Eigene Farbe") },
+        title = { Text(stringResource(R.string.settings_custom_color)) },
         text = {
             Column {
                 Box(
@@ -162,9 +164,9 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
                         .clip(RoundedCornerShape(16.dp))
                         .background(color),
                     contentAlignment = Alignment.Center,
-                ) { Text("Vorschau", color = if (color.luminance() > 0.5f) Color.Black else Color.White, fontWeight = FontWeight.SemiBold) }
+                ) { Text(stringResource(R.string.settings_color_preview), color = if (color.luminance() > 0.5f) Color.Black else Color.White, fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.height(16.dp))
-                Text("Farbton", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.settings_color_hue), style = MaterialTheme.typography.labelLarge)
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -173,14 +175,14 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
                         .background(Brush.horizontalGradient((0..6).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 60f, 1f, 1f))) })),
                 )
                 Slider(value = hue, onValueChange = { hue = it }, valueRange = 0f..359f)
-                Text("Sättigung", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.settings_color_saturation), style = MaterialTheme.typography.labelLarge)
                 Slider(value = sat, onValueChange = { sat = it }, valueRange = 0.3f..1f)
-                Text("Helligkeit", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.settings_color_brightness), style = MaterialTheme.typography.labelLarge)
                 Slider(value = value, onValueChange = { value = it }, valueRange = 0.35f..0.95f)
             }
         },
-        confirmButton = { TextButton(onClick = { onPick(color) }) { Text("Übernehmen") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+        confirmButton = { TextButton(onClick = { onPick(color) }) { Text(stringResource(R.string.settings_apply)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_cancel)) } },
     )
 }
 
@@ -195,7 +197,7 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
             s.setWallpaper(path)
         }
     }
-    SectionHeader("Chat-Hintergrund")
+    SectionHeader(stringResource(R.string.settings_wallpaper))
     val image = rememberLocalImage(settings.wallpaperPath, 900)
     val colors = MeshTheme.chat
     // Vorschau mit zwei Sprechblasen auf dem gewählten Hintergrund.
@@ -209,12 +211,12 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
     ) {
         Column(Modifier.padding(14.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "Hallo! 👋",
+                stringResource(R.string.settings_wallpaper_preview_incoming),
                 color = colors.onBubble,
                 modifier = Modifier.background(colors.bubbleIn, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
             )
             Text(
-                "So sieht dein Chat aus",
+                stringResource(R.string.settings_wallpaper_preview_outgoing),
                 color = colors.onBubble,
                 modifier = Modifier
                     .align(Alignment.End)
@@ -224,7 +226,7 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedButton(onClick = { picker.pick(CropShape.WALLPAPER) }, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) { Text("Bild wählen") }
+        OutlinedButton(onClick = { picker.pick(CropShape.WALLPAPER) }, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) { Text(stringResource(R.string.settings_wallpaper_choose)) }
         if (settings.wallpaperPath != null) {
             OutlinedButton(
                 onClick = {
@@ -235,7 +237,7 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
                 },
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f),
-            ) { Text("Standard") }
+            ) { Text(stringResource(R.string.settings_default)) }
         }
     }
     if (settings.wallpaperPath == null) {
@@ -246,11 +248,11 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Muster anzeigen", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.settings_wallpaper_pattern), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Switch(checked = settings.wallpaperPattern, onCheckedChange = { scope.launch { s.setWallpaperPattern(it) } })
         }
     } else {
-        Text("Abdunkeln im dunklen Design: ${settings.wallpaperDim} %", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
+        Text(stringResource(R.string.settings_wallpaper_dim, settings.wallpaperDim), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
         var dim by remember(settings.wallpaperDim) { mutableFloatStateOf(settings.wallpaperDim.toFloat()) }
         Slider(
             value = dim,

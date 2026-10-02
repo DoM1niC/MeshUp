@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -108,12 +109,10 @@ private fun Welcome(onNext: () -> Unit) {
             Image(painterResource(R.drawable.ic_launcher_foreground), null, modifier = Modifier.size(200.dp))
         }
         Spacer(Modifier.height(32.dp))
-        Text("Willkommen bei MeshUp", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.onboarding_welcome_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         Text(
-            "Chatten, Sprachnachrichten und Anrufe — direkt von Gerät zu Gerät über WLAN und Bluetooth. " +
-                "Kein Server, keine Telefonnummer, kein Konto. Wenn jemand nicht in Reichweite ist, tragen " +
-                "andere MeshUp-Geräte deine verschlüsselte Nachricht weiter.",
+            stringResource(R.string.onboarding_welcome_text),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -121,19 +120,19 @@ private fun Welcome(onNext: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Lock, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(6.dp))
-            Text("Ende-zu-Ende-verschlüsselt mit dem Noise-Protokoll", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.onboarding_encryption), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(48.dp))
         Button(
             onClick = onNext,
             colors = ButtonDefaults.buttonColors(containerColor = colors.fab, contentColor = colors.onFab),
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Los geht's", fontSize = 16.sp) }
+        ) { Text(stringResource(R.string.onboarding_start), fontSize = 16.sp) }
         val nav = eu.threedns.meshup.ui.nav.LocalNavigator.current
         androidx.compose.material3.TextButton(
             onClick = { nav.open(eu.threedns.meshup.ui.nav.AccountTransfer(restoreOnly = true)) },
             modifier = Modifier.padding(top = 8.dp),
-        ) { Text("Konto von einem anderen Gerät wiederherstellen") }
+        ) { Text(stringResource(R.string.onboarding_restore)) }
     }
 }
 
@@ -153,10 +152,10 @@ private fun ProfileStep(onNext: () -> Unit) {
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Profil", style = MaterialTheme.typography.headlineSmall, color = colors.title, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.onboarding_profile_title), style = MaterialTheme.typography.headlineSmall, color = colors.title, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Gib deinen Namen ein und wähle optional ein Profilbild. Ein Banner kannst du später in den Einstellungen festlegen.",
+            stringResource(R.string.onboarding_profile_text),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -173,14 +172,14 @@ private fun ProfileStep(onNext: () -> Unit) {
             if (preview != null) {
                 Image(preview, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                Icon(Icons.Filled.CameraAlt, "Profilbild wählen", tint = colors.onAvatarPlaceholder, modifier = Modifier.size(40.dp))
+                Icon(Icons.Filled.CameraAlt, stringResource(R.string.onboarding_profile_photo), tint = colors.onAvatarPlaceholder, modifier = Modifier.size(40.dp))
             }
         }
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(ChatRepository.MAX_NAME) },
-            label = { Text("Dein Name") },
+            label = { Text(stringResource(R.string.onboarding_name)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -196,7 +195,7 @@ private fun ProfileStep(onNext: () -> Unit) {
             },
             colors = ButtonDefaults.buttonColors(containerColor = colors.fab, contentColor = colors.onFab),
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Weiter", fontSize = 16.sp) }
+        ) { Text(stringResource(R.string.onboarding_next), fontSize = 16.sp) }
     }
 }
 
@@ -232,19 +231,19 @@ private fun PermissionStep() {
             .verticalScroll(rememberScrollState())
             .padding(32.dp),
     ) {
-        Text("Fast geschafft", style = MaterialTheme.typography.headlineSmall, color = colors.title, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.onboarding_permissions_title), style = MaterialTheme.typography.headlineSmall, color = colors.title, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Damit MeshUp ohne Server funktioniert, braucht die App ein paar Berechtigungen:",
+            stringResource(R.string.onboarding_permissions_text),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(24.dp))
-        PermissionRow(Icons.Outlined.Bluetooth, "Geräte in der Nähe", "Bluetooth LE, um Leute in Funkreichweite zu finden — auch ohne WLAN und Mobilfunk.")
-        PermissionRow(Icons.Outlined.WifiTethering, "WLAN", "Geräte im selben WLAN oder Hotspot werden automatisch gefunden.")
-        PermissionRow(Icons.Outlined.Notifications, "Benachrichtigungen", "Für neue Nachrichten und eingehende Anrufe.")
+        PermissionRow(Icons.Outlined.Bluetooth, stringResource(R.string.onboarding_permission_nearby), stringResource(R.string.onboarding_permission_nearby_text))
+        PermissionRow(Icons.Outlined.WifiTethering, stringResource(R.string.onboarding_permission_wifi), stringResource(R.string.onboarding_permission_wifi_text))
+        PermissionRow(Icons.Outlined.Notifications, stringResource(R.string.onboarding_permission_notifications), stringResource(R.string.onboarding_permission_notifications_text))
         Spacer(Modifier.height(16.dp))
         Text(
-            "Mikrofon und Kamera fragt MeshUp erst, wenn du eine Sprachnachricht aufnimmst, anrufst oder einen QR-Code scannst.",
+            stringResource(R.string.onboarding_permissions_later),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -253,7 +252,7 @@ private fun PermissionStep() {
             onClick = { launcher.launch(permissions) },
             colors = ButtonDefaults.buttonColors(containerColor = colors.fab, contentColor = colors.onFab),
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Erlauben und starten", fontSize = 16.sp) }
+        ) { Text(stringResource(R.string.onboarding_permissions_allow), fontSize = 16.sp) }
     }
 }
 

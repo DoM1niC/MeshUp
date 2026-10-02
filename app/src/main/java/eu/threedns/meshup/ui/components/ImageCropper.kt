@@ -2,6 +2,7 @@ package eu.threedns.meshup.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -48,13 +50,14 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import eu.threedns.meshup.R
 import eu.threedns.meshup.ui.theme.MeshTheme
 
-enum class CropShape(val aspect: Float, val circle: Boolean, val title: String) {
-    AVATAR(1f, true, "Profilbild zuschneiden"),
-    BANNER(3f, false, "Banner zuschneiden"),
+enum class CropShape(val aspect: Float, val circle: Boolean, @StringRes val title: Int) {
+    AVATAR(1f, true, R.string.crop_title_avatar),
+    BANNER(3f, false, R.string.crop_title_banner),
     /** Hochformat wie der Bildschirm (für den Chat-Hintergrund). */
-    WALLPAPER(0.5f, false, "Hintergrund zuschneiden"),
+    WALLPAPER(0.5f, false, R.string.crop_title_wallpaper),
 }
 
 /**
@@ -88,7 +91,7 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
             .navigationBarsPadding(),
     ) {
         Text(
-            shape.title,
+            stringResource(shape.title),
             color = Color.White,
             fontSize = 18.sp,
             modifier = Modifier.padding(16.dp),
@@ -162,7 +165,7 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
             }
         }
         Text(
-            "Ziehen zum Verschieben · Zwei Finger zum Zoomen",
+            stringResource(R.string.crop_hint),
             color = Color.White.copy(alpha = 0.7f),
             fontSize = 13.sp,
             modifier = Modifier
@@ -176,11 +179,11 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onCancel) { Text("Abbrechen", color = Color.White) }
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.crop_cancel), color = Color.White) }
             IconButton(onClick = {
                 bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(90f) }, true)
             }) {
-                Icon(Icons.AutoMirrored.Filled.RotateRight, "Drehen", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.crop_rotate), tint = Color.White)
             }
             TextButton(onClick = {
                 val f = frameRef.rect
@@ -194,7 +197,7 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
                 val sw = min((f.width / sc).roundToInt(), bitmap.width - sx).coerceAtLeast(1)
                 val sh = min((f.height / sc).roundToInt(), bitmap.height - sy).coerceAtLeast(1)
                 onDone(Bitmap.createBitmap(bitmap, sx, sy, sw, sh))
-            }) { Text("Fertig", color = MeshTheme.accent.a300) }
+            }) { Text(stringResource(R.string.crop_done), color = MeshTheme.accent.a300) }
         }
     }
 }

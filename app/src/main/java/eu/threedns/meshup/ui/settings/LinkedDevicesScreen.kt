@@ -66,12 +66,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
 import eu.threedns.meshup.desktop.DesktopPairing
 import eu.threedns.meshup.desktop.LinkedDesktop
 import eu.threedns.meshup.ui.components.Format
@@ -79,6 +82,7 @@ import eu.threedns.meshup.ui.components.QrScanner
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
 /**
@@ -118,8 +122,8 @@ fun LinkedDevicesScreen(pairUri: String?) {
             busy = false
             snackbar.showSnackbar(
                 result.fold(
-                    onSuccess = { "„$it“ ist jetzt verknüpft" },
-                    onFailure = { "Kopplung fehlgeschlagen: ${it.message ?: "Computer nicht erreichbar"}" },
+                    onSuccess = { Strings.get(R.string.settings_linked_paired, it) },
+                    onFailure = { Strings.get(R.string.settings_linked_pair_failed, it.message ?: Strings.get(R.string.settings_linked_unreachable)) },
                 ),
             )
         }
@@ -131,9 +135,9 @@ fun LinkedDevicesScreen(pairUri: String?) {
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = { if (scanning) scanning = false else nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
+                    IconButton(onClick = { if (scanning) scanning = false else nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) }
                 },
-                title = { Text(if (scanning) "QR-Code scannen" else "Verknüpfte Geräte") },
+                title = { Text(stringResource(if (scanning) R.string.settings_linked_scan_title else R.string.settings_linked_devices)) },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -147,13 +151,14 @@ fun LinkedDevicesScreen(pairUri: String?) {
                 contentAlignment = Alignment.Center,
             ) {
                 var invalid by remember { mutableStateOf<String?>(null) }
+                val invalidMessage = stringResource(R.string.settings_linked_invalid_code)
                 QrScanner(Modifier.fillMaxSize()) { text ->
                     val p = DesktopPairing.parse(text)
                     if (p != null) {
                         pairing = p
                     } else if (text != invalid) {
                         invalid = text
-                        scope.launch { snackbar.showSnackbar("Das ist kein Code von MeshUp Desktop") }
+                        scope.launch { snackbar.showSnackbar(invalidMessage) }
                     }
                 }
                 Box(
@@ -162,7 +167,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
                         .border(3.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(24.dp)),
                 )
                 Text(
-                    "Scanne den QR-Code in MeshUp Desktop auf deinem Computer.",
+                    stringResource(R.string.settings_linked_scan_hint),
                     color = Color.White,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
@@ -187,14 +192,13 @@ fun LinkedDevicesScreen(pairUri: String?) {
             Spacer(Modifier.height(20.dp))
             Text(
                 when (devices.size) {
-                    0 -> "Noch kein Gerät verknüpft"
-                    1 -> "1 Gerät verknüpft"
-                    else -> "${devices.size} Geräte verknüpft"
+                    0 -> stringResource(R.string.settings_linked_none)
+                    else -> pluralStringResource(R.plurals.settings_linked_count, devices.size, devices.size)
                 },
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                "Nutze MeshUp auf deinem Computer — die Chats bleiben auf diesem Handy.",
+                stringResource(R.string.settings_linked_intro),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -213,15 +217,15 @@ fun LinkedDevicesScreen(pairUri: String?) {
                 if (busy) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MeshTheme.chat.onSendButton)
                     Spacer(Modifier.width(12.dp))
-                    Text("Wird verknüpft …", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.settings_linked_linking), fontWeight = FontWeight.SemiBold)
                 } else {
-                    Text("Gerät hinzufügen", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.settings_linked_add), fontWeight = FontWeight.SemiBold)
                 }
             }
             if (devices.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "VERKNÜPFTE GERÄTE",
+                    stringResource(R.string.settings_linked_header),
                     style = MaterialTheme.typography.labelMedium,
                     letterSpacing = 0.8.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -230,7 +234,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
                         .padding(start = 20.dp, end = 20.dp, top = 8.dp),
                 )
                 Text(
-                    "Tippe auf ein Gerät, um es umzubenennen oder abzumelden.",
+                    stringResource(R.string.settings_linked_tap_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -244,9 +248,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
                 Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Verknüpfte Geräte können alle deine Chats lesen und in deinem Namen schreiben. Die Verbindung ist " +
-                        "Ende-zu-Ende-verschlüsselt (Noise) und läuft direkt über dein WLAN oder VPN, ohne Server. Du kannst " +
-                        "die Geräte jederzeit umbenennen oder abmelden.",
+                    stringResource(R.string.settings_linked_security_info),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -267,61 +269,62 @@ fun LinkedDevicesScreen(pairUri: String?) {
         AlertDialog(
             onDismissRequest = { confirm = null },
             icon = { Icon(Icons.Outlined.Computer, null) },
-            title = { Text("Mit „${p.name}“ verknüpfen?") },
-            text = { Text("Der Computer kann dann deine Chats lesen und in deinem Namen schreiben, solange er verknüpft ist.") },
+            title = { Text(stringResource(R.string.settings_linked_confirm_title, p.name)) },
+            text = { Text(stringResource(R.string.settings_linked_confirm_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
                     pairing = p
-                }) { Text("Verknüpfen") }
+                }) { Text(stringResource(R.string.settings_linked_link)) }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
     rename?.let { d ->
         var name by remember(d.key) { mutableStateOf(d.displayName) }
         AlertDialog(
             onDismissRequest = { rename = null },
-            title = { Text("Gerät umbenennen") },
+            title = { Text(stringResource(R.string.settings_linked_rename_title)) },
             text = {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(64) },
                     singleLine = true,
-                    label = { Text("Gerätename") },
-                    supportingText = { Text("Leer lassen für „${d.name}“") },
+                    label = { Text(stringResource(R.string.settings_linked_device_name)) },
+                    supportingText = { Text(stringResource(R.string.settings_linked_rename_hint, d.name)) },
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     rename = null
                     scope.launch { bridge.store.rename(d.key, name) }
-                }) { Text("Speichern") }
+                }) { Text(stringResource(R.string.settings_save)) }
             },
-            dismissButton = { TextButton(onClick = { rename = null }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { rename = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
     unlink?.let { d ->
         AlertDialog(
             onDismissRequest = { unlink = null },
-            title = { Text("„${d.displayName}“ abmelden?") },
-            text = { Text("Der Computer verliert den Zugriff auf deine Chats. Zum erneuten Verknüpfen scannst du den Code wieder.") },
+            title = { Text(stringResource(R.string.settings_linked_unlink_title, d.displayName)) },
+            text = { Text(stringResource(R.string.settings_linked_unlink_text)) },
             confirmButton = {
                 TextButton(onClick = {
                     unlink = null
                     details = null
                     scope.launch { bridge.unlink(d.key) }
-                }) { Text("Abmelden", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.settings_linked_log_out), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { unlink = null }) { Text("Abbrechen") } },
+            dismissButton = { TextButton(onClick = { unlink = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
 }
 
+@Composable
 private fun statusText(d: LinkedDesktop, online: Boolean): String = when {
-    online -> "Aktiv"
-    d.lastSeen > 0 -> "Zuletzt aktiv: ${Format.fullDateTime(d.lastSeen)}"
-    else -> "Noch nicht verbunden"
+    online -> stringResource(R.string.settings_linked_status_active)
+    d.lastSeen > 0 -> stringResource(R.string.settings_linked_status_last_active, Format.fullDateTime(d.lastSeen))
+    else -> stringResource(R.string.settings_linked_status_never)
 }
 
 @Composable
@@ -400,17 +403,17 @@ private fun DeviceSheet(device: LinkedDesktop, online: Boolean, onRename: () -> 
             )
             Spacer(Modifier.height(16.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DetailRow("Gemeldeter Name", device.name)
-                DetailRow("Verknüpft am", Format.fullDateTime(device.pairedAt))
-                device.addresses.firstOrNull()?.let { DetailRow("Zuletzt erreicht unter", it) }
-                DetailRow("Geräte-ID", device.discoveryId.chunked(4).joinToString(" "))
+                DetailRow(stringResource(R.string.settings_linked_reported_name), device.name)
+                DetailRow(stringResource(R.string.settings_linked_paired_at), Format.fullDateTime(device.pairedAt))
+                device.addresses.firstOrNull()?.let { DetailRow(stringResource(R.string.settings_linked_last_address), it) }
+                DetailRow(stringResource(R.string.settings_linked_device_id), device.discoveryId.chunked(4).joinToString(" "))
             }
             Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onRename, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f).height(48.dp)) {
                     Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Umbenennen")
+                    Text(stringResource(R.string.settings_linked_rename))
                 }
                 Button(
                     onClick = onUnlink,
@@ -423,7 +426,7 @@ private fun DeviceSheet(device: LinkedDesktop, online: Boolean, onRename: () -> 
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.Logout, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Abmelden")
+                    Text(stringResource(R.string.settings_linked_log_out))
                 }
             }
         }

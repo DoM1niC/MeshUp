@@ -27,8 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.ImageEdit
 import eu.threedns.meshup.ui.components.CropShape
@@ -54,8 +56,8 @@ fun EditProfileScreen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
-                title = { Text("Profil") },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) } },
+                title = { Text(stringResource(R.string.settings_profile)) },
                 actions = {
                     if (saving) {
                         CircularProgressIndicator(Modifier.padding(12.dp))
@@ -66,7 +68,7 @@ fun EditProfileScreen() {
                                 container.repository.updateProfile(name, about, avatar, banner)
                                 nav.back()
                             }
-                        }) { Text("Speichern") }
+                        }) { Text(stringResource(R.string.settings_save)) }
                     }
                 },
             )
@@ -91,24 +93,23 @@ fun EditProfileScreen() {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(ChatRepository.MAX_NAME) },
-                    label = { Text("Name") },
+                    label = { Text(stringResource(R.string.settings_profile_name)) },
                     singleLine = true,
-                    supportingText = { Text("Sehen alle, mit denen du verbunden bist — auch Geräte in der Nähe.") },
+                    supportingText = { Text(stringResource(R.string.settings_profile_name_info)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = about,
                     onValueChange = { about = it.take(ChatRepository.MAX_ABOUT) },
-                    label = { Text("Info") },
-                    placeholder = { Text("Hey, ich nutze MeshUp!") },
+                    label = { Text(stringResource(R.string.settings_profile_about)) },
+                    placeholder = { Text(stringResource(R.string.settings_profile_about_placeholder)) },
                     supportingText = { Text("${about.length}/${ChatRepository.MAX_ABOUT}") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Profilbild und Banner gehen Ende-zu-Ende-verschlüsselt an deine Kontakte. Wer sie und deine Info " +
-                        "sieht, legst du unter Einstellungen → Datenschutz fest.",
+                    stringResource(R.string.settings_profile_info),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

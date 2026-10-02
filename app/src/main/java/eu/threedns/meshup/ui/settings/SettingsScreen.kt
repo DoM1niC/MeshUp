@@ -60,12 +60,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ThemeMode
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.mesh.MeshService
@@ -79,6 +82,7 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.Privacy
 import eu.threedns.meshup.ui.nav.SettingsPage
+import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 import androidx.compose.material.icons.outlined.Computer
@@ -105,8 +109,8 @@ fun SettingsScreen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
-                title = { Text("Einstellungen") },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) } },
+                title = { Text(stringResource(R.string.settings_title)) },
             )
         },
     ) { padding ->
@@ -135,20 +139,20 @@ fun SettingsScreen() {
                     )
                 }
                 IconButton(onClick = { nav.open(AddContact(scan = false)) }) {
-                    Icon(Icons.Outlined.QrCode2, "Mein QR-Code", tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Outlined.QrCode2, stringResource(R.string.settings_my_qr_code), tint = MaterialTheme.colorScheme.primary)
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(4.dp))
-            CategoryRow(Icons.Outlined.Key, "Konto", "Kurz-ID, Schlüssel, Konto übertragen") { nav.open(SettingsPage(SettingsPages.ACCOUNT)) }
-            CategoryRow(Icons.Outlined.Lock, "Datenschutz", "Blockierte Kontakte, selbstlöschende Nachrichten") { nav.open(Privacy) }
-            CategoryRow(Icons.Outlined.Computer, "Verknüpfte Geräte", "MeshUp am Computer nutzen") { nav.open(LinkedDevices()) }
-            CategoryRow(Icons.AutoMirrored.Outlined.Chat, "Chats", "Eingabe, Medienqualität beim Senden") { nav.open(SettingsPage(SettingsPages.CHATS)) }
-            CategoryRow(Icons.Outlined.Palette, "Darstellung", "App-Design: Hell, Dunkel oder wie das System") { nav.open(SettingsPage(SettingsPages.APPEARANCE)) }
-            CategoryRow(Icons.Outlined.Notifications, "Benachrichtigungen", "Nachrichten-, Gruppen- und Anruftöne") { nav.open(SettingsPage(SettingsPages.NOTIFICATIONS)) }
-            CategoryRow(Icons.Outlined.Wifi, "Verbindungen", "WLAN, Bluetooth, im Hintergrund erreichbar") { nav.open(SettingsPage(SettingsPages.CONNECTIONS)) }
-            CategoryRow(Icons.Outlined.DataUsage, "Speicher und Daten", "Mesh-Weiterleitung, Speicher für andere") { nav.open(SettingsPage(SettingsPages.STORAGE)) }
-            CategoryRow(Icons.AutoMirrored.Outlined.HelpOutline, "Hilfe", "Über MeshUp, Version, Quelltext") { nav.open(SettingsPage(SettingsPages.HELP)) }
+            CategoryRow(Icons.Outlined.Key, stringResource(R.string.settings_account), stringResource(R.string.settings_account_summary)) { nav.open(SettingsPage(SettingsPages.ACCOUNT)) }
+            CategoryRow(Icons.Outlined.Lock, stringResource(R.string.settings_privacy), stringResource(R.string.settings_privacy_summary)) { nav.open(Privacy) }
+            CategoryRow(Icons.Outlined.Computer, stringResource(R.string.settings_linked_devices), stringResource(R.string.settings_linked_devices_summary)) { nav.open(LinkedDevices()) }
+            CategoryRow(Icons.AutoMirrored.Outlined.Chat, stringResource(R.string.settings_chats), stringResource(R.string.settings_chats_summary)) { nav.open(SettingsPage(SettingsPages.CHATS)) }
+            CategoryRow(Icons.Outlined.Palette, stringResource(R.string.settings_appearance), stringResource(R.string.settings_appearance_summary)) { nav.open(SettingsPage(SettingsPages.APPEARANCE)) }
+            CategoryRow(Icons.Outlined.Notifications, stringResource(R.string.settings_notifications), stringResource(R.string.settings_notifications_summary)) { nav.open(SettingsPage(SettingsPages.NOTIFICATIONS)) }
+            CategoryRow(Icons.Outlined.Wifi, stringResource(R.string.settings_connections), stringResource(R.string.settings_connections_summary)) { nav.open(SettingsPage(SettingsPages.CONNECTIONS)) }
+            CategoryRow(Icons.Outlined.DataUsage, stringResource(R.string.settings_storage), stringResource(R.string.settings_storage_summary)) { nav.open(SettingsPage(SettingsPages.STORAGE)) }
+            CategoryRow(Icons.AutoMirrored.Outlined.HelpOutline, stringResource(R.string.settings_help), stringResource(R.string.settings_help_summary)) { nav.open(SettingsPage(SettingsPages.HELP)) }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -159,19 +163,21 @@ fun SettingsScreen() {
 fun SettingsPageScreen(page: String) {
     val nav = LocalNavigator.current
     val snackbar = remember { SnackbarHostState() }
-    val title = when (page) {
-        SettingsPages.ACCOUNT -> "Konto"
-        SettingsPages.CHATS -> "Chats"
-        SettingsPages.APPEARANCE -> "Darstellung"
-        SettingsPages.NOTIFICATIONS -> "Benachrichtigungen"
-        SettingsPages.CONNECTIONS -> "Verbindungen"
-        SettingsPages.STORAGE -> "Speicher und Daten"
-        else -> "Hilfe"
-    }
+    val title = stringResource(
+        when (page) {
+            SettingsPages.ACCOUNT -> R.string.settings_account
+            SettingsPages.CHATS -> R.string.settings_chats
+            SettingsPages.APPEARANCE -> R.string.settings_appearance
+            SettingsPages.NOTIFICATIONS -> R.string.settings_notifications
+            SettingsPages.CONNECTIONS -> R.string.settings_connections
+            SettingsPages.STORAGE -> R.string.settings_storage
+            else -> R.string.settings_help
+        },
+    )
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) } },
                 title = { Text(title) },
             )
         },
@@ -206,27 +212,29 @@ private fun AccountPage(snackbar: SnackbarHostState) {
     fun copy(label: String, value: String) {
         scope.launch {
             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, value)))
-            snackbar.showSnackbar("$label kopiert")
+            snackbar.showSnackbar(Strings.get(R.string.settings_copied, label))
         }
     }
-    ClickRow(Icons.Outlined.Key, "Deine Kurz-ID", formatShortId(container.myShortId)) { copy("Kurz-ID", formatShortId(container.myShortId)) }
-    ClickRow(Icons.Outlined.QrCode2, "Mein QR-Code", "Zum Hinzufügen per Kamera oder NFC") { nav.open(AddContact(scan = false)) }
-    ClickRow(Icons.Outlined.PhonelinkSetup, "Konto übertragen", "Auf ein neues Gerät umziehen: als verschlüsselte Datei exportieren oder wiederherstellen") {
+    val shortIdLabel = stringResource(R.string.settings_short_id)
+    val keyLabel = stringResource(R.string.settings_key)
+    ClickRow(Icons.Outlined.Key, stringResource(R.string.settings_your_short_id), formatShortId(container.myShortId)) { copy(shortIdLabel, formatShortId(container.myShortId)) }
+    ClickRow(Icons.Outlined.QrCode2, stringResource(R.string.settings_my_qr_code), stringResource(R.string.settings_my_qr_code_summary)) { nav.open(AddContact(scan = false)) }
+    ClickRow(Icons.Outlined.PhonelinkSetup, stringResource(R.string.settings_transfer_account), stringResource(R.string.settings_transfer_account_summary)) {
         nav.open(eu.threedns.meshup.ui.nav.AccountTransfer())
     }
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { copy("Schlüssel", container.myKey) }
+            .clickable { copy(keyLabel, container.myKey) }
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
         Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(32.dp))
         Column {
-            Text("Öffentlicher Schlüssel", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.settings_public_key), style = MaterialTheme.typography.bodyLarge)
             Text(container.myKey.chunked(16).joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                "Deine Identität ist dieses Schlüsselpaar — es gibt kein Konto und keine Telefonnummer. Der private Schlüssel verlässt das Gerät nie.",
+                stringResource(R.string.settings_public_key_info),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
@@ -241,25 +249,27 @@ private fun ChatsPage() {
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var qualityDialog by remember { mutableStateOf(false) }
-    Header("Eingabe")
-    SwitchRow(Icons.Outlined.Sync, "Enter-Taste zum Senden", "Mit der Eingabetaste wird die Nachricht gesendet", settings.enterToSend) {
+    Header(stringResource(R.string.settings_chats_input))
+    SwitchRow(Icons.Outlined.Sync, stringResource(R.string.settings_enter_to_send), stringResource(R.string.settings_enter_to_send_summary), settings.enterToSend) {
         scope.launch { container.settings.setEnterToSend(it) }
     }
-    Header("Medien")
+    Header(stringResource(R.string.settings_chats_media))
     ClickRow(
         Icons.Outlined.DataUsage,
-        "Medienqualität beim Senden",
-        "Vorauswahl: " + (MediaQuality.entries.getOrNull(settings.mediaQuality)?.label ?: "Mittel") +
-            " — Videos behalten ihre Bildrate, die Bitrate wird passend berechnet",
+        stringResource(R.string.settings_media_quality),
+        stringResource(
+            R.string.settings_media_quality_summary,
+            mediaQualityLabel(MediaQuality.entries.getOrNull(settings.mediaQuality) ?: MediaQuality.MEDIUM),
+        ),
     ) { qualityDialog = true }
     if (qualityDialog) {
         ChoiceDialog(
-            "Medienqualität",
+            stringResource(R.string.settings_media_quality_dialog),
             listOf(
-                MediaQuality.LOW.ordinal to (MediaQuality.LOW.label + " — Fotos bis 1280 px, Videos 480p"),
-                MediaQuality.MEDIUM.ordinal to (MediaQuality.MEDIUM.label + " — Fotos bis 1600 px, Videos 720p"),
-                MediaQuality.HIGH.ordinal to (MediaQuality.HIGH.label + " — Fotos bis 2560 px, Videos 1080p"),
-                MediaQuality.ORIGINAL.ordinal to (MediaQuality.ORIGINAL.label + " — unverändert als P2P-Datei, mit allen Metadaten"),
+                MediaQuality.LOW.ordinal to stringResource(R.string.settings_media_quality_low_option, mediaQualityLabel(MediaQuality.LOW)),
+                MediaQuality.MEDIUM.ordinal to stringResource(R.string.settings_media_quality_medium_option, mediaQualityLabel(MediaQuality.MEDIUM)),
+                MediaQuality.HIGH.ordinal to stringResource(R.string.settings_media_quality_high_option, mediaQualityLabel(MediaQuality.HIGH)),
+                MediaQuality.ORIGINAL.ordinal to stringResource(R.string.settings_media_quality_original_option, mediaQualityLabel(MediaQuality.ORIGINAL)),
             ),
             settings.mediaQuality,
             onSelect = { scope.launch { container.settings.setMediaQuality(it) } },
@@ -268,13 +278,28 @@ private fun ChatsPage() {
     }
 }
 
+/** Name einer Medienqualität in den Einstellungen. */
+@Composable
+private fun mediaQualityLabel(quality: MediaQuality): String = stringResource(
+    when (quality) {
+        MediaQuality.LOW -> R.string.settings_media_quality_low
+        MediaQuality.MEDIUM -> R.string.settings_media_quality_medium
+        MediaQuality.HIGH -> R.string.settings_media_quality_high
+        MediaQuality.ORIGINAL -> R.string.settings_media_quality_original
+    },
+)
+
 @Composable
 private fun AppearancePage() {
     val container = LocalContainer.current
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    Header("App-Design")
-    listOf(ThemeMode.SYSTEM to "Wie das System", ThemeMode.LIGHT to "Hell", ThemeMode.DARK to "Dunkel").forEach { (mode, label) ->
+    Header(stringResource(R.string.settings_theme))
+    listOf(
+        ThemeMode.SYSTEM to R.string.settings_theme_system,
+        ThemeMode.LIGHT to R.string.settings_theme_light,
+        ThemeMode.DARK to R.string.settings_theme_dark,
+    ).forEach { (mode, label) ->
         Row(
             Modifier
                 .fillMaxWidth()
@@ -284,7 +309,7 @@ private fun AppearancePage() {
         ) {
             RadioButton(selected = settings.theme == mode, onClick = { scope.launch { container.settings.setTheme(mode) } })
             Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
         }
     }
     ThemeColorSection(settings, scope)
@@ -304,26 +329,26 @@ private fun NotificationsPage() {
         onPauseOrDispose { }
     }
     val s = container.settings
-    SwitchRow(Icons.Outlined.Notifications, "Benachrichtigungen", "Bei neuen Nachrichten, Reaktionen und Anrufen", settings.notifications) {
+    SwitchRow(Icons.Outlined.Notifications, stringResource(R.string.settings_notifications), stringResource(R.string.settings_notifications_enabled_summary), settings.notifications) {
         scope.launch { s.setNotifications(it) }
     }
     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    Header("Einzelchats")
+    Header(stringResource(R.string.settings_notifications_direct))
     ChannelRows(context, Notifier.CHANNEL_DIRECT, refresh)
-    PlainSwitch("Benachrichtigungen bei Reaktionen", "Benachrichtigungen bei Reaktionen auf von dir gesendete Nachrichten anzeigen", settings.reactionNotificationsDirect) {
+    PlainSwitch(stringResource(R.string.settings_reaction_notifications), stringResource(R.string.settings_reaction_notifications_summary), settings.reactionNotificationsDirect) {
         scope.launch { s.setReactionNotificationsDirect(it) }
     }
     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    Header("Gruppenchats")
+    Header(stringResource(R.string.settings_notifications_groups))
     ChannelRows(context, Notifier.CHANNEL_GROUPS, refresh)
-    PlainSwitch("Benachrichtigungen bei Reaktionen", "Benachrichtigungen bei Reaktionen auf von dir gesendete Nachrichten anzeigen", settings.reactionNotificationsGroup) {
+    PlainSwitch(stringResource(R.string.settings_reaction_notifications), stringResource(R.string.settings_reaction_notifications_summary), settings.reactionNotificationsGroup) {
         scope.launch { s.setReactionNotificationsGroup(it) }
     }
     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    Header("Anrufe")
+    Header(stringResource(R.string.settings_notifications_calls))
     ChannelRows(context, Notifier.CHANNEL_CALLS, refresh, ringtone = true)
     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    PlainRow("Alle Kanäle in Android", "Weitere Einstellungen der App-Benachrichtigungen") {
+    PlainRow(stringResource(R.string.settings_notification_channels), stringResource(R.string.settings_notification_channels_summary)) {
         context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
     }
 }
@@ -332,10 +357,15 @@ private fun NotificationsPage() {
 @Composable
 private fun ChannelRows(context: Context, channelId: String, refresh: Int, ringtone: Boolean = false) {
     val channel = remember(refresh) { context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(channelId) }
-    val sound = remember(refresh) {
+    val soundTitle = remember(refresh) {
         channel?.sound?.let { uri ->
             runCatching { RingtoneManager.getRingtone(context, uri)?.getTitle(context) }.getOrNull()
-        }?.let { "Standard ($it)" } ?: if (channel?.sound == null) "Kein Ton" else "Standard"
+        }
+    }
+    val sound = when {
+        soundTitle != null -> stringResource(R.string.settings_tone_default_named, soundTitle)
+        channel?.sound == null -> stringResource(R.string.settings_tone_none)
+        else -> stringResource(R.string.settings_default)
     }
     val open = {
         runCatching {
@@ -347,17 +377,27 @@ private fun ChannelRows(context: Context, channelId: String, refresh: Int, ringt
         }
         Unit
     }
-    PlainRow(if (ringtone) "Klingelton" else "Benachrichtigungston", sound, onClick = open)
-    PlainRow("Vibration", if (channel?.shouldVibrate() != false) "Standard" else "Aus", onClick = open)
+    PlainRow(stringResource(if (ringtone) R.string.settings_ringtone else R.string.settings_notification_tone), sound, onClick = open)
+    PlainRow(
+        stringResource(R.string.settings_vibration),
+        stringResource(if (channel?.shouldVibrate() != false) R.string.settings_default else R.string.settings_off),
+        onClick = open,
+    )
     if (!ringtone) {
-        PlainRow("Licht", if (channel?.shouldShowLights() == true) "An" else "Aus", onClick = open)
         PlainRow(
-            "Benachr. mit hoher Priorität benutzen",
-            if ((channel?.importance ?: NotificationManager.IMPORTANCE_HIGH) >= NotificationManager.IMPORTANCE_HIGH) {
-                "An — Vorschau oben auf dem Bildschirm anzeigen"
-            } else {
-                "Aus"
-            },
+            stringResource(R.string.settings_light),
+            stringResource(if (channel?.shouldShowLights() == true) R.string.settings_on else R.string.settings_off),
+            onClick = open,
+        )
+        PlainRow(
+            stringResource(R.string.settings_high_priority),
+            stringResource(
+                if ((channel?.importance ?: NotificationManager.IMPORTANCE_HIGH) >= NotificationManager.IMPORTANCE_HIGH) {
+                    R.string.settings_high_priority_on
+                } else {
+                    R.string.settings_off
+                },
+            ),
             onClick = open,
         )
     }
@@ -370,16 +410,16 @@ private fun ConnectionsPage() {
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val s = container.settings
-    SwitchRow(Icons.Outlined.Wifi, "WLAN & Hotspot", "Geräte im selben Netz finden (mDNS) und feste Adressen", settings.lanEnabled) {
+    SwitchRow(Icons.Outlined.Wifi, stringResource(R.string.settings_wifi), stringResource(R.string.settings_wifi_summary), settings.lanEnabled) {
         scope.launch { s.setLanEnabled(it) }
     }
-    SwitchRow(Icons.Outlined.Bluetooth, "Bluetooth LE", "Geräte in Funkreichweite, auch ganz ohne Netz", settings.bluetoothEnabled) {
+    SwitchRow(Icons.Outlined.Bluetooth, stringResource(R.string.settings_bluetooth), stringResource(R.string.settings_bluetooth_summary), settings.bluetoothEnabled) {
         scope.launch { s.setBluetoothEnabled(it) }
     }
     SwitchRow(
         Icons.Outlined.Sync,
-        "Im Hintergrund erreichbar",
-        "Nachrichten und Anrufe auch bei geschlossener App empfangen",
+        stringResource(R.string.settings_background),
+        stringResource(R.string.settings_background_summary),
         settings.runInBackground,
     ) { enabled ->
         scope.launch {
@@ -389,7 +429,7 @@ private fun ConnectionsPage() {
     }
     val power = context.getSystemService(PowerManager::class.java)
     if (power != null && !power.isIgnoringBatteryOptimizations(context.packageName)) {
-        ClickRow(Icons.Outlined.BatteryAlert, "Akku-Optimierung ausnehmen", "Verhindert, dass Android die Verbindungen im Hintergrund kappt") {
+        ClickRow(Icons.Outlined.BatteryAlert, stringResource(R.string.settings_battery), stringResource(R.string.settings_battery_summary)) {
             runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
@@ -402,22 +442,25 @@ private fun StoragePage() {
     val relay by container.db.envelopes().observeRelayStats().collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
     var relayDialog by remember { mutableStateOf(false) }
-    Header("Mesh-Weiterleitung")
+    Header(stringResource(R.string.settings_mesh_relay))
     SwitchRow(
         Icons.Outlined.Inventory2,
-        "Nachrichten für andere weiterleiten",
-        "Verschlüsselte Umschläge anderer zwischenspeichern und weitertragen — so erreichen Nachrichten auch Leute außer Reichweite",
+        stringResource(R.string.settings_relay),
+        stringResource(R.string.settings_relay_summary),
         settings.relayEnabled,
     ) { scope.launch { container.settings.setRelayEnabled(it) } }
     ClickRow(
         Icons.Outlined.Inventory2,
-        "Speicher für Weiterleitung: ${if (settings.relayLimitMb >= 1024) "${settings.relayLimitMb / 1024} GB" else "${settings.relayLimitMb} MB"}",
-        relay?.let { "Belegt: ${it.count} Umschläge, ${Format.bytes(it.bytes)}" } ?: "",
+        stringResource(
+            R.string.settings_relay_storage_value,
+            if (settings.relayLimitMb >= 1024) "${settings.relayLimitMb / 1024} GB" else "${settings.relayLimitMb} MB",
+        ),
+        relay?.let { pluralStringResource(R.plurals.settings_relay_usage, it.count, it.count, Format.bytes(it.bytes)) } ?: "",
     ) { relayDialog = true }
     if (relayDialog) {
         AlertDialog(
             onDismissRequest = { relayDialog = false },
-            title = { Text("Speicher für Weiterleitung") },
+            title = { Text(stringResource(R.string.settings_relay_storage)) },
             text = {
                 Column {
                     listOf(16, 64, 256, 1024).forEach { mb ->
@@ -439,10 +482,10 @@ private fun StoragePage() {
                     TextButton(onClick = {
                         container.engine.clearRelayStore()
                         relayDialog = false
-                    }) { Text("Zwischenspeicher jetzt leeren", color = MaterialTheme.colorScheme.error) }
+                    }) { Text(stringResource(R.string.settings_relay_clear), color = MaterialTheme.colorScheme.error) }
                 }
             },
-            confirmButton = { TextButton(onClick = { relayDialog = false }) { Text("Schließen") } },
+            confirmButton = { TextButton(onClick = { relayDialog = false }) { Text(stringResource(R.string.settings_close)) } },
         )
     }
 }
@@ -455,15 +498,14 @@ private fun HelpPage() {
     }
     PlainRow(
         "MeshUp $version",
-        "Serverloser P2P-Messenger. Verbindungen: Noise_XX, Nachrichten: Noise_X (X25519, ChaCha20-Poly1305, SHA-256). " +
-            "Transporte: WLAN (mDNS/TCP), Bluetooth LE (L2CAP).",
+        stringResource(R.string.settings_help_about),
     ) {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
     }
-    PlainRow("Quelltext und Nightly-Builds", "git.3dns.eu/dom1nic/meshup") {
+    PlainRow(stringResource(R.string.settings_help_source), "git.3dns.eu/dom1nic/meshup") {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://git.3dns.eu/dom1nic/meshup".toUri())) }
     }
-    PlainRow("Karten", "Kartendaten © OpenStreetMap-Mitwirkende (ODbL)") {
+    PlainRow(stringResource(R.string.settings_help_maps), stringResource(R.string.settings_help_maps_attribution)) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.openstreetmap.org/copyright".toUri())) }
     }
 }
@@ -591,6 +633,6 @@ private fun ChoiceDialog(title: String, options: List<Pair<Int, String>>, select
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Schließen") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_close)) } },
     )
 }

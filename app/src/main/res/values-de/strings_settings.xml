@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Einstellungen, Einrichtung, Zuschneiden: Deutsch. Englisch (Standard) in values. -->
+<resources>
+    <!-- Allgemein -->
+    <string name="settings_back">Zurück</string>
+    <string name="settings_close">Schließen</string>
+    <string name="settings_cancel">Abbrechen</string>
+    <string name="settings_save">Speichern</string>
+    <string name="settings_done">Fertig</string>
+    <string name="settings_ok">OK</string>
+    <string name="settings_default">Standard</string>
+    <string name="settings_on">An</string>
+    <string name="settings_off">Aus</string>
+
+    <!-- Einstellungen: Übersicht -->
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_my_qr_code">Mein QR-Code</string>
+    <string name="settings_account">Konto</string>
+    <string name="settings_account_summary">Kurz-ID, Schlüssel, Konto übertragen</string>
+    <string name="settings_privacy">Datenschutz</string>
+    <string name="settings_privacy_summary">Blockierte Kontakte, selbstlöschende Nachrichten</string>
+    <string name="settings_linked_devices">Verknüpfte Geräte</string>
+    <string name="settings_linked_devices_summary">MeshUp am Computer nutzen</string>
+    <string name="settings_chats">Chats</string>
+    <string name="settings_chats_summary">Eingabe, Medienqualität beim Senden</string>
+    <string name="settings_appearance">Darstellung</string>
+    <string name="settings_appearance_summary">App-Design: Hell, Dunkel oder wie das System</string>
+    <string name="settings_notifications">Benachrichtigungen</string>
+    <string name="settings_notifications_summary">Nachrichten-, Gruppen- und Anruftöne</string>
+    <string name="settings_connections">Verbindungen</string>
+    <string name="settings_connections_summary">WLAN, Bluetooth, im Hintergrund erreichbar</string>
+    <string name="settings_storage">Speicher und Daten</string>
+    <string name="settings_storage_summary">Mesh-Weiterleitung, Speicher für andere</string>
+    <string name="settings_help">Hilfe</string>
+    <string name="settings_help_summary">Über MeshUp, Version, Quelltext</string>
+
+    <!-- Konto -->
+    <string name="settings_your_short_id">Deine Kurz-ID</string>
+    <string name="settings_short_id">Kurz-ID</string>
+    <string name="settings_key">Schlüssel</string>
+    <!-- %1$s = „Kurz-ID“ oder „Schlüssel“ -->
+    <string name="settings_copied">%1$s kopiert</string>
+    <string name="settings_my_qr_code_summary">Zum Hinzufügen per Kamera oder NFC</string>
+    <string name="settings_transfer_account">Konto übertragen</string>
+    <string name="settings_transfer_account_summary">Auf ein neues Gerät umziehen: als verschlüsselte Datei exportieren oder wiederherstellen</string>
+    <string name="settings_public_key">Öffentlicher Schlüssel</string>
+    <string name="settings_public_key_info">Deine Identität ist dieses Schlüsselpaar — es gibt kein Konto und keine Telefonnummer. Der private Schlüssel verlässt das Gerät nie.</string>
+
+    <!-- Chats -->
+    <string name="settings_chats_input">Eingabe</string>
+    <string name="settings_enter_to_send">Enter-Taste zum Senden</string>
+    <string name="settings_enter_to_send_summary">Mit der Eingabetaste wird die Nachricht gesendet</string>
+    <string name="settings_chats_media">Medien</string>
+    <string name="settings_media_quality">Medienqualität beim Senden</string>
+    <!-- %1$s = Qualitätsstufe (Niedrig, Mittel …) -->
+    <string name="settings_media_quality_summary">Vorauswahl: %1$s — Videos behalten ihre Bildrate, die Bitrate wird passend berechnet</string>
+    <string name="settings_media_quality_dialog">Medienqualität</string>
+    <string name="settings_media_quality_low">Niedrig</string>
+    <string name="settings_media_quality_medium">Mittel</string>
+    <string name="settings_media_quality_high">Hoch</string>
+    <string name="settings_media_quality_original">Original</string>
+    <!-- %1$s = Name der Qualitätsstufe -->
+    <string name="settings_media_quality_low_option">%1$s — Fotos bis 1280 px, Videos 480p</string>
+    <string name="settings_media_quality_medium_option">%1$s — Fotos bis 1600 px, Videos 720p</string>
+    <string name="settings_media_quality_high_option">%1$s — Fotos bis 2560 px, Videos 1080p</string>
+    <string name="settings_media_quality_original_option">%1$s — unverändert als P2P-Datei, mit allen Metadaten</string>
+
+    <!-- Darstellung -->
+    <string name="settings_theme">App-Design</string>
+    <string name="settings_theme_system">Wie das System</string>
+    <string name="settings_theme_light">Hell</string>
+    <string name="settings_theme_dark">Dunkel</string>
+    <string name="settings_color">Farbe</string>
+    <string name="settings_dynamic_color">Farben vom System</string>
+    <string name="settings_dynamic_color_summary">Passend zu deinem Hintergrundbild (Material You)</string>
+    <string name="settings_dynamic_color_unavailable">Ab Android 12</string>
+    <string name="settings_custom_color">Eigene Farbe</string>
+    <string name="settings_accent_info">Akzent für Knöpfe, eigene Sprechblasen, Häkchen und Hervorhebungen.</string>
+    <string name="settings_accent_dynamic_info">Mit Farben vom System richtet sich der Akzent nach deinem Hintergrundbild.</string>
+    <string name="settings_color_preview">Vorschau</string>
+    <string name="settings_color_hue">Farbton</string>
+    <string name="settings_color_saturation">Sättigung</string>
+    <string name="settings_color_brightness">Helligkeit</string>
+    <string name="settings_apply">Übernehmen</string>
+    <string name="settings_wallpaper">Chat-Hintergrund</string>
+    <string name="settings_wallpaper_preview_incoming">Hallo! 👋</string>
+    <string name="settings_wallpaper_preview_outgoing">So sieht dein Chat aus</string>
+    <string name="settings_wallpaper_choose">Bild wählen</string>
+    <string name="settings_wallpaper_pattern">Muster anzeigen</string>
+    <!-- %1$d = Abdunkeln in Prozent -->
+    <string name="settings_wallpaper_dim">Abdunkeln im dunklen Design: %1$d %%</string>
+    <!-- Akzentfarben (ui/theme/Theme.kt) -->
+    <string name="settings_accent_azure">3DNS-Blau</string>
+    <string name="settings_accent_teal">Türkis</string>
+    <string name="settings_accent_green">Grün</string>
+    <string name="settings_accent_lime">Limette</string>
+    <string name="settings_accent_yellow">Gelb</string>
+    <string name="settings_accent_orange">Orange</string>
+    <string name="settings_accent_red">Rot</string>
+    <string name="settings_accent_pink">Pink</string>
+    <string name="settings_accent_purple">Lila</string>
+    <string name="settings_accent_indigo">Indigo</string>
+    <string name="settings_accent_graphite">Graphit</string>
+
+    <!-- Benachrichtigungen -->
+    <string name="settings_notifications_enabled_summary">Bei neuen Nachrichten, Reaktionen und Anrufen</string>
+    <string name="settings_notifications_direct">Einzelchats</string>
+    <string name="settings_notifications_groups">Gruppenchats</string>
+    <string name="settings_notifications_calls">Anrufe</string>
+    <string name="settings_reaction_notifications">Benachrichtigungen bei Reaktionen</string>
+    <string name="settings_reaction_notifications_summary">Benachrichtigungen bei Reaktionen auf von dir gesendete Nachrichten anzeigen</string>
+    <string name="settings_notification_channels">Alle Kanäle in Android</string>
+    <string name="settings_notification_channels_summary">Weitere Einstellungen der App-Benachrichtigungen</string>
+    <string name="settings_notification_tone">Benachrichtigungston</string>
+    <string name="settings_ringtone">Klingelton</string>
+    <!-- %1$s = Name des Tons -->
+    <string name="settings_tone_default_named">Standard (%1$s)</string>
+    <string name="settings_tone_none">Kein Ton</string>
+    <string name="settings_vibration">Vibration</string>
+    <string name="settings_light">Licht</string>
+    <string name="settings_high_priority">Benachr. mit hoher Priorität benutzen</string>
+    <string name="settings_high_priority_on">An — Vorschau oben auf dem Bildschirm anzeigen</string>
+
+    <!-- Verbindungen -->
+    <string name="settings_wifi">WLAN &amp; Hotspot</string>
+    <string name="settings_wifi_summary">Geräte im selben Netz finden (mDNS) und feste Adressen</string>
+    <string name="settings_bluetooth">Bluetooth LE</string>
+    <string name="settings_bluetooth_summary">Geräte in Funkreichweite, auch ganz ohne Netz</string>
+    <string name="settings_background">Im Hintergrund erreichbar</string>
+    <string name="settings_background_summary">Nachrichten und Anrufe auch bei geschlossener App empfangen</string>
+    <string name="settings_battery">Akku-Optimierung ausnehmen</string>
+    <string name="settings_battery_summary">Verhindert, dass Android die Verbindungen im Hintergrund kappt</string>
+
+    <!-- Speicher und Daten -->
+    <string name="settings_mesh_relay">Mesh-Weiterleitung</string>
+    <string name="settings_relay">Nachrichten für andere weiterleiten</string>
+    <string name="settings_relay_summary">Verschlüsselte Umschläge anderer zwischenspeichern und weitertragen — so erreichen Nachrichten auch Leute außer Reichweite</string>
+    <string name="settings_relay_storage">Speicher für Weiterleitung</string>
+    <!-- %1$s = Größe, z. B. „64 MB“ -->
+    <string name="settings_relay_storage_value">Speicher für Weiterleitung: %1$s</string>
+    <!-- %1$d = Anzahl Umschläge, %2$s = Größe -->
+    <plurals name="settings_relay_usage">
+        <item quantity="one">Belegt: %1$d Umschlag, %2$s</item>
+        <item quantity="other">Belegt: %1$d Umschläge, %2$s</item>
+    </plurals>
+    <string name="settings_relay_clear">Zwischenspeicher jetzt leeren</string>
+
+    <!-- Hilfe -->
+    <string name="settings_help_about">Serverloser P2P-Messenger. Verbindungen: Noise_XX, Nachrichten: Noise_X (X25519, ChaCha20-Poly1305, SHA-256). Transporte: WLAN (mDNS/TCP), Bluetooth LE (L2CAP).</string>
+    <string name="settings_help_source">Quelltext und Nightly-Builds</string>
+    <string name="settings_help_maps">Karten</string>
+    <string name="settings_help_maps_attribution">Kartendaten © OpenStreetMap-Mitwirkende (ODbL)</string>
+
+    <!-- Datenschutz -->
+    <string name="settings_privacy_everyone">Alle</string>
+    <string name="settings_privacy_my_contacts">Meine Kontakte</string>
+    <string name="settings_privacy_nobody">Niemand</string>
+    <string name="settings_privacy_same_as_last_seen">Wie „Zuletzt online“</string>
+    <string name="settings_privacy_none">Keine</string>
+    <string name="settings_privacy_personal_info">Wer kann meine persönlichen Infos sehen?</string>
+    <string name="settings_privacy_last_seen">Zuletzt online und online</string>
+    <!-- %1$s = Auswahl für „Zuletzt online“ -->
+    <string name="settings_privacy_last_seen_value">%1$s · online: Alle</string>
+    <string name="settings_privacy_profile_photo">Profilbild</string>
+    <!-- %1$s = Auswahl (Alle, Meine Kontakte, Niemand) -->
+    <string name="settings_privacy_profile_photo_value">%1$s · gilt auch für dein Banner</string>
+    <string name="settings_privacy_about">Info</string>
+    <string name="settings_privacy_typing">Tipp-Anzeige</string>
+    <string name="settings_privacy_typing_summary">Andere sehen „schreibt …“, während du tippst.</string>
+    <string name="settings_privacy_read_receipts">Lesebestätigungen</string>
+    <string name="settings_privacy_read_receipts_summary">Wenn ausgeschaltet, sendest und erhältst du keine Lesebestätigungen — auch nicht in Gruppen.</string>
+    <string name="settings_privacy_disappearing">Selbstlöschende Nachrichten</string>
+    <string name="settings_privacy_default_timer">Standard-Nachrichtendauer</string>
+    <string name="settings_privacy_default_timer_summary">Beginne neue Chats mit selbstlöschenden Nachrichten, die nach Ablauf deiner festgelegten Zeitdauer wieder verschwinden.</string>
+    <string name="settings_privacy_default_timer_note">Gilt für neue Chats, die du beginnst. Bestehende Chats änderst du im Chat-Menü.</string>
+    <string name="settings_privacy_groups">Gruppen</string>
+    <string name="settings_privacy_groups_title">Wer kann mich zu Gruppen hinzufügen?</string>
+    <string name="settings_privacy_groups_note">Einladungslinks, denen du selbst folgst, funktionieren immer.</string>
+    <string name="settings_privacy_live_location">Live-Standort</string>
+    <!-- %1$d = Anzahl Chats -->
+    <plurals name="settings_privacy_live_location_chats">
+        <item quantity="one">In %1$d Chat</item>
+        <item quantity="other">In %1$d Chats</item>
+    </plurals>
+    <string name="settings_privacy_live_location_empty">Du teilst deinen Live-Standort gerade mit keinem Chat.</string>
+    <!-- %1$s = Uhrzeit -->
+    <string name="settings_privacy_live_location_until">Bis %1$s</string>
+    <string name="settings_privacy_live_location_stop">Beenden</string>
+    <string name="settings_privacy_chat_fallback">Chat</string>
+    <string name="settings_privacy_silence_unknown">Unbekannte Anrufer stummschalten</string>
+    <string name="settings_privacy_silence_unknown_summary">Anrufe von Personen, die nicht in deinen Kontakten sind, klingeln nicht. Sie erscheinen in der Anrufliste.</string>
+    <string name="settings_privacy_blocked">Blockierte Kontakte</string>
+    <string name="settings_privacy_blocked_empty">Du hast niemanden blockiert.</string>
+    <string name="settings_privacy_unblock">Freigeben</string>
+    <string name="settings_privacy_advanced">Erweitert</string>
+    <string name="settings_privacy_link_previews">Linkvorschauen erstellen</string>
+    <string name="settings_privacy_link_previews_summary">Beim Senden eines Links lädt dein Gerät Titel und Bild der Seite. Empfänger rufen die Seite nie selbst ab.</string>
+    <string name="settings_privacy_map_previews">Kartenausschnitte laden</string>
+    <string name="settings_privacy_map_previews_summary">Standorte zeigen eine Karte von OpenStreetMap. Der Kartenserver sieht dabei, welche Gegend du dir ansiehst.</string>
+    <string name="settings_privacy_photo_title">Wer kann mein Profilbild sehen?</string>
+    <string name="settings_privacy_photo_note">„Meine Kontakte“ sind Personen, die du gespeichert hast. Wer dein Bild nicht mehr sehen darf, verliert es — direkt verbundene Geräte sofort, alle anderen, sobald sie wieder erreichbar sind.</string>
+    <string name="settings_privacy_about_title">Wer kann meine Info sehen?</string>
+    <string name="settings_privacy_last_seen_who">Wer kann sehen, wann ich zuletzt online war?</string>
+    <string name="settings_privacy_online_who">Wer kann sehen, wenn ich online bin?</string>
+    <string name="settings_privacy_online_info">Online heißt: MeshUp ist auf deinem Handy gerade geöffnet. Andere sehen das nur, solange ihr direkt verbunden seid. Wenn du deinen Zuletzt-online- oder Online-Status nicht teilst, siehst du ihn bei anderen auch nicht.</string>
+
+    <!-- Konto übertragen -->
+    <string name="settings_transfer_restore_title">Konto wiederherstellen</string>
+    <string name="settings_transfer_headline">Auf ein neues Gerät umziehen</string>
+    <string name="settings_transfer_intro">Dein Konto ist dein Schlüssel – es liegt nur auf diesem Gerät. Für den Umzug packt MeshUp Schlüssel, Kontakte, Gruppen, Chats und auf Wunsch Medien in eine Datei, verschlüsselt mit deinem Passwort.</string>
+    <string name="settings_transfer_export">Exportieren</string>
+    <string name="settings_transfer_include_media">Fotos, Videos und Dateien mitnehmen</string>
+    <!-- %1$s = Größe -->
+    <string name="settings_transfer_size_estimate">Etwa %1$s</string>
+    <string name="settings_transfer_size_calculating">Größe wird berechnet …</string>
+    <string name="settings_transfer_password">Passwort</string>
+    <string name="settings_transfer_password_repeat">Passwort wiederholen</string>
+    <!-- %1$d = Mindestlänge des Passworts -->
+    <plurals name="settings_transfer_password_too_short">
+        <item quantity="one">Mindestens %1$d Zeichen</item>
+        <item quantity="other">Mindestens %1$d Zeichen</item>
+    </plurals>
+    <string name="settings_transfer_password_mismatch">Die Passwörter stimmen nicht überein</string>
+    <string name="settings_transfer_password_hint">Ohne das Passwort lässt sich die Datei nicht öffnen – auch nicht von uns. Gut merken!</string>
+    <!-- %1$d = Fortschritt in Prozent -->
+    <string name="settings_transfer_encrypting">Wird verschlüsselt … %1$d %%</string>
+    <string name="settings_transfer_export_button">Konto exportieren</string>
+    <!-- %1$s = Fehlermeldung -->
+    <string name="settings_transfer_export_failed">Export fehlgeschlagen: %1$s</string>
+    <string name="settings_transfer_restore">Wiederherstellen</string>
+    <string name="settings_transfer_restore_only_info">Wähle die exportierte Datei von deinem alten Gerät und gib das Passwort ein.</string>
+    <string name="settings_transfer_restore_info">Ersetzt das Konto auf diesem Gerät durch das aus der Datei – mit allen Chats.</string>
+    <string name="settings_transfer_choose_file">Datei wählen …</string>
+    <string name="settings_transfer_security_info">Verschlüsselt mit Argon2id und ChaCha20-Poly1305. Die Datei verlässt dein Gerät nur, wenn du sie selbst kopierst – per Kabel, Cloud oder Nearby Share.</string>
+    <string name="settings_transfer_file_password">Passwort der Kontodatei</string>
+    <!-- %1$s = bisher gelesene Größe -->
+    <string name="settings_transfer_decrypting">Wird entschlüsselt … %1$s</string>
+    <string name="settings_transfer_replace_warning">Das Konto auf diesem Gerät wird dabei ersetzt.</string>
+    <string name="settings_transfer_restore_failed">Wiederherstellen fehlgeschlagen</string>
+    <string name="settings_transfer_exported_title">Konto exportiert</string>
+    <!-- %1$s = Dateigröße -->
+    <string name="settings_transfer_exported_text">Die Datei (%1$s) ist gespeichert. Auf dem neuen Gerät: MeshUp installieren, beim Start „Konto wiederherstellen“ wählen, Datei öffnen und das Passwort eingeben.\n\nNutze MeshUp danach nicht mehr auf diesem Gerät – sonst kommen Nachrichten nur auf einem der beiden an.</string>
+    <string name="settings_transfer_ready_title">Konto bereit</string>
+    <!-- %1$s = Profilname, %2$s = Datum der Kontodatei -->
+    <string name="settings_transfer_ready_text">Das Konto von „%1$s“ vom %2$s wird übernommen. MeshUp startet dafür neu.</string>
+    <!-- Ohne Profilnamen; %1$s = Datum der Kontodatei -->
+    <string name="settings_transfer_ready_text_own">Das Konto von „dir“ vom %1$s wird übernommen. MeshUp startet dafür neu.</string>
+    <!-- Datumsformat (SimpleDateFormat) für das Datum der Kontodatei -->
+    <string name="settings_transfer_date_pattern">d. MMMM yyyy, HH:mm</string>
+    <string name="settings_transfer_restart">Neu starten</string>
+    <string name="settings_transfer_hide_password">Verbergen</string>
+    <string name="settings_transfer_show_password">Anzeigen</string>
+
+    <!-- Verknüpfte Geräte -->
+    <!-- %1$s = Name des Computers -->
+    <string name="settings_linked_paired">„%1$s“ ist jetzt verknüpft</string>
+    <!-- %1$s = Fehlermeldung -->
+    <string name="settings_linked_pair_failed">Kopplung fehlgeschlagen: %1$s</string>
+    <string name="settings_linked_unreachable">Computer nicht erreichbar</string>
+    <string name="settings_linked_scan_title">QR-Code scannen</string>
+    <string name="settings_linked_invalid_code">Das ist kein Code von MeshUp Desktop</string>
+    <string name="settings_linked_scan_hint">Scanne den QR-Code in MeshUp Desktop auf deinem Computer.</string>
+    <string name="settings_linked_none">Noch kein Gerät verknüpft</string>
+    <!-- %1$d = Anzahl Geräte (mindestens 1) -->
+    <plurals name="settings_linked_count">
+        <item quantity="one">%1$d Gerät verknüpft</item>
+        <item quantity="other">%1$d Geräte verknüpft</item>
+    </plurals>
+    <string name="settings_linked_intro">Nutze MeshUp auf deinem Computer — die Chats bleiben auf diesem Handy.</string>
+    <string name="settings_linked_linking">Wird verknüpft …</string>
+    <string name="settings_linked_add">Gerät hinzufügen</string>
+    <string name="settings_linked_header">VERKNÜPFTE GERÄTE</string>
+    <string name="settings_linked_tap_hint">Tippe auf ein Gerät, um es umzubenennen oder abzumelden.</string>
+    <string name="settings_linked_security_info">Verknüpfte Geräte können alle deine Chats lesen und in deinem Namen schreiben. Die Verbindung ist Ende-zu-Ende-verschlüsselt (Noise) und läuft direkt über dein WLAN oder VPN, ohne Server. Du kannst die Geräte jederzeit umbenennen oder abmelden.</string>
+    <!-- %1$s = Name des Computers -->
+    <string name="settings_linked_confirm_title">Mit „%1$s“ verknüpfen?</string>
+    <string name="settings_linked_confirm_text">Der Computer kann dann deine Chats lesen und in deinem Namen schreiben, solange er verknüpft ist.</string>
+    <string name="settings_linked_link">Verknüpfen</string>
+    <string name="settings_linked_rename_title">Gerät umbenennen</string>
+    <string name="settings_linked_device_name">Gerätename</string>
+    <!-- %1$s = vom Computer gemeldeter Name -->
+    <string name="settings_linked_rename_hint">Leer lassen für „%1$s“</string>
+    <!-- %1$s = Name des Computers -->
+    <string name="settings_linked_unlink_title">„%1$s“ abmelden?</string>
+    <string name="settings_linked_unlink_text">Der Computer verliert den Zugriff auf deine Chats. Zum erneuten Verknüpfen scannst du den Code wieder.</string>
+    <string name="settings_linked_log_out">Abmelden</string>
+    <string name="settings_linked_status_active">Aktiv</string>
+    <!-- %1$s = Datum und Uhrzeit -->
+    <string name="settings_linked_status_last_active">Zuletzt aktiv: %1$s</string>
+    <string name="settings_linked_status_never">Noch nicht verbunden</string>
+    <string name="settings_linked_reported_name">Gemeldeter Name</string>
+    <string name="settings_linked_paired_at">Verknüpft am</string>
+    <string name="settings_linked_last_address">Zuletzt erreicht unter</string>
+    <string name="settings_linked_device_id">Geräte-ID</string>
+    <string name="settings_linked_rename">Umbenennen</string>
+
+    <!-- Profil bearbeiten -->
+    <string name="settings_profile">Profil</string>
+    <string name="settings_profile_name">Name</string>
+    <string name="settings_profile_name_info">Sehen alle, mit denen du verbunden bist — auch Geräte in der Nähe.</string>
+    <string name="settings_profile_about">Info</string>
+    <string name="settings_profile_about_placeholder">Hey, ich nutze MeshUp!</string>
+    <string name="settings_profile_info">Profilbild und Banner gehen Ende-zu-Ende-verschlüsselt an deine Kontakte. Wer sie und deine Info sieht, legst du unter Einstellungen → Datenschutz fest.</string>
+    <string name="settings_banner">Banner</string>
+    <string name="settings_banner_change">Banner ändern</string>
+    <string name="settings_banner_pick">Banner auswählen und zuschneiden</string>
+    <string name="settings_banner_remove">Banner entfernen</string>
+    <string name="settings_photo_change">Profilbild ändern</string>
+    <string name="settings_photo_pick">Foto auswählen und zuschneiden</string>
+    <string name="settings_photo_remove">Foto entfernen</string>
+
+    <!-- Bild zuschneiden (ui/components/ImageCropper.kt) -->
+    <string name="crop_title_avatar">Profilbild zuschneiden</string>
+    <string name="crop_title_banner">Banner zuschneiden</string>
+    <string name="crop_title_wallpaper">Hintergrund zuschneiden</string>
+    <string name="crop_hint">Ziehen zum Verschieben · Zwei Finger zum Zoomen</string>
+    <string name="crop_cancel">Abbrechen</string>
+    <string name="crop_rotate">Drehen</string>
+    <string name="crop_done">Fertig</string>
+
+    <!-- Einrichtung -->
+    <string name="onboarding_welcome_title">Willkommen bei MeshUp</string>
+    <string name="onboarding_welcome_text">Chatten, Sprachnachrichten und Anrufe — direkt von Gerät zu Gerät über WLAN und Bluetooth. Kein Server, keine Telefonnummer, kein Konto. Wenn jemand nicht in Reichweite ist, tragen andere MeshUp-Geräte deine verschlüsselte Nachricht weiter.</string>
+    <string name="onboarding_encryption">Ende-zu-Ende-verschlüsselt mit dem Noise-Protokoll</string>
+    <string name="onboarding_start">Los geht\'s</string>
+    <string name="onboarding_restore">Konto von einem anderen Gerät wiederherstellen</string>
+    <string name="onboarding_profile_title">Profil</string>
+    <string name="onboarding_profile_text">Gib deinen Namen ein und wähle optional ein Profilbild. Ein Banner kannst du später in den Einstellungen festlegen.</string>
+    <string name="onboarding_profile_photo">Profilbild wählen</string>
+    <string name="onboarding_name">Dein Name</string>
+    <string name="onboarding_next">Weiter</string>
+    <string name="onboarding_permissions_title">Fast geschafft</string>
+    <string name="onboarding_permissions_text">Damit MeshUp ohne Server funktioniert, braucht die App ein paar Berechtigungen:</string>
+    <string name="onboarding_permission_nearby">Geräte in der Nähe</string>
+    <string name="onboarding_permission_nearby_text">Bluetooth LE, um Leute in Funkreichweite zu finden — auch ohne WLAN und Mobilfunk.</string>
+    <string name="onboarding_permission_wifi">WLAN</string>
+    <string name="onboarding_permission_wifi_text">Geräte im selben WLAN oder Hotspot werden automatisch gefunden.</string>
+    <string name="onboarding_permission_notifications">Benachrichtigungen</string>
+    <string name="onboarding_permission_notifications_text">Für neue Nachrichten und eingehende Anrufe.</string>
+    <string name="onboarding_permissions_later">Mikrofon und Kamera fragt MeshUp erst, wenn du eine Sprachnachricht aufnimmst, anrufst oder einen QR-Code scannst.</string>
+    <string name="onboarding_permissions_allow">Erlauben und starten</string>
+</resources>
