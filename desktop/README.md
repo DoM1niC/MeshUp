@@ -21,13 +21,14 @@ Was geht:
   blockieren, Gruppe verlassen
 - Neuer Chat mit Kontakten, **neue Gruppe**
 - **Status:** ansehen und beantworten, eigene Text- und Fotostatus posten, Aufrufe sehen
+- **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im
+  Chatkopf), Gruppenanrufe (nur Ton) starten und laufenden **beitreten**, stumm, Kamera an/aus,
+  **Gerät wechseln** – mitten im Anruf aufs Handy geben oder hierher holen (siehe Anrufe)
 - Tipp-Anzeige beim Gegenüber, Benachrichtigungen, Zähler am Symbol
 - **Symbol im Infobereich** (Windows, Linux): Klick zeigt bzw. verbirgt das Fenster, roter Punkt bei
   ungelesenen Nachrichten (Windows zusätzlich an der Taskleiste). Schließen lässt MeshUp dort weiter
   laufen, „MeshUp beenden“ im Menü des Symbols beendet
 - **Aktualisiert sich selbst** als AppImage und unter Windows (siehe Automatische Updates)
-
-Anrufe bleiben auf dem Handy.
 
 ## Download (Nightly)
 
@@ -97,6 +98,41 @@ baut nach der APK (`npm ci`, `npm test`, Wine aus den Ubuntu-Paketen für den Wi
 und hängt AppImage, Installer, `latest*.yml` und die Blockmap an das Release; weitere Secrets
 braucht er nicht.
 
+## Anrufe
+
+Der Anruf läuft im CallManager des Handys (Signalisierung, Verbindung zur Gegenseite,
+Verschlüsselung); der Computer ist nur Mikrofon, Lautsprecher, Kamera und Bildschirm. Es klingelt
+auf Handy und Computer – wo angenommen wird, laufen Ton und Bild, und das lässt sich mitten im
+Anruf wechseln. Läuft der Anruf auf dem Handy, zeigt oben eine schmale Leiste „Anruf läuft auf
+dem Handy · Hierher holen · Auflegen“; die Anrufansicht lässt sich ebenso zur Leiste
+verkleinern (Esc). Anruf-Knöpfe gibt es nur, wenn die App auf dem Handy Anrufe über den Computer
+kann (`calls` im Hello).
+
+- **Ton** (`src/renderer/callaudio.js`, `callworklet.js`): AudioContext mit 16 kHz, Mikrofon mit
+  Echo- und Rauschunterdrückung und automatischer Lautstärke. Ein AudioWorklet kodiert
+  20-ms-Blöcke als IMA-ADPCM wie die App; vom Handy kommt der Ton je Teilnehmer in einen eigenen
+  Jitterpuffer (wie `CallAudio.kt`/`JitterControl.kt`: 60 ms Vorlauf, bis 320 ms, Verdecken,
+  Abbau von Überschuss in Sprechpausen) und wird gemischt; die Pegel zeigen, wer gerade spricht.
+  Klingeln, Freizeichen (425 Hz wie in der App) und das Piepen beim Wiederverbinden werden mit
+  WebAudio erzeugt.
+- **Bild** (`src/renderer/callvideo.js`, nur 1:1): Kamera → WebCodecs-H.264 (Constrained
+  Baseline, Annex B, Echtzeit) in der Größe des Profils (auf Vielfache von 16), SPS/PPS als
+  `config` getrennt wie MediaCodec in der App, Fragmente nach `VideoPackets.kt`. Empfangene
+  Fragmente setzt der VideoReassembler zusammen, der VideoDecoder dekodiert, gezeichnet wird mit
+  der Drehung des Senders; eigene Vorschau gespiegelt in der Ecke. Bitrate wie `CallVideo.kt`:
+  bei Stau (`callSlow`) oder verworfenem Bild auf 70 % (mindestens ein Viertel), danach langsam
+  wieder hoch; Schlüsselbild auf Anforderung höchstens einmal pro Sekunde, sonst alle 2 s.
+- **Hauptprozess** (`src/main/call.js`): Ton und Bild gehen als einfache Nachrichten statt RPC
+  zwischen Verbindung und Oberfläche (je Teilnehmer 50 Tonpakete pro Sekunde). Während eines
+  Anrufs drosselt Chromium die Oberfläche nicht und das System schläft nicht ein; ein eingehender
+  Anruf zeigt das versteckte Fenster ohne Fokus zu stehlen, lässt es blinken und meldet sich
+  als Systembenachrichtigung. Mikrofon und Kamera sind nur für die eigene Oberfläche freigegeben.
+
+Die Formate müssen genau zu Android passen: `src/renderer/callcodec.js` enthält ADPCM,
+Jitterpuffer, Videofragmente, Reassembler, Stau-Erkennung und Bitratenregelung;
+`test/call-codec.test.js` prüft sie gegen Vektoren, die `tools/call-vectors.js` aus den
+Kotlin-Quellen der App erzeugt (`test/call_vectors.json`).
+
 ## Sprache
 
 Die Oberfläche folgt der Systemsprache: Deutsch, wenn das System auf Deutsch steht, sonst
@@ -108,10 +144,20 @@ Ausprobieren: `npm start -- --lang=de` bzw. `--lang=en-US`.
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise gegen die cacophony-Testvektoren, Kopplung, RPC, Updater
+npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate gegen die App
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats
+node tools/phone-sim.js '<Link>' --incoming --video  # … das nach 3 s per Video anruft (Echo)
+node tools/call-e2e.js --shots /tmp/shots  # Anrufe Ende zu Ende: unsichtbares MeshUp + simuliertes Handy
+node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```
+
+`tools/call-e2e.js` startet MeshUp unsichtbar mit Kamera- und Mikrofon-Attrappe (Ports 47495 und
+9353, änderbar mit `--port`/`--debug-port`), koppelt ein simuliertes Handy mit `calls: 1` und
+spielt dessen CallManager: Anrufzustände, Ton als Sinus, Bild als H.264 aus ffmpeg. Geprüft wird
+an der Leitung und über das DevTools-Protokoll – was der Computer sendet (dekodierbarer Ton mit
+Pegel, Schlüsselbilder mit SPS/PPS), was er abspielt und zeichnet und ob er der Bedienung folgt.
+`tools/call-vectors.js` braucht ein JDK und den Kotlin-Compiler aus dem Gradle-Cache.
 
 Für Tests ohne sichtbares Fenster: `MESHUP_DATA_DIR` (eigener Datenordner),
 `MESHUP_SCREENSHOT=datei.png` (Bildschirmfoto, dann beenden), `MESHUP_PORT`,
@@ -131,8 +177,8 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
 - Das Handy verbindet sich per TCP (Standardport 47475) und sendet `MSHD` 0x01.
   Danach folgt Noise_XX_25519_ChaChaPoly_SHA256 mit dem Prolog `MeshUp-desktop/1`; jede
   Noise-Nachricht ist `u16-Länge | Bytes`. Nachricht 2 trägt `{name, app, version}`,
-  Nachricht 3 `{name, secret|null, version}`. Ohne gültiges Geheimnis wird nur das schon
-  gekoppelte Handy angenommen.
+  Nachricht 3 `{name, secret|null, version, calls}` (`calls` = 1: Anrufe über den Computer).
+  Ohne gültiges Geheimnis wird nur das schon gekoppelte Handy angenommen.
 - Danach JSON in verschlüsselten Stücken (`u16-Länge | Chiffretext`, Klartext
   `Flag | ≤ 60000 Byte`, Bit 0 = letztes Stück, höchstens 16 MiB je Nachricht).
 - Anfragen `{id, t, …}` → Antwort `{id, ok, …}` oder `{id, ok: false, error}`.
@@ -149,8 +195,14 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     Handy weiter, Fortschritt als Ereignis), `sendVoice` (Opus in WebM → Ogg)
   - Status: `stories`, `storyMedia`, `storySeen`, `storyReply`, `storyPost`, `storyDelete`,
     `storyViews`
+  - Anrufe (nur mit `calls` ≥ 1 im Hello): `callStart {chat, video}`, `callAccept {camera}`,
+    `callDecline`, `callHangUp`, `callJoin {chat}`, `callTake`, `callTransfer`,
+    `callMute {muted}`, `callCamera {on}`, `callSignal {type}` (8 = Schlüsselbild, 9 = Bitrate
+    senken). Ton und Bild ohne `id`: `{t: "ca", d}` (u16 seq | ADPCM-Block) und `{t: "cv", f: […]}`
+    (alle Fragmente eines Bildes)
   - Ereignisse vom Handy: `{t: "event", e: "chats" | "messages" | "profile" | "stories" |
-    "progress", …}`
+    "progress", …}`; für Anrufe `call` (Stand oder `null`), `ca`/`cv` (Ton bzw. ein
+    Videofragment von Teilnehmer `k`), `callKeyframe`, `callSlow`, `callVideoDrop`
   Ping alle 30 s, nach 90 s Stille gilt die Verbindung als tot.
 - mDNS: `_meshup-desktop._tcp` mit TXT `k` = erste 16 Hex-Zeichen von SHA-256(Schlüssel).
 

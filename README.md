@@ -128,8 +128,12 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
   weiterleiten; **Fotos, Videos und Dateien senden** (auswählen, hineinziehen oder **mit Strg+V
   aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
   Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Status ansehen und posten
+- **Anrufe am Computer:** Sprach- und Videoanrufe annehmen und selbst anrufen, Gruppenanrufen
+  (nur Ton) beitreten, stumm, Kamera an/aus, das Gerät mitten im Anruf wechseln (Handy ↔
+  Computer). Der Anruf läuft im Handy; der Computer ist Mikrofon, Lautsprecher, Kamera und
+  Bildschirm
 - **Symbol im Infobereich** (Windows, Linux) mit Punkt bei Ungelesenen; Schließen lässt MeshUp
-  im Hintergrund weiterlaufen. Anrufe bleiben auf dem Handy
+  im Hintergrund weiterlaufen
 - Kein Server: Das Handy verbindet sich im selben Netz (WLAN/VPN) Noise-verschlüsselt mit
   dem Computer und findet ihn per mDNS wieder; die Chats bleiben auf dem Handy
 - Nightly als AppImage (Linux) und Installer (Windows), die sich selbst aktualisieren
