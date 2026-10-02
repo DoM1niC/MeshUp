@@ -23,11 +23,12 @@
   "dependencies": {
     "@noble/ciphers": "2.4.0",
     "bonjour-service": "1.4.4",
+    "electron-updater": "6.8.10",
     "qrcode": "1.5.4"
   },
   "devDependencies": {
     "electron": "44.5.1",
-    "electron-builder": "26.15.3"
+    "electron-builder": "26.17.0"
   },
   "build": {
     "appId": "eu.threedns.meshup.desktop",
@@ -40,6 +41,11 @@
       "package.json",
       "src/**/*"
     ],
+    "publish": {
+      "provider": "generic",
+      "url": "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly",
+      "useMultipleRangeRequest": false
+    },
     "linux": {
       "target": [
         "AppImage",

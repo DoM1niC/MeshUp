@@ -45,3 +45,11 @@ contextBridge.exposeInMainWorld('meshup', {
   showFile: (file) => ipcRenderer.send('show-file', file),
   onTransfer: on('transfer'),
 });
+
+// Updates: Hauptprozess in main/updater.js, Anzeige in renderer/update.js.
+contextBridge.exposeInMainWorld('meshupUpdate', {
+  state: () => ipcRenderer.invoke('update:state'),
+  check: () => ipcRenderer.invoke('update:check'),
+  install: () => ipcRenderer.invoke('update:install'),
+  onState: on('update:state'),
+});

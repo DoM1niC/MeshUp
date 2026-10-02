@@ -16,6 +16,7 @@ const { DesktopServer } = require('./link');
 const { advertise } = require('./mdns');
 const files = require('./files');
 const { AppTray } = require('./tray');
+const { startUpdater } = require('./updater');
 
 files.registerScheme();
 
@@ -422,6 +423,7 @@ async function start() {
   } else {
     Menu.setApplicationMenu(null);
   }
+  startUpdater(() => win);
   createWindow();
   createTray();
 }
