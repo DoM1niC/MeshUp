@@ -15,6 +15,7 @@ const { Store } = require('./store');
 const { DesktopServer } = require('./link');
 const { advertise } = require('./mdns');
 const files = require('./files');
+const { AppTray } = require('./tray');
 
 files.registerScheme();
 
@@ -33,6 +34,8 @@ let win = null;
 let qrCache = { uri: null, svg: null };
 const local = new files.LocalFiles();
 let cache;
+let tray = null;
+let quitting = false;
 
 // Meldungen aus dem Hauptprozess, die in der Oberfläche landen; Codes wie in link.js. Sprache wie
 // in der Oberfläche (i18n.js): Deutsch bei deutschem System, sonst Englisch.
@@ -46,6 +49,11 @@ const TEXTS = {
     FILE_INCOMPLETE: 'The file is still being downloaded to your phone — try again in a moment',
     FILE_GONE: 'File no longer available',
     MEDIA: 'Photos and videos',
+    TRAY_OPEN: 'Open MeshUp',
+    TRAY_QUIT: 'Quit MeshUp',
+    TRAY_UNREAD: { one: '{count} unread message', other: '{count} unread messages' },
+    TRAY_HINT_TITLE: 'MeshUp keeps running',
+    TRAY_HINT_BODY: 'You’ll still get new messages. Open MeshUp again from the icon in the notification area.',
   },
   de: {
     NOT_CONNECTED: 'Handy nicht verbunden',
@@ -56,6 +64,11 @@ const TEXTS = {
     FILE_INCOMPLETE: 'Die Datei wird gerade aufs Handy geladen – gleich noch einmal versuchen',
     FILE_GONE: 'Datei nicht mehr verfügbar',
     MEDIA: 'Fotos und Videos',
+    TRAY_OPEN: 'MeshUp öffnen',
+    TRAY_QUIT: 'MeshUp beenden',
+    TRAY_UNREAD: { one: '{count} ungelesene Nachricht', other: '{count} ungelesene Nachrichten' },
+    TRAY_HINT_TITLE: 'MeshUp läuft weiter',
+    TRAY_HINT_BODY: 'Neue Nachrichten kommen weiter an. Öffnen lässt sich MeshUp wieder über das Symbol im Infobereich.',
   },
 };
 let texts = TEXTS.en;
@@ -130,6 +143,13 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // Mit Symbol im Infobereich schließt das Kreuz nur das Fenster – MeshUp läuft weiter.
+  win.on('close', (e) => {
+    if (!tray || quitting) return;
+    e.preventDefault();
+    win.hide();
+    trayHintOnce();
+  });
   win.on('focus', () => win.webContents.send('focus', true));
   win.on('blur', () => win.webContents.send('focus', false));
   win.on('closed', () => {
@@ -147,6 +167,48 @@ function createWindow() {
   } else if (!HIDDEN) {
     win.once('ready-to-show', () => win.show());
   }
+}
+
+function showWindow() {
+  if (!win) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function plural(text, count) {
+  const form = typeof text === 'string' ? text : text[new Intl.PluralRules(texts === TEXTS.de ? 'de' : 'en').select(count)] || text.other;
+  return form.replace('{count}', String(count));
+}
+
+/** Windows und Linux: Symbol im Infobereich (nicht bei Testläufen mit Bildschirmfoto). */
+function createTray() {
+  if (process.platform === 'darwin' || SHOT || process.env.MESHUP_NO_TRAY) return;
+  try {
+    tray = new AppTray({
+      icon: ICON,
+      texts: { title: 'MeshUp', open: texts.TRAY_OPEN, quit: texts.TRAY_QUIT, unread: (n) => plural(texts.TRAY_UNREAD, n) },
+      onToggle: () => {
+        if (win && win.isVisible() && win.isFocused()) win.hide();
+        else showWindow();
+      },
+      onShow: showWindow,
+      onQuit: () => {
+        quitting = true;
+        app.quit();
+      },
+    });
+  } catch (e) {
+    // Kein Infobereich (z. B. Linux ohne AppIndicator): dann wie bisher ohne.
+    console.warn('Infobereich nicht verfügbar:', e?.message || e);
+    tray = null;
+  }
+}
+
+function trayHintOnce() {
+  if (store.flag('trayHint') || !Notification.isSupported()) return;
+  store.setFlag('trayHint');
+  new Notification({ title: texts.TRAY_HINT_TITLE, body: texts.TRAY_HINT_BODY, icon: ICON, silent: true }).show();
 }
 
 function openExternal(url) {
@@ -342,14 +404,17 @@ async function start() {
     if (!Notification.isSupported() || !n) return;
     const note = new Notification({ title: String(n.title || 'MeshUp'), body: String(n.body || ''), icon: ICON, silent: !!n.silent });
     note.on('click', () => {
-      if (!win) createWindow();
-      win.show();
-      win.focus();
+      showWindow();
       if (n.chat) win.webContents.send('open-chat', String(n.chat));
     });
     note.show();
   });
-  ipcMain.on('badge', (_e, count) => app.setBadgeCount(Math.max(0, Number(count) || 0)));
+  ipcMain.on('badge', (_e, count) => {
+    const n = Math.max(0, Number(count) || 0);
+    app.setBadgeCount(n);
+    tray?.setUnread(n);
+    tray?.applyOverlay(win);
+  });
   wireFiles();
 
   if (process.platform === 'darwin') {
@@ -358,18 +423,13 @@ async function start() {
     Menu.setApplicationMenu(null);
   }
   createWindow();
+  createTray();
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!win) return createWindow();
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-    return undefined;
-  });
+  app.on('second-instance', () => showWindow());
   app.whenReady().then(start).catch((e) => {
     console.error(e);
     app.exit(1);
@@ -381,6 +441,9 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform !== 'darwin' || SHOT) app.quit();
   });
   app.on('before-quit', () => {
+    quitting = true;
+    tray?.destroy();
+    tray = null;
     server?.stop();
     mdns?.stop();
   });

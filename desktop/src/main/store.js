@@ -71,6 +71,15 @@ class Store {
     this.setPhone({ ...this.phone, name: name || this.phone.name, lastSeen: Date.now() });
   }
 
+  /** Kleine Merker, z. B. „Hinweis zum Infobereich schon gezeigt“. */
+  flag(name) {
+    return !!this.readJson('flags.json')?.[name];
+  }
+
+  setFlag(name) {
+    this.writeJson('flags.json', { ...(this.readJson('flags.json') || {}), [name]: true });
+  }
+
   clearPhone() {
     this.phone = null;
     fs.rmSync(this.file('phone.json'), { force: true });
