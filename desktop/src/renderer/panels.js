@@ -193,7 +193,10 @@ function groupInfoEl(info) {
         );
         if (info.admin && info.active && !mm.me) {
           row.classList.add('clickable');
-          row.onclick = (e) => memberMenu(c, mm, e.currentTarget);
+          row.onclick = (e) => {
+            e.stopPropagation();
+            memberMenu(c, mm, e.currentTarget);
+          };
         }
         return row;
       }),

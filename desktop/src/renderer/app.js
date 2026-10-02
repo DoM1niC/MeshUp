@@ -607,7 +607,7 @@ function renderConversation() {
     { class: 'conv-head' },
     h('div', { class: 'conv-who', title: chat?.group ? t('group_info') : t('contact_info'), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, chat?.group), h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null)),
     h('button', { class: 'icon-btn', title: t('search_in_chat'), disabled: !S.app.connected, onclick: () => openPanel('search') }, icon('search')),
-    h('button', { class: 'icon-btn', title: t('menu'), disabled: !S.app.connected, onclick: (e) => openChatMenu(e.currentTarget) }, icon('more')),
+    h('button', { class: 'icon-btn', title: t('menu'), disabled: !S.app.connected, onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),
   );
   const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
