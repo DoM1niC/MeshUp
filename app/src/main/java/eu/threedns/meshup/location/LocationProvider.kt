@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
-import android.os.CancellationSignal
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
@@ -18,20 +17,23 @@ import androidx.core.location.LocationRequestCompat
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 
 /**
  * Standort direkt über den `LocationManager` — ohne Google Play Services, damit es
  * auch auf LineageOS & Co. läuft. Ab Android 12 über den Fused-Provider des Systems,
- * davor über GPS oder, falls das aus ist, über das Netzwerk.
+ * davor über GPS und Netzwerk zugleich: das Netz liefert drinnen schnell einen groben
+ * ersten Fix, GPS danach den genauen.
  */
 class LocationProvider(context: Context) {
     private val appContext = context.applicationContext
     private val manager: LocationManager? = appContext.getSystemService(LocationManager::class.java)
+
+    /**
+     * Wie oft und wie aufwendig gemessen wird. [precise] = GPS bzw. hohe Genauigkeit,
+     * sonst sparsam über WLAN und Mobilfunk.
+     */
+    data class Request(val intervalMs: Long, val minDistanceM: Float, val precise: Boolean)
 
     /** Für den Berechtigungsdialog; eine der beiden genügt. */
     val requiredPermissions: Array<String> = arrayOf(
@@ -46,86 +48,69 @@ class LocationProvider(context: Context) {
     fun isEnabled(): Boolean = manager?.let { LocationManagerCompat.isLocationEnabled(it) } == true
 
     /**
-     * Eine frische Messung, höchstens [timeoutMs] lang. Klappt das nicht, die jüngste
-     * bekannte Position irgendeines Providers, sofern sie höchstens 2 Minuten alt ist.
-     * null ohne Berechtigung oder ohne brauchbaren Standort.
+     * Positionen für [request]: sofort die beste bekannte (höchstens 2 Minuten alt), danach
+     * laufend frische Messungen. Gesiebt wird hier nicht – das machen [FixFilter] bzw.
+     * [LiveTracker]. Ohne Berechtigung endet der Flow sofort; beim Abbrechen des Sammelns
+     * werden die Updates abbestellt.
      */
     @SuppressLint("MissingPermission")
-    suspend fun current(timeoutMs: Long = 15_000): Location? {
-        val lm = manager ?: return null
-        if (!hasPermission()) return null
-        // Erste Position mit hoher Genauigkeit: Die Einzelabfrage des Systems nutzt die mittlere
-        // Stufe und schaltet dann oft kein GPS ein — drinnen oder ohne WLAN-Ortung kommt so nichts.
-        val fresh = withTimeoutOrNull(timeoutMs) { updates(minIntervalMs = 1_000, minDistanceM = 0f).firstOrNull() }
-            ?: bestProvider(lm)?.let { provider -> withTimeoutOrNull(2_000) { measure(lm, provider) } }
-        return fresh ?: lastKnown(lm)
-    }
-
-    /**
-     * Fortlaufende Positionen für den Live-Standort: höchstens alle [minIntervalMs] und
-     * erst nach [minDistanceM] Metern Bewegung. Ohne Berechtigung endet der Flow sofort
-     * ohne Wert; beim Abbrechen des Sammelns werden die Updates abbestellt.
-     */
-    @SuppressLint("MissingPermission")
-    fun updates(minIntervalMs: Long, minDistanceM: Float): Flow<Location> = callbackFlow {
+    fun locate(request: Request): Flow<Location> = callbackFlow {
         val lm = manager
-        val provider = if (lm != null && hasPermission()) bestProvider(lm) else null
-        if (lm == null || provider == null) {
+        if (lm == null || !hasPermission()) {
             close()
             return@callbackFlow
         }
-        val request = LocationRequestCompat.Builder(minIntervalMs)
-            .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
-            .setMinUpdateDistanceMeters(minDistanceM)
+        lastKnown(lm)?.let { trySend(it) }
+        val compat = LocationRequestCompat.Builder(request.intervalMs)
+            .setQuality(
+                if (request.precise) LocationRequestCompat.QUALITY_HIGH_ACCURACY else LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY,
+            )
+            .setMinUpdateDistanceMeters(request.minDistanceM)
             .build()
-        val listener = LocationListenerCompat { trySend(it) }
-        try {
-            LocationManagerCompat.requestLocationUpdates(lm, provider, request, listener, Looper.getMainLooper())
-        } catch (e: RuntimeException) {
-            // Berechtigung gerade entzogen oder Provider verschwunden.
-            Log.w(TAG, "Standort-Updates über $provider nicht möglich", e)
-            close()
+        // Je Provider ein eigener Listener: so lassen sie sich unabhängig an- und abmelden.
+        val listeners = providersFor(lm, request.precise).mapNotNull { provider ->
+            val listener = LocationListenerCompat { trySend(it) }
+            try {
+                LocationManagerCompat.requestLocationUpdates(lm, provider, compat, listener, Looper.getMainLooper())
+                listener
+            } catch (e: RuntimeException) {
+                // Berechtigung gerade entzogen oder Provider verschwunden.
+                Log.w(TAG, "Standort-Updates über $provider nicht möglich", e)
+                null
+            }
         }
-        awaitClose { LocationManagerCompat.removeUpdates(lm, listener) }
+        if (listeners.isEmpty()) close()
+        awaitClose { listeners.forEach { LocationManagerCompat.removeUpdates(lm, it) } }
     }
 
     private fun granted(permission: String): Boolean =
         ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun bestProvider(lm: LocationManager): String? = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.hasProvider(LocationManager.FUSED_PROVIDER) ->
-            LocationManager.FUSED_PROVIDER
+    private fun providersFor(lm: LocationManager, precise: Boolean): List<String> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.hasProvider(LocationManager.FUSED_PROVIDER)) {
+            // Der Fused-Provider wählt die Quellen selbst – passend zur Genauigkeit der Anfrage.
+            return listOf(LocationManager.FUSED_PROVIDER)
+        }
         // Vor Android 12 verlangt GPS die genaue Standortberechtigung.
-        granted(Manifest.permission.ACCESS_FINE_LOCATION) && lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ->
-            LocationManager.GPS_PROVIDER
-        LocationManagerCompat.hasProvider(lm, LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-        else -> null
+        val gps = LocationManager.GPS_PROVIDER.takeIf {
+            granted(Manifest.permission.ACCESS_FINE_LOCATION) && LocationManagerCompat.hasProvider(lm, it)
+        }
+        val network = LocationManager.NETWORK_PROVIDER.takeIf { LocationManagerCompat.hasProvider(lm, it) }
+        return if (precise) listOfNotNull(gps, network) else listOfNotNull(network ?: gps)
     }
 
-    /** Einzelmessung; ein Abbruch der Coroutine (auch per Timeout) bricht die Messung ab. */
-    @SuppressLint("MissingPermission")
-    private suspend fun measure(lm: LocationManager, provider: String): Location? =
-        suspendCancellableCoroutine { cont ->
-            val signal = CancellationSignal()
-            cont.invokeOnCancellation { signal.cancel() }
-            try {
-                LocationManagerCompat.getCurrentLocation(lm, provider, signal, ContextCompat.getMainExecutor(appContext)) { location ->
-                    if (cont.isActive) cont.resume(location)
-                }
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Standort über $provider nicht möglich", e)
-                if (cont.isActive) cont.resume(null)
-            }
-        }
-
+    /**
+     * Beste bekannte Position aller Provider aus den letzten 2 Minuten: jünger ist besser,
+     * außer sie ist viel ungenauer (eine Minute Alter wiegt etwa 600 m Genauigkeit auf).
+     */
     @SuppressLint("MissingPermission")
     private fun lastKnown(lm: LocationManager): Location? {
         val now = SystemClock.elapsedRealtimeNanos()
         return lm.allProviders
             // Vor Android 12 werfen GPS und „passive“ ohne genaue Berechtigung.
             .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-            .filter { now - it.elapsedRealtimeNanos <= MAX_LAST_KNOWN_AGE_NANOS }
-            .maxByOrNull { it.elapsedRealtimeNanos }
+            .filter { now - it.elapsedRealtimeNanos in 0..MAX_LAST_KNOWN_AGE_NANOS }
+            .minByOrNull { (now - it.elapsedRealtimeNanos) / 1e9 + it.toFix().radius / 10.0 }
     }
 
     companion object {
@@ -133,5 +118,21 @@ class LocationProvider(context: Context) {
 
         /** Ältere Positionen taugen nicht mehr als „aktueller Standort“. */
         private val MAX_LAST_KNOWN_AGE_NANOS = TimeUnit.MINUTES.toNanos(2)
+
+        /** Standort senden: schnell und genau, solange der Bildschirm offen ist. */
+        val PRECISE = Request(intervalMs = 2_000, minDistanceM = 0f, precise = true)
+
+        /** Eigener Punkt auf der Karte. */
+        val MAP = Request(intervalMs = 5_000, minDistanceM = 5f, precise = true)
+
+        /** Live-Standort unterwegs: GPS alle 10 s, ab 5 m Bewegung. */
+        val LIVE_MOVING = Request(intervalMs = 10_000, minDistanceM = 5f, precise = true)
+
+        /** Live-Standort im Stillstand: WLAN/Mobilfunk, nur noch als Bewegungsmelder. */
+        val LIVE_STILL = Request(intervalMs = 30_000, minDistanceM = 10f, precise = false)
     }
 }
+
+/** Für [FixFilter] und [LiveTracker]: Messzeit seit Gerätestart, ohne Genauigkeit 0. */
+fun Location.toFix(): Fix =
+    Fix(latitude, longitude, if (hasAccuracy()) accuracy else 0f, elapsedRealtimeNanos / 1_000_000)

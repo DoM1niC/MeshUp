@@ -60,9 +60,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.location.FixFilter
 import eu.threedns.meshup.location.LiveLocationService
 import eu.threedns.meshup.location.LocationProvider
 import eu.threedns.meshup.location.geoUri
+import eu.threedns.meshup.location.toFix
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -76,6 +78,9 @@ import eu.threedns.meshup.R
 
 /** Dauer, für die ein Live-Standort geteilt werden kann. */
 private val LIVE_DURATIONS = listOf(15 * 60_000L, 3600_000L, 8 * 3600_000L)
+
+/** So lange wartet „Standort senden“ auf die erste Messung, bevor es einen Hinweis zeigt. */
+private const val FIRST_FIX_TIMEOUT_MS = 20_000L
 
 /** „15 Minuten“, „1 Stunde“, „8 Stunden“. */
 @Composable
@@ -109,8 +114,21 @@ fun SendLocationScreen(conversationId: String) {
     LaunchedEffect(Unit) { if (!permitted) permission.launch(provider.requiredPermissions) }
     LaunchedEffect(permitted, attempt) {
         if (!permitted) return@LaunchedEffect
+        location = null
         loading = true
-        location = provider.current()
+        // Sofort die letzte bekannte Position, dann immer genauere – Ausreißer und schlechtere Messungen fallen raus.
+        val filter = FixFilter()
+        val timeout = launch {
+            delay(FIRST_FIX_TIMEOUT_MS)
+            loading = false
+        }
+        provider.locate(LocationProvider.PRECISE).collect {
+            if (filter.accept(it.toFix())) {
+                location = it
+                loading = false
+                timeout.cancel()
+            }
+        }
         loading = false
     }
 

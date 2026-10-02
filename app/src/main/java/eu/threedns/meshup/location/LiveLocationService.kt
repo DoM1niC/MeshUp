@@ -4,7 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.location.Location
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -14,13 +14,16 @@ import eu.threedns.meshup.MeshUpApp
 import eu.threedns.meshup.notifications.Notifier
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
  * Hält laufende Live-Standort-Freigaben am Leben, auch bei geschlossener App
- * (Vordergrunddienst „location"). Positionen gehen gedrosselt an die Chats: höchstens
- * alle 15 s bei Bewegung, sonst alle zwei Minuten als Lebenszeichen. Sind alle
- * Freigaben abgelaufen oder beendet, stoppt der Dienst sich selbst.
+ * (Vordergrunddienst „location"). Welche Position gilt und wann sie an die Chats geht,
+ * entscheidet [LiveTracker]: höchstens alle 15 s bei Bewegung, sonst alle zwei Minuten
+ * als Lebenszeichen; im Stillstand ruht das GPS. Sind alle Freigaben abgelaufen oder
+ * beendet, stoppt der Dienst sich selbst.
  */
 class LiveLocationService : LifecycleService() {
     private var tracking: Job? = null
@@ -58,32 +61,41 @@ class LiveLocationService : LifecycleService() {
         val container = (application as MeshUpApp).container
         val repo = container.repository
         val provider = LocationProvider(this)
-        var latest: Location? = null
-        var sent: Location? = null
-        var sentAt = 0L
+        val tracker = LiveTracker()
+        val mode = MutableStateFlow(tracker.mode)
+        // Alles läuft auf dem Main-Thread: Messungen und Takt teilen sich den Tracker ohne Sperren.
         val updates = lifecycleScope.launch {
-            provider.current()?.let { latest = it }
-            provider.updates(minIntervalMs = UPDATE_INTERVAL_MS, minDistanceM = 5f).collect { latest = it }
+            mode.collectLatest { m ->
+                Log.d(TAG, "Messung: $m")
+                val request = if (m == LiveTracker.Mode.MOVING) LocationProvider.LIVE_MOVING else LocationProvider.LIVE_STILL
+                provider.locate(request).collect { location ->
+                    tracker.onFix(location.toFix())
+                    mode.value = tracker.mode
+                }
+            }
         }
         running = true
+        var shown: Pair<Int, Long>? = null
         try {
             while (true) {
                 val active = repo.ownLiveLocations()
                 if (active.isEmpty()) break
-                container.notifier.post(
-                    Notifier.ID_LIVE_LOCATION,
-                    container.notifier.liveLocationNotification(active.size, active.maxOf { it.liveUntil }, stopIntent()),
-                )
-                val loc = latest
-                val now = System.currentTimeMillis()
-                if (loc != null) {
-                    val moved = sent?.distanceTo(loc) ?: Float.MAX_VALUE
-                    val due = now - sentAt >= HEARTBEAT_MS || (moved >= MIN_MOVE_M && now - sentAt >= MIN_SEND_INTERVAL_MS)
-                    if (due) {
-                        active.forEach { repo.updateLiveLocation(it.id, loc.latitude, loc.longitude, loc.accuracy) }
-                        sent = loc
-                        sentAt = now
-                    }
+                // Benachrichtigung nur neu setzen, wenn sich etwas geändert hat.
+                val state = active.size to active.maxOf { it.liveUntil }
+                if (state != shown) {
+                    container.notifier.post(
+                        Notifier.ID_LIVE_LOCATION,
+                        container.notifier.liveLocationNotification(state.first, state.second, stopIntent()),
+                    )
+                    shown = state
+                }
+                val now = SystemClock.elapsedRealtime()
+                tracker.tick(now)
+                mode.value = tracker.mode
+                val position = tracker.position
+                if (position != null && tracker.shouldSend(now)) {
+                    active.forEach { repo.updateLiveLocation(it.id, position.lat, position.lon, position.accuracy) }
+                    tracker.markSent(now)
                 }
                 delay(TICK_MS)
             }
@@ -105,10 +117,6 @@ class LiveLocationService : LifecycleService() {
         private const val TAG = "LiveLocation"
         private const val ACTION_STOP_ALL = "eu.threedns.meshup.STOP_LIVE_LOCATION"
         private const val TICK_MS = 5_000L
-        private const val UPDATE_INTERVAL_MS = 10_000L
-        private const val MIN_SEND_INTERVAL_MS = 15_000L
-        private const val HEARTBEAT_MS = 120_000L
-        private const val MIN_MOVE_M = 25f
 
         /** Wird gerade ein Live-Standort geteilt? Dann muss die Verbindung wach bleiben. */
         @Volatile
