@@ -76,7 +76,8 @@ private val SenderNamesDark = listOf(
     Color(0xFFC58AF9), Color(0xFF6BCBEF), Color(0xFFFF6B6B), Color(0xFF7FD99B),
 )
 
-private val InitialsLight = listOf(
+/** Auch für Benachrichtigungen (Initialen-Bilder). */
+internal val InitialsLight = listOf(
     Color(0xFFFFE8D5) to Color(0xFFA35A1D),
     Color(0xFFD7EEFB) to Color(0xFF1A6CA0),
     Color(0xFFDDF5E3) to Color(0xFF2E7D4F),

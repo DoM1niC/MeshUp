@@ -23,6 +23,8 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
+import eu.threedns.meshup.data.db.MessageEntity
+import androidx.compose.ui.graphics.toArgb
 import eu.threedns.meshup.MainActivity
 import eu.threedns.meshup.R
 import eu.threedns.meshup.call.CallActivity
@@ -110,19 +112,43 @@ class Notifier(
             cancelConversation(conversationId)
             return
         }
+        postConversation(conv, unread, fallbackText, silent = false)
+    }
+
+    /**
+     * Nach einer Antwort aus der Benachrichtigung: wie bei WhatsApp stehen bleiben und die eigene
+     * Antwort (mit eigenem Profilbild) im Verlauf zeigen – ohne erneut zu klingeln.
+     */
+    suspend fun notifyReplied(conversationId: String) {
+        if (!settings.settings.value.notifications || !canPost()) return
+        val conv = db.conversations().get(conversationId) ?: return
+        val recent = db.messages().latestForNotification(conversationId, 6).reversed()
+        if (recent.isEmpty()) return cancelConversation(conversationId)
+        postConversation(conv, recent, null, silent = true)
+    }
+
+    private suspend fun postConversation(conv: eu.threedns.meshup.data.db.ConversationEntity, list: List<MessageEntity>, fallbackText: String?, silent: Boolean) {
+        val conversationId = conv.id
+        val unread = list
         val isGroup = conv.type == ConversationType.GROUP
         val title = if (isGroup) conv.title ?: "Gruppe" else contactName(conv.peerKey!!)
-        val me = Person.Builder().setName("Du").setKey("me").build()
+        val profile = settings.profile.value
+        val me = Person.Builder()
+            .setName("Du")
+            .setKey("me")
+            .setIcon(personIcon(profile.name, profile.name, profile.avatarPath))
+            .build()
         val style = NotificationCompat.MessagingStyle(me)
             .setConversationTitle(if (isGroup) title else null)
             .setGroupConversation(isGroup)
         val persons = HashMap<String, Person>()
         suspend fun person(key: String): Person = persons.getOrPut(key) {
             val contact = db.contacts().get(key)
+            val name = contact?.displayName() ?: ChatRepository.fallbackName(key)
             Person.Builder()
                 .setKey(key)
-                .setName(contact?.displayName() ?: ChatRepository.fallbackName(key))
-                .setIcon(contact?.avatarPath?.let { loadCircle(it) }?.let { IconCompat.createWithBitmap(it) })
+                .setName(name)
+                .setIcon(personIcon(name, key, contact?.avatarPath))
                 .build()
         }
         if (unread.isEmpty()) {
@@ -139,7 +165,8 @@ class Notifier(
                 MessageKind.LOCATION -> if (m.liveUntil > 0) "📍 Live-Standort" else "📍 Standort"
                 else -> m.text ?: ""
             }
-            style.addMessage(text, m.timestamp, person(m.senderKey))
+            // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).
+            style.addMessage(text, m.timestamp, if (m.outgoing) null else person(m.senderKey))
         }
 
         val notificationId = conversationId.hashCode()
@@ -187,8 +214,9 @@ class Notifier(
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(false)
-            .setNumber(unread.size)
+            .setOnlyAlertOnce(silent)
+            .setSilent(silent)
+            .setNumber(unread.count { !it.outgoing })
             .addAction(replyAction)
             .addAction(readAction)
             .build()
@@ -391,6 +419,25 @@ class Notifier(
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
+    }
+
+    /** Profilbild rund ausgeschnitten – oder Initialen auf der Farbe des Kontakts (wie in der App). */
+    private fun personIcon(name: String?, colorKey: String, avatarPath: String?): IconCompat? {
+        avatarPath?.let { loadCircle(it) }?.let { return IconCompat.createWithBitmap(it) }
+        val initials = eu.threedns.meshup.ui.components.initialsOf(name) ?: return null
+        val (bg, fg) = eu.threedns.meshup.ui.theme.InitialsLight[Math.floorMod(colorKey.hashCode(), eu.threedns.meshup.ui.theme.InitialsLight.size)]
+        val size = 128
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg.toArgb() }
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        paint.color = fg.toArgb()
+        paint.textSize = if (initials.length > 1) size * 0.38f else size * 0.46f
+        paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        paint.textAlign = Paint.Align.CENTER
+        val y = size / 2f - (paint.descent() + paint.ascent()) / 2
+        canvas.drawText(initials, size / 2f, y, paint)
+        return IconCompat.createWithBitmap(out)
     }
 
     private fun loadCircle(path: String): Bitmap? = runCatching {

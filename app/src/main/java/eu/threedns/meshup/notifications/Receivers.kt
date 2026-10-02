@@ -30,10 +30,14 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()
                         if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text)
                         container.repository.markRead(conversationId)
+                        // Stehen lassen und die eigene Antwort zeigen – so kann man direkt weiterschreiben.
+                        container.notifier.notifyReplied(conversationId)
                     }
-                    ACTION_MARK_READ -> container.repository.markRead(conversationId)
+                    ACTION_MARK_READ -> {
+                        container.repository.markRead(conversationId)
+                        container.notifier.cancelConversation(conversationId)
+                    }
                 }
-                container.notifier.cancelConversation(conversationId)
             } finally {
                 pending.finish()
             }
