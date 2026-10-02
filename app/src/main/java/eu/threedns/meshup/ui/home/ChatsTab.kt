@@ -136,6 +136,7 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 }
             }
         }
+        if (query.isBlank()) item(key = "update") { eu.threedns.meshup.ui.update.UpdateBanner() }
         if (chats.isEmpty()) {
             item(key = "empty") { EmptyChats { nav.open(AddContact()) } }
         }

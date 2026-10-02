@@ -32,7 +32,7 @@
     <string name="settings_storage">Speicher und Daten</string>
     <string name="settings_storage_summary">Mesh-Weiterleitung, Speicher für andere</string>
     <string name="settings_help">Hilfe</string>
-    <string name="settings_help_summary">Über MeshUp, Version, Quelltext</string>
+    <string name="settings_help_summary">Über MeshUp, Version, Updates, Quelltext</string>
 
     <!-- Konto -->
     <string name="settings_your_short_id">Deine Kurz-ID</string>

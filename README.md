@@ -149,6 +149,15 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 **Sprache**
 - Englisch und Deutsch, nach Systemsprache oder pro App („App-Sprache" in den Einstellungen)
 
+**Updates**
+- **Update in der App:** MeshUp sieht beim Start (höchstens alle 6 Stunden) nach einer neueren
+  Nightly und zeigt oben in der Chatliste „Update verfügbar (0.1.x)“ – im Hintergrund
+  gestartet als Benachrichtigung mit „Aktualisieren“. Die APK lädt mit welliger
+  Fortschrittsanzeige, wird per SHA-256, Paketname, Version und Signatur geprüft und nach
+  Bestätigung durch Android installiert; Chats und Einstellungen bleiben erhalten
+- Abgefragt wird nur die feste Release-Adresse, ohne Kennungen; „Automatisch nach Updates
+  suchen“ und „Nach Updates suchen“ unter Einstellungen > Hilfe
+
 ## Download
 
 📦 **Aktuelle Nightly:** [meshup-nightly-0.1.0.apk](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly-0.1.0.apk)
@@ -197,7 +206,10 @@ Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
 ```
 
 Versionsnummer: `versionCode` = Anzahl der Commits (`git rev-list --count HEAD`, die CI setzt
-`MESHUP_VERSION_CODE`), `versionName` = `0.1.<versionCode>`.
+`MESHUP_VERSION_CODE`), `versionName` = `0.1.<versionCode>`. Debug-Builds bieten kein Update
+an (andere Signatur); zum Testen lässt es sich mit eigener Adresse einschalten, z. B.
+`MESHUP_UPDATE_URL=http://10.0.2.2:8765/meshup-nightly.json ./gradlew :app:assembleDebug`
+(Emulator → Rechner; Debug-Builds erlauben dafür Klartext-HTTP zu 10.0.2.2 und localhost).
 
 ### Signatur
 
@@ -284,6 +296,7 @@ app/src/main/java/eu/threedns/meshup/
   contact/     Kontaktkarte, Gruppeneinladung, NFC (HCE-Tag + Leser)
   notifications/  Benachrichtigungen, Aktionen, Boot
   push/        Wecken per UnifiedPush (Anmeldung beim Verteiler, Weckrufe)
+  update/      Update in der App (Nightly-Info, Download mit Prüfung, PackageInstaller-Session)
   ui/          Compose-Oberfläche (Navigation 3), darin stories/ für Status, Editor und Betrachter
 desktop/       MeshUp Desktop (Electron)
 relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten)

@@ -50,6 +50,9 @@ val appVersionCode: Int = providers.environmentVariable("MESHUP_VERSION_CODE").o
     ?: 1
 val gitCommit: String = git("rev-parse", "--short", "HEAD")?.takeIf { it.matches(Regex("[0-9a-f]{4,40}")) } ?: ""
 
+// Update in der App: Metadaten der neuesten Nightly (versionCode, APK-Name, Größe, SHA-256).
+val updateUrl = "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.json"
+
 android {
     namespace = "eu.threedns.meshup"
     compileSdk = 37
@@ -67,6 +70,8 @@ android {
         manifestPlaceholders["appLabel"] = "MeshUp"
 
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+        buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
+        buildConfigField("boolean", "SELF_UPDATE", "true")
     }
 
     signingConfigs {
@@ -81,6 +86,14 @@ android {
     }
 
     buildTypes {
+        // Debug-Builds sind anders signiert als die Nightly, ein Update aus dem Release ließe sich
+        // nicht installieren: kein Update in der App. Zum Testen lässt es sich mit eigener Adresse
+        // einschalten, z. B. MESHUP_UPDATE_URL=http://10.0.2.2:8765/meshup-nightly.json (Emulator → Rechner).
+        debug {
+            val testUpdateUrl = providers.environmentVariable("MESHUP_UPDATE_URL").orNull?.trim()?.takeIf { it.isNotEmpty() }
+            buildConfigField("boolean", "SELF_UPDATE", "${testUpdateUrl != null}")
+            if (testUpdateUrl != null) buildConfigField("String", "UPDATE_URL", "\"$testUpdateUrl\"")
+        }
         // Zweite Instanz für Tests auf einem Gerät/Emulator: eigene Paket-ID, eigene Identität.
         create("peer") {
             initWith(getByName("debug"))
@@ -97,6 +110,8 @@ android {
             )
             // Ohne Release-Keystore mit dem Debug-Key signiert, damit das APK installierbar ist.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Mit dem Debug-Key ließe sich keine Nightly darüber installieren: dann kein Update in der App.
+            buildConfigField("boolean", "SELF_UPDATE", "${releaseSigning != null}")
         }
     }
 

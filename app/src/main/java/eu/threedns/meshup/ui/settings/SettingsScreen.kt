@@ -108,6 +108,11 @@ import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 import androidx.compose.material.icons.outlined.Computer
 import eu.threedns.meshup.ui.nav.LinkedDevices
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.SystemUpdate
+import eu.threedns.meshup.ui.update.UpdateCard
+import eu.threedns.meshup.ui.update.updateStatusText
+import eu.threedns.meshup.update.UpdateRules
 
 /** Unterseiten der Einstellungen. */
 object SettingsPages {
@@ -666,12 +671,43 @@ private fun HelpPage() {
     ) {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
     }
+    UpdateSection()
     PlainRow(stringResource(R.string.settings_help_source), "git.3dns.eu/dom1nic/meshup") {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://git.3dns.eu/dom1nic/meshup".toUri())) }
     }
     PlainRow(stringResource(R.string.settings_help_maps), stringResource(R.string.settings_help_maps_attribution)) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.openstreetmap.org/copyright".toUri())) }
     }
+}
+
+/** „App-Updates“ unter Hilfe: anstehendes Update, „Nach Updates suchen“ und die automatische Prüfung. */
+@Composable
+private fun UpdateSection() {
+    val updater = LocalContainer.current.updater
+    val state by updater.state.collectAsStateWithLifecycle()
+    val prefs by updater.prefs.collectAsStateWithLifecycle()
+    val needsPermission by updater.needsPermission.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    Header(stringResource(R.string.update_section))
+    if (updater.enabled) {
+        UpdateCard(state, needsPermission, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+        ClickRow(Icons.Outlined.SystemUpdate, stringResource(R.string.update_check), updateStatusText(state, prefs.lastCheck)) { updater.check() }
+        SwitchRow(
+            Icons.Outlined.Autorenew,
+            stringResource(R.string.update_auto),
+            stringResource(R.string.update_auto_summary, UpdateRules.hostOf(updater.updateUrl)),
+            prefs.autoCheck,
+        ) { scope.launch { updater.setAutoCheck(it) } }
+    } else {
+        Text(
+            stringResource(R.string.update_debug_build),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+    }
+    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable

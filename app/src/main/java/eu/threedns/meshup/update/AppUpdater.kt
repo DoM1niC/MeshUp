@@ -1,0 +1,615 @@
+package eu.threedns.meshup.update
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.content.pm.SigningInfo
+import android.os.Build
+import android.os.storage.StorageManager
+import android.provider.Settings
+import android.util.Log
+import androidx.core.net.toUri
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import eu.threedns.meshup.BuildConfig
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.SettingsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.security.MessageDigest
+
+private val Context.updateStore: DataStore<Preferences> by preferencesDataStore(name = "updates")
+
+/** Was gerade mit dem Update passiert; [info] ist die angebotene Version, soweit bekannt. */
+sealed interface UpdateState {
+    val info: UpdateInfo? get() = null
+
+    /** Noch nicht geprüft (oder nur still im Hintergrund, ohne Ergebnis). */
+    data object Idle : UpdateState
+
+    data object Checking : UpdateState
+
+    data object UpToDate : UpdateState
+
+    data class Available(override val info: UpdateInfo) : UpdateState
+
+    data class Downloading(override val info: UpdateInfo, val bytes: Long) : UpdateState {
+        val progress: Float get() = UpdateRules.progress(bytes, info.size)
+    }
+
+    /** Geladen und geprüft, wartet auf die Installation. */
+    data class Ready(override val info: UpdateInfo) : UpdateState
+
+    /** An Android übergeben; Android fragt den Nutzer, ob installiert werden soll. */
+    data class Installing(override val info: UpdateInfo) : UpdateState
+
+    data class Failed(override val info: UpdateInfo?, val error: UpdateError, val detail: String? = null) : UpdateState
+}
+
+enum class UpdateError { NETWORK, INVALID, CHECKSUM, PACKAGE, SIGNATURE, STORAGE, BLOCKED, CONFLICT, INSTALL }
+
+/** Gespeicherte Einstellungen und Stände des Updates (eigene Datei, nicht Teil der App-Einstellungen). */
+data class UpdatePrefs(
+    /** „Automatisch nach Updates suchen“ – Standard an. */
+    val autoCheck: Boolean = true,
+    /** Letzte erfolgreiche Prüfung (ms). */
+    val lastCheck: Long = 0,
+    /** Mit „Später“ ausgeblendete Version (versionCode). */
+    val dismissed: Long = 0,
+)
+
+private class UpdateException(val error: UpdateError, message: String? = null) : IOException(message ?: error.name)
+
+/**
+ * Update in der App aus dem Nightly-Release: fragt meshup-nightly.json ab (beim Start und beim
+ * Öffnen, höchstens alle 6 Stunden, abschaltbar), lädt die APK mit Fortschritt in den Cache, prüft
+ * Größe, SHA-256, Paketname, Version und Signatur und übergibt sie per PackageInstaller-Session.
+ * Android fragt vor dem Installieren immer nach.
+ *
+ * Datenschutz: Abgerufen werden nur [BuildConfig.UPDATE_URL] und die APK daneben, ohne Cookies und
+ * ohne Gerätedaten (eigener User-Agent statt „Dalvik/… (Linux; Android …; Modell)“).
+ */
+class AppUpdater(private val context: Context, private val settings: SettingsRepository, private val scope: CoroutineScope) {
+    private val store = context.updateStore
+
+    /** Nur Nightly-/Release-Builds; Debug-Builds sind anders signiert (außer mit MESHUP_UPDATE_URL zum Testen). */
+    val enabled: Boolean = BuildConfig.SELF_UPDATE
+    val updateUrl: String = BuildConfig.UPDATE_URL
+    val installedVersionCode: Long = BuildConfig.VERSION_CODE.toLong()
+
+    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
+
+    val prefs: StateFlow<UpdatePrefs> = store.data
+        .map { UpdatePrefs(it[Keys.autoCheck] ?: true, it[Keys.lastCheck] ?: 0, it[Keys.dismissed] ?: 0) }
+        .stateIn(scope, SharingStarted.Eagerly, UpdatePrefs())
+
+    /** Die Android-Erlaubnis „Apps aus dieser Quelle installieren“ fehlt: die Oberfläche erklärt sie. */
+    private val _needsPermission = MutableStateFlow(false)
+    val needsPermission: StateFlow<Boolean> = _needsPermission.asStateFlow()
+
+    private val notifications = UpdateNotifications(context)
+    private var job: Job? = null
+
+    @Volatile
+    private var lastFailure = 0L
+
+    /** Bestätigungsdialog von Android für die laufende Session. */
+    @Volatile
+    private var confirmIntent: Intent? = null
+
+    private object Keys {
+        val autoCheck = booleanPreferencesKey("auto_check")
+        val lastCheck = longPreferencesKey("last_check")
+        val dismissed = longPreferencesKey("dismissed")
+        val notified = longPreferencesKey("notified")
+        val lastInfo = stringPreferencesKey("last_info")
+        val installing = longPreferencesKey("installing")
+    }
+
+    /** App sichtbar? (Prozess-Lebenszyklus, aus jedem Thread lesbar.) */
+    @Volatile
+    private var foreground = false
+
+    /** SHA-256 der eigenen Signaturzertifikate, wie `apksigner verify --print-certs` sie zeigt. */
+    private val ownSigners: Set<String> by lazy {
+        packageInfo(context.packageManager, null)?.signingInfo?.apkContentsSigners
+            ?.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toHex() }
+            ?.toSet()
+            .orEmpty()
+    }
+
+    init {
+        if (enabled) {
+            // Beim Start des Prozesses (auch im Hintergrund, etwa durch Push) und bei jedem Öffnen.
+            val lifecycle = ProcessLifecycleOwner.get().lifecycle
+            foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    foreground = true
+                    notifications.onAppOpened()
+                    scope.launch(Dispatchers.IO) { autoCheck() }
+                }
+
+                override fun onStop(owner: LifecycleOwner) {
+                    foreground = false
+                }
+            })
+            scope.launch(Dispatchers.IO) {
+                restore()
+                // Nicht mit dem Start der App konkurrieren; wird sie gerade geöffnet, prüft onStart.
+                delay(STARTUP_DELAY_MS)
+                autoCheck()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Prüfen
+
+    /** „Nach Updates suchen“ von Hand – auch wenn die automatische Prüfung aus ist. */
+    fun check() = launchCheck(manual = true)
+
+    suspend fun setAutoCheck(on: Boolean) {
+        store.edit { it[Keys.autoCheck] = on }
+        if (on) autoCheck()
+    }
+
+    /** Beim Start und beim Öffnen: nur wenn eingerichtet, eingeschaltet und fällig. */
+    private suspend fun autoCheck() {
+        if (!enabled || !settings.settings.value.onboarded) return
+        val p = store.data.first()
+        if (p[Keys.autoCheck] == false) return
+        val now = System.currentTimeMillis()
+        if (!UpdateRules.isCheckDue(now, p[Keys.lastCheck] ?: 0)) return
+        if (lastFailure > 0 && now - lastFailure in 0 until UpdateRules.RETRY_INTERVAL_MS) return
+        launchCheck(manual = false)
+    }
+
+    @Synchronized
+    private fun launchCheck(manual: Boolean) {
+        if (!enabled || job?.isActive == true) return
+        val before = _state.value
+        if (before is UpdateState.Downloading || before is UpdateState.Installing) return
+        job = scope.launch(Dispatchers.IO) {
+            // Automatische Prüfungen laufen still; die Oberfläche zeigt nur ihr Ergebnis.
+            if (manual) _state.value = UpdateState.Checking
+            val (info, raw) = try {
+                fetchInfo()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastFailure = System.currentTimeMillis()
+                Log.i(TAG, "Update-Prüfung fehlgeschlagen: ${e.message}")
+                _state.value = if (manual) UpdateState.Failed(null, (e as? UpdateException)?.error ?: UpdateError.NETWORK, e.message) else before
+                return@launch
+            }
+            lastFailure = 0
+            store.edit {
+                it[Keys.lastCheck] = System.currentTimeMillis()
+                it[Keys.lastInfo] = raw
+            }
+            if (UpdateRules.isNewer(info, installedVersionCode)) {
+                Log.i(TAG, "Update verfügbar: ${info.versionName} (${info.versionCode}), installiert: $installedVersionCode")
+                // Anders signiert (etwa ein eigener Release-Build): Android würde es ablehnen – nicht
+                // anbieten, nur unter „Hilfe“ erklären.
+                if (!UpdateRules.sameSigner(info, ownSigners)) {
+                    _state.value = UpdateState.Failed(info, UpdateError.SIGNATURE)
+                    return@launch
+                }
+                _state.value = if (cachedApk(info) != null) UpdateState.Ready(info) else UpdateState.Available(info)
+                // Im Vordergrund genügt die Karte in der Chatliste; im Hintergrund (Start durch Push,
+                // Neustart des Geräts) gibt es einmal je Version eine Benachrichtigung mit „Aktualisieren“.
+                val p = store.data.first()
+                if (!manual && !foreground && info.versionCode != p[Keys.dismissed] && info.versionCode != p[Keys.notified]) {
+                    notifications.available(info)
+                    store.edit { it[Keys.notified] = info.versionCode }
+                }
+            } else {
+                _state.value = UpdateState.UpToDate
+                notifications.cancel()
+                cleanCache()
+            }
+        }
+    }
+
+    /** Zuletzt gefundene Version, falls neuer als die installierte und mit eigenem Schlüssel. */
+    private suspend fun storedInfo(): UpdateInfo? = store.data.first()[Keys.lastInfo]
+        ?.let(UpdateRules::parse)
+        ?.takeIf { UpdateRules.isNewer(it, installedVersionCode) && UpdateRules.sameSigner(it, ownSigners) }
+
+    /** Nach einem Neustart des Prozesses: die zuletzt gefundene Version wieder anbieten. */
+    private suspend fun restore() {
+        val info = storedInfo()
+        if (info == null) {
+            cleanCache()
+            return
+        }
+        val restored = if (cachedApk(info) != null) UpdateState.Ready(info) else UpdateState.Available(info)
+        _state.compareAndSet(UpdateState.Idle, restored)
+    }
+
+    private fun fetchInfo(): Pair<UpdateInfo, String> {
+        val connection = open(updateUrl)
+        try {
+            val bytes = connection.inputStream.use { it.readAtMost(UpdateRules.MAX_INFO_BYTES + 1) }
+            if (bytes.size > UpdateRules.MAX_INFO_BYTES) throw UpdateException(UpdateError.INVALID, "Update-Info zu groß")
+            val text = String(bytes, Charsets.UTF_8)
+            val info = UpdateRules.parse(text) ?: throw UpdateException(UpdateError.INVALID, "Update-Info ungültig")
+            return info to text
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    // ---------------------------------------------------------------- Laden und installieren
+
+    /**
+     * „Aktualisieren“, „Installieren“, „Erneut versuchen“ (auch aus der Benachrichtigung):
+     * Angaben auffrischen, laden (falls nötig), prüfen, installieren.
+     */
+    @Synchronized
+    fun startUpdate() {
+        if (!enabled || job?.isActive == true) return
+        val known = _state.value.info
+        // Ohne die Erlaubnis gar nicht erst laden: erst erklären, dann geht es nach der Rückkehr weiter.
+        if (known != null && !canInstallPackages()) {
+            _needsPermission.value = true
+            return
+        }
+        _needsPermission.value = false
+        job = scope.launch(Dispatchers.IO) {
+            // Aus der Benachrichtigung kann es vor dem Wiederherstellen kommen: dann die gespeicherte
+            // Info. Ist keine neuere bekannt (etwa beim Neustart nach dem Update), gibt es nichts zu tun.
+            var info = known ?: storedInfo() ?: return@launch
+            if (known == null && !canInstallPackages()) {
+                _state.value = UpdateState.Available(info)
+                _needsPermission.value = true
+                return@launch
+            }
+            try {
+                // Die Angaben können veraltet sein (die Nightly wird bei jedem Push ersetzt, die alte
+                // APK verschwindet): kurz neu abfragen. Ohne Netz geht es mit dem Bekannten weiter.
+                val fresh = runCatching { fetchInfo() }.getOrNull()
+                if (fresh != null) {
+                    info = fresh.first
+                    store.edit {
+                        it[Keys.lastCheck] = System.currentTimeMillis()
+                        it[Keys.lastInfo] = fresh.second
+                    }
+                    if (!UpdateRules.isNewer(info, installedVersionCode)) {
+                        _state.value = UpdateState.UpToDate
+                        notifications.cancel()
+                        cleanCache()
+                        return@launch
+                    }
+                    if (!UpdateRules.sameSigner(info, ownSigners)) {
+                        fail(info, UpdateError.SIGNATURE, null)
+                        return@launch
+                    }
+                }
+                val file = cachedApk(info) ?: download(info)
+                verifyPackage(file, info)
+                _state.value = UpdateState.Ready(info)
+                install(file, info)
+            } catch (e: CancellationException) {
+                _state.value = UpdateState.Available(info)
+                notifications.cancel()
+                throw e
+            } catch (e: Exception) {
+                val error = (e as? UpdateException)?.error ?: if (e is IOException) UpdateError.NETWORK else UpdateError.INSTALL
+                Log.w(TAG, "Update fehlgeschlagen ($error)", e)
+                fail(info, error, e.message)
+            }
+        }
+    }
+
+    fun cancelDownload() {
+        job?.takeIf { _state.value is UpdateState.Downloading }?.cancel()
+    }
+
+    /** „Später“: die Karte für diese Version ausblenden (unter Hilfe bleibt sie). */
+    fun dismiss() {
+        val info = _state.value.info ?: return
+        _needsPermission.value = false
+        notifications.cancel()
+        scope.launch { store.edit { it[Keys.dismissed] = info.versionCode } }
+    }
+
+    fun canInstallPackages(): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    /** Systemeinstellung „Apps aus dieser Quelle installieren“ für MeshUp. */
+    fun permissionIntent(): Intent =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
+
+    /** Zurück aus den Einstellungen: mit Erlaubnis gleich weitermachen. */
+    fun onResumed() {
+        if (_needsPermission.value && canInstallPackages()) startUpdate()
+    }
+
+    /** Den Bestätigungsdialog von Android erneut zeigen (etwa nach dem Wegwechseln). */
+    fun confirm(from: Context) {
+        val intent = confirmIntent ?: return startUpdate()
+        runCatching { from.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { Log.w(TAG, "Bestätigungsdialog nicht startbar", it) }
+    }
+
+    private suspend fun download(info: UpdateInfo): File {
+        val dir = updatesDir()
+        cleanCache()
+        // APK im Cache plus Kopie in der Session; dazu etwas Luft. Android zählt freigebbaren Cache mit.
+        val free = runCatching {
+            val storage = context.getSystemService(StorageManager::class.java)
+            storage.getAllocatableBytes(storage.getUuidForPath(dir))
+        }.getOrDefault(dir.usableSpace)
+        if (free < info.size * 2 + 32L * 1024 * 1024) throw UpdateException(UpdateError.STORAGE)
+        val target = apkFile(info)
+        val part = File(dir, target.name + ".part")
+        _state.value = UpdateState.Downloading(info, 0)
+        val connection = open(UpdateRules.apkUrl(updateUrl, info.apk))
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var bytes = 0L
+            var shown = 0L
+            connection.inputStream.use { input ->
+                part.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        bytes += n
+                        if (bytes > info.size) throw UpdateException(UpdateError.CHECKSUM, "APK größer als angekündigt")
+                        digest.update(buffer, 0, n)
+                        out.write(buffer, 0, n)
+                        // Etwa 200 Schritte reichen für eine flüssige Anzeige.
+                        if (bytes - shown >= info.size / 200 || bytes == info.size) {
+                            shown = bytes
+                            _state.value = UpdateState.Downloading(info, bytes)
+                            // App verlassen: Fortschritt in der Benachrichtigung weiterzeigen.
+                            if (!foreground) notifications.progress(info, bytes)
+                        }
+                    }
+                    out.fd.sync()
+                }
+            }
+            if (bytes != info.size) throw UpdateException(UpdateError.CHECKSUM, "APK unvollständig: $bytes von ${info.size} Bytes")
+            if (digest.digest().toHex() != info.sha256) throw UpdateException(UpdateError.CHECKSUM, "SHA-256 stimmt nicht")
+            if (!part.renameTo(target)) throw IOException("APK nicht speicherbar")
+            return target
+        } catch (e: Throwable) {
+            part.delete()
+            throw e
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Paketname, Version und Signatur der geladenen APK – vor dem Dialog statt danach scheitern. */
+    private fun verifyPackage(file: File, info: UpdateInfo) {
+        val pm = context.packageManager
+        val archive = packageInfo(pm, file.path) ?: throw UpdateException(UpdateError.PACKAGE, "APK nicht lesbar")
+        if (archive.packageName != context.packageName) throw UpdateException(UpdateError.PACKAGE, "fremdes Paket ${archive.packageName}")
+        if (archive.longVersionCode != info.versionCode || archive.longVersionCode <= installedVersionCode) {
+            throw UpdateException(UpdateError.PACKAGE, "Version ${archive.longVersionCode}, erwartet ${info.versionCode}")
+        }
+        // Lässt sich eine Signatur nicht lesen, entscheidet Android beim Installieren.
+        val mine = packageInfo(pm, null)?.signingInfo ?: return
+        val theirs = archive.signingInfo ?: return
+        if (!sameSigner(mine, theirs)) throw UpdateException(UpdateError.SIGNATURE, "andere Signatur")
+    }
+
+    /** Wie Android: Die neue APK muss vom selben Schlüssel stammen (oder ihn per Rotation beerben). */
+    private fun sameSigner(installed: SigningInfo, update: SigningInfo): Boolean {
+        val current = installed.apkContentsSigners.toSet()
+        return if (installed.hasMultipleSigners() || update.hasMultipleSigners()) {
+            update.apkContentsSigners.toSet() == current
+        } else {
+            update.signingCertificateHistory.any { it in current }
+        }
+    }
+
+    private fun packageInfo(pm: PackageManager, archive: String?): PackageInfo? = runCatching {
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val f = PackageManager.PackageInfoFlags.of(flags.toLong())
+            if (archive != null) pm.getPackageArchiveInfo(archive, f) else pm.getPackageInfo(context.packageName, f)
+        } else {
+            @Suppress("DEPRECATION")
+            if (archive != null) pm.getPackageArchiveInfo(archive, flags) else pm.getPackageInfo(context.packageName, flags)
+        }
+    }.getOrNull()
+
+    /** Übergibt die APK per Session; das Ergebnis kommt an [UpdateReceiver] und landet in [onInstallStatus]. */
+    private suspend fun install(file: File, info: UpdateInfo) {
+        val installer = context.packageManager.packageInstaller
+        // Reste früherer Versuche (abgebrochen, Prozess beendet) verwerfen.
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(file.length())
+            setInstallReason(PackageManager.INSTALL_REASON_USER)
+            // Immer mit Bestätigung durch den Nutzer, auch wenn MeshUp selbst schon Installationsquelle ist.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+        }
+        val sessionId = installer.createSession(params)
+        try {
+            installer.openSession(sessionId).use { session ->
+                session.openWrite("meshup.apk", 0, file.length()).use { out ->
+                    file.inputStream().use { it.copyTo(out, 64 * 1024) }
+                    session.fsync(out)
+                }
+                store.edit { it[Keys.installing] = info.versionCode }
+                // Vor dem Übergeben: die Rückmeldung kann sofort kommen und hat dann Vorrang.
+                _state.value = UpdateState.Installing(info)
+                val status = Intent(context, UpdateReceiver::class.java).setAction(UpdateReceiver.ACTION_INSTALL_STATUS)
+                // Veränderbar: Android trägt Status und Bestätigungsdialog ein (explizites Ziel, daher erlaubt).
+                val pending = PendingIntent.getBroadcast(context, sessionId, status, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                session.commit(pending.intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(sessionId) }
+            throw e
+        }
+    }
+
+    /** Rückmeldung der Session (über [UpdateReceiver]). */
+    internal fun onInstallStatus(status: Int, message: String?, confirm: Intent?) {
+        val info = _state.value.info
+        Log.i(TAG, "Installationsstatus $status ${message.orEmpty()}")
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                confirmIntent = confirm
+                if (info != null) _state.value = UpdateState.Installing(info)
+                if (confirm == null) return
+                // Im Vordergrund direkt den Dialog zeigen, sonst über die Benachrichtigung.
+                val shown = foreground && runCatching { context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+                if (shown) notifications.cancel() else if (info != null) notifications.confirm(info, confirm)
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                // Meist kommt das nicht mehr an: Android beendet den Prozess für das Update.
+                confirmIntent = null
+                _state.value = UpdateState.UpToDate
+            }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                // Im Dialog abgebrochen: die geprüfte APK bleibt, „Installieren“ startet neu.
+                confirmIntent = null
+                notifications.cancel()
+                scope.launch { store.edit { it.remove(Keys.installing) } }
+                if (info != null) _state.value = UpdateState.Ready(info)
+            }
+            else -> {
+                confirmIntent = null
+                scope.launch { store.edit { it.remove(Keys.installing) } }
+                val error = when (status) {
+                    PackageInstaller.STATUS_FAILURE_BLOCKED -> UpdateError.BLOCKED
+                    PackageInstaller.STATUS_FAILURE_CONFLICT -> UpdateError.CONFLICT
+                    PackageInstaller.STATUS_FAILURE_INVALID -> UpdateError.PACKAGE
+                    PackageInstaller.STATUS_FAILURE_STORAGE -> UpdateError.STORAGE
+                    else -> UpdateError.INSTALL
+                }
+                fail(info, error, message)
+            }
+        }
+    }
+
+    /** Nach dem Update (neuer Prozess): aufräumen und – falls aus der App gestartet – Bescheid geben. */
+    internal fun onPackageReplaced() {
+        scope.launch(Dispatchers.IO) {
+            cleanCache()
+            val pending = store.data.first()[Keys.installing] ?: 0
+            store.edit { it.remove(Keys.installing) }
+            if (pending <= 0 || pending != installedVersionCode) return@launch
+            // Neuere Android-Versionen öffnen die App nach dem Update selbst wieder: dann kein Hinweis.
+            delay(INSTALLED_HINT_DELAY_MS)
+            if (!foreground) notifications.installed(BuildConfig.VERSION_NAME)
+        }
+    }
+
+    private fun fail(info: UpdateInfo?, error: UpdateError, detail: String?) {
+        _state.value = UpdateState.Failed(info, error, detail)
+        if (info != null && notifications.visible) notifications.failed(error)
+    }
+
+    // ---------------------------------------------------------------- Hilfen
+
+    private fun updatesDir(): File = File(context.cacheDir, "updates").apply { mkdirs() }
+
+    private fun apkFile(info: UpdateInfo): File = File(updatesDir(), "meshup-${info.versionCode}.apk")
+
+    /** Schon vollständig geladene und unveränderte APK für [info] oder null. */
+    private fun cachedApk(info: UpdateInfo): File? = apkFile(info).takeIf { file ->
+        file.length() == info.size && runCatching { sha256(file) }.getOrNull() == info.sha256
+    }
+
+    /** Geladene APKs und Reste abgebrochener Downloads löschen. */
+    private fun cleanCache() {
+        updatesDir().listFiles()?.forEach { it.delete() }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().toHex()
+    }
+
+    /** GET ohne Cookies, Cache und Gerätedaten; Weiterleitungen nur innerhalb von https. */
+    private fun open(url: String): HttpURLConnection {
+        val connection = URI(url).toURL().openConnection() as HttpURLConnection
+        connection.connectTimeout = CONNECT_TIMEOUT_MS
+        connection.readTimeout = READ_TIMEOUT_MS
+        connection.useCaches = false
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", USER_AGENT)
+        val code = try {
+            connection.responseCode
+        } catch (e: Exception) {
+            connection.disconnect()
+            throw e
+        }
+        if (code != HttpURLConnection.HTTP_OK) {
+            connection.disconnect()
+            throw UpdateException(UpdateError.NETWORK, "HTTP $code")
+        }
+        return connection
+    }
+
+    private fun InputStream.readAtMost(limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        while (out.size() < limit) {
+            val n = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+            if (n < 0) break
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    companion object {
+        /** „Aktualisieren“ aus der Benachrichtigung: öffnet MeshUp und startet das Update dort. */
+        const val ACTION_START_UPDATE = "eu.threedns.meshup.START_UPDATE"
+
+        private const val TAG = "MeshUp"
+        private const val USER_AGENT = "MeshUp"
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 30_000
+        private const val STARTUP_DELAY_MS = 5_000L
+        private const val INSTALLED_HINT_DELAY_MS = 3_000L
+    }
+}

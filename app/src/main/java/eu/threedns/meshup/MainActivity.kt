@@ -112,6 +112,9 @@ class MainActivity : ComponentActivity() {
             Notifier.ACTION_OPEN_CHAT -> intent.getStringExtra(Notifier.EXTRA_CONVERSATION)?.let {
                 events.trySend(AppEvent.OpenChat(it))
             }
+            // „Aktualisieren“ aus der Update-Benachrichtigung (nicht beim Wiederöffnen aus „Zuletzt verwendet“).
+            eu.threedns.meshup.update.AppUpdater.ACTION_START_UPDATE ->
+                if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) (application as MeshUpApp).container.updater.startUpdate()
             Intent.ACTION_VIEW, NfcAdapter.ACTION_NDEF_DISCOVERED -> {
                 val data = intent.dataString ?: return
                 if (DesktopPairing.parse(data) != null) {
