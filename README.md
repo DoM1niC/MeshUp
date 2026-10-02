@@ -115,6 +115,9 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
   WLAN und Bluetooth nicht reichen. Der Node vermittelt nur Tunnel zwischen zwei Geräten,
   darin läuft die normale Noise-Verbindung; er sieht keine Inhalte und speichert nichts.
   Eigene Nodes lassen sich eintragen, der Server liegt unter [`relay/`](relay/)
+- **Netzwechsel in Sekunden:** Schaltet die Gegenseite WLAN oder Bluetooth ab, prüft MeshUp die
+  alte Verbindung kurz per Ping und übernimmt den Tunnel über den Mesh-Node; nach einem
+  Wechsel ins Mobilfunknetz verbindet sich die App sofort neu mit dem Node
 - **Push statt Dauer-Dienst** (UnifiedPush, z. B. mit der App ntfy und dem Server
   `https://push-gateway.messenger.3dns.eu`): Im Hintergrund schläft MeshUp; wer einem
   schlafenden Kontakt schreibt oder ihn anruft, schickt an dessen Push-Adresse einen

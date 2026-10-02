@@ -30,8 +30,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -41,6 +44,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -145,6 +149,11 @@ class MeshEngine(
     private val _peers = MutableStateFlow<List<ConnectedPeer>>(emptyList())
     val peers: StateFlow<List<ConnectedPeer>> = _peers.asStateFlow()
 
+    private val _linkLost = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
+    /** Letzte Verbindung zu einem Gerät abgerissen – der Mesh-Node versucht es dann sofort. */
+    override val linkLost: SharedFlow<String> = _linkLost.asSharedFlow()
+
     private val _typing = MutableStateFlow<Map<String, TypingState>>(emptyMap())
     val typing: StateFlow<Map<String, TypingState>> = _typing.asStateFlow()
 
@@ -220,9 +229,9 @@ class MeshEngine(
     // ---------------------------------------------------------------- LinkHost
 
     override fun hasLink(shortId: String, kind: TransportKind): Boolean =
-        sessions.values.any { it.shortId == shortId && it.kind.medium >= kind.medium }
+        sessions.values.any { it.usable && it.shortId == shortId && it.kind.medium >= kind.medium }
 
-    override fun hasLinkToKey(key: String): Boolean = sessions.values.any { it.key == key }
+    override fun hasLinkToKey(key: String): Boolean = sessions.values.any { it.usable && it.key == key }
 
     fun isOnline(key: String): Boolean = hasLinkToKey(key)
 
@@ -275,6 +284,7 @@ class MeshEngine(
             return
         }
         val session = Session(nextId.getAndIncrement(), link, kind)
+        probeRivals(session)
         if (!register(session)) {
             result?.complete(key)
             return
@@ -308,11 +318,37 @@ class MeshEngine(
     }
 
     private fun prefer(a: Session, b: Session): Boolean {
+        if (!b.usable) return true
+        if (!a.usable) return false
         if (a.kind.medium != b.kind.medium) return a.kind.medium > b.kind.medium
         val aInitiator = if (a.link.initiator) myKey else a.key
         val bInitiator = if (b.link.initiator) myKey else b.key
         if (aInitiator != bInitiator) return aInitiator < bInitiator
         return true // gleiche Richtung: die neuere gewinnt, die alte ist vermutlich tot
+    }
+
+    /**
+     * Bevor eine bestehende Verbindung die neue verdrängt: Lebt sie überhaupt noch? Wechselt die
+     * Gegenseite das Netz (WLAN aus, nur noch Mobilfunk), bleibt die alte ohne FIN scheinbar offen –
+     * der Tunnel über den Mesh-Node würde abgewiesen und Nachrichten gingen bis zum Keepalive ins Leere.
+     */
+    private suspend fun probeRivals(new: Session) {
+        val rivals = synchronized(sessionLock) { sessions.values.filter { it.key == new.key && it.usable && !prefer(new, it) } }
+        for (old in rivals) {
+            if (isAlive(old)) continue
+            old.stale = true
+            Log.i(TAG, "${old.kind.label}-Verbindung zu ${old.shortId} antwortet nicht mehr — ${new.kind.label} übernimmt")
+        }
+    }
+
+    /** PING mit Vorrang, dann kurz auf irgendeinen Frame der Gegenseite warten. */
+    private suspend fun isAlive(s: Session): Boolean {
+        val since = System.currentTimeMillis()
+        if (!s.sendSignal(FrameType.PING, ByteArray(0))) return false
+        val answered = withTimeoutOrNull(PROBE_TIMEOUT_MS) {
+            while (s.lastReceived < since && !s.closed) delay(PROBE_POLL_MS)
+        } != null
+        return answered && !s.closed
     }
 
     private fun unregister(session: Session) {
@@ -322,6 +358,7 @@ class MeshEngine(
             val removed = sessions.remove(session.id) != null
             if (removed && sessions.values.none { it.key == session.key }) {
                 lastLink = true
+                _linkLost.tryEmit(session.key)
                 realtime?.onPeerLinkChanged(session.key, false)
                 files?.onFilePeerDown(session.key)
             }
@@ -401,7 +438,15 @@ class MeshEngine(
 
         @Volatile var lastReceived = System.currentTimeMillis()
 
+        /** Wann zuletzt ein Umschlag auf die Leitung ging – kommt danach nichts mehr, wird nachgefragt. */
+        @Volatile var lastEnvelopeSent = 0L
+
         @Volatile var closed = false
+
+        /** Antwortet nicht mehr; wird von der nächsten Verbindung zu diesem Gerät ersetzt. */
+        @Volatile var stale = false
+
+        val usable: Boolean get() = !closed && !stale
 
         fun send(type: Int, body: ByteArray = ByteArray(0), onSent: (suspend () -> Unit)? = null) =
             enqueue(Outgoing(type, body, null, onSent, counted = true))
@@ -484,6 +529,7 @@ class MeshEngine(
                     val body = o.body ?: runCatching { o.supplier?.invoke() }.getOrNull() ?: continue
                     runInterruptible { s.link.send(o.type, body) }
                     if (o.type == FrameType.CALL_VIDEO) s.videoBacklog.addAndGet(-body.size)
+                    if (o.type == FrameType.ENVELOPE) s.lastEnvelopeSent = System.currentTimeMillis()
                     o.onSent?.let { runCatching { it() }.onFailure { e -> Log.w(TAG, "onSent", e) } }
                 }
             } catch (e: Exception) {
@@ -492,14 +538,30 @@ class MeshEngine(
             }
         }
         val keepalive = scope.launch {
+            var lastPing = System.currentTimeMillis()
             while (isActive && !s.closed) {
-                delay(KEEPALIVE_MS)
-                if (System.currentTimeMillis() - s.lastReceived > LINK_TIMEOUT_MS) {
+                delay(LIVENESS_TICK_MS)
+                val now = System.currentTimeMillis()
+                if (now - s.lastReceived > LINK_TIMEOUT_MS) {
                     Log.d(TAG, "Zeitüberschreitung bei ${s.shortId}")
                     s.close()
                     break
                 }
-                s.send(FrameType.PING)
+                // Umschläge gesendet, seitdem aber nichts gehört: nachfragen, statt bis zum Keepalive
+                // ins Leere zu schreiben. Danach übernimmt der Mesh-Node oder ein Push weckt.
+                val sent = s.lastEnvelopeSent
+                if (sent > s.lastReceived && now - sent > SEND_PROBE_MS) {
+                    if (!isAlive(s)) {
+                        Log.i(TAG, "${s.shortId} antwortet nicht mehr (${s.kind.label}) — Verbindung getrennt")
+                        s.close()
+                        break
+                    }
+                    continue
+                }
+                if (now - lastPing >= KEEPALIVE_MS) {
+                    s.send(FrameType.PING)
+                    lastPing = now
+                }
             }
         }
         scope.launch { runCatching { onLinkUp(s) }.onFailure { Log.w(TAG, "Abgleich", it) } }
@@ -552,7 +614,8 @@ class MeshEngine(
 
     private suspend fun handleFrame(s: Session, frame: Frame) {
         when (frame.type) {
-            FrameType.PING -> s.send(FrameType.PONG)
+            // Mit Vorrang: hinter einer langen Warteschlange hielte uns die Gegenseite sonst für tot.
+            FrameType.PING -> s.sendSignal(FrameType.PONG, ByteArray(0))
             FrameType.PONG -> Unit
             FrameType.ENVELOPE -> handleEnvelope(s, frame.body)
             FrameType.INVENTORY -> handleInventory(s, frame.body)
@@ -909,6 +972,11 @@ class MeshEngine(
         private const val HANDSHAKE_TIMEOUT_MS = 20_000L
         private const val KEEPALIVE_MS = 20_000L
         private const val LINK_TIMEOUT_MS = 70_000L
+        private const val LIVENESS_TICK_MS = 2_000L
+        /** So lange nach einem gesendeten Umschlag ohne Lebenszeichen wird nachgefragt. */
+        private const val SEND_PROBE_MS = 8_000L
+        private const val PROBE_TIMEOUT_MS = 5_000L
+        private const val PROBE_POLL_MS = 100L
         private const val TYPING_TTL_MS = 6_000L
         private const val REALTIME_QUEUE = 25
 

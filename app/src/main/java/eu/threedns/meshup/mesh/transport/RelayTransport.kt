@@ -22,9 +22,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -58,6 +62,7 @@ import java.util.concurrent.atomic.AtomicReference
  * [watchKeys] = Kontakte, deren Erreichbarkeit uns interessiert (der Node meldet sie nur, wenn sie
  * uns ebenfalls beobachten). [wanted] = Schlüssel, für die etwas wartet (unzugestellte Nachrichten,
  * auch an Gruppenmitglieder) – zu denen fragen wir auch ohne Erreichbarkeitsmeldung einen Tunnel an.
+ * [networkChanges] = Wechsel des Standardnetzes (WLAN ↔ Mobilfunk): dann sofort neu verbinden.
  */
 class RelayTransport(
     private val identity: KeyPair,
@@ -65,6 +70,7 @@ class RelayTransport(
     private val nodes: () -> List<String>,
     private val watchKeys: Flow<Set<String>>,
     private val wanted: Flow<Set<String>>,
+    private val networkChanges: Flow<Unit> = emptyFlow(),
 ) : Transport {
     override val kind = TransportKind.RELAY
     private val _state = MutableStateFlow<TransportState>(TransportState.Off)
@@ -74,6 +80,9 @@ class RelayTransport(
     private val links = ConcurrentHashMap<String, RelayControl>()
     private val failed = ConcurrentHashMap.newKeySet<String>()
     private val myKey = identity.publicKey.toHex()
+
+    /** Zählt Netzwechsel; eine wartende Wiederverbindung bricht ihre Pause dann ab. */
+    private val networkEpoch = MutableStateFlow(0L)
 
     @Synchronized
     override fun start() {
@@ -86,6 +95,7 @@ class RelayTransport(
             return
         }
         _state.value = TransportState.Starting
+        s.launch { networkChanges.collect { networkEpoch.update { it + 1 } } }
         list.forEach { node -> s.launch { runNode(node) } }
     }
 
@@ -112,6 +122,7 @@ class RelayTransport(
     private suspend fun runNode(node: String) {
         var backoff = MIN_BACKOFF_MS
         while (currentScopeActive()) {
+            val epoch = networkEpoch.value
             val link = try {
                 runInterruptible { RelayControl.connect(node, identity) }
             } catch (e: Exception) {
@@ -121,8 +132,8 @@ class RelayTransport(
             if (link == null) {
                 failed += node
                 publishState()
-                delay(backoff)
-                backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
+                // Neues Netz (z. B. Mobilfunk nach WLAN aus): sofort wieder versuchen statt bis zu 2 min warten.
+                backoff = if (pauseUnlessNetworkChanged(epoch, backoff)) MIN_BACKOFF_MS else (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
                 continue
             }
             backoff = MIN_BACKOFF_MS
@@ -139,8 +150,14 @@ class RelayTransport(
                 links.remove(node)
                 publishState()
             }
-            delay(MIN_BACKOFF_MS)
+            pauseUnlessNetworkChanged(networkEpoch.value, MIN_BACKOFF_MS)
         }
+    }
+
+    /** Wartet [ms], außer das Netz wechselt (oder wechselte seit [epoch]); true = Netzwechsel. */
+    private suspend fun pauseUnlessNetworkChanged(epoch: Long, ms: Long): Boolean {
+        if (networkEpoch.value != epoch) return true
+        return withTimeoutOrNull(ms) { networkEpoch.first { it != epoch } } != null
     }
 
     private fun currentScopeActive() = scope?.isActive == true
@@ -196,6 +213,17 @@ class RelayTransport(
             }
         }
         launch {
+            // Direkte Verbindung (WLAN, Bluetooth) abgerissen: gleich über den Node, nicht erst beim
+            // nächsten Durchgang – sofern die Gegenseite dort ist oder etwas für sie wartet.
+            host.linkLost.collect { key ->
+                pendingSince.remove(key)
+                when (key) {
+                    in online -> onPeerOnline(key)
+                    in waiting.get() -> requestTunnel(key)
+                }
+            }
+        }
+        launch {
             var ticks = 0
             while (isActive) {
                 delay(RECHECK_INTERVAL_MS)
@@ -246,7 +274,8 @@ class RelayTransport(
                         host.onStream(stream, TransportKind.RELAY, initiator = false)
                     }
                 }
-                "unavailable" -> m["ref"]?.jsonPrimitive?.intOrNull?.let { refs.remove(it) }
+                // Nicht erreichbar: keine Sperre bis zum nächsten Versuch, der kommt ohnehin erst später.
+                "unavailable" -> m["ref"]?.jsonPrimitive?.intOrNull?.let { refs.remove(it) }?.let { pendingSince.remove(it) }
             }
         }
     }

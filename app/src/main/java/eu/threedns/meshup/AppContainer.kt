@@ -29,6 +29,7 @@ import eu.threedns.meshup.mesh.MeshService
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.transport.BleTransport
 import eu.threedns.meshup.mesh.transport.RelayTransport
+import eu.threedns.meshup.mesh.transport.defaultNetworkChanges
 import eu.threedns.meshup.mesh.transport.TcpTransport
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.push.PushManager
@@ -103,6 +104,7 @@ class AppContainer(val app: Application) {
         // Ohne Status-Umschläge: an viele Kontakte zugleich würden sie das Anfragelimit des Nodes
         // aufbrauchen. Kontakte sind beobachtet und bekommen ihren Status, sobald beide am Node sind.
         wanted = db.envelopes().observeWakeRecipients().map { it.toSet() }.distinctUntilChanged(),
+        networkChanges = defaultNetworkChanges(app),
     )
 
     /** Wecken per Push (UnifiedPush/ntfy) statt Dauer-Dienst im Hintergrund. */

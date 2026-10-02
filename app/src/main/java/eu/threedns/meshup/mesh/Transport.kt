@@ -5,7 +5,9 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.mesh.link.DuplexStream
 import eu.threedns.meshup.util.Strings
 import eu.threedns.meshup.util.UiText
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * [medium] fasst Transporte mit gleicher Technik zusammen: LAN und Direkt laufen
@@ -48,6 +50,9 @@ interface LinkHost {
     fun hasLink(shortId: String, kind: TransportKind): Boolean
 
     fun hasLinkToKey(key: String): Boolean
+
+    /** Schlüssel, zu denen gerade die letzte Verbindung abgerissen ist. */
+    val linkLost: Flow<String> get() = emptyFlow()
 
     /**
      * Wer bei gleichzeitiger Entdeckung zuerst wählt: das Gerät mit der kleineren
