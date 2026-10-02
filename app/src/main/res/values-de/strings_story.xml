@@ -12,8 +12,8 @@
     <string name="story_post_failed">Status konnte nicht gesendet werden</string>
     <string name="story_new_text">Textstatus</string>
     <string name="story_new_media">Foto- oder Videostatus</string>
-    <string name="story_take_photo">Foto aufnehmen</string>
-    <string name="story_record_video">Video aufnehmen</string>
+    <string name="story_take_photo">Kamera</string>
+    <string name="story_record_video">Video</string>
     <string name="story_gallery">Galerie</string>
     <string name="story_privacy">Status-Datenschutz</string>
     <string name="story_privacy_title">Wer meine Status-Updates sehen kann</string>

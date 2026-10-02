@@ -12,8 +12,8 @@
     <string name="story_post_failed">Status could not be sent</string>
     <string name="story_new_text">Text status</string>
     <string name="story_new_media">Photo or video status</string>
-    <string name="story_take_photo">Take photo</string>
-    <string name="story_record_video">Record video</string>
+    <string name="story_take_photo">Camera</string>
+    <string name="story_record_video">Video</string>
     <string name="story_gallery">Gallery</string>
     <string name="story_privacy">Status privacy</string>
     <string name="story_privacy_title">Who can see my status updates</string>
