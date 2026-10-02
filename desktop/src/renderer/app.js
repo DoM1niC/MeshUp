@@ -431,7 +431,7 @@ function renderSidebar() {
     h('h2', {}, t('chats')),
     h('button', { class: 'icon-btn', title: t('status'), disabled: !st.connected, onclick: () => showStatus() }, icon('status')),
     h('button', { class: 'icon-btn', title: t('new_chat'), disabled: !st.connected, onclick: () => showContacts() }, icon('chatAdd')),
-    h('button', { class: 'icon-btn', title: t('menu'), onclick: (e) => openMainMenu(e.currentTarget) }, icon('more')),
+    h('button', { class: 'icon-btn', title: t('menu'), onclick: (e) => { e.stopPropagation(); openMainMenu(e.currentTarget); } }, icon('more')),
   );
   const banner = st.connected
     ? null
