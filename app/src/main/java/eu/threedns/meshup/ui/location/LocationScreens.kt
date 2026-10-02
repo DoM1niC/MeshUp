@@ -496,7 +496,18 @@ fun LocationViewScreen(messageId: String?) {
                         }
                     }
                 } else {
-                    people.firstOrNull()?.let { LocationMapPreview(it.lat, it.lon, Modifier.fillMaxSize().padding(bottom = SheetCorner)) }
+                    people.firstOrNull()?.let { p ->
+                        LocationMapPreview(
+                            p.lat,
+                            p.lon,
+                            Modifier.fillMaxSize().padding(bottom = SheetCorner),
+                            avatarPath = if (p.own) profile.avatarPath else p.avatarPath,
+                            avatarName = if (p.own) profile.name.ifBlank { you } else p.name,
+                            colorKey = p.senderKey,
+                            live = p.freshness == Freshness.LIVE,
+                            faded = p.freshness == Freshness.STALE || p.freshness == Freshness.ENDED,
+                        )
+                    }
                 }
             },
             sheet = {
@@ -779,15 +790,27 @@ private fun MyLocationButton(following: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Interaktive Karte — oder, wenn Kartenausschnitte im Datenschutz aus sind, nur die Vorschau ohne Kacheln. */
+/**
+ * Interaktive Karte — oder, wenn Kartenausschnitte im Datenschutz aus sind, nur die Vorschau
+ * ohne Kacheln mit meiner Nadel.
+ */
 @Composable
 private fun MapOrPreview(markers: List<MapMarker>, state: OsmMapState, modifier: Modifier) {
-    val settings by LocalContainer.current.settings.settings.collectAsStateWithLifecycle()
+    val container = LocalContainer.current
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val profile by container.settings.profile.collectAsStateWithLifecycle()
     if (settings.mapPreviews) {
         OsmMap(markers, state, modifier, contentPadding = PaddingValues(bottom = SheetCorner))
     } else {
         val first = markers.first()
-        LocationMapPreview(first.lat, first.lon, modifier.padding(bottom = SheetCorner))
+        LocationMapPreview(
+            first.lat,
+            first.lon,
+            modifier.padding(bottom = SheetCorner),
+            avatarPath = profile.avatarPath,
+            avatarName = profile.name.ifBlank { first.title },
+            colorKey = container.repository.myKey,
+        )
     }
 }
 
