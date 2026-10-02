@@ -126,6 +126,20 @@ interface ConversationDao {
     @Query("UPDATE conversations SET draft = :draft WHERE id = :id")
     suspend fun setDraft(id: String, draft: String?)
 
+    @Query("UPDATE conversations SET disappearingMs = :ms WHERE id = :id")
+    suspend fun setDisappearing(id: String, ms: Long)
+
+    @Query("UPDATE conversations SET favorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: String, favorite: Boolean)
+
+    /** Gruppen, in denen [key] Mitglied ist (für „Gemeinsame Gruppen"). */
+    @Query("SELECT c.* FROM conversations c INNER JOIN group_members m ON m.groupId = c.id WHERE m.memberKey = :key AND c.type = 1 AND c.active = 1 ORDER BY c.lastActivity DESC")
+    fun observeGroupsOf(key: String): Flow<List<ConversationEntity>>
+
+    /** Gruppen, in denen man selbst (Hauptidentität) Admin ist. */
+    @Query("SELECT c.* FROM conversations c INNER JOIN group_members m ON m.groupId = c.id WHERE m.memberKey = :me AND m.admin = 1 AND c.type = 1 AND c.active = 1 AND c.selfKey IS NULL ORDER BY c.title")
+    fun observeAdminGroups(me: String): Flow<List<ConversationEntity>>
+
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun delete(id: String)
 }
@@ -244,7 +258,85 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 1 AND deleted = 0 AND mediaPath IS NOT NULL ORDER BY timestamp DESC")
     fun observeMedia(conversationId: String): Flow<List<MessageEntity>>
+
+    /** Fotos, Videos und Dokumente eines Chats (für „Medien, Links und Doks"). */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND (kind = 1 OR kind = 5 OR linkUrl IS NOT NULL) ORDER BY timestamp DESC")
+    fun observeMediaLinksDocs(conversationId: String): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    fun observe(id: String): Flow<MessageEntity?>
+
+    @Query("UPDATE messages SET latitude = :lat, longitude = :lon, accuracy = :accuracy, locationUpdatedAt = :at, liveUntil = :liveUntil WHERE id = :id")
+    suspend fun updateLocation(id: String, lat: Double, lon: Double, accuracy: Float, at: Long, liveUntil: Long)
+
+    /** Eigene Live-Standorte, die noch laufen. */
+    @Query("SELECT * FROM messages WHERE outgoing = 1 AND kind = 6 AND deleted = 0 AND liveUntil > :now ORDER BY timestamp DESC")
+    suspend fun ownLive(now: Long): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE outgoing = 1 AND kind = 6 AND deleted = 0 AND liveUntil > 0 ORDER BY timestamp DESC")
+    fun observeOwnLive(): Flow<List<MessageEntity>>
+
+    /** Live-Standorte eines Chats (laufende und beendete) — die Karte zeigt nur laufende. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 6 AND deleted = 0 AND liveUntil > 0 ORDER BY timestamp DESC")
+    fun observeLive(conversationId: String): Flow<List<MessageEntity>>
+
+    @Query("SELECT id FROM messages WHERE expiresAt > 0 AND expiresAt <= :now")
+    suspend fun expiredIds(now: Long): List<String>
+
+    /** Textsuche in einem Chat, neueste zuerst. [pattern] ist ein LIKE-Muster mit Backslash als Escape. */
+    @Query("SELECT id FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND (text LIKE :pattern ESCAPE '\\' OR linkTitle LIKE :pattern ESCAPE '\\') ORDER BY timestamp DESC LIMIT 500")
+    suspend fun search(conversationId: String, pattern: String): List<String>
+
+    /** Wie viele Nachrichten sind neuer als [id]? (Position in der Liste, neueste zuerst) */
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND timestamp > (SELECT timestamp FROM messages WHERE id = :id)")
+    suspend fun newerThan(conversationId: String, id: String): Int
+
+    @Query(
+        """
+        SELECT m.id, m.conversationId, m.text, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias
+        FROM messages m
+        INNER JOIN conversations c ON c.id = m.conversationId
+        LEFT JOIN contacts p ON p.`key` = c.peerKey
+        WHERE m.deleted = 0 AND m.text LIKE :pattern ESCAPE '\'
+        ORDER BY m.timestamp DESC LIMIT 100
+        """,
+    )
+    fun searchAll(pattern: String): Flow<List<SearchHit>>
 }
+
+@Dao
+interface ReactionDao {
+    @Upsert
+    suspend fun upsert(reaction: ReactionEntity)
+
+    @Query("SELECT * FROM reactions WHERE messageId = :messageId AND reactorKey = :reactorKey")
+    suspend fun get(messageId: String, reactorKey: String): ReactionEntity?
+
+    @Query("DELETE FROM reactions WHERE messageId = :messageId AND reactorKey = :reactorKey")
+    suspend fun delete(messageId: String, reactorKey: String)
+
+    @Query("DELETE FROM reactions WHERE messageId IN (:ids)")
+    suspend fun deleteForMessages(ids: List<String>)
+
+    @Query("DELETE FROM reactions WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
+    suspend fun deleteForConversation(conversationId: String)
+
+    @Query("SELECT r.* FROM reactions r INNER JOIN messages m ON m.id = r.messageId WHERE m.conversationId = :conversationId ORDER BY r.at")
+    fun observeForConversation(conversationId: String): Flow<List<ReactionEntity>>
+}
+
+/** Treffer der Textsuche über alle Chats. */
+data class SearchHit(
+    val id: String,
+    val conversationId: String,
+    val text: String?,
+    val timestamp: Long,
+    val outgoing: Boolean,
+    val title: String?,
+    val type: Int,
+    val peerName: String?,
+    val peerAlias: String?,
+)
 
 @Dao
 interface ReceiptDao {

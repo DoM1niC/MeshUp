@@ -32,6 +32,13 @@ data class MyProfile(
     val version: Long = 0,
 )
 
+/** Wer etwas sehen darf (Profilbild, Info, Gruppen-Einladungen). */
+object Visibility {
+    const val EVERYONE = 0
+    const val CONTACTS = 1
+    const val NOBODY = 2
+}
+
 object ThemeMode {
     const val SYSTEM = 0
     const val LIGHT = 1
@@ -53,6 +60,22 @@ data class AppSettings(
     val manualPeers: Set<String> = emptySet(),
     /** Vorauswahl der Medienqualität beim Senden (Ordinal von MediaQuality). */
     val mediaQuality: Int = 1,
+    // Datenschutz
+    val profilePhotoVisibility: Int = Visibility.EVERYONE,
+    val aboutVisibility: Int = Visibility.EVERYONE,
+    val typingIndicators: Boolean = true,
+    /** Wer mich zu Gruppen hinzufügen darf: [Visibility.EVERYONE] oder [Visibility.CONTACTS]. */
+    val groupsAddPolicy: Int = Visibility.EVERYONE,
+    val silenceUnknownCallers: Boolean = false,
+    /** Standard für neue Chats, die man selbst beginnt; 0 = aus. */
+    val defaultDisappearingMs: Long = 0,
+    /** Linkvorschauen beim Senden erzeugen (ruft die Seite vom eigenen Gerät ab). */
+    val linkPreviews: Boolean = true,
+    /** Kartenausschnitte für Standorte von OpenStreetMap laden. */
+    val mapPreviews: Boolean = true,
+    // Benachrichtigungen bei Reaktionen auf eigene Nachrichten
+    val reactionNotificationsDirect: Boolean = true,
+    val reactionNotificationsGroup: Boolean = true,
 )
 
 class SettingsRepository(context: Context, scope: CoroutineScope) {
@@ -78,6 +101,16 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val enterToSend = booleanPreferencesKey("enter_to_send")
         val manualPeers = stringSetPreferencesKey("manual_peers")
         val mediaQuality = intPreferencesKey("media_quality")
+        val photoVisibility = intPreferencesKey("privacy_photo")
+        val aboutVisibility = intPreferencesKey("privacy_about")
+        val typing = booleanPreferencesKey("privacy_typing")
+        val groupsAdd = intPreferencesKey("privacy_groups")
+        val silenceUnknown = booleanPreferencesKey("privacy_silence_unknown")
+        val defaultTimer = longPreferencesKey("privacy_default_timer")
+        val linkPreviews = booleanPreferencesKey("privacy_link_previews")
+        val mapPreviews = booleanPreferencesKey("privacy_map_previews")
+        val reactionsDirect = booleanPreferencesKey("notify_reactions_direct")
+        val reactionsGroup = booleanPreferencesKey("notify_reactions_group")
     }
 
     private fun Preferences.toProfile() = MyProfile(
@@ -103,6 +136,16 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         enterToSend = this[Keys.enterToSend] ?: false,
         manualPeers = this[Keys.manualPeers] ?: emptySet(),
         mediaQuality = this[Keys.mediaQuality] ?: 1,
+        profilePhotoVisibility = this[Keys.photoVisibility] ?: Visibility.EVERYONE,
+        aboutVisibility = this[Keys.aboutVisibility] ?: Visibility.EVERYONE,
+        typingIndicators = this[Keys.typing] ?: true,
+        groupsAddPolicy = this[Keys.groupsAdd] ?: Visibility.EVERYONE,
+        silenceUnknownCallers = this[Keys.silenceUnknown] ?: false,
+        defaultDisappearingMs = this[Keys.defaultTimer] ?: 0,
+        linkPreviews = this[Keys.linkPreviews] ?: true,
+        mapPreviews = this[Keys.mapPreviews] ?: true,
+        reactionNotificationsDirect = this[Keys.reactionsDirect] ?: true,
+        reactionNotificationsGroup = this[Keys.reactionsGroup] ?: true,
     )
 
     // Einmal synchron laden, damit Start-Entscheidungen (Onboarding, Theme) nicht flackern.
@@ -143,6 +186,30 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setTheme(v: Int) = edit { it[Keys.theme] = v }
     suspend fun setEnterToSend(v: Boolean) = edit { it[Keys.enterToSend] = v }
     suspend fun setMediaQuality(v: Int) = edit { it[Keys.mediaQuality] = v }
+
+    // Sichtbarkeit ändert, was im Profil mitgeht: neue Version, damit Kontakte es neu bekommen.
+    suspend fun setProfilePhotoVisibility(v: Int) = edit {
+        it[Keys.photoVisibility] = v
+        bumpProfile(it)
+    }
+
+    suspend fun setAboutVisibility(v: Int) = edit {
+        it[Keys.aboutVisibility] = v
+        bumpProfile(it)
+    }
+
+    private fun bumpProfile(prefs: MutablePreferences) {
+        prefs[Keys.version] = maxOf(System.currentTimeMillis(), (prefs[Keys.version] ?: 0) + 1)
+    }
+
+    suspend fun setTypingIndicators(v: Boolean) = edit { it[Keys.typing] = v }
+    suspend fun setGroupsAddPolicy(v: Int) = edit { it[Keys.groupsAdd] = v }
+    suspend fun setSilenceUnknownCallers(v: Boolean) = edit { it[Keys.silenceUnknown] = v }
+    suspend fun setDefaultDisappearingMs(v: Long) = edit { it[Keys.defaultTimer] = v }
+    suspend fun setLinkPreviews(v: Boolean) = edit { it[Keys.linkPreviews] = v }
+    suspend fun setMapPreviews(v: Boolean) = edit { it[Keys.mapPreviews] = v }
+    suspend fun setReactionNotificationsDirect(v: Boolean) = edit { it[Keys.reactionsDirect] = v }
+    suspend fun setReactionNotificationsGroup(v: Boolean) = edit { it[Keys.reactionsGroup] = v }
 
     suspend fun addManualPeer(address: String) = edit {
         it[Keys.manualPeers] = (it[Keys.manualPeers] ?: emptySet()) + address

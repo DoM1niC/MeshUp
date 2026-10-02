@@ -1,6 +1,7 @@
 package eu.threedns.meshup.data.db
 
 import android.content.Context
+import androidx.room3.AutoMigration
 import androidx.room3.Database
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
@@ -19,9 +20,11 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
         GroupBanEntity::class,
         IdentityEntity::class,
         FileEntity::class,
+        ReactionEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun contacts(): ContactDao
@@ -34,6 +37,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun calls(): CallDao
     abstract fun identities(): IdentityDao
     abstract fun files(): FileDao
+    abstract fun reactions(): ReactionDao
 
     companion object {
         fun create(context: Context): AppDatabase =

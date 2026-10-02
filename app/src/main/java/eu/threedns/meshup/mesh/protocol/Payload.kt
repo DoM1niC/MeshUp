@@ -27,6 +27,12 @@ sealed class Payload {
         val waveform: ByteArray? = null,
         /** Große Datei: nur das Manifest, die Blöcke kommen P2P. */
         val file: FileOffer? = null,
+        val forwarded: Boolean = false,
+        /** Linkvorschau, vom Absender erzeugt. */
+        val link: LinkPreviewInfo? = null,
+        val location: LocationInfo? = null,
+        /** Selbstlöschend: Lebensdauer beim Empfänger in ms, 0 = bleibt. */
+        val expiresInMs: Long = 0,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -61,6 +67,11 @@ sealed class Payload {
         val banned: List<GroupMember> = emptyList(),
         /** Einladungsgeheimnis; geht nur an Admins. */
         val invite: ByteArray? = null,
+        /** Gruppenbild und -banner: Hash immer (null = keins), Bild nur bei Änderung und für neue Mitglieder. */
+        val avatarHash: ByteArray? = null,
+        val avatar: ByteArray? = null,
+        val bannerHash: ByteArray? = null,
+        val banner: ByteArray? = null,
     ) : Payload()
 
     /** Bitte um Aufnahme über einen Einladungslink — geht an einen Admin. */
@@ -94,6 +105,24 @@ sealed class Payload {
 }
 
 @Serializable
+data class LinkPreviewInfo(
+    val url: String,
+    val title: String? = null,
+    val description: String? = null,
+    /** Kleines JPEG. */
+    val image: ByteArray? = null,
+)
+
+@Serializable
+data class LocationInfo(
+    val lat: Double,
+    val lon: Double,
+    val accuracy: Float = 0f,
+    /** > 0: Live-Standort bis zu diesem Zeitpunkt. */
+    val liveUntil: Long = 0,
+)
+
+@Serializable
 data class GroupMember(val key: ByteArray, val name: String)
 
 /** Manifest einer großen Datei: wer es hat, kann die Blöcke anfordern und entschlüsseln. */
@@ -122,6 +151,8 @@ data class Hello(
     /** Ob dieses Gerät Umschläge für andere zwischenspeichert. */
     val relay: Boolean = true,
     val protocol: Int = PROTOCOL_VERSION,
+    /** Info nur für Kontakte: leeres [about] heißt dann nicht „gelöscht". */
+    val aboutHidden: Boolean = false,
 ) {
     companion object {
         const val PROTOCOL_VERSION = 1

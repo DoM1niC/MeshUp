@@ -2,6 +2,7 @@
 
 package eu.threedns.meshup.data.db
 
+import androidx.room3.ColumnInfo
 import androidx.room3.Entity
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
@@ -57,6 +58,15 @@ data class ConversationEntity(
     val selfKey: String? = null,
     /** Gruppen, nur für Admins: Geheimnis des Einladungslinks (Hex). */
     val inviteSecret: String? = null,
+    /** Selbstlöschende Nachrichten: Lebensdauer neuer Nachrichten in ms, 0 = aus. */
+    @ColumnInfo(defaultValue = "0") val disappearingMs: Long = 0,
+    /** Favorit (Filter „Favoriten" in der Chatliste). */
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
+    /** Gruppen: Bild und Banner, von Admins festgelegt. */
+    val avatarPath: String? = null,
+    val avatarHash: String? = null,
+    val bannerPath: String? = null,
+    val bannerHash: String? = null,
 )
 
 @Entity(tableName = "group_members", primaryKeys = ["groupId", "memberKey"])
@@ -97,6 +107,8 @@ object MessageKind {
     const val CALL = 4
     /** Große Datei oder Video, P2P in Blöcken übertragen; mediaPath = Vorschaubild. */
     const val FILE = 5
+    /** Standort; mit liveUntil > 0 ein Live-Standort, der sich laufend aktualisiert. */
+    const val LOCATION = 6
 }
 
 object MessageStatus {
@@ -138,6 +150,31 @@ data class MessageEntity(
     /** Eingehend: schon gelesen. */
     val read: Boolean = true,
     val deleted: Boolean = false,
+    /** Weitergeleitet — wird über der Nachricht angezeigt. */
+    @ColumnInfo(defaultValue = "0") val forwarded: Boolean = false,
+    /** Linkvorschau, vom Absender erzeugt (Empfänger rufen die Seite nie selbst ab). */
+    val linkUrl: String? = null,
+    val linkTitle: String? = null,
+    val linkDescription: String? = null,
+    val linkImagePath: String? = null,
+    /** Standort (Grad, WGS84) und Genauigkeit in Metern. */
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    @ColumnInfo(defaultValue = "0") val accuracy: Float = 0f,
+    /** Live-Standort: Ende der Freigabe (0 = fester Standort) und letzte Aktualisierung. */
+    @ColumnInfo(defaultValue = "0") val liveUntil: Long = 0,
+    @ColumnInfo(defaultValue = "0") val locationUpdatedAt: Long = 0,
+    /** Selbstlöschend: Zeitpunkt, ab dem die Nachricht verschwindet; 0 = nie. */
+    @ColumnInfo(defaultValue = "0") val expiresAt: Long = 0,
+)
+
+/** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */
+@Entity(tableName = "reactions", primaryKeys = ["messageId", "reactorKey"], indices = [Index("messageId")])
+data class ReactionEntity(
+    val messageId: String,
+    val reactorKey: String,
+    val emoji: String,
+    val at: Long,
 )
 
 /** Zustellstand einer ausgehenden Nachricht je Empfänger. */
