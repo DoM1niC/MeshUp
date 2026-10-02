@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,9 +36,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +58,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -135,12 +143,19 @@ fun MediaSendDialog(
                     .padding(8.dp),
             ) {
                 Text(stringResource(R.string.chat_quality), color = Color(0xFFD1D7DB), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    MediaQuality.entries.forEach { q ->
-                        QualityChip(
+                // Verbundene Schaltflächen (M3 Expressive): genau eine Stufe ist gewählt.
+                val levels = MediaQuality.entries
+                Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween), modifier = Modifier.fillMaxWidth()) {
+                    levels.forEachIndexed { index, q ->
+                        QualityButton(
                             label = stringResource(qualityLabel(q)),
                             detail = estimate(q, current.video, info, originalSize),
                             selected = q == quality,
+                            shapes = when (index) {
+                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                levels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                            },
                             modifier = Modifier.weight(1f),
                         ) { quality = q }
                     }
@@ -268,19 +283,32 @@ private fun ThumbnailStrip(items: List<PendingMedia>, selected: Int, vm: ChatVie
 /** Höchstens so viele Fotos/Videos auf einmal (wie bei WhatsApp). */
 const val MAX_ALBUM_ITEMS = 30
 
+/** Eine Stufe in der Qualitätswahl: Name und geschätzte Größe; die gewählte wird zur Pille. */
 @Composable
-private fun QualityChip(label: String, detail: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) MeshTheme.accent.a800 else Color(0xFF1F2629))
-            .border(1.5.dp, if (selected) MeshTheme.accent.a300 else Color.Transparent, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun QualityButton(label: String, detail: String, selected: Boolean, shapes: ToggleButtonShapes, modifier: Modifier, onClick: () -> Unit) {
+    ToggleButton(
+        checked = selected,
+        onCheckedChange = { onClick() },
+        shapes = shapes,
+        colors = ToggleButtonDefaults.colors(
+            containerColor = Color(0xFF1F2629),
+            contentColor = Color.White,
+            checkedContainerColor = MeshTheme.accent.a500,
+            checkedContentColor = Color.White,
+        ),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        modifier = modifier.semantics { role = Role.RadioButton },
     ) {
-        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-        Text(detail, color = Color(0xFF8696A0), fontSize = 11.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+            Text(
+                detail,
+                color = if (selected) Color.White.copy(alpha = 0.85f) else Color(0xFF8696A0),
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                maxLines = 1,
+            )
+        }
     }
 }
 
