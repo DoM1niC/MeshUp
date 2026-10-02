@@ -74,6 +74,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -184,6 +186,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val clipboard = LocalClipboard.current
     val vm: ChatViewModel = viewModel(key = conversationId) { ChatViewModel(container, conversationId) }
     val messages by vm.messages.collectAsStateWithLifecycle()
+    val loaded by vm.loaded.collectAsStateWithLifecycle()
+    val memberAvatars by vm.memberAvatars.collectAsStateWithLifecycle()
     val header by vm.header.collectAsStateWithLifecycle()
     val conversation by vm.conversation.collectAsStateWithLifecycle()
     val peer by vm.peer.collectAsStateWithLifecycle()
@@ -219,6 +223,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var attachSheet by remember { mutableStateOf(false) }
     var timerDialog by remember { mutableStateOf(false) }
     var emojiPickerFor by remember { mutableStateOf<String?>(null) }
+    var emojiInput by remember { mutableStateOf(false) }
     var reactionsFor by remember { mutableStateOf<String?>(null) }
     var draftLoaded by rememberSaveable { mutableStateOf(false) }
 
@@ -243,8 +248,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     LaunchedEffect(messages.firstOrNull()?.message?.id) { vm.onVisible() }
 
     val isGroup = conversation?.type == ConversationType.GROUP
-    val complete = !vm.canLoadMore
-    val items = remember(messages, isGroup, complete) { buildItems(messages, isGroup, vm.unreadAtOpen, complete) }
+    val complete = loaded && !vm.canLoadMore
+    // Bis die erste Seite da ist, bleibt die Liste leer. Sonst merkt sie sich den Hinweis zur
+    // Verschlüsselung als Anker und springt nach dem Laden ganz nach oben statt zum Neuesten.
+    val items = remember(messages, isGroup, complete, loaded) {
+        if (loaded) buildItems(messages, isGroup, vm.unreadAtOpen, complete) else emptyList()
+    }
     val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
 
     /** Zu einer Nachricht springen — ältere Seiten werden dafür nachgeladen. */
@@ -258,12 +267,32 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     LaunchedEffect(Unit) { if (startSearch && vm.searchQuery.value == null) vm.searchQuery.value = "" }
     LaunchedEffect(jumpTo) { jumpTo?.let { scrollTo(it) } }
+    // Beim Öffnen unten beim Neuesten beginnen — oder wie bei WhatsApp beim Trenner
+    // „N ungelesene Nachrichten“, mit den ungelesenen darunter.
+    var positioned by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+    LaunchedEffect(loaded) {
+        if (!loaded || positioned) return@LaunchedEffect
+        positioned = true
+        if (jumpTo != null) return@LaunchedEffect
+        val divider = currentItems.indexOfFirst { it is ChatItem.Unread }
+        if (divider > 0) {
+            listState.scrollToItem(divider)
+            val info = listState.layoutInfo
+            val size = info.visibleItemsInfo.firstOrNull { it.index == divider }?.size ?: 0
+            val viewport = info.viewportEndOffset - info.viewportStartOffset
+            val margin = with(density) { 32.dp.toPx() }
+            listState.scrollBy(-(viewport - size - margin).coerceAtLeast(0f))
+        } else {
+            listState.scrollToItem(0)
+        }
+    }
     // Suchtreffer: der aktuelle wird angesprungen (0 = neuester).
     LaunchedEffect(searchResults, searchIndex) {
         searchResults.getOrNull(searchIndex)?.let { scrollTo(it) }
     }
-    val senderAvatars = remember(members, peer) {
-        if (isGroup) emptyMap() else mapOf((peer?.key ?: "") to peer?.avatarPath)
+    val senderAvatars = remember(memberAvatars, peer, isGroup) {
+        if (isGroup) memberAvatars else mapOf((peer?.key ?: "") to peer?.avatarPath)
     }
 
     // Ältere Nachrichten nachladen, wenn man oben ankommt.
@@ -272,10 +301,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             .distinctUntilChanged()
             .collect { last -> if (last >= items.size - 10) vm.loadMore() }
     }
-    // Nach dem eigenen Senden nach unten springen.
+    // Nach dem eigenen Senden nach unten springen — und bei neuen Nachrichten, wenn man schon unten ist.
+    // Die erste Seite beim Öffnen positioniert der Effekt oben.
+    var newestSeen by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(messages.firstOrNull()?.message?.id) {
-        val newest = messages.firstOrNull()?.message
-        if (newest != null && (newest.outgoing || listState.firstVisibleItemIndex <= 2)) listState.animateScrollToItem(0)
+        val newest = messages.firstOrNull()?.message ?: return@LaunchedEffect
+        val previous = newestSeen
+        newestSeen = newest.id
+        if (previous == null) return@LaunchedEffect
+        if (newest.outgoing || listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
     }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -476,11 +510,20 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 }
                                 .padding(start = 6.dp),
                         ) {
-                            Text(header.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // Eigene Zeilenhöhen: Die App-Leiste gibt sonst 28 sp vor, das reißt Name und Status auseinander.
+                            Text(
+                                header.title,
+                                fontSize = 18.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             if (header.subtitle.isNotEmpty()) {
                                 Text(
                                     header.subtitle,
                                     fontSize = 13.sp,
+                                    lineHeight = 16.sp,
                                     color = if (header.subtitle.endsWith("schreibt …")) colors.unreadBadge else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -584,6 +627,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         transfer = m.fileId?.let { transferStates[it] },
                                         reactions = reactions[m.id].orEmpty(),
                                         highlight = searchQuery,
+                                        avatarGutter = isGroup,
                                         actions = BubbleActions(
                                             onClick = {
                                                 if (selection.isNotEmpty()) {
@@ -635,6 +679,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             },
                                             onStopLive = { vm.stopLive(m.id) },
                                             onReactions = { reactionsFor = m.id },
+                                            onForward = if (selection.isEmpty() && eu.threedns.meshup.data.ChatRepository.isForwardable(m)) {
+                                                { nav.open(Forward(listOf(m.id), conversationId)) }
+                                            } else {
+                                                null
+                                            },
+                                            onAvatar = members.firstOrNull { it.memberKey == m.senderKey }
+                                                ?.takeIf { isGroup && !it.anonymous && selection.isEmpty() }
+                                                ?.let { member -> { nav.open(ContactInfo(member.memberKey)) } },
                                         ),
                                     )
                                 }
@@ -707,6 +759,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         },
                         onAttach = { attachSheet = true },
                         onCamera = { openCamera() },
+                        onEmoji = { emojiInput = true },
                         record = RecordCallbacks(
                             onStart = {
                                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -847,6 +900,17 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         )
     }
 
+    // Emojis ins Eingabefeld: Die Auswahl bleibt offen, damit man mehrere nacheinander wählen kann.
+    if (emojiInput) {
+        EmojiPickerSheet(
+            emojis = EMOJI_PALETTE,
+            onPick = { emoji ->
+                text += emoji
+                vm.onTextChanged(text)
+            },
+            onDismiss = { emojiInput = false },
+        )
+    }
     emojiPickerFor?.let { id ->
         EmojiPickerSheet(
             onPick = { emoji ->

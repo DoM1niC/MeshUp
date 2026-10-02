@@ -89,6 +89,7 @@ class ChatRepository(
     fun contact(key: String): Flow<ContactEntity?> = contacts.observe(key)
     fun savedContacts(): Flow<List<ContactEntity>> = contacts.observeSaved()
     fun allContacts(): Flow<List<ContactEntity>> = contacts.observeAll()
+    fun contacts(keys: List<String>): Flow<List<ContactEntity>> = contacts.observeMany(keys)
     fun groupMembers(groupId: String): Flow<List<GroupMemberEntity>> = groups.observeMembers(groupId)
     fun receipts(messageId: String): Flow<List<ReceiptEntity>> = receipts.observeForMessage(messageId)
     val unreadChats: Flow<Int> = conversations.observeUnreadChats()

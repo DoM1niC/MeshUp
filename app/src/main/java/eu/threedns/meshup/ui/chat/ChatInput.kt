@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +98,8 @@ fun ChatInputBar(
     onAttach: () -> Unit,
     onCamera: () -> Unit,
     record: RecordCallbacks,
+    /** Smiley links im Feld: Emoji-Auswahl öffnen. */
+    onEmoji: () -> Unit = {},
 ) {
     val colors = MeshTheme.chat
     var drag by remember { mutableStateOf(Offset.Zero) }
@@ -126,7 +129,9 @@ fun ChatInputBar(
             ) {
                 when (recordMode) {
                     RecordMode.IDLE -> {
-                        Spacer(Modifier.width(16.dp))
+                        IconButton(onClick = onEmoji) {
+                            Icon(Icons.Outlined.EmojiEmotions, "Emoji", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Box(
                             Modifier
                                 .weight(1f)

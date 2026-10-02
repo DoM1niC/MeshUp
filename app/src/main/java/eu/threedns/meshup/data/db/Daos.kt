@@ -56,6 +56,9 @@ interface ContactDao {
     @Query("SELECT * FROM contacts WHERE `key` IN (:keys)")
     suspend fun getMany(keys: List<String>): List<ContactEntity>
 
+    @Query("SELECT * FROM contacts WHERE `key` IN (:keys)")
+    fun observeMany(keys: List<String>): Flow<List<ContactEntity>>
+
     @Upsert
     suspend fun upsert(contact: ContactEntity)
 

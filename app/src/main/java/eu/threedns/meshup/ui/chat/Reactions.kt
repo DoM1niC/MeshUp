@@ -39,6 +39,22 @@ import eu.threedns.meshup.ui.components.Avatar
 /** Die sechs schnellen Reaktionen wie bei WhatsApp. */
 val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
+/** Auswahl für das Eingabefeld: Gesichter, Gesten, Herzen, Dinge. */
+val EMOJI_PALETTE = listOf(
+    "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊", "😇", "🥰", "😍", "🤩",
+    "😘", "😗", "😚", "😋", "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🤫", "🤔", "🤐", "🤨", "😐",
+    "😑", "😶", "😏", "😒", "🙄", "😬", "😮‍💨", "🤥", "😌", "😔", "😪", "🤤", "😴", "😷", "🤒", "🤕",
+    "🤢", "🤮", "🥵", "🥶", "🥴", "😵", "🤯", "🤠", "🥳", "😎", "🤓", "🧐", "😕", "😟", "🙁", "😮",
+    "😯", "😲", "😳", "🥺", "😦", "😧", "😨", "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓",
+    "😩", "😫", "🥱", "😤", "😡", "😠", "🤬", "😈", "💀", "💩", "🤡", "👻", "👽", "🤖", "😺", "🙈",
+    "👍", "👎", "👌", "✌️", "🤞", "🤟", "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️", "✋", "🤚", "🖐️",
+    "👋", "🤝", "🙏", "👏", "🙌", "👐", "🤲", "💪", "🫶", "✍️", "💅", "👀", "🧠", "🫡", "🤷", "🤦",
+    "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔", "❤️‍🔥", "💕", "💞", "💓", "💗", "💯",
+    "🔥", "✨", "⭐", "🌟", "💫", "🎉", "🎊", "🎁", "🎂", "🍻", "🥂", "🍾", "☕", "🍕", "🍔", "🍟",
+    "⚽", "🏀", "🎮", "🎵", "🎶", "📷", "📍", "🚗", "✈️", "🚀", "🏖️", "⛰️", "🌈", "☀️", "🌙", "⚡",
+    "✅", "❌", "⚠️", "❓", "❗", "💡", "📌", "🔒", "🕒", "📅", "💬", "👑", "🇩🇪", "🇦🇹", "🇨🇭", "🇸🇪",
+)
+
 private val MORE_REACTIONS = listOf(
     "👍", "❤️", "😂", "😮", "😢", "🙏", "👎", "🔥", "🎉", "👏", "😍", "🥰", "😘", "😊", "😁", "🤣",
     "😅", "😉", "😎", "🤔", "🙄", "😏", "😴", "🤯", "😱", "😡", "🥺", "😭", "🤗", "🤝", "💪", "🙌",
@@ -81,7 +97,7 @@ fun ReactionBar(current: String?, onPick: (String) -> Unit, onMore: () -> Unit, 
 
 /** Alle Emojis zur Auswahl. */
 @Composable
-fun EmojiPickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun EmojiPickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit, emojis: List<String> = MORE_REACTIONS) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(52.dp),
@@ -91,7 +107,7 @@ fun EmojiPickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(horizontal = 12.dp),
         ) {
-            items(MORE_REACTIONS) { emoji ->
+            items(emojis) { emoji ->
                 Box(
                     Modifier
                         .size(52.dp)

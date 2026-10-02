@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.net.LinkPreview
@@ -69,11 +71,29 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     private val limit = MutableStateFlow(PAGE)
 
     val conversation: StateFlow<ConversationEntity?> = repo.conversation(conversationId).state(null)
-    val messages: StateFlow<List<MessageRow>> = limit.flatMapLatest { repo.messages(conversationId, it) }.state(emptyList())
+
+    private val _loaded = MutableStateFlow(false)
+
+    /** Erste Seite geladen — vorher zeigt der Chat nichts, damit die Liste unten (beim Neuesten) beginnt. */
+    val loaded: StateFlow<Boolean> = _loaded
+    val messages: StateFlow<List<MessageRow>> = limit.flatMapLatest { repo.messages(conversationId, it) }
+        .onEach {
+            unreadKnown.await()
+            _loaded.value = true
+        }
+        .state(emptyList())
     val peer: StateFlow<ContactEntity?> = conversation
         .flatMapLatest { conv -> conv?.peerKey?.let { repo.contact(it) } ?: flowOf(null) }
         .state(null)
     val members: StateFlow<List<GroupMemberEntity>> = repo.groupMembers(conversationId).state(emptyList())
+
+    /** Profilbilder der Gruppenmitglieder (soweit sie sie mit uns teilen). */
+    val memberAvatars: StateFlow<Map<String, String?>> = members
+        .map { list -> list.map { it.memberKey } }
+        .distinctUntilChanged()
+        .flatMapLatest { keys -> if (keys.isEmpty()) flowOf(emptyList()) else repo.contacts(keys) }
+        .map { list -> list.associate { it.key to it.avatarPath } }
+        .state(emptyMap())
     val playback: StateFlow<PlaybackState> = c.voicePlayer.state
     val recordingLevel = c.voiceRecorder.level
     val recordingElapsed = c.voiceRecorder.elapsed
@@ -129,7 +149,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                 conv?.active == false && conv.groupVersion == -1L -> "Beitritt abgelehnt"
                 conv?.active == false -> "Du bist kein Mitglied mehr"
                 typers.isNotEmpty() -> typers.joinToString { k -> members.firstOrNull { it.memberKey == k }?.name ?: "Jemand" } + " schreibt …"
-                else -> (listOf("Du") + names).joinToString()
+                else -> (names + "Du").joinToString()
             }
             ChatHeader(conv?.title ?: "Gruppe", subtitle, conv?.avatarPath, true, false, null)
         } else {
@@ -153,17 +173,23 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     /** Ungelesene beim Öffnen — für den Trenner „N ungelesene Nachrichten". */
     var unreadAtOpen: Int = 0
         private set
+    private val unreadKnown = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     init {
         viewModelScope.launch {
-            unreadAtOpen = repo.getConversation(conversationId)?.unreadCount ?: 0
+            unreadAtOpen = runCatching { repo.getConversation(conversationId)?.unreadCount }.getOrNull() ?: 0
+            unreadKnown.complete(Unit)
         }
     }
 
     fun onVisible() {
         c.activeConversation.value = conversationId
         c.notifier.cancelConversation(conversationId)
-        viewModelScope.launch { repo.markRead(conversationId) }
+        // Erst gelesen markieren, wenn die Zahl für den Trenner feststeht.
+        viewModelScope.launch {
+            unreadKnown.await()
+            repo.markRead(conversationId)
+        }
     }
 
     fun onHidden() {

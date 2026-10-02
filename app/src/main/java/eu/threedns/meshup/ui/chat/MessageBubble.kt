@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -249,6 +250,10 @@ data class BubbleActions(
     val onStopLive: () -> Unit = {},
     /** Reaktionen unter der Blase antippen: wer hat wie reagiert. */
     val onReactions: () -> Unit = {},
+    /** Schnell-Weiterleiten neben Fotos und Videos; null = kein Knopf (z. B. während der Auswahl). */
+    val onForward: (() -> Unit)? = null,
+    /** Profilbild neben Gruppennachrichten antippen. */
+    val onAvatar: (() -> Unit)? = null,
 )
 
 @Composable
@@ -267,6 +272,8 @@ fun MessageItem(
     reactions: List<ReactionEntity> = emptyList(),
     /** Suchbegriff, der im Text hervorgehoben wird. */
     highlight: String? = null,
+    /** Gruppenchat: Platz für Profilbilder links neben eingehenden Nachrichten. */
+    avatarGutter: Boolean = false,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
@@ -358,8 +365,34 @@ fun MessageItem(
                         .padding(6.dp),
                 )
             }
+            if (!m.outgoing && avatarGutter) {
+                Box(Modifier.width(AvatarGutter)) {
+                    if (tail) {
+                        Avatar(
+                            senderAvatar,
+                            30.dp,
+                            name = row.senderName ?: "~",
+                            colorKey = m.senderKey,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = actions.onAvatar != null) { actions.onAvatar?.invoke() },
+                        )
+                    }
+                }
+            }
+            val forward = actions.onForward?.takeIf { forwardShortcut(row, file) }
+            if (forward != null && m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
+            val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text) else 0
             Column(horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
-                Bubble(row, tail, showSender, myKey, myAvatar, senderAvatar, playback, actions, file, transfer, highlight)
+                if (emojis > 0) {
+                    BigEmoji(row, emojis, showSender)
+                } else {
+                    // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
+                    val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
+                        (if (forward != null) 50.dp else 0.dp)
+                    Bubble(row, tail, showSender, myKey, myAvatar, senderAvatar, playback, actions, file, transfer, highlight, maxWidth)
+                }
                 if (reactions.isNotEmpty()) {
                     ReactionChip(
                         reactions,
@@ -370,7 +403,89 @@ fun MessageItem(
                     )
                 }
             }
+            if (forward != null && !m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
         }
+    }
+}
+
+private val AvatarGutter = 36.dp
+
+/** Fotos und fertige Videos bekommen wie bei WhatsApp einen Weiterleiten-Knopf neben der Blase. */
+private fun forwardShortcut(row: MessageRow, file: FileStatus?): Boolean {
+    val m = row.message
+    if (m.deleted) return false
+    return when (m.kind) {
+        MessageKind.IMAGE -> m.mediaPath != null
+        MessageKind.FILE -> file != null && file.mime.startsWith("video/") && (file.complete || file.own)
+        else -> false
+    }
+}
+
+/** Große Emojis nur für schlichte Textnachrichten — Antworten und Weitergeleitetes behalten die Blase. */
+private fun bigEmojiAllowed(row: MessageRow): Boolean {
+    val m = row.message
+    return m.kind == MessageKind.TEXT && !m.deleted && m.replyToId == null && !m.forwarded && m.linkUrl == null
+}
+
+@Composable
+private fun ForwardShortcut(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MeshTheme.chat
+    Icon(
+        Icons.AutoMirrored.Filled.Shortcut,
+        "Weiterleiten",
+        tint = colors.onDateChip,
+        modifier = modifier
+            .padding(horizontal = 8.dp)
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(colors.dateChip)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+    )
+}
+
+/** Nur ein bis drei Emojis: groß und ohne Blase, Absender und Uhrzeit in kleinen Kapseln (wie bei WhatsApp). */
+@Composable
+private fun BigEmoji(row: MessageRow, count: Int, showSender: Boolean) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val size = when (count) {
+        1 -> 50.sp
+        2 -> 42.sp
+        else -> 36.sp
+    }
+    val chip = if (m.outgoing) colors.bubbleOut else colors.bubbleIn
+    Column(
+        horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
+        modifier = Modifier.padding(start = if (m.outgoing) 0.dp else TailSize, end = if (m.outgoing) TailSize else 0.dp),
+    ) {
+        if (showSender && !m.outgoing) {
+            Text(
+                row.senderName ?: ("~" + m.senderKey.take(8)),
+                color = senderColor(m.senderKey, colors.senderNames),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(bottom = 2.dp)
+                    .background(chip, RoundedCornerShape(BubbleRadius))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        Text(
+            m.text.orEmpty().trim(),
+            fontSize = size,
+            lineHeight = size * 1.18f,
+            color = colors.onBubble,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        Box(
+            Modifier
+                .padding(top = 1.dp)
+                .background(chip, RoundedCornerShape(BubbleRadius))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) { MessageMeta(row) }
     }
 }
 
@@ -387,6 +502,7 @@ private fun Bubble(
     file: FileStatus?,
     transfer: TransferInfo?,
     highlight: String?,
+    maxWidth: Dp,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
@@ -394,7 +510,6 @@ private fun Bubble(
     val mark = colors.unreadBadge.copy(alpha = 0.35f)
     val background = if (outgoing) colors.bubbleOut else colors.bubbleIn
     val isImageOnly = m.kind == MessageKind.IMAGE && m.text.isNullOrBlank() && !m.deleted
-    val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp)
     Box(
         Modifier
             .widthIn(max = maxWidth)
