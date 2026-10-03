@@ -89,11 +89,13 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
             return
         }
         // Die Quelle VOICE_COMMUNICATION aktiviert meist schon Echo- und Rauschunterdrückung;
-        // wo verfügbar zusätzlich explizit einschalten.
+        // wo verfügbar zusätzlich explizit einschalten. Die automatische Lautstärkeregelung dagegen
+        // aus: Sie zieht in Pausen Hintergrundgeräusche hoch und lässt die Stimme pumpen – schaltet
+        // die Quelle sie von sich aus ein, hier wieder ab.
         val session = record.audioSessionId
         val aec = if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(session)?.apply { enabled = true } else null
         val ns = if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(session)?.apply { enabled = true } else null
-        val agc = if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(session)?.apply { enabled = true } else null
+        val agc = if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(session)?.apply { enabled = false } else null
 
         val buffer = ShortArray(FRAME)
         val state = Adpcm.EncoderState()

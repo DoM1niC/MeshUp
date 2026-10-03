@@ -35,7 +35,8 @@ const MeshCallAudio = (() => {
       let stream = null;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+          // Ohne automatische Lautstärkeregelung: sie zieht Pausen hoch und lässt die Stimme pumpen.
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 },
         });
       } catch (e) {
         console.warn('Mikrofon nicht verfügbar:', e?.name || e);
