@@ -17,7 +17,8 @@
  *
  * Ohne --audio spricht espeak-ng (falls installiert) einen deutschen Satz, sonst gibt es Tonfolgen
  * aus ffmpeg. --before prüft nichts, sondern nimmt nur auf und macht Bildschirmfotos – für den
- * Vergleich mit einem älteren Stand der Oberfläche unter --root. Braucht ffmpeg.
+ * Vergleich mit einem älteren Stand der Oberfläche unter --root. Braucht ffmpeg (für den genauen
+ * Vergleich der Wellenformen mit libopus – wie Chromium und Android).
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -149,9 +150,25 @@ function prepareAudio(dir) {
   return { mic, ogg };
 }
 
-/** PCM (Float32, mono, 48 kHz) einer Datei über ffmpeg. */
+/**
+ * Opus dekodiert ffmpeg hier mit libopus wie Chromium (decodeAudioData) und Android – dann stimmt die
+ * Wellenform bis aufs Byte. ffmpegs eingebauter Opus-Decoder weicht in leisen Stellen um bis zu ein
+ * Viertel des Pegels ab (Spitzen je Fenster bis 2,5 dB), das verschob einzelne Balken um bis zu 19/255.
+ */
+const LIBOPUS = (() => {
+  try {
+    return /^\s*A\S*\s+libopus\s/m.test(execFileSync('ffmpeg', ['-hide_banner', '-decoders'], { encoding: 'utf8' }));
+  } catch {
+    return false;
+  }
+})();
+/** Ohne libopus nur ein grober Vergleich mit der gesendeten Aufnahme (eingebauter Decoder). */
+const SENT_TOLERANCE = LIBOPUS ? 2 : 24;
+
+/** PCM (Float32, mono, 48 kHz) einer Datei über ffmpeg; Opus (Ogg, WebM) mit libopus, wenn vorhanden. */
 function decode(file) {
-  const raw = ffmpeg(['-i', file, '-f', 'f32le', '-ac', '1', '-ar', '48000', '-']);
+  const opus = LIBOPUS && /\.(ogg|opus|webm)$/i.test(file) ? ['-c:a', 'libopus'] : [];
+  const raw = ffmpeg([...opus, '-i', file, '-f', 'f32le', '-ac', '1', '-ar', '48000', '-']);
   return new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.length / 4));
 }
 
@@ -447,8 +464,13 @@ async function main() {
     const wave = W.fromBase64(sent[0].waveform);
     const reference = waveOf(file);
     const diff = Array.from(wave).map((v, i) => Math.abs(v - reference[i]));
+    const worst = Math.max(...diff);
     check('Gesendete Wellenform: 64 Balken, nicht flach', wave.length === 64 && Math.max(...wave) === 255 && Math.min(...wave) < 30, stats(wave));
-    check('… gleich der aus der gesendeten Aufnahme (ffmpeg + voicewave.js)', Math.max(...diff) <= 12, `größte Abweichung ${Math.max(...diff)}/255, Mittel ${(diff.reduce((a, b) => a + b, 0) / diff.length).toFixed(1)}`);
+    check(
+      `… gleich der aus der gesendeten Aufnahme (ffmpeg${LIBOPUS ? ' mit libopus' : ', ohne libopus nur grob'} + voicewave.js)`,
+      worst <= SENT_TOLERANCE,
+      `größte Abweichung ${worst}/255 (Balken ${diff.indexOf(worst)}), Mittel ${(diff.reduce((a, b) => a + b, 0) / diff.length).toFixed(1)}`,
+    );
     await waitFor('gesendete Blase', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-sent-1"]')`), 5000);
     await page.shot(shots, 'gesendet');
     await page.shot(shots, 'gesendet', true);
