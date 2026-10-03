@@ -62,6 +62,8 @@ class H264Encoder private constructor(
     val width: Int,
     val height: Int,
     private val semiPlanar: Boolean,
+    /** Eingabefläche (Bildschirm teilen: VirtualDisplay rendert hinein); null = Bilder über [encode]. */
+    val inputSurface: Surface? = null,
 ) {
     /** SPS/PPS — kommt einmal zu Beginn und geht mit jedem Schlüsselbild mit. */
     var config: ByteArray? = null
@@ -159,6 +161,9 @@ class H264Encoder private constructor(
         }
     }
 
+    /** Fertige Bilder abholen, ohne etwas hineinzugeben (Eingabe über [inputSurface]). */
+    fun drainOutput(out: (EncodedFrame) -> Unit) = drain(out)
+
     /** Nächstes Bild als Schlüsselbild (Empfänger ist neu eingestiegen oder hat etwas verloren). */
     fun requestKeyframe() {
         codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
@@ -171,6 +176,7 @@ class H264Encoder private constructor(
     fun release() {
         runCatching { codec.stop() }
         runCatching { codec.release() }
+        inputSurface?.release()
     }
 
     companion object {
@@ -205,6 +211,33 @@ class H264Encoder private constructor(
             return null
         }
 
+        /**
+         * Encoder mit Eingabefläche für den geteilten Bildschirm. Ändert sich der Bildschirm nicht, wiederholt
+         * er das letzte Bild nach [repeatAfterUs] – sonst kämen Schlüsselbilder auf Anforderung erst beim
+         * nächsten Bildwechsel.
+         */
+        fun createForSurface(width: Int, height: Int, fps: Int, bitrate: Int, failed: MutableSet<String>, repeatAfterUs: Long = 200_000): H264Encoder? {
+            for (name in AvcCodecs.encoders(width, height)) {
+                if (name in failed) continue
+                val codec = runCatching { MediaCodec.createByCodecName(name) }.getOrNull() ?: continue
+                try {
+                    val caps = codec.codecInfo.getCapabilitiesForType(AvcCodecs.MIME)
+                    configure(codec, caps, width, height, fps, bitrate, CodecCapabilities.COLOR_FormatSurface) {
+                        setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, repeatAfterUs)
+                    }
+                    val surface = codec.createInputSurface()
+                    codec.start()
+                    Log.i(TAG, "Bildschirm-Encoder $name, ${width}x$height, $fps fps, ${bitrate / 1000} kbit/s")
+                    return H264Encoder(codec, name, width, height, semiPlanar = false, inputSurface = surface)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Encoder $name für den Bildschirm nicht nutzbar: ${e.message}")
+                    failed += name
+                    runCatching { codec.release() }
+                }
+            }
+            return null
+        }
+
         private fun colorFormat(caps: CodecCapabilities): Int {
             val formats = caps.colorFormats
             return listOf(
@@ -215,13 +248,23 @@ class H264Encoder private constructor(
         }
 
         /** Erst mit allem, was niedrige Verzögerung bringt; mag der Encoder das nicht, schlicht. */
-        private fun configure(codec: MediaCodec, caps: CodecCapabilities, width: Int, height: Int, fps: Int, bitrate: Int, color: Int) {
+        private fun configure(
+            codec: MediaCodec,
+            caps: CodecCapabilities,
+            width: Int,
+            height: Int,
+            fps: Int,
+            bitrate: Int,
+            color: Int,
+            extra: MediaFormat.() -> Unit = {},
+        ) {
             val basic = {
                 MediaFormat.createVideoFormat(AvcCodecs.MIME, width, height).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, color)
                     setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                     setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, KEYFRAME_INTERVAL_S)
+                    extra()
                 }
             }
             val tuned = basic().apply {
@@ -263,8 +306,8 @@ class H264Encoder private constructor(
     }
 }
 
-/** Was gerade von der Gegenseite zu sehen ist. */
-data class RemoteVideo(val width: Int, val height: Int, val rotation: Int)
+/** Was gerade von der Gegenseite zu sehen ist; [screen] = geteilter Bildschirm (ganz zeigen). */
+data class RemoteVideo(val width: Int, val height: Int, val rotation: Int, val screen: Boolean = false)
 
 /**
  * H.264-Decoder, der direkt auf eine Surface rendert. Läuft in einem eigenen Thread, damit der
@@ -301,7 +344,7 @@ class H264Decoder(
     private var shown: RemoteVideo? = null
     private var gaveUp = false
 
-    /** (pts, Drehung, Breite, Höhe) der Bilder im Decoder, in Eingabereihenfolge. */
+    /** (pts, Drehung, Breite, Höhe, Bildschirm 0/1) der Bilder im Decoder, in Eingabereihenfolge. */
     private val inFlight = ArrayDeque<LongArray>()
 
     @Volatile private var running = true
@@ -434,7 +477,7 @@ class H264Decoder(
         buffer.put(frame.data)
         val ptsUs = frame.timestampMs * 1000
         c.queueInputBuffer(index, 0, frame.data.size, ptsUs, 0)
-        inFlight.addLast(longArrayOf(ptsUs, frame.rotation.toLong(), frame.width.toLong(), frame.height.toLong()))
+        inFlight.addLast(longArrayOf(ptsUs, frame.rotation.toLong(), frame.width.toLong(), frame.height.toLong(), if (frame.screen) 1 else 0))
         while (inFlight.size > MAX_IN_FLIGHT) inFlight.removeFirst()
         if (frame.keyframe) waitKey = false
         inputsWithoutOutput++
@@ -490,7 +533,7 @@ class H264Decoder(
                     outputs++
                     var meta: LongArray? = null
                     while (inFlight.isNotEmpty() && inFlight.first()[0] <= info.presentationTimeUs) meta = inFlight.removeFirst()
-                    val video = meta?.let { RemoteVideo(it[2].toInt(), it[3].toInt(), it[1].toInt()) }
+                    val video = meta?.let { RemoteVideo(it[2].toInt(), it[3].toInt(), it[1].toInt(), it[4] == 1L) }
                         ?: shown ?: RemoteVideo(width, height, 0)
                     if (video != shown) {
                         shown = video

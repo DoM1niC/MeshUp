@@ -80,7 +80,8 @@ internal fun GroupCallDialog(
     members: List<GroupMemberEntity>,
     avatars: Map<String, String?>,
     max: Int,
-    onStart: (Set<String>) -> Unit,
+    maxVideo: Int,
+    onStart: (Set<String>, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var selected by remember(members) { mutableStateOf(members.take(max).map { it.memberKey }.toSet()) }
@@ -90,6 +91,11 @@ internal fun GroupCallDialog(
         text = {
             Column {
                 Text(stringResource(R.string.call_group_start_text, max), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.call_group_video_hint, maxVideo + 1),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.size(8.dp))
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(members, key = { it.memberKey }) { m ->
@@ -113,7 +119,12 @@ internal fun GroupCallDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onStart(selected) }, enabled = selected.isNotEmpty()) { Text(stringResource(R.string.call_group_start)) }
+            Row {
+                TextButton(onClick = { onStart(selected, true) }, enabled = selected.isNotEmpty() && selected.size <= maxVideo) {
+                    Text(stringResource(R.string.call_group_start_video))
+                }
+                TextButton(onClick = { onStart(selected, false) }, enabled = selected.isNotEmpty()) { Text(stringResource(R.string.call_group_start_voice)) }
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.group_cancel)) } },
     )

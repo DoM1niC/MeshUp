@@ -114,7 +114,7 @@ internal class DesktopCalls(
             }
             "callMute" -> calls.setMuted(request.bool("muted") == true)
             "callCamera" -> devices[session]?.let { calls.setDeviceCamera(it, request.bool("on") == true) }
-            "callSignal" -> devices[session]?.let { calls.deviceSignal(it, request.int("type") ?: 0) }
+            "callSignal" -> devices[session]?.let { calls.deviceSignal(it, request.int("type") ?: 0, request.str("to")) }
             else -> fail(R.string.desktop_error_unknown_request)
         }
         obj()
@@ -125,7 +125,7 @@ internal class DesktopCalls(
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         val error = if (conv.type == ConversationType.GROUP) {
             val members = request.array("members").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.takeIf { it.isNotEmpty() }
-            calls.startGroupCall(conv.id, members, device(session))
+            calls.startGroupCall(conv.id, members, device(session), video = request.bool("video") == true)
         } else {
             val peer = conv.peerKey ?: fail(R.string.desktop_error_chat_not_found)
             calls.startCall(peer, request.bool("video") == true, device(session))
@@ -157,7 +157,11 @@ internal class DesktopCalls(
 
     private fun json(session: DesktopApi.Session, s: CallState): JsonObject {
         val here = s.device != null && calls.mediaDevice === devices[session]
-        val profile = if (s.video && !s.group) VideoProfile.forTransport(s.transport) else null
+        val profile = when {
+            !s.video -> null
+            s.group -> VideoProfile.forGroup(s.participants.filter { it.state == PeerState.JOINED }.map { calls.transportTo(it.key) }.ifEmpty { listOf(s.transport) })
+            else -> VideoProfile.forTransport(s.transport)
+        }
         return obj(
             "id" to s.callId,
             "phase" to s.phase.name.lowercase(),
@@ -171,7 +175,13 @@ internal class DesktopCalls(
             "caller" to s.inviter,
             "participants" to JsonArray(
                 s.participants.map { p ->
-                    obj("key" to p.key, "name" to p.name, "avatar" to p.avatarPath?.let(session::register), "state" to stateName(p.state))
+                    obj(
+                        "key" to p.key,
+                        "name" to p.name,
+                        "avatar" to p.avatarPath?.let(session::register),
+                        "state" to stateName(p.state),
+                        "camera" to p.camera,
+                    )
                 },
             ),
             "elapsed" to s.connectedAt?.let { System.currentTimeMillis() - it },

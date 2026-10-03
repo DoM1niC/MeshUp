@@ -118,6 +118,12 @@ class CallActivity : ComponentActivity() {
         answerAfterPermission = false
     }
 
+    /** Einwilligung zum Bildschirm teilen (System-Dialog). */
+    private val screenCapture = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null) calls.startScreenShare(result.resultCode, data)
+    }
+
     /** Kamera im laufenden Videoanruf einschalten. */
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraGranted = granted
@@ -149,6 +155,7 @@ class CallActivity : ComponentActivity() {
                     myAvatar = me.avatarPath,
                     onAccept = { answer() },
                     onCamera = { toggleCamera() },
+                    onScreen = { askScreen() },
                     onTakeHere = { takeHere() },
                 )
             }
@@ -185,6 +192,11 @@ class CallActivity : ComponentActivity() {
         } else if (state.outgoing && !hasMic() && state.device == null) {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
+    }
+
+    private fun askScreen() {
+        val manager = getSystemService(android.media.projection.MediaProjectionManager::class.java) ?: return
+        runCatching { screenCapture.launch(manager.createScreenCaptureIntent()) }
     }
 
     /** Anruf vom Computer aufs Handy holen – dafür braucht es das Mikrofon. */
@@ -253,6 +265,7 @@ private fun CallScreen(
     myAvatar: String?,
     onAccept: () -> Unit,
     onCamera: () -> Unit,
+    onScreen: () -> Unit,
     onTakeHere: () -> Unit,
 ) {
     val state by manager.state.collectAsStateWithLifecycle()
@@ -278,10 +291,12 @@ private fun CallScreen(
 
     if (s.device != null && s.phase != CallPhase.INCOMING) {
         DeviceCallScreen(s, manager, status, onTakeHere)
+    } else if (s.group && s.video && s.phase != CallPhase.INCOMING) {
+        GroupVideoScreen(s, manager, status, myName, myAvatar, cameraGranted, onCamera, onScreen)
     } else if (s.group) {
         GroupCallScreen(s, manager, status, myName, myAvatar, onAccept)
     } else if (s.video && s.phase != CallPhase.INCOMING) {
-        VideoCallScreen(s, manager, status, cameraGranted, onCamera)
+        VideoCallScreen(s, manager, status, cameraGranted, onCamera, onScreen)
     } else {
         CallLayout(s, status) {
             if (s.phase == CallPhase.INCOMING) {

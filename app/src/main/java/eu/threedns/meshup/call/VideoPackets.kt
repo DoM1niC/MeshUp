@@ -16,6 +16,8 @@ class VideoFrame(
     val height: Int,
     val config: ByteArray?,
     val data: ByteArray,
+    /** Bildschirm statt Kamera: der Empfänger zeigt es ganz (eingepasst) statt beschnitten. */
+    val screen: Boolean = false,
 )
 
 /**
@@ -27,7 +29,8 @@ class VideoFrame(
  * ```
  * u32 seq | u32 Zeitstempel ms | u8 Flags | u8 Drehung/90 | u16 Fragment | u16 Fragmente | u16 Breite | u16 Höhe
  * ```
- * Flags: Bit 0 = Schlüsselbild, Bit 1 = mit SPS/PPS. Der Inhalt aller Fragmente zusammen ist
+ * Flags: Bit 0 = Schlüsselbild, Bit 1 = mit SPS/PPS, Bit 2 = Bildschirm (ältere Versionen überlesen es).
+ * Der Inhalt aller Fragmente zusammen ist
  * mit SPS/PPS `u16 Länge | SPS/PPS | Bild`, sonst nur das Bild.
  */
 object VideoPackets {
@@ -35,6 +38,7 @@ object VideoPackets {
     const val MAX_PACKET = 48 * 1024
     const val FLAG_KEYFRAME = 0x01
     const val FLAG_CONFIG = 0x02
+    const val FLAG_SCREEN = 0x04
 
     /** Obergrenze je Bild — schützt den Empfänger vor unsinnigen Anzahlen. */
     const val MAX_FRAGMENTS = 64
@@ -72,7 +76,8 @@ object VideoPackets {
             offset = 2 + config.size
         }
         System.arraycopy(frame.data, 0, payload, offset, frame.data.size)
-        val flags = (if (frame.keyframe) FLAG_KEYFRAME else 0) or (if (config != null) FLAG_CONFIG else 0)
+        val flags = (if (frame.keyframe) FLAG_KEYFRAME else 0) or (if (config != null) FLAG_CONFIG else 0) or
+            (if (frame.screen) FLAG_SCREEN else 0)
         val rotation = Math.floorMod(frame.rotation / 90, 4)
         return List(count) { i ->
             val start = i * chunk
@@ -238,6 +243,7 @@ class VideoReassembler(private val now: () -> Long = System::currentTimeMillis) 
             height = first.height,
             config = config,
             data = if (offset == 0) payload else payload.copyOfRange(offset, payload.size),
+            screen = first.flags and VideoPackets.FLAG_SCREEN != 0,
         )
     }
 

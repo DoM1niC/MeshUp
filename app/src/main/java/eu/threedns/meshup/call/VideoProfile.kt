@@ -24,11 +24,56 @@ data class VideoProfile(val width: Int, val height: Int, val fps: Int, val bitra
             TransportKind.RELAY -> RELAY
             TransportKind.BLUETOOTH, null -> null
         }
+
+        /** Gruppen-Video: Jeder schickt sein Bild an jeden – deshalb kleiner und sparsamer. */
+        val GROUP = VideoProfile(480, 360, 20, 450_000)
+        val GROUP_RELAY = VideoProfile(320, 240, 15, 200_000, maxPacket = 16 * 1024)
+
+        /**
+         * Ein Encoder für alle Empfänger: Der langsamste Weg bestimmt das Profil. Über Bluetooth geht
+         * kein Bild (diese Empfänger bekommen nur Ton); null = an niemanden.
+         */
+        fun forGroup(kinds: Collection<TransportKind?>): VideoProfile? {
+            val usable = kinds.filter { it != null && it != TransportKind.BLUETOOTH }
+            return when {
+                usable.isEmpty() -> null
+                TransportKind.RELAY in usable -> GROUP_RELAY
+                else -> GROUP
+            }
+        }
+
+        /**
+         * Geteilter Bildschirm: Schrift muss lesbar bleiben – mehr Pixel, dafür wenige Bilder je Sekunde.
+         * [longSide] begrenzt die längere Seite.
+         */
+        fun screen(camera: VideoProfile): VideoProfile = when {
+            camera.width <= GROUP_RELAY.width -> VideoProfile(720, 720, 6, 300_000, maxPacket = 16 * 1024)
+            camera == RELAY || camera == GROUP -> VideoProfile(960, 960, 8, 600_000, maxPacket = camera.maxPacket)
+            else -> VideoProfile(1280, 1280, 12, 1_200_000, maxPacket = camera.maxPacket)
+        }
+
+        /** Größe für den Bildschirm-Encoder: Seitenverhältnis wie [width]×[height], längere Seite höchstens [longSide], Vielfache von 16. */
+        fun screenSize(width: Int, height: Int, longSide: Int): Pair<Int, Int> {
+            val scale = minOf(1.0, longSide.toDouble() / maxOf(width, height))
+            val w = maxOf(16, (width * scale).toInt() and 15.inv())
+            val h = maxOf(16, (height * scale).toInt() and 15.inv())
+            return w to h
+        }
     }
 }
 
 /** Wie das empfangene Bild in die Anzeigefläche kommt. */
 object VideoGeometry {
+    /** Wie [scale], aber immer ganz zu sehen (geteilter Bildschirm), mit Rand. */
+    fun fit(viewWidth: Float, viewHeight: Float, videoWidth: Int, videoHeight: Int, rotation: Int): Pair<Float, Float> {
+        if (viewWidth <= 0f || viewHeight <= 0f || videoWidth <= 0 || videoHeight <= 0) return 1f to 1f
+        val turned = rotation % 180 != 0
+        val shownWidth = (if (turned) videoHeight else videoWidth).toFloat()
+        val shownHeight = (if (turned) videoWidth else videoHeight).toFloat()
+        val s = min(viewWidth / shownWidth, viewHeight / shownHeight)
+        return (videoWidth * s / viewWidth) to (videoHeight * s / viewHeight)
+    }
+
     /**
      * Skalierung für TextureView.setTransform: Die Textur füllt zunächst die ganze Fläche
      * (verzerrt). Geliefert wird (sx, sy) für Matrix.setScale um die Mitte; danach um

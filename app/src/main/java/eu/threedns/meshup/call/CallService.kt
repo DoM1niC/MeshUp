@@ -41,11 +41,18 @@ class CallService : LifecycleService() {
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
         if (micGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         val withCamera = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && cameraAllowed() && calls.cameraInUse()
+        if (withCamera) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        // Bildschirm teilen: Ab Android 14 muss der Dienst mit diesem Typ laufen, bevor die Aufnahme beginnt.
+        val withScreen = calls.screenCaptureWanted()
+        if (withScreen) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         try {
-            ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, notification, if (withCamera) type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else type)
+            ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, notification, type)
+            if (withScreen) calls.onScreenServiceReady()
         } catch (e: Exception) {
-            // Mit Kamera abgelehnt (z. B. gerade im Hintergrund): dann wenigstens Ton.
-            val fallback = withCamera && runCatching { ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, notification, type) }.isSuccess
+            // Mit Kamera/Bildschirm abgelehnt (z. B. gerade im Hintergrund): dann wenigstens Ton.
+            val basic = type and (ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION).inv()
+            val fallback = (withCamera || withScreen) && runCatching { ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, notification, basic) }.isSuccess
+            if (withScreen) calls.stopScreenShare()
             if (!fallback) {
                 Log.e(TAG, "Vordergrunddienst für Anruf nicht möglich", e)
                 stopSelf()

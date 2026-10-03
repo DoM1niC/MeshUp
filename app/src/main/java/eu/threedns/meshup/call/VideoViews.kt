@@ -50,6 +50,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.ScreenShare
+import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.outlined.Lock
@@ -108,15 +110,24 @@ private const val CONTROLS_HIDE_MS = 5000L
  * gewohnte Ansicht mit Profilbild.
  */
 @Composable
-internal fun VideoCallScreen(s: CallState, manager: CallManager, status: String, cameraGranted: Boolean, onCamera: () -> Unit) {
-    val video = manager.video
-    val remoteFlow: StateFlow<RemoteVideo?> = remember(video) { video?.remote ?: MutableStateFlow(null) }
+internal fun VideoCallScreen(
+    s: CallState,
+    manager: CallManager,
+    status: String,
+    cameraGranted: Boolean,
+    onCamera: () -> Unit,
+    onScreen: () -> Unit,
+) {
+    val keys by manager.videoKeys.collectAsStateWithLifecycle()
+    val sender = manager.videoSender
+    val receiver = remember(keys, s.peerKey) { manager.receiver(s.peerKey) }
+    val remoteFlow: StateFlow<RemoteVideo?> = remember(receiver) { receiver?.remote ?: MutableStateFlow(null) }
     val remote by remoteFlow.collectAsStateWithLifecycle()
     val connected = s.phase == CallPhase.CONNECTED || s.phase == CallPhase.RECONNECTING
     val active = connected || s.phase == CallPhase.CALLING || s.phase == CallPhase.RINGING
     val cameraOn = s.cameraOn && cameraGranted
-    val localOn = video != null && active && cameraOn && !s.videoBlocked
-    val showRemote = video != null && connected && s.remoteCameraOn && remote != null && !s.videoBlocked
+    val localOn = sender != null && active && cameraOn && !s.videoBlocked && !s.screenSharing
+    val showRemote = receiver != null && connected && s.remoteCameraOn && remote != null && !s.videoBlocked
     // Vor dem Annehmen: eigenes Bild bildschirmfüllend, danach klein in der Ecke.
     val localFull = localOn && !connected
     val notice = when {
@@ -134,7 +145,7 @@ internal fun VideoCallScreen(s: CallState, manager: CallManager, status: String,
         }
     }
     val controls: @Composable (overlay: Boolean) -> Unit = { overlay ->
-        VideoControls(s, manager, cameraOn, overlay, onCamera)
+        VideoControls(s, manager, cameraOn, overlay, onCamera, onScreen)
     }
 
     BoxWithConstraints(
@@ -144,10 +155,10 @@ internal fun VideoCallScreen(s: CallState, manager: CallManager, status: String,
     ) {
         val areaWidth = constraints.maxWidth.toFloat()
         val areaHeight = constraints.maxHeight.toFloat()
-        if (video != null && connected) {
-            key(video) {
+        if (receiver != null && connected) {
+            key(receiver) {
                 RemoteVideoView(
-                    video,
+                    receiver,
                     remote,
                     Modifier
                         .fillMaxSize()
@@ -160,9 +171,18 @@ internal fun VideoCallScreen(s: CallState, manager: CallManager, status: String,
         if (!showRemote && !localFull) {
             CallLayout(s, status, notice) { controls(false) }
         }
+        if (s.screenSharing && connected) {
+            ScreenSharingPill(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = PIP_TOP),
+                onStop = manager::stopScreenShare,
+            )
+        }
         if (localOn) {
             LocalCamera(
-                video = video!!,
+                sender = sender!!,
                 front = s.frontCamera,
                 profile = VideoProfile.forTransport(s.transport) ?: VideoProfile.FAST,
                 pip = !localFull,
@@ -186,9 +206,16 @@ internal fun VideoCallScreen(s: CallState, manager: CallManager, status: String,
     }
 }
 
-/** Kamera, Kamerawechsel, Stumm, Ton-Ausgabe, Auflegen. */
+/** Kamera, Kamerawechsel, Bildschirm teilen, Stumm, Ton-Ausgabe, Auflegen. */
 @Composable
-private fun VideoControls(s: CallState, manager: CallManager, cameraOn: Boolean, overlay: Boolean, onCamera: () -> Unit) {
+internal fun VideoControls(
+    s: CallState,
+    manager: CallManager,
+    cameraOn: Boolean,
+    overlay: Boolean,
+    onCamera: () -> Unit,
+    onScreen: () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -211,9 +238,16 @@ private fun VideoControls(s: CallState, manager: CallManager, cameraOn: Boolean,
             icon = Icons.Filled.Cameraswitch,
             label = stringResource(R.string.video_switch_camera),
             active = false,
-            enabled = cameraOn && !s.videoBlocked && s.phase != CallPhase.ENDED,
+            enabled = cameraOn && !s.videoBlocked && !s.screenSharing && s.phase != CallPhase.ENDED,
             showLabel = false,
         ) { manager.switchCamera() }
+        ToggleButton(
+            icon = if (s.screenSharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
+            label = stringResource(if (s.screenSharing) R.string.video_screen_stop else R.string.video_screen_share),
+            active = s.screenSharing,
+            enabled = !s.videoBlocked && s.phase == CallPhase.CONNECTED,
+            showLabel = false,
+        ) { if (s.screenSharing) manager.stopScreenShare() else onScreen() }
         ToggleButton(
             icon = if (s.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
             label = stringResource(if (s.muted) R.string.call_muted else R.string.call_microphone),
@@ -250,11 +284,38 @@ private fun TopInfo(name: String, status: String, notice: String?) {
     }
 }
 
-/** Bild der Gegenseite, gedreht und skaliert wie gesendet. */
+/** Hinweis, solange der eigene Bildschirm geteilt wird, mit „Beenden“. */
 @Composable
-private fun RemoteVideoView(video: CallVideo, remote: RemoteVideo?, modifier: Modifier) {
+internal fun ScreenSharingPill(modifier: Modifier, onStop: () -> Unit) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.ScreenShare, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.video_screen_sharing), color = Color.White, fontSize = 14.sp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            stringResource(R.string.video_screen_stop),
+            color = Color(0xFFFF8A80),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onStop)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** Bild eines Absenders, gedreht und skaliert wie gesendet; geteilte Bildschirme ganz (eingepasst). */
+@Composable
+internal fun RemoteVideoView(receiver: VideoReceiver, remote: RemoteVideo?, modifier: Modifier) {
     AndroidView(
-        factory = { context -> RemoteVideoTexture(context, video) },
+        factory = { context -> RemoteVideoTexture(context, receiver) },
         update = { it.frame = remote },
         modifier = modifier,
     )
@@ -264,7 +325,7 @@ private fun RemoteVideoView(video: CallVideo, remote: RemoteVideo?, modifier: Mo
  * TextureView für den Decoder. Die Drehung aus dem Paketkopf wird hier angewandt: Der Decoder
  * füllt die Textur verzerrt, [VideoGeometry] rechnet Skalierung und Drehung zurück.
  */
-private class RemoteVideoTexture(context: Context, private val video: CallVideo) : TextureView(context), TextureView.SurfaceTextureListener {
+private class RemoteVideoTexture(context: Context, private val receiver: VideoReceiver) : TextureView(context), TextureView.SurfaceTextureListener {
     private var surface: Surface? = null
 
     var frame: RemoteVideo? = null
@@ -281,7 +342,7 @@ private class RemoteVideoTexture(context: Context, private val video: CallVideo)
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
         val s = Surface(texture)
         surface = s
-        video.setRemoteSurface(s)
+        receiver.setSurface(s)
         applyTransform()
     }
 
@@ -290,7 +351,7 @@ private class RemoteVideoTexture(context: Context, private val video: CallVideo)
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         // Erst den Decoder lösen (kehrt erst zurück, wenn er die Fläche nicht mehr benutzt), dann freigeben.
         surface?.let {
-            video.detachRemoteSurface(it)
+            receiver.detachSurface(it)
             it.release()
         }
         surface = null
@@ -307,7 +368,11 @@ private class RemoteVideoTexture(context: Context, private val video: CallVideo)
     private fun applyTransform() {
         val f = frame ?: return
         if (width == 0 || height == 0) return
-        val (sx, sy) = VideoGeometry.scale(width.toFloat(), height.toFloat(), f.width, f.height, f.rotation)
+        val (sx, sy) = if (f.screen) {
+            VideoGeometry.fit(width.toFloat(), height.toFloat(), f.width, f.height, f.rotation)
+        } else {
+            VideoGeometry.scale(width.toFloat(), height.toFloat(), f.width, f.height, f.rotation)
+        }
         val cx = width / 2f
         val cy = height / 2f
         setTransform(Matrix().apply {
@@ -324,7 +389,7 @@ private class RemoteVideoTexture(context: Context, private val video: CallVideo)
  */
 @Composable
 private fun LocalCamera(
-    video: CallVideo,
+    sender: VideoSender,
     front: Boolean,
     profile: VideoProfile,
     pip: Boolean,
@@ -343,8 +408,8 @@ private fun LocalCamera(
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
-    DisposableEffect(lifecycleOwner, video, front, profile) {
-        val binding = CameraBinding(context, lifecycleOwner, previewView, video, front, profile) { errorCallback() }
+    DisposableEffect(lifecycleOwner, sender, front, profile) {
+        val binding = CameraBinding(context, lifecycleOwner, previewView, sender, front, profile) { errorCallback() }
         binding.start()
         onDispose { binding.stop() }
     }
@@ -403,6 +468,26 @@ private fun LocalCamera(
     }
 }
 
+/** Eigenes Kamerabild als Kachel (Gruppen-Videoanruf): füllt [modifier], beschnitten wie die anderen. */
+@Composable
+internal fun CameraTile(sender: VideoSender, front: Boolean, profile: VideoProfile, modifier: Modifier, onError: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val errorCallback by rememberUpdatedState(onError)
+    val previewView = remember {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+    DisposableEffect(lifecycleOwner, sender, front, profile) {
+        val binding = CameraBinding(context, lifecycleOwner, previewView, sender, front, profile) { errorCallback() }
+        binding.start()
+        onDispose { binding.stop() }
+    }
+    AndroidView(factory = { previewView }, modifier = modifier)
+}
+
 /**
  * Bindet die Kamera an den Anrufbildschirm: Vorschau für das eigene Bild, Bildanalyse (YUV) für
  * den Encoder. Mit dem Lebenszyklus gebunden — ist der Bildschirm nicht sichtbar, ruht die Kamera.
@@ -411,7 +496,7 @@ private class CameraBinding(
     private val context: Context,
     private val owner: LifecycleOwner,
     private val previewView: PreviewView,
-    private val video: CallVideo,
+    private val sender: VideoSender,
     private val front: Boolean,
     private val profile: VideoProfile,
     private val onError: () -> Unit,
@@ -476,7 +561,7 @@ private class CameraBinding(
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
             .setTargetRotation(rotation)
             .build()
-            .also { it.setAnalyzer(video.executor, video.analyzer) }
+            .also { it.setAnalyzer(sender.executor, sender.analyzer) }
         p.bindToLifecycle(owner, selector, newPreview, newAnalysis)
         provider = p
         preview = newPreview

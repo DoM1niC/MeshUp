@@ -569,8 +569,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         return c.calls.startCall(key, video)
     }
 
-    /** Gruppenanruf mit [members]. Liefert eine Fehlermeldung oder null. */
-    suspend fun startGroupCall(members: Collection<String>): String? = c.calls.startGroupCall(conversationId, members)
+    /** Gruppenanruf mit [members], mit [video] als Gruppen-Videoanruf. Liefert eine Fehlermeldung oder null. */
+    suspend fun startGroupCall(members: Collection<String>, video: Boolean = false): String? =
+        c.calls.startGroupCall(conversationId, members, video = video)
 
     /** Dem laufenden Gruppenanruf dieser Gruppe beitreten. */
     suspend fun joinGroupCall(): String? = c.calls.joinGroupCall(conversationId)

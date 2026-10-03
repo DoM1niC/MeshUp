@@ -41,4 +41,16 @@
     <string name="call_take_here">Move to this phone</string>
     <string name="desktop_error_call_gone">The call has already ended</string>
     <string name="desktop_error_call_mic">The phone isn\'t allowed to use the microphone</string>
+
+    <!-- Gruppen-Video und Bildschirm teilen -->
+    <string name="call_error_group_video_too_many">Group video calls are limited to %1$d participants</string>
+    <string name="notif_incoming_group_video_call">Group video call · %1$s is calling</string>
+    <string name="call_group_video_call">Group video call</string>
+    <string name="call_group_start_voice">Voice call</string>
+    <string name="call_group_start_video">Video call</string>
+    <string name="call_group_video_hint">Video calls with up to %1$d people</string>
+    <string name="video_screen_share">Share screen</string>
+    <string name="video_screen_stop">Stop sharing</string>
+    <string name="video_screen_sharing">You\'re sharing your screen</string>
+    <string name="video_screen_failed">Screen sharing isn\'t possible</string>
 </resources>

@@ -435,9 +435,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         if (error != null) scope.launch { snackbar.showSnackbar(error) } else context.startActivity(CallActivity.intent(context, null))
     }
 
-    fun startGroupCall(keys: Set<String>) {
+    fun startGroupCall(keys: Set<String>, video: Boolean) {
         scope.launch {
-            val error = vm.startGroupCall(keys)
+            val error = vm.startGroupCall(keys, video)
             if (error != null) snackbar.showSnackbar(error) else context.startActivity(CallActivity.intent(context, null))
         }
     }
@@ -1167,9 +1167,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             members = remember(members) { vm.callableMembers() },
             avatars = memberAvatars,
             max = CallManager.MAX_GROUP_CALL - 1,
-            onStart = { keys ->
+            maxVideo = CallManager.MAX_GROUP_VIDEO - 1,
+            onStart = { keys, video ->
                 groupCallDialog = false
-                startGroupCall(keys)
+                startGroupCall(keys, video)
             },
             onDismiss = { groupCallDialog = false },
         )

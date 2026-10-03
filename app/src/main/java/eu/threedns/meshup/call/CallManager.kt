@@ -2,6 +2,8 @@ package eu.threedns.meshup.call
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -41,13 +43,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 enum class CallPhase { CALLING, RINGING, INCOMING, CONNECTED, RECONNECTING, ENDED }
 
-/** Ein anderer Teilnehmer eines Gruppenanrufs. */
-data class CallParticipant(val key: String, val name: String, val avatarPath: String?, val state: PeerState)
+/** Ein anderer Teilnehmer eines Gruppenanrufs; [camera] = sein Bild kommt (Gruppen-Videoanruf). */
+data class CallParticipant(val key: String, val name: String, val avatarPath: String?, val state: PeerState, val camera: Boolean = false)
 
 data class CallState(
     val callId: String,
@@ -81,6 +84,8 @@ data class CallState(
     val inviter: String? = null,
     /** Ton und Bild laufen auf einem gekoppelten Computer (dessen Name) statt auf dem Handy. */
     val device: String? = null,
+    /** Ich teile meinen Bildschirm (statt der Kamera). */
+    val screenSharing: Boolean = false,
 ) {
     /** Kein Video über Bluetooth — dafür ist die Verbindung zu langsam. */
     val videoBlocked: Boolean get() = video && transport == TransportKind.BLUETOOTH
@@ -88,7 +93,7 @@ data class CallState(
 }
 
 /** Ein laufender Gruppenanruf in einer meiner Gruppen, an dem ich gerade nicht teilnehme – zum Beitreten. */
-data class OngoingGroupCall(val callId: String, val groupId: String, val participants: Set<String>, val seenAt: Long)
+data class OngoingGroupCall(val callId: String, val groupId: String, val participants: Set<String>, val seenAt: Long, val video: Boolean = false)
 
 /**
  * Ein gekoppelter Computer übernimmt Ton und Bild eines Anrufs: Er bekommt die Pakete der Teilnehmer
@@ -138,9 +143,28 @@ class CallManager(
 
     @Volatile private var audio: CallAudio? = null
 
-    /** Bild eines Videoanrufs; null bei Sprachanrufen und wenn ein Computer das Bild übernommen hat. */
-    @Volatile var video: CallVideo? = null
+    /** Eigenes Bild (Kamera oder Bildschirm); null bei Sprachanrufen und wenn ein Computer das Bild übernommen hat. */
+    @Volatile var videoSender: VideoSender? = null
         private set
+
+    /** Bild der anderen, je Absender (1:1: das Gegenüber; Gruppe: jeder Teilnehmer). */
+    private val receivers = ConcurrentHashMap<String, VideoReceiver>()
+    private val _videoKeys = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Von wem es gerade einen Empfänger gibt – damit die Oberfläche neu zeichnet, wenn einer dazukommt. */
+    val videoKeys: StateFlow<Set<String>> = _videoKeys.asStateFlow()
+
+    /** Bild von [key] für die Anzeige. */
+    fun receiver(key: String): VideoReceiver? = receivers[key]
+
+    /** Über welchen Weg [key] gerade erreichbar ist (für das Video-Profil am Computer). */
+    fun transportTo(key: String): TransportKind? = engine.transportTo(key)
+
+    /** Gruppen-Videoanruf: wessen Kamera gerade sendet (laut JOIN/PRESENT/VIDEO_ON/VIDEO_OFF). */
+    private val cameras = HashMap<String, Boolean>()
+
+    /** Einwilligung zum Bildschirm teilen, bis der Vordergrunddienst mit dem passenden Typ läuft. */
+    private var screenGrant: Pair<Int, Intent>? = null
 
     /** Computer, auf dem Ton und Bild laufen; null = dieses Handy. */
     @Volatile var mediaDevice: CallMediaDevice? = null
@@ -206,6 +230,9 @@ class CallManager(
     /** Zuletzt im Vordergrunddienst angemeldet: mit Kamera? */
     private var serviceCamera = false
 
+    /** Zuletzt im Vordergrunddienst angemeldet: mit Bildschirmaufnahme? */
+    private var serviceScreen = false
+
     init {
         engine.realtime = this
         // Verbindungsüberwachung, Kamera, Senden und Vordergrunddienst folgen jeder Zustandsänderung.
@@ -243,7 +270,7 @@ class CallManager(
         startedAt = System.currentTimeMillis()
         resetSequences()
         mediaDevice = device
-        if (video && device == null) this.video = newVideo(peerKey, callId)
+        if (video && device == null) newVideo(peerKey, callId)
         _state.value = CallState(
             callId,
             peerKey,
@@ -303,6 +330,7 @@ class CallManager(
             _state.update { it?.copy(device = device.name, cameraOn = camera ?: it.cameraOn) }
         }
         if (s.group) {
+            if (s.video && device == null) newGroupVideo(s.callId, s.groupId!!)
             acceptGroup(s)
         } else {
             engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
@@ -371,7 +399,7 @@ class CallManager(
     fun switchCamera() {
         _state.update { it?.copy(frontCamera = !it.frontCamera) }
         // Ganz neues Motiv: lieber gleich mit einem Schlüsselbild weiter.
-        video?.requestKeyframe()
+        videoSender?.requestKeyframe()
     }
 
     /** Ergebnis der Berechtigungsabfrage für die Kamera. Ohne geht der Anruf ohne eigenes Bild weiter. */
@@ -397,14 +425,14 @@ class CallManager(
     fun setUiVisible(visible: Boolean) {
         if (uiVisible == visible) return
         uiVisible = visible
-        video?.setVisible(visible)
+        receivers.values.forEach { it.setVisible(visible) }
         updateVideo()
     }
 
     /** Sollte der Vordergrunddienst gerade die Kamera mit anmelden? */
     fun cameraInUse(): Boolean {
         val s = _state.value ?: return false
-        return mediaDevice == null && s.video && s.cameraOn && !s.videoBlocked && hasCameraPermission() &&
+        return mediaDevice == null && s.video && s.cameraOn && !s.screenSharing && !s.videoBlocked && hasCameraPermission() &&
             s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.RECONNECTING)
     }
 
@@ -417,8 +445,9 @@ class CallManager(
     fun moveMedia(device: CallMediaDevice?) {
         val s = _state.value ?: return
         if (s.phase == CallPhase.ENDED || s.phase == CallPhase.INCOMING || mediaDevice === device) return
-        if (s.video && !s.group && s.connectedAt != null) {
-            engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.VIDEO_OFF, CallSignal.REASON_PAUSED))
+        if (s.video && s.connectedAt != null) {
+            val off = CallSignal(s.callId, CallSignal.VIDEO_OFF, CallSignal.REASON_PAUSED, groupId = s.groupId)
+            if (s.group) audioTargets.forEach { engine.sendCallSignal(it, off) } else engine.sendCallSignal(s.peerKey, off)
         }
         cameraAnnounced = null
         mediaDevice = device
@@ -436,7 +465,9 @@ class CallManager(
             _state.update { it?.copy(device = null) }
             startRouting()
             if (s.connectedAt != null) startLocalAudio()
-            if (s.video) video = newVideo(s.peerKey, s.callId)
+            if (s.video) {
+                if (s.group) newGroupVideo(s.callId, s.groupId!!) else newVideo(s.peerKey, s.callId)
+            }
             updateVideo()
         }
         CallService.start(context)
@@ -466,40 +497,46 @@ class CallManager(
     fun deviceVideo(device: CallMediaDevice, fragments: List<ByteArray>): Boolean {
         if (mediaDevice !== device) return false
         val s = _state.value ?: return false
-        if (s.group || !s.video || s.phase != CallPhase.CONNECTED || s.videoBlocked) return false
+        if (!s.video || s.phase != CallPhase.CONNECTED || s.videoBlocked) return false
         if (fragments.isEmpty() || fragments.any { it.size <= VideoPackets.HEADER }) return false
-        val sent = sendVideo(s.peerKey, fragments)
+        val sent = if (s.group) sendGroupVideo(fragments) else sendVideo(s.peerKey, fragments)
         if (!sent) device.videoDropped()
         return sent
     }
 
-    /** Signal vom Computer an die Gegenseite (KEYFRAME, VIDEO_SLOW). */
-    fun deviceSignal(device: CallMediaDevice, type: Int) {
+    /** Signal vom Computer an einen Absender (KEYFRAME, VIDEO_SLOW); im Gruppenanruf an [to]. */
+    fun deviceSignal(device: CallMediaDevice, type: Int, to: String? = null) {
         if (mediaDevice !== device || (type != CallSignal.KEYFRAME && type != CallSignal.VIDEO_SLOW)) return
         val s = _state.value ?: return
-        if (!s.group && s.connectedAt != null) engine.sendCallSignal(s.peerKey, CallSignal(s.callId, type))
+        if (s.connectedAt == null) return
+        if (!s.group) {
+            engine.sendCallSignal(s.peerKey, CallSignal(s.callId, type))
+        } else if (to != null && to in audioTargets) {
+            engine.sendCallSignal(to, CallSignal(s.callId, type, groupId = s.groupId))
+        }
     }
 
     /** Kamera des Computers an/aus → VIDEO_ON/VIDEO_OFF an die Gegenseite. */
     fun setDeviceCamera(device: CallMediaDevice, on: Boolean) {
         if (mediaDevice !== device) return
         val s = _state.value ?: return
-        if (!s.video || s.group) return
+        if (!s.video) return
         _state.update { it?.copy(cameraOn = on) }
         if (s.connectedAt != null && cameraAnnounced != on) {
             cameraAnnounced = on
             val type = if (on) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF
-            engine.sendCallSignal(s.peerKey, CallSignal(s.callId, type, CallSignal.REASON_CAMERA_OFF))
+            val signal = CallSignal(s.callId, type, CallSignal.REASON_CAMERA_OFF, groupId = s.groupId)
+            if (s.group) audioTargets.forEach { engine.sendCallSignal(it, signal) } else engine.sendCallSignal(s.peerKey, signal)
         }
     }
 
     // ---------------------------------------------------------------- Gruppenanrufe
 
     /**
-     * Gruppenanruf starten: Alle [members] (Standard: alle Mitglieder außer Pseudonymen) werden angerufen.
-     * Liefert eine Fehlermeldung oder null.
+     * Gruppenanruf starten: Alle [members] (Standard: alle Mitglieder außer Pseudonymen) werden angerufen;
+     * mit [video] als Gruppen-Videoanruf (höchstens [MAX_GROUP_VIDEO] Teilnehmer). Liefert eine Fehlermeldung oder null.
      */
-    suspend fun startGroupCall(groupId: String, members: Collection<String>? = null, device: CallMediaDevice? = null): String? {
+    suspend fun startGroupCall(groupId: String, members: Collection<String>? = null, device: CallMediaDevice? = null, video: Boolean = false): String? {
         if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
         val conv = repo.getConversation(groupId)
         if (conv == null || conv.type != ConversationType.GROUP || !conv.active) return Strings.get(R.string.call_error_group_not_member)
@@ -508,6 +545,7 @@ class CallManager(
         val selected = members?.toSet()?.intersect(all) ?: all
         if (selected.isEmpty()) return Strings.get(R.string.call_error_group_empty)
         if (selected.size > MAX_GROUP_CALL - 1) return Strings.get(R.string.call_error_group_too_many, MAX_GROUP_CALL)
+        if (video && selected.size > MAX_GROUP_VIDEO - 1) return Strings.get(R.string.call_error_group_video_too_many, MAX_GROUP_VIDEO)
         if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
         val callId = UUID.randomUUID().toString()
         startedAt = System.currentTimeMillis()
@@ -519,6 +557,7 @@ class CallManager(
         groupMembers = all
         invitesSent.clear()
         woken.clear()
+        if (video && device == null) newGroupVideo(callId, groupId)
         _state.value = CallState(
             callId,
             engine.myKey,
@@ -528,6 +567,8 @@ class CallManager(
             phase = CallPhase.CALLING,
             groupId = groupId,
             device = device?.name,
+            video = video,
+            cameraOn = video,
         )
         voicePlayer.stop()
         CallService.start(context)
@@ -558,6 +599,7 @@ class CallManager(
         invitesSent.clear()
         woken.clear()
         _ongoing.update { it - groupId }
+        if (ongoing.video && device == null) newGroupVideo(ongoing.callId, groupId)
         _state.value = CallState(
             ongoing.callId,
             engine.myKey,
@@ -568,11 +610,13 @@ class CallManager(
             connectedAt = System.currentTimeMillis(),
             groupId = groupId,
             device = device?.name,
+            video = ongoing.video,
+            cameraOn = ongoing.video,
         )
         voicePlayer.stop()
         CallService.start(context)
         startRouting()
-        sendToGroup(CallSignal(ongoing.callId, CallSignal.JOIN, groupId = groupId), everyone = true)
+        sendToGroup(joinSignal(_state.value!!), everyone = true)
         startMedia()
         publishGroup()
         startGroupLoop()
@@ -587,7 +631,7 @@ class CallManager(
         _state.update { it?.copy(phase = CallPhase.CONNECTED, connectedAt = System.currentTimeMillis()) }
         timeoutJob?.cancel()
         startRouting()
-        sendToGroup(CallSignal(s.callId, CallSignal.JOIN, groupId = s.groupId), everyone = true)
+        sendToGroup(joinSignal(s), everyone = true)
         startMedia()
         publishGroup()
         Log.i(TAG, "Gruppenanruf ${s.callId.take(8)} angenommen")
@@ -611,9 +655,13 @@ class CallManager(
     private fun presentSignal(s: CallState) = CallSignal(
         s.callId,
         CallSignal.PRESENT,
+        video = s.video,
         groupId = s.groupId,
         members = (roster?.audioTargets().orEmpty() + engine.myKey).toList(),
+        camera = cameraAnnounced == true,
     )
+
+    private fun joinSignal(s: CallState) = CallSignal(s.callId, CallSignal.JOIN, video = s.video, groupId = s.groupId, camera = cameraAnnounced == true)
 
     /** Einladungen an alle, die noch keine haben und jetzt erreichbar sind; wer nicht verbunden ist, wird geweckt. */
     private fun sendInvites() {
@@ -628,6 +676,7 @@ class CallManager(
                 val invite = CallSignal(
                     s.callId,
                     CallSignal.INVITE,
+                    video = s.video,
                     groupId = s.groupId,
                     members = (joined + engine.myKey).toList(),
                     invited = (pending - key).toList(),
@@ -668,9 +717,13 @@ class CallManager(
         val r = roster ?: return
         if (!s.group || s.phase == CallPhase.ENDED) return
         val targets = if (inGroupCall(s)) r.audioTargets() else emptySet()
-        // Wer gegangen ist, braucht keinen Jitterpuffer mehr.
+        // Wer gegangen ist, braucht keinen Jitterpuffer und keinen Decoder mehr.
         (audioTargets - targets).forEach { audio?.removeStream(it) }
         audioTargets = targets
+        if (s.video && videoSender != null) {
+            targets.forEach { key -> addReceiver(key) { type -> engine.sendCallSignal(key, CallSignal(s.callId, type, groupId = s.groupId)) } }
+            (receivers.keys - targets).forEach { removeReceiver(it) }
+        }
         val missingNames = r.keys.filter { it !in names }
         if (missingNames.isNotEmpty()) {
             missingNames.forEach { names[it] = ChatRepository.fallbackName(it) to null }
@@ -678,7 +731,7 @@ class CallManager(
         }
         val participants = r.states().map { (key, state) ->
             val (name, avatar) = names[key] ?: (ChatRepository.fallbackName(key) to null)
-            CallParticipant(key, name, avatar, state)
+            CallParticipant(key, name, avatar, state, camera = s.video && cameras[key] == true)
         }
         var phase = s.phase
         var connectedAt = s.connectedAt
@@ -755,7 +808,7 @@ class CallManager(
         }
         when (signal.type) {
             CallSignal.INVITE -> {
-                noteOngoing(groupId, signal.callId, signal.members.orEmpty() + peerKey)
+                noteOngoing(groupId, signal.callId, signal.members.orEmpty() + peerKey, signal.video)
                 when {
                     mine -> if (s!!.phase == CallPhase.INCOMING) {
                         engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
@@ -781,17 +834,19 @@ class CallManager(
                 publishGroup()
             }
             CallSignal.JOIN -> {
-                noteOngoing(groupId, signal.callId, setOf(peerKey))
+                noteOngoing(groupId, signal.callId, setOf(peerKey), signal.video)
                 if (mine) {
+                    cameras[peerKey] = signal.camera
                     roster?.joined(peerKey)
                     if (inGroupCall(s!!)) engine.sendCallSignal(peerKey, presentSignal(s))
                     publishGroup()
                 }
             }
             CallSignal.PRESENT -> {
-                noteOngoing(groupId, signal.callId, signal.members.orEmpty() + peerKey)
+                noteOngoing(groupId, signal.callId, signal.members.orEmpty() + peerKey, signal.video)
                 if (mine) {
                     val r = roster ?: return
+                    cameras[peerKey] = signal.camera
                     r.joined(peerKey)
                     signal.members?.filter { it != engine.myKey && it != peerKey }?.forEach { r.hint(it) }
                     publishGroup()
@@ -812,6 +867,18 @@ class CallManager(
                 roster?.rejected(peerKey, busy = signal.reason == CallSignal.REASON_BUSY)
                 publishGroup()
                 checkGroupEnd()
+            }
+            // Gruppen-Videoanruf: Kamera eines Teilnehmers an/aus, Schlüsselbild bzw. weniger Bitrate für mein Bild.
+            CallSignal.VIDEO_ON, CallSignal.VIDEO_OFF -> if (mine && s!!.video) {
+                val on = signal.type == CallSignal.VIDEO_ON
+                cameras[peerKey] = on
+                if (!on) receivers[peerKey]?.remoteStopped()
+                publishGroup()
+            }
+            CallSignal.KEYFRAME -> if (mine) requestKeyframe()
+            CallSignal.VIDEO_SLOW -> if (mine) {
+                val device = mediaDevice
+                if (device != null) device.slow() else videoSender?.onRemoteSlow()
             }
         }
     }
@@ -841,6 +908,8 @@ class CallManager(
         invitesSent.clear()
         woken.clear()
         val title = conv.title ?: Strings.get(R.string.chat_group)
+        cameras.clear()
+        if (signal.video) cameras[peerKey] = true
         _state.value = CallState(
             callId = signal.callId,
             peerKey = peerKey,
@@ -850,10 +919,13 @@ class CallManager(
             phase = CallPhase.INCOMING,
             groupId = groupId,
             inviter = inviter,
+            video = signal.video,
+            cameraOn = signal.video,
         )
         publishGroup()
         engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
-        notifier.showIncomingCall(signal.callId, title, conv.avatarPath, text = Strings.get(R.string.notif_incoming_group_call, inviter))
+        val text = Strings.get(if (signal.video) R.string.notif_incoming_group_video_call else R.string.notif_incoming_group_call, inviter)
+        notifier.showIncomingCall(signal.callId, title, conv.avatarPath, signal.video, text)
         timeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS + 2000)
             if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, Strings.get(R.string.call_end_missed))
@@ -862,12 +934,12 @@ class CallManager(
         Log.i(TAG, "Gruppenanruf ${signal.callId.take(8)} von ${peerKey.take(8)} in ${groupId.take(8)}")
     }
 
-    private fun noteOngoing(groupId: String, callId: String, keys: Collection<String>) {
+    private fun noteOngoing(groupId: String, callId: String, keys: Collection<String>, video: Boolean) {
         if (_state.value?.callId == callId) return
         val now = System.currentTimeMillis()
         _ongoing.update { map ->
             val old = map[groupId]?.takeIf { it.callId == callId }
-            map + (groupId to OngoingGroupCall(callId, groupId, (old?.participants.orEmpty() + keys) - engine.myKey, now))
+            map + (groupId to OngoingGroupCall(callId, groupId, (old?.participants.orEmpty() + keys) - engine.myKey, now, video || old?.video == true))
         }
     }
 
@@ -898,9 +970,13 @@ class CallManager(
 
     override fun onCallVideo(peerKey: String, data: ByteArray) {
         val s = _state.value ?: return
-        if (s.group || s.peerKey != peerKey) return
+        if (s.group) {
+            if (!s.video || peerKey !in audioTargets) return
+        } else if (s.peerKey != peerKey) {
+            return
+        }
         val device = mediaDevice
-        if (device != null) device.video(peerKey, data) else video?.receive(data)
+        if (device != null) device.video(peerKey, data) else receivers[peerKey]?.receive(data)
     }
 
     /**
@@ -986,7 +1062,7 @@ class CallManager(
                 if (s.connectedAt != null) {
                     // Kamera-Stand neu melden und gleich ein Schlüsselbild – was unterwegs war, ist verloren.
                     cameraAnnounced = null
-                    video?.onNewPath()
+                    videoSender?.onNewPath()
                     mediaDevice?.keyframe()
                     updateVideo()
                 }
@@ -1080,7 +1156,7 @@ class CallManager(
                 resetSequences()
                 mediaDevice = null
                 val name = contact?.displayName() ?: repo.displayName(peerKey)
-                if (signal.video) video = newVideo(peerKey, signal.callId)
+                if (signal.video) newVideo(peerKey, signal.callId)
                 _state.value = CallState(
                     callId = signal.callId,
                     peerKey = peerKey,
@@ -1123,13 +1199,13 @@ class CallManager(
                 _state.update { it?.copy(remoteCameraOn = true, remotePaused = false) }
             }
             CallSignal.VIDEO_OFF -> if (s != null && s.callId == signal.callId && s.video) {
-                video?.remoteStopped()
+                receivers[peerKey]?.remoteStopped()
                 _state.update { it?.copy(remoteCameraOn = false, remotePaused = signal.reason == CallSignal.REASON_PAUSED) }
             }
             CallSignal.KEYFRAME -> if (s != null && s.callId == signal.callId) requestKeyframe()
             CallSignal.VIDEO_SLOW -> if (s != null && s.callId == signal.callId) {
                 val device = mediaDevice
-                if (device != null) device.slow() else video?.onRemoteSlow()
+                if (device != null) device.slow() else videoSender?.onRemoteSlow()
             }
             CallSignal.RESUME -> onResume(peerKey, signal)
         }
@@ -1137,7 +1213,7 @@ class CallManager(
 
     private fun requestKeyframe() {
         val device = mediaDevice
-        if (device != null) device.keyframe() else video?.requestKeyframe()
+        if (device != null) device.keyframe() else videoSender?.requestKeyframe()
     }
 
     private fun onAccepted(s: CallState, remoteVideo: Boolean) {
@@ -1223,52 +1299,175 @@ class CallManager(
         return sent
     }
 
-    private fun newVideo(peerKey: String, callId: String) = CallVideo(
-        sendFrame = { packets -> sendVideo(peerKey, packets) },
-        sendSignal = { type -> engine.sendCallSignal(peerKey, CallSignal(callId, type)) },
-        onFailure = { sending -> scope.launch { onVideoFailure(callId, sending) } },
-    ).also { it.setVisible(uiVisible) }
+    /**
+     * Gruppen-Video: dasselbe Bild an alle, die drin sind – außer über Bluetooth (zu langsam). Eine
+     * Bildnummer für alle; wer ein Bild nicht bekommt, sieht eine Lücke und fordert ein Schlüsselbild an.
+     */
+    private fun sendGroupVideo(fragments: List<ByteArray>): Boolean {
+        val targets = audioTargets.filter { engine.transportTo(it).let { t -> t != null && t != TransportKind.BLUETOOTH } }
+        if (targets.isEmpty()) return false
+        val seq = videoSeq.get()
+        for (f in fragments) {
+            f[0] = (seq shr 24).toByte()
+            f[1] = (seq shr 16).toByte()
+            f[2] = (seq shr 8).toByte()
+            f[3] = seq.toByte()
+        }
+        var sent = false
+        for (key in targets) if (engine.sendCallVideo(key, fragments)) sent = true
+        if (sent) videoSeq.set((seq + 1) and VideoPackets.U32)
+        return sent
+    }
+
+    /** 1:1-Videoanruf: eigenes Bild an [peerKey] und ein Empfänger für dessen Bild. */
+    private fun newVideo(peerKey: String, callId: String) {
+        releaseVideo()
+        videoSender = VideoSender(
+            sendFrame = { packets -> sendVideo(peerKey, packets) },
+            onFailure = { scope.launch { onVideoFailure(callId, sending = true) } },
+            onScreenEnded = { scope.launch { onScreenEnded(callId) } },
+        )
+        addReceiver(peerKey) { type -> engine.sendCallSignal(peerKey, CallSignal(callId, type)) }
+    }
+
+    /** Gruppen-Videoanruf: eigenes Bild an alle; Empfänger entstehen je Teilnehmer in [publishGroup]. */
+    private fun newGroupVideo(callId: String, groupId: String) {
+        releaseVideo()
+        videoSender = VideoSender(
+            sendFrame = { packets -> sendGroupVideo(packets) },
+            onFailure = { scope.launch { onVideoFailure(callId, sending = true) } },
+            onScreenEnded = { scope.launch { onScreenEnded(callId) } },
+        )
+        Log.d(TAG, "Gruppen-Video für ${groupId.take(8)} bereit")
+    }
+
+    private fun addReceiver(key: String, signal: (Int) -> Unit) {
+        if (receivers.containsKey(key)) return
+        val callId = _state.value?.callId
+        receivers[key] = VideoReceiver(
+            sendSignal = signal,
+            onFailure = { scope.launch { callId?.let { onVideoFailure(it, sending = false) } } },
+        ).also { it.setVisible(uiVisible) }
+        _videoKeys.value = receivers.keys.toSet()
+    }
+
+    private fun removeReceiver(key: String) {
+        receivers.remove(key)?.release()
+        _videoKeys.value = receivers.keys.toSet()
+    }
 
     /** Kein Encoder (dann ohne eigenes Bild weiter) bzw. kein Decoder funktioniert. */
     private fun onVideoFailure(callId: String, sending: Boolean) {
         val s = _state.value ?: return
         if (s.callId != callId || !s.video) return
         if (sending && s.cameraOn) _state.update { it?.copy(cameraOn = false) }
+        if (sending && s.screenSharing) _state.update { it?.copy(screenSharing = false) }
         toast(R.string.video_unavailable)
     }
 
     private fun releaseVideo() {
-        video?.release()
-        video = null
+        videoSender?.release()
+        videoSender = null
+        receivers.values.forEach { it.release() }
+        receivers.clear()
+        _videoKeys.value = emptySet()
         cameraAnnounced = null
     }
 
     /**
-     * Kamera-Senden an den Zustand anpassen: nur verbunden, mit Kamera, mit sichtbarem
-     * Anrufbildschirm und nicht über Bluetooth. Änderungen erfährt die Gegenseite per
-     * VIDEO_ON/VIDEO_OFF; der Vordergrunddienst meldet die Kamera an bzw. ab. Läuft das Bild auf
-     * einem Computer, meldet der seine Kamera selbst ([setDeviceCamera]).
+     * Eigenes Bild an den Zustand anpassen: nur verbunden, nicht über Bluetooth, und entweder mit Kamera
+     * bei sichtbarem Anrufbildschirm oder beim Bildschirm teilen (dann auch, wenn man woanders ist).
+     * Änderungen erfahren die anderen per VIDEO_ON/VIDEO_OFF; der Vordergrunddienst meldet Kamera bzw.
+     * Bildschirmaufnahme an und ab. Läuft das Bild auf einem Computer, meldet der seine Kamera selbst
+     * ([setDeviceCamera]).
      */
     private fun updateVideo() {
         val s = _state.value
         val camera = cameraInUse()
-        if (camera != serviceCamera && s != null && s.phase != CallPhase.ENDED) {
+        val screen = s != null && s.screenSharing && s.phase != CallPhase.ENDED
+        if ((camera != serviceCamera || screen != serviceScreen) && s != null && s.phase != CallPhase.ENDED) {
             serviceCamera = camera
+            serviceScreen = screen
             CallService.start(context)
         }
         if (mediaDevice != null) return
-        val v = video ?: return
+        val v = videoSender ?: return
         if (s == null) return
-        val profile = if (s.video) VideoProfile.forTransport(s.transport) else null
+        val profile = when {
+            !s.video -> null
+            s.group -> VideoProfile.forGroup(audioTargets.map { engine.transportTo(it) })
+            else -> VideoProfile.forTransport(s.transport)
+        }
         v.setProfile(profile)
         val connected = s.phase == CallPhase.CONNECTED
-        val sending = connected && camera && uiVisible && profile != null
+        val sending = connected && profile != null && ((camera && uiVisible) || (s.screenSharing && v.screenActive))
         v.setSending(sending)
         if (connected && cameraAnnounced != sending) {
             cameraAnnounced = sending
-            val reason = if (s.cameraOn && hasCameraPermission()) CallSignal.REASON_PAUSED else CallSignal.REASON_CAMERA_OFF
-            engine.sendCallSignal(s.peerKey, CallSignal(s.callId, if (sending) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF, reason))
+            val reason = if ((s.cameraOn && hasCameraPermission()) || s.screenSharing) CallSignal.REASON_PAUSED else CallSignal.REASON_CAMERA_OFF
+            val signal = CallSignal(s.callId, if (sending) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF, reason, groupId = s.groupId)
+            if (s.group) audioTargets.forEach { engine.sendCallSignal(it, signal) } else engine.sendCallSignal(s.peerKey, signal)
         }
+    }
+
+    // ---------------------------------------------------------------- Bildschirm teilen
+
+    /** Läuft gerade eine Bildschirmaufnahme bzw. soll eine starten? (Vordergrunddienst-Typ mediaProjection.) */
+    fun screenCaptureWanted(): Boolean = screenGrant != null || _state.value?.screenSharing == true
+
+    /**
+     * Einwilligung zum Bildschirm teilen liegt vor ([resultCode]/[data] aus dem System-Dialog). Ab Android 14
+     * muss der Vordergrunddienst schon mit dem Typ mediaProjection laufen, bevor die Aufnahme beginnt – deshalb
+     * erst den Dienst neu melden; der ruft dann [onScreenServiceReady].
+     */
+    fun startScreenShare(resultCode: Int, data: Intent) {
+        val s = _state.value ?: return
+        if (!s.video || mediaDevice != null || s.phase == CallPhase.ENDED) return
+        screenGrant = resultCode to data
+        CallService.start(context)
+    }
+
+    /** Vom Vordergrunddienst, sobald er mit dem Typ mediaProjection läuft. */
+    fun onScreenServiceReady() {
+        val (code, data) = screenGrant ?: return
+        screenGrant = null
+        val sender = videoSender
+        val s = _state.value
+        if (sender == null || s == null || s.phase == CallPhase.ENDED) return
+        val manager = context.getSystemService(MediaProjectionManager::class.java)
+        val projection = runCatching { manager.getMediaProjection(code, data) }
+            .onFailure { Log.w(TAG, "Bildschirmaufnahme nicht möglich: ${it.message}") }
+            .getOrNull()
+        if (projection == null) {
+            toast(R.string.video_screen_failed)
+            return
+        }
+        val metrics = context.resources.displayMetrics
+        sender.startScreen(projection, metrics.widthPixels, metrics.heightPixels, metrics.densityDpi)
+        // Gegenseite neu einstellen: anderes Bild, andere Größe.
+        cameraAnnounced = null
+        _state.update { it?.copy(screenSharing = true) }
+        scope.launch {
+            // Der Sender schaltet im eigenen Thread um; danach senden (und VIDEO_ON) erlauben.
+            delay(SCREEN_SWITCH_MS)
+            updateVideo()
+        }
+    }
+
+    /** Zurück zur Kamera. */
+    fun stopScreenShare() {
+        screenGrant = null
+        if (_state.value?.screenSharing != true) return
+        videoSender?.stopScreen()
+        cameraAnnounced = null
+        _state.update { it?.copy(screenSharing = false) }
+    }
+
+    /** Das System hat die Bildschirmaufnahme beendet (Statusleiste, Einwilligung entzogen). */
+    private fun onScreenEnded(callId: String) {
+        if (_state.value?.callId != callId) return
+        cameraAnnounced = null
+        _state.update { it?.copy(screenSharing = false) }
     }
 
     private fun hasCameraPermission() =
@@ -1330,6 +1529,9 @@ class CallManager(
         mediaDevice = null
         audioTargets = emptySet()
         serviceCamera = false
+        serviceScreen = false
+        screenGrant = null
+        cameras.clear()
         router.stop()
         screenLock.release()
         notifier.cancelIncomingCall()
@@ -1387,6 +1589,12 @@ class CallManager(
 
         /** Höchstens so viele Teilnehmer (mit mir) – jeder schickt seinen Ton an jeden. */
         const val MAX_GROUP_CALL = 8
+
+        /** Gruppen-Videoanruf: höchstens so viele (mit mir) – jeder schickt sein Bild an jeden, jeder dekodiert alle. */
+        const val MAX_GROUP_VIDEO = 4
+
+        /** So lange braucht der Sender, um von der Kamera auf den Bildschirm umzuschalten. */
+        private const val SCREEN_SWITCH_MS = 300L
         private const val GROUP_TICK_MS = 1_000L
 
         /** Wer laut anderen im Anruf ist, sich aber so lange nicht meldet, gilt als nicht erreichbar. */

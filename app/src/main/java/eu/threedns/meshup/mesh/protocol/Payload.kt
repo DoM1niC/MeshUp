@@ -293,6 +293,8 @@ data class CallSignal(
     val members: List<String>? = null,
     /** INVITE: wer außerdem eingeladen ist und noch nicht angenommen hat. */
     val invited: List<String>? = null,
+    /** JOIN/PRESENT im Gruppen-Videoanruf: meine Kamera (bzw. mein geteilter Bildschirm) sendet gerade. */
+    val camera: Boolean = false,
 ) {
     companion object {
         const val OFFER = 1
