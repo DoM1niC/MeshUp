@@ -49,6 +49,13 @@ import kotlinx.coroutines.withContext
  * Absender beendet.
  *
  * Die Bake trägt und signiert der Kontoschlüssel ([account]) – unter ihm kennen die Kontakte die Person in Not.
+ *
+ * **Mehrgeräte (Phase 8).** Ein Zweitgerät hat A nicht privat und signiert die Bake mit seinem Geräteschlüssel. Das ist
+ * ehrlich: Die Bake sagt genau, welches Gerät sie ausgelöst hat. Kontakte ordnen den Schlüssel über die geprüfte
+ * Geräteliste des Kontos ihrem Kontakt zu ([accountOf]) – die Liste beweist mit der Signatur von A und der Zustimmung des
+ * Geräts, dass es dazugehört. Eine Bestätigung durch das Hauptgerät kommt nicht in Frage: Im Notfall ist es vielleicht aus
+ * oder weit weg, und die Bake muss sofort und ohne Internet funktionieren. Fremde kennen weder Konto noch Liste und sehen
+ * wie bisher nur den angegebenen Namen. Baken eines anderen eigenen Geräts zeigt dieses Gerät nicht als fremden Notruf.
  */
 class SosManager(
     private val context: Context,
@@ -59,6 +66,10 @@ class SosManager(
     private val outbox: Outbox,
     private val settings: SettingsRepository,
     private val notifications: SosNotifications,
+    /** Konto hinter dem Schlüssel einer Bake (devices.DeviceLists.accountOf); unbekannte bleiben, wie sie sind. */
+    private val accountOf: (String) -> String = { it },
+    /** Das eigene Konto (auf einem Zweitgerät nicht der Schlüssel der eigenen Bake). */
+    private val ownAccount: String = account.publicKey.toHex(),
 ) : SosHandler {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val dao = db.sos()
@@ -301,7 +312,9 @@ class SosManager(
     }
 
     private suspend fun onBeacon(b: SosBeacon) = inLock.withLock {
-        val key = b.key.toHex()
+        // Signiert hat ein Gerät; gemeint ist sein Konto, wenn die geprüfte Geräteliste es nennt (Zweitgeräte).
+        val key = accountOf(b.key.toHex())
+        if (key == ownAccount) return@withLock
         val contact = repo.getContact(key)
         if (contact?.blocked == true) return@withLock
         // Notrufe von Kontakten kommen immer an, die von Fremden nur mit eingeschalteter Funktion und wenn man das möchte.

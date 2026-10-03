@@ -266,10 +266,13 @@ class AppContainer(val app: Application) {
 
     /** Notruf (SOS): an Notfallkontakte und – mit Erlaubnis – an alle Geräte in der Nähe. */
     val sosNotifications = eu.threedns.meshup.sos.SosNotifications(app, notifier)
-    // Die Bake signiert das Konto; ein Zweitgerät hat A nicht privat und signiert mit seinem Geräteschlüssel (Gegenüber
-    // sehen dann den Namen aus der Bake – die Zuordnung zum Konto folgt mit den Anrufen in Phase 6).
-    val sos = eu.threedns.meshup.sos.SosManager(app, local.account ?: local.device, engine, db, repository, outbox, settings, sosNotifications)
-        .also { sosRef = it }
+    // Die Bake signiert das Konto; ein Zweitgerät hat A nicht privat und signiert mit seinem Geräteschlüssel – Kontakte
+    // ordnen es über die geprüfte Geräteliste dem Konto zu (Phase 8, siehe SosManager).
+    val sos = eu.threedns.meshup.sos.SosManager(
+        app, local.account ?: local.device, engine, db, repository, outbox, settings, sosNotifications,
+        accountOf = { deviceLists.accountOf(it) },
+        ownAccount = local.accountId,
+    ).also { sosRef = it }
 
     /** Warum eigene Nachrichten noch unterwegs sind (Uhr an der Nachricht, Nachrichteninfo, „In der Nähe“). */
     val delivery = eu.threedns.meshup.delivery.PendingDeliveries(internet, db, engine, deviceLists, push, relay, settings)
