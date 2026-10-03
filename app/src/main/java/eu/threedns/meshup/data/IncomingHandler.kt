@@ -148,6 +148,8 @@ class IncomingHandler(
     override suspend fun onPeerConnected(device: String, hello: Hello): Boolean {
         // Verbunden ist ein Gerät; Name, Info und Bilder gehören seinem Konto (D0 = A: derselbe Schlüssel).
         val key = accountOf(device)
+        // Fähigkeiten merken, auch wenn es (noch) kein Kontakt ist – übernommen mit seinem ersten Umschlag.
+        helloFeatures.merge(key, hello.features) { a, b -> a or b }
         val c = contacts.get(key) ?: return true
         if (c.blocked) return false
         contacts.upsert(
@@ -194,6 +196,9 @@ class IncomingHandler(
         // Kontakt wie bisher, die eines Zweitgeräts gilt nur für dieses Gerät.
         if (device == key) storePushEndpoint(key, profile.pushEndpoint) else ownSync.storeDevicePush(device, key, profile.pushEndpoint)
     }
+
+    /** Hello-Fähigkeiten verbundener Konten (seit dem Start), auch solange sie noch keine Kontakte sind. */
+    private val helloFeatures = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     /** Fähigkeiten eines Kontos dazulernen (siehe [ContactEntity.features]); nur für bekannte Kontakte. */
     private suspend fun learnFeatures(account: String, learned: Int, primaryHello: Boolean = false) {
@@ -323,7 +328,7 @@ class IncomingHandler(
         if (!pseudonym) {
             // Was der Umschlag über den Absender verrät: Fähigkeiten (versteht er „mdd“?) und die Push-Adresse seines Geräts.
             // Erst jetzt – beim ersten Kontakt gibt es ihn danach schon.
-            learnFeatures(senderKey, eu.threedns.meshup.devices.DeviceRouting.featuresOf(decoded))
+            learnFeatures(senderKey, eu.threedns.meshup.devices.DeviceRouting.featuresOf(decoded) or (helloFeatures[senderKey] ?: 0))
             if (decoded is Payload.FromDevice && decoded.push != null) ownSync.storeDevicePush(senderDevice, senderKey, decoded.push)
         }
     }
