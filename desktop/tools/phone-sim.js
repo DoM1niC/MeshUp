@@ -10,6 +10,7 @@
  * Anrufe gehen auch (vereinfacht): Gewählte klingeln kurz und nehmen an, mit --incoming ruft
  * nach drei Sekunden „Lucas“ an (--video: als Videoanruf, --group: die Gruppe „Schweden 2026“).
  * Ton und Bild kommen als Echo zurück – im Gruppen-Videoanruf das eigene Bild von jedem, der drin ist.
+ * Mit --sos meldet „Lucas“ nach zwei Sekunden einen Notruf (Ereignis „sos“), der nach einer Minute endet.
  */
 const net = require('node:net');
 const { KeyPair, HandshakeState, EMPTY } = require('../src/main/noise');
@@ -231,8 +232,49 @@ class DemoCalls {
   }
 }
 
-/** Beispieldaten, damit die Oberfläche etwas zeigt; calls = DemoCalls für Anrufe. */
-function demoHandler(calls = null) {
+/** Notrufe zum Ausprobieren – wie der SosManager des Handys (Ereignis „sos“, Anfragen sosAlerts/sosRespond). */
+class DemoSos {
+  constructor() {
+    this.alerts = [];
+    this.phone = null;
+  }
+
+  attach(phone) {
+    this.phone = phone;
+  }
+
+  push() {
+    this.phone?.send({ t: 'event', e: 'sos', alerts: this.alerts });
+  }
+
+  raise() {
+    const now = Date.now();
+    this.alerts = [
+      { id: 'f0'.repeat(16), key: 'a1'.repeat(32), name: 'Lucas Brandt', contact: true, avatarId: null, text: 'Am Grat gestürzt, Knöchel verletzt', lat: 47.050312, lon: 8.309276, accuracy: 18, locatedAt: now, receivedAt: now, updatedAt: now, endedAt: 0, direct: true, nearby: false, hops: 0, response: 0 },
+    ];
+    this.push();
+  }
+
+  end() {
+    this.alerts.forEach((a) => (a.endedAt = Date.now()));
+    this.push();
+  }
+
+  handle(req) {
+    if (req.t === 'sosAlerts') return { alerts: this.alerts };
+    if (req.t === 'sosRespond') {
+      const a = this.alerts.find((x) => x.id === req.sos);
+      if (!a) throw new Error('Notruf nicht gefunden');
+      a.response = Math.max(a.response, req.kind === 'coming' ? 2 : 1);
+      this.push();
+      return {};
+    }
+    throw new Error('Unbekannte Anfrage');
+  }
+}
+
+/** Beispieldaten, damit die Oberfläche etwas zeigt; calls = DemoCalls für Anrufe, sos = DemoSos für Notrufe. */
+function demoHandler(calls = null, sos = null) {
   const now = Date.now();
   const min = 60000;
   const chats = [
@@ -289,12 +331,13 @@ function demoHandler(calls = null) {
         return {};
       default:
         if (calls && req.t.startsWith('call')) return calls.handle(req);
+        if (sos && req.t.startsWith('sos')) return sos.handle(req);
         throw new Error('Nur auf dem Handy verfügbar');
     }
   };
 }
 
-module.exports = { connectPhone, parsePairing, demoHandler, DemoCalls };
+module.exports = { connectPhone, parsePairing, demoHandler, DemoCalls, DemoSos };
 
 if (require.main === module) {
   (async () => {
@@ -302,20 +345,26 @@ if (require.main === module) {
     const identity = KeyPair.generate();
     const { chats } = await demoHandler()({ t: 'chats' });
     const calls = new DemoCalls(chats);
+    const sos = new DemoSos();
     const phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,
       identity,
       secret: pairing.secret,
       name: 'Simuliertes Handy',
-      handler: demoHandler(calls),
+      handler: demoHandler(calls, sos),
       features: { calls: 1 },
     });
     calls.attach(phone);
+    sos.attach(phone);
     console.log('Verbunden mit', phone.info);
     phone.send({ t: 'event', e: 'chats', chats });
     phone.send({ t: 'event', e: 'call', call: null });
     if (process.argv.includes('--incoming')) setTimeout(() => calls.ring(process.argv.includes('--group') ? 'g1' : 'aa11', process.argv.includes('--video')), 3000);
+    if (process.argv.includes('--sos')) {
+      setTimeout(() => sos.raise(), 2000);
+      setTimeout(() => sos.end(), 62000);
+    }
     console.log('Fehler/Ende:', (await phone.closed)?.message);
   })().catch((e) => {
     console.error(e.message);

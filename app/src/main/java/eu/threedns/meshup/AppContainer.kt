@@ -149,7 +149,7 @@ class AppContainer(val app: Application) {
     val sosNotifications = eu.threedns.meshup.sos.SosNotifications(app, notifier)
     val sos = eu.threedns.meshup.sos.SosManager(app, identity, engine, db, repository, outbox, settings, sosNotifications)
         .also { sosRef = it }
-    val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler)
+    val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos)
     val controller = MeshController(this)
 
     init {

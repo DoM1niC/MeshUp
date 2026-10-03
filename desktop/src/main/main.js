@@ -18,6 +18,7 @@ const files = require('./files');
 const { AppTray } = require('./tray');
 const { startUpdater } = require('./updater');
 const { CallBridge, ScreenPicker } = require('./call');
+const { SosBridge } = require('./sos');
 
 files.registerScheme();
 
@@ -48,6 +49,7 @@ let tray = null;
 let quitting = false;
 let calls = null;
 let screens = null;
+let sos = null;
 
 // Meldungen aus dem Hauptprozess, die in der Oberfläche landen; Codes wie in link.js. Sprache wie
 // in der Oberfläche (i18n.js): Deutsch bei deutschem System, sonst Englisch.
@@ -72,6 +74,8 @@ const TEXTS = {
     CALL_GROUP_FROM: 'Group call from {name}',
     CALL_GROUP_VIDEO: 'Incoming group video call',
     CALL_GROUP_VIDEO_FROM: 'Group video call from {name}',
+    SOS_TITLE: '🆘 Emergency alert from {name}',
+    SOS_BODY: 'Needs help',
   },
   de: {
     NOT_CONNECTED: 'Handy nicht verbunden',
@@ -93,6 +97,8 @@ const TEXTS = {
     CALL_GROUP_FROM: 'Gruppenanruf von {name}',
     CALL_GROUP_VIDEO: 'Eingehender Gruppen-Videoanruf',
     CALL_GROUP_VIDEO_FROM: 'Gruppen-Videoanruf von {name}',
+    SOS_TITLE: '🆘 Notruf von {name}',
+    SOS_BODY: 'Braucht Hilfe',
   },
 };
 let texts = TEXTS.en;
@@ -255,6 +261,8 @@ function wireSession(session) {
   session.on('event', (m) => {
     // Ton und Bild eines Anrufs gehen auf eigenem Weg in die Oberfläche (main/call.js).
     if (calls.onEvent(m)) return;
+    // Neuer Notruf: Fenster zeigen, blinken, Systembenachrichtigung (main/sos.js) – angezeigt wird er in der Oberfläche.
+    sos.onEvent(m);
     win?.webContents.send('event', m);
   });
 }
@@ -430,6 +438,7 @@ async function start() {
     quiet: HIDDEN || !!SHOT,
     throttle: !HIDDEN,
   });
+  sos = new SosBridge({ window: () => win, show: showWindow, texts: () => texts, icon: ICON, quiet: HIDDEN || !!SHOT });
   server.on('pairing', (p) => {
     if (process.env.MESHUP_PRINT_PAIRING) console.log(`PAIRING ${p.uri}`);
     pushState();

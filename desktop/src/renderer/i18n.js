@@ -364,6 +364,29 @@
     sched_exact_hint: '“Alarms & reminders” isn’t allowed on the phone – a message may go out up to 10 minutes late.',
     send_now: 'Send now',
     no_scheduled: 'No scheduled messages',
+
+    // Notruf (SOS) vom Handy
+    sos_title: 'Emergency alert',
+    sos_from: '{name} needs help',
+    sos_needs_help: 'Needs help',
+    sos_source_contact: 'You are an emergency contact',
+    sos_source_nearby: 'Nearby',
+    sos_source_hops: { one: 'Nearby · relayed {count} time', other: 'Nearby · relayed {count} times' },
+    sos_since: 'Alert {ago}',
+    sos_ended: 'Alert ended',
+    sos_located: 'Location {ago}',
+    sos_no_location: 'No location shared',
+    sos_ago_now: 'just now',
+    sos_ago_minutes: { one: '{count} minute ago', other: '{count} minutes ago' },
+    sos_ago_hours: { one: '{count} hour ago', other: '{count} hours ago' },
+    sos_open_map: 'Open map',
+    sos_seen: 'Seen',
+    sos_coming: 'I’m coming',
+    sos_close: 'Close',
+    sos_view: 'Show emergency alert',
+    sos_replied_seen: 'You replied “Seen”',
+    sos_replied_coming: 'You replied “I’m coming”',
+    sos_reply_failed: 'Couldn’t send your reply: {error}',
   };
 
   const de = {
@@ -718,6 +741,29 @@
     sched_exact_hint: '„Wecker und Erinnerungen“ ist auf dem Handy nicht erlaubt – eine Nachricht kann bis zu 10 Minuten später rausgehen.',
     send_now: 'Jetzt senden',
     no_scheduled: 'Keine geplanten Nachrichten',
+
+    // Notruf (SOS) vom Handy
+    sos_title: 'Notruf',
+    sos_from: '{name} braucht Hilfe',
+    sos_needs_help: 'Braucht Hilfe',
+    sos_source_contact: 'Du bist Notfallkontakt',
+    sos_source_nearby: 'Aus der Nähe',
+    sos_source_hops: { one: 'Aus der Nähe · {count}-mal weitergereicht', other: 'Aus der Nähe · {count}-mal weitergereicht' },
+    sos_since: 'Notruf {ago}',
+    sos_ended: 'Notruf beendet',
+    sos_located: 'Standort {ago}',
+    sos_no_location: 'Kein Standort übermittelt',
+    sos_ago_now: 'gerade eben',
+    sos_ago_minutes: { one: 'vor {count} Minute', other: 'vor {count} Minuten' },
+    sos_ago_hours: { one: 'vor {count} Stunde', other: 'vor {count} Stunden' },
+    sos_open_map: 'Karte öffnen',
+    sos_seen: 'Gesehen',
+    sos_coming: 'Ich komme',
+    sos_close: 'Schließen',
+    sos_view: 'Notruf anzeigen',
+    sos_replied_seen: 'Du hast „Gesehen“ geantwortet',
+    sos_replied_coming: 'Du hast „Ich komme“ geantwortet',
+    sos_reply_failed: 'Antwort ließ sich nicht senden: {error}',
   };
 
   const system = String(navigator.language || 'en');

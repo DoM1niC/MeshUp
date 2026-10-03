@@ -39,6 +39,10 @@ Was geht:
   laufenden **beitreten**, **Bildschirm teilen**, stumm, Kamera an/aus, **Gerät wechseln** –
   mitten im Anruf aufs Handy geben oder hierher holen (siehe Anrufe)
 - Tipp-Anzeige beim Gegenüber, Benachrichtigungen, Zähler am Symbol
+- **Notrufe:** Empfängt das Handy einen Notruf (von einem Kontakt oder aus der Nähe), zeigt MeshUp
+  ihn sofort – Hinweisfenster mit Name, Text, Herkunft und Standort (OpenStreetMap im Browser),
+  „Gesehen“ und „Ich komme“ antworten über das Handy; dazu Systembenachrichtigung und Blinken, auch
+  wenn das Fenster versteckt ist (siehe Notrufe)
 - **Symbol im Infobereich** (Windows, Linux): Klick zeigt bzw. verbirgt das Fenster, roter Punkt bei
   ungelesenen Nachrichten (Windows zusätzlich an der Taskleiste). Schließen lässt MeshUp dort weiter
   laufen, „MeshUp beenden“ im Menü des Symbols beendet
@@ -170,6 +174,20 @@ Bildschirm-Profil;
 `test/call-codec.test.js` prüft sie gegen Vektoren, die `tools/call-vectors.js` aus den
 Kotlin-Quellen der App erzeugt (`test/call_vectors.json`).
 
+## Notrufe
+
+Das Handy meldet empfangene Notrufe mit dem Ereignis `sos` (laufende und die der letzten Stunde;
+Felder wie in `DesktopApi.sosJson`) und beantwortet `sosAlerts` (Stand beim Verbinden) und
+`sosRespond` (`{sos, kind: 'seen'|'coming'}` – nicht `id`, das ist die Nummer der Anfrage).
+
+- **Hauptprozess** (`src/main/sos.js`): Jeder neue laufende Notruf alarmiert genau einmal – Fenster
+  zeigen ohne Fokus, Blinken, dringende Systembenachrichtigung; beendete gar nicht.
+- **Oberfläche** (`src/renderer/sos.js`): Hinweisfenster über allem, solange ein Notruf läuft eine
+  rote Pille oben, die es wieder öffnet. Escape oder „Schließen“ blendet es aus, die Antwort
+  schickt das Handy Ende-zu-Ende an die Person in Not.
+
+Ältere Handy-Versionen kennen `sosAlerts` nicht – die Oberfläche zeigt dann einfach nichts.
+
 ## Sprache
 
 Die Oberfläche folgt der Systemsprache: Deutsch, wenn das System auf Deutsch steht, sonst
@@ -181,13 +199,15 @@ Ausprobieren: `npm start -- --lang=de` bzw. `--lang=en-US`.
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate und Wellenform gegen die App
+npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate und Wellenform gegen die App, Notrufe
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats
 node tools/phone-sim.js '<Link>' --incoming --video  # … das nach 3 s per Video anruft (Echo)
 node tools/phone-sim.js '<Link>' --incoming --video --group  # … Gruppen-Videoanruf (Echo je Teilnehmer)
 node tools/call-e2e.js --shots /tmp/shots  # Anrufe Ende zu Ende: unsichtbares MeshUp + simuliertes Handy
 node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Sprache als Mikrofon-Attrappe)
+node tools/phone-sim.js '<Link>' --sos     # … das nach 2 s einen Notruf meldet (endet nach einer Minute)
+node tools/sos-e2e.js --shots /tmp/shots   # Notrufe Ende zu Ende (Ports 47515 und 9373)
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```
 

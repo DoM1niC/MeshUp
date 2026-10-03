@@ -1396,6 +1396,198 @@ button {
   max-width: 80vw;
 }
 
+/* Notruf (renderer/sos.js): Hinweisfenster über allem, solange er läuft eine rote Pille oben. */
+:root {
+  --sos: #d32f2f;
+  --sos-deep: #b71c1c;
+  --on-sos: #ffffff;
+}
+
+/* Ohne transform: Sonst wäre die Ebene der Bezugsrahmen für das Hinweisfenster (position: fixed). */
+#sos-layer {
+  position: fixed;
+  top: 10px;
+  left: 0;
+  right: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+#sos-layer > * {
+  pointer-events: auto;
+}
+
+.sos-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(520px, 90vw);
+  padding: 7px 16px 7px 8px;
+  border-radius: 999px;
+  background: var(--sos);
+  color: var(--on-sos);
+  font-weight: 600;
+  box-shadow: var(--menu-shadow);
+  animation: sos-pulse 1.4s ease-in-out infinite;
+}
+
+.sos-pill:hover {
+  background: var(--sos-deep);
+}
+
+.sos-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sos-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--on-sos);
+  color: var(--sos);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+@keyframes sos-pulse {
+  50% {
+    box-shadow: 0 0 0 6px rgba(211, 47, 47, 0.25), var(--menu-shadow);
+  }
+}
+
+.sos-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  background: rgba(11, 20, 26, 0.6);
+  display: grid;
+  place-items: center;
+}
+
+.sos-dialog {
+  width: min(480px, calc(100% - 48px));
+  background: var(--panel);
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: var(--menu-shadow);
+}
+
+.sos-head {
+  background: var(--sos);
+  color: var(--on-sos);
+  padding: 18px 24px 16px;
+}
+
+.sos-label {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.9;
+}
+
+.sos-name {
+  font-size: 22px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.sos-meta {
+  margin-top: 6px;
+  opacity: 0.92;
+}
+
+.sos-text {
+  padding: 18px 24px 4px;
+  font-size: 16px;
+}
+
+.sos-text.quoted::before {
+  content: '„';
+}
+
+.sos-text.quoted::after {
+  content: '“';
+}
+
+.sos-location,
+.sos-answered {
+  padding: 6px 24px 0;
+  color: var(--text-2);
+}
+
+.sos-answered {
+  color: var(--sos);
+  font-weight: 600;
+}
+
+.sos-replies {
+  display: flex;
+  gap: 12px;
+  padding: 18px 24px 0;
+}
+
+.sos-replies button {
+  flex: 1;
+  padding: 12px 16px;
+  border-radius: 24px;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.sos-outline {
+  color: var(--sos);
+  box-shadow: inset 0 0 0 1.5px var(--sos);
+}
+
+.sos-outline:hover:not(:disabled) {
+  background: rgba(211, 47, 47, 0.1);
+}
+
+.sos-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 12px;
+}
+
+.sos-spacer {
+  flex: 1;
+}
+
+.sos-actions button {
+  padding: 9px 16px;
+  border-radius: 20px;
+  font-weight: 600;
+}
+
+.sos-secondary {
+  color: var(--sos);
+}
+
+.sos-secondary:hover:not(:disabled) {
+  background: rgba(211, 47, 47, 0.1);
+}
+
+.sos-primary {
+  background: var(--sos);
+  color: var(--on-sos);
+}
+
+.sos-primary:hover:not(:disabled) {
+  background: var(--sos-deep);
+}
+
+.sos-dialog button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
 }

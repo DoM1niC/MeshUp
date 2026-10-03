@@ -19,6 +19,7 @@ import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.choiceSet
+import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ChatListRow
 import eu.threedns.meshup.data.db.ContactEntity
@@ -83,6 +84,8 @@ internal class DesktopApi(
     callManager: eu.threedns.meshup.call.CallManager,
     /** Geplante Nachrichten – der Computer plant, gesendet wird vom Handy. */
     private val scheduler: eu.threedns.meshup.data.ScheduledMessages,
+    /** Empfangene Notrufe: Der Computer zeigt sie an und antwortet darüber. */
+    private val sos: eu.threedns.meshup.sos.SosManager,
     /** Läuft weiter, auch wenn der Computer die Verbindung verliert (z. B. Video umkodieren und senden). */
     private val scope: CoroutineScope,
     /** Ereignis an alle verbundenen Computer. */
@@ -254,6 +257,16 @@ internal class DesktopApi(
         "storyViews" -> storyViews(storyOf(request).id)
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal" ->
             calls.handle(session, request)
+        "sosAlerts" -> obj("alerts" to sosJson(session, sos.incoming().first()))
+        "sosRespond" -> {
+            val kind = when (request.str("kind")) {
+                "seen" -> eu.threedns.meshup.mesh.protocol.Payload.SosReply.SEEN
+                "coming" -> eu.threedns.meshup.mesh.protocol.Payload.SosReply.COMING
+                else -> fail(R.string.desktop_error_unknown_request)
+            }
+            sos.respond(request.str("sos") ?: fail(R.string.desktop_error_unknown_request), kind)
+            obj()
+        }
         else -> fail(R.string.desktop_error_unknown_request)
     }
 
@@ -289,7 +302,38 @@ internal class DesktopApi(
             .collect { session.send(JsonObject(storiesJson(session) + event("stories"))) }
     }
 
+    /** Empfangene Notrufe (laufende und kürzlich beendete) an den Computer, bei jeder Änderung. */
+    suspend fun pushSos(session: Session) {
+        sos.incoming().distinctUntilChanged().collect { session.send(event("sos", "alerts" to sosJson(session, it))) }
+    }
+
     private fun event(name: String, vararg pairs: Pair<String, Any?>): JsonObject = obj("t" to "event", "e" to name, *pairs)
+
+    /** Notrufe für den Computer – Kontakte mit ihrem Namen und Profilbild. */
+    private suspend fun sosJson(session: Session, alerts: List<eu.threedns.meshup.data.db.SosAlertEntity>): JsonArray = JsonArray(
+        alerts.map { a ->
+            val contact = repo.getContact(a.senderKey)
+            obj(
+                "id" to a.id,
+                "key" to a.senderKey,
+                "name" to (contact?.displayName() ?: a.name),
+                "contact" to (contact?.saved == true),
+                "avatarId" to contact?.avatarPath?.let { session.register(it) },
+                "text" to a.text,
+                "lat" to a.latitude,
+                "lon" to a.longitude,
+                "accuracy" to a.accuracy,
+                "locatedAt" to a.locatedAt,
+                "receivedAt" to a.receivedAt,
+                "updatedAt" to a.updatedAt,
+                "endedAt" to a.endedAt,
+                "direct" to a.direct,
+                "nearby" to a.nearby,
+                "hops" to a.hops,
+                "response" to a.response,
+            )
+        },
+    )
 
     // ---------------------------------------------------------------- Profil und Chatliste
 
