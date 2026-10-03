@@ -10,16 +10,31 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import kotlin.math.PI
+import kotlin.math.abs
 
 /**
  * Text oder Emoji auf einem Status. Position ist die Mitte relativ zum Bild (0..1), damit Vorschau
- * und fertiges Bild bzw. Video dieselbe Lage haben – egal in welcher Auflösung.
+ * und fertiges Bild bzw. Video dieselbe Lage haben – egal in welcher Auflösung. Gesetzt wird bei
+ * Maßstab 1, [scale] und [rotation] (Grad, im Uhrzeigersinn) kommen als Transformation darüber.
  */
 data class StoryOverlay(
     val id: Int,
@@ -39,7 +54,7 @@ object StoryOverlayStyle {
     /** Schriftgröße relativ zur Bildbreite (bei Größe 1). */
     const val TEXT_SIZE = 0.075f
     const val EMOJI_SIZE = 0.16f
-    /** Längste Textzeile relativ zur Bildbreite. */
+    /** Längste Textzeile relativ zur Bildbreite (bei Größe 1). */
     const val TEXT_WIDTH = 0.86f
     const val STROKE_WIDTH = 0.012f
 
@@ -47,11 +62,34 @@ object StoryOverlayStyle {
         0xFFFFFFFF, 0xFF000000, 0xFFE53935, 0xFFFB8C00, 0xFFFDD835,
         0xFF43A047, 0xFF1E88E5, 0xFF8E24AA, 0xFFEC407A,
     ).map { it.toInt() }
+
+    /** Schriftgröße in Pixeln bei Maßstab 1 für ein Bild der Breite [width]. */
+    fun fontPx(emoji: Boolean, width: Int): Float = (if (emoji) EMOJI_SIZE else TEXT_SIZE) * width
+
+    /** Zeilenbreite in Pixeln bei Maßstab 1 – in Vorschau und Einbrennen dieselbe Rundung. */
+    fun wrapPx(width: Int): Int = (TEXT_WIDTH * width).toInt().coerceAtLeast(1)
+
+    /**
+     * Schrift einer Ebene in der Vorschau, genau wie in [drawStoryOverlays]: fett, mittig, einfacher Zeilenumbruch
+     * ohne Silbentrennung, Text mit leichtem Schatten. Bewusst ohne LocalTextStyle (dort stünden Zeilenhöhe und
+     * Laufweite aus dem Theme, die das Einbrennen nicht kennt).
+     */
+    fun textStyle(emoji: Boolean, color: Int, fontPx: Float, density: Density): TextStyle = TextStyle(
+        color = Color(color),
+        fontSize = with(density) { fontPx.toSp() },
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        lineBreak = LineBreak.Simple,
+        hyphens = Hyphens.None,
+        shadow = if (emoji) null else Shadow(Color(0x66000000), Offset(0f, fontPx * 0.04f), fontPx * 0.08f),
+    )
 }
 
 /**
  * Zeichnet Striche, Texte und Emojis in [canvas] der Größe [width]×[height] – für das fertige
- * Foto bzw. das durchsichtige Overlay über einem Video.
+ * Foto bzw. das durchsichtige Overlay über einem Video. Jede Ebene wird wie in der Vorschau bei
+ * Maßstab 1 gesetzt (Zeilen bis [StoryOverlayStyle.TEXT_WIDTH]) und dann um ihre Mitte gedreht
+ * und vergrößert – so bricht ein großer Text an denselben Stellen um wie im Editor.
  */
 fun drawStoryOverlays(canvas: Canvas, width: Int, height: Int, overlays: List<StoryOverlay>, strokes: List<StoryStroke>) {
     val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -71,21 +109,26 @@ fun drawStoryOverlays(canvas: Canvas, width: Int, height: Int, overlays: List<St
     for (o in overlays) {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = o.color
-            textSize = (if (o.emoji) StoryOverlayStyle.EMOJI_SIZE else StoryOverlayStyle.TEXT_SIZE) * width * o.scale
+            textSize = StoryOverlayStyle.fontPx(o.emoji, width)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             // Leichter Schatten, damit weißer Text auch auf hellem Bild lesbar bleibt.
             if (!o.emoji) setShadowLayer(textSize * 0.08f, 0f, textSize * 0.04f, 0x66000000)
         }
-        val maxWidth = (StoryOverlayStyle.TEXT_WIDTH * width * maxOf(1f, o.scale)).toInt().coerceAtLeast(1)
-        val textWidth = o.text.lines().maxOf { paint.measureText(it) }.toInt().coerceIn(1, maxWidth)
-        val layout = StaticLayout.Builder.obtain(o.text, 0, o.text.length, paint, textWidth)
+        val wrap = StoryOverlayStyle.wrapPx(width)
+        // Wie Compose-Text: Zeilenhöhe auch aus Ersatzschriften (Emojis), einfacher Umbruch, keine Silbentrennung.
+        val layout = StaticLayout.Builder.obtain(o.text, 0, o.text.length, paint, wrap)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setIncludePad(false)
+            .setUseLineSpacingFromFallbacks(true)
+            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .build()
         canvas.save()
         canvas.translate(o.x * width, o.y * height)
         canvas.rotate(o.rotation)
-        canvas.translate(-layout.width / 2f, -layout.height / 2f)
+        canvas.scale(o.scale, o.scale)
+        // Jede Zeile steht mittig in der vollen Zeilenbreite – also mittig unter der Position.
+        canvas.translate(-wrap / 2f, -layout.height / 2f)
         layout.draw(canvas)
         canvas.restore()
     }
@@ -109,33 +152,86 @@ fun renderVideoOverlay(aspect: Float, overlays: List<StoryOverlay>, strokes: Lis
 }
 
 /**
- * Wie detectTransformGestures (verschieben, zoomen, drehen), aber mit Ende – zum Löschen per
- * Ziehen auf den Papierkorb.
+ * Ein Schritt einer Ebenen-Geste: Schwerpunkt der Finger vorher ([from]) und jetzt ([to]), Abstand mal [zoom],
+ * Winkel plus [rotation] Grad; [anchored]: ein Finger liegt auf der Ebene (siehe [StoryLayers.transform]).
  */
-suspend fun PointerInputScope.detectOverlayGestures(
-    onStart: () -> Unit,
-    onGesture: (pan: Offset, zoom: Float, rotation: Float) -> Unit,
+data class LayerMotion(val from: Offset, val to: Offset, val zoom: Float, val rotation: Float, val anchored: Boolean)
+
+/**
+ * Gesten für Text- und Emoji-Ebenen auf der ganzen Editorfläche, wie bei Instagram und WhatsApp: Der erste Finger
+ * auf einer Ebene wählt sie ([onPress]), der zweite darf irgendwo liegen – zwei Finger verschieben, vergrößern und
+ * drehen sie, einer zieht sie. Liegt der erste Finger daneben, macht erst ein zweiter daraus eine Geste: auf der
+ * Ebene unter ihm, sonst auf der zuletzt gewählten ([selected]); gibt es keine, passiert nichts.
+ *
+ * Knöpfe und Eingabefelder haben Vorrang: Den ersten Finger sieht die Geste erst nach ihnen (Hauptdurchgang). Gehört
+ * die Geste einer Ebene, verbraucht sie alle Finger schon im ersten Durchgang – ein zweiter Finger auf „Senden“ löst
+ * dann nichts aus. Ohne Bewegung ist es ein Antippen ([onTap], nur mit einem Finger auf einer Ebene).
+ */
+suspend fun PointerInputScope.detectLayerGestures(
+    hitTest: (Offset) -> Int?,
+    selected: () -> Int?,
+    onPress: (Int) -> Unit,
+    onStart: (Int) -> Unit,
+    onGesture: (LayerMotion) -> Unit,
     onEnd: () -> Unit,
-    onTap: () -> Unit,
+    onTap: (Int) -> Unit,
 ) {
     awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
-        var moved = false
-        onStart()
-        while (true) {
-            val event = awaitPointerEvent()
-            val pressed = event.changes.any { it.pressed }
-            if (!pressed) break
-            val zoom = event.calculateZoom()
-            val rotation = event.calculateRotation()
-            val pan = event.calculatePan()
-            if (pan != Offset.Zero || zoom != 1f || rotation != 0f) {
-                if (!moved && pan.getDistance() < viewConfiguration.touchSlop / 2 && zoom == 1f && rotation == 0f) continue
-                moved = true
-                onGesture(pan, zoom, rotation)
-                event.changes.forEach { if (it.positionChanged()) it.consume() }
-            }
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.isConsumed) return@awaitEachGesture
+        val touched = hitTest(down.position)
+        var target = touched
+        var anchored = touched != null
+        if (touched != null) {
+            onPress(touched)
+            down.consume()
         }
-        if (moved) onEnd() else onTap()
+        var moved = false
+        var fingers = 1
+        var zoom = 1f
+        var rotation = 0f
+        var pan = Offset.Zero
+        while (true) {
+            val event = awaitPointerEvent(if (target != null) PointerEventPass.Initial else PointerEventPass.Main)
+            fingers = maxOf(fingers, event.changes.count { it.pressed })
+            if (target == null) {
+                // Erster Finger daneben: ein zweiter, den kein Knopf genommen hat, startet die Geste.
+                val second = event.changes.firstOrNull { it.changedToDown() && it.id != down.id && !it.isConsumed }
+                if (second != null) {
+                    target = hitTest(second.position)?.also {
+                        anchored = true
+                        onPress(it)
+                    } ?: selected()
+                }
+                if (target == null) {
+                    if (event.changes.none { it.pressed }) break
+                    continue
+                }
+            }
+            val stepZoom = event.calculateZoom()
+            val stepRotation = event.calculateRotation()
+            val stepPan = event.calculatePan()
+            if (!moved) {
+                // Erst ab der Berührungstoleranz – sonst wäre jedes Antippen schon ein kleines Verschieben.
+                zoom *= stepZoom
+                rotation += stepRotation
+                pan += stepPan
+                val span = event.calculateCentroidSize(useCurrent = false)
+                val slop = viewConfiguration.touchSlop
+                if (abs(1 - zoom) * span > slop || abs(rotation * PI.toFloat() * span / 180f) > slop || pan.getDistance() > slop) {
+                    moved = true
+                    onStart(target)
+                }
+            }
+            if (moved && (stepZoom != 1f || stepRotation != 0f || stepPan != Offset.Zero)) {
+                val from = event.calculateCentroid(useCurrent = false)
+                val to = event.calculateCentroid(useCurrent = true)
+                if (from.isSpecified && to.isSpecified) onGesture(LayerMotion(from, to, stepZoom, stepRotation, anchored))
+            }
+            event.changes.forEach { it.consume() }
+            if (event.changes.none { it.pressed }) break
+        }
+        val finished = target ?: return@awaitEachGesture
+        if (moved) onEnd() else if (touched != null && fingers == 1) onTap(finished)
     }
 }

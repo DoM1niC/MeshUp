@@ -75,6 +75,7 @@
     <string name="story_emoji_tool">Emoji</string>
     <string name="story_rotate">Drehen</string>
     <string name="story_undo">Rückgängig</string>
+    <string name="story_text_size">Textgröße</string>
     <string name="story_type_hint">Status schreiben</string>
     <string name="story_background">Hintergrundfarbe</string>
     <string name="story_font">Schrift</string>

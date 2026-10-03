@@ -4,11 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,10 +28,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -51,6 +54,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,29 +65,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,15 +123,14 @@ import eu.threedns.meshup.ui.nav.StoryPrivacySettings
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class EditMode { NONE, TEXT, DRAW }
 
 /**
- * Status-Editor wie bei WhatsApp: Foto oder Video, darauf Text (verschieben, mit zwei Fingern
- * vergrößern und drehen, zum Löschen auf den Papierkorb ziehen), Zeichnen mit Farben und Emojis.
- * Beim Senden wird alles ins Foto bzw. ins Video eingebrannt.
+ * Status-Editor wie bei WhatsApp: Foto oder Video, darauf Text und Emojis (verschieben, mit zwei Fingern
+ * vergrößern und drehen – der zweite Finger darf irgendwo liegen –, zum Löschen auf den Papierkorb ziehen),
+ * Zeichnen mit Farben. Beim Senden wird alles ins Foto bzw. ins Video eingebrannt, genau wie in der Vorschau.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -157,8 +172,30 @@ fun StoryEditorScreen(
     var drawColor by remember { mutableIntStateOf(StoryOverlayStyle.COLORS[2]) }
     var caption by remember { mutableStateOf(initialCaption) }
     var emojiPicker by remember { mutableStateOf(false) }
-    var dragging by remember { mutableStateOf(false) }
     var mediaSize by remember { mutableStateOf(IntSize.Zero) }
+    // Wo das Bild auf der Editorfläche liegt – die Ebenen-Geste rechnet von dort in Bildkoordinaten um.
+    var mediaFrame by remember { mutableStateOf<StoryLayers.Frame?>(null) }
+    // Zuletzt berührte bzw. neue Ebene: Ziel der Zwei-Finger-Geste, wenn beide Finger daneben liegen.
+    var selectedId by remember { mutableStateOf<Int?>(null) }
+    // Die gerade bewegte Ebene, ihre Lage ohne Einrasten und was eingerastet ist (Hilfslinien).
+    var movingId by remember { mutableStateOf<Int?>(null) }
+    var snapped by remember { mutableStateOf<StoryLayers.Snapped?>(null) }
+    val raw = remember { LayerRef() }
+    // Ungedrehte Größe jeder Ebene bei Maßstab 1 (Pixel) für den Treffer-Test.
+    val layerSizes = remember { HashMap<Int, Size>() }
+    val haptics = LocalHapticFeedback.current
+    val controlsAlpha by animateFloatAsState(if (movingId != null) 0f else 1f, label = "controls")
+
+    fun replaceLayer(o: StoryOverlay) {
+        val i = overlays.indexOfFirst { it.id == o.id }
+        if (i >= 0) overlays[i] = o
+    }
+
+    fun removeLayer(id: Int) {
+        overlays.removeAll { it.id == id }
+        layerSizes.remove(id)
+        if (selectedId == id) selectedId = null
+    }
 
     BackHandler(enabled = mode != EditMode.NONE) {
         mode = EditMode.NONE
@@ -183,7 +220,65 @@ fun StoryEditorScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            .then(
+                // Ebenen-Geste auf der ganzen Fläche (nicht nur auf dem kleinen Text): Der zweite Finger darf überall
+                // liegen, auch neben dem Bild. Beim Zeichnen und Schreiben gibt es sie nicht.
+                if (mode == EditMode.NONE) {
+                    Modifier.pointerInput(Unit) {
+                        val minTouch = LAYER_MIN_TOUCH.toPx()
+                        val snapDistance = SNAP_DISTANCE.toPx()
+                        detectLayerGestures(
+                            hitTest = { p -> mediaFrame?.let { StoryLayers.hitTest(overlays, layerSizes, it, p, minTouch)?.id } },
+                            selected = { selectedId?.takeIf { id -> overlays.any { it.id == id } } },
+                            onPress = { selectedId = it },
+                            onStart = { id ->
+                                val i = overlays.indexOfFirst { it.id == id }
+                                val frame = mediaFrame
+                                if (i >= 0 && frame != null) {
+                                    // Die bewegte Ebene kommt nach vorn.
+                                    val o = overlays.removeAt(i)
+                                    overlays.add(o)
+                                    raw.overlay = o
+                                    snapped = StoryLayers.snap(o, frame, snapDistance)
+                                    movingId = id
+                                    selectedId = id
+                                }
+                            },
+                            onGesture = { m ->
+                                val frame = mediaFrame
+                                val o = raw.overlay
+                                if (frame != null && o != null) {
+                                    val next = StoryLayers.transform(o, frame, m.from, m.to, m.zoom, m.rotation, m.anchored)
+                                    raw.overlay = next
+                                    val s = StoryLayers.snap(next, frame, snapDistance)
+                                    val before = snapped
+                                    if ((s.centerX && before?.centerX != true) || (s.centerY && before?.centerY != true) || (s.angle && before?.angle != true)) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    }
+                                    snapped = s
+                                    replaceLayer(s.overlay)
+                                }
+                            },
+                            onEnd = {
+                                // Auf dem Papierkorb losgelassen: weg damit.
+                                overlays.firstOrNull { it.id == movingId }?.takeIf { StoryLayers.overTrash(it) }?.let { removeLayer(it.id) }
+                                movingId = null
+                                raw.overlay = null
+                                snapped = null
+                            },
+                            onTap = { id ->
+                                if (overlays.firstOrNull { it.id == id }?.emoji == false) {
+                                    editingId = id
+                                    mode = EditMode.TEXT
+                                }
+                            },
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         val ratio = aspect
         if (ratio == null) {
@@ -192,9 +287,15 @@ fun StoryEditorScreen(
             Box(
                 Modifier
                     .align(Alignment.Center)
-                    .fillMaxWidth()
+                    // Genau im Seitenverhältnis des Bildes (ohne Verzerrung, auch bei sehr hohen Bildern) und
+                    // beschnitten wie das Ergebnis: Was über den Rand ragt, fehlt auch im fertigen Status.
                     .aspectRatio(ratio)
-                    .onSizeChanged { mediaSize = it },
+                    .clipToBounds()
+                    .onPlaced { c ->
+                        val p = c.positionInParent()
+                        mediaSize = c.size
+                        mediaFrame = StoryLayers.Frame(p.x, p.y, c.size.width.toFloat(), c.size.height.toFloat())
+                    },
             ) {
                 if (video) {
                     LocalVideoPreview(uri)
@@ -224,44 +325,40 @@ fun StoryEditorScreen(
                 if (mediaSize != IntSize.Zero) {
                     overlays.forEach { o ->
                         if (o.id != editingId) {
-                            OverlayItem(
-                                overlay = o,
-                                mediaSize = mediaSize,
-                                enabled = mode == EditMode.NONE,
-                                onChange = { updated -> overlays.indexOfFirst { it.id == updated.id }.takeIf { it >= 0 }?.let { overlays[it] = updated } },
-                                onDragging = { dragging = it },
-                                onDrop = { dropped ->
-                                    // Auf dem Papierkorb losgelassen: weg damit.
-                                    if (dropped.y > 0.86f && abs(dropped.x - 0.5f) < 0.18f) overlays.removeAll { it.id == dropped.id }
-                                },
-                                onTap = {
-                                    if (!o.emoji) {
-                                        editingId = o.id
-                                        mode = EditMode.TEXT
-                                    }
-                                },
-                            )
+                            key(o.id) {
+                                OverlayItem(
+                                    overlay = o,
+                                    mediaSize = mediaSize,
+                                    // Über dem Papierkorb blass: Loslassen löscht.
+                                    faded = o.id == movingId && StoryLayers.overTrash(o),
+                                    onMeasured = { layerSizes[o.id] = Size(it.width.toFloat(), it.height.toFloat()) },
+                                )
+                            }
                         }
                     }
                 }
-                if (dragging) {
+                snapped?.let { SnapGuides(vertical = it.centerX, horizontal = it.centerY) }
+                if (movingId != null) {
+                    val over = overlays.firstOrNull { it.id == movingId }?.let { StoryLayers.overTrash(it) } == true
+                    val trashSize by animateDpAsState(if (over) 68.dp else 56.dp, label = "trash")
                     Box(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 16.dp)
-                            .size(56.dp)
+                            .size(trashSize)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.5f)),
+                            .background(if (over) Color(0xFFE53935) else Color.Black.copy(alpha = 0.5f)),
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.Delete, null, tint = Color.White) }
                 }
             }
         }
 
-        // Oben: Werkzeuge
+        // Oben: Werkzeuge (beim Bewegen einer Ebene ausgeblendet wie bei Instagram – nur der Papierkorb bleibt)
         Row(
             Modifier
                 .fillMaxWidth()
+                .graphicsLayer { alpha = controlsAlpha }
                 .statusBarsPadding()
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -307,6 +404,7 @@ fun StoryEditorScreen(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .graphicsLayer { alpha = controlsAlpha }
                     .background(Color.Black.copy(alpha = 0.35f))
                     .navigationBarsPadding()
                     .imePadding()
@@ -356,12 +454,17 @@ fun StoryEditorScreen(
             TextInputLayer(
                 initial = editing?.text.orEmpty(),
                 initialColor = editing?.color ?: StoryOverlayStyle.COLORS[0],
-                onDone = { text, color ->
+                initialScale = editing?.scale ?: 1f,
+                mediaWidth = mediaSize.width,
+                onDone = { text, color, scale ->
                     val trimmed = text.trim()
                     when {
-                        editing != null && trimmed.isEmpty() -> overlays.removeAll { it.id == editing.id }
-                        editing != null -> overlays[overlays.indexOf(editing)] = editing.copy(text = trimmed, color = color)
-                        trimmed.isNotEmpty() -> overlays.add(StoryOverlay(nextId++, trimmed, color, emoji = false))
+                        editing != null && trimmed.isEmpty() -> removeLayer(editing.id)
+                        editing != null -> replaceLayer(editing.copy(text = trimmed, color = color, scale = scale))
+                        trimmed.isNotEmpty() -> {
+                            overlays.add(StoryOverlay(nextId, trimmed, color, emoji = false, scale = scale))
+                            selectedId = nextId++
+                        }
                     }
                     editingId = null
                     mode = EditMode.NONE
@@ -373,7 +476,8 @@ fun StoryEditorScreen(
     if (emojiPicker) {
         EmojiPickerSheet(
             onPick = { emoji ->
-                overlays.add(StoryOverlay(nextId++, emoji, android.graphics.Color.WHITE, emoji = true, y = 0.4f))
+                overlays.add(StoryOverlay(nextId, emoji, android.graphics.Color.WHITE, emoji = true, y = 0.4f))
+                selectedId = nextId++
                 emojiPicker = false
             },
             onDismiss = { emojiPicker = false },
@@ -407,80 +511,87 @@ private fun StrokesLayer(strokes: List<StoryStroke>, drawing: List<Offset>?, dra
     }
 }
 
-/** Ein Text bzw. Emoji: liegt mit seiner Mitte an (x, y), lässt sich ziehen, zoomen und drehen. */
+/** Lage der gerade bewegten Ebene ohne Einrasten – ändert sich bei jedem Schritt der Geste, ohne neu zu zeichnen. */
+private class LayerRef(var overlay: StoryOverlay? = null)
+
+/** Mindest-Trefferfläche kleiner Ebenen (ein Emoji, ein kurzes Wort). */
+private val LAYER_MIN_TOUCH = 48.dp
+
+/** Einrasten in der Mitte bis so weit daneben. */
+private val SNAP_DISTANCE = 8.dp
+
+/**
+ * Ein Text bzw. Emoji: bei Maßstab 1 gesetzt (Schrift und Zeilenbreite relativ zur Bildbreite), mit der Mitte an
+ * (x, y); Größe und Drehung kommen als Ebene darüber – genau wie beim Einbrennen in [drawStoryOverlays]. Gesten hat
+ * die Ebene selbst keine, die liegen auf der ganzen Editorfläche ([detectLayerGestures]). [onMeasured] meldet die
+ * ungedrehte Größe bei Maßstab 1 für den Treffer-Test.
+ */
 @Composable
-private fun OverlayItem(
-    overlay: StoryOverlay,
-    mediaSize: IntSize,
-    enabled: Boolean,
-    onChange: (StoryOverlay) -> Unit,
-    onDragging: (Boolean) -> Unit,
-    onDrop: (StoryOverlay) -> Unit,
-    onTap: () -> Unit,
-) {
+private fun OverlayItem(overlay: StoryOverlay, mediaSize: IntSize, faded: Boolean, onMeasured: (IntSize) -> Unit) {
     val density = LocalDensity.current
-    val current by rememberUpdatedState(overlay)
-    val fontPx = (if (overlay.emoji) StoryOverlayStyle.EMOJI_SIZE else StoryOverlayStyle.TEXT_SIZE) * mediaSize.width * overlay.scale
-    val fontSp = with(density) { fontPx.toSp() }
-    val maxWidth = with(density) { (StoryOverlayStyle.TEXT_WIDTH * mediaSize.width * maxOf(1f, overlay.scale)).toDp() }
-    Text(
+    val fontPx = StoryOverlayStyle.fontPx(overlay.emoji, mediaSize.width)
+    val wrap = StoryOverlayStyle.wrapPx(mediaSize.width)
+    BasicText(
         overlay.text,
-        color = Color(overlay.color),
-        fontSize = fontSp,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        style = if (overlay.emoji) TextStyle.Default else TextStyle(shadow = Shadow(Color(0x66000000), Offset(0f, fontPx * 0.04f), fontPx * 0.08f)),
+        style = StoryOverlayStyle.textStyle(overlay.emoji, overlay.color, fontPx, density),
         modifier = Modifier
             .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                // Höhe unbegrenzt: Ein langer Text auf einem Querformat wird wie beim Einbrennen ganz gesetzt.
+                val placeable = measurable.measure(Constraints(maxWidth = wrap))
                 layout(constraints.maxWidth, constraints.maxHeight) {
-                    placeable.place(
+                    placeable.placeWithLayer(
                         (overlay.x * constraints.maxWidth - placeable.width / 2f).roundToInt(),
                         (overlay.y * constraints.maxHeight - placeable.height / 2f).roundToInt(),
-                    )
+                    ) {
+                        scaleX = overlay.scale
+                        scaleY = overlay.scale
+                        rotationZ = overlay.rotation
+                        alpha = if (faded) 0.45f else 1f
+                    }
                 }
             }
-            .widthIn(max = maxWidth)
-            .then(
-                if (enabled) {
-                    Modifier.pointerInput(overlay.id) {
-                        detectOverlayGestures(
-                            onStart = {},
-                            onGesture = { pan, zoom, rotation ->
-                                onDragging(true)
-                                val o = current
-                                onChange(
-                                    o.copy(
-                                        x = (o.x + pan.x / mediaSize.width).coerceIn(0f, 1f),
-                                        y = (o.y + pan.y / mediaSize.height).coerceIn(0f, 1f),
-                                        scale = (o.scale * zoom).coerceIn(0.3f, 6f),
-                                        rotation = o.rotation + rotation,
-                                    ),
-                                )
-                            },
-                            onEnd = {
-                                onDragging(false)
-                                onDrop(current)
-                            },
-                            onTap = onTap,
-                        )
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .graphicsLayer { rotationZ = overlay.rotation },
+            .onSizeChanged(onMeasured),
     )
 }
 
-/** Text eingeben: abgedunkelt, große Schrift, Farben darunter. */
+/** Dezente Hilfslinien, solange eine Ebene in der Mitte eingerastet ist – wie bei Instagram. */
 @Composable
-private fun TextInputLayer(initial: String, initialColor: Int, onDone: (String, Int) -> Unit) {
+private fun SnapGuides(vertical: Boolean, horizontal: Boolean) {
+    if (!vertical && !horizontal) return
+    Canvas(Modifier.fillMaxSize()) {
+        val w = 1.dp.toPx()
+        // Weiß mit dunkler Kante: auf hellen wie dunklen Bildern zu sehen.
+        val shade = Color.Black.copy(alpha = 0.3f)
+        val line = Color.White.copy(alpha = 0.9f)
+        if (vertical) {
+            val x = size.width / 2
+            drawLine(shade, Offset(x + w, 0f), Offset(x + w, size.height), strokeWidth = w)
+            drawLine(line, Offset(x, 0f), Offset(x, size.height), strokeWidth = w)
+        }
+        if (horizontal) {
+            val y = size.height / 2
+            drawLine(shade, Offset(0f, y + w), Offset(size.width, y + w), strokeWidth = w)
+            drawLine(line, Offset(0f, y), Offset(size.width, y), strokeWidth = w)
+        }
+    }
+}
+
+/**
+ * Text eingeben: abgedunkelt, Schrift wie später auf dem Bild – gleiche Größe, gleiche Zeilenumbrüche (bei Maßstab 1
+ * gesetzt, dann vergrößert). Links der Regler für die Textgröße wie bei Instagram, unten die Farben.
+ */
+@Composable
+private fun TextInputLayer(initial: String, initialColor: Int, initialScale: Float, mediaWidth: Int, onDone: (String, Int, Float) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     var color by remember { mutableIntStateOf(initialColor) }
+    var scale by remember { mutableFloatStateOf(initialScale) }
     val focus = remember { FocusRequester() }
+    val density = LocalDensity.current
+    val width = mediaWidth.takeIf { it > 0 } ?: LocalWindowInfo.current.containerSize.width
+    val fontPx = StoryOverlayStyle.fontPx(false, width)
+    val wrap = StoryOverlayStyle.wrapPx(width)
     LaunchedEffect(Unit) { focus.requestFocus() }
-    BackHandler { onDone(text, color) }
+    BackHandler { onDone(text, color, scale) }
     Box(
         Modifier
             .fillMaxSize()
@@ -488,7 +599,7 @@ private fun TextInputLayer(initial: String, initialColor: Int, onDone: (String, 
             .imePadding(),
     ) {
         TextButton(
-            onClick = { onDone(text, color) },
+            onClick = { onDone(text, color, scale) },
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
@@ -497,18 +608,88 @@ private fun TextInputLayer(initial: String, initialColor: Int, onDone: (String, 
         BasicTextField(
             value = text,
             onValueChange = { text = it.take(300) },
-            textStyle = TextStyle(color = Color(color), fontSize = 32.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+            textStyle = StoryOverlayStyle.textStyle(false, color, fontPx, density),
             cursorBrush = SolidColor(Color.White),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             modifier = Modifier
                 .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
+                .layout { measurable, _ ->
+                    val placeable = measurable.measure(Constraints.fixedWidth(wrap))
+                    layout(placeable.width, placeable.height) {
+                        placeable.placeWithLayer(0, 0) {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    }
+                }
                 .focusRequester(focus),
+        )
+        TextSizeSlider(
+            scale = scale,
+            onChange = { scale = it },
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 6.dp),
         )
         ColorRow(color, onPick = { color = it }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
     }
 }
+
+/**
+ * Senkrechter Regler für die Textgröße wie bei Instagram: oben groß, unten klein, als Keil gezeichnet; logarithmisch
+ * zwischen [StoryLayers.SLIDER_MIN] und [StoryLayers.SLIDER_MAX]. Mit Bedienungshilfen per Fortschritt einstellbar.
+ */
+@Composable
+private fun TextSizeSlider(scale: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.story_text_size)
+    val change by rememberUpdatedState(onChange)
+    val fraction = StoryLayers.sliderFraction(scale)
+    Box(
+        modifier
+            .size(width = 44.dp, height = 240.dp)
+            .semantics {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                setProgress { change(StoryLayers.sliderScale(it)); true }
+            }
+            .pointerInput(Unit) {
+                val inset = SLIDER_INSET.toPx()
+                fun set(y: Float) = change(StoryLayers.sliderScale(1f - (y - inset) / (size.height - 2 * inset)))
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    set(down.position.y)
+                    down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val finger = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!finger.pressed) break
+                        set(finger.position.y)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+            .drawBehind {
+                val inset = SLIDER_INSET.toPx()
+                val top = inset
+                val bottom = size.height - inset
+                val cx = size.width / 2
+                val wide = 8.dp.toPx()
+                val narrow = 1.5.dp.toPx()
+                val wedge = Path().apply {
+                    moveTo(cx - wide, top)
+                    lineTo(cx + wide, top)
+                    lineTo(cx + narrow, bottom)
+                    lineTo(cx - narrow, bottom)
+                    close()
+                }
+                drawPath(wedge, Color.White.copy(alpha = 0.45f))
+                drawCircle(Color.White, radius = 11.dp.toPx(), center = Offset(cx, bottom - fraction * (bottom - top)))
+            },
+    )
+}
+
+/** Platz über und unter dem Keil, damit der Knopf an den Enden ganz zu sehen ist. */
+private val SLIDER_INSET = 14.dp
 
 @Composable
 private fun ColorRow(selected: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
