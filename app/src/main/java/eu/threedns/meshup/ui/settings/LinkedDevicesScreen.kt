@@ -1,7 +1,10 @@
 package eu.threedns.meshup.ui.settings
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -27,9 +30,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,9 +80,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.desktop.DesktopPairing
+import eu.threedns.meshup.desktop.DesktopProtocol
 import eu.threedns.meshup.desktop.LinkedDesktop
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.QrScanner
@@ -115,6 +122,13 @@ fun LinkedDevicesScreen(pairUri: String?) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         cameraGranted = it
         if (it) scanning = true
+    }
+    // Im Standby verbunden bleiben: ohne Ausnahme von der Akku-Optimierung kappt Android gern die Verbindung.
+    val power = remember { context.getSystemService(PowerManager::class.java) }
+    var batteryExempt by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        batteryExempt = power?.isIgnoringBatteryOptimizations(context.packageName) != false
+        onPauseOrDispose { }
     }
 
     fun startPairing(p: DesktopPairing) {
@@ -244,7 +258,22 @@ fun LinkedDevicesScreen(pairUri: String?) {
                         .fillMaxWidth()
                         .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
                 )
-                devices.forEach { d -> DeviceRow(d, online = d.key in connected) { details = d.key } }
+                devices.forEach { d ->
+                    DeviceRow(d, online = d.key in connected) { details = d.key }
+                    if (d.rejection != null && d.key !in connected) {
+                        RejectedCard(d, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) { scope.launch { bridge.unlink(d.key) } }
+                    }
+                }
+                if (!batteryExempt) {
+                    HintRow(Icons.Outlined.BatteryAlert, stringResource(R.string.desktop_link_battery_title), stringResource(R.string.desktop_link_battery_text)) {
+                        TextButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }) {
+                            Text(stringResource(R.string.desktop_link_battery_action))
+                        }
+                    }
+                }
+                if (container.push.active) {
+                    HintRow(Icons.Outlined.NotificationsActive, null, stringResource(R.string.desktop_link_push_hint))
+                }
             }
             HorizontalDivider(Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.padding(horizontal = 24.dp, vertical = 20.dp), verticalAlignment = Alignment.Top) {
@@ -265,6 +294,10 @@ fun LinkedDevicesScreen(pairUri: String?) {
             online = d.key in connected,
             onRename = { rename = d },
             onUnlink = { unlink = d },
+            onRemove = {
+                details = null
+                scope.launch { bridge.unlink(d.key) }
+            },
             onDismiss = { details = null },
         )
     }
@@ -326,8 +359,63 @@ fun LinkedDevicesScreen(pairUri: String?) {
 @Composable
 private fun statusText(d: LinkedDesktop, online: Boolean): String = when {
     online -> stringResource(R.string.settings_linked_status_active)
+    d.rejection == DesktopProtocol.REJECT_UNKNOWN_PHONE -> stringResource(R.string.desktop_link_status_rejected)
+    d.rejection == DesktopProtocol.REJECT_NOT_PAIRED -> stringResource(R.string.desktop_link_status_unlinked)
+    d.rejection != null -> stringResource(R.string.desktop_link_status_refused)
     d.lastSeen > 0 -> stringResource(R.string.settings_linked_status_last_active, Format.fullDateTime(d.lastSeen))
     else -> stringResource(R.string.settings_linked_status_never)
+}
+
+/** Warum der Computer dieses Handy abweist. */
+@Composable
+private fun rejectionText(reason: String?): String = when (reason) {
+    DesktopProtocol.REJECT_UNKNOWN_PHONE -> stringResource(R.string.desktop_link_rejected_other)
+    DesktopProtocol.REJECT_NOT_PAIRED -> stringResource(R.string.desktop_link_rejected_unlinked)
+    else -> stringResource(R.string.desktop_link_refused)
+}
+
+/**
+ * Der Computer weist dieses Handy ab (dort ist jetzt ein anderes gekoppelt): Erklärung, wie es wieder
+ * geht, und „Entfernen“. MeshUp versucht es bis dahin nur noch selten.
+ */
+@Composable
+private fun RejectedCard(d: LinkedDesktop, modifier: Modifier = Modifier, onRemove: () -> Unit) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(16.dp))
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+    ) {
+        Text(rejectionText(d.rejection), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+        Text(
+            stringResource(R.string.desktop_link_relink_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(top = 2.dp, end = 8.dp),
+        )
+        TextButton(onClick = onRemove, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.desktop_link_remove), color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Hinweis unter der Geräteliste (Akku-Optimierung, Push), optional mit Knopf. */
+@Composable
+private fun HintRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String?, text: String, action: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 12.dp, top = 12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp).size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            title?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold) }
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            action?.invoke()
+        }
+    }
 }
 
 @Composable
@@ -346,7 +434,11 @@ private fun DeviceRow(d: LinkedDesktop, online: Boolean, onClick: () -> Unit) {
             Text(
                 statusText(d, online),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (online) MeshTheme.chat.online else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = when {
+                    online -> MeshTheme.chat.online
+                    d.rejection != null -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
         }
     }
@@ -381,9 +473,12 @@ private fun DeviceIcon(online: Boolean, size: Int) {
     }
 }
 
-/** Details zu einem Gerät wie bei WhatsApp: Name, Status, Kopplung — umbenennen oder abmelden. */
+/**
+ * Details zu einem Gerät wie bei WhatsApp: Name, Status, Kopplung — umbenennen oder abmelden. Weist
+ * der Computer das Handy ab, steht das oben, und „Entfernen“ geht ohne Rückfrage.
+ */
 @Composable
-private fun DeviceSheet(device: LinkedDesktop, online: Boolean, onRename: () -> Unit, onUnlink: () -> Unit, onDismiss: () -> Unit) {
+private fun DeviceSheet(device: LinkedDesktop, online: Boolean, onRename: () -> Unit, onUnlink: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
@@ -402,8 +497,16 @@ private fun DeviceSheet(device: LinkedDesktop, online: Boolean, onRename: () -> 
             Text(
                 statusText(device, online),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (online) MeshTheme.chat.online else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = when {
+                    online -> MeshTheme.chat.online
+                    device.rejection != null -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
+            if (device.rejection != null && !online) {
+                Spacer(Modifier.height(12.dp))
+                RejectedCard(device, onRemove = onRemove)
+            }
             Spacer(Modifier.height(16.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DetailRow(stringResource(R.string.settings_linked_reported_name), device.name)
