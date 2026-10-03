@@ -89,4 +89,18 @@ class StoryListsTest {
         assertTrue(s.muted.isEmpty())
         assertFalse((s.recent + s.viewed).any { it.key == ben })
     }
+
+    @Test
+    fun `Ring in der Chatliste – nicht für Stummgeschaltete, auch keinen grauen`() {
+        val now = 1_000L
+        val all = stories + story(ben, now - 2_000_000) // abgelaufen
+        val rings = StoryLists.rings(all, visible, muted = emptySet(), now = now)
+        // Nur sichtbare Kontakte mit laufenden Status, je Status gesehen? in zeitlicher Reihenfolge.
+        assertEquals(setOf(anna, ben, carl, dora), rings.keys)
+        assertEquals(listOf(true, false), rings[anna])
+        assertEquals(listOf(true), rings[ben])
+        // Stummgeschaltet: gar kein Ring – gesehen (Ben) oder nicht (Carl).
+        val muted = StoryLists.rings(all, visible, muted = setOf(ben, carl), now = now)
+        assertEquals(setOf(anna, dora), muted.keys)
+    }
 }

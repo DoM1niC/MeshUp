@@ -82,6 +82,8 @@ class WidgetLogicTest {
         val rings = WidgetPicks.rings(stories, visibleAuthors = setOf("anna", "ben"), now = now)
         // Abgelaufene Status und solche von Unsichtbaren zählen nicht.
         assertEquals(mapOf("anna" to listOf(true, false)), rings)
+        // Stummgeschaltete ohne Ring, wie in der Chatliste.
+        assertEquals(emptyMap<String, List<Boolean>>(), WidgetPicks.rings(stories, setOf("anna", "ben"), now, muted = setOf("anna")))
     }
 
     @Test

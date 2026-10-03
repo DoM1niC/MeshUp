@@ -7,6 +7,7 @@ import eu.threedns.meshup.data.db.ChatListRow
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.ui.stories.StoryLists
 
 /** Status-Ring um ein Profilbild im Widget. */
 enum class StoryRing { NONE, SEEN, UNSEEN }
@@ -86,11 +87,12 @@ object WidgetPicks {
         else -> StoryRing.SEEN
     }
 
-    /** Laufende Status je Verfasser (gesehen?) – nur gespeicherte, nicht blockierte Kontakte, wie im Status-Tab. */
-    fun rings(stories: List<StoryEntity>, visibleAuthors: Set<String>, now: Long): Map<String, List<Boolean>> =
-        stories.filter { it.expiresAt > now && it.authorKey in visibleAuthors }
-            .groupBy { it.authorKey }
-            .mapValues { (_, list) -> list.sortedBy { it.createdAt }.map { it.viewed } }
+    /**
+     * Laufende Status je Verfasser (gesehen?) – nur gespeicherte, nicht blockierte Kontakte, wie im Status-Tab;
+     * stummgeschaltete ([muted]) ohne Ring wie in der Chatliste.
+     */
+    fun rings(stories: List<StoryEntity>, visibleAuthors: Set<String>, now: Long, muted: Set<String> = emptySet()): Map<String, List<Boolean>> =
+        StoryLists.rings(stories, visibleAuthors, muted, now)
 
     /** Zahl in der Plakette. */
     fun badge(count: Int): String = if (count > 99) "99+" else count.toString()

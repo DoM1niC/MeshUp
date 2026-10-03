@@ -58,6 +58,18 @@ object StoryLists {
     /** Wer nach [key] automatisch weiterläuft: die übrigen neuen – stummgeschaltete nie. */
     fun queueAfter(sections: StorySections, key: String): List<String> =
         sections.recent.map { it.key }.dropWhile { it != key }.drop(1)
+
+    /**
+     * Ring um das Profilbild in der Chatliste (und im Widget): laufende Status je Kontakt (gesehen?, zeitlich
+     * geordnet) – wie im Status-Tab nur gespeicherte, nicht blockierte ([visible]). Stummgeschaltete ([muted])
+     * bekommen wie bei WhatsApp keinen Ring, auch keinen grauen: Ihre Status stehen nur noch eingeklappt
+     * unter „Stummgeschaltet“, ein Ring in der Chatliste machte wieder auf sie aufmerksam (und grau hieße
+     * „schon gesehen“, was nicht stimmt).
+     */
+    fun rings(stories: List<StoryEntity>, visible: Set<String>, muted: Set<String>, now: Long): Map<String, List<Boolean>> =
+        stories.filter { it.expiresAt > now && it.authorKey in visible && it.authorKey !in muted }
+            .groupBy { it.authorKey }
+            .mapValues { (_, list) -> list.sortedBy { it.createdAt }.map { it.viewed } }
 }
 
 class StoriesViewModel(private val c: AppContainer) : ViewModel() {

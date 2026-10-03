@@ -40,13 +40,14 @@ class WidgetSource(
         db.conversations().observeList(),
         db.contacts().observeAll(),
         stories.observeAll(),
-        settings.settings.map { it.showWidgetPreviews }.distinctUntilChanged(),
+        // Vorschau an/aus und stummgeschaltete Status (ohne Ring) – nur bei Änderung neu.
+        settings.settings.map { it.showWidgetPreviews to it.storyMuted }.distinctUntilChanged(),
         Strings.locale,
-    ) { rows, contacts, all, previews, _ ->
+    ) { rows, contacts, all, (previews, muted), _ ->
         val blocked = contacts.filter { it.blocked }.mapTo(HashSet()) { it.key }
         val visible = contacts.filter { it.saved && !it.blocked }.mapTo(HashSet()) { it.key }
         val avatars = contacts.associate { it.key to it.avatarPath }
-        val rings = WidgetPicks.rings(all, visible, System.currentTimeMillis())
+        val rings = WidgetPicks.rings(all, visible, System.currentTimeMillis(), muted)
         WidgetSnapshot(
             chats = rows.filter { ShortcutPicks.eligible(it, blocked) }.map { row ->
                 val c = row.conversation

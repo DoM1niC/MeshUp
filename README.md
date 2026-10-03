@@ -117,7 +117,8 @@ Prüfsummen.
   späterem Zeitpunkt, die letzte gewinnt; ältere Versionen zählen ein Like als Aufruf
 - **Stummschalten** einzelner Kontakte (langes Drücken in der Liste, ⋮ im Betrachter oder
   Schalter in der Kontaktinfo): Ihre Status stehen eingeklappt unter „Stummgeschaltet“ ganz
-  unten, laufen nicht automatisch nach den anderen und zählen nicht zum Punkt am Tab. Ansehen,
+  unten, laufen nicht automatisch nach den anderen und zählen nicht zum Punkt am Tab; in der
+  Chatliste und im Widget bekommen sie wie bei WhatsApp keinen Ring ums Profilbild. Ansehen,
   Aufrufe und Likes gehen weiter; rein lokal, der Kontakt erfährt nichts
 - Wer den Status sieht: Meine Kontakte, außer …, nur teilen mit …; Videos kommen P2P in Blöcken
 - Neue Kontakte sehen auch laufende Status von vor dem Hinzufügen (mit ihrer Restlaufzeit);

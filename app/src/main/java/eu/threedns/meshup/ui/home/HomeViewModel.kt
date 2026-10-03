@@ -8,8 +8,10 @@ import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.RelayStats
 import eu.threedns.meshup.mesh.ConnectedPeer
 import eu.threedns.meshup.mesh.TransportState
+import eu.threedns.meshup.ui.stories.StoryLists
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -31,24 +33,22 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     /**
      * Laufende Status je Kontakt (Schlüssel → gesehen?, zeitlich geordnet) – für den Ring um das Profilbild
-     * in der Chatliste. Wie im Status-Tab nur gespeicherte, nicht blockierte Kontakte; abgelaufene fallen
-     * spätestens nach einer Minute weg.
+     * in der Chatliste. Wie im Status-Tab nur gespeicherte, nicht blockierte Kontakte, stummgeschaltete ohne
+     * Ring ([StoryLists.rings]); abgelaufene fallen spätestens nach einer Minute weg.
      */
     val storyRings: StateFlow<Map<String, List<Boolean>>> = stateOf(
         kotlinx.coroutines.flow.combine(
             c.stories.observeAll(),
             c.db.contacts().observeSaved(),
+            c.settings.settings.map { it.storyMuted }.distinctUntilChanged(),
             kotlinx.coroutines.flow.flow {
                 while (true) {
                     emit(System.currentTimeMillis())
                     kotlinx.coroutines.delay(60_000)
                 }
             },
-        ) { stories, saved, now ->
-            val visible = saved.filter { !it.blocked }.mapTo(HashSet()) { it.key }
-            stories.filter { it.expiresAt > now && it.authorKey in visible }
-                .groupBy { it.authorKey }
-                .mapValues { (_, list) -> list.sortedBy { it.createdAt }.map { it.viewed } }
+        ) { stories, saved, muted, now ->
+            StoryLists.rings(stories, saved.filter { !it.blocked }.mapTo(HashSet()) { it.key }, muted, now)
         },
         emptyMap(),
     )
