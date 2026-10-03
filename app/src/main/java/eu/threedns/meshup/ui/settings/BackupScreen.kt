@@ -408,7 +408,7 @@ private fun SetPasswordDialog(change: Boolean, onDismiss: () -> Unit, onSet: sus
     var repeat by remember { mutableStateOf("") }
     var deriving by remember { mutableStateOf(false) }
     val problems = BackupPassword.problems(password)
-    val mismatch = repeat.isNotEmpty() && repeat != password
+    val mismatch = repeatMismatch(password, repeat)
     val valid = password.isNotEmpty() && problems.isEmpty() && repeat == password
 
     fun submit() {
@@ -444,16 +444,7 @@ private fun SetPasswordDialog(change: Boolean, onDismiss: () -> Unit, onSet: sus
                 )
                 if (password.isNotEmpty()) {
                     StrengthMeter(BackupPassword.strength(password))
-                    problems.forEach { problem ->
-                        Requirement(
-                            when (problem) {
-                                BackupPassword.Problem.TOO_SHORT ->
-                                    pluralStringResource(R.plurals.backup_password_too_short, BackupPassword.MIN_LENGTH, BackupPassword.MIN_LENGTH)
-                                BackupPassword.Problem.ONLY_DIGITS -> stringResource(R.string.backup_password_only_digits)
-                                BackupPassword.Problem.TOO_SIMPLE -> stringResource(R.string.backup_password_too_simple)
-                            },
-                        )
-                    }
+                    problems.forEach { Requirement(passwordProblemText(it)) }
                 }
                 BackupPasswordField(
                     value = repeat,
@@ -562,6 +553,21 @@ private fun CheckPasswordDialog(onDismiss: () -> Unit, onCheck: suspend (CharArr
     )
 }
 
+/** Was dem Passwort fehlt, als Text (auch für „Konto übertragen“). */
+@Composable
+internal fun passwordProblemText(problem: BackupPassword.Problem): String = when (problem) {
+    BackupPassword.Problem.TOO_SHORT -> pluralStringResource(R.plurals.backup_password_too_short, BackupPassword.MIN_LENGTH, BackupPassword.MIN_LENGTH)
+    BackupPassword.Problem.ONLY_DIGITS -> stringResource(R.string.backup_password_only_digits)
+    BackupPassword.Problem.TOO_SIMPLE -> stringResource(R.string.backup_password_too_simple)
+}
+
+/**
+ * Passt die Wiederholung nicht? Erst melden, wenn sie nicht mehr der Anfang des Passworts ist oder
+ * mindestens so lang – nicht schon beim Tippen des ersten Zeichens.
+ */
+internal fun repeatMismatch(password: String, repeat: String): Boolean =
+    repeat.isNotEmpty() && repeat != password && (repeat.length >= password.length || !password.startsWith(repeat))
+
 /** Drei Balken: 0 = erfüllt die Anforderungen nicht, 1 ausreichend, 2 gut, 3 stark. */
 @Composable
 private fun StrengthMeter(strength: Int) {
@@ -587,7 +593,7 @@ private fun StrengthMeter(strength: Int) {
                         .weight(1f)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(if (i < strength) color else scheme.surfaceVariant),
+                        .background(if (i < strength) color else scheme.outlineVariant),
                 )
             }
         }

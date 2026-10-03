@@ -18,6 +18,10 @@ class BackupRulesTest {
         assertEquals(setOf(BackupPassword.Problem.TOO_SIMPLE), BackupPassword.problems("passwort1234"))
         assertEquals(setOf(BackupPassword.Problem.TOO_SIMPLE), BackupPassword.problems("Meshup2026!!"))
         assertEquals(setOf(BackupPassword.Problem.TOO_SIMPLE), BackupPassword.problems("abc1abc1abc1"))
+        // Das Beispiel aus dem Tipp im Dialog taugt nicht als echtes Passwort.
+        assertEquals(setOf(BackupPassword.Problem.TOO_SIMPLE), BackupPassword.problems("Wolke Tinte Fahrrad Salz"))
+        assertEquals(setOf(BackupPassword.Problem.TOO_SIMPLE), BackupPassword.problems("cloud ink bicycle salt!"))
+        assertTrue(BackupPassword.problems("Wolke Tinte Fahrrad 42").isEmpty())
         assertTrue(BackupPassword.problems("Korrekt Pferd Batterie").isEmpty())
         assertTrue(BackupPassword.problems("blau-hund-7-tanzt").isEmpty())
         // Emojis zählen als ein Zeichen, nicht als zwei.

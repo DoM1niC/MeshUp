@@ -53,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import eu.threedns.meshup.R
 import eu.threedns.meshup.backup.AccountBackup
+import eu.threedns.meshup.backup.BackupPassword
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -174,16 +174,18 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                 }
                 PasswordField(stringResource(R.string.settings_transfer_password), password, show, { show = !show }, enabled = progress == null) { password = it }
                 PasswordField(stringResource(R.string.settings_transfer_password_repeat), repeat, show, { show = !show }, enabled = progress == null) { repeat = it }
-                val tooShort = password.isNotEmpty() && password.length < AccountBackup.MIN_PASSWORD
-                val mismatch = repeat.isNotEmpty() && repeat != password
+                // Dieselben Mindestanforderungen wie beim Backup: die Datei enthält ebenso den privaten Schlüssel.
+                val problems = BackupPassword.problems(password)
+                val problem = if (password.isEmpty()) null else problems.firstOrNull()
+                val mismatch = repeatMismatch(password, repeat)
                 Text(
                     when {
-                        tooShort -> pluralStringResource(R.plurals.settings_transfer_password_too_short, AccountBackup.MIN_PASSWORD, AccountBackup.MIN_PASSWORD)
+                        problem != null -> passwordProblemText(problem)
                         mismatch -> stringResource(R.string.settings_transfer_password_mismatch)
                         else -> stringResource(R.string.settings_transfer_password_hint)
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (tooShort || mismatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (problem != null || mismatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
                 )
                 val p = progress
@@ -197,7 +199,7 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                             val date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
                             createFile.launch("MeshUp-Konto-$date.${AccountBackup.EXTENSION}")
                         },
-                        enabled = password.length >= AccountBackup.MIN_PASSWORD && password == repeat,
+                        enabled = password.isNotEmpty() && problems.isEmpty() && password == repeat,
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(containerColor = MeshTheme.chat.sendButton, contentColor = MeshTheme.chat.onSendButton),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).height(48.dp),

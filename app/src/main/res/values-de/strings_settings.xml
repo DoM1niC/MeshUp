@@ -215,11 +215,6 @@
     <string name="settings_transfer_size_calculating">Größe wird berechnet …</string>
     <string name="settings_transfer_password">Passwort</string>
     <string name="settings_transfer_password_repeat">Passwort wiederholen</string>
-    <!-- %1$d = Mindestlänge des Passworts -->
-    <plurals name="settings_transfer_password_too_short">
-        <item quantity="one">Mindestens %1$d Zeichen</item>
-        <item quantity="other">Mindestens %1$d Zeichen</item>
-    </plurals>
     <string name="settings_transfer_password_mismatch">Die Passwörter stimmen nicht überein</string>
     <string name="settings_transfer_password_hint">Ohne das Passwort lässt sich die Datei nicht öffnen – auch nicht von uns. Gut merken!</string>
     <!-- %1$d = Fortschritt in Prozent -->

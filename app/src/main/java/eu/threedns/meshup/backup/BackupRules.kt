@@ -73,6 +73,8 @@ object BackupPassword {
         "passwort", "password", "meshup", "backup", "geheim", "secret", "qwertz", "qwerty",
         "hallo", "hello", "letmein", "iloveyou", "sommer", "summer", "winter", "admin",
         "passwortpasswort", "passwordpassword", "meshupbackup", "backupmeshup",
+        // Die Beispiele aus dem Tipp im Dialog (strings_backup.xml) – die probiert man zuerst.
+        "wolke tinte fahrrad salz", "cloud ink bicycle salt",
     )
 }
 
