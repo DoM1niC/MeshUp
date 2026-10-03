@@ -27,9 +27,9 @@ Was geht:
   Vollbild; Escape verlässt das Vollbild
 - **Sprachnachrichten** aufnehmen (Opus; das Handy packt sie in Ogg um wie aus der App) mit
   mitlaufender Wellenform; abspielen mit fließendem Fortschritt, Spulen durch Klicken oder Ziehen und
-  Geschwindigkeit 1×/1,5×/2×. Die Wellenform rechnet `src/renderer/voicewave.js` genau wie die App;
-  fehlt sie oder ist sie im alten Format (ältere App), wird sie hier aus der Tondatei nachgerechnet
-  und gemerkt
+  Geschwindigkeit 1×/1,5×/2×. Hier abgespielt gilt sie auch auf dem Handy als gehört. Die Wellenform
+  rechnet `src/renderer/voicewave.js` genau wie die App; fehlt sie oder ist sie im alten Format
+  (ältere App), wird sie hier aus der Tondatei nachgerechnet und gemerkt
 - **Umfragen** erstellen und abstimmen, Stimmen ansehen
 - Kartenausschnitt bei Standorten (vom Handy, wenn dort erlaubt)
 - Chatinfo rechts (Kontakt, Gruppe mit Mitgliedern und Admin-Aktionen), Suche im Chat und über
@@ -299,10 +299,10 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     `votes`, `reactors`, `fileInfo`, `fileChunk` (mit `wait`: ein Stück, das das Handy selbst noch
     lädt, vorziehen und kurz darauf warten – zum Streamen; ältere Apps antworten sofort mit Fehler,
     dann fragt der Computer nach einer Sekunde wieder)
-  - Schreiben: `send`, `react`, `read`, `typing`, `edit`, `delete`, `forward`, `retry`, `poll`,
-    `vote`, `chatSet` (anheften, stumm, Favorit, Selbstlöschen), `clearChat`, `deleteChat`,
-    `block`, `startChat`, `createGroup`, `group` (umbenennen, hinzufügen, entfernen, Admin,
-    verlassen), `download` (Datei aufs Handy laden)
+  - Schreiben: `send`, `react`, `read`, `played` (Sprachnachricht hier abgespielt), `typing`,
+    `edit`, `delete`, `forward`, `retry`, `poll`, `vote`, `chatSet` (anheften, stumm, Favorit,
+    Selbstlöschen), `clearChat`, `deleteChat`, `block`, `startChat`, `createGroup`, `group`
+    (umbenennen, hinzufügen, entfernen, Admin, verlassen), `download` (Datei aufs Handy laden)
   - Dateien vom Computer: `upload` in Stücken (je ≤ 4 MiB, `{upload, name, offset, data}`), dann
     `sendMedia` (Fotos/Videos als Album in der gewählten Qualität, Dateien einzeln; läuft auf dem
     Handy weiter, Fortschritt als Ereignis), `sendVoice` (Opus in WebM → Ogg)

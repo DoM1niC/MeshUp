@@ -175,6 +175,12 @@ internal class DesktopApi(
             markRead(chatOf(request))
             obj()
         }
+        "played" -> {
+            // Sprachnachricht am Computer abgespielt: gilt wie in der App als gehört.
+            val m = repo.getMessage(messageOf(request)) ?: fail(R.string.desktop_error_message_not_found)
+            if (m.kind == MessageKind.VOICE && !m.outgoing && !ChatRepository.isViewOnce(m)) repo.markPlayed(m.id)
+            obj()
+        }
         "media" -> messageMedia(request)
         "upload" -> upload(request)
         "sendMedia" -> sendMedia(request)

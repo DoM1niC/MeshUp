@@ -246,6 +246,7 @@ async function main() {
     const media = [];
     const uploads = new Map();
     const sent = [];
+    const played = [];
     const handler = (req) => {
       switch (req.t) {
         case 'profile':
@@ -271,6 +272,14 @@ async function main() {
           messages.push({ ...base, id: `v-sent-${sent.length}`, outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: Date.now(), status: 1, voice: { ms: req.durationMs, waveform: req.waveform, played: true } });
           setTimeout(() => phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages }), 100);
           return { messageId: `v-sent-${sent.length}` };
+        }
+        case 'played': {
+          // Wie DesktopApi.kt: als gehört markieren, die Liste kommt neu.
+          played.push(req.message);
+          const m = messages.find((x) => x.id === req.message);
+          if (m?.voice) m.voice = { ...m.voice, played: true };
+          setTimeout(() => phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages }), 100);
+          return {};
         }
         case 'read':
         case 'close':
@@ -322,8 +331,13 @@ async function main() {
     await page.shot(shots, 'chat', true);
 
     // ---------------------------------------------------------------- Abspielen
+    const unplayed = (id) => page.eval(`document.querySelector('.voice[data-voice-id="${id}"]').classList.contains('unplayed')`);
+    check('Ungehörte Sprachnachricht mit Punkt, gehörte ohne', (await unplayed('v-new')) && !(await unplayed('v-old')) && !(await unplayed('v-out')));
     await page.click('.voice[data-voice-id="v-new"] .play');
     await waitFor('spielt', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-new"].playing')`), 5000);
+    await waitFor('„played“ am Handy', () => played.length > 0, 3000).catch(() => false);
+    check('Abspielen meldet dem Handy „played“ (dort gehört)', JSON.stringify(played) === '["v-new"]', JSON.stringify(played));
+    check('… der Punkt ist sofort weg', !(await unplayed('v-new')));
     await sleep(800);
     const frames = await page.eval(`new Promise((resolve) => {
       const el = document.querySelector('.voice[data-voice-id="v-new"]');
@@ -364,6 +378,16 @@ async function main() {
     check('Loslassen spult dorthin', Math.abs(position - 0.65) < 0.06, `Position ${(position * 100).toFixed(1)} %`);
     await page.click('.voice[data-voice-id="v-new"] .play');
     await waitFor('angehalten', () => page.eval(`!document.querySelector('.voice.playing')`), 3000);
+    // Gehörte (schon am Handy) und eigene melden nichts; dieselbe nur einmal, auch nach neuer Liste.
+    await page.click('.voice[data-voice-id="v-old"] .play');
+    await waitFor('spielt', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-old"].playing')`), 5000);
+    await page.click('.voice[data-voice-id="v-old"] .play');
+    await page.click('.voice[data-voice-id="v-new"] .play');
+    await waitFor('spielt', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-new"].playing')`), 5000);
+    await page.click('.voice[data-voice-id="v-new"] .play');
+    await waitFor('angehalten', () => page.eval(`!document.querySelector('.voice.playing')`), 3000);
+    await sleep(300);
+    check('„played“ nur einmal und nur für die ungehörte', JSON.stringify(played) === '["v-new"]' && !(await unplayed('v-new')), JSON.stringify(played));
 
     // ---------------------------------------------------------------- Aufnahme
     await recordAndSend(page, shots, 'aufnahme', sent);

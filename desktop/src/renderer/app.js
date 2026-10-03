@@ -1018,6 +1018,7 @@ async function voiceAudio(m) {
   a.onplay = () => {
     // Nie zwei Tonquellen zugleich: Videos mit Ton halten an (video.js).
     pauseVideos();
+    markVoicePlayed(m.id);
     syncAllVoice();
     startVoiceLoop();
   };
@@ -1027,6 +1028,18 @@ async function voiceAudio(m) {
     syncAllVoice();
   };
   return a;
+}
+
+/**
+ * Hier abgespielt: Das Handy markiert die Sprachnachricht als gehört wie beim Abspielen in der App
+ * (ältere Apps kennen „played“ nicht – dann bleibt es beim Punkt). Der Punkt verschwindet sofort.
+ */
+function markVoicePlayed(id) {
+  const m = S.msgs.find((x) => x.id === id);
+  if (!m || m.outgoing || m.voice?.played !== false) return;
+  m.voice = { ...m.voice, played: true };
+  for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(id)}"]`)) el.classList.remove('unplayed');
+  if (S.app.connected) api.rpc('played', { message: id }).catch(() => {});
 }
 
 async function toggleVoice(m) {

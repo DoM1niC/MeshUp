@@ -481,6 +481,7 @@ function demoHandler(calls = null, sos = null, files = null) {
         };
       case 'react':
       case 'read':
+      case 'played':
       case 'close':
       case 'typing':
         return {};
