@@ -150,7 +150,7 @@ internal class DesktopApi(
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
             val at = request.long("at") ?: fail(R.string.sched_error_time)
             val id = scheduler.schedule(chatOf(request), text, request.str("replyTo"), at) ?: fail(R.string.sched_error_time)
-            obj("id" to id)
+            obj("scheduled" to id)
         }
         "scheduledEdit" -> {
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
@@ -1117,7 +1117,8 @@ internal class DesktopApi(
 
     private fun messageOf(request: JsonObject): String = request.str("message") ?: fail(R.string.desktop_error_message_missing)
 
-    private fun scheduledOf(request: JsonObject): String = request.str("id") ?: fail(R.string.desktop_error_message_missing)
+    /** Kennung einer geplanten Nachricht – als „scheduled“, denn „id“ ist die Nummer der Anfrage. */
+    private fun scheduledOf(request: JsonObject): String = request.str("scheduled") ?: fail(R.string.desktop_error_message_missing)
 
     private fun keyOf(request: JsonObject): String =
         request.str("key")?.takeIf { KEY.matches(it) } ?: fail(R.string.desktop_error_contact_missing)

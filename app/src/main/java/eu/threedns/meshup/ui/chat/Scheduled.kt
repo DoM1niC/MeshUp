@@ -40,8 +40,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.TimePickerDialogDefaults
+import androidx.compose.material3.TimePickerDisplayMode
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -82,6 +85,8 @@ fun ScheduleTimePicker(initial: Long?, confirmLabel: String, onPick: (Long) -> U
     val start = remember { initial ?: Scheduling.suggestion(System.currentTimeMillis(), zone) }
     val today = remember { Scheduling.todayUtcMillis(System.currentTimeMillis(), zone) }
     var timeStep by remember { mutableStateOf(false) }
+    // Uhrzeit über das Ziffernblatt oder per Tastatur (Umschalter unten links, wie in Material 3 üblich).
+    var keyboard by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     val dateState = rememberDatePickerState(
         initialSelectedDateMillis = Scheduling.dateUtcMillis(start, zone),
@@ -119,8 +124,14 @@ fun ScheduleTimePicker(initial: Long?, confirmLabel: String, onPick: (Long) -> U
                 }) { Text(confirmLabel) }
             },
             dismissButton = { TextButton(onClick = { timeStep = false }) { Text(stringResource(R.string.sched_back)) } },
+            modeToggleButton = {
+                TimePickerDialogDefaults.DisplayModeToggle(
+                    onDisplayModeChange = { keyboard = !keyboard },
+                    displayMode = if (keyboard) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker,
+                )
+            },
         ) {
-            TimePicker(state = timeState)
+            if (keyboard) TimeInput(state = timeState) else TimePicker(state = timeState)
             if (error) {
                 Text(
                     stringResource(R.string.sched_error_time),

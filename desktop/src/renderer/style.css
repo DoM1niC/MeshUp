@@ -4720,6 +4720,15 @@ body.has-call-bar #root {
   margin: 4px 0;
 }
 
+.sched-list .sched-hint,
+.sched-list .sched-offline {
+  padding: 0 18px;
+}
+
+.sched-list .sched-hint {
+  margin-top: 12px;
+}
+
 .sched-list {
   gap: 0;
 }
@@ -4748,8 +4757,14 @@ body.has-call-bar #root {
 
 .sched-actions {
   display: flex;
-  gap: 14px;
-  margin-top: 2px;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 0 -12px;
+}
+
+.sched-actions button {
+  flex: none;
+  white-space: nowrap;
 }
 
 .sched-actions .danger {

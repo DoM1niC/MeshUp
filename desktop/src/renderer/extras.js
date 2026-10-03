@@ -348,7 +348,8 @@ function renderScheduledPanel(panel) {
       h(
         'div',
         { class: 'sched-actions' },
-        h('button', { class: 'link-btn', onclick: () => run('scheduledSend', { id: s.id }) }, t('send_now')),
+        // Kennung als „scheduled“, nicht „id“ – „id“ ist die Nummer der Anfrage.
+        h('button', { class: 'link-btn', onclick: () => run('scheduledSend', { scheduled: s.id }) }, t('send_now')),
         h(
           'button',
           {
@@ -360,12 +361,12 @@ function renderScheduledPanel(panel) {
                 at: s.at,
                 editText: true,
                 confirm: t('save'),
-                onConfirm: (at, text) => run('scheduledEdit', { id: s.id, text, at }),
+                onConfirm: (at, text) => run('scheduledEdit', { scheduled: s.id, text, at }),
               }),
           },
           t('edit'),
         ),
-        h('button', { class: 'link-btn danger', onclick: () => run('scheduledDelete', { id: s.id }) }, t('delete')),
+        h('button', { class: 'link-btn danger', onclick: () => run('scheduledDelete', { scheduled: s.id }) }, t('delete')),
       ),
     ),
   );
