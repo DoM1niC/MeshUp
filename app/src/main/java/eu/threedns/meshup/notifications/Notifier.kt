@@ -113,7 +113,25 @@ class Notifier(
             setSound(null, null)
             enableVibration(false)
         }
-        nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, live, radio))
+        // Notrufe: Ton wie ein Wecker (Alarm-Lautstärke), auf dem Sperrbildschirm sichtbar.
+        val sos = NotificationChannel(CHANNEL_SOS, Strings.get(R.string.sos_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = Strings.get(R.string.sos_channel_desc)
+            setSound(
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 1000, 500, 1000, 500, 1000)
+            enableLights(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        val sosStatus = NotificationChannel(CHANNEL_SOS_STATUS, Strings.get(R.string.sos_status_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = Strings.get(R.string.sos_status_channel_desc)
+        }
+        nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, live, radio, sos, sosStatus))
     }
 
     /** Prüft die Berechtigung direkt vor dem Senden (Android 13+ kann sie jederzeit entziehen). */
@@ -763,6 +781,8 @@ class Notifier(
         const val CHANNEL_MISSED = "calls_missed"
         const val CHANNEL_SERVICE = "service"
         const val CHANNEL_RADIO = "radio"
+        const val CHANNEL_SOS = "sos_alerts"
+        const val CHANNEL_SOS_STATUS = "sos_status"
 
         const val ID_SERVICE = 1
         const val ID_INCOMING_CALL = 2
@@ -790,6 +810,13 @@ class Notifier(
 
         /** Funkgerät im Hintergrund: „Anna spricht …“. */
         const val ID_RADIO = 7
+
+        /** Eigener laufender Notruf (Vordergrunddienst) und Antworten von Helfern. */
+        const val ID_SOS_ACTIVE = 8
+        const val ID_SOS_RESPONSE = 9
+
+        /** Eingehende Notrufe: je Notruf eine eigene Benachrichtigung ab hier. */
+        const val ID_SOS_ALERT_BASE = 200_000
         private const val ID_MISSED_BASE = 100_000
 
         private const val REQUEST_CALL_SCREEN = 10

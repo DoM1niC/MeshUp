@@ -30,6 +30,8 @@ const val DB_VERSION = 10
         StoryViewEntity::class,
         PinEntity::class,
         ScheduledMessageEntity::class,
+        SosAlertEntity::class,
+        SosResponseEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -51,6 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun stories(): StoryDao
     abstract fun pins(): PinDao
     abstract fun scheduled(): ScheduledDao
+    abstract fun sos(): SosDao
 
     companion object {
         fun create(context: Context): AppDatabase =

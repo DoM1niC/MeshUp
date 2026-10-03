@@ -34,4 +34,113 @@
         <item quantity="one">walkie-talkie on in %d chat</item>
         <item quantity="other">walkie-talkie on in %d chats</item>
     </plurals>
+
+    <!-- Notruf (SOS) -->
+    <string name="sos_title">Emergency</string>
+    <string name="sos_open">Emergency alert</string>
+    <string name="sos_button">SOS</string>
+    <string name="sos_hold">Hold for 3 seconds</string>
+    <string name="sos_hold_hint">Hold the button for 3 seconds to send the alert</string>
+    <string name="sos_text_label">What happened? (optional)</string>
+    <string name="sos_recipients">Goes to: %1$s</string>
+    <string name="sos_no_contacts">No emergency contacts chosen yet</string>
+    <string name="sos_choose_contacts">Choose emergency contacts</string>
+    <string name="sos_nearby_switch">Also alert devices nearby</string>
+    <string name="sos_nearby_switch_desc">All MeshUp devices within Wi-Fi and Bluetooth range – strangers too – see your name, location and message and pass the alert on.</string>
+    <string name="sos_consent_title">Share your location with strangers?</string>
+    <string name="sos_consent_text">Your alert will then also reach people you don’t know: all MeshUp devices nearby see your name, your location and your message until you end the alert, and pass it on to further devices. It is signed, so nobody can alter it.</string>
+    <string name="sos_consent_yes">Agree</string>
+    <string name="sos_cancel">Cancel</string>
+    <string name="sos_need_target">Choose emergency contacts or allow alerting devices nearby</string>
+    <string name="sos_location_searching">Finding your location …</string>
+    <string name="sos_location_accuracy">Location accurate to %1$s</string>
+    <string name="sos_location_missing">No location – permission missing</string>
+    <string name="sos_location_grant">Allow</string>
+    <string name="sos_location_off">Location is turned off</string>
+    <string name="sos_active_since">Alert active since %1$s</string>
+    <string name="sos_active_info">Your location is updated every few minutes until you end the alert.</string>
+    <plurals name="sos_sent_to_contacts">
+        <item quantity="one">Sent to %d emergency contact</item>
+        <item quantity="other">Sent to %d emergency contacts</item>
+    </plurals>
+    <string name="sos_sent_to_nearby">Sent to all devices nearby</string>
+    <string name="sos_responses">Responses</string>
+    <string name="sos_no_responses">No response yet</string>
+    <string name="sos_response_kind_seen">has seen it</string>
+    <string name="sos_response_kind_coming">is on the way</string>
+    <string name="sos_end">End alert</string>
+    <string name="sos_end_title">End the alert?</string>
+    <string name="sos_end_text">Everyone who got it will see that you no longer need help. Your location will no longer be shared.</string>
+    <string name="sos_end_confirm">End</string>
+    <string name="sos_alert_from">%1$s needs help</string>
+    <string name="sos_alert_since">Since %1$s</string>
+    <string name="sos_alert_located">Location %1$s</string>
+    <string name="sos_alert_no_location">No location shared</string>
+    <string name="sos_alert_distance">%1$s away</string>
+    <string name="sos_alert_distance_dir">%1$s %2$s of you</string>
+    <string name="sos_dir_n">north</string>
+    <string name="sos_dir_ne">northeast</string>
+    <string name="sos_dir_e">east</string>
+    <string name="sos_dir_se">southeast</string>
+    <string name="sos_dir_s">south</string>
+    <string name="sos_dir_sw">southwest</string>
+    <string name="sos_dir_w">west</string>
+    <string name="sos_dir_nw">northwest</string>
+    <string name="sos_alert_ended">Alert ended</string>
+    <string name="sos_alert_ended_at">Ended at %1$s</string>
+    <string name="sos_navigate">Directions</string>
+    <string name="sos_open_chat">Chat</string>
+    <string name="sos_you_seen">You replied “Seen”</string>
+    <string name="sos_you_coming">You replied “I’m coming”</string>
+    <string name="sos_close">Close</string>
+    <string name="sos_view">View</string>
+    <string name="sos_ago_now">just now</string>
+    <plurals name="sos_ago_minutes">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d minutes ago</item>
+    </plurals>
+    <plurals name="sos_ago_hours">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <string name="sos_source_contact">You are an emergency contact</string>
+    <string name="sos_source_nearby">Nearby</string>
+    <plurals name="sos_source_hops">
+        <item quantity="one">Nearby · relayed %d time</item>
+        <item quantity="other">Nearby · relayed %d times</item>
+    </plurals>
+    <!-- Notruf: Benachrichtigungen -->
+    <string name="sos_channel">Emergency alerts</string>
+    <string name="sos_channel_desc">Alarm for emergency alerts from contacts and from nearby</string>
+    <string name="sos_status_channel">Your emergency alert</string>
+    <string name="sos_status_channel_desc">Shown while your alert is active, and when helpers reply</string>
+    <string name="sos_notif_title">🆘 Emergency alert from %1$s</string>
+    <string name="sos_notif_no_text">Needs help</string>
+    <string name="sos_action_seen">Seen</string>
+    <string name="sos_action_coming">I’m coming</string>
+    <string name="sos_active_title">Emergency alert active</string>
+    <string name="sos_active_text">Since %1$s · sharing your location</string>
+    <string name="sos_active_text_no_location">Since %1$s</string>
+    <string name="sos_response_seen">%1$s has seen your alert</string>
+    <string name="sos_response_coming">%1$s is on the way</string>
+    <string name="sos_ended_notif">%1$s ended the emergency alert</string>
+    <string name="sos_chat_started">🆘 %1$s sent an emergency alert</string>
+    <string name="sos_chat_ended">%1$s ended the emergency alert</string>
+    <!-- Notruf: Einstellungen -->
+    <string name="sos_settings">Emergency</string>
+    <string name="sos_settings_summary">Emergency contacts, alerts from nearby</string>
+    <string name="sos_settings_contacts">Emergency contacts</string>
+    <string name="sos_settings_contacts_desc">They get your alert end-to-end encrypted, with your location, until you end it.</string>
+    <string name="sos_settings_no_contacts">No saved contacts yet</string>
+    <string name="sos_settings_nearby">Alerts from nearby</string>
+    <string name="sos_settings_receive">Show alerts from nearby</string>
+    <string name="sos_settings_receive_desc">Alerts from strangers within Wi-Fi and Bluetooth range. Alerts from your contacts always come through.</string>
+    <string name="sos_settings_relay">Pass alerts on</string>
+    <string name="sos_settings_relay_desc">Your device passes other people’s alerts on to devices nearby (signed and rate-limited). It sees their name and location while doing so.</string>
+    <string name="sos_settings_default_nearby">Also alert devices nearby by default</string>
+    <string name="sos_settings_default_nearby_desc">“Also alert devices nearby” is already on when you send an alert. You can still change it each time.</string>
+    <string name="sos_settings_sound">Alarm sound and Do Not Disturb</string>
+    <string name="sos_settings_sound_desc">In Android’s settings for “Emergency alerts”, choose the sound and allow it to override Do Not Disturb.</string>
+    <string name="sos_settings_privacy">Privacy</string>
+    <string name="sos_settings_privacy_text">Without your consent an alert only goes to your emergency contacts. Devices nearby are only alerted if you allow it when sending; strangers then see your name, location and message.</string>
 </resources>

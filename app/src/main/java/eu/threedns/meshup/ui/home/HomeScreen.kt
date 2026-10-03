@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Sos
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.Call
@@ -151,6 +152,10 @@ fun HomeScreen() {
                         )
                     },
                     actions = {
+                        // Notruf immer griffbereit: öffnet den Auslöser (dort 3 Sekunden halten).
+                        IconButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.Sos) }) {
+                            Icon(Icons.Filled.Sos, stringResource(R.string.sos_open), tint = eu.threedns.meshup.ui.sos.SosRed)
+                        }
                         IconButton(onClick = { nav.open(AddContact(scan = true)) }) {
                             Icon(Icons.Filled.QrCodeScanner, stringResource(R.string.home_scan_qr))
                         }
@@ -260,20 +265,24 @@ fun HomeScreen() {
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Box(
+        androidx.compose.foundation.layout.Column(
             Modifier
                 .padding(padding)
                 .fillMaxSize(),
         ) {
-            when (tab) {
-                Tab.CHATS -> ChatsTab(
-                    vm = vm,
-                    selection = selection,
-                    onToggleSelect = { id -> selection = if (id in selection) selection - id else selection + id },
-                )
-                Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
-                Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
-                Tab.CALLS -> CallsTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+            // Laufende Notrufe anderer stehen über allem.
+            eu.threedns.meshup.ui.sos.SosAlertsBanner()
+            Box(Modifier.weight(1f).fillMaxSize()) {
+                when (tab) {
+                    Tab.CHATS -> ChatsTab(
+                        vm = vm,
+                        selection = selection,
+                        onToggleSelect = { id -> selection = if (id in selection) selection - id else selection + id },
+                    )
+                    Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
+                    Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                    Tab.CALLS -> CallsTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                }
             }
         }
     }

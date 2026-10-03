@@ -840,3 +840,45 @@ interface FileDao {
     @Query("SELECT path FROM files WHERE mime LIKE 'video/%'")
     suspend fun videoPaths(): List<String>
 }
+
+@Dao
+interface SosDao {
+    @Query("SELECT * FROM sos_alerts WHERE id = :id")
+    suspend fun get(id: String): SosAlertEntity?
+
+    @Query("SELECT * FROM sos_alerts WHERE id = :id")
+    fun observe(id: String): Flow<SosAlertEntity?>
+
+    @Upsert
+    suspend fun upsert(alert: SosAlertEntity)
+
+    /** Der eigene laufende Notruf (höchstens einer). */
+    @Query("SELECT * FROM sos_alerts WHERE own = 1 AND endedAt = 0 ORDER BY receivedAt DESC LIMIT 1")
+    suspend fun activeOwn(): SosAlertEntity?
+
+    @Query("SELECT * FROM sos_alerts WHERE own = 1 AND endedAt = 0 ORDER BY receivedAt DESC LIMIT 1")
+    fun observeActiveOwn(): Flow<SosAlertEntity?>
+
+    /** Empfangene Notrufe: laufende und solche, die nach [since] endeten. */
+    @Query("SELECT * FROM sos_alerts WHERE own = 0 AND (endedAt = 0 OR endedAt > :since) ORDER BY updatedAt DESC")
+    fun observeIncoming(since: Long): Flow<List<SosAlertEntity>>
+
+    @Query("SELECT * FROM sos_alerts WHERE own = 0 AND endedAt = 0")
+    suspend fun activeIncoming(): List<SosAlertEntity>
+
+    @Query("SELECT * FROM sos_responses WHERE sosId = :sosId ORDER BY at DESC")
+    fun observeResponses(sosId: String): Flow<List<SosResponseEntity>>
+
+    @Query("SELECT * FROM sos_responses WHERE sosId = :sosId AND responderKey = :key")
+    suspend fun response(sosId: String, key: String): SosResponseEntity?
+
+    @Upsert
+    suspend fun upsertResponse(response: SosResponseEntity)
+
+    /** Alte, beendete bzw. lange stille fremde Notrufe aufräumen. */
+    @Query("DELETE FROM sos_alerts WHERE updatedAt < :before AND (endedAt > 0 OR own = 0)")
+    suspend fun deleteOld(before: Long)
+
+    @Query("DELETE FROM sos_responses WHERE sosId NOT IN (SELECT id FROM sos_alerts)")
+    suspend fun deleteOrphanResponses()
+}

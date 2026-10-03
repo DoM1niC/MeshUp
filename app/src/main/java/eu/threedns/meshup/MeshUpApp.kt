@@ -27,6 +27,7 @@ class MeshUpApp : Application() {
         if (movedFrom != null) {
             container.appScope.launch { container.settings.rewriteProfilePaths(movedFrom, filesDir.absolutePath) }
         }
+        eu.threedns.meshup.sos.SosShortcut.publish(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 container.appLock.onForeground()
@@ -45,6 +46,9 @@ class MeshUpApp : Application() {
         val before = eu.threedns.meshup.util.Strings.locale.value
         eu.threedns.meshup.util.Strings.onConfigurationChanged()
         // Sprache gewechselt: Kanalnamen der Benachrichtigungen gleich mitziehen.
-        if (eu.threedns.meshup.util.Strings.locale.value != before && ::container.isInitialized) container.notifier.createChannels()
+        if (eu.threedns.meshup.util.Strings.locale.value != before && ::container.isInitialized) {
+            container.notifier.createChannels()
+            eu.threedns.meshup.sos.SosShortcut.publish(this)
+        }
     }
 }

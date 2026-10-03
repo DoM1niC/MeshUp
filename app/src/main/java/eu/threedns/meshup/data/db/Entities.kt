@@ -412,3 +412,52 @@ data class StoryEntity(
 /** Wer einen eigenen Status angesehen hat. */
 @Entity(tableName = "story_views", primaryKeys = ["storyId", "viewerKey"])
 data class StoryViewEntity(val storyId: String, val viewerKey: String, val viewedAt: Long)
+
+/**
+ * Ein Notruf (SOS): der eigene oder ein empfangener – Ende-zu-Ende von einem Kontakt, der mich als
+ * Notfallkontakt gewählt hat ([direct]), oder aus der Nähe weitergereicht ([nearby]). Zeiten des
+ * Absenders ([startedAt]) und lokale Zeiten (Empfang, Aktualisierung, Ende) sind getrennt.
+ */
+@Entity(tableName = "sos_alerts", indices = [Index("updatedAt")])
+data class SosAlertEntity(
+    /** 32 Hex-Zeichen, wie im Notruf. */
+    @PrimaryKey val id: String,
+    val senderKey: String,
+    /** Name laut Absender; für Kontakte zeigt die App ihren eigenen Namen. */
+    val name: String,
+    val own: Boolean = false,
+    val text: String? = null,
+    /** Beginn (Uhr des Absenders). */
+    val startedAt: Long,
+    /** Lokal: Auslösen bzw. erster Empfang und letzte Aktualisierung. */
+    val receivedAt: Long,
+    val updatedAt: Long,
+    val seq: Int = 0,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    @ColumnInfo(defaultValue = "0") val accuracy: Float = 0f,
+    /** Lokal: wann dieser Standort ankam bzw. gemessen wurde; 0 = keiner. */
+    @ColumnInfo(defaultValue = "0") val locatedAt: Long = 0,
+    /** Lokal: beendet; 0 = läuft. */
+    @ColumnInfo(defaultValue = "0") val endedAt: Long = 0,
+    /** Kam Ende-zu-Ende als Notfallkontakt (bzw. eigener: ging an Notfallkontakte). */
+    @ColumnInfo(defaultValue = "0") val direct: Boolean = false,
+    /** Kam über Geräte in der Nähe (bzw. eigener: ging auch an alle in der Nähe). */
+    @ColumnInfo(defaultValue = "0") val nearby: Boolean = false,
+    /** So oft wurde er bis hierher weitergereicht. */
+    @ColumnInfo(defaultValue = "0") val hops: Int = 0,
+    /** Eigene Antwort: 0 = keine, sonst Payload.SosReply.SEEN bzw. COMING. */
+    @ColumnInfo(defaultValue = "0") val response: Int = 0,
+    /** Lokal: Alarm zur Kenntnis genommen (Ton aus). */
+    @ColumnInfo(defaultValue = "0") val seenAt: Long = 0,
+)
+
+/** Antwort auf den eigenen Notruf: „Gesehen“ oder „Ich komme“. */
+@Entity(tableName = "sos_responses", primaryKeys = ["sosId", "responderKey"])
+data class SosResponseEntity(
+    val sosId: String,
+    val responderKey: String,
+    val name: String,
+    val kind: Int,
+    val at: Long,
+)

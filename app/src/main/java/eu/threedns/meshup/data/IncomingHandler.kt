@@ -45,6 +45,8 @@ class IncomingHandler(
     private val stories: StoryRepository,
     /** Funkspruch zur Sprachnachricht mit dieser ID schon live gehört (siehe radio.RadioManager.heardLive)? */
     private val radioHeard: (String) -> Boolean = { false },
+    /** Notrufe von Kontakten und Antworten auf den eigenen (siehe sos.SosManager). */
+    private val sos: () -> eu.threedns.meshup.sos.SosManager? = { null },
 ) : MeshCallbacks {
     private val contacts = db.contacts()
     private val conversations = db.conversations()
@@ -232,6 +234,8 @@ class IncomingHandler(
             is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, decoded)
             is Payload.Pin -> onPin(senderKey, decoded, recipientKey)
             is Payload.Opened -> onOpened(senderKey, decoded)
+            is Payload.Sos -> if (!pseudonym) sos()?.onContactSos(senderKey, decoded)
+            is Payload.SosReply -> if (!pseudonym) sos()?.onReply(senderKey, decoded)
         }
     }
 

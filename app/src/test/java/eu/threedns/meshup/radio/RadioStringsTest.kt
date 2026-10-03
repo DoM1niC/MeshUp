@@ -7,7 +7,7 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** strings_radio.xml (Funkgerät): Englisch und Deutsch mit denselben Schlüsseln und Platzhaltern. */
+/** strings_radio.xml (Funkgerät und Notruf): Englisch und Deutsch mit denselben Schlüsseln und Platzhaltern. */
 class RadioStringsTest {
     private val en = load("values")
     private val de = load("values-de")
@@ -15,7 +15,7 @@ class RadioStringsTest {
     @Test
     fun sameKeysAndPlaceholders() {
         assertEquals(en.keys, de.keys)
-        en.keys.forEach { assertTrue("$it ohne Präfix radio_", it.startsWith("radio_")) }
+        en.keys.forEach { assertTrue("$it ohne Präfix radio_/sos_", it.startsWith("radio_") || it.startsWith("sos_")) }
         en.forEach { (name, text) -> assertEquals(name, placeholders(text), placeholders(de.getValue(name))) }
     }
 

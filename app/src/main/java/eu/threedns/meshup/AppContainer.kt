@@ -83,6 +83,7 @@ class AppContainer(val app: Application) {
     val mediaExport = MediaExport(app)
     private lateinit var transfersRef: FileTransfers
     private lateinit var radioRef: eu.threedns.meshup.radio.RadioManager
+    private lateinit var sosRef: eu.threedns.meshup.sos.SosManager
     val repository = ChatRepository(db, identities, settings, media, outbox, compressor, mediaExport) { transfersRef }
 
     /** Linkvorschauen, die beim Senden noch nicht fertig waren, hinterher nachreichen. */
@@ -95,6 +96,7 @@ class AppContainer(val app: Application) {
     private val incoming = IncomingHandler(
         db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence, stories,
         radioHeard = { id -> ::radioRef.isInitialized && radioRef.heardLive(id) },
+        sos = { if (::sosRef.isInitialized) sosRef else null },
     )
 
     val engine: MeshEngine = MeshEngine(identity, db, incoming) { kind ->
@@ -142,6 +144,11 @@ class AppContainer(val app: Application) {
     /** Funkgerät (Push-to-Talk) in Chats. */
     val radio = eu.threedns.meshup.radio.RadioManager(app, engine, repository, settings, notifier, calls, media, activeConversation)
         .also { radioRef = it }
+
+    /** Notruf (SOS): an Notfallkontakte und – mit Erlaubnis – an alle Geräte in der Nähe. */
+    val sosNotifications = eu.threedns.meshup.sos.SosNotifications(app, notifier)
+    val sos = eu.threedns.meshup.sos.SosManager(app, identity, engine, db, repository, outbox, settings, sosNotifications)
+        .also { sosRef = it }
     val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler)
     val controller = MeshController(this)
 
@@ -235,9 +242,13 @@ class MeshController(private val c: AppContainer) {
         if (!c.settings.settings.value.onboarded) return
         c.push.sync()
         if (!MeshService.start(c.app)) c.engine.start()
-        // Laufende Live-Standorte nach einem Neustart des Prozesses wieder aufnehmen.
+        // Laufende Live-Standorte und einen eigenen Notruf nach einem Neustart des Prozesses wieder aufnehmen.
         c.appScope.launch {
             if (c.repository.ownLiveLocations().isNotEmpty()) eu.threedns.meshup.location.LiveLocationService.start(c.app)
+            val sos = c.sos.activeOwn()
+            if (sos != null && !eu.threedns.meshup.sos.SosService.running && eu.threedns.meshup.location.LocationProvider(c.app).hasPermission()) {
+                eu.threedns.meshup.sos.SosService.start(c.app, sos.receivedAt)
+            }
         }
     }
 
@@ -301,6 +312,7 @@ class MeshController(private val c: AppContainer) {
 
     private fun busy(): Boolean = c.calls.state.value != null ||
         c.radio.listensInBackground ||
+        eu.threedns.meshup.sos.SosService.running ||
         eu.threedns.meshup.location.LiveLocationService.running ||
         c.transfers.busy ||
         c.push.waitingForWoken()

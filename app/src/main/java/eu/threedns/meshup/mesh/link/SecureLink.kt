@@ -54,6 +54,12 @@ object FrameType {
     const val FILE_HAVE = 0x51
     const val FILE_REQUEST = 0x52
     const val FILE_CHUNK = 0x53
+
+    /**
+     * Notruf an alle Geräte in der Nähe ([eu.threedns.meshup.mesh.protocol.SosBeacon]), wird von
+     * Gerät zu Gerät weitergereicht. Ältere Versionen ignorieren diesen und die Funk-Typen.
+     */
+    const val SOS = 0x60
 }
 
 class Frame(val type: Int, val body: ByteArray)

@@ -25,6 +25,9 @@ enum class TransportKind(@StringRes val labelRes: Int, val medium: Int) {
 
     /** Name für die Oberfläche, in der Sprache der App. */
     val label: String get() = Strings.get(labelRes)
+
+    /** Gerät in der Nähe (WLAN, feste Adresse, Bluetooth) – nicht über einen Mesh-Node im Internet. Dorthin gehen Notrufe. */
+    val nearby: Boolean get() = this != RELAY
 }
 
 enum class TransportFix { GRANT_PERMISSION, ENABLE_BLUETOOTH }

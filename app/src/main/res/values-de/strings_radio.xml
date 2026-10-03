@@ -34,4 +34,113 @@
         <item quantity="one">Funkgerät hört in %d Chat mit</item>
         <item quantity="other">Funkgerät hört in %d Chats mit</item>
     </plurals>
+
+    <!-- Notruf (SOS) -->
+    <string name="sos_title">Notruf</string>
+    <string name="sos_open">Notruf</string>
+    <string name="sos_button">SOS</string>
+    <string name="sos_hold">3 Sekunden halten</string>
+    <string name="sos_hold_hint">Zum Auslösen den Knopf 3 Sekunden gedrückt halten</string>
+    <string name="sos_text_label">Was ist passiert? (optional)</string>
+    <string name="sos_recipients">Geht an: %1$s</string>
+    <string name="sos_no_contacts">Noch keine Notfallkontakte gewählt</string>
+    <string name="sos_choose_contacts">Notfallkontakte wählen</string>
+    <string name="sos_nearby_switch">Auch Geräte in der Nähe alarmieren</string>
+    <string name="sos_nearby_switch_desc">Alle MeshUp-Geräte in WLAN- und Bluetooth-Reichweite – auch Fremde – sehen deinen Namen, Standort und Text und reichen den Notruf weiter.</string>
+    <string name="sos_consent_title">Standort mit Fremden teilen?</string>
+    <string name="sos_consent_text">Dein Notruf erreicht dann auch Menschen, die du nicht kennst: Alle MeshUp-Geräte in der Nähe sehen deinen Namen, deinen Standort und deinen Text, bis du den Notruf beendest, und reichen ihn an weitere Geräte weiter. Er ist signiert, damit niemand ihn verfälschen kann.</string>
+    <string name="sos_consent_yes">Zustimmen</string>
+    <string name="sos_cancel">Abbrechen</string>
+    <string name="sos_need_target">Wähle Notfallkontakte oder erlaube, Geräte in der Nähe zu alarmieren</string>
+    <string name="sos_location_searching">Standort wird gesucht …</string>
+    <string name="sos_location_accuracy">Standort auf %1$s genau</string>
+    <string name="sos_location_missing">Ohne Standort – Berechtigung fehlt</string>
+    <string name="sos_location_grant">Erlauben</string>
+    <string name="sos_location_off">Standort ist ausgeschaltet</string>
+    <string name="sos_active_since">Notruf läuft seit %1$s</string>
+    <string name="sos_active_info">Dein Standort wird alle paar Minuten aktualisiert, bis du den Notruf beendest.</string>
+    <plurals name="sos_sent_to_contacts">
+        <item quantity="one">An %d Notfallkontakt gesendet</item>
+        <item quantity="other">An %d Notfallkontakte gesendet</item>
+    </plurals>
+    <string name="sos_sent_to_nearby">An alle Geräte in der Nähe gesendet</string>
+    <string name="sos_responses">Antworten</string>
+    <string name="sos_no_responses">Noch keine Antwort</string>
+    <string name="sos_response_kind_seen">hat ihn gesehen</string>
+    <string name="sos_response_kind_coming">kommt</string>
+    <string name="sos_end">Notruf beenden</string>
+    <string name="sos_end_title">Notruf beenden?</string>
+    <string name="sos_end_text">Alle, die ihn bekommen haben, sehen, dass du keine Hilfe mehr brauchst. Dein Standort wird nicht mehr geteilt.</string>
+    <string name="sos_end_confirm">Beenden</string>
+    <string name="sos_alert_from">%1$s braucht Hilfe</string>
+    <string name="sos_alert_since">Seit %1$s</string>
+    <string name="sos_alert_located">Standort %1$s</string>
+    <string name="sos_alert_no_location">Kein Standort übermittelt</string>
+    <string name="sos_alert_distance">%1$s entfernt</string>
+    <string name="sos_alert_distance_dir">%1$s %2$s von dir</string>
+    <string name="sos_dir_n">nördlich</string>
+    <string name="sos_dir_ne">nordöstlich</string>
+    <string name="sos_dir_e">östlich</string>
+    <string name="sos_dir_se">südöstlich</string>
+    <string name="sos_dir_s">südlich</string>
+    <string name="sos_dir_sw">südwestlich</string>
+    <string name="sos_dir_w">westlich</string>
+    <string name="sos_dir_nw">nordwestlich</string>
+    <string name="sos_alert_ended">Notruf beendet</string>
+    <string name="sos_alert_ended_at">Beendet um %1$s</string>
+    <string name="sos_navigate">Navigation</string>
+    <string name="sos_open_chat">Chat</string>
+    <string name="sos_you_seen">Du hast „Gesehen“ geantwortet</string>
+    <string name="sos_you_coming">Du hast „Ich komme“ geantwortet</string>
+    <string name="sos_close">Schließen</string>
+    <string name="sos_view">Ansehen</string>
+    <string name="sos_ago_now">gerade eben</string>
+    <plurals name="sos_ago_minutes">
+        <item quantity="one">vor %d Minute</item>
+        <item quantity="other">vor %d Minuten</item>
+    </plurals>
+    <plurals name="sos_ago_hours">
+        <item quantity="one">vor %d Stunde</item>
+        <item quantity="other">vor %d Stunden</item>
+    </plurals>
+    <string name="sos_source_contact">Du bist Notfallkontakt</string>
+    <string name="sos_source_nearby">Aus der Nähe</string>
+    <plurals name="sos_source_hops">
+        <item quantity="one">Aus der Nähe · %d-mal weitergereicht</item>
+        <item quantity="other">Aus der Nähe · %d-mal weitergereicht</item>
+    </plurals>
+    <!-- Notruf: Benachrichtigungen -->
+    <string name="sos_channel">Notrufe</string>
+    <string name="sos_channel_desc">Alarm bei Notrufen von Kontakten und aus der Nähe</string>
+    <string name="sos_status_channel">Eigener Notruf</string>
+    <string name="sos_status_channel_desc">Solange dein Notruf läuft und wenn Helfer antworten</string>
+    <string name="sos_notif_title">🆘 Notruf von %1$s</string>
+    <string name="sos_notif_no_text">Braucht Hilfe</string>
+    <string name="sos_action_seen">Gesehen</string>
+    <string name="sos_action_coming">Ich komme</string>
+    <string name="sos_active_title">Notruf aktiv</string>
+    <string name="sos_active_text">Seit %1$s · Standort wird geteilt</string>
+    <string name="sos_active_text_no_location">Seit %1$s</string>
+    <string name="sos_response_seen">%1$s hat deinen Notruf gesehen</string>
+    <string name="sos_response_coming">%1$s kommt dir zu Hilfe</string>
+    <string name="sos_ended_notif">%1$s hat den Notruf beendet</string>
+    <string name="sos_chat_started">🆘 %1$s hat einen Notruf ausgelöst</string>
+    <string name="sos_chat_ended">%1$s hat den Notruf beendet</string>
+    <!-- Notruf: Einstellungen -->
+    <string name="sos_settings">Notruf</string>
+    <string name="sos_settings_summary">Notfallkontakte, Notrufe aus der Nähe</string>
+    <string name="sos_settings_contacts">Notfallkontakte</string>
+    <string name="sos_settings_contacts_desc">Sie bekommen deinen Notruf Ende-zu-Ende verschlüsselt, mit deinem Standort, bis du ihn beendest.</string>
+    <string name="sos_settings_no_contacts">Noch keine gespeicherten Kontakte</string>
+    <string name="sos_settings_nearby">Notrufe aus der Nähe</string>
+    <string name="sos_settings_receive">Notrufe aus der Nähe anzeigen</string>
+    <string name="sos_settings_receive_desc">Notrufe von Fremden in WLAN- und Bluetooth-Reichweite. Notrufe deiner Kontakte kommen immer an.</string>
+    <string name="sos_settings_relay">Notrufe weiterreichen</string>
+    <string name="sos_settings_relay_desc">Dein Gerät gibt Notrufe anderer an Geräte in der Nähe weiter (signiert und begrenzt). Es sieht dabei deren Namen und Standort.</string>
+    <string name="sos_settings_default_nearby">Standardmäßig auch Geräte in der Nähe</string>
+    <string name="sos_settings_default_nearby_desc">„Auch Geräte in der Nähe alarmieren“ ist beim Auslösen schon eingeschaltet. Du kannst es jedes Mal noch ändern.</string>
+    <string name="sos_settings_sound">Alarmton und „Nicht stören“</string>
+    <string name="sos_settings_sound_desc">In den Android-Einstellungen für „Notrufe“ den Ton wählen und erlauben, „Nicht stören“ zu überschreiben.</string>
+    <string name="sos_settings_privacy">Datenschutz</string>
+    <string name="sos_settings_privacy_text">Ohne deine Zustimmung geht ein Notruf nur an deine Notfallkontakte. Geräte in der Nähe alarmierst du nur, wenn du es beim Auslösen erlaubst; Fremde sehen dann deinen Namen, Standort und Text.</string>
 </resources>

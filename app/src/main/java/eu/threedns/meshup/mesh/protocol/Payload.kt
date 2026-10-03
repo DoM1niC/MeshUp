@@ -219,6 +219,44 @@ sealed class Payload {
     @Serializable
     @SerialName("opened")
     data class Opened(val ids: List<String>, val at: Long) : Payload()
+
+    /**
+     * Notruf an einen Notfallkontakt – Ende-zu-Ende und authentifiziert wie jede Nachricht. Jedes
+     * Update ([seq] höher) ist ein vollständiger Stand: Wer nur das neueste bekommt, weiß alles.
+     * [id] ist dieselbe wie im [SosBeacon], falls der Absender auch Geräte in der Nähe alarmiert.
+     * Ältere Versionen können den Inhalt nicht lesen und verwerfen ihn.
+     */
+    @Serializable
+    @SerialName("sos")
+    data class Sos(
+        /** 32 Hex-Zeichen. */
+        val id: String,
+        val startedAt: Long,
+        val seq: Int = 0,
+        /** Zeitpunkt dieses Stands (Uhr des Absenders). */
+        val at: Long,
+        val lat: Double? = null,
+        val lon: Double? = null,
+        val accuracy: Float = 0f,
+        val locatedAt: Long = 0,
+        val text: String? = null,
+        val ended: Boolean = false,
+        /** Der Absender alarmiert auch Geräte in der Nähe (dort wird der Notruf weitergereicht). */
+        val nearby: Boolean = false,
+    ) : Payload()
+
+    /**
+     * Antwort auf einen Notruf an die Person in Not: [SEEN] oder [COMING]. [name] braucht es für
+     * Helfer, die der Absender nicht kennt (Notruf aus der Nähe).
+     */
+    @Serializable
+    @SerialName("sos-reply")
+    data class SosReply(val id: String, val kind: Int, val at: Long, val name: String = "") : Payload() {
+        companion object {
+            const val SEEN = 1
+            const val COMING = 2
+        }
+    }
 }
 
 /** Medium einer „Einmal ansehen“-Nachricht: genau eins von Foto, Sprachnachricht oder Video (Manifest ohne Vorschaubild). */

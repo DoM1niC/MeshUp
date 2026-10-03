@@ -160,6 +160,27 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Notruf: eigener Notruf mit Standort-Updates, solange er läuft. -->
+        <service
+            android:name=".sos.SosService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <!-- Eingehender Notruf im Vollbild, auch über dem Sperrbildschirm. -->
+        <activity
+            android:name=".sos.SosAlertActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.sos"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <receiver
+            android:name=".sos.SosActionReceiver"
+            android:exported="false" />
+
         <!-- Weckrufe vom Push-Verteiler (UnifiedPush, z. B. ntfy). -->
         <service
             android:name=".push.MeshPushService"

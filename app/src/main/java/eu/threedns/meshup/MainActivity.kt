@@ -90,6 +90,12 @@ sealed interface AppEvent {
 
     /** Benachrichtigung eines automatischen Backups angetippt. */
     data object OpenBackup : AppEvent
+
+    /** Notruf auslösen (Verknüpfung am App-Symbol, Benachrichtigung des eigenen Notrufs). */
+    data object OpenSos : AppEvent
+
+    /** Einen empfangenen Notruf ansehen. */
+    data class OpenSosAlert(val id: String) : AppEvent
 }
 
 class MainActivity : ComponentActivity() {
@@ -152,6 +158,12 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
+    companion object {
+        const val ACTION_SOS = "eu.threedns.meshup.SOS"
+        const val ACTION_SOS_ALERT = "eu.threedns.meshup.SOS_ALERT"
+        const val EXTRA_SOS_ID = "sos_id"
+    }
+
     private fun handle(intent: Intent?) {
         intent ?: return
         when (intent.action) {
@@ -160,6 +172,8 @@ class MainActivity : ComponentActivity() {
             }
             eu.threedns.meshup.backup.BackupNotifications.ACTION_OPEN_BACKUP ->
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenBackup)
+            ACTION_SOS -> events.trySend(AppEvent.OpenSos)
+            ACTION_SOS_ALERT -> intent.getStringExtra(EXTRA_SOS_ID)?.let { events.trySend(AppEvent.OpenSosAlert(it)) }
             // „Aktualisieren“ aus der Update-Benachrichtigung (nicht beim Wiederöffnen aus „Zuletzt verwendet“).
             eu.threedns.meshup.update.AppUpdater.ACTION_START_UPDATE ->
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) (application as MeshUpApp).container.updater.startUpdate()
@@ -197,6 +211,8 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 is AppEvent.JoinLink -> pendingInvite = event.invite
                 is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
                 AppEvent.OpenBackup -> if (backStack.lastOrNull() !is eu.threedns.meshup.ui.nav.Backup) navigator.open(eu.threedns.meshup.ui.nav.Backup())
+                AppEvent.OpenSos -> if (backStack.lastOrNull() != eu.threedns.meshup.ui.nav.Sos) navigator.open(eu.threedns.meshup.ui.nav.Sos)
+                is AppEvent.OpenSosAlert -> navigator.open(eu.threedns.meshup.ui.nav.SosAlert(event.id))
             }
         }
     }
@@ -247,6 +263,9 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
                 entry<SendLocation> { SendLocationScreen(it.conversationId) }
                 entry<LocationView> { LocationViewScreen(it.messageId) }
+                entry<eu.threedns.meshup.ui.nav.Sos> { eu.threedns.meshup.ui.sos.SosScreen() }
+                entry<eu.threedns.meshup.ui.nav.SosAlert> { eu.threedns.meshup.ui.sos.SosAlertScreen(it.id) }
+                entry<eu.threedns.meshup.ui.nav.EmergencySettings> { eu.threedns.meshup.ui.sos.EmergencySettingsScreen() }
             },
         )
         pendingInvite?.let { invite ->

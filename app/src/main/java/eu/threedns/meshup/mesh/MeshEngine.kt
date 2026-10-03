@@ -123,6 +123,14 @@ interface RadioHandler {
     fun onRadioLinkChanged(peerKey: String, connected: Boolean)
 }
 
+/** Notrufe, die von Gerät zu Gerät weitergereicht werden (FrameType.SOS). */
+interface SosHandler {
+    /** Ein Notruf-Frame von [peerKey]; kommt im Netzwerk-Thread. */
+    fun onSosFrame(peerKey: String, transport: TransportKind, body: ByteArray)
+
+    /** Neue Verbindung: Laufende Notrufe auch dorthin. */
+    fun onSosPeerUp(peerKey: String, transport: TransportKind)
+}
 
 class MeshEngine(
     private val identity: KeyPair,
@@ -204,6 +212,9 @@ class MeshEngine(
 
     @Volatile
     var radio: RadioHandler? = null
+
+    @Volatile
+    var sos: SosHandler? = null
     private var housekeeping: Job? = null
 
     @Volatile
@@ -350,6 +361,7 @@ class MeshEngine(
             files?.onFilePeerUp(new.key)
         }
         toClose.forEach { it.close() }
+        runCatching { sos?.onSosPeerUp(new.key, new.kind) }.onFailure { Log.w(TAG, "Notrufe an neue Verbindung", it) }
         publishPeers()
         return true
     }
@@ -766,6 +778,7 @@ class MeshEngine(
                 Codec.cbor.decodeFromByteArray(RadioSignal.serializer(), frame.body)
             }.getOrNull()?.let { radio?.onRadioSignal(s.key, it) }
             FrameType.RADIO_AUDIO -> radio?.onRadioAudio(s.key, frame.body)
+            FrameType.SOS -> sos?.onSosFrame(s.key, s.kind, frame.body)
             FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
                 files?.onFileFrame(s.key, frame.type, frame.body)
             else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
@@ -991,6 +1004,26 @@ class MeshEngine(
     fun sendRadioAudio(peerKey: String, data: ByteArray): Boolean =
         bestSession(peerKey)?.sendRealtime(FrameType.RADIO_AUDIO, data) ?: false
 
+    /**
+     * Notruf an alle direkt verbundenen Geräte in der Nähe (WLAN, Bluetooth – nicht über Mesh-Nodes),
+     * außer [except] (von dort kam er). Je Gerät nur über die beste Verbindung. Liefert die Anzahl.
+     */
+    fun sendSos(body: ByteArray, except: String? = null): Int {
+        var n = 0
+        sessions.values.filter { it.usable && it.key != except && it.kind.nearby }
+            .groupBy { it.key }
+            .forEach { (_, list) ->
+                val best = list.maxBy { it.kind.medium }
+                if (best.sendSignal(FrameType.SOS, body)) n++
+            }
+        return n
+    }
+
+    /** Notruf an ein bestimmtes Gerät (neue Verbindung), nur wenn es in der Nähe ist. */
+    fun sendSosTo(peerKey: String, body: ByteArray): Boolean {
+        val s = sessions.values.filter { it.usable && it.key == peerKey && it.kind.nearby }.maxByOrNull { it.kind.medium } ?: return false
+        return s.sendSignal(FrameType.SOS, body)
+    }
 
     fun sendFileFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
         val s = bestSession(peerKey) ?: return false

@@ -113,6 +113,18 @@ data object TextStory : NavKey
 @Serializable
 data object StoryPrivacySettings : NavKey
 
+/** Notruf: auslösen (3 s halten) bzw. den eigenen laufenden Notruf ansehen und beenden. */
+@Serializable
+data object Sos : NavKey
+
+/** Ein empfangener Notruf mit Karte, „Gesehen“ und „Ich komme“. */
+@Serializable
+data class SosAlert(val id: String) : NavKey
+
+/** Einstellungen zum Notruf: Notfallkontakte, Notrufe aus der Nähe. */
+@Serializable
+data object EmergencySettings : NavKey
+
 class Navigator(val backStack: NavBackStack<NavKey>) {
     fun open(key: NavKey) {
         backStack.add(key)
