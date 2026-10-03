@@ -12,7 +12,9 @@ import java.math.BigInteger
  *
  * Beim Signieren läuft die Punktrechnung (Montgomery-Leiter über die vollständigen
  * Additionsformeln aus RFC 8032, Feldarithmetik aus BouncyCastle) in konstanter Zeit; nur die
- * Skalare mod q rechnet BigInteger. Signiert wird selten (Notruf), und nur auf dem eigenen Gerät.
+ * Skalare mod q rechnet BigInteger. Signiert wird selten (Notruf, Geräteliste des Kontos), und nur auf
+ * dem eigenen Gerät. Fehler hier machten Gerätelisten fälschbar (Risiko R1 im Mehrgeräte-Design):
+ * XEdDSATest prüft deshalb gegen BouncyCastles Ed25519, gegen RFC 8032 und mit festen Vektoren.
  */
 object XEdDSA {
     const val SIGNATURE_SIZE = 64
@@ -27,6 +29,9 @@ object XEdDSA {
 
     /** hash1 aus der Spezifikation: SHA-512 über 2^256 − 2 (32 Byte, Little Endian) vor den Daten. */
     private val HASH1_PREFIX = ByteArray(32) { if (it == 0) 0xFE.toByte() else 0xFF.toByte() }
+
+    /** Fester Skalar für [hasSmallOrder] – ein Geheimnis ist er nicht. */
+    private val SMALL_ORDER_PROBE = ByteArray(32) { 0x55 }
 
     /** Signiert [message] mit dem privaten X25519-Schlüssel; [random] = 64 Byte frischer Zufall. */
     fun sign(privateKey: ByteArray, message: ByteArray, random: ByteArray = Crypto.randomBytes(64)): ByteArray {
@@ -52,12 +57,23 @@ object XEdDSA {
         return rPoint + bytes(s)
     }
 
-    /** Prüft eine XEdDSA-Signatur gegen den öffentlichen X25519-Schlüssel [publicKey]. */
+    /**
+     * Prüft eine XEdDSA-Signatur gegen den öffentlichen X25519-Schlüssel [publicKey]. Schlüssel kleiner
+     * Ordnung (u = 0, 1 und die Punkte der Ordnung 8) lehnt sie ab: Zu ihnen passt fast jede Signatur.
+     */
     fun verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean {
         if (publicKey.size != 32 || signature.size != SIGNATURE_SIZE) return false
+        if (hasSmallOrder(publicKey)) return false
         val edwards = edwardsKey(publicKey) ?: return false
         return runCatching { Ed25519.verify(signature, 0, edwards, 0, message, 0, message.size) }.getOrDefault(false)
     }
+
+    /**
+     * Punkt kleiner Ordnung? X25519 mit einem beliebigen (geklemmten, also durch 8 teilbaren) Skalar
+     * ergibt genau dann 0 – BouncyCastle meldet das als Fehler (siehe [Crypto.dh]).
+     */
+    private fun hasSmallOrder(montgomery: ByteArray): Boolean =
+        runCatching { Crypto.dh(SMALL_ORDER_PROBE, montgomery) }.isFailure
 
     /**
      * Öffentlicher Edwards-Schlüssel zum Montgomery-u (X25519): y = (u − 1)/(u + 1), Vorzeichenbit 0.
