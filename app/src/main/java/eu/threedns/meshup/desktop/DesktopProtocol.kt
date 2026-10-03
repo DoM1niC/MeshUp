@@ -11,13 +11,14 @@ import kotlinx.serialization.json.JsonObject
  *     weiterleiten, Chats verwalten, Gruppen, Kontakte, Suche, Status
  *  3. Anrufe über den Computer (Hello „calls“: 1)
  *  4. Fehler mit Code, Absage verstehen, Weckruf-Adresse im Hello, Lebenszeichen
+ *  5. Broadcast-Listen (Anfrage „broadcast“)
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 4
+    const val API_LEVEL = 5
     const val VERSION = 1
     const val CALLS = 1
 

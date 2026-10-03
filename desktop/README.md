@@ -314,7 +314,8 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
   - Schreiben: `send`, `react`, `read`, `played` (Sprachnachricht hier abgespielt), `typing`,
     `edit`, `delete`, `forward`, `retry`, `poll`, `vote`, `chatSet` (anheften, stumm, Favorit,
     Selbstlöschen), `clearChat`, `deleteChat`, `block`, `startChat`, `createGroup`, `group`
-    (umbenennen, hinzufügen, entfernen, Admin, verlassen), `download` (Datei aufs Handy laden)
+    (umbenennen, hinzufügen, entfernen, Admin, verlassen), `broadcast` (Broadcast-Liste anlegen,
+    umbenennen, Empfänger hinzufügen und entfernen, löschen), `download` (Datei aufs Handy laden)
   - Dateien vom Computer: `upload` in Stücken (je ≤ 4 MiB, `{upload, name, offset, data}`), dann
     `sendMedia` (Fotos/Videos als Album in der gewählten Qualität, Dateien einzeln; läuft auf dem
     Handy weiter, Fortschritt als Ereignis), `sendVoice` (Opus in WebM → Ogg)
@@ -378,7 +379,7 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
 - **Funktionsstufe** (`api` im Hello, `src/renderer/phonecompat.js`, `DesktopProtocol.kt`):
   1 Chats lesen und schreiben, 2 Fotos, Videos, Dateien, Sprachnachrichten, Umfragen, Bearbeiten,
   Chats verwalten, Gruppen, Kontakte, Suche, Status, 3 Anrufe (`calls`), 4 Fehlercodes, Absage,
-  Weckruf-Adresse, Lebenszeichen. Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
+  Weckruf-Adresse, Lebenszeichen, 5 Broadcast-Listen (`broadcast`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
   einmal mit einer Suche ohne Text nach (Stufe 2) – „Unbekannte Anfrage“ heißt Stufe 1. Ist die App
   auf dem Handy für eine Funktion zu alt, sagt das der Hinweis oben in der Chatliste (mit Version
   und Link zur Nightly), die Knöpfe sind gesperrt, und statt „Unbekannte Anfrage“ heißt es „Dafür

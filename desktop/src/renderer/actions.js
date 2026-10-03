@@ -2,7 +2,7 @@
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl */
+   fmtShort, metaEl, currentChat, avatarKind */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -27,7 +27,8 @@ function openMessageMenu(m, anchor, point) {
   const items = [];
   if (!m.deleted && m.kind !== KIND.CALL && !m.system) {
     items.push(menuButton(t('reply'), 'reply', () => startReply(m)));
-    items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
+    // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
+    if (!currentChat()?.broadcast) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
   }
   if (!m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE)) {
     items.push(menuButton(t('copy_text'), 'copy', () => api.copyText(m.text).then(() => toast(t('text_copied')))));
@@ -171,7 +172,7 @@ function forwardDialog(messages) {
           'label',
           { class: `pick-row${chosen.has(c.id) ? ' on' : ''}` },
           h('input', { type: 'checkbox', checked: chosen.has(c.id), onchange: (e) => { if (e.target.checked) chosen.add(c.id); else chosen.delete(c.id); render(); } }),
-          avatar(c.avatarId, 40, c.title, c.id, c.group),
+          avatar(c.avatarId, 40, c.title, c.id, avatarKind(c)),
           h('span', { class: 'pick-title' }, c.title),
         ),
       ),

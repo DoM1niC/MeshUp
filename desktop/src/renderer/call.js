@@ -1049,7 +1049,8 @@ function callBar() {
 
 /** Anrufknöpfe für den Chatkopf: 1:1 Video und Sprache, in Gruppen einer mit Auswahl (groupCallDialog). */
 function callButtons(chat) {
-  if (!chat) return [];
+  // Broadcast-Listen: keine Anrufe.
+  if (!chat || chat.broadcast) return [];
   // App auf dem Handy zu alt für Anrufe am Computer: Knöpfe gesperrt, mit Erklärung im Tooltip.
   if (S.app?.connected && !canUse('calls')) {
     const locked = (name, label) => h('button', { class: 'icon-btn', title: lockTitle('calls', label), disabled: true }, callIcon(name));

@@ -52,6 +52,7 @@ const ICONS = {
   call: 'M20.01 15.38c-1.23 0-2.42-.2-3.53-.56a.98.98 0 0 0-1.01.24l-1.57 1.97c-2.83-1.35-5.48-3.9-6.89-6.83l1.95-1.66c.27-.28.35-.67.24-1.02-.37-1.11-.56-2.3-.56-3.53 0-.54-.45-.99-.99-.99H4.19C3.65 3 3 3.24 3 3.99 3 13.28 10.73 21 20.01 21c.71 0 .99-.63.99-1.18v-3.45c0-.54-.45-.99-.99-.99z',
   muted: 'M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
+  broadcast: 'M18 11v2h4v-2h-4zm-2 6.61c.96.71 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.68-3.2-2.4-.4.54-.8 1.08-1.2 1.61zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.68-3.2 2.4.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.4zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4zm11.5 3c0-1.33-.58-2.53-1.5-3.35v6.69c.92-.81 1.5-2.01 1.5-3.34z',
   group: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
   person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
   phone: 'M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5-4H7V4h9v14z',
@@ -237,7 +238,7 @@ function loadMedia(key, params) {
   return S.media.get(key);
 }
 
-/** Profilbild oder Initialen auf einer festen Farbe je Kontakt (wie in der App). */
+/** Profilbild oder Initialen auf einer festen Farbe je Kontakt (wie in der App); group = 'broadcast' zeigt das Megafon. */
 function avatar(avatarId, size, name, colorKey, group = false) {
   const el = h('div', { class: 'avatar', style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.4)}px` } });
   const initials = group ? null : initialsOf(name);
@@ -250,7 +251,7 @@ function avatar(avatarId, size, name, colorKey, group = false) {
   } else {
     el.style.background = darkMode.matches ? '#3b4a54' : '#dfe5e7';
     el.style.color = darkMode.matches ? '#aebac1' : '#ffffff';
-    const i = icon(group ? 'group' : 'person');
+    const i = icon(group === 'broadcast' ? 'broadcast' : group ? 'group' : 'person');
     i.style.width = i.style.height = `${Math.round(size * 0.6)}px`;
     el.append(i);
   }
@@ -628,6 +629,7 @@ function openMainMenu(anchor) {
     ),
     st.connected ? h('button', { disabled: !canUse('contacts'), title: canUse('contacts') ? null : t('needs_update'), onclick: () => showContacts() }, t('new_chat')) : null,
     st.connected ? h('button', { disabled: !canUse('groups'), title: canUse('groups') ? null : t('needs_update'), onclick: () => newGroup() }, t('new_group')) : null,
+    st.connected ? h('button', { disabled: !canUse('broadcast'), title: canUse('broadcast') ? null : t('needs_update'), onclick: () => newBroadcast() }, t('new_broadcast')) : null,
     st.connected ? h('button', { disabled: !canUse('status'), title: canUse('status') ? null : t('needs_update'), onclick: () => showStatus() }, t('status')) : null,
     st.connected ? h('button', { onclick: () => showStarred() }, t('starred_messages')) : null,
     h('button', { onclick: () => { closeFloating(); document.getElementById('search')?.focus(); } }, t('search_chats')),
@@ -696,7 +698,7 @@ function renderChatList() {
       const preview = c.typing
         ? h('span', { class: 'typing' }, c.recording ? t('recording_audio') : t('typing'))
         : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, c.lastText || '')];
-      const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, c.group), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
+      const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, avatarKind(c)), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
       return h(
         'div',
         { class: `chat-row${c.id === S.open ? ' active' : ''}${c.unread > 0 ? ' unread' : ''}`, onclick: () => openChat(c.id) },
@@ -740,6 +742,16 @@ function currentChat() {
   return S.chats.find((c) => c.id === S.open) || null;
 }
 
+/** Platzhalter fürs Profilbild eines Chats: Gruppe, Broadcast-Liste (Megafon) oder Person. */
+function avatarKind(c) {
+  return c?.broadcast ? 'broadcast' : !!c?.group;
+}
+
+/** Überschrift der Info-Leiste zum Chat. */
+function infoTitle(c) {
+  return c?.group ? t('group_info') : c?.broadcast ? t('broadcast_info') : t('contact_info');
+}
+
 function renderConversation() {
   const conv = document.getElementById('conversation');
   if (!conv) return;
@@ -752,7 +764,7 @@ function renderConversation() {
   const head = h(
     'div',
     { class: 'conv-head' },
-    h('div', { class: 'conv-who', title: chat?.group ? t('group_info') : t('contact_info'), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, chat?.group), h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null)),
+    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null)),
     h('div', { class: 'call-btns', id: 'call-btns' }, callButtons(chat)),
     h('button', { class: 'icon-btn', id: 'conv-search', title: lockTitle('search', t('search_in_chat')), disabled: !S.app.connected || !canUse('search'), onclick: () => openPanel('search') }, icon('search')),
     h('button', { class: 'icon-btn', id: 'conv-menu', title: lockTitle('manage', t('menu')), disabled: !S.app.connected || !canUse('manage'), onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),
@@ -842,10 +854,15 @@ function textWithLinks(text) {
   return out;
 }
 
+/** Kopie einer eigenen Rundnachricht im Einzelchat: kleines Megafon wie in der App. */
+function broadcastMark(m) {
+  return m.broadcast && !m.deleted ? h('span', { class: 'star', title: t('sent_via_broadcast') }, icon('broadcast')) : null;
+}
+
 function metaEl(m, onImage = false) {
   const edited = m.edited && !m.deleted ? `${t('edited')} ` : '';
   const star = m.starred && !m.deleted ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null;
-  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, star, edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? tickIcon(m.status) : null);
+  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, star, broadcastMark(m), edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? tickIcon(m.status) : null);
 }
 
 /** Zitat; thumb (quoteThumb) zeigt rechts ein kleines Vorschaubild wie in der App. */
@@ -1352,14 +1369,17 @@ function actionsEl(m) {
     openMessageMenu(m, more);
   };
   if (m.deleted) return h('div', { class: 'actions' }, more);
-  const react = h('button', { title: t('react') }, icon('emoji'));
-  react.onclick = (e) => {
-    e.stopPropagation();
-    openReactions(m, react);
-  };
+  // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
+  const react = currentChat()?.broadcast ? null : h('button', { title: t('react') }, icon('emoji'));
+  if (react) {
+    react.onclick = (e) => {
+      e.stopPropagation();
+      openReactions(m, react);
+    };
+  }
   const reply = h('button', { title: t('reply') }, icon('reply'));
   reply.onclick = () => startReply(m);
-  return h('div', { class: 'actions' }, m.outgoing ? [more, react, reply] : [reply, react, more]);
+  return h('div', { class: 'actions' }, (m.outgoing ? [more, react, reply] : [reply, react, more]).filter(Boolean));
 }
 
 function bubbleEl(m, showSender) {
@@ -1423,7 +1443,7 @@ function bigEmojiEl(m, count, showSender) {
   const col = h('div', { class: 'emoji-col', style: { position: 'relative' } });
   if (showSender) col.append(senderEl(m));
   col.append(h('div', { class: `big-emoji n${count}` }, m.text.trim()));
-  col.append(h('span', { class: 'emoji-meta' }, m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null, fmtTime.format(m.time), m.outgoing ? tickIcon(m.status) : null));
+  col.append(h('span', { class: 'emoji-meta' }, m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null, broadcastMark(m), fmtTime.format(m.time), m.outgoing ? tickIcon(m.status) : null));
   const reactions = reactionsEl(m);
   if (reactions) col.append(reactions);
   return col;
@@ -1716,7 +1736,8 @@ function openAttachMenu(anchor) {
     { class: 'menu with-icons attach-menu' },
     item('image', t('photos_videos'), () => pickAndSend(false)),
     item('doc', t('document'), () => pickAndSend(true)),
-    item('poll', t('poll'), () => pollDialog()),
+    // Umfragen nicht an Broadcast-Listen: Abgestimmt würde in jedem Einzelchat für sich.
+    currentChat()?.broadcast ? null : item('poll', t('poll'), () => pollDialog()),
   );
   placeNear(menu, anchor, true);
 }

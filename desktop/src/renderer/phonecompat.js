@@ -11,6 +11,7 @@
  *      weiterleiten, Chats verwalten, Gruppen, Kontakte, Suche, Status
  *   3  Anrufe über den Computer (Hello „calls“: 1)
  *   4  Fehler mit Code, Absage verstehen, Weckruf-Adresse im Hello, Lebenszeichen
+ *   5  Broadcast-Listen (Anfrage „broadcast“)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -20,7 +21,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 4;
+  const API_LEVEL = 5;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -31,10 +32,15 @@
     'deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia ' +
     'storySeen storyReply storyPost storyDelete storyViews';
   const LEVEL_3 = 'callStart callAccept callDecline callHangUp callJoin callTake callTransfer callMute callCamera callSignal';
+  const LEVEL_5 = 'broadcast';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
-    Object.fromEntries([...LEVEL_2.split(' ').map((t) => [t, 2]), ...LEVEL_3.split(' ').map((t) => [t, 3])]),
+    Object.fromEntries([
+      ...LEVEL_2.split(' ').map((t) => [t, 2]),
+      ...LEVEL_3.split(' ').map((t) => [t, 3]),
+      ...LEVEL_5.split(' ').map((t) => [t, 5]),
+    ]),
   );
 
   /** Funktionen der Oberfläche → nötige Stufe. */
@@ -50,6 +56,7 @@
     search: 2,
     status: 2,
     calls: 3,
+    broadcast: 5,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

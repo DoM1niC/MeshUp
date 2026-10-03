@@ -9,6 +9,7 @@ const { KeyPair } = require('../src/main/noise');
 const { DesktopServer, discoveryId } = require('../src/main/link');
 const { Store } = require('../src/main/store');
 const { connectPhone, parsePairing } = require('../tools/phone-sim');
+const { API_LEVEL } = require('../src/renderer/phonecompat');
 
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-desktop-'));
@@ -148,7 +149,7 @@ test('Hello mit Stufe, App-Version und Push-Adresse; Info des Computers mit Stuf
     features: { calls: 1, api: 4, appVersion: '0.1.150', push },
   });
   const session = await sessionPromise;
-  assert.equal(phone.info.api, 4);
+  assert.equal(phone.info.api, API_LEVEL, 'Stufe des Computers');
   assert.equal(session.api, 4);
   assert.equal(session.appVersion, '0.1.150');
   assert.equal(session.push, push);

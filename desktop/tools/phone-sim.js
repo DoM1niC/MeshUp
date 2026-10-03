@@ -422,6 +422,8 @@ function demoHandler(calls = null, sos = null, files = null) {
     { id: 'aa11', title: 'Lucas Brandt', group: false, peerKey: 'a1'.repeat(32), avatarId: null, lastText: 'Bis morgen!', lastKind: 0, lastOutgoing: true, lastStatus: 3, lastTime: now - 42 * min, unread: 0, muted: false, pinned: false, favorite: true, online: true, status: 'online', typing: false },
     { id: 'bb22', title: 'Mama', group: false, peerKey: 'b2'.repeat(32), avatarId: null, lastText: '📷 Foto', lastKind: 1, lastOutgoing: false, lastStatus: 3, lastTime: now - 26 * 60 * min, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: 'zuletzt online gestern um 21:14', typing: false },
     { id: 'cc33', title: 'Steven Burghardt', group: false, peerKey: 'c3'.repeat(32), avatarId: null, lastText: 'Lul. Nehm mit das ganze Ding', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 3 * 24 * 60 * min, unread: 0, muted: true, pinned: false, favorite: false, online: false, status: '', typing: false },
+    // Broadcast-Liste: Untertitel = Empfänger, keine Anrufe und Reaktionen.
+    { id: 'bl11', title: '3 Empfänger', group: false, broadcast: true, avatarId: null, lastText: 'Grillen am Samstag um 18 Uhr – wer ist dabei?', lastKind: 0, lastOutgoing: true, lastStatus: 2, lastTime: now - 20 * min, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: 'Lucas Brandt, Mama, Steven Burghardt', typing: false },
   ];
   const msg = (id, o) => ({ id, outgoing: false, sender: '', senderKey: '', kind: 0, text: '', time: now, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], ...o });
   // Umfragen wie DesktopApi.pollJson/pollVoters: Antworten und wer was wann gewählt hat (Schlüssel → Auswahl).
@@ -474,8 +476,20 @@ function demoHandler(calls = null, sos = null, files = null) {
       msg('p2', { outgoing: true, sender: 'Du', kind: 7, text: polls.p2.question, time: now - 44 * min }),
       msg('a3', { outgoing: true, sender: 'Du', text: 'Bis morgen!', time: now - 42 * min }),
       msg('a4', { sender: 'Lucas Brandt', senderKey: 'aa11', kind: 3, voice: { ms: 4200, waveform: null, played: true, radio: true }, time: now - 41 * min }),
+      // Kopie der Rundnachricht im Einzelchat – mit Megafon an der Uhrzeit.
+      msg('bc2-copy', { outgoing: true, sender: 'Du', text: 'Grillen am Samstag um 18 Uhr – wer ist dabei?', time: now - 20 * min, broadcast: true }),
+    ],
+    bl11: [
+      msg('bcs', { system: true, kind: 2, text: 'Du hast eine Broadcast-Liste mit 3 Empfängern erstellt', time: now - 60 * min }),
+      msg('bc1', { outgoing: true, sender: 'Du', text: 'Hallo zusammen! 👋', time: now - 59 * min, status: 3, canEdit: false, canRevoke: true, canStar: true, forwardable: true }),
+      msg('bc2', { outgoing: true, sender: 'Du', text: 'Grillen am Samstag um 18 Uhr – wer ist dabei?', time: now - 20 * min, status: 2, canEdit: true, canRevoke: true, canStar: true, forwardable: true }),
     ],
   };
+  const recipients = [
+    { key: 'a1'.repeat(32), name: 'Lucas Brandt', about: 'Unterwegs', avatarId: null },
+    { key: 'b2'.repeat(32), name: 'Mama', about: '', avatarId: null },
+    { key: 'c3'.repeat(32), name: 'Steven Burghardt', about: 'Lul.', avatarId: null },
+  ];
   if (files) {
     const video = (id, o) => msg(id, { kind: 5, sender: 'Mama', senderKey: 'bb22', file: files.json(id), ...o });
     messages.bb22 = [
@@ -525,6 +539,9 @@ function demoHandler(calls = null, sos = null, files = null) {
         return { messageId: 'x' };
       }
       case 'chatInfo':
+        if (req.chat === 'bl11') {
+          return { group: false, broadcast: true, title: chats.find((c) => c.id === 'bl11').title, name: null, autoName: `${recipients.length} Empfänger`, max: 256, recipients };
+        }
         if (req.chat !== 'g1') throw new Error('Nur auf dem Handy verfügbar');
         return {
           group: true,
@@ -536,6 +553,31 @@ function demoHandler(calls = null, sos = null, files = null) {
           disappearing: 0,
           members: [{ key: 'ab'.repeat(32), name: 'Anna', me: true, admin: true, anonymous: false, avatarId: null }, ...GROUP_MEMBERS.map((m) => ({ ...m, me: false, admin: false, anonymous: false, avatarId: null }))],
         };
+      case 'contacts':
+        return { contacts: [...recipients, { key: 'd4'.repeat(32), name: 'Tom Kälkert', about: 'Zelt!', avatarId: null }].map((c) => ({ ...c, shortId: c.key.slice(0, 16), verified: false, blocked: false })) };
+      case 'info': {
+        // Nachrichteninfo einer Rundnachricht: Stand je Empfänger.
+        const t0 = now - 20 * min;
+        return {
+          time: t0,
+          sentAt: t0,
+          edited: 0,
+          // Mehrere Empfänger: wie in Gruppen nach Stand.
+          group: true,
+          receipts: [
+            { key: recipients[0].key, name: recipients[0].name, sent: t0, delivered: t0 + min, read: t0 + 5 * min, opened: null },
+            { key: recipients[2].key, name: recipients[2].name, sent: t0, delivered: t0 + 2 * min, read: null, opened: null },
+            { key: recipients[1].key, name: recipients[1].name, sent: t0, delivered: null, read: null, opened: null },
+          ],
+        };
+      }
+      case 'broadcast': {
+        // Broadcast-Listen: anlegen, umbenennen, Empfänger ändern, löschen (vereinfacht).
+        const list = chats.find((c) => c.id === (req.chat || 'bl11'));
+        if (req.action === 'create') return { chat: 'bl11' };
+        if (req.action === 'rename' && list) list.title = req.name?.trim() || `${recipients.length} Empfänger`;
+        return {};
+      }
       case 'react':
       case 'read':
       case 'played':
@@ -620,7 +662,7 @@ if (require.main === module) {
             return handler(req);
           }
         : handler,
-      features: old ? {} : { calls: 1, api: 4, appVersion: '0.1.sim' },
+      features: old ? {} : { calls: 1, api: 5, appVersion: '0.1.sim' },
     });
     calls.attach(phone);
     sos.attach(phone);

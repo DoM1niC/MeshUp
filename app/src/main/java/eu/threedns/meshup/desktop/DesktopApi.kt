@@ -13,6 +13,7 @@ import eu.threedns.meshup.audio.VoiceWaveform
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.Polls
@@ -243,6 +244,7 @@ internal class DesktopApi(
             obj("chat" to repo.createGroup(name, request.array("members").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }))
         }
         "group" -> groupAction(request)
+        "broadcast" -> broadcastAction(request)
         "fileInfo" -> fileInfo(request)
         "fileChunk" -> fileChunk(request)
         "download" -> {
@@ -381,7 +383,13 @@ internal class DesktopApi(
         val rows = repo.chatList().first()
         val typing = engine.typing.value
         val keys = rows.mapNotNull { it.conversation.peerKey }
-        val contacts = if (keys.isEmpty()) emptyMap() else db.contacts().getMany(keys).associateBy { it.key }
+        // Broadcast-Listen: Empfänger für den Untertitel („Anna, Ben, Carl“).
+        val recipients = rows.filter { it.conversation.type == ConversationType.BROADCAST }.associate { it.conversation.id to repo.members(it.conversation.id) }
+        val recipientKeys = recipients.values.flatten().map { it.memberKey }
+        val contacts = (keys + recipientKeys).distinct().takeIf { it.isNotEmpty() }?.let { all -> db.contacts().getMany(all).associateBy { it.key } } ?: emptyMap()
+        val recipientLines = recipients.mapValues { (_, list) ->
+            Broadcasts.recipientLine(list.map { m -> contacts[m.memberKey]?.displayName() ?: m.name.ifBlank { ChatRepository.fallbackName(m.memberKey) } })
+        }
         // Wie in der App: „online“ = App geöffnet und geteilt, dazu „zuletzt online …“.
         val presence = engine.presence.value
         val s = settings.settings.value
@@ -393,7 +401,7 @@ internal class DesktopApi(
         val typingPeers = typing.filterValues { it.groupId == null }.keys
         val typingGroups = typing.values.mapNotNull { it.groupId }.toSet()
         val recording = typing.filterValues { it.recording }.let { r -> r.filterValues { it.groupId == null }.keys + r.values.mapNotNull { it.groupId } }
-        return JsonArray(rows.map { chatJson(session, it, contacts, status, online, typingPeers, typingGroups, recording, admin) })
+        return JsonArray(rows.map { chatJson(session, it, contacts, status + recipientLines, online, typingPeers, typingGroups, recording, admin) })
     }
 
     private fun chatJson(
@@ -409,16 +417,19 @@ internal class DesktopApi(
     ): JsonObject {
         val c = row.conversation
         val group = c.type == ConversationType.GROUP
-        val title = if (group) {
-            c.title ?: Strings.get(R.string.data_group)
-        } else {
-            row.peerAlias?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(c.peerKey ?: c.id)
+        val broadcast = c.type == ConversationType.BROADCAST
+        val title = when {
+            group -> c.title ?: Strings.get(R.string.data_group)
+            broadcast -> Broadcasts.title(c.title, row.memberCount)
+            else -> row.peerAlias?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(c.peerKey ?: c.id)
         }
         val contact = c.peerKey?.let { contacts[it] }
         return obj(
             "id" to c.id,
             "title" to title,
             "group" to group,
+            // Broadcast-Liste: Megafon, Untertitel = Empfänger (in „status“), keine Anrufe und Reaktionen.
+            "broadcast" to broadcast,
             "avatarId" to (if (group) c.avatarPath else row.peerAvatar)?.let(session::register),
             "lastText" to previewText(row),
             "lastKind" to row.lastKind,
@@ -430,7 +441,11 @@ internal class DesktopApi(
             "pinned" to c.pinned,
             "favorite" to c.favorite,
             "online" to (!group && c.peerKey in online),
-            "status" to (if (group) null else status[c.peerKey]?.takeIf { it.isNotEmpty() }),
+            "status" to when {
+                group -> null
+                broadcast -> status[c.id]?.takeIf { it.isNotEmpty() }
+                else -> status[c.peerKey]?.takeIf { it.isNotEmpty() }
+            },
             "typing" to (if (group) c.id in typingGroups else c.peerKey in typingPeers),
             "recording" to (if (group) c.id in recording else c.peerKey in recording),
             "groupCall" to (if (group) calls.groupCallJson(c.id) else null),
@@ -608,6 +623,8 @@ internal class DesktopApi(
             "deleted" to m.deleted,
             "edited" to (m.editedAt > 0),
             "forwarded" to m.forwarded,
+            // Kopie einer eigenen Rundnachricht im Einzelchat: Megafon an der Uhrzeit.
+            "broadcast" to Broadcasts.isCopy(m),
             "system" to (m.kind == MessageKind.SYSTEM),
             "viewOnce" to viewOnce?.let { obj("kind" to it.name.lowercase(Locale.ROOT), "opened" to (m.viewedAt > 0), "ms" to m.mediaDuration) },
             "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null && viewOnce == null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
@@ -708,10 +725,10 @@ internal class DesktopApi(
                     obj(
                         "id" to m.id,
                         "chat" to m.conversationId,
-                        "chatTitle" to if (group) {
-                            r.chatTitle ?: Strings.get(R.string.data_group)
-                        } else {
-                            r.peerAlias?.takeIf { it.isNotBlank() } ?: r.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(m.conversationId)
+                        "chatTitle" to when {
+                            group -> r.chatTitle ?: Strings.get(R.string.data_group)
+                            r.chatType == ConversationType.BROADCAST -> Broadcasts.title(r.chatTitle, r.chatMembers)
+                            else -> r.peerAlias?.takeIf { it.isNotBlank() } ?: r.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(m.conversationId)
                         },
                         "group" to group,
                         "outgoing" to m.outgoing,
@@ -962,7 +979,9 @@ internal class DesktopApi(
      */
     private suspend fun messageInfo(session: Session, messageId: String): JsonObject {
         val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
-        val group = repo.getConversation(m.conversationId)?.type == ConversationType.GROUP
+        // Mehrere Empfänger wie in Gruppen: auch eine Rundnachricht an eine Broadcast-Liste (Stand je Kopie).
+        val type = repo.getConversation(m.conversationId)?.type
+        val group = type == ConversationType.GROUP || type == ConversationType.BROADCAST
         val members = if (group) repo.members(m.conversationId).associateBy { it.memberKey } else emptyMap()
         val receipts = repo.receipts(messageId).first().map { r ->
             val contact = repo.getContact(r.recipientKey)
@@ -1032,6 +1051,29 @@ internal class DesktopApi(
 
     private suspend fun chatInfo(session: Session, chat: String): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
+        if (conv.type == ConversationType.BROADCAST) {
+            val members = repo.members(conv.id)
+            val contacts = db.contacts().getMany(members.map { it.memberKey }).associateBy { it.key }
+            return obj(
+                "group" to false,
+                "broadcast" to true,
+                "title" to Broadcasts.title(conv.title, members.size),
+                "name" to conv.title,
+                "autoName" to Broadcasts.title(null, members.size),
+                "max" to Broadcasts.MAX_RECIPIENTS,
+                "recipients" to JsonArray(
+                    members.map { mm ->
+                        val c = contacts[mm.memberKey]
+                        obj(
+                            "key" to mm.memberKey,
+                            "name" to (c?.displayName() ?: mm.name.ifBlank { ChatRepository.fallbackName(mm.memberKey) }),
+                            "about" to c?.about,
+                            "avatarId" to c?.avatarPath?.let(session::register),
+                        )
+                    }.sortedBy { (it["name"] as? JsonPrimitive)?.contentOrNull?.lowercase(Locale.ROOT) },
+                ),
+            )
+        }
         if (conv.type == ConversationType.GROUP) {
             val members = repo.members(conv.id)
             val contacts = db.contacts().getMany(members.map { it.memberKey }).associateBy { it.key }
@@ -1108,6 +1150,26 @@ internal class DesktopApi(
         return obj()
     }
 
+    /** Broadcast-Listen vom Computer: anlegen, umbenennen, Empfänger ändern, löschen (die Einzelchats bleiben). */
+    private suspend fun broadcastAction(request: JsonObject): JsonObject {
+        val keys = { request.array("keys").mapNotNull { (it as? JsonPrimitive)?.contentOrNull } }
+        when (request.str("action")) {
+            "create" -> return obj("chat" to (repo.createBroadcast(keys(), request.str("name")) ?: fail(R.string.bc_error_no_recipients)))
+            "rename" -> repo.renameBroadcast(broadcastOf(request), request.str("name").orEmpty())
+            "add" -> repo.addBroadcastRecipients(broadcastOf(request), keys())
+            "remove" -> repo.removeBroadcastRecipient(broadcastOf(request), keyOf(request))
+            "delete" -> repo.deleteChat(broadcastOf(request))
+            else -> fail(R.string.desktop_error_unknown_request)
+        }
+        return obj()
+    }
+
+    private suspend fun broadcastOf(request: JsonObject): String {
+        val chat = chatOf(request)
+        if (repo.getConversation(chat)?.type != ConversationType.BROADCAST) fail(R.string.desktop_error_chat_not_found)
+        return chat
+    }
+
     private suspend fun search(request: JsonObject): JsonObject {
         val query = request.str("query")?.trim().orEmpty()
         val chat = request.str("chat")
@@ -1122,7 +1184,11 @@ internal class DesktopApi(
                 "time" to h.timestamp,
                 "outgoing" to h.outgoing,
                 "group" to group,
-                "title" to (if (group) h.title else h.peerAlias?.takeIf { it.isNotBlank() } ?: h.peerName),
+                "title" to when {
+                    group -> h.title
+                    h.type == ConversationType.BROADCAST -> Broadcasts.title(h.title, h.memberCount)
+                    else -> h.peerAlias?.takeIf { it.isNotBlank() } ?: h.peerName
+                },
             )
         }
         return obj("hits" to JsonArray(hits))

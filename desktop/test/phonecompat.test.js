@@ -18,6 +18,7 @@ test('Nötige Stufe je Anfrage und Funktion', () => {
   for (const t of ['profile', 'chats', 'open', 'send', 'react', 'read', 'media', 'avatar']) assert.equal(C.requiredLevel(t), 1, t);
   for (const t of ['upload', 'sendMedia', 'fileChunk', 'stories', 'search', 'poll', 'edit', 'around']) assert.equal(C.requiredLevel(t), 2, t);
   for (const t of ['callStart', 'callSignal', 'callJoin']) assert.equal(C.requiredLevel(t), 3, t);
+  assert.equal(C.requiredLevel('broadcast'), 5);
   assert.equal(C.requiredLevel('neuInZukunft'), 1, 'Unbekanntes nicht sperren');
 
   assert.ok(C.supports(null, 'media'), 'unbekannte Stufe: erst einmal erlaubt');
@@ -26,6 +27,9 @@ test('Nötige Stufe je Anfrage und Funktion', () => {
   assert.ok(C.supports(2, 'status'));
   assert.ok(!C.supports(2, 'calls'));
   assert.ok(C.supports(3, 'calls'));
+  assert.ok(!C.supports(4, 'broadcast'), 'Broadcast-Listen erst ab Stufe 5');
+  assert.ok(C.supports(5, 'broadcast'));
+  assert.ok(C.supports(null, 'broadcast'));
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

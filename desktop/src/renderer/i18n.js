@@ -377,6 +377,25 @@
     no_starred_hint: 'Star a message from its menu to find it here again quickly.',
     starred_route: '{sender} ▸ {chat}',
 
+    // Broadcast-Listen
+    new_broadcast: 'New broadcast',
+    create_broadcast: 'Create broadcast list',
+    broadcast_info: 'Broadcast list info',
+    broadcast_list: 'Broadcast list',
+    broadcast_recipients: { one: '{count} recipient', other: '{count} recipients' },
+    broadcast_selected: '{count} of {max} selected',
+    broadcast_limit: 'A broadcast list can have at most {count} recipients.',
+    broadcast_hint: 'Each recipient gets the message individually from you and replies in your chat with them – nobody sees the other recipients. Anyone who hasn’t saved you as a contact receives it like a message from someone unknown and can add or block you.',
+    add_recipients: 'Add recipients',
+    remove_recipient_title: 'Remove {name} from the list?',
+    message_to: 'Message {name}',
+    rename_broadcast: 'Change list name',
+    broadcast_name_auto: 'Leave it empty and the list is called “{name}”.',
+    delete_broadcast: 'Delete broadcast list',
+    delete_broadcast_title: 'Delete “{name}”?',
+    delete_broadcast_text: 'The list and its messages here will be removed. The messages in your chats with the recipients stay.',
+    sent_via_broadcast: 'Sent via broadcast list',
+
     // Angepinnte Nachrichten
     pin: 'Pin',
     unpin: 'Unpin',
@@ -819,6 +838,25 @@
     no_starred: 'Keine markierten Nachrichten',
     no_starred_hint: 'Markiere eine Nachricht über ihr Menü, um sie hier schnell wiederzufinden.',
     starred_route: '{sender} ▸ {chat}',
+
+    // Broadcast-Listen
+    new_broadcast: 'Neuer Broadcast',
+    create_broadcast: 'Broadcast-Liste erstellen',
+    broadcast_info: 'Broadcast-Info',
+    broadcast_list: 'Broadcast-Liste',
+    broadcast_recipients: { one: '{count} Empfänger', other: '{count} Empfänger' },
+    broadcast_selected: '{count} von {max} ausgewählt',
+    broadcast_limit: 'Eine Broadcast-Liste hat höchstens {count} Empfänger.',
+    broadcast_hint: 'Jeder Empfänger bekommt die Nachricht einzeln von dir, Antworten kommen im Einzelchat an – niemand sieht die anderen Empfänger. Wer dich nicht als Kontakt gespeichert hat, bekommt sie wie eine Nachricht von Unbekannten und kann dich hinzufügen oder blockieren.',
+    add_recipients: 'Empfänger hinzufügen',
+    remove_recipient_title: '{name} aus der Liste entfernen?',
+    message_to: 'Nachricht an {name}',
+    rename_broadcast: 'Listennamen ändern',
+    broadcast_name_auto: 'Bleibt das Feld leer, heißt die Liste „{name}“.',
+    delete_broadcast: 'Broadcast-Liste löschen',
+    delete_broadcast_title: '„{name}“ löschen?',
+    delete_broadcast_text: 'Die Liste und ihre Nachrichten hier verschwinden. Die Nachrichten in den Einzelchats mit den Empfängern bleiben.',
+    sent_via_broadcast: 'Über eine Broadcast-Liste gesendet',
 
     // Angepinnte Nachrichten
     pin: 'Anpinnen',

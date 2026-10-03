@@ -1,14 +1,17 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
-   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel */
+   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle */
 
 /*
- * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt bzw. Gruppe mit
- * Mitgliedern), Suche im Chat und über alle Chats, neuer Chat, neue Gruppe und der Status.
+ * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
+ * bzw. Broadcast-Liste mit Empfängern), Suche im Chat und über alle Chats, neuer Chat, neue Gruppe,
+ * neuer Broadcast und der Status.
  */
 
 const TIMERS = [0, 24 * 3600000, 7 * 24 * 3600000, 90 * 24 * 3600000];
+/** Höchstens so viele Empfänger je Broadcast-Liste (wie in der App). */
+const BROADCAST_MAX = 256;
 const STORY_BACKGROUNDS = ['#0078D4', '#7B47B8', '#1F7A72', '#B23A6B', '#E65100', '#2E7D4F', '#37474F', '#C2185B', '#5C6BC0', '#8D6E63'];
 const STORY_SHOW_MS = 6000;
 const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
@@ -33,6 +36,19 @@ function openChatMenu(anchor) {
   if (!c) return;
   const item = (label, fn, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); fn(); } }, label);
   const set = (params) => api.rpc('chatSet', { chat: c.id, ...params }).catch((e) => toast(errorText(e)));
+  if (c.broadcast) {
+    // Broadcast-Liste: Es kommt nichts herein, und es gilt die Nachrichtendauer der Einzelchats.
+    const broadcastItems = [
+      item(t('broadcast_info'), () => openPanel('info')),
+      item(t('search_in_chat'), () => openPanel('search')),
+      item(c.pinned ? t('unpin') : t('pin'), () => set({ pinned: !c.pinned })),
+      item(c.favorite ? t('remove_favorite') : t('add_favorite'), () => set({ favorite: !c.favorite })),
+      item(t('clear_chat'), () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true),
+      item(t('delete_broadcast'), () => deleteBroadcastDialog(c), true),
+    ];
+    placeNear(h('div', { class: 'menu' }, broadcastItems), anchor, false);
+    return;
+  }
   const items = [
     item(c.group ? t('group_info') : t('contact_info'), () => openPanel('info')),
     item(t('search_in_chat'), () => openPanel('search')),
@@ -133,11 +149,11 @@ async function renderPanel() {
     return;
   }
   const chat = S.open;
-  panel.replaceChildren(panelHead(currentChat()?.group ? t('group_info') : t('contact_info')), h('div', { class: 'panel-body' }, h('div', { class: 'spinner center' })));
+  panel.replaceChildren(panelHead(infoTitle(currentChat())), h('div', { class: 'panel-body' }, h('div', { class: 'spinner center' })));
   try {
     const info = await api.rpc('chatInfo', { chat });
     if (S.open !== chat || S.panel !== 'info') return;
-    panel.replaceChildren(panelHead(info.group ? t('group_info') : t('contact_info')), info.group ? groupInfoEl(info) : contactInfoEl(info));
+    panel.replaceChildren(panelHead(infoTitle(info)), info.broadcast ? broadcastInfoEl(info) : info.group ? groupInfoEl(info) : contactInfoEl(info));
   } catch (e) {
     panel.replaceChildren(panelHead(t('contact_info')), h('div', { class: 'panel-body empty-list' }, errorText(e)));
   }
@@ -225,6 +241,113 @@ function groupInfoEl(info) {
   );
 }
 
+/** Broadcast-Info: Name, Empfänger (hinzufügen, entfernen), Hinweis zur Zustellung, Liste löschen. */
+function broadcastInfoEl(info) {
+  // Neue Liste, die noch nicht in der Chatliste angekommen ist: Was es braucht, steht in der Info.
+  const c = currentChat() || { id: S.open, title: info.title, broadcast: true };
+  const run = (params) => api.rpc('broadcast', { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
+  return h(
+    'div',
+    { class: 'panel-body' },
+    h(
+      'div',
+      { class: 'info-hero' },
+      avatar(null, 200, info.title, c.id, 'broadcast'),
+      h('h2', {}, info.title),
+      // Heißt die Liste automatisch „3 Empfänger“, steht die Zahl schon im Namen.
+      h('div', { class: 'info-sub' }, info.name ? `${t('broadcast_list')} · ${t('broadcast_recipients', { count: info.recipients.length })}` : t('broadcast_list')),
+      h('button', { class: 'link-btn', onclick: () => renameBroadcastDialog(c, info) }, t('rename_broadcast')),
+    ),
+    h('div', { class: 'info-card' }, starredAction()),
+    h(
+      'div',
+      { class: 'info-card' },
+      h('div', { class: 'info-label' }, t('broadcast_recipients', { count: info.recipients.length })),
+      h('button', { class: 'member-row add', onclick: () => addRecipientsDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_recipients'))),
+      info.recipients.map((r) => {
+        const row = h(
+          'div',
+          { class: 'member-row clickable' },
+          avatar(r.avatarId, 40, r.name, r.key),
+          h('div', { class: 'member-body' }, h('div', {}, r.name), r.about ? h('div', { class: 'info-sub' }, r.about) : null),
+        );
+        row.onclick = (e) => {
+          e.stopPropagation();
+          closeFloating();
+          placeNear(
+            h(
+              'div',
+              { class: 'menu' },
+              h('button', { onclick: () => { closeFloating(); startChatWith(r.key); } }, t('message_to', { name: r.name })),
+              h('button', { class: 'danger', onclick: () => { closeFloating(); dialog({ title: t('remove_recipient_title', { name: r.name }), text: '', confirm: t('remove'), danger: true, onConfirm: () => run({ action: 'remove', key: r.key }) }); } }, t('remove')),
+            ),
+            e.currentTarget,
+            false,
+          );
+        };
+        return row;
+      }),
+    ),
+    h('div', { class: 'info-card info-sub' }, t('broadcast_hint')),
+    h('div', { class: 'info-card' }, h('button', { class: 'info-action danger', onclick: () => deleteBroadcastDialog(c) }, icon('delete'), h('span', {}, t('delete_broadcast')))),
+  );
+}
+
+function renameBroadcastDialog(c, info) {
+  const input = h('input', { type: 'text', class: 'field', value: info.name || '', maxlength: '64', placeholder: info.autoName });
+  const save = () => {
+    overlay.remove();
+    api.rpc('broadcast', { chat: c.id, action: 'rename', name: input.value }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
+  };
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog', role: 'dialog' },
+      h('h3', {}, t('rename_broadcast')),
+      input,
+      h('p', { class: 'info-sub' }, t('broadcast_name_auto', { name: info.autoName })),
+      h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel')), h('button', { onclick: save }, t('ok'))),
+    ),
+  );
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') save();
+  };
+  overlayRoot().append(overlay);
+  input.focus();
+  input.select();
+}
+
+function deleteBroadcastDialog(c) {
+  dialog({
+    title: t('delete_broadcast_title', { name: c.title }),
+    text: t('delete_broadcast_text'),
+    confirm: t('delete_broadcast'),
+    danger: true,
+    onConfirm: () => api.rpc('broadcast', { chat: c.id, action: 'delete' }).then(() => closeChatAfterDelete(c.id)).catch((e) => toast(errorText(e))),
+  });
+}
+
+async function addRecipientsDialog(c, info) {
+  try {
+    const { contacts } = await api.rpc('contacts');
+    const inList = new Set(info.recipients.map((r) => r.key));
+    pickContacts(
+      t('add_recipients'),
+      contacts.filter((x) => !inList.has(x.key) && !x.blocked),
+      async (keys) => {
+        await api.rpc('broadcast', { chat: c.id, action: 'add', keys });
+        renderPanel();
+      },
+      t('add'),
+      { max: info.max - info.recipients.length, limit: info.max },
+    );
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
 function memberMenu(c, mm, anchor) {
   closeFloating();
   const run = (params) => api.rpc('group', { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
@@ -265,17 +388,31 @@ async function addMembersDialog(c, info) {
   }
 }
 
-/** Kontakte auswählen (Gruppe anlegen, Mitglieder hinzufügen). */
-function pickContacts(title, contacts, onDone, confirmLabel = t('add')) {
+/**
+ * Kontakte auswählen (Gruppe anlegen, Mitglieder hinzufügen, neuer Broadcast). options.max begrenzt
+ * die Auswahl, options.counter zeigt „3 von 256 ausgewählt“ (Grenze options.limit), options.hint
+ * steht über der Liste.
+ */
+function pickContacts(title, contacts, onDone, confirmLabel = t('add'), options = {}) {
   const chosen = new Set();
   let query = '';
+  const max = options.max ?? Infinity;
   const list = h('div', { class: 'pick-list' });
   const okBtn = h('button', { class: 'send', title: confirmLabel, disabled: true }, icon('check'));
+  const counter = options.counter ? h('div', { class: 'info-sub' }) : null;
   const search = h('input', { type: 'search', placeholder: t('search'), oninput: (e) => { query = e.target.value.trim().toLowerCase(); render(); } });
   const overlay = h(
     'div',
     { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
-    h('div', { class: 'dialog pick', role: 'dialog' }, h('div', { class: 'pick-head' }, h('h3', {}, title), h('button', { class: 'icon-btn', onclick: () => overlay.remove() }, icon('close'))), h('label', { class: 'search' }, icon('search'), search), list, h('div', { class: 'pick-footer on' }, h('span', { class: 'pick-names' }), okBtn)),
+    h(
+      'div',
+      { class: 'dialog pick', role: 'dialog' },
+      h('div', { class: 'pick-head' }, h('div', {}, h('h3', {}, title), counter), h('button', { class: 'icon-btn', onclick: () => overlay.remove() }, icon('close'))),
+      h('label', { class: 'search' }, icon('search'), search),
+      options.hint ? h('p', { class: 'pick-hint' }, options.hint) : null,
+      list,
+      h('div', { class: 'pick-footer on' }, h('span', { class: 'pick-names' }), okBtn),
+    ),
   );
   function render() {
     const visible = contacts.filter((x) => !query || x.name.toLowerCase().includes(query));
@@ -285,7 +422,20 @@ function pickContacts(title, contacts, onDone, confirmLabel = t('add')) {
             h(
               'label',
               { class: `pick-row${chosen.has(x.key) ? ' on' : ''}` },
-              h('input', { type: 'checkbox', checked: chosen.has(x.key), onchange: (e) => { if (e.target.checked) chosen.add(x.key); else chosen.delete(x.key); render(); } }),
+              h('input', {
+                type: 'checkbox',
+                checked: chosen.has(x.key),
+                onchange: (e) => {
+                  if (e.target.checked && chosen.size >= max) {
+                    e.target.checked = false;
+                    toast(t('broadcast_limit', { count: options.limit ?? max }));
+                    return;
+                  }
+                  if (e.target.checked) chosen.add(x.key);
+                  else chosen.delete(x.key);
+                  render();
+                },
+              }),
               avatar(x.avatarId, 40, x.name, x.key),
               h('span', { class: 'pick-title' }, x.name, x.about ? h('small', {}, x.about) : null),
             ),
@@ -293,6 +443,7 @@ function pickContacts(title, contacts, onDone, confirmLabel = t('add')) {
         : [h('div', { class: 'empty-list' }, t('no_contacts'))]),
     );
     overlay.querySelector('.pick-names').textContent = contacts.filter((x) => chosen.has(x.key)).map((x) => x.name).join(', ');
+    if (counter) counter.textContent = t('broadcast_selected', { count: chosen.size, max: options.limit ?? max });
     okBtn.disabled = chosen.size === 0;
   }
   okBtn.onclick = async () => {
@@ -475,6 +626,31 @@ async function startChatWith(key) {
   } catch (e) {
     toast(errorText(e));
   }
+}
+
+/** Neuer Broadcast: Empfänger wählen (bis 256); die Liste heißt erst einmal „N Empfänger“. */
+async function newBroadcast() {
+  closeFloating();
+  let contacts;
+  try {
+    contacts = (await api.rpc('contacts')).contacts;
+  } catch (e) {
+    toast(errorText(e));
+    return;
+  }
+  S.contacts = contacts;
+  pickContacts(
+    t('new_broadcast'),
+    contacts.filter((x) => !x.blocked),
+    async (keys) => {
+      const r = await api.rpc('broadcast', { action: 'create', keys });
+      S.sideMode = 'chats';
+      renderSidebar();
+      openChat(r.chat);
+    },
+    t('create_broadcast'),
+    { max: BROADCAST_MAX, limit: BROADCAST_MAX, counter: true, hint: t('broadcast_hint') },
+  );
 }
 
 async function newGroup() {

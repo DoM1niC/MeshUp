@@ -3483,6 +3483,17 @@ button.member-row:hover {
   margin: 0;
 }
 
+/* Hinweis über der Auswahl (neuer Broadcast: wie die Nachrichten ankommen); stärker als „.dialog p“ */
+.dialog .pick-hint {
+  margin: 0 16px 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 .dialog .search {
   margin: 0 16px 8px;
 }
