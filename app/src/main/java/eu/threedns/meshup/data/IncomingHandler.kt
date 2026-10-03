@@ -238,25 +238,35 @@ class IncomingHandler(
         }
         // Ein widerrufenes Gerät spricht nicht mehr für sein Konto.
         if (devices.isRevokedDevice(senderDevice)) return
-        // Umschläge kommen von Geräten, alles Weitere sieht das Konto dahinter (auf Hauptgeräten D0 = A).
-        val senderKey = accountOf(senderDevice)
-        // Eigenes Konto: bewusst verworfen – auch von anderen eigenen Geräten. Ab Phase 3 gleichen sie sich hier ab.
-        if (repo.identities.isMine(senderKey)) return
-        val sender = contacts.get(senderKey)
-        if (sender?.blocked == true) return
         // An dieses Gerät adressiert heißt: an das Konto.
         val recipientKey = repo.identities.local.accountFor(recipient)
         // An ein Pseudonym adressiert: nur, was zu dessen Gruppe gehört. Direktnachrichten
         // und Profile würden die anonyme Identität mit einer echten verknüpfen.
         val pseudonym = recipientKey != myKey
+        // Mehrgeräte-Hüllen gehen nur an die Hauptidentität, verschachtelt nie.
+        if ((decoded is Payload.MultiDevice || decoded is Payload.FromDevice) && pseudonym) return
+        // Umschläge kommen von Geräten, alles Weitere sieht das Konto dahinter (auf Hauptgeräten D0 = A). Ein Zweitgerät
+        // schickt in der Absender-Hülle seine Geräteliste mit: erst sie übernehmen, dann zuordnen – sonst entstünde für den
+        // Geräteschlüssel ein eigener Kontakt, und die Liste könnte das Gerät danach nicht mehr übernehmen.
+        val senderKey = DeviceEnvelopes.senderOf(devices, senderDevice, decoded) ?: run {
+            Log.w(TAG, "Inhalt von Gerät ${senderDevice.take(8)} ohne zuzuordnendes Konto – verworfen")
+            return
+        }
         // Mehrgeräte-Hülle: Der Absender hat für jedes unserer Geräte einen eigenen Umschlag versiegelt – das ist
         // unserer, der Inhalt steckt darin. (Kommt etwas ohne Hülle, hat es nur dieses Gerät; Weiterreichen an die
-        // übrigen eigenen Geräte folgt mit Phase 3.) Hüllen gehen nur an die Hauptidentität, verschachtelt nie.
-        if (decoded is Payload.MultiDevice && pseudonym) return
+        // übrigen eigenen Geräte folgt mit Phase 3.)
         val content = DeviceEnvelopes.unwrap(decoded) ?: run {
             Log.w(TAG, "Unlesbarer Inhalt in Mehrgeräte-Hülle von ${senderDevice.take(8)}")
             return
         }
+        // Eigenes Konto (andere eigene Geräte): Geräteliste und Abmeldung eines Zweitgeräts; alles Übrige bleibt bewusst
+        // verworfen – ab Phase 3 gleichen sich die eigenen Geräte hier ab (DeviceLists.onOwnDevicePayload).
+        if (repo.identities.isMine(senderKey)) {
+            if (!pseudonym) devices.onOwnDevicePayload(senderDevice, content)
+            return
+        }
+        val sender = contacts.get(senderKey)
+        if (sender?.blocked == true) return
         when (content) {
             is Payload.Message -> if (!pseudonym || content.groupId != null) onMessage(senderKey, content, recipientKey)
             is Payload.ReadReceipt -> onReadReceipt(senderKey, content)
@@ -283,7 +293,8 @@ class IncomingHandler(
             is Payload.SosReply -> if (!pseudonym) sos()?.onReply(senderKey, content)
             // Geräteliste des Absender-Kontos: prüfen und übernehmen (nur zwischen Hauptidentitäten).
             is Payload.DeviceList -> if (!pseudonym) devices.receive(senderDevice, content.signed())
-            is Payload.MultiDevice -> Unit
+            // Hüllen sind ausgepackt; abmelden kann sich nur ein eigenes Gerät (oben).
+            is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave -> Unit
         }
     }
 

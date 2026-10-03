@@ -299,6 +299,37 @@ sealed class Payload {
     @Serializable
     @SerialName("md")
     data class MultiDevice(val listVersion: Long, @ByteString val inner: ByteArray) : Payload()
+
+    /**
+     * Mehrgeräte: Absender-Hülle eines Zweitgeräts. Der Absender-Schlüssel des Umschlags ist ein Geräteschlüssel, nicht
+     * das Konto; [listBody]/[listSig] ist die signierte Geräteliste seines Kontos (mit diesem Gerät), solange der
+     * Empfänger sie nicht bestätigt hat. Der Empfänger übernimmt erst die Liste und ordnet dann den Inhalt dem Konto zu –
+     * auch wenn dieser Umschlag vor jeder anderen Nachricht ankommt. Ohne Liste und ohne bekannte Zuordnung verwirft er
+     * den Inhalt, statt einen Kontakt für den Geräteschlüssel anzulegen.
+     *
+     * [listVersion] und [inner] wie in [MultiDevice] (Version der Liste des Empfängers, für die je Gerät versiegelt
+     * wurde; 0 = ein Umschlag an das Konto), [senderVersion] = Version der Liste des Absenders. Ältere Versionen – auch
+     * Phase 1 – kennen den Typ nicht und verwerfen ihn still: Sie erreicht ein Zweitgerät über das Hauptgerät (Phase 3).
+     */
+    @Serializable
+    @SerialName("mdd")
+    data class FromDevice(
+        val listVersion: Long,
+        @ByteString val inner: ByteArray,
+        val senderVersion: Long,
+        @ByteString val listBody: ByteArray? = null,
+        @ByteString val listSig: ByteArray? = null,
+    ) : Payload() {
+        fun senderList(): SignedDeviceList? = if (listBody != null && listSig != null) SignedDeviceList(listBody, listSig) else null
+    }
+
+    /**
+     * Mehrgeräte: Ein Zweitgerät meldet sich bei seinem Hauptgerät ab (Absender = sein Geräteschlüssel). Das Hauptgerät
+     * entfernt es daraufhin aus der Geräteliste – ein Widerruf, der dauerhaft gilt. Ältere Versionen kennen den Typ nicht.
+     */
+    @Serializable
+    @SerialName("devices-leave")
+    data class DeviceLeave(val at: Long) : Payload()
 }
 
 /** Medium einer „Einmal ansehen“-Nachricht: genau eins von Foto, Sprachnachricht oder Video (Manifest ohne Vorschaubild). */

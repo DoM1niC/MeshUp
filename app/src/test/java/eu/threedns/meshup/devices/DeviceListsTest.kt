@@ -28,56 +28,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Speicher wie die Datenbank, nur im RAM – mit denselben Regeln (Geräteschlüssel als Primärschlüssel, IGNORE). */
-private class MemoryStore : DeviceListStore {
-    val lists = HashMap<String, DeviceListEntity>()
-    val devices = MutableStateFlow<Map<String, DeviceEntity>>(emptyMap())
-    val revoked = HashMap<Pair<String, String>, RevokedDeviceEntity>()
-    val shares = HashMap<String, DeviceListShareEntity>()
-
-    /** Kontakte: Schlüssel → blockiert. */
-    val contacts = HashMap<String, Boolean>()
-    val envelopes = HashSet<String>()
-
-    override suspend fun list(account: String) = lists[account]
-    override suspend fun allLists() = lists.values.toList()
-    override suspend fun allDevices() = devices.value.values.toList()
-    override suspend fun devicesOf(account: String) = devices.value.values.filter { it.accountKey == account }
-    override suspend fun revokedOf(account: String) = revoked.values.filter { it.accountKey == account }.map { it.deviceKey }
-    override suspend fun revokedDevices() = revoked.values.filter { it.wasDevice }.map { it.deviceKey }
-    override suspend fun ownerOf(key: String) =
-        devices.value[key]?.accountKey ?: revoked.values.firstOrNull { it.deviceKey == key && it.wasDevice }?.accountKey
-
-    override suspend fun replace(list: DeviceListEntity, devices: List<DeviceEntity>, revoked: List<RevokedDeviceEntity>) {
-        lists[list.accountKey] = list
-        val map = this.devices.value.filterValues { it.accountKey != list.accountKey }.toMutableMap()
-        devices.forEach { map.putIfAbsent(it.deviceKey, it) }
-        this.devices.value = map
-        revoked.forEach { this.revoked.putIfAbsent(it.accountKey to it.deviceKey, it) }
-    }
-
-    override suspend fun share(account: String) = shares[account]
-    override suspend fun upsertShare(share: DeviceListShareEntity) {
-        shares[share.accountKey] = share
-    }
-
-    override suspend fun confirmEnvelope(envelopeId: String): Int {
-        val hit = shares.values.filter { it.envelopeId == envelopeId }
-        hit.forEach { shares[it.accountKey] = it.copy(ackedVersion = maxOf(it.ackedVersion, it.sentVersion), envelopeId = null) }
-        return hit.size
-    }
-
-    override suspend fun contactBlocked(account: String) = contacts[account]
-    override suspend fun envelopeExists(id: String) = id in envelopes
-    override fun observeDevices(account: String): Flow<List<DeviceEntity>> =
-        devices.map { map -> map.values.filter { it.accountKey == account } }
-}
-
 /** Gerätelisten im Zusammenspiel: eigene Liste, Anfragen über die Verbindung, Empfang, Zuordnung, Verteilen. */
 class DeviceListsTest {
     private val me = KeyPair.generate()
     private val local = LocalIdentity.primary(me)
-    private val store = MemoryStore()
+    private val store = MemoryDeviceListStore()
     private var now = 1_000_000L
     private val sent = mutableListOf<Triple<String, Int, ByteArray>>()
     private val scope = CoroutineScope(Dispatchers.Unconfined)

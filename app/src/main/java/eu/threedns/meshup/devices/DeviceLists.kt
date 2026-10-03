@@ -1,6 +1,7 @@
 package eu.threedns.meshup.devices
 
 import android.util.Log
+import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.LocalIdentity
 import eu.threedns.meshup.data.db.DeviceEntity
@@ -10,12 +11,20 @@ import eu.threedns.meshup.data.db.RevokedDeviceEntity
 import eu.threedns.meshup.mesh.DeviceListHandler
 import eu.threedns.meshup.mesh.link.FrameType
 import eu.threedns.meshup.mesh.protocol.DeviceEntry
+import eu.threedns.meshup.mesh.protocol.DeviceKind
 import eu.threedns.meshup.mesh.protocol.DeviceListBody
 import eu.threedns.meshup.mesh.protocol.DeviceListCodec
 import eu.threedns.meshup.mesh.protocol.Hello
+import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.SignedDeviceList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -28,6 +37,8 @@ interface DeviceListStore {
     suspend fun allLists(): List<DeviceListEntity>
     suspend fun allDevices(): List<DeviceEntity>
     suspend fun devicesOf(account: String): List<DeviceEntity>
+
+    /** Widerrufe eines Kontos, die neuesten zuerst. */
     suspend fun revokedOf(account: String): List<String>
 
     /** Widerrufene Schlüssel, die hier als Gerät ihres Kontos bekannt waren. */
@@ -53,13 +64,17 @@ interface DeviceListStore {
 }
 
 /**
- * Gerätelisten (Mehrgeräte Phase 1): die eigene veröffentlichen, die der Kontakte prüfen und speichern,
- * Geräteschlüssel ihrem Konto zuordnen und sagen, an welche Geräte ein Inhalt geht.
+ * Gerätelisten (Mehrgeräte): die eigene veröffentlichen und – auf dem Hauptgerät – ändern, die der Kontakte prüfen und
+ * speichern, Geräteschlüssel ihrem Konto zuordnen und sagen, an welche Geräte ein Inhalt geht.
  *
  * Verteilen: Das Hello nennt die Version der eigenen Liste ([ownVersion]); wer eine ältere hat, fragt über die
  * Verbindung nach ([FrameType.DEVICES_REQUEST]) und bekommt sie nur als Kontakt oder Gruppenmitglied
- * (Entscheidung 10). Zusätzlich geht sie in Umschlägen mit ([pendingFor], siehe data.Outbox), bis die
- * Zustellquittung sie bestätigt.
+ * (Entscheidung 10) – oder als eigenes Gerät. Zusätzlich geht sie in Umschlägen mit ([pendingFor], siehe data.Outbox),
+ * bis die Zustellquittung sie bestätigt; ein Zweitgerät legt sie seinen Umschlägen in der Absender-Hülle bei
+ * ([senderListFor]).
+ *
+ * Eigene Liste (Phase 2): Nur das Hauptgerät signiert sie ([addDevice], [removeDevice]). Zweitgeräte übernehmen neuere
+ * Versionen von eigenen Geräten ([receive]); nennt die Liste dieses Gerät nicht mehr, ist es entfernt ([removed]).
  *
  * Auf dem einzigen Gerät steht nur D0 = A als Hauptgerät in der Liste – Zustellung und Zuordnung bleiben dann
  * genau wie vor den Mehrgeräten.
@@ -88,10 +103,30 @@ class DeviceLists(
     /** Wann ein Gerät zuletzt unsere Liste über die Verbindung bekam (gegen Dauerfragen). */
     private val served = ConcurrentHashMap<String, Long>()
 
-    /** Die eigene, signierte Liste (nur auf dem Hauptgerät vorhanden). */
+    /** Die eigene, signierte Liste: auf dem Hauptgerät selbst signiert, auf einem Zweitgerät übernommen. */
     @Volatile
     var own: VerifiedDeviceList? = null
         private set
+
+    private val _removed = MutableStateFlow(false)
+
+    /**
+     * Zweitgerät: Die eigene Liste nennt dieses Gerät nicht mehr – das Hauptgerät hat es entfernt. Es spricht dann für
+     * niemanden mehr; die App bietet an, die Kontodaten zu löschen.
+     */
+    val removed: StateFlow<Boolean> = _removed.asStateFlow()
+
+    /**
+     * Die eigene Liste hat sich geändert (Hauptgerät: Gerät hinzugefügt oder entfernt; [dropped] = eben entfernte Geräte).
+     * Die App verteilt sie dann an Kontakte, Gruppenmitglieder und die eigenen Geräte (siehe DeviceListDistribution).
+     */
+    @Volatile
+    var onOwnListChanged: ((VerifiedDeviceList, Set<String>) -> Unit)? = null
+
+    private val _delivered = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
+    /** Zustellquittungen eigener Umschläge (Envelope-IDs) – etwa für die Abmeldung eines Zweitgeräts. */
+    val delivered: SharedFlow<String> = _delivered.asSharedFlow()
 
     /** Version der eigenen Liste fürs Hello; 0 = keine. */
     fun ownVersion(): Long = own?.version ?: 0
@@ -107,6 +142,7 @@ class DeviceLists(
         revoked.clear()
         revoked += store.revokedDevices()
         own = store.list(local.accountId)?.let { stored(it) }
+        updateRemoved()
     }
 
     /**
@@ -143,10 +179,18 @@ class DeviceLists(
     /** Von seinem Konto widerrufenes Gerät – was es schickt, gilt nicht mehr. */
     fun isRevokedDevice(key: String): Boolean = key in revoked && !accounts.containsKey(key)
 
+    /** Ein (wirksames) Gerät des eigenen Kontos, auch dieses selbst. */
+    fun isOwnDevice(key: String): Boolean = accounts[key] == local.accountId
+
+    /** Wirksame Geräte des eigenen Kontos laut eigener Liste. */
+    fun ownDevices(): List<ListedDevice> = lists[local.accountId]?.second.orEmpty()
+
     /** An welche Geräte ein Inhalt für [account] geht. Ohne geprüfte Liste oder mit nur D0 = A: ein Umschlag wie bisher. */
     fun targetsFor(account: String): DeliveryTargets {
         val (version, devices) = lists[account] ?: return DeliveryTargets.single(account)
-        return DeliveryTargets.of(account, devices, version)
+        // An das eigene Konto (etwa die Abmeldung eines Zweitgeräts): an die anderen eigenen Geräte, nie an dieses selbst.
+        val others = if (account == local.accountId) devices.filter { it.key != local.deviceId } else devices
+        return DeliveryTargets.of(account, others, version)
     }
 
     /** Version der gespeicherten Liste eines Kontos, 0 = keine. */
@@ -161,8 +205,7 @@ class DeviceLists(
      */
     suspend fun receive(fromDevice: String, signed: SignedDeviceList): Boolean = lock.withLock {
         val claimed = DeviceListCodec.decodeBody(signed.body)?.account?.takeIf { it.size == 32 }?.toHex() ?: return@withLock false
-        // Die eigene Liste kommt nicht von außen (von eigenen Zweitgeräten erst mit Phase 2).
-        if (claimed == local.accountId) return@withLock false
+        if (claimed == local.accountId) return@withLock receiveOwn(fromDevice, signed)
         if (store.contactBlocked(claimed) == true) return@withLock false
         val list = when (val check = DeviceListRules.check(claimed, signed)) {
             is DeviceListRules.Check.Valid -> check.list
@@ -176,10 +219,61 @@ class DeviceLists(
             Log.w(TAG, "Geräteliste von ${claimed.take(8)} kam von fremdem Gerät ${fromDevice.take(8)}")
             return@withLock false
         }
-        apply(list)
+        apply(list) != null
     }
 
-    private suspend fun apply(list: VerifiedDeviceList): Boolean {
+    /**
+     * Die eigene Liste von außen. Das Hauptgerät signiert sie selbst und nimmt keine an (eine höhere Version hieße: ein
+     * zweites Hauptgerät, Risiko R8). Ein Zweitgerät übernimmt neuere Versionen von eigenen Geräten – auch vom
+     * Hauptgerät selbst (D0 = A) und von Geräten, die erst die neue Liste nennt.
+     */
+    private suspend fun receiveOwn(fromDevice: String, signed: SignedDeviceList): Boolean {
+        if (local.isPrimary) {
+            val version = DeviceListCodec.decodeBody(signed.body)?.version ?: 0
+            if (version > ownVersion()) Log.w(TAG, "Eigene Geräteliste Version $version von ${fromDevice.take(8)} ignoriert – sie signiert nur dieses Hauptgerät")
+            return false
+        }
+        val list = when (val check = DeviceListRules.check(local.accountId, signed)) {
+            is DeviceListRules.Check.Valid -> check.list
+            is DeviceListRules.Check.Invalid -> {
+                Log.w(TAG, "Eigene Geräteliste von ${fromDevice.take(8)} abgelehnt: ${check.reason}")
+                return false
+            }
+        }
+        val sender = fromDevice == local.accountId || fromDevice == local.deviceId || isOwnDevice(fromDevice) ||
+            list.devices.any { it.key == fromDevice }
+        if (!sender) {
+            Log.w(TAG, "Eigene Geräteliste kam von fremdem Gerät ${fromDevice.take(8)}")
+            return false
+        }
+        if (apply(list) == null) return false
+        own = list
+        updateRemoved()
+        if (_removed.value) Log.w(TAG, "Dieses Gerät steht nicht mehr in der Liste des Kontos (Version ${list.version}) – entfernt")
+        return true
+    }
+
+    /**
+     * Zweitgerät nach dem Koppeln: die vom Hauptgerät signierte Liste mit diesem Gerät übernehmen (kam über die
+     * Kopplung, nicht von außen). true = übernommen bzw. schon bekannt.
+     */
+    suspend fun adoptOwn(signed: SignedDeviceList): Boolean = lock.withLock {
+        val list = (DeviceListRules.check(local.accountId, signed) as? DeviceListRules.Check.Valid)?.list ?: return@withLock false
+        if (list.devices.none { it.key == local.deviceId }) return@withLock false
+        val current = own
+        if (current != null && current.version == list.version && current.signed.body.contentEquals(list.signed.body)) {
+            updateRemoved()
+            return@withLock true
+        }
+        if (apply(list) == null) return@withLock false
+        own = list
+        updateRemoved()
+        Log.i(TAG, "Eigene Geräteliste Version ${list.version} vom Hauptgerät übernommen (${list.devices.size} Geräte)")
+        true
+    }
+
+    /** Entscheidung über eine geprüfte Liste und – bei Übernahme – gespeichert. null = nicht übernommen. */
+    private suspend fun apply(list: VerifiedDeviceList): DeviceListRules.Decision? {
         val account = list.account
         val current = store.list(account)?.let { stored(it) }
         val before = store.devicesOf(account).map { it.deviceKey }.toSet()
@@ -191,13 +285,13 @@ class DeviceLists(
                 val wasDevice = decision.newlyRevoked.filter { it in before }.toSet()
                 save(list, decision.devices, decision.newlyRevoked, wasDevice)
                 Log.i(TAG, "Geräteliste von ${account.take(8)} übernommen: Version ${list.version}, ${decision.devices.size} Gerät(e)")
-                true
+                decision
             }
             is DeviceListRules.Decision.Conflict -> {
                 Log.w(TAG, "Geräteliste von ${account.take(8)} nicht übernommen: ${decision.reason}")
-                false
+                null
             }
-            else -> false
+            else -> null
         }
     }
 
@@ -233,19 +327,144 @@ class DeviceLists(
         )
     }
 
+    /** Zweitgerät mit eigener Liste, die es nicht (mehr) nennt: entfernt. */
+    private fun updateRemoved() {
+        val mine = own
+        _removed.value = !local.isPrimary && mine != null && ownDevices().none { it.key == local.deviceId }
+    }
+
+    // ---------------------------------------------------------------- Eigene Liste ändern (Hauptgerät)
+
+    /** Ergebnis von [addDevice]. */
+    sealed interface Change {
+        /** Neue (oder schon gültige) Liste mit dem Gerät; [added] = eben neu signiert. */
+        data class Done(val list: VerifiedDeviceList, val added: Boolean) : Change
+
+        /** Nicht aufgenommen, [reason] wie PairProtocol.Reason. */
+        data class Refused(val reason: Int) : Change
+    }
+
+    /**
+     * Hauptgerät: Gerät [key] mit seiner Zustimmung [proof] in die eigene Liste aufnehmen – eine neue Version, signiert
+     * mit dem Kontoschlüssel. Steht es schon darin (erneuter Versuch einer Kopplung), bleibt die Liste, wie sie ist.
+     * Abgelehnt werden widerrufene Schlüssel (ein Widerruf gilt dauerhaft: neu koppeln heißt neuer Schlüssel), Schlüssel
+     * anderer Konten und mehr als 4 Handys/Tablets bzw. 2 Computer.
+     */
+    suspend fun addDevice(key: String, kind: Int, proof: ByteArray): Change = lock.withLock {
+        val account = local.account ?: return@withLock Change.Refused(PairProtocol.Reason.NOT_PRIMARY)
+        val current = own ?: return@withLock Change.Refused(PairProtocol.Reason.FAILED)
+        if (current.devices.any { it.key == key }) return@withLock Change.Done(current, added = false)
+        refusal(key, kind, proof)?.let { return@withLock Change.Refused(it) }
+        val body = DeviceListCodec.decodeBody(current.signed.body) ?: return@withLock Change.Refused(PairProtocol.Reason.FAILED)
+        val now = clock()
+        val entry = DeviceEntry(key.hexToBytes(), kind, 0, now, proof)
+        val next = body.copy(version = current.version + 1, issuedAt = now, devices = body.devices + entry)
+        val list = signOwn(account.privateKey, next) ?: return@withLock Change.Refused(PairProtocol.Reason.FAILED)
+        Log.i(TAG, "Gerät ${key.take(8)} hinzugefügt: eigene Liste Version ${list.version}")
+        onOwnListChanged?.invoke(list, emptySet())
+        Change.Done(list, added = true)
+    }
+
+    /** Lässt sich [key] aufnehmen? null = ja, sonst der Grund (PairProtocol.Reason). Ohne Änderung an der Liste. */
+    suspend fun refusal(key: String, kind: Int, proof: ByteArray?): Int? {
+        if (local.account == null) return PairProtocol.Reason.NOT_PRIMARY
+        val current = own ?: return PairProtocol.Reason.FAILED
+        if (current.devices.any { it.key == key }) return null
+        if (key == local.accountId || key.length != 64) return PairProtocol.Reason.FAILED
+        if (key in store.revokedOf(local.accountId)) return PairProtocol.Reason.REVOKED
+        val owner = ownerOf(key)
+        if (owner != null && owner != local.accountId) return PairProtocol.Reason.FOREIGN
+        if (proof != null && !DeviceListCodec.verifyProof(key.hexToBytes(), local.accountKey, proof)) return PairProtocol.Reason.BAD_PROOF
+        val desktop = kind == DeviceKind.DESKTOP
+        val same = current.devices.count { it.desktop == desktop }
+        if (same >= if (desktop) DeviceListRules.MAX_DESKTOP else DeviceListRules.MAX_HANDHELD) return PairProtocol.Reason.LIMIT
+        return null
+    }
+
+    /**
+     * Hauptgerät: Gerät [key] entfernen – neue Version ohne das Gerät, sein Schlüssel unter den Widerrufen (die neuesten
+     * 32). Danach spricht es für niemanden mehr; erneut koppeln geht nur mit einem frischen Schlüssel. null = nichts
+     * geändert (kein Hauptgerät, unbekanntes Gerät, das Hauptgerät selbst).
+     */
+    suspend fun removeDevice(key: String): VerifiedDeviceList? = lock.withLock {
+        val account = local.account ?: return@withLock null
+        val current = own ?: return@withLock null
+        if (key == local.accountId || key == local.deviceId) return@withLock null
+        val body = DeviceListCodec.decodeBody(current.signed.body) ?: return@withLock null
+        if (body.devices.none { it.key.toHex() == key }) return@withLock null
+        val revokedKeys = (listOf(key) + store.revokedOf(local.accountId) + body.revoked.map { it.toHex() }).distinct().take(DeviceListRules.MAX_REVOKED)
+        val next = body.copy(
+            version = current.version + 1,
+            issuedAt = clock(),
+            devices = body.devices.filter { it.key.toHex() != key },
+            revoked = revokedKeys.map { it.hexToBytes() },
+        )
+        val list = signOwn(account.privateKey, next) ?: return@withLock null
+        Log.i(TAG, "Gerät ${key.take(8)} entfernt: eigene Liste Version ${list.version}")
+        onOwnListChanged?.invoke(list, setOf(key))
+        list
+    }
+
+    /** Signiert, prüft und speichert eine neue Version der eigenen Liste. */
+    private suspend fun signOwn(accountPrivateKey: ByteArray, body: DeviceListBody): VerifiedDeviceList? {
+        val signed = DeviceListCodec.sign(accountPrivateKey, body)
+        val list = when (val check = DeviceListRules.check(local.accountId, signed)) {
+            is DeviceListRules.Check.Valid -> check.list
+            is DeviceListRules.Check.Invalid -> {
+                Log.e(TAG, "Eigene Geräteliste ungültig: ${check.reason}")
+                return null
+            }
+        }
+        if (apply(list) == null) return null
+        own = list
+        return list
+    }
+
+    // ---------------------------------------------------------------- Von eigenen Geräten
+
+    /**
+     * Inhalt von einem anderen eigenen Gerät (Umschlag, Absender gehört zum eigenen Konto). Phase 2 kennt nur die
+     * Geräteliste und die Abmeldung eines Zweitgeräts; den übrigen Abgleich (eigene Nachrichten, Lesestatus …) bringt
+     * Phase 3 hierher.
+     */
+    suspend fun onOwnDevicePayload(fromDevice: String, payload: Payload?) {
+        when (payload) {
+            is Payload.DeviceList -> receive(fromDevice, payload.signed())
+            // Ein Zweitgerät meldet sich ab: nur das Hauptgerät kann es entfernen, nur das Gerät selbst darf darum bitten.
+            is Payload.DeviceLeave -> if (local.isPrimary && isOwnDevice(fromDevice) && fromDevice != local.deviceId) {
+                Log.i(TAG, "Gerät ${fromDevice.take(8)} meldet sich ab")
+                removeDevice(fromDevice)
+            }
+            else -> Unit
+        }
+    }
+
     // ---------------------------------------------------------------- Verteilen
 
     /**
      * Eigene Liste für [account], wenn sie mit dem nächsten Umschlag mitgehen soll: Kontakt (nicht blockiert), hat
-     * die aktuelle Version noch nicht bestätigt, und kein Umschlag mit ihr ist mehr unterwegs.
+     * die aktuelle Version noch nicht bestätigt, und kein Umschlag mit ihr ist mehr unterwegs. Nur das Hauptgerät
+     * schickt sie so; ein Zweitgerät legt sie seinen Umschlägen bei ([senderListFor]).
      */
     suspend fun pendingFor(account: String): VerifiedDeviceList? {
+        if (!local.isPrimary) return null
         val mine = own ?: return null
         if (account == local.accountId || store.contactBlocked(account) != false) return null
         val share = store.share(account)
         if (share != null && share.ackedVersion >= mine.version) return null
         if (share != null && share.sentVersion >= mine.version && share.envelopeId != null && store.envelopeExists(share.envelopeId)) return null
         return mine
+    }
+
+    /**
+     * Zweitgerät: die eigene Liste für die Absender-Hülle an [account] – solange er die aktuelle Version nicht bestätigt
+     * hat, in jedem Umschlag (jeder kann zuerst ankommen). null auf dem Hauptgerät, ohne Liste oder wenn sie bestätigt ist.
+     */
+    suspend fun senderListFor(account: String): VerifiedDeviceList? {
+        if (local.isPrimary || account == local.accountId) return null
+        val mine = own ?: return null
+        val share = store.share(account)
+        return mine.takeIf { share == null || share.ackedVersion < mine.version }
     }
 
     /** Liste in Version [version] ist im Umschlag [envelopeId] an [account] unterwegs. */
@@ -257,11 +476,27 @@ class DeviceLists(
     /** Zustellquittung – trug der Umschlag die eigene Liste, hat der Kontakt sie jetzt. */
     suspend fun onEnvelopeDelivered(envelopeId: String) {
         store.confirmEnvelope(envelopeId)
+        _delivered.tryEmit(envelopeId)
     }
 
     private suspend fun markAcked(account: String, version: Long) {
         val share = store.share(account) ?: DeviceListShareEntity(account)
         if (share.ackedVersion < version) store.upsertShare(share.copy(ackedVersion = version))
+    }
+
+    /**
+     * Eigene Liste gleich an ein verbundenes Gerät (nach einer Änderung): an Kontakte und Gruppenmitglieder, an eigene
+     * Geräte und an eben entfernte – die erfahren so, dass sie nicht mehr dazugehören. true = gesendet.
+     */
+    suspend fun pushTo(peerKey: String, dropped: Set<String> = emptySet()): Boolean {
+        val mine = own ?: return false
+        val account = accountOf(peerKey)
+        val ownDevice = account == local.accountId || peerKey in dropped
+        if (!ownDevice && store.contactBlocked(account) != false) return false
+        if (!send(peerKey, FrameType.DEVICES, DeviceListCodec.encode(mine.signed))) return false
+        served[peerKey] = clock()
+        if (!ownDevice) markAcked(account, mine.version)
+        return true
     }
 
     // ---------------------------------------------------------------- Verbindungen
@@ -275,14 +510,41 @@ class DeviceLists(
         scope.launch { frame(peerKey, type, body) }
     }
 
-    /** Hello nennt eine neuere Liste als die gespeicherte: anfragen (nur bei Kontakten). */
+    /**
+     * Hello nennt eine neuere Liste als die gespeicherte: anfragen (nur bei Kontakten und eigenen Geräten). Ein
+     * Zweitgerät nennt sein Konto im Hello ([Hello.account]) – so fragt man auch bei einem noch unbekannten Gerät die
+     * Liste des Kontos an; zugeordnet wird es erst, wenn sie es nennt.
+     */
     suspend fun linkUp(peerKey: String, hello: Hello) {
         if (!hello.supports(Hello.FEATURE_DEVICE_LISTS)) return
-        val account = accountOf(peerKey)
-        if (account == local.accountId || store.contactBlocked(account) != false) return
+        val claimed = hello.account?.takeIf { it.size == 32 }?.toHex()
+        val known = accountOf(peerKey)
+        val account = if (known != peerKey) known else claimed ?: peerKey
+        if (account == local.accountId) {
+            ownLinkUp(peerKey, hello)
+            return
+        }
+        if (store.contactBlocked(account) != false) return
         if (hello.devices > versionOf(account)) {
             Log.i(TAG, "Geräteliste von ${account.take(8)} angefragt (Version ${hello.devices}, gespeichert ${versionOf(account)})")
             send(peerKey, FrameType.DEVICES_REQUEST, ByteArray(0))
+        }
+    }
+
+    /**
+     * Verbunden mit einem (früheren) eigenen Gerät: Die ältere Seite holt die neuere Liste. Ein Zweitgerät fragt nach,
+     * das Hauptgerät schickt sie von sich aus – auch an eben entfernte Geräte, die sonst nie erführen, dass sie raus sind.
+     */
+    private suspend fun ownLinkUp(peerKey: String, hello: Hello) {
+        val mine = ownVersion()
+        when {
+            hello.devices > mine && !local.isPrimary -> {
+                Log.i(TAG, "Eigene Geräteliste von ${peerKey.take(8)} angefragt (Version ${hello.devices}, hier $mine)")
+                send(peerKey, FrameType.DEVICES_REQUEST, ByteArray(0))
+            }
+            hello.devices < mine && (isOwnDevice(peerKey) || peerKey in store.revokedOf(local.accountId)) -> {
+                if (pushTo(peerKey, dropped = setOf(peerKey))) Log.i(TAG, "Eigene Geräteliste Version $mine an eigenes Gerät ${peerKey.take(8)}")
+            }
         }
     }
 
@@ -293,18 +555,22 @@ class DeviceLists(
         }
     }
 
-    /** Eigene Liste an ein verbundenes Gerät – nur an Kontakte und Gruppenmitglieder, höchstens alle 30 s. */
+    /**
+     * Eigene Liste an ein verbundenes Gerät – nur an Kontakte und Gruppenmitglieder sowie an (frühere) eigene Geräte,
+     * höchstens alle 30 s.
+     */
     private suspend fun serve(peerKey: String) {
         val mine = own ?: return
         val account = accountOf(peerKey)
-        if (account == local.accountId || store.contactBlocked(account) != false) return
+        val ownDevice = account == local.accountId || peerKey in store.revokedOf(local.accountId)
+        if (!ownDevice && store.contactBlocked(account) != false) return
         val now = clock()
         val last = served[peerKey]
         if (last != null && now - last in 0 until SERVE_INTERVAL_MS) return
         served[peerKey] = now
         if (send(peerKey, FrameType.DEVICES, DeviceListCodec.encode(mine.signed))) {
             Log.i(TAG, "Eigene Geräteliste an ${account.take(8)} geliefert")
-            markAcked(account, mine.version)
+            if (!ownDevice) markAcked(account, mine.version)
         }
     }
 

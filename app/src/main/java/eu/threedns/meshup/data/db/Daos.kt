@@ -234,6 +234,13 @@ interface GroupDao {
     @Query("SELECT * FROM group_members WHERE groupId = :groupId")
     suspend fun members(groupId: String): List<GroupMemberEntity>
 
+    /** Mitglieder aller Gruppen, in denen man mit der Hauptidentität noch ist – für die eigene Geräteliste (Mehrgeräte). */
+    @Query(
+        "SELECT DISTINCT memberKey FROM group_members WHERE anonymous = 0 AND groupId IN " +
+            "(SELECT id FROM conversations WHERE type = 1 AND active = 1 AND selfKey IS NULL)",
+    )
+    suspend fun activeMemberKeys(): List<String>
+
     @Upsert
     suspend fun upsertAll(members: List<GroupMemberEntity>)
 
@@ -1042,7 +1049,8 @@ interface DeviceListDao {
     @Query("SELECT * FROM devices WHERE accountKey = :account")
     fun observeDevices(account: String): Flow<List<DeviceEntity>>
 
-    @Query("SELECT deviceKey FROM revoked_devices WHERE accountKey = :account")
+    /** Widerrufe eines Kontos, die neuesten zuerst (die eigene Liste führt nur die letzten 32). */
+    @Query("SELECT deviceKey FROM revoked_devices WHERE accountKey = :account ORDER BY revokedAt DESC")
     suspend fun revokedOf(account: String): List<String>
 
     /** Widerrufene Schlüssel, die hier als Gerät ihres Kontos bekannt waren – sie sprechen für niemanden mehr. */

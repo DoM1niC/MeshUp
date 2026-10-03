@@ -2,14 +2,35 @@ package eu.threedns.meshup.devices
 
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.mesh.protocol.SignedDeviceList
 
-/** Mehrgeräte-Hülle: was beim Versiegeln an welches Gerät geht und wie der Empfänger es auspackt. */
+/** Mehrgeräte-Hüllen: was beim Versiegeln an welches Gerät geht und wie der Empfänger es auspackt. */
 object DeviceEnvelopes {
     /**
-     * Inhalt [payload] (kodiert) für [targets]: ohne Mehrgeräte genau dieser Inhalt in einem Umschlag an das Konto –
-     * dieselben Bytes wie vor den Mehrgeräten –, sonst für jedes Gerät die Hülle mit der Listenversion.
+     * Absender ist ein Zweitgerät: Version seiner Liste ([version]) und – bis der Empfänger sie bestätigt hat – die
+     * Liste selbst ([list]).
      */
-    fun plan(targets: DeliveryTargets, payload: ByteArray): List<Pair<String, ByteArray>> {
+    class Sender(val version: Long, val list: SignedDeviceList?)
+
+    /**
+     * Inhalt [payload] (kodiert) für [targets]: ohne Mehrgeräte genau dieser Inhalt in einem Umschlag an das Konto –
+     * dieselben Bytes wie vor den Mehrgeräten –, sonst für jedes Gerät die Hülle mit der Listenversion. Von einem
+     * Zweitgerät ([sender]) geht immer die Absender-Hülle [Payload.FromDevice], auch an Konten mit nur einem Gerät:
+     * Ältere Versionen verwerfen sie, statt den Geräteschlüssel für einen neuen Kontakt zu halten.
+     */
+    fun plan(targets: DeliveryTargets, payload: ByteArray, sender: Sender? = null): List<Pair<String, ByteArray>> {
+        if (sender != null) {
+            val hull = Codec.encodePayload(
+                Payload.FromDevice(
+                    listVersion = if (targets.single) 0 else targets.listVersion,
+                    inner = payload,
+                    senderVersion = sender.version,
+                    listBody = sender.list?.body,
+                    listSig = sender.list?.sig,
+                ),
+            )
+            return targets.keys.map { it to hull }
+        }
         if (targets.single) return listOf(targets.account to payload)
         val hull = Codec.encodePayload(Payload.MultiDevice(targets.listVersion, payload))
         return targets.keys.map { it to hull }
@@ -20,8 +41,24 @@ object DeviceEnvelopes {
      * Typ einer späteren Version) oder wieder eine Hülle.
      */
     fun unwrap(decoded: Payload): Payload? {
-        if (decoded !is Payload.MultiDevice) return decoded
-        val inner = runCatching { Codec.decodePayload(decoded.inner) }.getOrNull() ?: return null
-        return inner.takeIf { it !is Payload.MultiDevice }
+        val inner = when (decoded) {
+            is Payload.MultiDevice -> decoded.inner
+            is Payload.FromDevice -> decoded.inner
+            else -> return decoded
+        }
+        val content = runCatching { Codec.decodePayload(inner) }.getOrNull() ?: return null
+        return content.takeIf { it !is Payload.MultiDevice && it !is Payload.FromDevice }
+    }
+
+    /**
+     * Wem gehört der Inhalt von [senderDevice]? Bei einer Absender-Hülle erst die mitgeschickte Liste übernehmen, dann
+     * zuordnen; lässt sich das Gerät keinem Konto zuordnen, null (verwerfen) – nie den Geräteschlüssel als eigenes Konto
+     * behandeln. Ohne Hülle wie bisher: bekannte Geräte gehören ihrem Konto, alles andere ist es selbst.
+     */
+    suspend fun senderOf(lists: DeviceLists, senderDevice: String, decoded: Payload): String? {
+        if (decoded !is Payload.FromDevice) return lists.accountOf(senderDevice)
+        decoded.senderList()?.let { lists.receive(senderDevice, it) }
+        val account = lists.accountOf(senderDevice)
+        return account.takeIf { it != senderDevice }
     }
 }

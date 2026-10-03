@@ -50,10 +50,17 @@ class Outbox(
         sender: KeyPair = device,
         ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
     ): List<String> {
-        val targets = if (sender === device) deviceLists.targetsFor(recipientKey) else DeliveryTargets.single(recipientKey)
-        return DeviceEnvelopes.plan(targets, Codec.encodePayload(payload)).map { (deviceKey, bytes) ->
+        val own = sender === device
+        val targets = if (own) deviceLists.targetsFor(recipientKey) else DeliveryTargets.single(recipientKey)
+        // Zweitgerät: alles in der Absender-Hülle, dazu die eigene Geräteliste, bis der Empfänger sie bestätigt hat –
+        // so ordnet er dieses Gerät dem Konto zu, auch wenn der Umschlag als erster ankommt. Pseudonyme nie.
+        val list = if (own && !deviceLists.local.isPrimary) deviceLists.senderListFor(recipientKey) else null
+        val hull = if (own && !deviceLists.local.isPrimary) DeviceEnvelopes.Sender(deviceLists.ownVersion(), list?.signed) else null
+        val ids = DeviceEnvelopes.plan(targets, Codec.encodePayload(payload), hull).map { (deviceKey, bytes) ->
             sealOne(deviceKey, recipientKey, bytes, messageId, sender, ttlMillis)
         }
+        if (list != null && ids.isNotEmpty()) deviceLists.markSent(recipientKey, list.version, ids.first())
+        return ids
     }
 
     /** Ein Umschlag an Gerät [deviceKey] des Kontos [recipientKey] (auf dessen Hauptgerät derselbe Schlüssel). */
