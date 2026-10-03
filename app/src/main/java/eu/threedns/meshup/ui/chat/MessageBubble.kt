@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Videocam
@@ -106,6 +107,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.audio.PlaybackState
 import eu.threedns.meshup.audio.VoiceWaveform
+import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageKind
@@ -248,9 +250,15 @@ fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
         m.outgoing -> colors.metaOut
         else -> colors.metaIn
     }
+    // Kopie einer eigenen Rundnachricht im Einzelchat: kleines Megafon wie bei WhatsApp.
+    val broadcastCopy = Broadcasts.isCopy(m)
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (m.starredAt > 0 && !m.deleted) {
             Icon(Icons.Filled.Star, stringResource(R.string.star_starred), Modifier.size(12.dp), tint = tint)
+            Spacer(Modifier.width(3.dp))
+        }
+        if (broadcastCopy && !m.deleted) {
+            Icon(Icons.Filled.Campaign, stringResource(R.string.bc_sent_via), Modifier.size(13.dp), tint = tint)
             Spacer(Modifier.width(3.dp))
         }
         if (m.editedAt > 0 && !m.deleted) Text(stringResource(R.string.chat_edited) + " ", fontSize = 11.sp, color = tint)

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +68,7 @@ fun rememberLocalImage(path: String?, maxPx: Int): ImageBitmap? {
 
 /**
  * Rundes Profilbild. Ohne Bild: Initialen auf einer festen Farbe je Kontakt (wie bei WhatsApp),
- * ohne Namen der graue Platzhalter.
+ * ohne Namen der graue Platzhalter – mit [icon] dieses Symbol (z. B. das Megafon einer Broadcast-Liste).
  */
 @Composable
 fun Avatar(
@@ -77,11 +78,12 @@ fun Avatar(
     group: Boolean = false,
     name: String? = null,
     colorKey: String? = null,
+    icon: ImageVector? = null,
 ) {
     val px = with(LocalDensity.current) { size.roundToPx() }
     val image = rememberLocalImage(path, px.coerceAtLeast(64))
     val colors = MeshTheme.chat
-    val initials = if (image == null && !group) initialsOf(name) else null
+    val initials = if (image == null && !group && icon == null) initialsOf(name) else null
     val palette = initials?.let { colors.initials[Math.floorMod((colorKey ?: name ?: "").hashCode(), colors.initials.size)] }
     Box(
         modifier
@@ -100,7 +102,7 @@ fun Avatar(
                 maxLines = 1,
             )
             else -> Icon(
-                if (group) Icons.Filled.Group else Icons.Filled.Person,
+                icon ?: if (group) Icons.Filled.Group else Icons.Filled.Person,
                 contentDescription = null,
                 tint = colors.onAvatarPlaceholder,
                 modifier = Modifier.size(size * 0.62f),

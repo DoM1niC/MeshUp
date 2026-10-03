@@ -160,7 +160,8 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
         if (loaded != null && (row == null || row.message.deleted) && nav.backStack.lastOrNull() == MessageInfo(conversationId, messageId)) nav.back()
     }
 
-    val group = conversation?.type == ConversationType.GROUP
+    // Broadcast-Liste: wie in einer Gruppe je Empfänger (Stand seiner Kopie im Einzelchat).
+    val group = conversation?.type == ConversationType.GROUP || conversation?.type == ConversationType.BROADCAST
     val selfKey = conversation?.selfKey ?: container.myKey
     // In anonymen Gruppen tritt man unter einem Pseudonym auf – ohne Profilbild.
     val anonymousName = conversation?.selfKey?.let { key -> members.firstOrNull { it.memberKey == key }?.name }

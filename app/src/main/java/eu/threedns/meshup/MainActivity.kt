@@ -317,6 +317,8 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<GroupInfo> { GroupInfoScreen(it.groupId) }
                 entry<NewChat> { NewChatScreen(it.forCall) }
                 entry<SelectMembers> { SelectMembersScreen(it.addToGroup, it.preselected) }
+                entry<eu.threedns.meshup.ui.nav.NewBroadcast> { eu.threedns.meshup.ui.broadcast.NewBroadcastScreen(it.editId) }
+                entry<eu.threedns.meshup.ui.nav.BroadcastInfo> { eu.threedns.meshup.ui.broadcast.BroadcastInfoScreen(it.broadcastId) }
                 entry<AddContact> { AddContactScreen(it.scan, it.verifyKey) }
                 entry<Settings> { SettingsScreen() }
                 entry<EditProfile> { EditProfileScreen() }

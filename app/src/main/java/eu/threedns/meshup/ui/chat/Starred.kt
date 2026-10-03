@@ -96,7 +96,11 @@ fun StarredMessagesScreen(conversationId: String?) {
     val profile by container.settings.profile.collectAsStateWithLifecycle()
     val chatTitle by produceState<String?>(null, conversationId) {
         val conv = conversationId?.let { repo.getConversation(it) } ?: return@produceState
-        value = if (conv.type == ConversationType.GROUP) conv.title else conv.peerKey?.let { repo.displayName(it) }
+        value = when (conv.type) {
+            ConversationType.GROUP -> conv.title
+            ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(conv.title, repo.members(conv.id).size)
+            else -> conv.peerKey?.let { repo.displayName(it) }
+        }
     }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var menu by remember { mutableStateOf(false) }
@@ -238,7 +242,11 @@ private fun StarredItem(
     val you = stringResource(R.string.chat_you)
     val sender = if (m.outgoing) you else row.senderName?.ifBlank { null } ?: ("~" + m.senderKey.take(8))
     val group = row.chatType == ConversationType.GROUP
-    val chat = if (group) row.chatTitle ?: stringResource(R.string.chat_group) else row.peerAlias?.ifBlank { null } ?: row.peerName?.ifBlank { null } ?: ("~" + m.conversationId.take(8))
+    val chat = when {
+        group -> row.chatTitle ?: stringResource(R.string.chat_group)
+        row.chatType == ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(row.chatTitle, row.chatMembers)
+        else -> row.peerAlias?.ifBlank { null } ?: row.peerName?.ifBlank { null } ?: ("~" + m.conversationId.take(8))
+    }
     val title = when {
         !withChat -> sender
         group -> stringResource(R.string.star_route, sender, chat)

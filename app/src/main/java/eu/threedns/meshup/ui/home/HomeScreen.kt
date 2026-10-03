@@ -185,6 +185,10 @@ fun HomeScreen() {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.home_menu)) }
                             MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_new_group)) }, onClick = { menu = false; nav.open(SelectMembers()) })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.bc_new)) },
+                                    onClick = { menu = false; nav.open(eu.threedns.meshup.ui.nav.NewBroadcast()) },
+                                )
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_add_contact)) }, onClick = { menu = false; nav.open(AddContact()) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_my_qr_code)) }, onClick = { menu = false; nav.open(AddContact(scan = false)) })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.home_linked_devices)) }, onClick = { menu = false; nav.open(LinkedDevices()) })

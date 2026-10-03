@@ -44,6 +44,8 @@ import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import kotlinx.coroutines.delay
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.Broadcasts
+import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.util.Strings
 
 data class ChatHeader(
@@ -55,6 +57,8 @@ data class ChatHeader(
     val transport: TransportKind?,
     /** Jemand schreibt gerade — der Untertitel erscheint dann in der Akzentfarbe. */
     val typing: Boolean = false,
+    /** Broadcast-Liste: Megafon statt Profilbild, Untertitel = Empfänger. */
+    val isBroadcast: Boolean = false,
 )
 
 class ChatViewModel(private val c: AppContainer, val conversationId: String) : ViewModel(), MediaPreviewSource {
@@ -94,13 +98,31 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         .state(null)
     val members: StateFlow<List<GroupMemberEntity>> = repo.groupMembers(conversationId).state(emptyList())
 
-    /** Profilbilder der Gruppenmitglieder (soweit sie sie mit uns teilen). */
-    val memberAvatars: StateFlow<Map<String, String?>> = members
+    /** Kontakte der Gruppenmitglieder bzw. der Empfänger einer Broadcast-Liste (Bild, aktueller Name). */
+    private val memberContacts: StateFlow<Map<String, ContactEntity>> = members
         .map { list -> list.map { it.memberKey } }
         .distinctUntilChanged()
         .flatMapLatest { keys -> if (keys.isEmpty()) flowOf(emptyList()) else repo.contacts(keys) }
-        .map { list -> list.associate { it.key to it.avatarPath } }
+        .map { list -> list.associateBy { it.key } }
         .state(emptyMap())
+
+    /** Profilbilder der Gruppenmitglieder (soweit sie sie mit uns teilen). */
+    val memberAvatars: StateFlow<Map<String, String?>> = memberContacts
+        .map { map -> map.mapValues { it.value.avatarPath } }
+        .state(emptyMap())
+
+    /**
+     * Broadcast-Liste, die niemanden erreicht – ohne Empfänger oder alle blockiert: Dann steht statt
+     * des Eingabefelds dieser Hinweis (Text-ID). Sonst null, auch solange noch nichts geladen ist.
+     */
+    val broadcastNotice: StateFlow<Int?> = combine(conversation, repo.groupMembers(conversationId), memberContacts) { conv, list, contacts ->
+        when {
+            conv?.type != ConversationType.BROADCAST -> null
+            list.isEmpty() -> R.string.bc_no_recipients_notice
+            list.all { contacts[it.memberKey]?.blocked == true } -> R.string.bc_all_blocked_notice
+            else -> null
+        }
+    }.state(null)
     val playback: StateFlow<PlaybackState> = c.voicePlayer.state
     val recordingLevels = c.voiceRecorder.levels
     val recordingElapsed = c.voiceRecorder.elapsed
@@ -162,6 +184,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val canPin: Boolean
         get() {
             val conv = conversation.value ?: return false
+            if (conv.type == ConversationType.BROADCAST) return false
             if (conv.type != ConversationType.GROUP) return peer.value?.blocked != true
             if (!conv.active) return false
             val me = members.value.firstOrNull { it.memberKey == selfKey } ?: return false
@@ -196,10 +219,22 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     private val live = combine(c.engine.peers, c.engine.typing, c.engine.presence, c.settings.settings, Strings.locale, ::Live)
 
-    val header: StateFlow<ChatHeader> = combine(conversation, peer, members, live) { conv, contact, members, live ->
+    val header: StateFlow<ChatHeader> = combine(conversation, peer, members, memberContacts, live) { conv, contact, members, contacts, live ->
         val (peers, typing, presence, settings, _) = live
         val isGroup = conv?.type == ConversationType.GROUP
-        if (isGroup) {
+        if (conv?.type == ConversationType.BROADCAST) {
+            // Wie bei WhatsApp: Name der Liste („3 Empfänger“), darunter die Empfänger.
+            val names = members.map { m -> contacts[m.memberKey]?.displayName() ?: m.name.ifBlank { ChatRepository.fallbackName(m.memberKey) } }
+            ChatHeader(
+                title = Broadcasts.title(conv.title, members.size),
+                subtitle = Broadcasts.recipientLine(names),
+                avatarPath = null,
+                isGroup = false,
+                online = false,
+                transport = null,
+                isBroadcast = true,
+            )
+        } else if (isGroup) {
             val active = typing.filter { it.value.groupId == conversationId }
             val recorders = active.filter { it.value.recording }.keys
             val typers = active.keys - recorders
@@ -692,6 +727,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val canChangeTimer: Boolean
         get() {
             val conv = conversation.value ?: return false
+            if (conv.type == ConversationType.BROADCAST) return false
             if (conv.type != ConversationType.GROUP) return true
             val me = selfKey
             return conv.active && members.value.any { it.memberKey == me && it.admin }

@@ -172,6 +172,9 @@ fun SendLocationScreen(conversationId: String) {
     var attempt by remember { mutableIntStateOf(0) }
     var liveDialog by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
+    // Broadcast-Listen: nur der aktuelle Standort – ein Live-Standort liefe sonst in jedem Einzelchat einzeln.
+    val conversation by container.repository.conversation(conversationId).collectAsStateWithLifecycle(null)
+    val liveAllowed = conversation?.type != eu.threedns.meshup.data.db.ConversationType.BROADCAST
     val mapState = rememberOsmMapState(followId = MapPeople.ME)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permitted = provider.hasPermission()
@@ -254,14 +257,16 @@ fun SendLocationScreen(conversationId: String) {
             },
             sheet = {
                 Spacer(Modifier.height(10.dp))
-                SendRow(
-                    Icons.Outlined.ShareLocation,
-                    MaterialShapes.Cookie9Sided.toShape(),
-                    stringResource(R.string.loc_share_live),
-                    stringResource(R.string.loc_share_live_subtitle),
-                    enabled = location != null && !sending,
-                ) { liveDialog = true }
-                HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                if (liveAllowed) {
+                    SendRow(
+                        Icons.Outlined.ShareLocation,
+                        MaterialShapes.Cookie9Sided.toShape(),
+                        stringResource(R.string.loc_share_live),
+                        stringResource(R.string.loc_share_live_subtitle),
+                        enabled = location != null && !sending,
+                    ) { liveDialog = true }
+                    HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                }
                 SendRow(
                     Icons.Filled.MyLocation,
                     CircleShape,

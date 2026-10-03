@@ -134,6 +134,9 @@ import eu.threedns.meshup.ui.nav.MediaViewer
 import eu.threedns.meshup.ui.nav.ContactInfo
 import eu.threedns.meshup.ui.nav.MessageInfo
 import eu.threedns.meshup.ui.nav.GroupInfo
+import eu.threedns.meshup.ui.nav.BroadcastInfo
+import eu.threedns.meshup.ui.nav.NewBroadcast
+import androidx.compose.material.icons.filled.Campaign
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -243,6 +246,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val peer by vm.peer.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
     val ongoingCall by vm.ongoingCall.collectAsStateWithLifecycle()
+    val broadcastNotice by vm.broadcastNotice.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val myAvatar by vm.myAvatar.collectAsStateWithLifecycle()
@@ -369,6 +373,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
 
     val isGroup = conversation?.type == ConversationType.GROUP
+    val isBroadcast = conversation?.type == ConversationType.BROADCAST
     val complete = loaded && !vm.canLoadMore
     // Bis die erste Seite da ist, bleibt die Liste leer. Sonst merkt sie sich den Hinweis zur
     // Verschlüsselung als Anker und springt nach dem Laden ganz nach oben statt zum Neuesten.
@@ -732,7 +737,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back))
                             Spacer(Modifier.width(2.dp))
                             Box {
-                                Avatar(header.avatarPath, 38.dp, group = header.isGroup, name = header.title, colorKey = conversationId)
+                                Avatar(
+                                    header.avatarPath,
+                                    38.dp,
+                                    group = header.isGroup,
+                                    name = header.title,
+                                    colorKey = conversationId,
+                                    icon = if (header.isBroadcast) Icons.Filled.Campaign else null,
+                                )
                                 if ((conversation?.disappearingMs ?: 0) > 0) {
                                     Icon(
                                         Icons.Outlined.Timer,
@@ -753,7 +765,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    if (isGroup) nav.open(GroupInfo(conversationId)) else conversation?.peerKey?.let { nav.open(ContactInfo(it)) }
+                                    when {
+                                        isGroup -> nav.open(GroupInfo(conversationId))
+                                        isBroadcast -> nav.open(BroadcastInfo(conversationId))
+                                        else -> conversation?.peerKey?.let { nav.open(ContactInfo(it)) }
+                                    }
                                 }
                                 .padding(start = 6.dp),
                         ) {
@@ -780,7 +796,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     },
                     actions = {
                         if (radioAvailable(conversation, peer?.blocked == true)) RadioActionButton(radioOpen) { radioOpen = !radioOpen }
-                        if (!isGroup) {
+                        if (isBroadcast) {
+                            // Broadcast-Listen: keine Anrufe.
+                        } else if (!isGroup) {
                             val callTint = if (header.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             IconButton(onClick = { startCall(video = true) }) {
                                 Icon(Icons.Outlined.Videocam, stringResource(R.string.video_call), tint = callTint)
@@ -797,10 +815,24 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_menu)) }
                             MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(if (isGroup) R.string.chat_menu_group_info else R.string.chat_menu_view_contact)) },
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                when {
+                                                    isGroup -> R.string.chat_menu_group_info
+                                                    isBroadcast -> R.string.bc_info
+                                                    else -> R.string.chat_menu_view_contact
+                                                },
+                                            ),
+                                        )
+                                    },
                                     onClick = {
                                         menu = false
-                                        if (isGroup) nav.open(GroupInfo(conversationId)) else conversation?.peerKey?.let { nav.open(ContactInfo(it)) }
+                                        when {
+                                            isGroup -> nav.open(GroupInfo(conversationId))
+                                            isBroadcast -> nav.open(BroadcastInfo(conversationId))
+                                            else -> conversation?.peerKey?.let { nav.open(ContactInfo(it)) }
+                                        }
                                     },
                                 )
                                 DropdownMenuItem(
@@ -814,16 +846,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     text = { Text(stringResource(R.string.chat_menu_media)) },
                                     onClick = { menu = false; nav.open(MediaGallery(conversationId, header.title)) },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.chat_disappearing_messages)) },
-                                    onClick = { menu = false; timerDialog = true },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(if (conversation?.muted == true) R.string.chat_menu_unmute else R.string.chat_menu_mute)) },
-                                    onClick = { menu = false; vm.setMuted(conversation?.muted != true) },
-                                )
+                                // Broadcast-Listen: Es gilt die Nachrichtendauer jedes Einzelchats, und es kommt nichts herein.
+                                if (!isBroadcast) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chat_disappearing_messages)) },
+                                        onClick = { menu = false; timerDialog = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(if (conversation?.muted == true) R.string.chat_menu_unmute else R.string.chat_menu_mute)) },
+                                        onClick = { menu = false; vm.setMuted(conversation?.muted != true) },
+                                    )
+                                }
                                 DropdownMenuItem(text = { Text(stringResource(R.string.chat_menu_clear)) }, onClick = { menu = false; vm.clearChat() })
-                                if (!isGroup) {
+                                if (!isGroup && !isBroadcast) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(if (peer?.blocked == true) R.string.chat_menu_unblock else R.string.chat_menu_block)) },
                                         onClick = { menu = false; vm.setBlocked(peer?.blocked != true) },
@@ -1044,6 +1079,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 if (radioOpen && radioAvailable(conversation, peer?.blocked == true)) RadioPanel(conversationId) { radioOpen = false }
                 when {
                     !isGroup && peer?.blocked == true -> BottomNotice(stringResource(R.string.chat_blocked_notice)) { vm.setBlocked(false) }
+                    broadcastNotice != null -> BottomNotice(stringResource(broadcastNotice!!)) { nav.open(NewBroadcast(editId = conversationId)) }
                     isGroup && conversation?.active == false && conversation?.groupVersion == -1L ->
                         BottomNotice(stringResource(R.string.chat_join_rejected_notice)) {}
                     isGroup && conversation?.active == false && conversation?.groupVersion == 0L ->
@@ -1195,7 +1231,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             AnchoredReactionBar(
                 visible = selectedMessage != null && !reactionBarHidden && bubbleOnScreen && !selectedMessage.deleted &&
                     selectedMessage.kind != MessageKind.SYSTEM && selectedMessage.kind != MessageKind.CALL &&
-                    !(isGroup && conversation?.active == false),
+                    !(isGroup && conversation?.active == false) && !isBroadcast,
                 bubble = {
                     barBubble?.takeIf { barKey == null || it.first == barKey }?.second?.translate(-chatOrigin)
                 },
@@ -1312,8 +1348,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 AttachOption(stringResource(R.string.chat_location), AttachIcons.Location, AttachColors.Location) {
                     nav.open(SendLocation(conversationId))
                 },
-                AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true },
-            ),
+                // Umfragen nicht an Broadcast-Listen: Abgestimmt würde in jedem Einzelchat für sich.
+                AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true }.takeIf { !isBroadcast },
+            ).filterNotNull(),
             imagesOnly = anonymous,
             onCamera = { openCamera() },
             // Ein Foto/Video oder die Mehrfachauswahl: weiter wie aus der Galerie in den Sendedialog.

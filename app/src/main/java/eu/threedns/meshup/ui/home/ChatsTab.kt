@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Close
@@ -212,6 +213,7 @@ private fun typingText(row: ChatListRow, typing: Map<String, TypingState>): Int?
 
 fun ChatListRow.title(): String = when (conversation.type) {
     ConversationType.GROUP -> conversation.title ?: Strings.get(R.string.home_group)
+    ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(conversation.title, memberCount)
     else -> peerAlias?.takeIf { it.isNotBlank() } ?: peerName?.takeIf { it.isNotBlank() }
         ?: ChatRepository.fallbackName(conversation.peerKey ?: "")
 }
@@ -275,7 +277,9 @@ private fun ChatRow(
     ) {
         Box {
             val group = c.type == ConversationType.GROUP
-            if (storyRing != null && !group) {
+            if (c.type == ConversationType.BROADCAST) {
+                Avatar(null, AvatarList, icon = Icons.Filled.Campaign)
+            } else if (storyRing != null && !group) {
                 StoryRingAvatar(row.peerAvatar, row.title(), c.id, storyRing, AvatarList, onClick = onStory.takeIf { !selected })
             } else {
                 Avatar(if (group) c.avatarPath else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
@@ -443,6 +447,7 @@ private fun EmptyChats(onAdd: () -> Unit) {
 private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
     val title = when {
         hit.type == ConversationType.GROUP -> hit.title ?: stringResource(R.string.home_group)
+        hit.type == ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(hit.title, hit.memberCount)
         else -> hit.peerAlias?.takeIf { it.isNotBlank() } ?: hit.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(hit.conversationId)
     }
     val text = hit.text.orEmpty()

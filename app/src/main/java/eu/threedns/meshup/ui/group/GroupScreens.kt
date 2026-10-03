@@ -251,7 +251,7 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
 }
 
 @Composable
-private fun ContactSelectRow(c: ContactEntity, checked: Boolean, onClick: () -> Unit) {
+internal fun ContactSelectRow(c: ContactEntity, checked: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

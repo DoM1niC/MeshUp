@@ -42,6 +42,14 @@ data class NewChat(val forCall: Boolean = false) : NavKey
 @Serializable
 data class SelectMembers(val addToGroup: String? = null, val preselected: List<String> = emptyList()) : NavKey
 
+/** „Neuer Broadcast“: Empfänger wählen – mit [editId] die Empfänger einer bestehenden Liste bearbeiten. */
+@Serializable
+data class NewBroadcast(val editId: String? = null) : NavKey
+
+/** Broadcast-Info: Name, Empfänger, Liste löschen. */
+@Serializable
+data class BroadcastInfo(val broadcastId: String) : NavKey
+
 /** „Kontakt hinzufügen": Mein Code / Scannen. [verifyKey] = Schlüssel per Scan bestätigen. */
 @Serializable
 data class AddContact(val scan: Boolean = false, val verifyKey: String? = null) : NavKey
