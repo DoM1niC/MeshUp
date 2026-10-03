@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -19,6 +20,7 @@ import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.PreviewSizeMode
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -53,6 +55,9 @@ class ChatWidget : GlanceAppWidget() {
             WidgetTheme { ChatWidgetContent(data, currentState(CHAT)) }
         }
     }
+
+    /** Vorschau in der Widget-Auswahl etwas größer als das kleinste 1×1, damit Bild und Plakette erkennbar sind. */
+    override val previewSizeMode: PreviewSizeMode = SizeMode.Responsive(setOf(DpSize(76.dp, 76.dp)))
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         val sample = WidgetSamples.snapshot(context)
@@ -90,7 +95,8 @@ private fun ChatWidgetContent(data: WidgetSnapshot, chatId: String?) {
             if (chat != null) WidgetAvatar(chat, avatar) else AppIconCircle(avatar)
             if (count > 0) {
                 Box(GlanceModifier.size(avatar + 6.dp), contentAlignment = Alignment.TopEnd) {
-                    UnreadBadge(count, if (avatar >= 72.dp) 26.dp else 20.dp)
+                    // Die Plakette wächst mit dem Bild, bleibt aber lesbar und verdeckt es nicht.
+                    UnreadBadge(count, (avatar * 0.36f).coerceIn(16.dp, 26.dp))
                 }
             }
         }

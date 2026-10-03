@@ -50,12 +50,13 @@ class WidgetLogicTest {
 
     @Test
     fun moreRowsAndColumnsWhenBigger() {
-        // Sehr flach: Schnellknöpfe im Kopf, dafür eine Zeile mehr.
+        // Sehr flach: Schnellknöpfe im Kopf, damit wenigstens ein Chat Platz hat.
         assertEquals(true, WidgetPicks.compact(110f))
         assertEquals(1, WidgetPicks.rowsFor(110f))
-        assertEquals(2, WidgetPicks.rowsFor(160f))
-        assertEquals(false, WidgetPicks.compact(280f))
-        assertEquals(3, WidgetPicks.rowsFor(280f))
+        // Übliches 4×2 (rund 180 dp): zwei Chats und die Schnellknöpfe unten.
+        assertEquals(false, WidgetPicks.compact(183f))
+        assertEquals(2, WidgetPicks.rowsFor(183f))
+        assertEquals(4, WidgetPicks.rowsFor(280f))
         assertEquals(6, WidgetPicks.rowsFor(420f))
         assertEquals(6, WidgetPicks.rowsFor(2000f))
         assertEquals(3, WidgetPicks.columnsFor(150f))

@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
@@ -20,6 +21,7 @@ import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.PreviewSizeMode
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.provideContent
@@ -61,9 +63,12 @@ class ChatsWidget : GlanceAppWidget() {
         }
     }
 
+    /** Vorschau in der Widget-Auswahl in der üblichen Größe eines 4×2 – mit zwei Chats und den Schnellknöpfen. */
+    override val previewSizeMode: PreviewSizeMode = SizeMode.Responsive(setOf(DpSize(320.dp, 184.dp)))
+
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         val sample = WidgetSamples.snapshot(context)
-        provideContent { WidgetTheme { ChatsWidgetContent(sample, rows = 3) } }
+        provideContent { WidgetTheme { ChatsWidgetContent(sample) } }
     }
 }
 
@@ -72,11 +77,11 @@ class ChatsWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 @Composable
-private fun ChatsWidgetContent(data: WidgetSnapshot, rows: Int? = null) {
+private fun ChatsWidgetContent(data: WidgetSnapshot) {
     val context = LocalContext.current
     val size = LocalSize.current
-    val compact = rows == null && WidgetPicks.compact(size.height.value)
-    val chats = WidgetPicks.recent(data.chats, rows ?: WidgetPicks.rowsFor(size.height.value))
+    val compact = WidgetPicks.compact(size.height.value)
+    val chats = WidgetPicks.recent(data.chats, WidgetPicks.rowsFor(size.height.value))
     val colors = GlanceTheme.colors
     val newChat = openAppAction(context, MainActivity.ACTION_NEW_CHAT)
     val newStatus = openAppAction(context, MainActivity.ACTION_NEW_STATUS)
@@ -85,10 +90,10 @@ private fun ChatsWidgetContent(data: WidgetSnapshot, rows: Int? = null) {
             .fillMaxSize()
             .appWidgetBackground()
             .background(ImageProvider(R.drawable.widget_background), colorFilter = ColorFilter.tint(colors.widgetBackground))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         // Kopf: Symbol, „MeshUp“, ungelesene Chats – sehr flach auch die Schnellknöpfe.
-        Row(GlanceModifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(GlanceModifier.defaultWeight().clickable(openAppAction(context)), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     GlanceModifier.size(28.dp).background(ImageProvider(R.drawable.widget_circle), colorFilter = ColorFilter.tint(colors.primary)),
@@ -125,7 +130,7 @@ private fun ChatsWidgetContent(data: WidgetSnapshot, rows: Int? = null) {
                 RoundIconButton(R.drawable.ic_widget_camera, context.getString(R.string.widget_status), colors.tertiaryContainer, colors.onTertiaryContainer, newStatus)
             }
         }
-        Spacer(GlanceModifier.height(4.dp))
+        Spacer(GlanceModifier.height(2.dp))
         Column(GlanceModifier.fillMaxWidth().defaultWeight()) {
             if (chats.isEmpty()) {
                 Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -136,7 +141,7 @@ private fun ChatsWidgetContent(data: WidgetSnapshot, rows: Int? = null) {
             }
         }
         if (!compact) {
-            Spacer(GlanceModifier.height(6.dp))
+            Spacer(GlanceModifier.height(4.dp))
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 QuickButton(
                     label = context.getString(R.string.home_new_chat),
@@ -164,7 +169,7 @@ private fun ChatsWidgetContent(data: WidgetSnapshot, rows: Int? = null) {
 @Composable
 private fun RoundIconButton(icon: Int, label: String, background: ColorProvider, content: ColorProvider, action: Action) {
     Box(
-        GlanceModifier.size(32.dp).background(ImageProvider(R.drawable.widget_circle), colorFilter = ColorFilter.tint(background)).clickable(action),
+        GlanceModifier.size(30.dp).background(ImageProvider(R.drawable.widget_circle), colorFilter = ColorFilter.tint(background)).clickable(action),
         contentAlignment = Alignment.Center,
     ) {
         Image(ImageProvider(icon), label, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(content))
@@ -181,7 +186,7 @@ private fun ChatLine(chat: WidgetChat, previews: Boolean) {
         GlanceModifier.fillMaxWidth().height(WidgetPicks.ROW.dp).clickable(openChatAction(context, chat.id)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WidgetAvatar(chat, 42.dp, chat.ring)
+        WidgetAvatar(chat, 40.dp, chat.ring)
         Spacer(GlanceModifier.width(12.dp))
         Column(GlanceModifier.defaultWeight()) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -216,7 +221,7 @@ private fun ChatLine(chat: WidgetChat, previews: Boolean) {
 
 /** Schnellknopf als volle Pille mit Symbol. */
 @Composable
-private fun QuickButton(label: String, icon: Int, background: ColorProvider, content: ColorProvider, action: Action, modifier: GlanceModifier, height: Dp = 40.dp) {
+private fun QuickButton(label: String, icon: Int, background: ColorProvider, content: ColorProvider, action: Action, modifier: GlanceModifier, height: Dp = 36.dp) {
     Row(
         modifier
             .height(height)

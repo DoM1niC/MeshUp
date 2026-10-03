@@ -44,14 +44,17 @@ data class WidgetSnapshot(
 /** Auswahl und Maße der Widgets – rein, damit sie prüfbar bleiben. */
 object WidgetPicks {
     /** Höhe einer Chat-Zeile im Karten-Widget in dp. */
-    const val ROW = 52f
+    const val ROW = 46f
 
-    /** Feste Höhe im Karten-Widget: Innenabstand, Kopf und – außer im kompakten – die Schnellknöpfe unten. */
-    private const val FIXED = 102f
-    private const val FIXED_COMPACT = 56f
+    /**
+     * Feste Höhe im Karten-Widget: Innenabstand (2 × 8), Kopf (30), Abstände (2 + 4) und – außer im
+     * kompakten – die Schnellknöpfe unten (36). Ein übliches 4×2 (rund 180 dp) zeigt so zwei Chats.
+     */
+    private const val FIXED = 88f
+    private const val FIXED_COMPACT = 48f
 
-    /** Darunter (sehr flache Widgets) stehen die Schnellknöpfe als kleine Symbole im Kopf. */
-    private const val COMPACT_BELOW = 170f
+    /** Passt nicht einmal eine Zeile über die Schnellknöpfe, stehen sie als kleine Symbole im Kopf. */
+    private const val COMPACT_BELOW = FIXED + ROW
 
     /** Breite einer Spalte der Kontakt-Reihe in dp. */
     private const val COLUMN = 70f
