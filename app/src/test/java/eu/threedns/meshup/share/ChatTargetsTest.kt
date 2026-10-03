@@ -75,10 +75,12 @@ class ChatTargetsTest {
         assertTrue(list.broadcast)
         assertEquals("Broadcast-Liste", list.subtitle)
         assertEquals(false, list.group)
-        // Beim Teilen: zuletzt benutzte oben, ältere Listen nach den Gruppen.
+        // Beim Teilen: zuletzt benutzte oben, ältere Listen im eigenen Abschnitt nach den Gruppen.
         val share = ChatTargets.forShare(chats, contacts, "", false, "Gruppe", fx::title, recentLimit = 2, broadcastLabel = "Broadcast-Liste")
         assertEquals(listOf("Nachbarn", "Anna"), ids(share, TargetSection.RECENT))
-        assertEquals(listOf("Familie", "Verein"), ids(share, TargetSection.GROUPS))
+        assertEquals(listOf("Familie"), ids(share, TargetSection.GROUPS))
+        assertEquals(listOf("Verein"), ids(share, TargetSection.BROADCASTS))
+        assertEquals(listOf(TargetSection.RECENT, TargetSection.GROUPS, TargetSection.BROADCASTS), share.map { it.section })
         assertTrue(share.flatMap { it.targets }.filter { it.title in setOf("Nachbarn", "Verein") }.all { it.broadcast && it.subtitle == "Broadcast-Liste" })
     }
 }

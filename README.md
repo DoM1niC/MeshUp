@@ -81,7 +81,7 @@ Prüfsummen.
 **Teilen, Shortcuts und Widgets**
 - **An MeshUp teilen:** Text und Links, Fotos, Videos, Audio und beliebige Dateien aus anderen
   Apps (bis zu 30 auf einmal). „Senden an …“ zeigt, was geteilt wird, darunter „Mein Status“,
-  die letzten Chats, Gruppen und Kontakte – mit Suche und Mehrfachauswahl. Ein Chat: der
+  die letzten Chats, Gruppen, Broadcast-Listen und Kontakte – mit Suche und Mehrfachauswahl. Ein Chat: der
   gewohnte Sendedialog mit Vorschau, Bildunterschrift und Qualitätswahl, Text landet im
   Eingabefeld, Dateien mit Bestätigung. Mehrere Chats: alles auf einmal im Hintergrund;
   Videos und Dateien werden dabei nur einmal vorbereitet und gehen mit demselben P2P-Manifest

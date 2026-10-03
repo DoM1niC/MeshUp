@@ -254,6 +254,7 @@
     <string name="chat_selected_count">%1$d selected</string>
     <string name="chat_forward_recent">Recent chats</string>
     <string name="chat_forward_contacts">Contacts</string>
+    <string name="chat_forward_broadcasts">Broadcast lists</string>
     <string name="chat_forward_empty">No chats or contacts yet.</string>
     <string name="chat_forward_no_results">No results for “%1$s”.</string>
     <string name="chat_forward_skipped">%1$d not forwarded%2$s</string>

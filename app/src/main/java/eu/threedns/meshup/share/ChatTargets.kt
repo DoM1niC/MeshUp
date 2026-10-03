@@ -19,7 +19,7 @@ data class ChatTarget(
 )
 
 /** Abschnitte einer Chat-Auswahl. */
-enum class TargetSection { RECENT, GROUPS, CONTACTS }
+enum class TargetSection { RECENT, GROUPS, BROADCASTS, CONTACTS }
 
 data class TargetGroup(val section: TargetSection, val targets: List<ChatTarget>)
 
@@ -34,8 +34,9 @@ object ChatTargets {
 
     /**
      * Ziele für das Teilen an MeshUp: oben die letzten Chats (Kontakte und Gruppen nach letzter
-     * Aktivität, höchstens [recentLimit], nur Chats mit Nachrichten), darunter die übrigen Gruppen
-     * (danach die Broadcast-Listen) und die übrigen Kontakte, jeweils alphabetisch. Nie dabei:
+     * Aktivität, höchstens [recentLimit], nur Chats mit Nachrichten), darunter die übrigen Gruppen,
+     * die übrigen Broadcast-Listen (eigener Abschnitt – sie sind keine Gruppen: jeder Empfänger bekommt
+     * die Nachricht einzeln) und die übrigen Kontakte, jeweils alphabetisch. Nie dabei:
      * verlassene Gruppen und blockierte Kontakte; Pseudonym-Chats (anonyme Gruppen) nur mit
      * [allowAnonymous]. [query] filtert nach Namen; Treffer außerhalb der letzten Chats erscheinen in
      * ihrem Abschnitt.
@@ -88,7 +89,8 @@ object ChatTargets {
         val people = (savedOthers + directOthers).distinctBy { it.id }.sortedBy { it.title.lowercase() }
         return listOf(
             TargetGroup(TargetSection.RECENT, recentRows.map(::target)),
-            TargetGroup(TargetSection.GROUPS, groups + broadcasts),
+            TargetGroup(TargetSection.GROUPS, groups),
+            TargetGroup(TargetSection.BROADCASTS, broadcasts),
             TargetGroup(TargetSection.CONTACTS, people),
         ).filtered(query)
     }

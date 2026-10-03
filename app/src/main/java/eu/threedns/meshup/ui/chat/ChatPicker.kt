@@ -137,7 +137,7 @@ fun ChatPickerSendBar(names: String, sending: Boolean, onSend: () -> Unit, enabl
     }
 }
 
-/** Überschrift eines Abschnitts („Zuletzt“, „Gruppen“, „Kontakte“). */
+/** Überschrift eines Abschnitts („Zuletzt“, „Gruppen“, „Broadcast-Listen“, „Kontakte“). */
 @Composable
 fun ChatPickerSection(text: String) {
     Text(
@@ -153,6 +153,7 @@ fun sectionLabel(section: TargetSection): String = stringResource(
     when (section) {
         TargetSection.RECENT -> R.string.chat_forward_recent
         TargetSection.GROUPS -> R.string.home_filter_groups
+        TargetSection.BROADCASTS -> R.string.chat_forward_broadcasts
         TargetSection.CONTACTS -> R.string.chat_forward_contacts
     },
 )
