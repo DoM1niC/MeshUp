@@ -5,10 +5,11 @@
  * Computer, koppelt per QR-Inhalt und beantwortet Anfragen mit Beispieldaten. Für Tests und um
  * die Oberfläche ohne echtes Handy auszuprobieren:
  *
- *   node tools/phone-sim.js 'meshup://link?k=…&s=…&a=…&n=…&v=1' [--incoming] [--video]
+ *   node tools/phone-sim.js 'meshup://link?k=…&s=…&a=…&n=…&v=1' [--incoming] [--video] [--group]
  *
  * Anrufe gehen auch (vereinfacht): Gewählte klingeln kurz und nehmen an, mit --incoming ruft
- * nach drei Sekunden „Lucas“ an (--video: als Videoanruf). Ton und Bild kommen als Echo zurück.
+ * nach drei Sekunden „Lucas“ an (--video: als Videoanruf, --group: die Gruppe „Schweden 2026“).
+ * Ton und Bild kommen als Echo zurück – im Gruppen-Videoanruf das eigene Bild von jedem, der drin ist.
  */
 const net = require('node:net');
 const { KeyPair, HandshakeState, EMPTY } = require('../src/main/noise');
@@ -91,6 +92,13 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
 }
 
 const VIDEO_PROFILE = { width: 640, height: 480, fps: 24, bitrate: 800000, maxPacket: 49152 };
+const GROUP_PROFILE = { width: 480, height: 360, fps: 20, bitrate: 450000, maxPacket: 49152 };
+/** Mitglieder der Demo-Gruppe „Schweden 2026“ (ohne mich). */
+const GROUP_MEMBERS = [
+  { key: 'd4'.repeat(32), name: 'Tom' },
+  { key: 'c3'.repeat(32), name: 'Steven' },
+  { key: 'a1'.repeat(32), name: 'Lucas' },
+];
 
 /**
  * Anrufe zum Ausprobieren – der CallManager des Handys stark vereinfacht (Protokoll: Ereignis
@@ -112,7 +120,11 @@ class DemoCalls {
       if (!c?.here || c.phase !== 'connected') return;
       const k = c.peerKey || c.participants?.[0]?.key || 'echo';
       if (m.t === 'ca') phone.send({ t: 'event', e: 'ca', k, d: m.d });
-      else if (m.t === 'cv') for (const d of m.f) phone.send({ t: 'event', e: 'cv', k, d });
+      else if (m.t === 'cv') {
+        // Gruppe: jeder mit Kamera schickt (scheinbar) dasselbe Bild – je Absender eigene Nummern, wie echt.
+        const from = c.group ? c.participants.filter((p) => p.state === 'joined' && p.camera).map((p) => p.key) : [k];
+        for (const key of from) for (const d of m.f) phone.send({ t: 'event', e: 'cv', k: key, d });
+      }
     });
   }
 
@@ -138,25 +150,33 @@ class DemoCalls {
     this.later(1500, () => this.set(null));
   }
 
-  /** Anruf zu einem Chat; Gruppen mit zwei erfundenen Teilnehmern. */
-  create(chatId, { video = false, outgoing = true, here = true } = {}) {
+  /** Anruf zu einem Chat; Gruppen mit den gewählten (members) bzw. den ersten zwei Mitgliedern. */
+  create(chatId, { video = false, outgoing = true, here = true, members = null } = {}) {
     const chat = this.chats.find((c) => c.id === chatId);
     if (!chat) throw new Error('Chat nicht gefunden');
     if (this.call) throw new Error('Es läuft bereits ein Anruf');
     const group = !!chat.group;
-    const participants = group
-      ? [
-          { key: 'd4'.repeat(32), name: 'Tom', avatar: null, state: outgoing ? 'ringing' : 'joined' },
-          { key: 'c3'.repeat(32), name: 'Steven', avatar: null, state: 'ringing' },
-        ]
-      : [];
-    return { id: `demo-${Date.now()}`, phase: outgoing ? 'calling' : 'incoming', outgoing, video: video && !group, group, chat: chat.id, name: chat.title, avatar: chat.avatarId, peerKey: group ? null : chat.peerKey, caller: group && !outgoing ? 'Tom' : null, participants, elapsed: null, muted: false, device: here ? 'desktop' : 'phone', here, cameraOn: video && !group, remoteCamera: false, remotePaused: false, transport: 'WLAN', profile: video && !group ? VIDEO_PROFILE : null, endReason: null };
+    const invited = members ? GROUP_MEMBERS.filter((m) => members.includes(m.key)) : GROUP_MEMBERS.slice(0, 2);
+    if (group && video && invited.length > 3) throw new Error('Gruppen-Videoanrufe gehen mit höchstens 4 Teilnehmern');
+    const participants = group ? invited.map((m, i) => ({ key: m.key, name: m.name, avatar: null, state: outgoing ? 'ringing' : i === 0 ? 'joined' : 'ringing', camera: false })) : [];
+    const profile = video ? (group ? GROUP_PROFILE : VIDEO_PROFILE) : null;
+    return { id: `demo-${Date.now()}`, phase: outgoing ? 'calling' : 'incoming', outgoing, video, group, chat: chat.id, name: chat.title, avatar: chat.avatarId, peerKey: group ? null : chat.peerKey, caller: group && !outgoing ? 'Tom' : null, participants, elapsed: null, muted: false, device: here ? 'desktop' : 'phone', here, cameraOn: video, screenSharing: false, remoteCamera: false, remotePaused: false, transport: 'WLAN', profile, endReason: null };
   }
 
   connect(here) {
     const c = this.call;
-    const participants = c.participants.map((p, i) => ({ ...p, state: i === 0 ? 'joined' : p.state }));
+    const participants = c.participants.map((p, i) => {
+      const state = i === 0 ? 'joined' : p.state;
+      return { ...p, state, camera: c.video && state === 'joined' };
+    });
     this.update({ phase: 'connected', here, device: here ? 'desktop' : 'phone', remoteCamera: c.video, participants });
+    // Im Gruppenanruf kommt der Zweite etwas später dazu.
+    if (c.group && participants.length > 1) {
+      this.later(4000, () => {
+        if (!this.call || this.call.phase !== 'connected') return;
+        this.update({ participants: this.call.participants.map((p) => ({ ...p, state: 'joined', camera: this.call.video })) });
+      });
+    }
   }
 
   /** Eingehender Anruf (Handy und Computer klingeln). */
@@ -169,7 +189,7 @@ class DemoCalls {
     const c = this.call;
     switch (req.t) {
       case 'callStart':
-        this.set(this.create(req.chat, { video: !!req.video }));
+        this.set(this.create(req.chat, { video: !!req.video, members: Array.isArray(req.members) ? req.members : null }));
         this.later(800, () => this.update({ phase: 'ringing' }));
         this.later(3000, () => this.connect(true));
         break;
@@ -199,7 +219,8 @@ class DemoCalls {
         this.update({ muted: !!req.muted });
         break;
       case 'callCamera':
-        this.update({ cameraOn: !!req.on });
+        // Wie DesktopCalls/CallManager: on = es kommt Bild, screen = es ist der geteilte Bildschirm.
+        this.update({ cameraOn: !!req.on && !req.screen, screenSharing: !!req.on && !!req.screen });
         break;
       case 'callSignal':
         break;
@@ -250,6 +271,18 @@ function demoHandler(calls = null) {
         list.push(msg(`x${Date.now()}`, { outgoing: true, sender: 'Du', text: req.text, time: Date.now(), status: 1 }));
         return { messageId: 'x' };
       }
+      case 'chatInfo':
+        if (req.chat !== 'g1') throw new Error('Nur auf dem Handy verfügbar');
+        return {
+          group: true,
+          title: 'Schweden 2026',
+          avatarId: null,
+          active: true,
+          admin: true,
+          anonymous: false,
+          disappearing: 0,
+          members: [{ key: 'ab'.repeat(32), name: 'Anna', me: true, admin: true, anonymous: false, avatarId: null }, ...GROUP_MEMBERS.map((m) => ({ ...m, me: false, admin: false, anonymous: false, avatarId: null }))],
+        };
       case 'react':
       case 'read':
       case 'close':
@@ -282,7 +315,7 @@ if (require.main === module) {
     console.log('Verbunden mit', phone.info);
     phone.send({ t: 'event', e: 'chats', chats });
     phone.send({ t: 'event', e: 'call', call: null });
-    if (process.argv.includes('--incoming')) setTimeout(() => calls.ring('aa11', process.argv.includes('--video')), 3000);
+    if (process.argv.includes('--incoming')) setTimeout(() => calls.ring(process.argv.includes('--group') ? 'g1' : 'aa11', process.argv.includes('--video')), 3000);
     console.log('Fehler/Ende:', (await phone.closed)?.message);
   })().catch((e) => {
     console.error(e.message);

@@ -2,6 +2,9 @@
 
 // Formate der Anrufe gegen die App: call_vectors.json kommt aus den Kotlin-Quellen
 // (tools/call-vectors.js), dazu Abläufe, die es nur am Computer gibt.
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const V = require('./call_vectors.json');
@@ -251,6 +254,58 @@ test('Bitrate: senken, langsam wieder hoch, Schlüsselbild höchstens einmal pro
   assert.equal(rc.bitrate, 350000);
 });
 
+test('Geteilter Bildschirm: Flag Bit 2 im Kopf, gelesen und beim Zusammensetzen erhalten', () => {
+  const config = Uint8Array.of(0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1e, 0, 0, 0, 1, 0x68, 0xce);
+  const data = Uint8Array.from({ length: 40000 }, (_, i) => (i * 13) & 0xff);
+  const frame = { seq: 7, timestampMs: 1234, keyframe: true, rotation: 0, width: 1280, height: 720, config, data, screen: true };
+  const packets = C.splitFrame(frame, 16 * 1024);
+  assert.equal(packets.length, 3);
+  for (const p of packets) {
+    assert.equal(p[8], C.FLAG_KEYFRAME | C.FLAG_CONFIG | C.FLAG_SCREEN, 'Flags wie VideoPackets.split');
+    assert.equal(p[9], 0, 'Drehung 0');
+    const parsed = C.parsePacket(p);
+    assert.equal(parsed.screen, true);
+    assert.equal(parsed.width, 1280);
+    assert.equal(parsed.height, 720);
+  }
+  // Ohne screen bleibt das Bit frei (wie bisher und wie in der App).
+  assert.equal(C.splitFrame({ ...frame, screen: false })[0][8], C.FLAG_KEYFRAME | C.FLAG_CONFIG);
+  assert.equal(C.splitFrame({ ...frame, keyframe: false, config: null })[0][8], C.FLAG_SCREEN);
+  const r = new C.VideoReassembler(() => 0);
+  const out = packets.reverse().map((p) => r.accept(p)).filter(Boolean);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].screen, true);
+  assert.deepEqual(out[0].config, config);
+  assert.deepEqual(out[0].data, data);
+  // Ein Fragment mit anderen Flags gehört nicht zum selben Bild (VideoReassembler.matches).
+  const mixed = C.splitFrame({ ...frame, seq: 8, keyframe: false, config: null }, 16 * 1024);
+  const camera = C.splitFrame({ ...frame, seq: 8, keyframe: false, config: null, screen: false }, 16 * 1024);
+  assert.equal(r.accept(mixed[0]), null);
+  assert.equal(r.accept(camera[1]), null);
+  assert.equal(r.accept(camera[2]), null);
+  assert.equal(r.accept(mixed[1]), null);
+  assert.ok(r.accept(mixed[2]), 'nur passende Fragmente ergeben das Bild');
+});
+
+test('Bildschirm-Profil aus dem Kamera-Profil und Größe wie VideoProfile.screen/screenSize', () => {
+  const FAST = { width: 640, height: 480, fps: 24, bitrate: 800000, maxPacket: 49152 };
+  const RELAY = { width: 480, height: 360, fps: 20, bitrate: 350000, maxPacket: 16384 };
+  const GROUP = { width: 480, height: 360, fps: 20, bitrate: 450000, maxPacket: 49152 };
+  const GROUP_RELAY = { width: 320, height: 240, fps: 15, bitrate: 200000, maxPacket: 16384 };
+  assert.deepEqual(C.screenProfile(FAST), { width: 1280, height: 1280, fps: 12, bitrate: 1200000, maxPacket: 49152 });
+  assert.deepEqual(C.screenProfile(RELAY), { width: 960, height: 960, fps: 8, bitrate: 600000, maxPacket: 16384 });
+  assert.deepEqual(C.screenProfile(GROUP), { width: 960, height: 960, fps: 8, bitrate: 600000, maxPacket: 49152 });
+  assert.deepEqual(C.screenProfile(GROUP_RELAY), { width: 720, height: 720, fps: 6, bitrate: 300000, maxPacket: 16384 });
+  // Seitenverhältnis der Quelle, längere Seite begrenzt, Kanten auf Vielfache von 16 abgerundet.
+  assert.deepEqual(C.screenSize(2560, 1440, 1280), { width: 1280, height: 720 });
+  assert.deepEqual(C.screenSize(1920, 1080, 960), { width: 960, height: 528 });
+  assert.deepEqual(C.screenSize(1366, 768, 1280), { width: 1280, height: 704 });
+  assert.deepEqual(C.screenSize(1080, 2400, 720), { width: 320, height: 720 });
+  assert.deepEqual(C.screenSize(800, 450, 1280), { width: 800, height: 448 }, 'kleiner als das Profil: nicht vergrößern');
+  assert.deepEqual(C.screenSize(1280, 720, 720), { width: 720, height: 400 });
+  assert.deepEqual(C.screenSize(3000, 20, 1280), { width: 1280, height: 16 }, 'mindestens 16');
+});
+
 test('H.264: SPS/PPS als config abtrennen und Codec-Name aus dem SPS', () => {
   const sps = [0x67, 0x42, 0xc0, 0x1e, 0xda, 0x02, 0x80];
   const pps = [0x68, 0xce, 0x3c, 0x80];
@@ -273,4 +328,118 @@ test('Base64 hin und zurück', () => {
   const b = Uint8Array.from({ length: 70000 }, (_, i) => (i * 7) & 0xff);
   assert.deepEqual(C.fromBase64(C.toBase64(b)), b);
   assert.deepEqual(C.fromBase64(C.toBase64(b.subarray(5, 9))), b.subarray(5, 9));
+});
+
+/**
+ * callvideo.js ist ein Skript der Oberfläche (WebCodecs); hier mit nachgebautem VideoDecoder, der
+ * jedes Bild sofort „dekodiert“. decoders sammelt die angelegten Decoder.
+ */
+function loadVideo() {
+  const decoders = [];
+  class FakeDecoder {
+    constructor({ output }) {
+      this.output = output;
+      this.state = 'unconfigured';
+      this.decodeQueueSize = 0;
+      this.chunks = [];
+      decoders.push(this);
+    }
+
+    configure(config) {
+      this.config = config;
+      this.state = 'configured';
+    }
+
+    decode(chunk) {
+      this.chunks.push(chunk);
+      this.output({ timestamp: chunk.timestamp, displayWidth: this.config.codedWidth, displayHeight: this.config.codedHeight, close() {} });
+    }
+
+    close() {
+      this.state = 'closed';
+    }
+  }
+  const context = vm.createContext({
+    MeshCallCodec: C,
+    performance,
+    console,
+    setInterval,
+    clearInterval,
+    window: {},
+    VideoDecoder: FakeDecoder,
+    EncodedVideoChunk: class {
+      constructor(init) {
+        Object.assign(this, init);
+      }
+    },
+  });
+  const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'callvideo.js'), 'utf8');
+  return { MV: vm.runInContext(`${code}\nMeshVideoCall`, context), decoders };
+}
+
+/** Objekte aus dem vm-Kontext haben einen eigenen Prototyp – für deepEqual in einfache umwandeln. */
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+test('Gruppen-Video: je Absender eigene Nummernfolge, eigener Decoder, Signale an genau diesen Absender', () => {
+  const { MV, decoders } = loadVideo();
+  const signals = [];
+  const changes = [];
+  const call = new MV.VideoCall({ sendFrame: () => {}, sendSignal: (key, type) => signals.push([key, type]), onChange: (key) => changes.push(key), onError: () => {}, onScreenEnded: () => {} });
+  const config = Uint8Array.of(0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1e, 0xda, 0, 0, 0, 1, 0x68, 0xce);
+  const packet = (seq, { keyframe = false, screen = false, width = 640, height = 480 } = {}) =>
+    C.splitFrame({ seq, timestampMs: seq * 50, keyframe, rotation: screen ? 0 : 90, width, height, config: keyframe ? config : null, data: Uint8Array.of(0, 0, 0, 1, keyframe ? 0x65 : 0x41, seq & 0xff), screen })[0];
+  // Zeichenfläche schon vor dem ersten Fragment hinterlegt (Kachel steht, Bild kommt noch).
+  const canvas = { isConnected: false };
+  call.attachCanvas('a1', canvas);
+  // Beide Absender zählen ab 0 – gemischt angekommen stört das niemanden.
+  for (let seq = 0; seq < 3; seq++) {
+    call.receive('a1', packet(seq, { keyframe: seq === 0 }));
+    call.receive('b2', packet(seq, { keyframe: seq === 0 }));
+  }
+  const a = call.receiver('a1');
+  const b = call.receiver('b2');
+  assert.equal(a.canvas, canvas, 'Fläche aus attachCanvas');
+  assert.equal(b.canvas, null);
+  assert.equal(decoders.length, 2, 'ein Decoder je Absender');
+  assert.deepEqual([a.stats.framesIn, a.stats.decoded, b.stats.framesIn, b.stats.decoded], [3, 3, 3, 3]);
+  assert.deepEqual(plain(a.remote), { width: 640, height: 480, rotation: 90, screen: false });
+  assert.deepEqual(signals, []);
+  assert.deepEqual(changes, ['a1', 'b2']);
+  // Lücke nur bei b2: Schlüsselbild genau dort anfordern, a1 läuft weiter.
+  call.receive('b2', packet(4));
+  call.receive('a1', packet(3));
+  call.receive('a1', packet(4));
+  assert.deepEqual(signals, [['b2', C.SIGNAL.KEYFRAME]]);
+  assert.equal(a.stats.decoded, 5);
+  assert.equal(b.stats.decoded, 3);
+  call.receive('b2', packet(5, { keyframe: true }));
+  assert.equal(b.stats.decoded, 4, 'mit dem Schlüsselbild geht es weiter');
+  // a1 teilt jetzt den Bildschirm: neues Bild mit Flag – angezeigt wird es eingepasst.
+  call.receive('a1', packet(5, { keyframe: true, screen: true, width: 1280, height: 720 }));
+  assert.deepEqual(plain(a.remote), { width: 1280, height: 720, rotation: 0, screen: true });
+  assert.equal(decoders.length, 3, 'neue Größe: neuer Decoder');
+  // Kamera aus: Bild weg, danach neu mit einem Schlüsselbild, ohne nachzufragen; gegangen: Empfänger weg.
+  call.remoteStopped('a1');
+  assert.equal(a.remote, null);
+  assert.equal(decoders[2].state, 'closed');
+  call.receive('a1', packet(6, { keyframe: true }));
+  assert.equal(a.stats.decoded, 7);
+  assert.deepEqual(signals, [['b2', C.SIGNAL.KEYFRAME]]);
+  call.drop('b2');
+  assert.equal(call.receiver('b2'), null);
+  assert.equal(decoders[1].state, 'closed');
+  call.release();
+  assert.ok(decoders.every((d) => d.state === 'closed'));
+});
+
+test('Bildschirm-Encoder: Größe aus der Aufnahme, mittiger Ausschnitt, Vorgaben für getDisplayMedia', () => {
+  const { MV } = loadVideo();
+  const p = C.screenProfile({ width: 480, height: 360, fps: 20, bitrate: 450000, maxPacket: 49152 });
+  assert.deepEqual(plain(MV.screenEncodeSize({ x: 0, y: 0, width: 1280, height: 720 }, p)), { width: 960, height: 528, rect: { x: 0, y: 8, width: 1280, height: 704 } });
+  assert.deepEqual(plain(MV.screenEncodeSize({ x: 0, y: 0, width: 960, height: 540 }, p)), { width: 960, height: 528, rect: { x: 0, y: 6, width: 960, height: 528 } });
+  assert.deepEqual(plain(MV.screenEncodeSize({ x: 0, y: 0, width: 1280, height: 720 }, C.screenProfile({ width: 640, height: 480 })).rect), { x: 0, y: 0, width: 1280, height: 720 });
+  assert.equal(MV.screenEncodeSize({ x: 0, y: 0, width: 0, height: 720 }, p), null);
+  assert.deepEqual(plain(MV.screenConstraints({ width: 320, height: 240, fps: 15, bitrate: 200000, maxPacket: 16384 })), { video: { width: { max: 720 }, height: { max: 720 }, frameRate: { max: 6 } }, audio: false });
+  // Kamera unverändert: in das Profil eingepasst, mittiger Ausschnitt im selben Seitenverhältnis.
+  assert.deepEqual(plain(MV.encodeSize({ x: 0, y: 0, width: 640, height: 480 }, { width: 480, height: 360 })), { width: 480, height: 352, rect: { x: 0, y: 6, width: 640, height: 468 } });
 });

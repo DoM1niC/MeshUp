@@ -3,9 +3,16 @@
 // Anrufe im Hauptprozess (src/main/call.js) mit nachgebautem Fenster, Sitzung und Benachrichtigung.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { CallBridge, VIDEO_BACKLOG } = require('../src/main/call');
+const { CallBridge, ScreenPicker, VIDEO_BACKLOG } = require('../src/main/call');
 
-const TEXTS = { CALL_VOICE: 'Eingehender Sprachanruf', CALL_VIDEO: 'Eingehender Videoanruf', CALL_GROUP: 'Eingehender Gruppenanruf', CALL_GROUP_FROM: 'Gruppenanruf von {name}' };
+const TEXTS = {
+  CALL_VOICE: 'Eingehender Sprachanruf',
+  CALL_VIDEO: 'Eingehender Videoanruf',
+  CALL_GROUP: 'Eingehender Gruppenanruf',
+  CALL_GROUP_FROM: 'Gruppenanruf von {name}',
+  CALL_GROUP_VIDEO: 'Eingehender Gruppen-Videoanruf',
+  CALL_GROUP_VIDEO_FROM: 'Gruppen-Videoanruf von {name}',
+};
 
 function setup({ backlog = 0, visible = true, focused = true, quiet = false } = {}) {
   const sent = [];
@@ -142,6 +149,84 @@ test('Gruppenanruf: Benachrichtigung mit Anrufer; sichtbares Fenster mit Fokus b
   focused.bridge.onEvent({ t: 'event', e: 'call', call: { id: 'c', phase: 'incoming', name: 'Ben' } });
   assert.equal(focused.notes.length, 0);
   assert.deepEqual(focused.win.flashes, []);
+
+  const video = setup({ visible: true, focused: false });
+  video.bridge.onEvent({ t: 'event', e: 'call', call: { id: 'gv', phase: 'incoming', name: 'Schweden', group: true, video: true, caller: 'Tom' } });
+  assert.equal(video.notes[0].options.body, 'Gruppen-Videoanruf von Tom');
+  const anonymous = setup({ visible: true, focused: false });
+  anonymous.bridge.onEvent({ t: 'event', e: 'call', call: { id: 'gv', phase: 'incoming', name: 'Schweden', group: true, video: true, caller: null } });
+  assert.equal(anonymous.notes[0].options.body, 'Eingehender Gruppen-Videoanruf');
+});
+
+/** Bild wie nativeImage: leer oder mit JPEG/PNG. */
+const image = (empty) => ({ isEmpty: () => empty, toJPEG: () => Buffer.from('jpg'), toDataURL: () => 'data:image/png;base64,cG5n' });
+
+function picker(sources, { ask = true } = {}) {
+  const asked = [];
+  const p = new ScreenPicker({
+    getSources: async () => {
+      if (sources instanceof Error) throw sources;
+      return sources;
+    },
+    ownSource: () => 'window:7:0',
+    ask: (request) => {
+      asked.push(request);
+      return ask;
+    },
+  });
+  const run = (request = { videoRequested: true, securityOrigin: 'file:///', frame: { url: 'file:///app/index.html' } }) =>
+    new Promise((resolve) => {
+      p.handle(request, resolve);
+    });
+  return { p, asked, run };
+}
+
+test('Bildschirm teilen: eine Quelle (Wayland: Auswahl des Systems) gilt direkt, fremde Seiten bekommen nichts', async () => {
+  const { asked, run } = picker([{ id: 'screen:42:0', name: 'Bildschirm', thumbnail: image(true) }]);
+  assert.deepEqual(await run(), { video: { id: 'screen:42:0', name: 'Bildschirm' } });
+  assert.deepEqual(await run({ videoRequested: true, securityOrigin: 'https://example.org', frame: { url: 'https://example.org/' } }), {});
+  assert.deepEqual(await run({ videoRequested: false, securityOrigin: 'file:///', frame: null }), {});
+  assert.equal(asked.length, 0);
+  // Abgebrochen (keine Quelle) bzw. desktopCapturer gescheitert: nichts.
+  assert.deepEqual(await picker([]).run(), {});
+  assert.deepEqual(await picker(new Error('kaputt')).run(), {});
+});
+
+test('Bildschirm teilen: mehrere Quellen – Auswahl in der Oberfläche, eigenes Fenster nicht dabei', async () => {
+  const sources = [
+    { id: 'screen:1:0', name: 'Bildschirm 1', thumbnail: image(false), appIcon: null },
+    { id: 'window:7:0', name: 'MeshUp', thumbnail: image(false), appIcon: image(false) },
+    { id: 'window:9:0', name: 'Folien', thumbnail: image(true), appIcon: image(false) },
+  ];
+  const { p, asked, run } = picker(sources);
+  const pending = run();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0].sources, [
+    { id: 'screen:1:0', name: 'Bildschirm 1', screen: true, thumbnail: `data:image/jpeg;base64,${Buffer.from('jpg').toString('base64')}`, icon: null },
+    { id: 'window:9:0', name: 'Folien', screen: false, thumbnail: null, icon: 'data:image/png;base64,cG5n' },
+  ]);
+  p.answer(asked[0].id, 'window:9:0');
+  assert.deepEqual(await pending, { video: { id: 'window:9:0', name: 'Folien' } });
+
+  // Abbrechen, unbekannte Kennung, neu geladenes Fenster: nichts.
+  const cancelled = run();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.answer(asked[1].id, null);
+  assert.deepEqual(await cancelled, {});
+  const unknown = run();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.answer(asked[2].id, 'window:7:0');
+  assert.deepEqual(await unknown, {});
+  const reloaded = run();
+  await new Promise((resolve) => setImmediate(resolve));
+  p.cancelAll();
+  assert.deepEqual(await reloaded, {});
+  p.answer(asked[3].id, 'screen:1:0');
+  assert.equal(p.pending.size, 0);
+
+  // Kein Fenster, das fragen könnte.
+  assert.deepEqual(await picker(sources, { ask: false }).run(), {});
 });
 
 test('Letzter Stand für ein neues Fenster, Dauer weitergezählt; beendet = keiner', async () => {

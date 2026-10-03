@@ -3,8 +3,9 @@
 /*
  * Formate und Regeln der Anrufe – genau wie in der App (app/…/meshup/call): IMA-ADPCM (Adpcm.kt),
  * Jitterpuffer (CallAudio.kt mit JitterControl.kt), Videofragmente (VideoPackets.kt) samt
- * VideoReassembler und VideoDelayMonitor, die Bitratenregelung aus CallVideo.kt und was WebCodecs
- * für H.264 braucht (NAL-Einheiten trennen, Codec-Name aus dem SPS).
+ * VideoReassembler und VideoDelayMonitor, die Bitratenregelung aus VideoSender.kt, das Profil für
+ * den geteilten Bildschirm (VideoProfile.kt) und was WebCodecs für H.264 braucht (NAL-Einheiten
+ * trennen, Codec-Name aus dem SPS).
  *
  * Läuft unverändert in der Oberfläche (window.MeshCallCodec), im AudioWorklet (callworklet.js)
  * und unter Node (test/call-codec.test.js prüft gegen Vektoren aus dem Kotlin-Code).
@@ -275,6 +276,8 @@
   const MAX_PACKET = 48 * 1024;
   const FLAG_KEYFRAME = 0x01;
   const FLAG_CONFIG = 0x02;
+  /** Geteilter Bildschirm: der Empfänger zeigt ihn ganz (eingepasst) statt beschnitten. */
+  const FLAG_SCREEN = 0x04;
   /** Obergrenze je Bild – schützt den Empfänger vor unsinnigen Anzahlen. */
   const MAX_FRAGMENTS = 64;
   const MAX_DIMENSION = 4096;
@@ -301,9 +304,10 @@
   }
 
   /**
-   * Teilt ein Bild {seq, timestampMs, keyframe, rotation, width, height, config, data} in Fragmente
-   * zu höchstens maxPacket Byte. Kopf (18 Byte, BE): u32 seq | u32 Zeit ms | u8 Flags | u8 Drehung/90 |
-   * u16 Fragment | u16 Fragmente | u16 Breite | u16 Höhe. Inhalt mit SPS/PPS: u16 Länge | SPS/PPS | Bild.
+   * Teilt ein Bild {seq, timestampMs, keyframe, rotation, width, height, config, data, screen} in
+   * Fragmente zu höchstens maxPacket Byte. Kopf (18 Byte, BE): u32 seq | u32 Zeit ms | u8 Flags |
+   * u8 Drehung/90 | u16 Fragment | u16 Fragmente | u16 Breite | u16 Höhe. Flags: Bit 0 Schlüsselbild,
+   * Bit 1 mit SPS/PPS, Bit 2 Bildschirm. Inhalt mit SPS/PPS: u16 Länge | SPS/PPS | Bild.
    * Leer, wenn das Bild zu groß ist (dann lieber verwerfen).
    */
   function splitFrame(frame, maxPacket = MAX_PACKET) {
@@ -321,7 +325,7 @@
       offset = 2 + config.length;
     }
     payload.set(frame.data, offset);
-    const flags = (frame.keyframe ? FLAG_KEYFRAME : 0) | (config ? FLAG_CONFIG : 0);
+    const flags = (frame.keyframe ? FLAG_KEYFRAME : 0) | (config ? FLAG_CONFIG : 0) | (frame.screen ? FLAG_SCREEN : 0);
     const rotation = (((Math.trunc(frame.rotation / 90)) % 4) + 4) % 4;
     const out = [];
     for (let i = 0; i < count; i++) {
@@ -364,6 +368,7 @@
       height,
       payload: packet.subarray(VIDEO_HEADER),
       keyframe: (flags & FLAG_KEYFRAME) !== 0,
+      screen: (flags & FLAG_SCREEN) !== 0,
     };
   }
 
@@ -491,6 +496,7 @@
       height: first.height,
       config,
       data: offset === 0 ? payload : payload.subarray(offset),
+      screen: (first.flags & FLAG_SCREEN) !== 0,
     };
   }
 
@@ -538,12 +544,12 @@
     }
   }
 
-  // ---------------------------------------------------------------- Bitrate (CallVideo.kt)
+  // ---------------------------------------------------------------- Bitrate (VideoSender.kt)
 
   const RATE_CONTROL = { SYNC_INTERVAL_MS: 1000, LOWER_INTERVAL_MS: 500, RAISE_AFTER_MS: 4000, RAISE_INTERVAL_MS: 2000 };
 
   /**
-   * Bitrate und Schlüsselbilder des Senders wie in CallVideo.adapt/lower: senken auf
+   * Bitrate und Schlüsselbilder des Senders wie in VideoSender.adapt/lower: senken auf
    * max(Profil/4, ×0,7), höchstens alle 500 ms; nach 4 s ohne Senken alle 2 s ×1,15 bis zum
    * Profilwert; Schlüsselbild auf Anforderung höchstens einmal pro Sekunde.
    */
@@ -617,6 +623,31 @@
       this.lastLowerAt = now;
       return true;
     }
+  }
+
+  // ---------------------------------------------------------------- Geteilter Bildschirm (VideoProfile.kt)
+
+  /**
+   * Profil für den geteilten Bildschirm aus dem Kamera-Profil des Anrufs (VideoProfile.screen):
+   * Schrift muss lesbar bleiben – mehr Pixel, dafür wenige Bilder je Sekunde. width = height =
+   * längere Seite. Nach der Größe wie im Protokoll: 640×480 → 1280, 12 fps, 1,2 Mbit; 480×360
+   * (Mesh-Node, Gruppe) → 960, 8 fps, 600 kbit; 320×240 (Gruppe über Mesh-Node) → 720, 6 fps,
+   * 300 kbit mit 16-KiB-Fragmenten.
+   */
+  function screenProfile(camera) {
+    if (camera.width <= 320) return { width: 720, height: 720, fps: 6, bitrate: 300000, maxPacket: 16 * 1024 };
+    const maxPacket = camera.maxPacket || MAX_PACKET;
+    if (camera.width <= 480) return { width: 960, height: 960, fps: 8, bitrate: 600000, maxPacket };
+    return { width: 1280, height: 1280, fps: 12, bitrate: 1200000, maxPacket };
+  }
+
+  /**
+   * Größe für den Bildschirm-Encoder (VideoProfile.screenSize): Seitenverhältnis wie width×height,
+   * längere Seite höchstens longSide, beide Kanten auf Vielfache von 16 abgerundet.
+   */
+  function screenSize(width, height, longSide) {
+    const scale = Math.min(1, longSide / Math.max(width, height));
+    return { width: Math.max(16, Math.trunc(width * scale) & ~15), height: Math.max(16, Math.trunc(height * scale) & ~15) };
   }
 
   // ---------------------------------------------------------------- H.264 (Annex B)
@@ -719,6 +750,7 @@
     MAX_FRAGMENTS,
     FLAG_KEYFRAME,
     FLAG_CONFIG,
+    FLAG_SCREEN,
     SIGNAL,
     encoderState,
     adpcmEncode,
@@ -734,6 +766,8 @@
     VideoReassembler,
     VideoDelayMonitor,
     BitrateControl,
+    screenProfile,
+    screenSize,
     nalUnits,
     splitConfig,
     codecFromSps,

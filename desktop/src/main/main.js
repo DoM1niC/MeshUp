@@ -9,7 +9,7 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
 const QRCode = require('qrcode');
 const { Store } = require('./store');
 const { DesktopServer } = require('./link');
@@ -17,7 +17,7 @@ const { advertise } = require('./mdns');
 const files = require('./files');
 const { AppTray } = require('./tray');
 const { startUpdater } = require('./updater');
-const { CallBridge } = require('./call');
+const { CallBridge, ScreenPicker } = require('./call');
 
 files.registerScheme();
 
@@ -28,6 +28,14 @@ const SHOT = process.env.MESHUP_SCREENSHOT || null;
 // Für automatische Tests: Fenster nie zeigen (Steuerung über --remote-debugging-port).
 const HIDDEN = !!process.env.MESHUP_HIDDEN;
 if (process.env.MESHUP_DATA_DIR) app.setPath('userData', process.env.MESHUP_DATA_DIR);
+// Für Tests: Bildschirm teilen ohne echten Bildschirm und ohne Auswahl des Systems – Chromiums
+// Testquelle (DesktopMediaID::kFakeId = -3) liefert ein bewegtes Testbild.
+const FAKE_SCREENS = process.env.MESHUP_FAKE_SCREEN
+  ? [
+      { id: 'screen:-3:0', name: 'Bildschirm 1' },
+      { id: 'window:-3:0', name: 'Testfenster' },
+    ]
+  : null;
 
 let store;
 let server;
@@ -39,6 +47,7 @@ let cache;
 let tray = null;
 let quitting = false;
 let calls = null;
+let screens = null;
 
 // Meldungen aus dem Hauptprozess, die in der Oberfläche landen; Codes wie in link.js. Sprache wie
 // in der Oberfläche (i18n.js): Deutsch bei deutschem System, sonst Englisch.
@@ -61,6 +70,8 @@ const TEXTS = {
     CALL_VIDEO: 'Incoming video call',
     CALL_GROUP: 'Incoming group call',
     CALL_GROUP_FROM: 'Group call from {name}',
+    CALL_GROUP_VIDEO: 'Incoming group video call',
+    CALL_GROUP_VIDEO_FROM: 'Group video call from {name}',
   },
   de: {
     NOT_CONNECTED: 'Handy nicht verbunden',
@@ -80,6 +91,8 @@ const TEXTS = {
     CALL_VIDEO: 'Eingehender Videoanruf',
     CALL_GROUP: 'Eingehender Gruppenanruf',
     CALL_GROUP_FROM: 'Gruppenanruf von {name}',
+    CALL_GROUP_VIDEO: 'Eingehender Gruppen-Videoanruf',
+    CALL_GROUP_VIDEO_FROM: 'Gruppen-Videoanruf von {name}',
   },
 };
 let texts = TEXTS.en;
@@ -167,8 +180,11 @@ function createWindow() {
   });
   win.on('focus', () => win.webContents.send('focus', true));
   win.on('blur', () => win.webContents.send('focus', false));
+  // Neu geladen oder geschlossen: Eine offene Auswahl zum Bildschirm teilen beantwortet niemand mehr.
+  win.webContents.on('did-start-loading', () => screens?.cancelAll());
   win.on('closed', () => {
     win = null;
+    screens?.cancelAll();
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   if (SHOT) {
@@ -368,14 +384,35 @@ function wireFiles() {
     if (typeof file === 'string' && file) shell.showItemInFolder(file);
   });
 
-  // Mikrofon für Sprachnachrichten und Anrufe, Kamera für Videoanrufe – nur für die eigene
-  // Oberfläche (aus src/renderer, nichts Nachgeladenes); Bildschirm und alles andere nicht.
+  // Mikrofon für Sprachnachrichten und Anrufe, Kamera und Bildschirm für Videoanrufe – nur für die
+  // eigene Oberfläche (aus src/renderer, nichts Nachgeladenes); alles andere nicht. getDisplayMedia
+  // kommt hier ohne Medientyp an – welcher Bildschirm, entscheidet der Nutzer (wireScreenShare).
   const ownUi = (wc, url) => (!!wc && wc === win?.webContents) || String(url || '').startsWith('file://');
   const cameraOrMic = (types) => types.length > 0 && types.every((t) => t === 'audio' || t === 'video');
-  electronSession.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) =>
-    callback(permission === 'media' && ownUi(wc, details?.requestingUrl) && cameraOrMic(details?.mediaTypes?.length ? details.mediaTypes : [details?.mediaType])),
-  );
+  const mediaTypes = (details) => (details?.mediaTypes?.length ? details.mediaTypes : details?.mediaType ? [details.mediaType] : []);
+  electronSession.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const types = mediaTypes(details);
+    callback(permission === 'media' && ownUi(wc, details?.requestingUrl) && (types.length === 0 || cameraOrMic(types)));
+  });
   electronSession.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => permission === 'media' && ownUi(wc, details?.requestingUrl || origin) && cameraOrMic([details?.mediaType]));
+}
+
+/**
+ * Bildschirm teilen in Videoanrufen: getDisplayMedia der Oberfläche → ScreenPicker (main/call.js).
+ * Unter macOS 15+ nimmt Electron stattdessen die Auswahl des Systems und ruft den Handler gar nicht.
+ */
+function wireScreenShare() {
+  screens = new ScreenPicker({
+    getSources: async () => FAKE_SCREENS || desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: true }),
+    ownSource: () => (win && !win.isDestroyed() ? win.getMediaSourceId() : null),
+    ask: (request) => {
+      if (!win || win.isDestroyed()) return false;
+      win.webContents.send('screen-pick', request);
+      return true;
+    },
+  });
+  electronSession.defaultSession.setDisplayMediaRequestHandler((request, callback) => screens.handle(request, callback), { useSystemPicker: true });
+  ipcMain.on('screen-picked', (_e, id, source) => screens.answer(Number(id), source));
 }
 
 async function start() {
@@ -453,6 +490,7 @@ async function start() {
     tray?.applyOverlay(win);
   });
   wireFiles();
+  wireScreenShare();
 
   if (process.platform === 'darwin') {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));

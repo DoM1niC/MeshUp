@@ -54,6 +54,10 @@ contextBridge.exposeInMainWorld('meshup', {
     ipcRenderer.on('call-media', listener);
     return () => ipcRenderer.removeListener('call-media', listener);
   },
+  // Bildschirm teilen: Der Hauptprozess fragt, welche Quelle ({id, sources}); Antwort mit deren
+  // Kennung oder null (abgebrochen).
+  onScreenPick: on('screen-pick'),
+  screenPicked: (id, source) => ipcRenderer.send('screen-picked', id, source),
 });
 
 // Updates: Hauptprozess in main/updater.js, Anzeige in renderer/update.js.

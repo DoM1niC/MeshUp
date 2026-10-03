@@ -2,11 +2,13 @@
 /* global MeshCallCodec */
 
 /*
- * Bild eines Videoanrufs (nur 1:1), wie CallVideo.kt in der App. Senden: Kamera → H.264 mit
- * WebCodecs (Constrained Baseline, Annex B, Echtzeit) → SPS/PPS als config abgetrennt →
- * Fragmente nach VideoPackets → Handy. Empfangen: Fragmente zusammensetzen → VideoDecoder →
- * Zeichenfläche, gedreht wie vom Sender angegeben. Die Bitrate folgt der Leitung wie in der App:
- * senken bei Stau oder verworfenen Bildern, danach langsam wieder hoch.
+ * Bild eines Videoanrufs, wie VideoSender.kt und VideoReceiver.kt in der App. Senden – ein Encoder
+ * für alle, im Gruppen-Videoanruf verteilt das Handy das Bild an jeden: Kamera oder geteilter
+ * Bildschirm → H.264 mit WebCodecs (Constrained Baseline, Annex B, Echtzeit) → SPS/PPS als config
+ * abgetrennt → Fragmente nach VideoPackets → Handy. Empfangen, je Absender ein VideoReceiver:
+ * Fragmente zusammensetzen → VideoDecoder → Zeichenfläche, gedreht wie vom Sender angegeben,
+ * geteilte Bildschirme ganz (eingepasst) statt beschnitten. Die Bitrate folgt der Leitung wie in
+ * der App: senken bei Stau oder verworfenen Bildern, danach langsam wieder hoch.
  */
 const MeshVideoCall = (() => {
   const C = MeshCallCodec;
@@ -18,11 +20,32 @@ const MeshVideoCall = (() => {
   const DECODE_QUEUE = 6;
   const MAX_META = 32;
   const MAX_FAILURES = 3;
+  /**
+   * Ein stehender Bildschirm liefert keine neuen Bilder. Dann das letzte nach dieser Pause noch
+   * einmal kodieren (wie KEY_REPEAT_PREVIOUS_FRAME_AFTER in der App) – sonst bekäme ein Empfänger
+   * nach einer Lücke kein Schlüsselbild, bis sich auf dem Bildschirm etwas bewegt.
+   */
+  const SCREEN_REPEAT_MS = 200;
+
+  /** Mittiger Ausschnitt von rect im Seitenverhältnis width×height (gerade Werte – sonst passt die Farbebene nicht). */
+  function centerCrop(rect, width, height) {
+    const w = rect.width;
+    const h = rect.height;
+    let cw = w;
+    let ch = h;
+    if (w * height > h * width) cw = Math.round((h * width) / height);
+    else ch = Math.round((w * height) / width);
+    cw &= ~1;
+    ch &= ~1;
+    const x = (rect.x + ((w - cw) >> 1)) & ~1;
+    const y = (rect.y + ((h - ch) >> 1)) & ~1;
+    return { x, y, width: cw, height: ch };
+  }
 
   /**
    * Größe für den Encoder: Kamerabild in das Profil eingepasst (Querformat wie in der App, ein
    * hochkant liegendes Bild entsprechend), auf Vielfache von 16 abgerundet; dazu der mittige
-   * Ausschnitt der Kamera im selben Seitenverhältnis (gerade Werte – sonst passt die Farbebene nicht).
+   * Ausschnitt der Kamera im selben Seitenverhältnis.
    */
   function encodeSize(rect, profile) {
     const w = rect.width;
@@ -34,80 +57,101 @@ const MeshVideoCall = (() => {
     const width = Math.floor((w * scale) / 16) * 16;
     const height = Math.floor((h * scale) / 16) * 16;
     if (width < 16 || height < 16) return null;
-    let cw = w;
-    let ch = h;
-    if (w * height > h * width) cw = Math.round((h * width) / height);
-    else ch = Math.round((w * height) / width);
-    cw &= ~1;
-    ch &= ~1;
-    const x = (rect.x + ((w - cw) >> 1)) & ~1;
-    const y = (rect.y + ((h - ch) >> 1)) & ~1;
-    return { width, height, rect: { x, y, width: cw, height: ch } };
+    return { width, height, rect: centerCrop(rect, width, height) };
   }
 
-  class VideoCall {
+  /**
+   * Größe für den geteilten Bildschirm (VideoProfile.screenSize): Seitenverhältnis der Quelle,
+   * längere Seite höchstens wie im Bildschirm-Profil, Vielfache von 16; die Rundung schneidet
+   * höchstens ein paar Pixel am Rand ab.
+   */
+  function screenEncodeSize(rect, profile) {
+    if (!rect.width || !rect.height) return null;
+    const { width, height } = C.screenSize(rect.width, rect.height, Math.max(profile.width, profile.height));
+    return { width, height, rect: centerCrop(rect, width, height) };
+  }
+
+  /** Was getDisplayMedia liefern soll: nicht größer und nicht öfter, als das Bildschirm-Profil braucht. */
+  function screenConstraints(cameraProfile) {
+    const p = C.screenProfile(cameraProfile);
+    return { video: { width: { max: p.width }, height: { max: p.height }, frameRate: { max: p.fps } }, audio: false };
+  }
+
+  /**
+   * Eigenes Bild (VideoSender.kt): Kamera oder geteilter Bildschirm → H.264 → sendFrame. Ein
+   * Encoder für alle Empfänger; das Profil kommt vom Handy (im Gruppenanruf entscheidet der
+   * langsamste Weg), beim Teilen gilt das daraus abgeleitete Bildschirm-Profil.
+   */
+  class VideoSender {
     /**
-     * @param {{sendFrame: (fragments: Uint8Array[]) => void, sendSignal: (type: number) => void,
-     *          onChange: () => void, onError: (kind: 'camera'|'send'|'receive', error: any) => void}} hooks
+     * @param {{sendFrame: (fragments: Uint8Array[]) => void, onChange: () => void,
+     *          onError: (kind: 'camera'|'send', error: any) => void, onScreenEnded: () => void}} hooks
+     *   onScreenEnded: die Aufnahme des Bildschirms endete von außen (Fenster zu, über das System beendet).
      */
-    constructor({ sendFrame, sendSignal, onChange, onError }) {
+    constructor({ sendFrame, onChange, onError, onScreenEnded }) {
       this.sendFrame = sendFrame;
-      this.sendSignal = sendSignal;
       this.onChange = onChange;
       this.onError = onError;
+      this.onScreenEnded = onScreenEnded;
       this.started = performance.now();
       this.released = false;
-      // Senden
       this.profile = null;
       this.cameraWanted = false;
+      /** Kamera (auch für die eigene Vorschau); ruht, solange der Bildschirm geteilt wird. */
       this.stream = null;
       this.cameraStarting = false;
+      /** Geteilter Bildschirm (MediaStream aus getDisplayMedia) oder null. */
+      this.screen = null;
+      this.screenLimits = '';
       this.sending = false;
       this.reader = null;
       this.readerTrack = null;
+      this.repeatTimer = null;
+      /** Letztes Bild des Bildschirms – wird wiederholt, solange sich dort nichts tut. */
+      this.held = null;
+      this.lastEncodeAt = -Infinity;
       this.encoder = null;
       this.encoderKey = '';
       this.encoderConfig = null;
       this.encoderSize = null;
+      this.encoderProfile = null;
+      this.encoderScreen = false;
       this.rate = null;
       this.seq = 0;
       this.nextFrameAt = 0;
       this.lastKeyAt = -Infinity;
       this.awaitingKeyframe = false;
       this.config = null;
-      this.encodeFailures = 0;
-      this.sendGaveUp = false;
-      // Empfangen
-      this.reassembler = new C.VideoReassembler(() => performance.now());
-      this.delays = new C.VideoDelayMonitor(() => performance.now());
-      this.decoder = null;
-      this.decoderConfig = null;
-      this.decoderSize = '';
-      this.waitKey = true;
-      this.meta = [];
-      this.decodeFailures = 0;
-      this.receiveGaveUp = false;
-      this.canvas = null;
-      this.ctx = null;
-      /** Was gerade von der Gegenseite zu sehen ist: {width, height, rotation} oder null. */
-      this.remote = null;
-      this.stats = { sent: 0, sentKeys: 0, dropped: 0, fragmentsIn: 0, framesIn: 0, decoded: 0, drawn: 0, keyRequests: 0, slowReports: 0, bitrate: 0, size: null };
+      this.failures = 0;
+      this.gaveUp = false;
+      this.stats = { sent: 0, sentKeys: 0, dropped: 0, repeated: 0, bitrate: 0, size: null, screen: false };
     }
-
-    // ---------------------------------------------------------------- Senden
 
     /** Qualität für die aktuelle Verbindung; null = gerade kein Video (Bluetooth). */
     setProfile(profile) {
       const p = profile && profile.width > 0 && profile.height > 0 && profile.fps > 0 && profile.bitrate > 0 ? profile : null;
       this.profile = p;
       if (!p) this.releaseEncoder();
+      else this.limitScreen();
+    }
+
+    /** Profil, mit dem gerade kodiert wird: das der Kamera bzw. beim Teilen das Bildschirm-Profil. */
+    activeProfile() {
+      if (!this.profile) return null;
+      return this.screen ? C.screenProfile(this.profile) : this.profile;
     }
 
     /** Eigene Kamera an (auch für die Vorschau) oder aus. */
     setCamera(on) {
       this.cameraWanted = !!on && !this.released;
-      if (this.cameraWanted && !this.stream && !this.cameraStarting) this.openCamera();
-      else if (!this.cameraWanted && (this.stream || this.cameraStarting)) this.closeCamera();
+      this.syncCamera();
+    }
+
+    /** Kamera öffnen bzw. schließen; beim Bildschirm teilen bleibt sie zu (Gerät frei, Lampe aus). */
+    syncCamera() {
+      const want = this.cameraWanted && !this.screen;
+      if (want && !this.stream && !this.cameraStarting) this.openCamera();
+      else if (!want && (this.stream || this.cameraStarting)) this.closeCamera();
     }
 
     async openCamera() {
@@ -117,7 +161,7 @@ const MeshVideoCall = (() => {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: p.width }, height: { ideal: p.height }, frameRate: { ideal: Math.max(24, p.fps) } },
         });
-        if (this.released || !this.cameraWanted || !this.cameraStarting) {
+        if (this.released || !this.cameraWanted || this.screen || !this.cameraStarting) {
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
@@ -141,15 +185,52 @@ const MeshVideoCall = (() => {
 
     closeCamera() {
       this.cameraStarting = false;
-      this.stopReading();
-      this.releaseEncoder();
+      if (!this.screen) {
+        this.stopReading();
+        this.releaseEncoder();
+      }
       const stream = this.stream;
       this.stream = null;
       stream?.getTracks().forEach((track) => track.stop());
       if (stream) this.onChange();
     }
 
-    /** Nur senden, wenn verbunden, die Kamera an und ein Profil da ist. */
+    /**
+     * Bildschirm statt Kamera senden (MediaStream aus getDisplayMedia); null = zurück zur Kamera,
+     * sofern sie gewünscht ist. Ein frischer Encoder beginnt mit einem Schlüsselbild.
+     */
+    setScreen(stream) {
+      const next = stream && !this.released ? stream : null;
+      if (next === this.screen) return;
+      this.stopReading();
+      this.releaseEncoder();
+      const old = this.screen;
+      this.screen = next;
+      this.screenLimits = '';
+      old?.getTracks().forEach((track) => track.stop());
+      this.syncCamera();
+      if (next) {
+        next.getVideoTracks()[0]?.addEventListener('ended', () => {
+          if (this.screen === next) this.onScreenEnded();
+        });
+        this.limitScreen();
+      }
+      if (this.sending) this.startReading();
+      this.onChange();
+    }
+
+    /** Die Aufnahme nicht größer und nicht häufiger als nötig – das Profil kann während des Teilens wechseln. */
+    limitScreen() {
+      const track = this.screen?.getVideoTracks()[0];
+      if (!track || !this.profile) return;
+      const { video } = screenConstraints(this.profile);
+      const key = JSON.stringify(video);
+      if (key === this.screenLimits) return;
+      this.screenLimits = key;
+      track.applyConstraints(video).catch(() => {});
+    }
+
+    /** Nur senden, wenn verbunden, Kamera oder Bildschirm an und ein Profil da ist. */
     setSending(on) {
       const next = !!on && !this.released;
       if (this.sending === next) return;
@@ -157,7 +238,7 @@ const MeshVideoCall = (() => {
       if (next) {
         // Wieder (oder erstmals) senden: volle Bitrate, frischer Encoder beginnt mit einem Schlüsselbild.
         this.rate?.onNewPath();
-        if (this.stream) this.startReading();
+        this.startReading();
       } else {
         this.stopReading();
         this.releaseEncoder();
@@ -165,9 +246,11 @@ const MeshVideoCall = (() => {
     }
 
     startReading() {
-      const track = this.stream?.getVideoTracks()[0];
+      const stream = this.screen || this.stream;
+      const track = stream?.getVideoTracks()[0];
       if (this.reader || !track || track.readyState !== 'live') return;
-      // Eigene Kopie der Spur: Abbrechen des Lesens beendet sie, die Vorschau bleibt.
+      const screen = stream === this.screen;
+      // Eigene Kopie der Spur: Abbrechen des Lesens beendet sie, Vorschau bzw. Aufnahme bleiben.
       const copy = track.clone();
       const reader = new MediaStreamTrackProcessor({ track: copy }).readable.getReader();
       this.reader = reader;
@@ -181,12 +264,13 @@ const MeshVideoCall = (() => {
               frame.close();
               break;
             }
-            this.onCameraFrame(frame);
+            this.onFrame(frame, screen);
           }
         } catch {
-          // Kamera beendet oder Lesen abgebrochen.
+          // Aufnahme beendet oder Lesen abgebrochen.
         }
       })();
+      if (screen) this.repeatTimer = setInterval(() => this.repeat(), SCREEN_REPEAT_MS / 2);
     }
 
     stopReading() {
@@ -195,20 +279,44 @@ const MeshVideoCall = (() => {
       reader?.cancel().catch(() => {});
       this.readerTrack?.stop();
       this.readerTrack = null;
+      clearInterval(this.repeatTimer);
+      this.repeatTimer = null;
+      this.held?.close();
+      this.held = null;
     }
 
-    onCameraFrame(frame) {
+    onFrame(frame, screen) {
       try {
-        const p = this.profile;
-        if (!this.sending || this.released || this.sendGaveUp || !p) return;
-        const now = performance.now();
+        if (screen) {
+          this.held?.close();
+          this.held = frame.clone();
+        }
+        this.encode(frame, screen, performance.now());
+      } finally {
+        frame.close();
+      }
+    }
+
+    /** Bildschirm steht still: das letzte Bild noch einmal, damit Empfänger (wieder) einsteigen können. */
+    repeat() {
+      const now = performance.now();
+      if (!this.held || now - this.lastEncodeAt < SCREEN_REPEAT_MS) return;
+      this.stats.repeated++;
+      this.encode(this.held, true, now);
+    }
+
+    encode(frame, screen, now) {
+      try {
+        const p = this.activeProfile();
+        if (!this.sending || this.released || this.gaveUp || !p) return;
         // Bildrate begrenzen (Kameras liefern meist 30/s), ohne nach Pausen nachzuholen.
         if (now < this.nextFrameAt) return;
         const interval = 1000 / p.fps;
         this.nextFrameAt = Math.max(this.nextFrameAt + interval, now - interval / 2);
-        const size = encodeSize(frame.visibleRect || { x: 0, y: 0, width: frame.displayWidth, height: frame.displayHeight }, p);
+        const rect = frame.visibleRect || { x: 0, y: 0, width: frame.displayWidth, height: frame.displayHeight };
+        const size = screen ? screenEncodeSize(rect, p) : encodeSize(rect, p);
         if (!size) return;
-        const encoder = this.encoderFor(size, p);
+        const encoder = this.encoderFor(size, p, screen);
         if (!encoder || encoder.encodeQueueSize > ENCODE_QUEUE) return;
         const { changed, keyframe } = this.rate.adapt(now);
         if (changed) this.applyBitrate();
@@ -222,15 +330,14 @@ const MeshVideoCall = (() => {
           input.close();
         }
         if (key) this.lastKeyAt = now;
+        this.lastEncodeAt = now;
       } catch (e) {
         this.encoderFailed(e);
-      } finally {
-        frame.close();
       }
     }
 
-    encoderFor(size, p) {
-      const key = `${size.width}x${size.height}/${p.width}x${p.height}@${p.fps}/${p.bitrate}`;
+    encoderFor(size, p, screen) {
+      const key = `${screen ? 'screen' : 'camera'} ${size.width}x${size.height}/${p.width}x${p.height}@${p.fps}/${p.bitrate}`;
       if (this.encoder && this.encoder.state !== 'closed' && this.encoderKey === key) return this.encoder;
       this.releaseEncoder();
       if (this.rate) this.rate.setProfile(p.bitrate);
@@ -251,16 +358,21 @@ const MeshVideoCall = (() => {
         bitrateMode: 'constant',
         avc: { format: 'annexb' },
         // Nach einem Fehler mit dem Software-Encoder weiter.
-        ...(this.encodeFailures > 0 ? { hardwareAcceleration: 'prefer-software' } : {}),
+        ...(this.failures > 0 ? { hardwareAcceleration: 'prefer-software' } : {}),
       };
       encoder.configure(this.encoderConfig);
       this.encoder = encoder;
       this.encoderKey = key;
       this.encoderSize = size;
+      this.encoderProfile = p;
+      this.encoderScreen = screen;
+      // SPS/PPS gehören zu diesem Encoder; die alten passten nicht mehr.
+      this.config = null;
       this.awaitingKeyframe = false;
       this.lastKeyAt = -Infinity;
       this.stats.bitrate = this.rate.bitrate;
       this.stats.size = `${size.width}x${size.height}`;
+      this.stats.screen = screen;
       return encoder;
     }
 
@@ -294,8 +406,9 @@ const MeshVideoCall = (() => {
         height: this.encoderSize.height,
         config: key ? this.config : null,
         data,
+        screen: this.encoderScreen,
       };
-      const packets = C.splitFrame(frame, this.profile?.maxPacket || C.MAX_PACKET);
+      const packets = C.splitFrame(frame, this.encoderProfile?.maxPacket || C.MAX_PACKET);
       if (!packets.length) {
         this.onDropped();
         return;
@@ -305,14 +418,14 @@ const MeshVideoCall = (() => {
       if (key) this.awaitingKeyframe = false;
       this.stats.sent++;
       if (key) this.stats.sentKeys++;
-      this.encodeFailures = 0;
+      this.failures = 0;
     }
 
     encoderFailed(e) {
       console.warn('Video-Encoder gescheitert:', e?.message || e);
       this.releaseEncoder();
-      if (++this.encodeFailures >= MAX_FAILURES && !this.sendGaveUp) {
-        this.sendGaveUp = true;
+      if (++this.failures >= MAX_FAILURES && !this.gaveUp) {
+        this.gaveUp = true;
         this.onError('send', e);
       }
     }
@@ -324,12 +437,12 @@ const MeshVideoCall = (() => {
       if (encoder && encoder.state !== 'closed') encoder.close();
     }
 
-    /** Die Gegenseite braucht ein Schlüsselbild (höchstens eines pro Sekunde). */
+    /** Ein Empfänger braucht ein Schlüsselbild (höchstens eines pro Sekunde). */
     requestKeyframe() {
       this.rate?.requestKeyframe();
     }
 
-    /** Bei der Gegenseite kommen die Bilder immer später an: Bitrate senken. */
+    /** Bei einem Empfänger kommen die Bilder immer später an: Bitrate senken. */
     onRemoteSlow() {
       this.rate?.onRemoteSlow();
     }
@@ -343,7 +456,50 @@ const MeshVideoCall = (() => {
       if (this.rate.lower(performance.now())) this.applyBitrate();
     }
 
-    // ---------------------------------------------------------------- Empfangen
+    release() {
+      if (this.released) return;
+      this.released = true;
+      this.sending = false;
+      this.cameraWanted = false;
+      this.stopReading();
+      this.releaseEncoder();
+      for (const stream of [this.stream, this.screen]) stream?.getTracks().forEach((track) => track.stop());
+      this.stream = null;
+      this.screen = null;
+    }
+  }
+
+  /**
+   * Bild eines Absenders (VideoReceiver.kt): Fragmente zusammensetzen → Decoder → Zeichenfläche.
+   * Im 1:1-Anruf einer, im Gruppen-Videoanruf einer je Teilnehmer – mit eigener Nummernfolge,
+   * eigenem Decoder und eigener Stau-Erkennung.
+   */
+  class VideoReceiver {
+    /**
+     * @param {{sendSignal: (type: number) => void, onChange: () => void, onError: (kind: 'receive', error: any) => void}} hooks
+     *   sendSignal geht an genau diesen Absender (KEYFRAME, VIDEO_SLOW).
+     */
+    constructor({ sendSignal, onChange, onError }) {
+      this.sendSignal = sendSignal;
+      this.onChange = onChange;
+      this.onError = onError;
+      this.released = false;
+      this.reassembler = new C.VideoReassembler(() => performance.now());
+      this.delays = new C.VideoDelayMonitor(() => performance.now());
+      this.decoder = null;
+      this.decoderConfig = null;
+      this.decoderSize = '';
+      this.waitKey = true;
+      this.meta = [];
+      this.failures = 0;
+      this.gaveUp = false;
+      this.canvas = null;
+      this.ctx = null;
+      this.fill = '#0b141a';
+      /** Was gerade von diesem Absender zu sehen ist: {width, height, rotation, screen} oder null. */
+      this.remote = null;
+      this.stats = { fragmentsIn: 0, framesIn: 0, decoded: 0, drawn: 0, keyRequests: 0, slowReports: 0 };
+    }
 
     /** Ein Fragment vom Handy. */
     receive(bytes) {
@@ -365,7 +521,7 @@ const MeshVideoCall = (() => {
     }
 
     decode(frame) {
-      if (this.receiveGaveUp) return;
+      if (this.gaveUp) return;
       const size = `${frame.width}x${frame.height}`;
       const restart =
         !this.decoder ||
@@ -387,7 +543,7 @@ const MeshVideoCall = (() => {
       const config = frame.config || this.decoderConfig;
       const data = frame.keyframe && config ? C.concatBytes(config, frame.data) : frame.data;
       const timestamp = frame.timestampMs * 1000;
-      this.meta.push({ timestamp, rotation: frame.rotation, width: frame.width, height: frame.height });
+      this.meta.push({ timestamp, rotation: frame.rotation, width: frame.width, height: frame.height, screen: !!frame.screen });
       if (this.meta.length > MAX_META) this.meta.shift();
       try {
         this.decoder.decode(new EncodedVideoChunk({ type: frame.keyframe ? 'key' : 'delta', timestamp, data }));
@@ -432,20 +588,20 @@ const MeshVideoCall = (() => {
         videoFrame.close();
         return;
       }
-      this.decodeFailures = 0;
+      this.failures = 0;
       let meta = null;
       while (this.meta.length && this.meta[0].timestamp <= videoFrame.timestamp) meta = this.meta.shift();
       const shown = meta
-        ? { width: meta.width, height: meta.height, rotation: meta.rotation }
-        : this.remote || { width: videoFrame.displayWidth, height: videoFrame.displayHeight, rotation: 0 };
+        ? { width: meta.width, height: meta.height, rotation: meta.rotation, screen: meta.screen }
+        : this.remote || { width: videoFrame.displayWidth, height: videoFrame.displayHeight, rotation: 0, screen: false };
       try {
-        this.draw(videoFrame, shown.rotation);
+        this.draw(videoFrame, shown);
       } finally {
         videoFrame.close();
       }
       this.stats.decoded++;
       const r = this.remote;
-      if (!r || r.width !== shown.width || r.height !== shown.height || r.rotation !== shown.rotation) {
+      if (!r || r.width !== shown.width || r.height !== shown.height || r.rotation !== shown.rotation || r.screen !== shown.screen) {
         this.remote = shown;
         this.onChange();
       }
@@ -455,8 +611,8 @@ const MeshVideoCall = (() => {
       console.warn('Video-Decoder gescheitert:', e?.message || e);
       this.releaseDecoder(true);
       this.needKeyframe();
-      if (++this.decodeFailures >= MAX_FAILURES && !this.receiveGaveUp) {
-        this.receiveGaveUp = true;
+      if (++this.failures >= MAX_FAILURES && !this.gaveUp) {
+        this.gaveUp = true;
         this.onError('receive', e);
       }
     }
@@ -475,14 +631,14 @@ const MeshVideoCall = (() => {
       }
     }
 
-    /** Gegenseite hat ihre Kamera aus- oder auf Pause geschaltet: neu mit einem Schlüsselbild beginnen. */
+    /** Der Absender hat seine Kamera aus- oder auf Pause geschaltet: neu mit einem Schlüsselbild beginnen. */
     remoteStopped() {
       this.reassembler.reset();
       this.delays.reset();
       this.releaseDecoder(true);
     }
 
-    /** Wohin das Bild der Gegenseite kommt (oder null). */
+    /** Wohin das Bild kommt (oder null). */
     attachCanvas(canvas) {
       if (canvas === this.canvas) return;
       this.canvas = canvas;
@@ -490,10 +646,11 @@ const MeshVideoCall = (() => {
     }
 
     /**
-     * Zeichnen wie VideoGeometry.scale in der App: Hoch- auf Hochformat (bzw. quer auf quer) füllt
-     * die Fläche, sonst erscheint das Bild ganz mit Rand. rotation = Grad im Uhrzeigersinn.
+     * Zeichnen wie VideoGeometry in der App: Ein geteilter Bildschirm erscheint immer ganz (fit);
+     * eine Kamera füllt die Fläche, wenn beide hoch- bzw. querformatig sind, sonst ganz mit Rand
+     * (scale). Ränder in der Hintergrundfarbe der Zeichenfläche. rotation = Grad im Uhrzeigersinn.
      */
-    draw(videoFrame, rotation) {
+    draw(videoFrame, shown) {
       const canvas = this.canvas;
       if (!canvas || !canvas.isConnected) return;
       const dpr = window.devicePixelRatio || 1;
@@ -504,16 +661,21 @@ const MeshVideoCall = (() => {
         canvas.width = w;
         canvas.height = h;
       }
-      const ctx = this.ctx || (this.ctx = canvas.getContext('2d', { alpha: false }));
+      if (!this.ctx) {
+        this.ctx = canvas.getContext('2d', { alpha: false });
+        this.fill = getComputedStyle(canvas).backgroundColor || '#0b141a';
+      }
+      const ctx = this.ctx;
+      const rotation = shown.rotation;
       const fw = videoFrame.displayWidth;
       const fh = videoFrame.displayHeight;
       const turned = rotation % 180 !== 0;
       const sw = turned ? fh : fw;
       const sh = turned ? fw : fh;
-      const fill = sw < sh === w < h;
+      const fill = !shown.screen && sw < sh === w < h;
       const s = fill ? Math.max(w / sw, h / sh) : Math.min(w / sw, h / sh);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = '#0b141a';
+      ctx.fillStyle = this.fill;
       ctx.fillRect(0, 0, w, h);
       ctx.translate(w / 2, h / 2);
       ctx.rotate((rotation * Math.PI) / 180);
@@ -525,18 +687,83 @@ const MeshVideoCall = (() => {
     release() {
       if (this.released) return;
       this.released = true;
-      this.sending = false;
-      this.cameraWanted = false;
-      this.stopReading();
-      this.releaseEncoder();
-      const stream = this.stream;
-      this.stream = null;
-      stream?.getTracks().forEach((track) => track.stop());
       this.releaseDecoder(false);
       this.canvas = null;
       this.ctx = null;
     }
   }
 
-  return { VideoCall, encodeSize };
+  /**
+   * Bild eines Videoanrufs hier: ein Sender für das eigene Bild und je Absender (k aus „cv“) ein
+   * Empfänger. Die Zeichenflächen gibt die Oberfläche je Absender vor (attachCanvas); kommt das
+   * erste Fragment eines Absenders, bekommt sein Empfänger die schon hinterlegte Fläche.
+   */
+  class VideoCall {
+    /**
+     * @param {{sendFrame: (fragments: Uint8Array[]) => void, sendSignal: (key: string, type: number) => void,
+     *          onChange: (key: string|null) => void, onError: (kind: 'camera'|'send'|'receive', error: any) => void,
+     *          onScreenEnded: () => void}} hooks  onChange(null) = eigenes Bild
+     */
+    constructor({ sendFrame, sendSignal, onChange, onError, onScreenEnded }) {
+      this.sendSignal = sendSignal;
+      this.onChange = onChange;
+      this.onError = onError;
+      this.released = false;
+      this.sender = new VideoSender({ sendFrame, onChange: () => onChange(null), onError, onScreenEnded });
+      this.receivers = new Map();
+      this.canvases = new Map();
+    }
+
+    /** Ein Fragment von Absender key. */
+    receive(key, bytes) {
+      if (this.released) return;
+      let r = this.receivers.get(key);
+      if (!r) {
+        r = new VideoReceiver({ sendSignal: (type) => this.sendSignal(key, type), onChange: () => this.onChange(key), onError: this.onError });
+        r.attachCanvas(this.canvases.get(key) || null);
+        this.receivers.set(key, r);
+      }
+      r.receive(bytes);
+    }
+
+    receiver(key) {
+      return this.receivers.get(key) || null;
+    }
+
+    /** Zeichenfläche für Absender key (null = nirgends zeichnen). */
+    attachCanvas(key, canvas) {
+      if (canvas) this.canvases.set(key, canvas);
+      else this.canvases.delete(key);
+      this.receivers.get(key)?.attachCanvas(canvas || null);
+    }
+
+    /** Ansicht verkleinert: weiter dekodieren (sonst bräuchte es danach ein Schlüsselbild), aber nicht zeichnen. */
+    detachCanvases() {
+      this.canvases.clear();
+      for (const r of this.receivers.values()) r.attachCanvas(null);
+    }
+
+    /** Absender key hat seine Kamera ausgeschaltet. */
+    remoteStopped(key) {
+      this.receivers.get(key)?.remoteStopped();
+    }
+
+    /** Absender key ist nicht mehr dabei. */
+    drop(key) {
+      this.receivers.get(key)?.release();
+      this.receivers.delete(key);
+      this.canvases.delete(key);
+    }
+
+    release() {
+      if (this.released) return;
+      this.released = true;
+      this.sender.release();
+      for (const r of this.receivers.values()) r.release();
+      this.receivers.clear();
+      this.canvases.clear();
+    }
+  }
+
+  return { VideoCall, VideoSender, VideoReceiver, encodeSize, screenEncodeSize, screenConstraints };
 })();

@@ -14,12 +14,16 @@
  *  - Eingehender Anruf bei verstecktem oder minimiertem Fenster: zeigen, ohne den Fokus zu
  *    stehlen, blinken und eine Systembenachrichtigung (geklingelt wird in der Oberfläche).
  *  - Der letzte Stand bleibt hier: Ein neues Fenster (macOS) bekommt ihn mit state().
+ *  - Bildschirm teilen: getDisplayMedia der Oberfläche landet in ScreenPicker – welcher
+ *    Bildschirm bzw. welches Fenster, wählt der Nutzer.
  */
 const electron = require('electron');
 
 /** Wartet mehr auf der Leitung zum Handy, wird ein Bild verworfen statt die Verzögerung zu vergrößern. */
 const VIDEO_BACKLOG = 512 * 1024;
 const MAX_FRAGMENTS = 64;
+/** Antwortet die Oberfläche so lange nicht auf die Auswahl, gilt sie als abgebrochen. */
+const PICK_TIMEOUT_MS = 5 * 60 * 1000;
 
 class CallBridge {
   /**
@@ -131,7 +135,8 @@ class CallBridge {
     if (focused || this.quiet || !this.Notification.isSupported()) return;
     const texts = this.texts();
     let body = call.video ? texts.CALL_VIDEO : texts.CALL_VOICE;
-    if (call.group) body = call.caller ? texts.CALL_GROUP_FROM.replace('{name}', call.caller) : texts.CALL_GROUP;
+    if (call.group && call.caller) body = (call.video ? texts.CALL_GROUP_VIDEO_FROM : texts.CALL_GROUP_FROM).replace('{name}', call.caller);
+    else if (call.group) body = call.video ? texts.CALL_GROUP_VIDEO : texts.CALL_GROUP;
     const note = new this.Notification({ title: String(call.name || 'MeshUp'), body, icon: this.icon, silent: true, urgency: 'critical', timeoutType: 'never' });
     note.on('click', () => this.show());
     note.show();
@@ -146,4 +151,85 @@ class CallBridge {
   }
 }
 
-module.exports = { CallBridge, VIDEO_BACKLOG };
+/**
+ * Bildschirm teilen (session.setDisplayMediaRequestHandler): Was soll getDisplayMedia liefern?
+ * desktopCapturer.getSources() zeigt unter Wayland die Auswahl des Systems (Portal, PipeWire) und
+ * liefert nur die gewählte Quelle – die gilt dann direkt. Unter Windows und X11 kommen alle
+ * Bildschirme und Fenster; dann wählt man in der Oberfläche (call.js) mit Vorschaubildern. Das
+ * eigene Fenster steht nicht zur Wahl, andere Seiten als die eigene Oberfläche bekommen nichts.
+ */
+class ScreenPicker {
+  /**
+   * @param {{getSources: () => Promise<import('electron').DesktopCapturerSource[]>, ownSource: () => string|null,
+   *          ask: (request: {id: number, sources: object[]}) => boolean}} options
+   *   ask zeigt die Auswahl in der Oberfläche; false = geht gerade nicht (kein Fenster).
+   */
+  constructor({ getSources, ownSource, ask }) {
+    this.getSources = getSources;
+    this.ownSource = ownSource;
+    this.ask = ask;
+    this.next = 1;
+    this.pending = new Map();
+  }
+
+  /** Handler für setDisplayMediaRequestHandler. */
+  async handle(request, callback) {
+    const reply = (source) => {
+      try {
+        callback(source ? { video: { id: source.id, name: source.name } } : {});
+      } catch {
+        // Seite inzwischen weg.
+      }
+    };
+    let origin = String(request?.securityOrigin || '');
+    try {
+      origin = String(request?.frame?.url || origin);
+    } catch {
+      // Rahmen schon weg – dann zählt der Ursprung der Anfrage.
+    }
+    if (!request?.videoRequested || !origin.startsWith('file://')) return reply(null);
+    let sources;
+    try {
+      const own = this.ownSource();
+      sources = (await this.getSources()).filter((s) => s.id !== own);
+    } catch (e) {
+      console.warn('Bildschirm-Quellen nicht verfügbar:', e?.message || e);
+      return reply(null);
+    }
+    if (sources.length <= 1) return reply(sources[0] || null);
+    const id = this.next++;
+    const chosen = await new Promise((resolve) => {
+      const timer = setTimeout(() => this.answer(id, null), PICK_TIMEOUT_MS);
+      this.pending.set(id, (sourceId) => {
+        clearTimeout(timer);
+        resolve(sources.find((s) => s.id === sourceId) || null);
+      });
+      if (!this.ask({ id, sources: sources.map(describeSource) })) this.answer(id, null);
+    });
+    reply(chosen);
+  }
+
+  /** Antwort der Oberfläche: Kennung der Quelle oder null (abgebrochen). */
+  answer(id, sourceId) {
+    const done = this.pending.get(id);
+    if (!done) return;
+    this.pending.delete(id);
+    done(typeof sourceId === 'string' ? sourceId : null);
+  }
+
+  /** Fenster neu geladen oder geschlossen: offene Auswahlen gelten als abgebrochen. */
+  cancelAll() {
+    for (const id of [...this.pending.keys()]) this.answer(id, null);
+  }
+}
+
+/** Quelle für die Auswahl in der Oberfläche; Vorschau als JPEG, Programmsymbol als PNG (data:-Adressen). */
+function describeSource(s) {
+  const image = (img, jpeg) => {
+    if (!img || typeof img.isEmpty !== 'function' || img.isEmpty()) return null;
+    return jpeg ? `data:image/jpeg;base64,${img.toJPEG(75).toString('base64')}` : img.toDataURL();
+  };
+  return { id: s.id, name: String(s.name || ''), screen: String(s.id).startsWith('screen:'), thumbnail: image(s.thumbnail, true), icon: image(s.appIcon, false) };
+}
+
+module.exports = { CallBridge, ScreenPicker, VIDEO_BACKLOG };

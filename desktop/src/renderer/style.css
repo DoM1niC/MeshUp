@@ -3706,6 +3706,402 @@ button.member-row:hover {
   height: 14px;
 }
 
+/* Gruppen-Videoanruf wie GroupVideoScreen in der App: Kachel je Teilnehmer, je zwei pro Reihe */
+.call-layer.group-video {
+  background: #0b141a;
+}
+
+.call-layer.group-video .call-stage {
+  padding: 0 24px;
+}
+
+.call-layer.group-video .call-controls {
+  padding-bottom: 20px;
+}
+
+/* Name und Stand oben links in der Kopfzeile, wie in der App */
+.call-head-who {
+  position: absolute;
+  top: 10px;
+  left: 20px;
+  max-width: calc(50% - 130px);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.call-head-who > div {
+  min-width: 0;
+  display: grid;
+}
+
+.call-head-who b,
+.call-head-who > div > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-head-who b {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.call-head-who > div > span {
+  color: #d1d7db;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.call-group.video {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.call-vnotes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.call-vnotes .call-notice {
+  margin: 0;
+}
+
+/* Kacheln im Seitenverhältnis der Kamerabilder (4:3), so groß, wie die Fläche hergibt. */
+.call-vgrid-box {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+
+.call-vgrid {
+  --gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--tile));
+  gap: var(--gap);
+  justify-content: center;
+  align-content: center;
+}
+
+.call-vgrid.n1 {
+  --cols: 1;
+  --tile: min(100cqw, 100cqh * 4 / 3);
+}
+
+.call-vgrid.n2 {
+  --cols: 2;
+  --tile: min((100cqw - var(--gap)) / 2, 100cqh * 4 / 3);
+}
+
+.call-vgrid.n3,
+.call-vgrid.n4 {
+  --cols: 2;
+  --tile: min((100cqw - var(--gap)) / 2, (100cqh - var(--gap)) / 2 * 4 / 3);
+}
+
+/* Die dritte Kachel mittig unter den ersten beiden. */
+.call-vgrid.n3 .call-vtile:last-child {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: var(--tile);
+}
+
+.call-vtile {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 4 / 3;
+  container-type: size;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #1f2c34;
+}
+
+/* Sprech-Ring als Rahmen über dem Bild */
+.call-vtile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px transparent;
+  transition: box-shadow 0.15s ease;
+  pointer-events: none;
+}
+
+.call-vtile.speaking::after {
+  box-shadow: inset 0 0 0 3px #4da6ff;
+}
+
+.call-vtile-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #1f2c34;
+  visibility: hidden;
+}
+
+.call-vtile.has-video .call-vtile-video {
+  visibility: visible;
+}
+
+.call-vtile.has-video .call-vtile-avatar,
+.call-vtile.sharing .call-vtile-avatar {
+  visibility: hidden;
+}
+
+video.call-vtile-video.self {
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+/* Profilbild passend zur Kachel – im kleinen Fenster mit vier Kacheln kleiner. */
+.call-vtile-avatar .avatar {
+  width: min(104px, 42cqh) !important;
+  height: min(104px, 42cqh) !important;
+  font-size: min(40px, 16cqh) !important;
+}
+
+.call-vtile-screen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #d1d7db;
+}
+
+.call-vtile-screen .icon {
+  width: min(64px, 30cqh);
+  height: min(64px, 30cqh);
+}
+
+.call-vtile-label {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  max-width: calc(100% - 20px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 12.5px;
+}
+
+.call-vtile-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-vtile-label .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Wer noch klingelt oder verbindet: klein unter dem Raster */
+.call-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+
+.call-waiting-item {
+  width: 68px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  opacity: 0.75;
+  font-size: 11.5px;
+}
+
+.call-waiting-item span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-waiting-avatar {
+  padding: 2px;
+  border-radius: 50%;
+}
+
+.call-waiting-avatar.pulse {
+  animation: call-tile-pulse 1.2s ease-in-out infinite;
+}
+
+/* Hinweis beim Teilen, mit „Teilen beenden“ (wie ScreenSharingPill in der App) */
+.call-screen-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 20px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.call-screen-pill .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.call-screen-pill button {
+  padding: 4px 10px;
+  border-radius: 14px;
+  color: #ff8a80;
+  font-weight: 600;
+}
+
+.call-screen-pill button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.call-layer.video .call-screen-pill {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  z-index: 3;
+  transform: translateX(-50%);
+}
+
+/* Bildschirm teilen: Auswahl mit Vorschaubildern (Windows, X11) */
+.dialog.screen-pick {
+  width: min(720px, calc(100% - 48px));
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+}
+
+.screen-pick-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -8px 8px;
+  padding: 0 8px;
+}
+
+.screen-pick-label {
+  margin: 4px 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.screen-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.screen-src {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.screen-src:hover {
+  background: var(--hover);
+}
+
+.screen-src.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.screen-thumb {
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--panel-head);
+  color: var(--text-2);
+}
+
+.screen-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.screen-thumb .icon {
+  width: 40px;
+  height: 40px;
+}
+
+.screen-src-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.screen-src-name img {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.screen-src-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog .buttons button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: none;
+}
+
+/* Gruppenanruf starten: wen anrufen, dann Video- oder Sprachanruf (wie GroupCallDialog in der App) */
+.group-call-text {
+  display: grid;
+  gap: 2px;
+  padding: 0 24px 10px;
+}
+
+.group-call-text p {
+  margin: 0;
+}
+
+.group-call-text small {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.group-call-pick .buttons {
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border);
+}
+
+.pick-row.off {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* Schmale Leiste oben: verkleinerter Anruf, Anruf auf dem Handy, Klingeln */
 body.has-call-bar #root {
   height: calc(100% - 44px);
@@ -3856,6 +4252,7 @@ body.has-call-bar #root {
   .call-layer.enter,
   .call-avatar.pulse::before,
   .call-tile-avatar.pulse,
+  .call-waiting-avatar.pulse,
   .call-bar-dot {
     animation: none;
   }

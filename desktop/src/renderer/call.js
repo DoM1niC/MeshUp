@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, MeshCallAudio, MeshCallTones, MeshVideoCall */
+/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall */
 
 /*
  * Anrufe am Computer. Der Anruf läuft im CallManager des Handys (Signalisierung, Verbindung,
@@ -8,8 +8,9 @@
  * (callaudio.js, callvideo.js). Es klingelt auf Handy und Computer – wo angenommen wird, laufen
  * Ton und Bild, und das lässt sich während des Anrufs wechseln.
  *
- * Hier: Anrufknöpfe im Chatkopf, „Beitreten“ bei einem laufenden Gruppenanruf, die Anrufansicht
- * (ganzes Fenster oder schmale Leiste oben) und welche Geräte gerade laufen.
+ * Hier: Anrufknöpfe im Chatkopf samt Auswahl für Gruppenanrufe, „Beitreten“ bei einem laufenden
+ * Gruppenanruf, die Anrufansicht (ganzes Fenster oder schmale Leiste oben) – im Gruppen-Videoanruf
+ * ein Raster mit Kachel je Teilnehmer –, Bildschirm teilen und welche Geräte gerade laufen.
  */
 
 const CALL_ICONS = {
@@ -22,6 +23,10 @@ const CALL_ICONS = {
   computer: 'M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7v2H8v2h8v-2h-2v-2h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H3V4h18v12z',
   minimize: 'M22 3.41 16.71 8.7H20v2h-7v-7h2v3.29L20.29 2 22 3.41zM3.41 22l5.29-5.29V20h2v-7h-7v2h3.29L2 20.29 3.41 22z',
   expand: 'M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z',
+  screen: 'M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.11-.9-2-2-2H4c-1.11 0-2 .89-2 2v10c0 1.1.89 2 2 2H0v2h24v-2h-4zm-7-3.53v-2.19c-2.78 0-4.61.85-6 2.72.56-2.67 2.11-5.33 6-5.87V7l4 3.73-4 3.74z',
+  stopScreen:
+    'M21.22 18.02l2 2H24v-2h-2.78zm.77-2l.01-10c0-1.11-.9-2-2-2H7.22l5.23 5.23c.18-.04.36-.07.55-.1V7.02l4 3.73-1.58 1.47 5.54 5.54c.61-.33 1.03-.99 1.03-1.74zM2.39 1.73L1.11 3l1.54 1.54c-.4.36-.65.89-.65 1.48v10c0 1.1.89 2 2 2H0v2h18.13l2.71 2.71 1.27-1.27L2.39 1.73zM7 15.02c.31-1.48.92-2.95 2.07-4.06l1.59 1.59c-1.54.38-2.7 1.18-3.66 2.47z',
+  window: 'M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2zm0 14H5V8h14v10z',
 };
 
 /** Phasen, in denen Ton (und Bild) laufen, wenn der Anruf hier ist. */
@@ -30,9 +35,14 @@ const CALL_LIVE = ['calling', 'ringing', 'connected', 'reconnecting'];
 const CALL_GONE = ['declined', 'busy', 'noanswer', 'unreachable', 'left'];
 /** Zustände mit Text; das Handy kann weitere schicken, die bleiben dann ohne Text. */
 const CALL_STATES = ['invited', 'ringing', 'connecting', 'reconnecting', 'declined', 'busy', 'noanswer', 'unreachable', 'left'];
+/** Noch nicht drin: im Gruppen-Videoanruf klein unter dem Raster. */
+const CALL_WAITING = ['invited', 'ringing', 'connecting'];
 /** Ab diesem mittleren Pegel (0 … 32768) „spricht gerade“; QUIET_LEVEL der App ist 330. */
 const SPEAKING_LEVEL = 600;
 const SPEAKING_HOLD_MS = 450;
+/** Andere Teilnehmer höchstens (CallManager.MAX_GROUP_CALL − 1 bzw. MAX_GROUP_VIDEO − 1). */
+const GROUP_CALL_MAX = 7;
+const GROUP_VIDEO_MAX = 3;
 
 const CALL = {
   /** Stand vom Handy (Ereignis „call“) oder null. */
@@ -49,13 +59,18 @@ const CALL = {
   connectedAt: null,
   /** Bild eines Videoanrufs hier (MeshVideoCall.VideoCall) oder null. */
   video: null,
-  remoteCamera: false,
+  /** Von wem gerade Bild kommt (Gegenseite bzw. Teilnehmer mit camera) – wer ausschaltet, beginnt neu. */
+  cameras: new Set(),
+  /** Bildschirm teilen hier: {stream (null, solange gewählt wird), camera: danach wieder Kamera?} oder null. */
+  screen: null,
   /** Wer zuletzt laut war: Schlüssel (bzw. 'me') → performance.now(). */
   loud: new Map(),
   endTimer: null,
   ticker: null,
   canvas: null,
   preview: null,
+  /** Zeichenflächen der Kacheln im Gruppen-Videoanruf je Teilnehmer – bleiben beim Neuaufbau erhalten. */
+  tiles: new Map(),
   /** Angenommen bzw. abgelehnt (Anruf-ID): kein Klingeln mehr, Knöpfe gesperrt, bis das Handy umschaltet. */
   answered: null,
   /** „Hierher holen“ läuft. */
@@ -134,16 +149,21 @@ async function callRpc(t_, params = {}) {
   }
 }
 
-/** Anruf aus dem Chatkopf: 1:1 als Sprach- oder Videoanruf, in Gruppen ein Gruppenanruf (nur Ton). */
-async function startCall(chat, video) {
+/**
+ * Anruf aus dem Chatkopf: 1:1 als Sprach- oder Videoanruf, in Gruppen (über groupCallDialog) mit den
+ * gewählten Teilnehmern. Das Handy lehnt zu viele ab – die Meldung erscheint als Hinweis.
+ */
+async function startCall(chat, video, members = null) {
   if (!chat || callBusy() || !callsAvailable()) return;
   closeFloating();
-  CALL.pending = { chat: chat.id, name: chat.title, avatar: chat.avatarId, colorKey: chat.group ? chat.id : chat.peerKey || chat.id, group: !!chat.group, video: !!video && !chat.group };
+  CALL.pending = { chat: chat.id, name: chat.title, avatar: chat.avatarId, colorKey: chat.group ? chat.id : chat.peerKey || chat.id, group: !!chat.group, video: !!video };
   CALL.expanded = true;
   renderCall();
   refreshCallHead();
   await claimAudio();
-  if (await callRpc('callStart', { chat: chat.id, video: !!video && !chat.group })) {
+  const params = { chat: chat.id, video: !!video };
+  if (members) params.members = members;
+  if (await callRpc('callStart', params)) {
     expectCall();
   } else {
     CALL.pending = null;
@@ -151,6 +171,76 @@ async function startCall(chat, video) {
   }
   renderCall();
   refreshCallHead();
+}
+
+/**
+ * Gruppenanruf starten wie GroupCallDialog in der App: wen anrufen (anfangs alle bis zur Höchstzahl;
+ * Pseudonyme lassen sich nicht anrufen), dann als Video- oder Sprachanruf.
+ */
+async function groupCallDialog(chat) {
+  if (!chat?.group || callBusy() || !callsAvailable()) return;
+  closeFloating();
+  let info;
+  try {
+    info = await api.rpc('chatInfo', { chat: chat.id });
+  } catch (e) {
+    toast(t('call_failed', { error: errorText(e) }));
+    return;
+  }
+  const members = (info.members || []).filter((m) => !m.me && !m.anonymous);
+  if (!members.length) {
+    toast(t('call_failed', { error: t('call_group_nobody') }));
+    return;
+  }
+  const selected = new Set(members.slice(0, GROUP_CALL_MAX).map((m) => m.key));
+  const list = h('div', { class: 'pick-list' });
+  const start = (video) => {
+    overlay.remove();
+    startCall(chat, video, members.filter((m) => selected.has(m.key)).map((m) => m.key));
+  };
+  const videoBtn = h('button', { class: 'start-video', onclick: () => start(true) }, t('call_start_video'));
+  const voiceBtn = h('button', { class: 'start-voice', onclick: () => start(false) }, t('call_start_voice'));
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog pick group-call-pick', role: 'dialog', 'aria-label': t('call_group_start_title') },
+      h('div', { class: 'pick-head' }, h('h3', {}, t('call_group_start_title')), h('button', { class: 'icon-btn', title: t('cancel'), onclick: () => overlay.remove() }, icon('close'))),
+      h('div', { class: 'group-call-text' }, h('p', {}, t('call_group_start_text', { count: GROUP_CALL_MAX })), h('small', {}, t('call_group_video_hint', { count: GROUP_VIDEO_MAX + 1 }))),
+      list,
+      h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel')), videoBtn, voiceBtn),
+    ),
+  );
+  function render() {
+    list.replaceChildren(
+      ...members.map((m) => {
+        const checked = selected.has(m.key);
+        const enabled = checked || selected.size < GROUP_CALL_MAX;
+        const name = m.name || `~${m.key.slice(0, 8)}`;
+        return h(
+          'label',
+          { class: `pick-row${enabled ? '' : ' off'}`, 'data-key': m.key },
+          h('input', {
+            type: 'checkbox',
+            checked,
+            disabled: !enabled,
+            onchange: (e) => {
+              if (e.target.checked) selected.add(m.key);
+              else selected.delete(m.key);
+              render();
+            },
+          }),
+          avatar(m.avatarId, 40, name, m.key),
+          h('span', { class: 'pick-title' }, name),
+        );
+      }),
+    );
+    videoBtn.disabled = selected.size === 0 || selected.size > GROUP_VIDEO_MAX;
+    voiceBtn.disabled = selected.size === 0;
+  }
+  overlayRoot().append(overlay);
+  render();
 }
 
 async function acceptCall(camera) {
@@ -215,6 +305,12 @@ async function toggleMute() {
 async function toggleCamera() {
   const c = CALL.call;
   if (!c || !c.video) return;
+  if (CALL.screen?.stream) {
+    // Beim Bildschirm teilen gilt der Knopf für danach: zurück zur Kamera oder ohne Bild (wie in der App).
+    CALL.screen.camera = !CALL.screen.camera;
+    renderCall();
+    return;
+  }
   const on = !c.cameraOn;
   c.cameraOn = on;
   syncCallMedia();
@@ -244,6 +340,7 @@ function transferCall() {
   callRpc('callTransfer');
 }
 
+/** Laufendem Gruppenanruf beitreten – ob mit Bild, sagt danach der Stand vom Handy (call.video). */
 async function joinCall(chat) {
   if (!chat?.groupCall || callBusy()) return;
   CALL.pending = { chat: chat.id, name: chat.title, avatar: chat.avatarId, colorKey: chat.id, group: true, video: false, join: true };
@@ -276,14 +373,146 @@ function callLayerOpen() {
   return !!document.getElementById('call-layer');
 }
 
+// ------------------------------------------------------------------ Bildschirm teilen
+
+/** Geht Bildschirm teilen gerade: Videoanruf hier, verbunden und mit Bild (nicht über Bluetooth)? */
+function canShareScreen(c) {
+  return !!c && !!c.here && !!c.video && c.phase === 'connected' && !!c.profile && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+}
+
+/**
+ * Bildschirm statt Kamera teilen (1:1 und Gruppe). Was geteilt wird, wählt man in pickScreenSource
+ * (Windows, X11) bzw. in der Auswahl des Systems (Wayland); der Encoder sendet dann mit dem
+ * Bildschirm-Profil, und das Handy meldet den anderen „Bild an“ (callCamera mit screen).
+ */
+async function startScreenShare() {
+  const c = CALL.call;
+  if (!canShareScreen(c) || CALL.screen || !CALL.video) return;
+  const share = { stream: null, camera: !!c.cameraOn };
+  CALL.screen = share;
+  renderCall();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia(MeshVideoCall.screenConstraints(c.profile));
+  } catch (e) {
+    if (CALL.screen === share) {
+      CALL.screen = null;
+      // Auswahl abgebrochen (AbortError) ist kein Fehler.
+      if (e?.name !== 'AbortError') toast(t('call_screen_failed'));
+      renderCall();
+    }
+    return;
+  }
+  if (CALL.screen !== share || !CALL.video || !CALL.call?.here) {
+    // Inzwischen aufgelegt oder das Gerät gewechselt.
+    stream.getTracks().forEach((track) => track.stop());
+    return;
+  }
+  share.stream = stream;
+  CALL.video.sender.setScreen(stream);
+  const now = CALL.call;
+  now.cameraOn = false;
+  now.screenSharing = true;
+  syncCallMedia();
+  renderCall();
+  if (!(await callRpc('callCamera', { on: true, screen: true })) && CALL.screen === share) stopScreenShare(false);
+}
+
+/**
+ * Teilen beenden – per Knopf oder weil die Aufnahme von außen endete: zurück zur Kamera, wenn sie
+ * vorher an war (oder beim Teilen eingeschaltet wurde), sonst ohne Bild.
+ */
+function stopScreenShare(notify = true) {
+  const share = CALL.screen;
+  if (!share?.stream) return;
+  CALL.screen = null;
+  CALL.video?.sender.setScreen(null);
+  const c = CALL.call;
+  if (c) {
+    c.cameraOn = share.camera;
+    c.screenSharing = false;
+  }
+  syncCallMedia();
+  renderCall();
+  if (notify && c?.here) api.rpc('callCamera', share.camera ? { on: true, screen: false } : { on: false }).catch((e) => toast(errorText(e)));
+}
+
+function toggleScreenShare() {
+  if (CALL.screen?.stream) stopScreenShare();
+  else startScreenShare();
+}
+
+/** Offene Auswahl, was geteilt wird: {id, close}; der Hauptprozess wartet auf die Antwort. */
+let screenPick = null;
+
+/**
+ * Was geteilt wird: Bildschirme und Fenster mit Vorschaubild (desktopCapturer im Hauptprozess,
+ * main/call.js). Unter Wayland wählt man in der Auswahl des Systems – dann kommt diese gar nicht.
+ */
+function pickScreenSource({ id, sources }) {
+  closeScreenPicker();
+  let chosen = null;
+  const shareBtn = h('button', { class: 'share', disabled: true, onclick: () => done(chosen) }, t('call_screen_share_btn'));
+  const done = (source) => {
+    if (screenPick?.id !== id) return;
+    screenPick = null;
+    overlay.remove();
+    document.removeEventListener('keydown', onKey, true);
+    window.meshup.screenPicked(id, source || null);
+  };
+  // Vor der Escape-Behandlung von app.js (die würde den Anruf verkleinern): nur abbrechen.
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    done(null);
+  };
+  const card = (s) =>
+    h(
+      'button',
+      {
+        class: 'screen-src',
+        title: s.name,
+        'data-id': s.id,
+        onclick: (e) => {
+          chosen = s.id;
+          for (const el of overlay.querySelectorAll('.screen-src')) el.classList.toggle('on', el === e.currentTarget);
+          shareBtn.disabled = false;
+        },
+        ondblclick: () => done(s.id),
+      },
+      h('div', { class: 'screen-thumb' }, s.thumbnail ? h('img', { src: s.thumbnail, alt: '' }) : callIcon(s.screen ? 'computer' : 'window')),
+      h('div', { class: 'screen-src-name' }, s.icon ? h('img', { src: s.icon, alt: '' }) : null, h('span', {}, s.name || '…')),
+    );
+  const section = (label, list) => (list.length ? [h('div', { class: 'screen-pick-label' }, label), h('div', { class: 'screen-pick-grid' }, list.map(card))] : []);
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && done(null) },
+    h(
+      'div',
+      { class: 'dialog screen-pick', role: 'dialog', 'aria-label': t('call_screen_pick_title') },
+      h('h3', {}, t('call_screen_pick_title')),
+      h('div', { class: 'screen-pick-body' }, ...section(t('call_screen_screens'), sources.filter((s) => s.screen)), ...section(t('call_screen_windows'), sources.filter((s) => !s.screen))),
+      h('div', { class: 'buttons' }, h('button', { onclick: () => done(null) }, t('cancel')), shareBtn),
+    ),
+  );
+  screenPick = { id, close: () => done(null) };
+  document.addEventListener('keydown', onKey, true);
+  overlayRoot().append(overlay);
+}
+
+function closeScreenPicker() {
+  screenPick?.close();
+}
+
 // ------------------------------------------------------------------ Ereignisse vom Handy
 
-/** Ereignisse „call“, „callKeyframe“, „callSlow“, „callVideoDrop“. */
+/** Ereignisse „call“, „callKeyframe“, „callSlow“, „callVideoDrop“ – die drei letzten gelten dem eigenen Bild. */
 function onCallMessage(m) {
   if (m.e === 'call') onCallUpdate(m.call || null);
-  else if (m.e === 'callKeyframe') CALL.video?.requestKeyframe();
-  else if (m.e === 'callSlow') CALL.video?.onRemoteSlow();
-  else if (m.e === 'callVideoDrop') CALL.video?.onDropped();
+  else if (m.e === 'callKeyframe') CALL.video?.sender.requestKeyframe();
+  else if (m.e === 'callSlow') CALL.video?.sender.onRemoteSlow();
+  else if (m.e === 'callVideoDrop') CALL.video?.sender.onDropped();
 }
 
 function onCallUpdate(call) {
@@ -303,11 +532,16 @@ function onCallUpdate(call) {
     CALL.expanded = call.phase === 'incoming' || !!call.here;
     CALL.connectedAt = null;
     CALL.loud.clear();
-    CALL.remoteCamera = false;
+    CALL.cameras = new Set();
     if (CALL.expanded) document.activeElement?.blur?.();
   } else if (call && prev && call.phase !== 'ended' && (prev.here !== call.here || (prev.phase === 'incoming' && call.phase !== 'incoming'))) {
     // Gerät gewechselt bzw. angenommen: hier groß, auf dem Handy nur die Leiste.
     CALL.expanded = !!call.here;
+  }
+  if (call?.here && CALL.screen?.stream) {
+    // Ein Stand von vor callCamera kann noch unterwegs sein; beim Teilen zählt, was hier gesendet wird.
+    call.cameraOn = false;
+    call.screenSharing = true;
   }
   if (call && call.elapsed != null && (call.phase === 'connected' || call.phase === 'reconnecting')) {
     // Abstand zum Empfang statt Uhrzeit des Handys; kleine Schwankungen nicht nachführen.
@@ -372,31 +606,57 @@ function syncCallMedia() {
   syncCallVideo(here ? c : null);
 }
 
+/**
+ * Bild passend zum Stand: ein Sender (Kamera bzw. geteilter Bildschirm) und je Absender ein
+ * Empfänger – im 1:1-Anruf die Gegenseite, im Gruppen-Videoanruf jeder, von dem „cv“ kommt.
+ */
 function syncCallVideo(c) {
-  if (!c || !c.video || c.group) {
-    if (CALL.video) {
-      CALL.video.release();
-      CALL.video = null;
-    }
-    CALL.remoteCamera = false;
+  if (!c || !c.video) {
+    releaseCallVideo();
     return;
   }
   if (!CALL.video) {
     CALL.video = new MeshVideoCall.VideoCall({
       sendFrame: (fragments) => api.callVideo(fragments),
-      sendSignal: (type) => api.rpc('callSignal', { type }).catch(() => {}),
+      // Schlüsselbild bzw. „langsamer“ an genau diesen Absender (im 1:1-Anruf ist „to“ dem Handy gleich).
+      sendSignal: (key, type) => api.rpc('callSignal', { type, to: key }).catch(() => {}),
       onChange: () => renderCallVideo(),
       onError: onVideoError,
+      onScreenEnded: () => stopScreenShare(),
     });
-    CALL.video.attachCanvas(CALL.canvas);
   }
   const v = CALL.video;
+  const sharing = !!CALL.screen?.stream;
   // Kein Video über Bluetooth: Profil null (wie VideoProfile.forTransport in der App).
-  v.setProfile(c.profile);
-  v.setCamera(c.cameraOn && !videoBlocked(c));
-  v.setSending(c.phase === 'connected' && c.cameraOn && !!c.profile);
-  if (CALL.remoteCamera && !c.remoteCamera) v.remoteStopped();
-  CALL.remoteCamera = !!c.remoteCamera;
+  v.sender.setProfile(c.profile);
+  v.sender.setCamera(c.cameraOn && !videoBlocked(c));
+  v.sender.setSending(c.phase === 'connected' && !!c.profile && (c.cameraOn || sharing));
+  // Wer seine Kamera ausschaltet (oder pausiert), beginnt danach neu mit einem Schlüsselbild.
+  const people = c.participants || [];
+  const cameras = new Set(c.group ? people.filter((p) => p.camera).map((p) => p.key) : c.remoteCamera && c.peerKey ? [c.peerKey] : []);
+  for (const key of CALL.cameras) if (!cameras.has(key)) v.remoteStopped(key);
+  CALL.cameras = cameras;
+  if (c.group) {
+    // Wer nicht mehr dabei ist, braucht keinen Decoder mehr.
+    const present = new Set(people.filter((p) => !CALL_GONE.includes(p.state)).map((p) => p.key));
+    for (const key of [...v.receivers.keys()]) {
+      if (present.has(key)) continue;
+      v.drop(key);
+      CALL.tiles.delete(key);
+    }
+  }
+}
+
+function releaseCallVideo() {
+  closeScreenPicker();
+  // Läuft getDisplayMedia noch, verwirft es sein Ergebnis selbst (CALL.screen passt nicht mehr).
+  CALL.screen = null;
+  if (CALL.video) {
+    CALL.video.release();
+    CALL.video = null;
+  }
+  CALL.cameras = new Set();
+  CALL.tiles.clear();
 }
 
 function onVideoError(kind) {
@@ -405,7 +665,12 @@ function onVideoError(kind) {
     return;
   }
   toast(t(kind === 'camera' ? 'call_camera_unavailable' : 'call_video_unavailable'));
-  // Ohne eigenes Bild weiter – das Handy meldet der Gegenseite „Kamera aus“.
+  // Ohne eigenes Bild weiter – das Handy meldet den anderen „Kamera aus“.
+  if (CALL.screen?.stream) {
+    CALL.screen.camera = false;
+    stopScreenShare();
+    return;
+  }
   const c = CALL.call;
   if (c?.cameraOn) {
     c.cameraOn = false;
@@ -415,10 +680,10 @@ function onVideoError(kind) {
   }
 }
 
-/** Ton und Bild vom Handy (main/call.js schickt sie als Bytes, ohne Umweg über JSON). */
+/** Ton und Bild vom Handy (main/call.js schickt sie als Bytes, ohne Umweg über JSON); key = Absender. */
 function onCallMedia(kind, key, data) {
   if (kind === 'a') MeshCallAudio.receive(key, data);
-  else if (kind === 'v') CALL.video?.receive(data);
+  else if (kind === 'v') CALL.video?.receive(key, data);
 }
 
 /** Pegel aus dem Worklet: wer spricht gerade? */
@@ -485,7 +750,8 @@ function renderCall() {
   } else if (view === 'bar') {
     document.body.append(callBar());
   }
-  if (view !== 'full') CALL.video?.attachCanvas(null);
+  // Verkleinert: weiter dekodieren, aber nirgends zeichnen.
+  if (view !== 'full') CALL.video?.detachCanvases();
   // Zeit im Anruf weiterzählen.
   if (view && !CALL.ticker) {
     CALL.ticker = setInterval(() => {
@@ -518,10 +784,12 @@ function callLayer() {
   const here = !!c && !!c.here && CALL_LIVE.includes(c.phase);
   const videoHere = here && c.video && !c.group;
   const group = c ? !!c.group : CALL.pending.group;
-  const layer = h('div', { class: `call-layer${videoHere ? ' video' : ''}${group ? ' group' : ''}`, id: 'call-layer', role: 'dialog', 'aria-label': subject.name });
+  const groupVideo = here && c.video && group && c.phase !== 'incoming';
+  const layer = h('div', { class: `call-layer${videoHere ? ' video' : ''}${group ? ' group' : ''}${groupVideo ? ' group-video' : ''}`, id: 'call-layer', role: 'dialog', 'aria-label': subject.name });
   const head = h(
     'div',
     { class: 'call-head' },
+    groupVideo ? callHeadWho(c, subject) : null,
     h('div', { class: 'call-lock' }, icon('lock'), h('span', {}, t('call_e2e'))),
     c && c.phase !== 'ended' ? h('button', { class: 'call-icon-btn', title: t('call_minimize'), onclick: minimizeCall }, callIcon('minimize')) : null,
   );
@@ -529,11 +797,23 @@ function callLayer() {
   return layer;
 }
 
+/** Gruppen-Videoanruf: Name und Stand oben links in der Kopfzeile (wie in der App) – die Höhe bleibt den Kacheln. */
+function callHeadWho(c, subject) {
+  const via = c.transport && c.phase !== 'ended' ? ` · ${t('call_via', { transport: c.transport })}` : '';
+  return h(
+    'div',
+    { class: 'call-head-who' },
+    avatar(subject.avatar, 36, subject.name, subject.colorKey, true),
+    h('div', {}, h('b', {}, subject.name), h('span', {}, h('span', { class: 'call-status-text' }, callStatusText(c)), via)),
+  );
+}
+
 /** Profilbild mit pulsierendem Ring, solange es klingelt, und Ring beim Sprechen. */
 function callHero(c, subject, size = 160) {
   const ringing = !c || ['calling', 'ringing', 'incoming'].includes(c.phase);
   const status = c ? callStatusText(c) : t('call_connecting');
   const sub = [];
+  if (c?.group && c.video && c.phase === 'incoming') sub.push(t('call_group_video'));
   if (c && c.phase !== 'ended' && c.phase !== 'incoming' && !c.here) sub.push(elsewhereText(c));
   else if (c?.transport && c.phase !== 'ended') sub.push(t('call_via', { transport: c.transport }));
   const notice = c && c.video && !c.group && c.here && videoBlocked(c) && c.phase !== 'ended' ? t('call_bluetooth') : null;
@@ -551,7 +831,7 @@ function callHero(c, subject, size = 160) {
 function callStage(c, subject, here, videoHere) {
   const stage = h('div', { class: 'call-stage' });
   if (c?.group && c.phase !== 'incoming') {
-    stage.append(groupStage(c, subject));
+    stage.append(here && c.video ? groupVideoStage(c, subject) : groupStage(c, subject));
     return stage;
   }
   if (!videoHere) {
@@ -560,29 +840,54 @@ function callStage(c, subject, here, videoHere) {
   }
   // Videoanruf hier: Bild der Gegenseite, solange es läuft – sonst Profilbild mit Hinweis.
   if (!CALL.canvas) CALL.canvas = h('canvas', { class: 'call-remote' });
-  if (!CALL.preview) CALL.preview = h('video', { class: 'call-preview', autoplay: true, muted: true, playsinline: true });
-  CALL.video?.attachCanvas(CALL.canvas);
+  if (c.peerKey) CALL.video?.attachCanvas(c.peerKey, CALL.canvas);
   const info = h('div', { class: 'call-video-info' }, h('b', {}, subject.name), h('span', { class: 'call-status-text' }, callStatusText(c)));
   const placeholder = callHero(c, subject, 120);
   placeholder.classList.add('call-placeholder');
   const remoteNote = c.phase === 'connected' && !c.remoteCamera ? h('div', { class: 'call-notice' }, t(c.remotePaused ? 'call_remote_paused' : 'call_remote_camera_off')) : null;
   if (remoteNote) placeholder.append(remoteNote);
-  stage.append(CALL.canvas, placeholder, info, CALL.preview);
+  stage.append(CALL.canvas, placeholder, info, preview('call-preview'), CALL.screen?.stream ? screenPill() : null);
   renderCallVideo(stage);
   return stage;
 }
 
-/** Bild der Gegenseite bzw. Platzhalter und die eigene Vorschau umschalten, ohne alles neu zu bauen. */
+/** Eigene Kamera als Vorschau (gespiegelt): ein Element für die Ecke im 1:1-Anruf und die eigene Kachel. */
+function preview(cls) {
+  if (!CALL.preview) CALL.preview = h('video', { autoplay: true, muted: true, playsinline: true });
+  CALL.preview.className = cls;
+  CALL.preview.hidden = false;
+  const stream = CALL.video?.sender.stream || null;
+  if (CALL.preview.srcObject !== stream) CALL.preview.srcObject = stream;
+  return CALL.preview;
+}
+
+/** Hinweis, solange der eigene Bildschirm geteilt wird, mit „Teilen beenden“ (ScreenSharingPill der App). */
+function screenPill() {
+  return h('div', { class: 'call-screen-pill', role: 'status' }, callIcon('screen'), h('span', {}, t('call_screen_sharing')), h('button', { onclick: () => stopScreenShare() }, t('call_screen_stop')));
+}
+
+/** Bilder bzw. Platzhalter und die eigene Vorschau umschalten, ohne alles neu zu bauen. */
 function renderCallVideo(stage = document.querySelector('#call-layer .call-stage')) {
-  if (!stage || !CALL.canvas) return;
+  const c = CALL.call;
   const v = CALL.video;
-  const remote = !!v?.remote && !!CALL.call?.remoteCamera;
+  if (!stage || !c || !v) return;
+  const stream = v.sender.stream || null;
+  if (CALL.preview && CALL.preview.srcObject !== stream) CALL.preview.srcObject = stream;
+  const sharing = !!CALL.screen?.stream;
+  if (c.group) {
+    for (const tile of stage.querySelectorAll('.call-vtile')) {
+      const key = tile.dataset.callKey;
+      if (key === 'me') tile.classList.toggle('has-video', !!stream && !sharing);
+      else tile.classList.toggle('has-video', !!c.participants?.find((p) => p.key === key)?.camera && !!v.receiver(key)?.remote);
+    }
+    return;
+  }
+  if (!CALL.canvas) return;
+  const remote = !!v.receiver(c.peerKey)?.remote && !!c.remoteCamera;
   CALL.canvas.hidden = !remote;
   stage.querySelector('.call-placeholder')?.toggleAttribute('hidden', remote);
   stage.querySelector('.call-video-info')?.toggleAttribute('hidden', !remote);
-  const stream = v?.stream || null;
-  if (CALL.preview.srcObject !== stream) CALL.preview.srcObject = stream;
-  CALL.preview.hidden = !stream;
+  if (CALL.preview) CALL.preview.hidden = !stream || sharing;
 }
 
 function groupStage(c, subject) {
@@ -599,19 +904,88 @@ function groupStage(c, subject) {
       h(
         'div',
         { class: `call-tile${CALL_GONE.includes(p.state) ? ' gone' : ''}`, 'data-call-key': p.key, 'data-state': p.state },
-        h('div', { class: `call-tile-avatar${['invited', 'ringing', 'connecting'].includes(p.state) ? ' pulse' : ''}` }, avatar(p.avatar, 88, p.name, p.key)),
+        h('div', { class: `call-tile-avatar${CALL_WAITING.includes(p.state) ? ' pulse' : ''}` }, avatar(p.avatar, 88, p.name, p.key)),
         h('div', { class: 'call-tile-name' }, p.name || '…'),
         h('div', { class: 'call-tile-state' }, participantState(p)),
       ),
     ),
   ];
-  const sub = c.phase !== 'ended' && !c.here ? elsewhereText(c) : c.transport && c.phase !== 'ended' ? t('call_via', { transport: c.transport }) : null;
+  const where = c.phase !== 'ended' && !c.here ? elsewhereText(c) : c.transport && c.phase !== 'ended' ? t('call_via', { transport: c.transport }) : null;
+  const sub = [c.video ? t('call_group_video') : null, where].filter(Boolean).join(' · ');
   return h(
     'div',
     { class: 'call-group' },
     h('div', { class: 'call-group-head' }, avatar(subject.avatar, 44, subject.name, subject.colorKey, true), h('div', {}, h('h2', { class: 'call-name' }, subject.name), h('div', { class: 'call-status call-status-text' }, callStatusText(c)), sub ? h('div', { class: 'call-sub' }, sub) : null)),
     h('div', { class: `call-grid n${Math.min(tiles.length, 8)}` }, tiles),
   );
+}
+
+/**
+ * Gruppen-Videoanruf hier (wie GroupVideoScreen in der App): Kachel je Teilnehmer, ich zuerst, dann
+ * wer drin ist, je zwei pro Reihe. Wessen Bild kommt, dessen Kachel zeigt es, sonst Profilbild;
+ * unten links Name und Stumm-Symbol, beim Sprechen ein Ring. Wer noch klingelt oder verbindet,
+ * steht klein darunter.
+ */
+function groupVideoStage(c, subject) {
+  const people = c.participants || [];
+  const inCall = people.filter((p) => p.state === 'joined' || p.state === 'reconnecting');
+  const waiting = people.filter((p) => CALL_WAITING.includes(p.state));
+  const tiles = [selfTile(c), ...inCall.map((p) => peerTile(p))];
+  const notes = [];
+  if (CALL.screen?.stream) notes.push(screenPill());
+  if (videoBlocked(c) && c.phase !== 'ended') notes.push(h('div', { class: 'call-notice' }, t('call_bluetooth')));
+  // Name und Stand stehen in der Kopfzeile (callHeadWho).
+  const stage = h(
+    'div',
+    { class: 'call-group video', 'aria-label': subject.name },
+    notes.length ? h('div', { class: 'call-vnotes' }, notes) : null,
+    h('div', { class: 'call-vgrid-box' }, h('div', { class: `call-vgrid n${Math.min(tiles.length, 4)}` }, tiles)),
+    waiting.length
+      ? h(
+          'div',
+          { class: 'call-waiting' },
+          waiting.map((p) => h('div', { class: 'call-waiting-item', 'data-call-key': p.key, title: participantState(p) }, h('div', { class: 'call-waiting-avatar pulse' }, avatar(p.avatar, 36, p.name, p.key)), h('span', {}, p.name || '…'))),
+        )
+      : null,
+  );
+  return stage;
+}
+
+/** Eigene Kachel: Kamera (gespiegelt), beim Teilen das Bildschirm-Symbol, sonst das Profilbild. */
+function selfTile(c) {
+  const me = S.profile;
+  const sharing = !!CALL.screen?.stream;
+  const camera = !sharing && !!CALL.video?.sender.stream;
+  return h(
+    'div',
+    { class: `call-vtile me${camera ? ' has-video' : ''}${sharing ? ' sharing' : ''}`, 'data-call-key': 'me' },
+    preview('call-vtile-video self'),
+    h('div', { class: 'call-vtile-avatar' }, avatar(me?.avatarId, 96, me?.name, me?.key)),
+    sharing ? h('div', { class: 'call-vtile-screen', title: t('call_screen_sharing') }, callIcon('screen')) : null,
+    tileLabel(t('you'), c.muted, null),
+  );
+}
+
+/** Kachel eines Teilnehmers; seine Zeichenfläche bleibt über den Neuaufbau erhalten. */
+function peerTile(p) {
+  let canvas = CALL.tiles.get(p.key);
+  if (!canvas) {
+    canvas = h('canvas', { class: 'call-vtile-video' });
+    CALL.tiles.set(p.key, canvas);
+  }
+  CALL.video?.attachCanvas(p.key, canvas);
+  const video = !!p.camera && !!CALL.video?.receiver(p.key)?.remote;
+  return h(
+    'div',
+    { class: `call-vtile${video ? ' has-video' : ''}`, 'data-call-key': p.key, 'data-state': p.state },
+    canvas,
+    h('div', { class: 'call-vtile-avatar' }, avatar(p.avatar, 96, p.name, p.key)),
+    tileLabel(p.name || '…', false, p.state === 'reconnecting' ? participantState(p) : null),
+  );
+}
+
+function tileLabel(name, muted, state) {
+  return h('div', { class: 'call-vtile-label' }, muted ? callIcon('micOff') : null, h('span', {}, state ? `${name} · ${state}` : name));
 }
 
 function callControls(c) {
@@ -628,7 +1002,13 @@ function callControls(c) {
     return [callControl('computer', t('call_take'), takeCall, 'take', CALL.busy), callControl('callEnd', c.group ? t('call_leave') : t('call_hang_up'), hangUp, 'end')];
   }
   const out = [callControl(c.muted ? 'micOff' : 'mic', c.muted ? t('call_muted') : t('call_microphone'), toggleMute, c.muted ? 'on' : '')];
-  if (c.video && !c.group) out.push(callControl(c.cameraOn ? 'video' : 'videoOff', t('call_camera'), toggleCamera, c.cameraOn ? '' : 'on', videoBlocked(c)));
+  if (c.video) {
+    // Beim Teilen zeigt der Kamera-Knopf, ob danach die Kamera wieder angeht.
+    const sharing = !!CALL.screen?.stream;
+    const camera = sharing ? CALL.screen.camera : c.cameraOn;
+    out.push(callControl(camera ? 'video' : 'videoOff', t('call_camera'), toggleCamera, camera ? 'camera' : 'camera on', videoBlocked(c)));
+    out.push(callControl(sharing ? 'stopScreen' : 'screen', t(sharing ? 'call_screen_stop' : 'call_screen_share'), toggleScreenShare, sharing ? 'screen on' : 'screen', !sharing && (!canShareScreen(c) || !!CALL.screen)));
+  }
   out.push(callControl('phone', t('call_to_phone'), transferCall));
   out.push(callControl('callEnd', c.group ? t('call_leave') : t('call_hang_up'), hangUp, 'end'));
   return h('div', { class: 'call-pill' }, out);
@@ -664,14 +1044,14 @@ function callBar() {
 
 // ------------------------------------------------------------------ Chatkopf und Gruppen
 
-/** Anrufknöpfe für den Chatkopf: 1:1 Video und Sprache, in Gruppen ein Gruppenanruf. */
+/** Anrufknöpfe für den Chatkopf: 1:1 Video und Sprache, in Gruppen einer mit Auswahl (groupCallDialog). */
 function callButtons(chat) {
   if (!chat || !callsAvailable()) return [];
   const blocked = !!chat.blocked || (chat.group && chat.active === false);
   const disabled = callBusy() || blocked;
   const title = (label) => (callBusy() ? t('call_busy') : label);
-  const btn = (name, label, video) => h('button', { class: 'icon-btn', title: title(label), disabled, onclick: () => startCall(chat, video) }, callIcon(name));
-  return chat.group ? [btn('call', t('call_start_group'), false)] : [btn('video', t('call_start_video'), true), btn('call', t('call_start_voice'), false)];
+  const btn = (name, label, onClick) => h('button', { class: 'icon-btn', title: title(label), disabled, onclick: onClick }, callIcon(name));
+  return chat.group ? [btn('call', t('call_start_group'), () => groupCallDialog(chat))] : [btn('video', t('call_start_video'), () => startCall(chat, true)), btn('call', t('call_start_voice'), () => startCall(chat, false))];
 }
 
 /** Hinweis im Gruppenchat: Hier läuft ein Gruppenanruf – beitreten. */
@@ -696,5 +1076,6 @@ function refreshCallHead() {
 }
 
 window.meshup.onCallMedia(onCallMedia);
+window.meshup.onScreenPick(pickScreenSource);
 MeshCallAudio.onPacket((data) => api.callAudio(data));
 MeshCallAudio.onLevels(onCallLevels);
