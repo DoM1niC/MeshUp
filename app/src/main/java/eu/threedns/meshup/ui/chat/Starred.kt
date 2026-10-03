@@ -3,6 +3,7 @@ package eu.threedns.meshup.ui.chat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -277,6 +278,8 @@ private fun StarredItem(
                     .widthIn(max = 320.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (m.outgoing) colors.bubbleOut else colors.bubbleIn)
+                    // Eingehende Blasen sind im hellen Design so weiß wie die Liste – ein feiner Rand hebt sie ab.
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                     .padding(4.dp),
             ) {
                 StarredContent(row)
