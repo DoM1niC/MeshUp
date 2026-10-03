@@ -1,5 +1,6 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall, pauseVideos */
+/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall,
+   pauseVideos, canUse, lockTitle */
 
 /*
  * Anrufe am Computer. Der Anruf läuft im CallManager des Handys (Signalisierung, Verbindung,
@@ -1048,7 +1049,13 @@ function callBar() {
 
 /** Anrufknöpfe für den Chatkopf: 1:1 Video und Sprache, in Gruppen einer mit Auswahl (groupCallDialog). */
 function callButtons(chat) {
-  if (!chat || !callsAvailable()) return [];
+  if (!chat) return [];
+  // App auf dem Handy zu alt für Anrufe am Computer: Knöpfe gesperrt, mit Erklärung im Tooltip.
+  if (S.app?.connected && !canUse('calls')) {
+    const locked = (name, label) => h('button', { class: 'icon-btn', title: lockTitle('calls', label), disabled: true }, callIcon(name));
+    return chat.group ? [locked('call', t('call_start_group'))] : [locked('video', t('call_start_video')), locked('call', t('call_start_voice'))];
+  }
+  if (!callsAvailable()) return [];
   const blocked = !!chat.blocked || (chat.group && chat.active === false);
   const disabled = callBusy() || blocked;
   const title = (label) => (callBusy() ? t('call_busy') : label);

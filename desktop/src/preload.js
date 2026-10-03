@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('meshup', {
   rpc: (t, params) => ipcRenderer.invoke('rpc', t, params),
   unlink: () => ipcRenderer.invoke('unlink'),
   refreshPairing: () => ipcRenderer.invoke('refresh-pairing'),
+  wakePhone: () => ipcRenderer.invoke('wake-phone'),
   notify: (n) => ipcRenderer.send('notify', n),
   badge: (count) => ipcRenderer.send('badge', count),
   openExternal: (url) => ipcRenderer.send('open-external', url),

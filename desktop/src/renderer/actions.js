@@ -1,6 +1,7 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer,
-   renderMessages, openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb */
+/* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
+   openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
+   lockTitle */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -8,8 +9,15 @@
  * und erstellen. Erlaubt ist nur, was auch die App erlaubt; das Handy rechnet es aus (canEdit …).
  */
 
-function menuButton(label, iconName, onClick, danger = false) {
-  return h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); onClick(); } }, iconName ? icon(iconName) : null, h('span', {}, label));
+/** feature: nötige Funktion der App auf dem Handy (phonecompat.js) – fehlt sie, ist der Eintrag gesperrt. */
+function menuButton(label, iconName, onClick, danger = false, feature = null) {
+  const locked = !!feature && !canUse(feature);
+  return h(
+    'button',
+    { class: danger ? 'danger' : '', disabled: locked, title: locked ? lockTitle(feature, label) : null, onclick: () => { closeFloating(); onClick(); } },
+    iconName ? icon(iconName) : null,
+    h('span', {}, label),
+  );
 }
 
 /** Menü zu einer Nachricht – an einem Element oder an der Mausposition. */
@@ -26,21 +34,21 @@ function openMessageMenu(m, anchor, point) {
   // „Einmal ansehen“ lässt sich weder kopieren noch speichern.
   if (!m.deleted && m.kind === KIND.IMAGE && !m.viewOnce) {
     items.push(menuButton(t('copy_image'), 'image', () => copyImageMessage(m)));
-    items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m)));
+    items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m), false, 'files'));
   }
   if (!m.deleted && m.kind === KIND.FILE && m.file) {
-    items.push(menuButton(t('open'), 'open', () => openMessageFile(m)));
-    items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m)));
+    items.push(menuButton(t('open'), 'open', () => openMessageFile(m), false, 'files'));
+    items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m), false, 'files'));
   }
   if (m.canStar) items.push(menuButton(m.starred ? t('unstar') : t('star'), 'star', () => setStarred(m, !m.starred)));
   if (m.canPin) items.push(menuButton(m.pinned ? t('unpin') : t('pin'), 'pin', () => setPinned(m, !m.pinned)));
-  if (m.forwardable) items.push(menuButton(t('forward'), 'forward', () => forwardDialog([m])));
-  if (m.canEdit) items.push(menuButton(t('edit'), 'edit', () => startEdit(m)));
-  if (m.poll) items.push(menuButton(t('view_votes'), 'poll', () => votersDialog(m)));
-  if (m.reactions?.length) items.push(menuButton(t('reactions'), 'emoji', () => reactorsDialog(m)));
-  if (m.outgoing && !m.deleted && !m.system && m.kind !== KIND.CALL) items.push(menuButton(t('message_info'), 'info', () => infoDialog(m)));
-  if (m.outgoing && m.status === STATUS.FAILED) items.push(menuButton(t('retry'), 'send', () => api.rpc('retry', { message: m.id }).catch((e) => toast(errorText(e)))));
-  if (!m.system) items.push(menuButton(t('delete'), 'delete', () => deleteDialog(m), true));
+  if (m.forwardable) items.push(menuButton(t('forward'), 'forward', () => forwardDialog([m]), false, 'manage'));
+  if (m.canEdit) items.push(menuButton(t('edit'), 'edit', () => startEdit(m), false, 'manage'));
+  if (m.poll) items.push(menuButton(t('view_votes'), 'poll', () => votersDialog(m), false, 'polls'));
+  if (m.reactions?.length) items.push(menuButton(t('reactions'), 'emoji', () => reactorsDialog(m), false, 'manage'));
+  if (m.outgoing && !m.deleted && !m.system && m.kind !== KIND.CALL) items.push(menuButton(t('message_info'), 'info', () => infoDialog(m), false, 'manage'));
+  if (m.outgoing && m.status === STATUS.FAILED) items.push(menuButton(t('retry'), 'send', () => api.rpc('retry', { message: m.id }).catch((e) => toast(errorText(e))), false, 'manage'));
+  if (!m.system) items.push(menuButton(t('delete'), 'delete', () => deleteDialog(m), true, 'manage'));
   if (!items.length) return;
   const menu = h('div', { class: 'menu with-icons' }, items);
   document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`)?.classList.add('menu-open');

@@ -1,6 +1,7 @@
 'use strict';
-/* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall,
-   showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar, openSendMenu, videoBox, sweepVideos, pauseVideos */
+/* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
+   callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
+   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -314,6 +315,18 @@ function errorText(e) {
   return String(e?.message ?? e).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
 }
 
+/**
+ * Kann die App auf dem Handy das (Funktionsstufe, phonecompat.js)? Solange die Stufe unbekannt ist:
+ * ja. Gesperrte Knöpfe sagen im Tooltip, dass die App auf dem Handy dafür zu alt ist.
+ */
+function canUse(feature) {
+  return MeshPhoneCompat.supports(S.app?.phoneApi ?? null, feature);
+}
+
+function lockTitle(feature, title) {
+  return canUse(feature) ? title : `${title} – ${t('needs_update')}`;
+}
+
 /** Wohin Dialoge und Vollbildansichten kommen. */
 function overlayRoot() {
   return document.body;
@@ -420,6 +433,7 @@ function renderPairing() {
           h('div', { class: 'qr-meta' }, t('code_expires', { count: minutes })),
           h('button', { class: 'link-btn', onclick: () => api.refreshPairing().then(onState) }, t('new_code')),
           h('div', { class: 'addresses', title: t('addresses_title') }, st.pairing.addresses.join(' · ') || t('no_network')),
+          st.otherPhone ? h('div', { class: 'pair-other' }, icon('phone'), h('span', {}, t('pair_other_trying', { name: st.otherPhone.name || t('unknown_phone') }))) : null,
         ),
       ),
     ),
@@ -457,18 +471,11 @@ function renderSidebar() {
     { class: 'side-head' },
     avatar(me?.avatarId, 40, me?.name || st.phone?.name, me?.key),
     h('h2', {}, t('chats')),
-    h('button', { class: 'icon-btn', title: t('status'), disabled: !st.connected, onclick: () => showStatus() }, icon('status')),
-    h('button', { class: 'icon-btn', title: t('new_chat'), disabled: !st.connected, onclick: () => showContacts() }, icon('chatAdd')),
+    h('button', { class: 'icon-btn', title: lockTitle('status', t('status')), disabled: !st.connected || !canUse('status'), onclick: () => showStatus() }, icon('status')),
+    h('button', { class: 'icon-btn', title: lockTitle('contacts', t('new_chat')), disabled: !st.connected || !canUse('contacts'), onclick: () => showContacts() }, icon('chatAdd')),
     h('button', { class: 'icon-btn', title: t('menu'), onclick: (e) => { e.stopPropagation(); openMainMenu(e.currentTarget); } }, icon('more')),
   );
-  const banner = st.connected
-    ? null
-    : h(
-        'div',
-        { class: 'offline' },
-        h('div', { class: 'spinner' }),
-        h('div', {}, h('strong', {}, t('waiting_for', { phone: st.phone?.name || t('your_phone') })), h('span', {}, t('offline_hint'))),
-      );
+  const banner = linkBanner(st);
   const search = h(
     'label',
     { class: 'search' },
@@ -492,9 +499,107 @@ function renderSidebar() {
       h('button', { class: S.filter === key ? 'on' : '', onclick: () => { S.filter = key; renderSidebar(); } }, label),
     ),
   );
-  side.replaceChildren(...[head, banner, search, filters, h('div', { class: 'chat-list', id: 'chat-list' })].filter(Boolean));
+  side.replaceChildren(...[head, banner, outdatedBanner(st), otherPhoneNote(st), search, filters, h('div', { class: 'chat-list', id: 'chat-list' })].filter(Boolean));
   renderChatList();
   return undefined;
+}
+
+/**
+ * Hinweis, solange das Handy nicht verbunden ist – ehrlich: Wartet der Computer, schläft das Handy
+ * (keine Lebenszeichen mehr) oder ist die Verbindung abgerissen? Dazu, ob es geweckt wurde.
+ */
+function linkBanner(st) {
+  if (st.connected) return null;
+  const state = st.link?.state || 'waiting';
+  const name = st.phone?.name;
+  let title = t('waiting_for', { phone: name || t('your_phone') });
+  let hint = t('offline_hint');
+  if (state === 'sleeping') {
+    title = t('link_sleeping', { phone: name || t('your_phone_start') });
+    hint = t('link_sleeping_hint');
+  } else if (state === 'lost') {
+    title = t('link_lost', { phone: name || t('your_phone') });
+    hint = t('link_lost_hint');
+  }
+  const wake = st.link?.wake;
+  const woke = wake && Date.now() - wake.at < 5 * 60000 ? h('span', { class: 'wake-note' }, wake.ok ? t('wake_sent') : t('wake_failed')) : null;
+  const wakeBtn = st.canWake
+    ? h('button', { class: 'link-btn', onclick: (e) => { e.currentTarget.disabled = true; api.wakePhone().then(onState).catch(() => {}); } }, t('wake_now'))
+    : null;
+  return h('div', { class: `offline ${state}` }, h('div', { class: 'spinner' }), h('div', {}, h('strong', {}, title), h('span', {}, hint), woke, wakeBtn));
+}
+
+/** MeshUp auf dem Handy ist zu alt für Funktionen dieses Computers: Hinweis mit Link zur Nightly. */
+function outdatedBanner(st) {
+  if (!st.connected || !st.outdated) return null;
+  return h(
+    'div',
+    { class: 'phone-banner' },
+    h('div', { class: 'pb-icon' }, icon('phone')),
+    h(
+      'div',
+      { class: 'pb-text' },
+      h('strong', {}, t('outdated_title')),
+      h('span', {}, st.phoneVersion ? t('outdated_version', { version: st.phoneVersion }) : t('outdated_text')),
+      h('button', { class: 'link-btn', title: st.updateUrl, onclick: () => api.openExternal(st.updateUrl) }, t('outdated_download')),
+    ),
+  );
+}
+
+/** Ein anderes Handy versucht sich zu verbinden (abgewiesen) – dezent, mit „Neu koppeln“. */
+function otherPhoneNote(st) {
+  if (!st.otherPhone) return null;
+  return h(
+    'div',
+    { class: 'other-phone' },
+    h('span', {}, t('other_phone', { name: st.otherPhone.name || t('unknown_phone') })),
+    h('button', { class: 'link-btn', onclick: () => openRelinkDialog() }, t('relink')),
+  );
+}
+
+/** QR-Code für ein anderes Handy; das bisherige bleibt gekoppelt, bis das neue gescannt hat. */
+function openRelinkDialog() {
+  closeFloating();
+  document.querySelector('.overlay.relink')?.remove();
+  const overlay = h(
+    'div',
+    { class: 'overlay relink', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog relink-dialog', role: 'dialog' },
+      h('h3', {}, t('relink_title')),
+      h('p', {}, t('relink_text', { phone: S.app.phone?.name || t('your_phone_start') })),
+      h('div', { class: 'qr' }, h('img', { class: 'relink-qr', alt: t('qr_alt') }), h('img', { class: 'logo', src: LOGO, alt: '' })),
+      h('div', { class: 'qr-meta relink-meta' }),
+      h(
+        'div',
+        { class: 'buttons' },
+        h('button', { onclick: () => api.refreshPairing().then(onState) }, t('new_code')),
+        h('button', { onclick: () => overlay.remove() }, t('close')),
+      ),
+    ),
+  );
+  overlay.dataset.phone = S.app.phone?.key || '';
+  document.body.append(overlay);
+  refreshRelinkDialog();
+}
+
+/** Neuer Code bzw. neues Handy gekoppelt: Dialog nachziehen oder schließen. */
+function refreshRelinkDialog() {
+  const overlay = document.querySelector('.overlay.relink');
+  if (!overlay) return;
+  const st = S.app;
+  if (!st?.paired) {
+    overlay.remove();
+    return;
+  }
+  if (overlay.dataset.phone !== (st.phone?.key || '')) {
+    overlay.remove();
+    toast(t('relinked', { phone: st.phone?.name || t('your_phone_start') }));
+    return;
+  }
+  overlay.querySelector('.relink-qr').src = st.pairing.qr;
+  overlay.querySelector('.relink-meta').textContent = t('code_expires', { count: Math.max(1, Math.round((st.pairing.expires - Date.now()) / 60000)) });
 }
 
 function openMainMenu(anchor) {
@@ -508,13 +613,15 @@ function openMainMenu(anchor) {
       'div',
       { class: 'menu-info' },
       h('div', {}, h('b', {}, phone?.name || t('phone')), ` · ${st.connected ? t('connected') : t('not_connected')}`),
+      st.phoneVersion ? h('div', {}, t('phone_version', { version: st.phoneVersion })) : null,
       h('div', {}, t('this_computer', { name: st.name })),
     ),
-    st.connected ? h('button', { onclick: () => showContacts() }, t('new_chat')) : null,
-    st.connected ? h('button', { onclick: () => newGroup() }, t('new_group')) : null,
-    st.connected ? h('button', { onclick: () => showStatus() }, t('status')) : null,
+    st.connected ? h('button', { disabled: !canUse('contacts'), title: canUse('contacts') ? null : t('needs_update'), onclick: () => showContacts() }, t('new_chat')) : null,
+    st.connected ? h('button', { disabled: !canUse('groups'), title: canUse('groups') ? null : t('needs_update'), onclick: () => newGroup() }, t('new_group')) : null,
+    st.connected ? h('button', { disabled: !canUse('status'), title: canUse('status') ? null : t('needs_update'), onclick: () => showStatus() }, t('status')) : null,
     st.connected ? h('button', { onclick: () => showStarred() }, t('starred_messages')) : null,
     h('button', { onclick: () => { closeFloating(); document.getElementById('search')?.focus(); } }, t('search_chats')),
+    h('button', { onclick: () => openRelinkDialog() }, t('relink')),
     h(
       'button',
       {
@@ -637,8 +744,8 @@ function renderConversation() {
     { class: 'conv-head' },
     h('div', { class: 'conv-who', title: chat?.group ? t('group_info') : t('contact_info'), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, chat?.group), h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null)),
     h('div', { class: 'call-btns', id: 'call-btns' }, callButtons(chat)),
-    h('button', { class: 'icon-btn', title: t('search_in_chat'), disabled: !S.app.connected, onclick: () => openPanel('search') }, icon('search')),
-    h('button', { class: 'icon-btn', title: t('menu'), disabled: !S.app.connected, onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),
+    h('button', { class: 'icon-btn', id: 'conv-search', title: lockTitle('search', t('search_in_chat')), disabled: !S.app.connected || !canUse('search'), onclick: () => openPanel('search') }, icon('search')),
+    h('button', { class: 'icon-btn', id: 'conv-menu', title: lockTitle('manage', t('menu')), disabled: !S.app.connected || !canUse('manage'), onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),
   );
   // Laufender Gruppenanruf: Hinweis mit „Beitreten“ (call.js).
   const join = h('div', { id: 'call-join' }, ...[joinBanner(chat)].filter(Boolean));
@@ -1517,7 +1624,7 @@ function renderComposer() {
     e.stopPropagation();
     toggleEmojiPanel(input);
   };
-  const attachBtn = h('button', { class: 'icon-btn', title: t('attach'), disabled: !connected || !!S.editing }, icon('attach'));
+  const attachBtn = h('button', { class: 'icon-btn', title: lockTitle('media', t('attach')), disabled: !connected || !!S.editing || !canUse('media') }, icon('attach'));
   attachBtn.onclick = (e) => {
     e.stopPropagation();
     openAttachMenu(attachBtn);
@@ -1542,7 +1649,8 @@ function renderComposer() {
   const update = () => {
     const mic = !input.value.trim() && !S.editing;
     action.replaceChildren(icon(mic ? 'mic' : S.editing ? 'check' : 'send'));
-    action.title = mic ? t('record_voice') : S.editing ? t('save') : t('send');
+    action.title = mic ? lockTitle('voice', t('record_voice')) : S.editing ? t('save') : t('send');
+    action.disabled = !connected || (mic && !canUse('voice'));
     action.onclick = mic ? () => startRecording() : () => (S.editing ? saveEdit(input.value) : send());
   };
   // Rechtsklick auf Senden (wie langer Druck in der App): „Senden planen“ (extras.js).
@@ -1709,10 +1817,33 @@ function onEvent(m) {
   }
 }
 
+/** Was Seitenleiste und Sperren betrifft – ändert es sich, wird nachgezogen. */
+function linkSignature(st) {
+  return JSON.stringify([st?.link?.state, st?.link?.wake?.at, st?.outdated, st?.phoneApi, st?.phoneVersion, st?.otherPhone?.name, st?.canWake]);
+}
+
+/** Knöpfe im Chatkopf nach der Funktionsstufe des Handys sperren bzw. freigeben. */
+function refreshLocks() {
+  const connected = !!S.app?.connected;
+  const search = document.getElementById('conv-search');
+  if (search) {
+    search.disabled = !connected || !canUse('search');
+    search.title = lockTitle('search', t('search_in_chat'));
+  }
+  const menu = document.getElementById('conv-menu');
+  if (menu) {
+    menu.disabled = !connected || !canUse('manage');
+    menu.title = lockTitle('manage', t('menu'));
+  }
+  refreshCallHead();
+}
+
 function onState(st) {
   const wasConnected = S.app?.connected;
   const wasPaired = S.app?.paired;
+  const before = linkSignature(S.app);
   S.app = st;
+  refreshRelinkDialog();
   // Ohne Handy kein Anruf am Computer (das Handy schickt den Stand nach dem Verbinden neu).
   if (wasConnected && !st.connected) onCallDisconnected();
   if (!st.paired) {
@@ -1724,7 +1855,12 @@ function onState(st) {
     renderPairing();
     return;
   }
-  if (S.layout !== 'main' || wasConnected !== st.connected || !wasPaired) renderMain();
+  if (S.layout !== 'main' || wasConnected !== st.connected || !wasPaired) {
+    renderMain();
+  } else if (before !== linkSignature(st)) {
+    renderSidebar();
+    refreshLocks();
+  }
   // Neues Fenster während eines Anrufs: Stand aus dem Hauptprozess übernehmen.
   if (st.connected && st.call) onCallSnapshot(st.call);
   renderComposer();

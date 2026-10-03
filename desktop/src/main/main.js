@@ -9,7 +9,7 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
-const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
 const QRCode = require('qrcode');
 const { Store } = require('./store');
 const { DesktopServer } = require('./link');
@@ -19,6 +19,8 @@ const { AppTray } = require('./tray');
 const { startUpdater } = require('./updater');
 const { CallBridge, ScreenPicker } = require('./call');
 const { SosBridge } = require('./sos');
+const { PhoneWaker, validEndpoint } = require('./wake');
+const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 
 files.registerScheme();
 
@@ -51,6 +53,23 @@ let quitting = false;
 let calls = null;
 let screens = null;
 let sos = null;
+/**
+ * Verbindung zum Handy für die Oberfläche: 'connected', 'sleeping' (Handy verstummt – schläft
+ * vermutlich), 'lost' (Verbindung getrennt) oder 'waiting'. since = seit wann.
+ */
+let link = { state: 'waiting', since: Date.now() };
+/** Ein anderes Handy versucht sich zu verbinden (abgewiesen): {key, name, at}. */
+let otherPhone = null;
+const rejectLog = new Map();
+const waker = new PhoneWaker();
+let wakeTimer = null;
+
+/** So lange heißt es nach dem Verlust „verbinde neu …“, danach wieder „Warte auf …“. */
+const RECONNECT_SHOWN_MS = 2 * 60 * 1000;
+/** So lange bleibt der Hinweis auf ein anderes Handy nach seinem letzten Versuch stehen. */
+const OTHER_PHONE_MS = 10 * 60 * 1000;
+/** Kam so lange nichts vom Handy, wird bei Nutzung (Fokus, Anfrage) kurz nachgefragt, ob es noch da ist. */
+const PROBE_AFTER_SILENCE_MS = 5000;
 
 // Meldungen aus dem Hauptprozess, die in der Oberfläche landen; Codes wie in link.js. Sprache wie
 // in der Oberfläche (i18n.js): Deutsch bei deutschem System, sonst Englisch.
@@ -77,6 +96,8 @@ const TEXTS = {
     CALL_GROUP_VIDEO_FROM: 'Group video call from {name}',
     SOS_TITLE: '🆘 Emergency alert from {name}',
     SOS_BODY: 'Needs help',
+    OUTDATED: 'MeshUp on your phone is too old for this – please update it',
+    SILENT: 'Your phone stopped responding',
   },
   de: {
     NOT_CONNECTED: 'Handy nicht verbunden',
@@ -100,6 +121,8 @@ const TEXTS = {
     CALL_GROUP_VIDEO_FROM: 'Gruppen-Videoanruf von {name}',
     SOS_TITLE: '🆘 Notruf von {name}',
     SOS_BODY: 'Braucht Hilfe',
+    OUTDATED: 'Dafür ist MeshUp auf dem Handy zu alt – bitte aktualisieren',
+    SILENT: 'Das Handy antwortet nicht mehr',
   },
 };
 let texts = TEXTS.en;
@@ -129,6 +152,18 @@ async function qrSvg(uri) {
   return qrCache.svg;
 }
 
+/** Zustand der Verbindung für die Oberfläche; nach einer Weile ohne Rückkehr wieder „waiting“. */
+function linkInfo() {
+  const shown = link.state !== 'connected' && link.state !== 'waiting' && Date.now() - link.since > RECONNECT_SHOWN_MS ? 'waiting' : link.state;
+  return { state: shown, since: link.since, wake: waker.last };
+}
+
+/** Anderes Handy, das eben abgewiesen wurde (nicht das gekoppelte); sonst null. */
+function recentOtherPhone() {
+  if (!otherPhone || Date.now() - otherPhone.at > OTHER_PHONE_MS || otherPhone.key === store.phone?.key) return null;
+  return { name: otherPhone.name, at: otherPhone.at };
+}
+
 async function state() {
   const pairing = server.pairing();
   const session = server.session;
@@ -137,10 +172,18 @@ async function state() {
     paired: !!store.phone,
     phone: store.phone,
     connected: !!session,
+    link: linkInfo(),
     // Anrufe über den Computer, wenn das Handy sie im Hello anbietet (ältere App: 0, keine Knöpfe),
     // und ein laufender Anruf für ein neues Fenster.
     calls: session ? session.calls : 0,
     call: session ? calls.snapshot() : null,
+    // Funktionsstufe der App auf dem Handy (phonecompat.js; null = noch unbekannt) und ihre Version.
+    phoneApi: session ? session.api : null,
+    phoneVersion: session?.appVersion || store.phone?.appVersion || null,
+    outdated: !!session && isOutdated(session.api),
+    updateUrl: UPDATE_URL,
+    otherPhone: recentOtherPhone(),
+    canWake: !!validEndpoint(store.phone?.push),
     pairing: { ...pairing, qr: await qrSvg(pairing.uri) },
     port: server.port,
   };
@@ -185,8 +228,16 @@ function createWindow() {
     win.hide();
     trayHintOnce();
   });
-  win.on('focus', () => win.webContents.send('focus', true));
-  win.on('blur', () => win.webContents.send('focus', false));
+  win.on('focus', () => {
+    win.webContents.send('focus', true);
+    onUserActive();
+  });
+  win.on('blur', () => {
+    win.webContents.send('focus', false);
+    updateActivity();
+  });
+  win.on('show', updateActivity);
+  win.on('hide', updateActivity);
   // Neu geladen oder geschlossen: Eine offene Auswahl zum Bildschirm teilen beantwortet niemand mehr.
   win.webContents.on('did-start-loading', () => screens?.cancelAll());
   win.on('closed', () => {
@@ -264,8 +315,61 @@ function wireSession(session) {
     if (calls.onEvent(m)) return;
     // Neuer Notruf: Fenster zeigen, blinken, Systembenachrichtigung (main/sos.js) – angezeigt wird er in der Oberfläche.
     sos.onEvent(m);
+    if (m.e === 'call') updateActivity();
     win?.webContents.send('event', m);
   });
+  // Stufe der App auf dem Handy steht fest bzw. hat sich als niedriger herausgestellt.
+  session.on('api', () => pushState());
+  updateActivity();
+  // Ältere App ohne Stufe im Hello: einmal nachsehen, was sie kann.
+  if (session.api == null) session.detectApi();
+}
+
+/** Fenster vorn oder Anruf: kurze Lebenszeichen, ein verschwundenes Handy fällt schneller auf. */
+function updateActivity() {
+  const focused = !!win && !win.isDestroyed() && win.isVisible() && win.isFocused();
+  server?.session?.setActive(focused || !!calls?.active);
+}
+
+/** Jemand nutzt den Computer (Fenster vorn): Ist das Handy noch da? Sonst wecken. */
+function onUserActive() {
+  updateActivity();
+  const session = server?.session;
+  if (session) {
+    if (session.silentFor() > PROBE_AFTER_SILENCE_MS) session.probe();
+  } else {
+    wakePhone();
+  }
+}
+
+/** Weckt das Handy per Push, wenn es nach delay ms noch nicht verbunden ist (nur mit Push-Adresse). */
+function wakeSoon(delay) {
+  clearTimeout(wakeTimer);
+  wakeTimer = setTimeout(wakePhone, delay);
+  wakeTimer.unref?.();
+}
+
+async function wakePhone() {
+  if (!server || server.session || !store.phone?.push) return;
+  const sent = await waker.wake(store.phone.push);
+  if (sent === null) return;
+  console.log(sent ? 'Weckruf ans Handy gesendet' : 'Weckruf ans Handy fehlgeschlagen');
+  pushState();
+}
+
+/** Abgewiesenes Handy: ein anderes als das gekoppelte versucht es (Hinweis in der Seitenleiste). */
+function onRejected(e) {
+  const key = e.phone?.key || e.message;
+  const now = Date.now();
+  // Ältere Handys versuchen es alle paar Sekunden – nur ab und zu ins Protokoll.
+  if (now - (rejectLog.get(key) || 0) > 60000) {
+    rejectLog.set(key, now);
+    console.warn('Verbindung abgelehnt:', e.message, e.phone?.name ? `(${e.phone.name})` : '');
+  }
+  if (e.code !== 'REJECTED' || !e.phone || (e.reason !== 'unknown-phone' && e.reason !== 'not-paired')) return;
+  const fresh = !recentOtherPhone() || otherPhone?.key !== e.phone.key;
+  otherPhone = { key: e.phone.key, name: e.phone.name, at: now };
+  if (fresh) pushState();
 }
 
 /** Fehler einer IPC-Anfrage wie bei rpc übersetzen. */
@@ -442,7 +546,7 @@ async function start() {
   store = new Store(app.getPath('userData'), codec());
   const identity = store.identity();
   const extra = (process.env.MESHUP_EXTRA_ADDR || '').split(',').map((s) => s.trim()).filter(Boolean);
-  server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra });
+  server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion() });
   calls = new CallBridge({
     window: () => win,
     session: () => server.session,
@@ -458,17 +562,40 @@ async function start() {
     pushState();
   });
   server.on('session', (session) => {
+    link = { state: 'connected', since: Date.now() };
+    // Das Handy, das es eben noch vergeblich versucht hat, ist jetzt gekoppelt – kein Hinweis mehr.
+    if (otherPhone?.key === session.phoneKey) otherPhone = null;
+    waker.reset();
+    clearTimeout(wakeTimer);
     wireSession(session);
     pushState();
     const chat = process.env.MESHUP_OPEN_CHAT;
     if (chat) setTimeout(() => win?.webContents.send('open-chat', chat), 1500);
   });
-  server.on('closed', () => {
-    if (!server.session) calls.reset();
+  server.on('closed', (session, error) => {
+    if (!server.session) {
+      calls.reset();
+      // Verstummt (keine Lebenszeichen mehr) heißt meist: Das Handy schläft.
+      link = { state: error?.code === 'SILENT' ? 'sleeping' : 'lost', since: Date.now() };
+      console.log(`Verbindung zu ${session.phoneName || 'Handy'} getrennt: ${error?.message || 'vom Handy beendet'}`);
+      wakeSoon(10000);
+      setTimeout(pushState, RECONNECT_SHOWN_MS + 1000).unref?.();
+    }
     pushState();
   });
-  server.on('rejected', (e) => console.warn('Verbindung abgelehnt:', e.message));
+  server.on('rejected', onRejected);
   await server.start();
+  // Schläft das Handy (Push-Modus), wecken, falls es sich nicht bald von selbst meldet.
+  if (store.phone) wakeSoon(8000);
+  // Weiter wecken, solange das Fenster offen und das Handy weg ist (wake.js verteilt die Versuche).
+  setInterval(() => {
+    if (!server.session && win && !win.isDestroyed() && win.isVisible()) wakePhone();
+  }, 60000).unref?.();
+  // Nach dem Ruhezustand: Ist die Verbindung noch da? Sonst gleich wecken.
+  powerMonitor.on('resume', () => {
+    if (server.session) server.session.probe();
+    else wakeSoon(3000);
+  });
   mdns = advertise({
     name: `MeshUp ${os.hostname().replace(/\.local$/, '')}`,
     port: server.port,
@@ -482,6 +609,7 @@ async function start() {
   ipcMain.handle('rpc', async (_e, t, params) => {
     const session = server.session;
     if (!session) throw new Error(texts.NOT_CONNECTED);
+    if (session.silentFor() > PROBE_AFTER_SILENCE_MS) session.probe();
     try {
       return await session.request(String(t), params || {});
     } catch (e) {
@@ -494,6 +622,11 @@ async function start() {
   });
   ipcMain.handle('refresh-pairing', async () => {
     server.rotateSecret();
+    return state();
+  });
+  ipcMain.handle('wake-phone', async () => {
+    waker.reset();
+    await wakePhone();
     return state();
   });
   ipcMain.on('open-external', (_e, url) => openExternal(String(url)));
