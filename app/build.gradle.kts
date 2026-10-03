@@ -35,9 +35,10 @@ val releaseSigning: ReleaseSigning? = listOf(
     ReleaseSigning(storeFile, values[1], values[2], values[3])
 }
 
-// Versionsnummer je Build: versionCode = Anzahl der Commits, versionName = 0.1.<versionCode>.
-// Daran erkennt die App neuere Nightlies (Update in der App). Die CI setzt MESHUP_VERSION_CODE,
-// lokal zählt git; ohne git (z. B. Quell-Archiv) gilt 1.
+// Versionsnummer je Build. Die Nightly-CI setzt MESHUP_VERSION_CODE auf die Bauzeit (Minuten seit
+// 1.1.2024 UTC) und MESHUP_VERSION_NAME auf „nightly-JJJJMMTT-HHMM“: Jeder Build ist so eine neue,
+// größere Version – auch derselbe Commit noch einmal gebaut –, die App und App-Stores als Update
+// erkennen. Lokal zählt git die Commits („dev-<Anzahl>“); ohne git (z. B. Quell-Archiv) gilt 1.
 fun git(vararg args: String): String? = runCatching {
     providers.exec {
         commandLine("git", *args)
@@ -49,6 +50,8 @@ val appVersionCode: Int = providers.environmentVariable("MESHUP_VERSION_CODE").o
     ?: git("rev-list", "--count", "HEAD")?.toIntOrNull()
     ?: 1
 val gitCommit: String = git("rev-parse", "--short", "HEAD")?.takeIf { it.matches(Regex("[0-9a-f]{4,40}")) } ?: ""
+val appVersionName: String = providers.environmentVariable("MESHUP_VERSION_NAME").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: "dev-$appVersionCode"
 
 // Update in der App: Metadaten der neuesten Nightly (versionCode, APK-Name, Größe, SHA-256).
 val updateUrl = "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.json"
@@ -64,7 +67,7 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = appVersionCode
-        versionName = "0.1.$appVersionCode"
+        versionName = appVersionName
 
         vectorDrawables { useSupportLibrary = true }
         manifestPlaceholders["appLabel"] = "MeshUp"

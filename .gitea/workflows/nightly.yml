@@ -86,14 +86,16 @@ jobs:
       - name: Unit-Tests + signierte Release-APK
         # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen)
         # gibt es seit AGP 9 nur noch für den Debug-Build-Typ.
-        # versionCode = Anzahl der Commits (dafür fetch-depth: 0), versionName =
-        # 0.1.<versionCode>; daran erkennt die App neuere Nightlies (Update in der App).
+        # versionCode = Bauzeit in Minuten seit 1.1.2024 (UTC): jeder Build eine neue, größere Version –
+        # auch ein erneuter Lauf für denselben Commit –, die App und App-Stores als Update erkennen.
+        # versionName = nightly-JJJJMMTT-HHMM.
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          MESHUP_VERSION_CODE=$(git rev-list --count HEAD)
-          export MESHUP_VERSION_CODE
-          echo "versionCode: $MESHUP_VERSION_CODE"
+          MESHUP_VERSION_CODE=$(( ($(date -u +%s) - 1704067200) / 60 ))
+          MESHUP_VERSION_NAME="nightly-$(date -u +%Y%m%d-%H%M)"
+          export MESHUP_VERSION_CODE MESHUP_VERSION_NAME
+          echo "versionCode: $MESHUP_VERSION_CODE, versionName: $MESHUP_VERSION_NAME"
           ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
       - name: APK umbenennen + Update-Info
@@ -109,10 +111,9 @@ jobs:
           META=app/build/outputs/apk/release/output-metadata.json
           VCODE=$(jq -r '.elements[0].versionCode' "$META")
           VNAME=$(jq -r '.elements[0].versionName' "$META")
-          NAME="meshup-nightly-${VNAME}.apk"
+          # Eine APK unter festem Namen genügt (Download-Link in der README, Update in der App).
+          NAME="meshup-nightly.apk"
           cp app/build/outputs/apk/release/app-release.apk "$NAME"
-          # Gleichbleibender Name für den Download-Link in der README.
-          cp "$NAME" meshup-nightly.apk
           # SHA-256 des Signaturzertifikats: Die App bietet nur Updates mit ihrem eigenen
           # Schlüssel an (fehlt die Angabe, prüft sie erst die geladene APK).
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1) || true
@@ -137,7 +138,7 @@ jobs:
             '{versionCode:$versionCode, versionName:$versionName, commit:$commit, apk:$apk,
               size:$size, sha256:$sha256, signer:$signer, date:$date}' > meshup-nightly.json
           cat meshup-nightly.json
-          ls -la "$NAME" meshup-nightly.apk meshup-nightly.json
+          ls -la "$NAME" meshup-nightly.json
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
           echo "vname=$VNAME" >> "$GITHUB_OUTPUT"
@@ -150,7 +151,6 @@ jobs:
           SHA: ${{ github.sha }}
           SHORT_SHA: ${{ steps.apk.outputs.short_sha }}
           VNAME: ${{ steps.apk.outputs.vname }}
-          APK: ${{ steps.apk.outputs.name }}
         run: |
           set -euo pipefail
           AUTH_TOKEN="${TOKEN:-$GH_TOKEN}"
@@ -178,11 +178,11 @@ jobs:
             "$API/tags/nightly" >/dev/null || true
 
           # 3) Neues Release anlegen.
-          BODY=$(printf 'Automatischer Nightly-Build aus Commit `%s` (v%s).\n\nSigniert mit Release-Keystore. Ersetzt eine bestehende Installation in-place; danach aktualisiert sich die App selbst (meshup-nightly.json).' \
+          BODY=$(printf 'Automatischer Nightly-Build aus Commit `%s` (%s).\n\nSigniert mit Release-Keystore. Ersetzt eine bestehende Installation in-place; danach aktualisiert sich die App selbst (meshup-nightly.json).' \
             "$SHORT_SHA" "$VNAME")
           REL_PAYLOAD=$(jq -n \
             --arg tag "nightly" \
-            --arg name "Nightly v$VNAME ($SHORT_SHA)" \
+            --arg name "Nightly ${VNAME#nightly-} ($SHORT_SHA)" \
             --arg body "$BODY" \
             --arg target "$SHA" \
             '{tag_name:$tag, name:$name, body:$body, target_commitish:$target, prerelease:true, draft:false}')
@@ -193,9 +193,9 @@ jobs:
             "$API/releases" | jq -r '.id')
           echo "Neues Release: #$NEW_REL_ID"
 
-          # 4) APK (versioniert und unter festem Namen) und Update-Info als Assets
-          #    hochladen; die JSON zuletzt, denn sie verweist auf die APK.
-          for FILE in "$APK" meshup-nightly.apk meshup-nightly.json; do
+          # 4) APK (fester Name) und Update-Info als Assets hochladen; die JSON zuletzt,
+          #    denn sie verweist auf die APK.
+          for FILE in meshup-nightly.apk meshup-nightly.json; do
             curl -sSf -X POST \
               -H "Authorization: token $AUTH_TOKEN" \
               -F "attachment=@$FILE" \

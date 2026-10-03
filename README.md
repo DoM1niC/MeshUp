@@ -174,8 +174,9 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 
 Nightlies werden automatisch nach jedem Push auf `main` gebaut (vorher laufen die
 Unit-Tests), sind mit dem Release-Keystore signiert und ersetzen eine bestehende
-Installation in-place. Die Versionsnummer zählt die Commits (`0.1.<Anzahl>`); daran erkennt
-die App neuere Nightlies und aktualisiert sich selbst. Installationen von `0.1.0` (vor dem
+Installation in-place. Jeder Build bekommt als Versionscode seine Bauzeit (Minuten seit
+1.1.2024) und heißt `nightly-JJJJMMTT-HHMM` – so ist jede Nightly eine neue, höhere Version,
+die die App (und App-Stores) als Update erkennen. Installationen von `0.1.0` (vor dem
 Update in der App) einmal von Hand aktualisieren. Ein Debug-Build hat eine andere Signatur
 und muss vorher deinstalliert werden.
 
@@ -215,8 +216,9 @@ Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
 ./gradlew :app:assembleRelease      # Release mit R8: app/build/outputs/apk/release/
 ```
 
-Versionsnummer: `versionCode` = Anzahl der Commits (`git rev-list --count HEAD`, die CI setzt
-`MESHUP_VERSION_CODE`), `versionName` = `0.1.<versionCode>`. Debug-Builds bieten kein Update
+Versionsnummer: Die Nightly-CI setzt `MESHUP_VERSION_CODE` auf die Bauzeit (Minuten seit
+1.1.2024 UTC) und `MESHUP_VERSION_NAME` auf `nightly-JJJJMMTT-HHMM`; lokal gilt die Anzahl der
+Commits (`git rev-list --count HEAD`) mit dem Namen `dev-<Anzahl>`. Debug-Builds bieten kein Update
 an (andere Signatur); zum Testen lässt es sich mit eigener Adresse einschalten, z. B.
 `MESHUP_UPDATE_URL=http://10.0.2.2:8765/meshup-nightly.json ./gradlew :app:assembleDebug`
 (Emulator → Rechner; Debug-Builds erlauben dafür Klartext-HTTP zu 10.0.2.2 und localhost).
@@ -238,8 +240,8 @@ Release-Build mit dem Debug-Key signiert.
 `RELEASE_KEY_ALIAS` und `RELEASE_KEY_PASSWORD`; optional `GITEA_TOKEN`, sonst nimmt der
 Workflow das automatische Token.
 
-Neben `meshup-nightly-0.1.<n>.apk` hängt der Workflow dieselbe APK als `meshup-nightly.apk`
-an (fester Link) und `meshup-nightly.json` für das Update in der App: versionCode,
+Der Workflow hängt die APK unter festem Namen als `meshup-nightly.apk` an (fester Link) und
+`meshup-nightly.json` für das Update in der App: versionCode,
 versionName, Commit, APK-Name, Größe, SHA-256, Signaturzertifikat und Datum.
 
 Danach baut der Job `nightly-desktop` den Desktop-Client (`npm ci`, `npm test`, Wine aus den
