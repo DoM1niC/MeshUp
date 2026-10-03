@@ -1168,7 +1168,7 @@ class CallManager(
                 checkGroupEnd()
             }
             // Mehrgeräte: Wer einlädt, sagt den übrigen Geräten eines Kontos, dass eins geantwortet hat.
-            CallSignal.END -> if (mine && s!!.phase == CallPhase.INCOMING) {
+            CallSignal.END -> if (mine && s!!.phase == CallPhase.INCOMING && account == s.peerKey) {
                 when (signal.reason) {
                     CallSignal.REASON_ELSEWHERE -> finishElsewhere(s)
                     CallSignal.REASON_DECLINED_ELSEWHERE -> finish(CallStatus.DECLINED, text(R.string.call_end_declined_elsewhere))
@@ -1942,6 +1942,7 @@ class CallManager(
         val duration = if (elsewhere) 0 else s.connectedAt?.let { ((clock() - it) / 1000).toInt() } ?: 0
         val finalStatus = if (elsewhere || s.connectedAt != null) CallStatus.COMPLETED else status
         ended[s.callId] = finalStatus
+        Log.i(TAG, "Anruf ${s.callId.take(8)} beendet: $reason" + if (elsewhere) " (anderes eigenes Gerät)" else "")
         val started = startedAt
         scope.launch {
             val call = CallEntity(s.callId, s.peerKey, s.outgoing, started, duration, finalStatus, video = s.video, groupId = s.groupId)
