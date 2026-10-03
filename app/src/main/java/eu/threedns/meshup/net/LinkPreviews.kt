@@ -1,11 +1,11 @@
 package eu.threedns.meshup.net
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.security.NetworkSecurityPolicy
 import android.util.Log
+import eu.threedns.meshup.files.OrientedImages
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -500,17 +500,13 @@ class LinkPreviewFetcher(private val userAgent: String) {
         return out.toByteArray()
     }
 
-    /** Längste Seite höchstens 400 px, JPEG ab Qualität 80 abwärts (bis 40), bis es in 48 KB passt. */
+    /**
+     * Längste Seite höchstens 400 px, JPEG ab Qualität 80 abwärts (bis 40), bis es in 48 KB passt. Richtig gedreht
+     * (EXIF-Orientierung wie im Browser), schon beim Dekodieren verkleinert – ein 8000-px-Bild sprengt sonst den Speicher.
+     */
     private fun thumbnail(bytes: ByteArray): ByteArray {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Bild nicht lesbar")
-        // Schon beim Dekodieren verkleinern: Ein 8000-px-Bild sprengt sonst den Speicher.
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= LinkPreview.MAX_IMAGE_SIDE) sample *= 2
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: throw IOException("Bild nicht lesbar")
-        val bitmap = decoded.scaledToFit(LinkPreview.MAX_IMAGE_SIDE).onWhite()
+        val decoded = OrientedImages.decode(bytes, LinkPreview.MAX_IMAGE_SIDE) ?: throw IOException("Bild nicht lesbar")
+        val bitmap = decoded.onWhite()
         var quality = 80
         var jpeg = bitmap.toJpeg(quality)
         while (jpeg.size > LinkPreview.MAX_IMAGE_BYTES && quality > 40) {
@@ -519,13 +515,6 @@ class LinkPreviewFetcher(private val userAgent: String) {
         }
         if (jpeg.size > LinkPreview.MAX_IMAGE_BYTES) throw IOException("Bild auch bei Qualität 40 zu groß")
         return jpeg
-    }
-
-    private fun Bitmap.scaledToFit(maxSide: Int): Bitmap {
-        val longest = maxOf(width, height)
-        if (longest <= maxSide) return this
-        val f = maxSide.toFloat() / longest
-        return Bitmap.createScaledBitmap(this, (width * f).toInt().coerceAtLeast(1), (height * f).toInt().coerceAtLeast(1), true)
     }
 
     /** JPEG kennt keine Transparenz — durchsichtige Flächen würden sonst schwarz. */

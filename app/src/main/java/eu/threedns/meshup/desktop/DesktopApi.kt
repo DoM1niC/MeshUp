@@ -2,7 +2,6 @@ package eu.threedns.meshup.desktop
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
@@ -41,6 +40,7 @@ import eu.threedns.meshup.data.optionList
 import eu.threedns.meshup.data.shortIdOf
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
@@ -1430,17 +1430,8 @@ internal class DesktopApi(
         return obj("story" to (id ?: fail(R.string.desktop_error_send_failed)))
     }
 
-    /** Foto mit EXIF-Drehung, auf höchstens [STORY_MAX_SIDE] Pixel verkleinert. */
-    private fun decodeScaled(file: File): Bitmap? = runCatching {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-            val side = maxOf(info.size.width, info.size.height)
-            if (side > STORY_MAX_SIDE) {
-                val scale = STORY_MAX_SIDE.toFloat() / side
-                decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
-            }
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        }
-    }.getOrNull()
+    /** Foto richtig gedreht (EXIF bzw. HEIF), auf höchstens [STORY_MAX_SIDE] Pixel verkleinert. */
+    private fun decodeScaled(file: File): Bitmap? = runCatching { OrientedImages.decode(file, STORY_MAX_SIDE) }.getOrNull()
 
     // ---------------------------------------------------------------- Hilfen
 

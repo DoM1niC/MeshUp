@@ -3,7 +3,6 @@ package eu.threedns.meshup.devices
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Log
 import eu.threedns.meshup.AppContainer
 import eu.threedns.meshup.BuildConfig
@@ -17,6 +16,7 @@ import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.data.AccountSettings
 import eu.threedns.meshup.data.db.DB_VERSION
 import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.mesh.protocol.DeviceListCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -251,17 +251,9 @@ object PairingArchive {
         return out.toList()
     }
 
-    /** Verkleinertes JPEG (längere Seite höchstens [PREVIEW_SIDE]). false = kein lesbares Bild. */
+    /** Verkleinertes JPEG (längere Seite höchstens [PREVIEW_SIDE]), richtig gedreht. false = kein lesbares Bild. */
     private fun preview(source: File, target: File): Boolean = runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(source.path, bounds)
-        val longest = maxOf(bounds.outWidth, bounds.outHeight)
-        if (longest <= 0) return false
-        var sample = 1
-        while (longest / (sample * 2) >= PREVIEW_SIDE) sample *= 2
-        val decoded = BitmapFactory.decodeFile(source.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return false
-        val scale = PREVIEW_SIDE.toFloat() / maxOf(decoded.width, decoded.height)
-        val bitmap = if (scale < 1f) Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+        val bitmap = OrientedImages.decode(source, PREVIEW_SIDE) ?: return false
         target.parentFile?.mkdirs()
         target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, PREVIEW_QUALITY, it) }
         true
