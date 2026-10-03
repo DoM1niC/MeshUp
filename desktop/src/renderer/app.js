@@ -753,9 +753,12 @@ function renderConversation() {
   const pinBar = h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
   const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
+  // „Nach unten“ hängt am unteren Rand der Liste – über Antwort- und Bearbeiten-Leiste, Sendekarte und
+  // geplanten Nachrichten, wie hoch die auch werden, und verdeckt nie deren ✕.
+  const list = h('div', { class: 'messages-wrap' }, messages, toBottom);
   // Geplante Nachrichten (extras.js): Hinweis über dem Eingabefeld.
   const schedBar = h('div', { class: 'sched-bar', id: 'sched-bar', hidden: true });
-  conv.replaceChildren(head, join, pinBar, messages, toBottom, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), schedBar, composer());
+  conv.replaceChildren(head, join, pinBar, list, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), schedBar, composer());
   renderPinBar();
   renderScheduledBar();
   if (!conv.dataset.drop) {

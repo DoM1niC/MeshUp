@@ -15,7 +15,9 @@
  *  - Laden in Stücken: spielt, bevor alles da ist, mit Fortschritt; Spulen ans Ende während des
  *    Ladens; danach liegt die Datei im Zwischenspeicher; Abbrechen räumt auf,
  *  - GIF-artige: stumm in Schleife, beim nächsten Mal von selbst; Album → Vollbildansicht mit Spieler;
- *    nicht auf dem Handy → lädt dort und spielt; Zitat mit Vorschaubild.
+ *    nicht auf dem Handy → lädt dort und spielt; Zitat mit Vorschaubild,
+ *  - der Knopf „Nach unten“ verdeckt nichts (Antwort- und Bearbeiten-Leiste mit ✕, Sendekarte, geplante
+ *    Nachrichten, Pin-Leiste).
  *
  *   node tools/video-e2e.js [--shots <Ordner>] [--dir <Arbeitsordner>] [--keep] [--port 47555] [--debug-port 9413]
  *
@@ -624,6 +626,62 @@ async function run(page, { shots, files, chunkLog, pushMessages, dataDir }) {
     await page.key('Escape', 'Escape', 27);
     await page.theme(false);
   }
+
+  await toBottomLayout(page, shots);
+}
+
+/**
+ * „Nach unten“ verdeckt nichts: Der Knopf liegt in der Liste über allem, was darunter wächst (Antwort-
+ * und Bearbeiten-Leiste, Sendekarte, geplante Nachrichten; dazu die Pin-Leiste oben), und das ✕ der
+ * Leiste bleibt anklickbar – geprüft mit elementFromPoint.
+ */
+async function toBottomLayout(page, shots) {
+  await page.eval(`document.getElementById('messages').scrollTop = 0`);
+  await waitFor('Knopf „Nach unten“', () => page.eval(`!document.getElementById('to-bottom').hidden`), 3000);
+  const layout = () =>
+    page.eval(`(() => {
+      const rect = (el) => (el && !el.hidden && el.getClientRects().length ? el.getBoundingClientRect() : null);
+      const hit = (el) => { const r = rect(el); return !!r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === el; };
+      const btn = document.getElementById('to-bottom');
+      const close = document.querySelector('#composer .reply-bar .icon-btn');
+      const b = rect(btn);
+      const list = rect(document.getElementById('messages'));
+      const below = ['#sending-card', '#sched-bar', '#composer'].map((s) => rect(document.querySelector(s))).filter(Boolean);
+      const c = rect(close);
+      const apart = !c || b.right <= c.left || c.right <= b.left || b.bottom <= c.top || c.bottom <= b.top;
+      return { inList: b.bottom <= list.bottom && b.top >= list.top, aboveBars: below.every((r) => b.bottom <= r.top), apart, closeFree: !close || hit(close), btnFree: hit(btn), gap: Math.round(Math.min(...below.map((r) => r.top)) - b.bottom) };
+    })()`);
+  const ok = (l) => l.inList && l.aboveBars && l.apart && l.closeFree && l.btnFree;
+  await page.eval(`startReply(S.msgs.find((m) => m.id === 't1'))`);
+  await sleep(200);
+  const reply = await layout();
+  check('„Nach unten“ über der Antwortleiste, ✕ frei', ok(reply), JSON.stringify(reply));
+  await page.shot(shots, 'nach-unten-antwort');
+  await page.eval(`startEdit(S.msgs.find((m) => m.id === 'v2'))`);
+  await sleep(200);
+  const edit = await layout();
+  check('… über der Bearbeiten-Leiste, ✕ frei', ok(edit), JSON.stringify(edit));
+  // Alles zugleich: Pin oben, Sendekarte, geplante Nachricht, Antwort.
+  const now = Date.now();
+  await page.eval(`(() => {
+    applyChatExtras({ pins: [{ id: 't1', sender: 'Lucas Brandt', text: 'Schau mal, vom Wochenende 🎬', kind: 0, until: ${now + 86400000} }], canPin: true,
+      scheduled: [{ id: 's1', text: 'Nicht vergessen: Zelt', at: ${now + 3600000} }] });
+    setSending(S.open, { label: t('uploading'), progress: 0.4 });
+    startReply(S.msgs.find((m) => m.id === 'v1'));
+  })()`);
+  await sleep(300);
+  const all = await layout();
+  check('… auch mit Pin-Leiste, Sendekarte und geplanten Nachrichten', ok(all), JSON.stringify(all));
+  await page.shot(shots, 'nach-unten-alles');
+  if (shots) {
+    // Der Themawechsel baut das Gespräch neu und springt ans Ende – wieder hoch.
+    await page.theme(true);
+    await page.eval(`document.getElementById('messages').scrollTop = 0`);
+    await waitFor('Knopf „Nach unten“', () => page.eval(`!document.getElementById('to-bottom').hidden`), 3000);
+    await page.shot(shots, 'nach-unten-alles-dunkel');
+    await page.theme(false);
+  }
+  await page.eval(`(() => { S.replyTo = null; renderComposer(); setSending(S.open, null); applyChatExtras({}); })()`);
 }
 
 main().catch((e) => {

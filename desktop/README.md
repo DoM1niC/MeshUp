@@ -263,7 +263,9 @@ es „geladen“ hat. Geprüft wird über das DevTools-Protokoll und an der Leit
 zugleich, Weiterlaufen beim Neuzeichnen der Liste, Anhalten beim Wegscrollen, Übergabe an die
 Vollbildansicht (dasselbe Element, gleiche Stelle) und Escape, Streaming (spielt nach wenigen von
 vielen Stücken, Fortschritt, Spulen ans Ende während des Ladens, danach im Zwischenspeicher, jedes
-Stück nur einmal), Abbrechen (keine weiteren Stücke, halbe Datei weg), GIF-artige, Album und Zitat.
+Stück nur einmal), Abbrechen (keine weiteren Stücke, halbe Datei weg), GIF-artige, Album und Zitat;
+dazu, dass der Knopf „Nach unten“ nichts verdeckt (Antwort- und Bearbeiten-Leiste, Sendekarte, geplante
+Nachrichten, Pin-Leiste).
 Echtes Vollbild wird nur angefragt – das unsichtbare Fenster bleibt unsichtbar. Videos und
 Datenordner liegen unter `build-test/` (nicht unter `/tmp`, das im Arbeitsspeicher liegt) und werden
 danach gelöscht, außer mit `--keep` oder eigenem `--dir`.

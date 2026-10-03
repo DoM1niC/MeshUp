@@ -748,6 +748,15 @@ button {
   color: var(--accent);
 }
 
+/* Liste samt „Nach unten“-Knopf: Er sitzt unten rechts in der Liste, nicht über dem, was darunter liegt. */
+.messages-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
 .messages {
   flex: 1;
   overflow-y: auto;
@@ -1301,7 +1310,7 @@ button {
 .to-bottom {
   position: absolute;
   right: 22px;
-  bottom: 84px;
+  bottom: 14px;
   width: 42px;
   height: 42px;
   border-radius: 50%;
