@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vorschaubild des runden Widgets für die Widget-Auswahl vor Android 12 (stilisiert). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:fillColor="@color/widget_primary_container"
+        android:pathData="M4,34a28,28 0,1 0,56 0a28,28 0,1 0,-56 0Z" />
+    <path
+        android:fillColor="@color/widget_on_primary_container"
+        android:pathData="M32,22a7,7 0,1 1,0 14a7,7 0,1 1,0 -14ZM18,48c0,-6 7,-9 14,-9s14,3 14,9v2H18Z" />
+    <path
+        android:fillColor="@color/widget_primary"
+        android:pathData="M42,12a10,10 0,1 0,20 0a10,10 0,1 0,-20 0Z" />
+</vector>

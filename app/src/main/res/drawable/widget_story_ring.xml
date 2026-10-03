@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ring um ein Profilbild mit ungesehenem Status: Instagram-Verlauf von Gelb unten links über Pink zu Lila oben rechts. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="ring"
+    android:innerRadiusRatio="2.25"
+    android:thicknessRatio="18"
+    android:useLevel="false">
+    <gradient
+        android:angle="45"
+        android:centerColor="#FFD62976"
+        android:endColor="#FF4F5BD5"
+        android:startColor="#FFFEDA75"
+        android:type="linear" />
+</shape>

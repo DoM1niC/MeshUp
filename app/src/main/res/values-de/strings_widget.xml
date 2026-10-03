@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Startbildschirm-Widgets -->
+    <string name="widget_chat_label">Chat</string>
+    <string name="widget_chats_label">Letzte Chats</string>
+    <string name="widget_contacts_label">Kontakte</string>
+    <string name="widget_chat_description">Profilbild eines Chats mit ungelesenen Nachrichten</string>
+    <string name="widget_chats_description">Deine letzten Chats auf einen Blick, neuer Chat und Status mit einem Tipp</string>
+    <string name="widget_contacts_description">Favoriten und letzte Chats als runde Profilbilder</string>
+    <string name="widget_no_chats">Noch keine Chats</string>
+    <string name="widget_status">Status</string>
+    <plurals name="widget_unread_chats">
+        <item quantity="one">%1$d ungelesen</item>
+        <item quantity="other">%1$d ungelesen</item>
+    </plurals>
+    <plurals name="widget_new_messages">
+        <item quantity="one">%1$d neue Nachricht</item>
+        <item quantity="other">%1$d neue Nachrichten</item>
+    </plurals>
+
+    <!-- Auswahl beim Hinzufügen des runden Widgets -->
+    <string name="widget_config_title">Chat fürs Widget</string>
+    <string name="widget_config_chats">Chats</string>
+    <string name="widget_config_all">Alle Chats</string>
+    <string name="widget_config_all_hint">MeshUp-Symbol mit der Zahl ungelesener Chats</string>
+    <string name="widget_config_all_hint_count">MeshUp-Symbol · %1$d ungelesen</string>
+
+    <!-- Einstellungen -->
+    <string name="settings_widgets">Widgets</string>
+    <string name="settings_widget_previews">Vorschau in Widgets anzeigen</string>
+    <string name="settings_widget_previews_summary">Zeigt auf dem Startbildschirm den Anfang der letzten Nachricht</string>
+
+    <!-- Beispieldaten für die Vorschau in der Widget-Auswahl -->
+    <string name="widget_sample_name_1">Anna</string>
+    <string name="widget_sample_name_2">Familie</string>
+    <string name="widget_sample_name_3">Carla</string>
+    <string name="widget_sample_name_4">David</string>
+    <string name="widget_sample_name_5">Emma</string>
+    <string name="widget_sample_message_1">Bis gleich! 👋</string>
+    <string name="widget_sample_message_2">Ben: Fotos vom Samstag 📷</string>
+    <string name="widget_sample_message_3">Du: Danke, klingt super!</string>
+    <string name="widget_sample_message_4">🎤 Sprachnachricht</string>
+    <string name="widget_sample_message_5">📍 Standort</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stark gerundete Fläche der Widgets (eingefärbt per ColorFilter, auch vor Android 12 rund). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="28dp" />
+    <solid android:color="#FFFFFFFF" />
+</shape>

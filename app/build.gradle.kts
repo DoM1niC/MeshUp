@@ -204,6 +204,14 @@ dependencies {
     implementation(libs.osmdroid.android)
     implementation(libs.unifiedpush.connector)
 
+    // Startbildschirm-Widgets (Material You über GlanceTheme).
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+    constraints {
+        // Glance zieht WorkManager 2.7.1 – auf die aktuelle Version heben.
+        implementation(libs.androidx.work.runtime.ktx)
+    }
+
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

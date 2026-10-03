@@ -159,6 +159,8 @@ data class AppSettings(
     val sosReceiveNearby: Boolean = true,
     /** Notrufe anderer im Mesh weiterreichen (auch wenn man sie selbst nicht angezeigt bekommt). */
     val sosRelay: Boolean = true,
+    /** Startbildschirm-Widgets zeigen den Anfang der letzten Nachricht (sonst nur „N neue Nachrichten“). */
+    val widgetPreviews: Boolean = true,
 ) {
     /** Push-Adresse, die Kontakte bekommen: nur wenn Push an ist und die App im Hintergrund erreichbar sein soll. */
     val advertisedPushEndpoint: String? get() = pushEndpoint?.takeIf { pushEnabled && runInBackground }
@@ -174,6 +176,9 @@ data class AppSettings(
 
     /** Benachrichtigungen ohne Namen und Text (App-Sperre mit verborgenem Inhalt). */
     val hideNotificationContent: Boolean get() = appLock && !appLockNotificationContent
+
+    /** Dürfen Widgets Nachrichten-Vorschauen zeigen? Nie bei aktiver App-Sperre ([appLock]). */
+    val showWidgetPreviews: Boolean get() = widgetPreviews && !appLock
 }
 
 class SettingsRepository(context: Context, scope: CoroutineScope) {
@@ -243,6 +248,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val sosNearbyDefault = booleanPreferencesKey("sos_nearby_default")
         val sosReceiveNearby = booleanPreferencesKey("sos_receive_nearby")
         val sosRelay = booleanPreferencesKey("sos_relay")
+        val widgetPreviews = booleanPreferencesKey("widget_previews")
     }
 
     private fun Preferences.toProfile() = MyProfile(
@@ -310,6 +316,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         sosNearbyDefault = this[Keys.sosNearbyDefault] ?: false,
         sosReceiveNearby = this[Keys.sosReceiveNearby] ?: true,
         sosRelay = this[Keys.sosRelay] ?: true,
+        widgetPreviews = this[Keys.widgetPreviews] ?: true,
     )
 
     // Einmal synchron laden, damit Start-Entscheidungen (Onboarding, Theme) nicht flackern.
@@ -440,6 +447,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setAppLockNotificationContent(v: Boolean) = edit { it[Keys.appLockContent] = v }
     suspend fun setReactionNotificationsDirect(v: Boolean) = edit { it[Keys.reactionsDirect] = v }
     suspend fun setReactionNotificationsGroup(v: Boolean) = edit { it[Keys.reactionsGroup] = v }
+    suspend fun setWidgetPreviews(v: Boolean) = edit { it[Keys.widgetPreviews] = v }
+
 
     /** Eigene Telefonnummer setzen bzw. entfernen (null), mit Prüfsumme. Der Schalter „auffindbar“ bleibt, wie er ist. */
     suspend fun setDiscoveryPhone(phone: String?, id: String?) = edit {

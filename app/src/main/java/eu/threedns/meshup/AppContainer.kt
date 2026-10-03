@@ -122,6 +122,9 @@ class AppContainer(val app: Application) {
     /** Teilen an mehrere Chats auf einmal – läuft im Hintergrund weiter. */
     val shareSender = eu.threedns.meshup.share.ShareSender(app, repository, settings, shareInbox, appScope)
 
+    /** Startbildschirm-Widgets: Daten als Flow, gedrosselt aktualisiert bei jeder Änderung. */
+    val widgets = eu.threedns.meshup.widget.WidgetSource(app, db, stories, settings, appScope)
+
     val tcp = TcpTransport(app, engine) { settings.settings.value.manualPeers }
     val ble = BleTransport(app, engine)
 
@@ -211,6 +214,7 @@ class AppContainer(val app: Application) {
         scheduler.onSent = { controller.onScheduledSend() }
         appScope.launch { runCatching { scheduler.sendDue() }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) } }
         shortcuts.start()
+        widgets.start()
         // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
         appScope.launch {
             while (true) {

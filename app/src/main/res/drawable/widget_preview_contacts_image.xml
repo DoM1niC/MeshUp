@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vorschaubild der Kontakt-Reihe für die Widget-Auswahl vor Android 12 (stilisiert). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="280dp"
+    android:height="80dp"
+    android:viewportWidth="280"
+    android:viewportHeight="80">
+    <path
+        android:fillColor="@color/widget_background"
+        android:pathData="M24,0H256A24,24 0,0 1,280 24V56A24,24 0,0 1,256 80H24A24,24 0,0 1,0 56V24A24,24 0,0 1,24 0Z" />
+    <!-- Ring für einen ungesehenen Status -->
+    <path
+        android:strokeWidth="2.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFD62976"
+        android:pathData="M15,33a20,20 0,1 0,40 0a20,20 0,1 0,-40 0Z" />
+    <path
+        android:fillColor="@color/widget_primary_container"
+        android:pathData="M19,33a16,16 0,1 0,32 0a16,16 0,1 0,-32 0Z" />
+    <path
+        android:fillColor="@color/widget_secondary_container"
+        android:pathData="M86,33a18,18 0,1 0,36 0a18,18 0,1 0,-36 0Z" />
+    <path
+        android:fillColor="@color/widget_tertiary_container"
+        android:pathData="M156,33a18,18 0,1 0,36 0a18,18 0,1 0,-36 0Z" />
+    <path
+        android:fillColor="@color/widget_primary_container"
+        android:pathData="M226,33a18,18 0,1 0,36 0a18,18 0,1 0,-36 0Z" />
+    <!-- Ungelesen-Punkt -->
+    <path
+        android:fillColor="@color/widget_primary"
+        android:pathData="M112,17a6,6 0,1 0,12 0a6,6 0,1 0,-12 0Z" />
+    <!-- Namen -->
+    <path
+        android:fillColor="@color/widget_on_surface"
+        android:pathData="M24,62H46A3,3 0,0 1,49 65A3,3 0,0 1,46 68H24A3,3 0,0 1,21 65A3,3 0,0 1,24 62Z" />
+    <path
+        android:fillColor="@color/widget_on_surface"
+        android:pathData="M94,62H114A3,3 0,0 1,117 65A3,3 0,0 1,114 68H94A3,3 0,0 1,91 65A3,3 0,0 1,94 62Z" />
+    <path
+        android:fillColor="@color/widget_on_surface"
+        android:pathData="M164,62H184A3,3 0,0 1,187 65A3,3 0,0 1,184 68H164A3,3 0,0 1,161 65A3,3 0,0 1,164 62Z" />
+    <path
+        android:fillColor="@color/widget_on_surface"
+        android:pathData="M234,62H254A3,3 0,0 1,257 65A3,3 0,0 1,254 68H234A3,3 0,0 1,231 65A3,3 0,0 1,234 62Z" />
+</vector>

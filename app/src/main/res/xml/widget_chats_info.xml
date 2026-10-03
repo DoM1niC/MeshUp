@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Karten-Widget (4×2 bis 4×4): letzte Chats und Schnellknöpfe. Aktualisiert wird aus der App, nie per Zeitplan. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_chats_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:maxResizeHeight="520dp"
+    android:minHeight="110dp"
+    android:minResizeHeight="110dp"
+    android:minResizeWidth="180dp"
+    android:minWidth="250dp"
+    android:previewImage="@drawable/widget_preview_chats_image"
+    android:previewLayout="@layout/widget_preview_chats"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="2"
+    android:targetCellWidth="4"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

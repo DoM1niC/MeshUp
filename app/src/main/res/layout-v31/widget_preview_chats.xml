@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vorschau des Karten-Widgets in der Widget-Auswahl (Android 12+; ab 15 erzeugt Glance sie selbst). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:backgroundTint="@color/widget_background"
+    android:orientation="vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/widget_circle"
+            android:backgroundTint="@color/widget_primary"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_launcher_monochrome"
+            android:tint="@color/widget_on_primary" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:text="@string/widget_app_name"
+            android:textColor="@color/widget_on_surface"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:background="@drawable/widget_pill"
+            android:backgroundTint="@color/widget_primary_container"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:text="2"
+            android:textColor="@color/widget_on_primary_container"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/widget_circle"
+                android:backgroundTint="@color/widget_primary_container"
+                android:gravity="center"
+                android:text="A"
+                android:textColor="@color/widget_on_primary_container"
+                android:textSize="18sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="@string/widget_sample_name_1"
+                    android:textColor="@color/widget_on_surface"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="@string/widget_sample_message_1"
+                    android:textColor="@color/widget_on_surface_variant"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:background="@drawable/widget_circle"
+                android:backgroundTint="@color/widget_primary"
+                android:gravity="center"
+                android:text="2"
+                android:textColor="@color/widget_on_primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/widget_circle"
+                android:backgroundTint="@color/widget_secondary_container"
+                android:gravity="center"
+                android:text="F"
+                android:textColor="@color/widget_on_secondary_container"
+                android:textSize="18sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="@string/widget_sample_name_2"
+                    android:textColor="@color/widget_on_surface"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="@string/widget_sample_message_2"
+                    android:textColor="@color/widget_on_surface_variant"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pill"
+            android:backgroundTint="@color/widget_primary_container"
+            android:drawableStart="@drawable/ic_widget_add_chat"
+            android:drawablePadding="8dp"
+            android:drawableTint="@color/widget_on_primary_container"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="14dp"
+            android:text="@string/home_new_chat"
+            android:textColor="@color/widget_on_primary_container"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pill"
+            android:backgroundTint="@color/widget_tertiary_container"
+            android:drawableStart="@drawable/ic_widget_camera"
+            android:drawablePadding="8dp"
+            android:drawableTint="@color/widget_on_tertiary_container"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="14dp"
+            android:text="@string/widget_status"
+            android:textColor="@color/widget_on_tertiary_container"
+            android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>

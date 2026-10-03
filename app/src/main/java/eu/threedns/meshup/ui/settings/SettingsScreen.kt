@@ -113,6 +113,7 @@ import androidx.compose.material.icons.outlined.CloudUpload
 import eu.threedns.meshup.ui.nav.LinkedDevices
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Widgets
 import eu.threedns.meshup.ui.update.UpdateCard
 import eu.threedns.meshup.ui.update.updateStatusText
 import eu.threedns.meshup.update.UpdateRules
@@ -316,6 +317,13 @@ private fun ChatsPage() {
     ClickRow(Icons.Outlined.CloudUpload, stringResource(R.string.backup_settings_row), lastBackupText(backup)) {
         nav.open(eu.threedns.meshup.ui.nav.Backup())
     }
+    Header(stringResource(R.string.settings_widgets))
+    SwitchRow(
+        Icons.Outlined.Widgets,
+        stringResource(R.string.settings_widget_previews),
+        stringResource(R.string.settings_widget_previews_summary),
+        settings.widgetPreviews,
+    ) { scope.launch { container.settings.setWidgetPreviews(it) } }
     if (qualityDialog) {
         ChoiceDialog(
             stringResource(R.string.settings_media_quality_dialog),

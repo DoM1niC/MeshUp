@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vorschau des runden Widgets in der Widget-Auswahl (Android 12+; ab 15 erzeugt Glance sie selbst). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <FrameLayout
+        android:layout_width="58dp"
+        android:layout_height="58dp"
+        android:layout_gravity="center">
+
+        <TextView
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_gravity="center"
+            android:background="@drawable/widget_circle"
+            android:backgroundTint="@color/widget_primary_container"
+            android:gravity="center"
+            android:text="A"
+            android:textColor="@color/widget_on_primary_container"
+            android:textSize="22sp" />
+
+        <TextView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="top|end"
+            android:background="@drawable/widget_circle"
+            android:backgroundTint="@color/widget_primary"
+            android:gravity="center"
+            android:text="2"
+            android:textColor="@color/widget_on_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </FrameLayout>
+</FrameLayout>

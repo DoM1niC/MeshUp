@@ -290,6 +290,53 @@
             </intent-filter>
         </receiver>
 
+        <!-- Startbildschirm-Widgets (Jetpack Glance): rund, Karte der letzten Chats, Kontakt-Reihe. -->
+        <receiver
+            android:name=".widget.ChatWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_chat_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_chat_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.ChatsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_chats_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_chats_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.ContactsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_contacts_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_contacts_info" />
+        </receiver>
+
+        <!-- Chat fürs runde Widget wählen (beim Hinzufügen und über „Widget-Einstellungen“). -->
+        <activity
+            android:name=".widget.ChatWidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MeshUp">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

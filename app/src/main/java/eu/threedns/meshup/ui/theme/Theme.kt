@@ -233,7 +233,7 @@ fun darkChatColors(p: AccentPalette) = ChatColors(
     senderNames = SenderNamesDark,
 )
 
-private fun lightScheme(p: AccentPalette) = lightColorScheme(
+internal fun lightScheme(p: AccentPalette) = lightColorScheme(
     primary = p.a500,
     onPrimary = Color.White,
     primaryContainer = p.a50,
@@ -258,7 +258,7 @@ private fun lightScheme(p: AccentPalette) = lightColorScheme(
     error = Color(0xFFEA0038),
 )
 
-private fun darkScheme(p: AccentPalette) = darkColorScheme(
+internal fun darkScheme(p: AccentPalette) = darkColorScheme(
     primary = p.a300,
     onPrimary = p.a900,
     primaryContainer = p.a800,

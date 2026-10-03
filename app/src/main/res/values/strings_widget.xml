@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Startbildschirm-Widgets -->
+    <string name="widget_app_name" translatable="false">MeshUp</string>
+    <string name="widget_chat_label">Chat</string>
+    <string name="widget_chats_label">Recent chats</string>
+    <string name="widget_contacts_label">Contacts</string>
+    <string name="widget_chat_description">A chat’s profile picture with unread messages</string>
+    <string name="widget_chats_description">Your recent chats at a glance, with a new chat and a status one tap away</string>
+    <string name="widget_contacts_description">Favorites and recent chats as round profile pictures</string>
+    <string name="widget_no_chats">No chats yet</string>
+    <string name="widget_status">Status</string>
+    <plurals name="widget_unread_chats">
+        <item quantity="one">%1$d unread</item>
+        <item quantity="other">%1$d unread</item>
+    </plurals>
+    <plurals name="widget_new_messages">
+        <item quantity="one">%1$d new message</item>
+        <item quantity="other">%1$d new messages</item>
+    </plurals>
+
+    <!-- Auswahl beim Hinzufügen des runden Widgets -->
+    <string name="widget_config_title">Chat for the widget</string>
+    <string name="widget_config_chats">Chats</string>
+    <string name="widget_config_all">All chats</string>
+    <string name="widget_config_all_hint">MeshUp icon with the number of unread chats</string>
+    <string name="widget_config_all_hint_count">MeshUp icon · %1$d unread</string>
+
+    <!-- Einstellungen -->
+    <string name="settings_widgets">Widgets</string>
+    <string name="settings_widget_previews">Show previews in widgets</string>
+    <string name="settings_widget_previews_summary">Shows the start of the latest message on the home screen</string>
+
+    <!-- Beispieldaten für die Vorschau in der Widget-Auswahl -->
+    <string name="widget_sample_name_1">Anna</string>
+    <string name="widget_sample_name_2">Family</string>
+    <string name="widget_sample_name_3">Carla</string>
+    <string name="widget_sample_name_4">David</string>
+    <string name="widget_sample_name_5">Emma</string>
+    <string name="widget_sample_message_1">See you soon! 👋</string>
+    <string name="widget_sample_message_2">Ben: Photos from Saturday 📷</string>
+    <string name="widget_sample_message_3">You: Thanks, sounds great!</string>
+    <string name="widget_sample_message_4">🎤 Voice message</string>
+    <string name="widget_sample_message_5">📍 Location</string>
+    <string name="widget_sample_time_1" translatable="false">14:32</string>
+    <string name="widget_sample_time_2" translatable="false">13:05</string>
+    <string name="widget_sample_time_3" translatable="false">11:20</string>
+</resources>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vorschaubild des Karten-Widgets für die Widget-Auswahl vor Android 12 (stilisiert). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="280dp"
+    android:height="180dp"
+    android:viewportWidth="280"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="@color/widget_background"
+        android:pathData="M24,0H256A24,24 0,0 1,280 24V156A24,24 0,0 1,256 180H24A24,24 0,0 1,0 156V24A24,24 0,0 1,24 0Z" />
+    <!-- Kopf: Symbol, „MeshUp“, ungelesen -->
+    <path
+        android:fillColor="@color/widget_primary"
+        android:pathData="M14,26a14,14 0,1 0,28 0a14,14 0,1 0,-28 0Z" />
+    <path
+        android:fillColor="@color/widget_on_surface"
+        android:pathData="M52,20H118A6,6 0,0 1,124 26A6,6 0,0 1,118 32H52A6,6 0,0 1,46 26A6,6 0,0 1,52 20Z" />
+    <path
+        android:fillColor="@color/widget_primary_container"
+        android:pathData="M226,15H256A11,11 0,0 1,267 26A11,11 0,0 1,256 37H226A11,11 0,0 1,215 26A11,11 0,0 1,226 15Z" />
+    <!-- Zeile 1 -->
+    <path
+        android:fillColor="@color/widget_primary_container"
+        android:pathData="M14,64a19,19 0,1 0,38 0a19,19 0,1 0,-38 0Z" />
+    <path
+        android:fillColor="@color/widget_on_surface"
+        android:pathData="M64,53H150A5,5 0,0 1,155 58A5,5 0,0 1,150 63H64A5,5 0,0 1,59 58A5,5 0,0 1,64 53Z" />
+    <path
+        android:fillColor="@color/widget_on_surface_variant"
+        android:pathData="M64,68H200A4,4 0,0 1,204 72A4,4 0,0 1,200 76H64A4,4 0,0 1,60 72A4,4 0,0 1,64 68Z" />
+    <path
+        android:fillColor="@color/widget_primary"
+        android:pathData="M248,72a9,9 0,1 0,18 0a9,9 0,1 0,-18 0Z" />
+    <!-- Zeile 2 -->
+    <path
+        android:fillColor="@color/widget_secondary_container"
+        android:pathData="M14,108a19,19 0,1 0,38 0a19,19 0,1 0,-38 0Z" />
+    <path
+        android:fillColor="@color/widget_on_surface"
+        android:pathData="M64,97H130A5,5 0,0 1,135 102A5,5 0,0 1,130 107H64A5,5 0,0 1,59 102A5,5 0,0 1,64 97Z" />
+    <path
+        android:fillColor="@color/widget_on_surface_variant"
+        android:pathData="M64,112H180A4,4 0,0 1,184 116A4,4 0,0 1,180 120H64A4,4 0,0 1,60 116A4,4 0,0 1,64 112Z" />
+    <!-- Schnellknöpfe -->
+    <path
+        android:fillColor="@color/widget_primary_container"
+        android:pathData="M28,138H122A14,14 0,0 1,136 152A14,14 0,0 1,122 166H28A14,14 0,0 1,14 152A14,14 0,0 1,28 138Z" />
+    <path
+        android:fillColor="@color/widget_tertiary_container"
+        android:pathData="M158,138H252A14,14 0,0 1,266 152A14,14 0,0 1,252 166H158A14,14 0,0 1,144 152A14,14 0,0 1,158 138Z" />
+</vector>

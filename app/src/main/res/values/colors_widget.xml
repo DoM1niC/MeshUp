@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Farben der Widget-Vorschauen in der Widget-Auswahl. Vor Android 12 die App-Farben (3DNS-Blau),
+  ab Android 12 die Systemfarben (values-v31) – so sieht die Vorschau aus wie das Widget.
+-->
+<resources>
+    <color name="widget_background">#FFEDF4FC</color>
+    <color name="widget_on_surface">#FF111B21</color>
+    <color name="widget_on_surface_variant">#FF54656F</color>
+    <color name="widget_primary">#FF0078D4</color>
+    <color name="widget_on_primary">#FFFFFFFF</color>
+    <color name="widget_primary_container">#FFD6E9FC</color>
+    <color name="widget_on_primary_container">#FF004E8C</color>
+    <color name="widget_secondary_container">#FFDDE3EA</color>
+    <color name="widget_on_secondary_container">#FF253140</color>
+    <color name="widget_tertiary_container">#FFF3DAFF</color>
+    <color name="widget_on_tertiary_container">#FF4B2860</color>
+</resources>
