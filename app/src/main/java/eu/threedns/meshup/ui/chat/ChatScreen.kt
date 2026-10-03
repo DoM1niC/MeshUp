@@ -998,6 +998,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         selected = ids.any { it in selection },
                                         flash = flashId != null && item.has(flashId),
                                         album = item.album,
+                                        albumFiles = if (item.album != null) fileStates else emptyMap(),
                                         myKey = vm.selfKey,
                                         myAvatar = if (anonymousName != null) null else myAvatar,
                                         myName = anonymousName ?: myName,
@@ -1024,10 +1025,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             },
                                             onAlbumItem = { id ->
                                                 val part = item.album?.firstOrNull { it.message.id == id }?.message
+                                                val partFile = part?.fileId?.let { fileStates[it] }
                                                 when {
                                                     selection.isNotEmpty() -> toggle()
                                                     // Nie vorbereitet: Es gibt nichts zu zeigen, nur „Erneut senden“ oder „Löschen“.
                                                     part != null && eu.threedns.meshup.data.ChatRepository.isUnsent(part) -> failedIds = listOf(id)
+                                                    // Datei, die die Lightbox nicht zeigt: wie im Chat öffnen statt dort ein anderes Medium.
+                                                    part?.fileId != null && partFile != null && !LightboxRules.shows(part.kind, part.mediaPath, partFile.mime) ->
+                                                        openFile(part.fileId, partFile, part.id)
                                                     else -> nav.open(MediaViewer(conversationId, id))
                                                 }
                                             },

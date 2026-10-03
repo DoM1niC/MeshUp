@@ -338,6 +338,8 @@ fun MessageItem(
     story: eu.threedns.meshup.data.db.StoryEntity? = null,
     /** Album: alle Teile in zeitlicher Reihenfolge ([row] trägt dann Zeit und gemeinsamen Status). */
     album: List<MessageRow>? = null,
+    /** Album: Dateien der Teile nach fileId – nur Videos bekommen das Abspielsymbol. */
+    albumFiles: Map<String, FileStatus> = emptyMap(),
     /** Kurz aufleuchten – nach dem Springen zur Nachricht (Markierte, Angepinnte, Suche). */
     flash: Boolean = false,
     /**
@@ -350,7 +352,7 @@ fun MessageItem(
     val colors = MeshTheme.chat
     val flashColor by animateColorAsState(if (flash) colors.selection else Color.Transparent, tween(if (flash) 200 else 900), label = "flash")
     val haptics = LocalHapticFeedback.current
-    val extras = remember(poll, pollVotes, pollPerson, story, album) { BubbleExtras(poll, pollVotes, pollPerson, story, album) }
+    val extras = remember(poll, pollVotes, pollPerson, story, album, albumFiles) { BubbleExtras(poll, pollVotes, pollPerson, story, album, albumFiles) }
     val scope = rememberCoroutineScope()
     // Die Aktionen sind bei jeder Neuzusammensetzung neue Lambdas. Als Schlüssel von pointerInput
     // würden sie die Gestenerkennung mitten im langen Druck neu starten (die Auswahl ändert sich
@@ -585,6 +587,7 @@ private class BubbleExtras(
     val person: (String) -> PollPerson,
     val story: eu.threedns.meshup.data.db.StoryEntity?,
     val album: List<MessageRow>?,
+    val albumFiles: Map<String, FileStatus> = emptyMap(),
 )
 
 @Composable
@@ -655,7 +658,7 @@ private fun Bubble(
                     )
                 }
                 ChatRepository.isViewOnce(m) -> ViewOnceContent(row, file, transfer, actions.onViewOnce, actions.onFileToggle)
-                extras.album != null -> AlbumContent(extras.album, row, actions.onAlbumItem)
+                extras.album != null -> AlbumContent(extras.album, row, { id -> extras.albumFiles[id]?.mime }, actions.onAlbumItem)
                 m.kind == MessageKind.IMAGE -> {
                     ImageContent(row, isImageOnly, actions.onImage)
                     if (!isImageOnly) {

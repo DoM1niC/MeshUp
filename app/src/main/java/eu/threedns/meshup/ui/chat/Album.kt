@@ -42,10 +42,11 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 /**
  * Album im Chat wie bei WhatsApp: zwei Bilder nebeneinander, drei als eins breit plus zwei,
  * ab vier ein 2×2-Raster mit „+N" auf der letzten Kachel. Zeit und Häkchen unten rechts.
- * [items] in zeitlicher Reihenfolge; [metaRow] trägt Zeit und gemeinsamen Status.
+ * [items] in zeitlicher Reihenfolge; [metaRow] trägt Zeit und gemeinsamen Status; [fileMime] liefert den Typ der
+ * Dateien – nur Videos tragen das Abspielsymbol, Fotos in Originalqualität sind ebenfalls Dateien.
  */
 @Composable
-fun AlbumContent(items: List<MessageRow>, metaRow: MessageRow, onItem: (String) -> Unit) {
+fun AlbumContent(items: List<MessageRow>, metaRow: MessageRow, fileMime: (String) -> String?, onItem: (String) -> Unit) {
     val gap = 2.dp
     val shown = items.take(4)
     val more = items.size - shown.size
@@ -57,19 +58,19 @@ fun AlbumContent(items: List<MessageRow>, metaRow: MessageRow, onItem: (String) 
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             when (shown.size) {
                 2 -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    shown.forEach { AlbumTile(it, Modifier.weight(1f).aspectRatio(0.75f), 0, onItem) }
+                    shown.forEach { AlbumTile(it, Modifier.weight(1f).aspectRatio(0.75f), 0, fileMime, onItem) }
                 }
                 3 -> {
-                    AlbumTile(shown[0], Modifier.fillMaxWidth().aspectRatio(1.6f), 0, onItem)
+                    AlbumTile(shown[0], Modifier.fillMaxWidth().aspectRatio(1.6f), 0, fileMime, onItem)
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        shown.drop(1).forEach { AlbumTile(it, Modifier.weight(1f).aspectRatio(1f), 0, onItem) }
+                        shown.drop(1).forEach { AlbumTile(it, Modifier.weight(1f).aspectRatio(1f), 0, fileMime, onItem) }
                     }
                 }
                 else -> shown.chunked(2).forEachIndexed { rowIndex, pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                         pair.forEachIndexed { i, row ->
                             val last = rowIndex == 1 && i == 1
-                            AlbumTile(row, Modifier.weight(1f).aspectRatio(1f), if (last) more else 0, onItem)
+                            AlbumTile(row, Modifier.weight(1f).aspectRatio(1f), if (last) more else 0, fileMime, onItem)
                         }
                     }
                 }
@@ -85,8 +86,9 @@ fun AlbumContent(items: List<MessageRow>, metaRow: MessageRow, onItem: (String) 
 }
 
 @Composable
-private fun AlbumTile(row: MessageRow, modifier: Modifier, more: Int, onItem: (String) -> Unit) {
+private fun AlbumTile(row: MessageRow, modifier: Modifier, more: Int, fileMime: (String) -> String?, onItem: (String) -> Unit) {
     val m = row.message
+    val video = LightboxRules.tileIsVideo(m.kind, m.fileId?.let(fileMime), m.mediaDuration)
     val image = rememberLocalImage(m.mediaPath, 480)
     Box(
         modifier
@@ -98,7 +100,7 @@ private fun AlbumTile(row: MessageRow, modifier: Modifier, more: Int, onItem: (S
         } else if (ChatRepository.isUnsent(m) && m.kind == MessageKind.IMAGE) {
             Icon(Icons.Outlined.BrokenImage, null, tint = MeshTheme.chat.metaIn, modifier = Modifier.align(Alignment.Center).size(36.dp))
         }
-        if (m.kind == MessageKind.FILE) {
+        if (video) {
             Icon(
                 Icons.Filled.PlayCircle,
                 null,

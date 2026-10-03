@@ -376,8 +376,9 @@ function openViewer(messageId) {
   document.querySelector('.viewer')?.closeViewer?.();
   document.querySelector('.viewer')?.remove();
   let list = galleryItems();
-  let index = Math.max(0, list.findIndex((m) => m.id === messageId));
-  if (!list.length) return;
+  // Nur das angetippte Medium: Fehlt es in der Liste, lieber nichts öffnen als ein anderes (früher das erste des Chats).
+  let index = list.findIndex((m) => m.id === messageId);
+  if (index < 0) return;
   const body = h('div', { class: 'v-body' });
   const info = h('div', { class: 'v-info' });
   const tools = h('div', { class: 'v-tools' });

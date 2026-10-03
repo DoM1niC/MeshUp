@@ -467,12 +467,16 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     fun observe(id: String): Flow<MessageEntity?>
 
-    /** Alle Fotos und Videos eines Chats in zeitlicher Reihenfolge – zum Durchwischen in der Lightbox. */
+    /**
+     * Alle Fotos und Videos eines Chats in zeitlicher Reihenfolge – zum Durchwischen in der Lightbox. Auch Fotos in
+     * Originalqualität (Datei mit Bild-MIME): Fehlten sie, ging die Lightbox beim Antippen auf Seite 0 auf und zeigte
+     * ein ganz anderes Medium. Regeln siehe ui.chat.LightboxRules.shows.
+     */
     @Query(
         """
         SELECT m.*, f.mime AS fileMime FROM messages m LEFT JOIN files f ON f.fileId = m.fileId
         WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0
-          AND ((m.kind = 1 AND m.mediaPath IS NOT NULL) OR (m.kind = 5 AND f.mime LIKE 'video/%'))
+          AND ((m.kind = 1 AND m.mediaPath IS NOT NULL) OR (m.kind = 5 AND (f.mime LIKE 'video/%' OR f.mime LIKE 'image/%')))
         ORDER BY m.timestamp ASC
         """,
     )
