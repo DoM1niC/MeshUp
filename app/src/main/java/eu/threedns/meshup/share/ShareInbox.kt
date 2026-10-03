@@ -114,8 +114,14 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
         val list = mutableListOf<Uri>()
         when (intent.action) {
             Intent.ACTION_SEND -> runCatching { IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) }.getOrNull()?.let { list += it }
-            Intent.ACTION_SEND_MULTIPLE ->
+            Intent.ACTION_SEND_MULTIPLE -> {
                 runCatching { IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) }.getOrNull()?.let { list += it }
+                // Manche Apps (und „am start --eua“) schicken ein Array statt einer Liste.
+                if (list.isEmpty()) {
+                    runCatching { IntentCompat.getParcelableArrayExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) }.getOrNull()
+                        ?.filterIsInstance<Uri>()?.let { list += it }
+                }
+            }
         }
         // Manche Apps legen die Dateien nur in ClipData.
         if (list.isEmpty()) {
