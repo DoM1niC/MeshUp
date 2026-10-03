@@ -37,7 +37,7 @@ import eu.threedns.meshup.mesh.transport.RelayTransport
 import eu.threedns.meshup.mesh.transport.defaultNetworkChanges
 import eu.threedns.meshup.mesh.transport.TcpTransport
 import eu.threedns.meshup.notifications.Notifier
-import eu.threedns.meshup.push.NetworkWake
+import eu.threedns.meshup.push.OfflineCheckJob
 import eu.threedns.meshup.push.PushManager
 import eu.threedns.meshup.push.WakeAlarm
 import kotlinx.coroutines.Job
@@ -339,8 +339,8 @@ class AppContainer(val app: Application) {
  * die Engine nicht ein, der Vordergrunddienst läuft ganz normal (Geräte in der Nähe erreichen uns über
  * WLAN und Bluetooth). Geschlafen wird erst wieder, wenn beides eine Weile stabil da ist – die Regeln
  * stehen in [SleepPolicy]. Fällt das Internet weg, während die Engine schon schläft, weckt sie
- * [onInternetLost] bzw. [onNetworkAppeared] – soweit Android einer schlafenden App das meldet, siehe
- * push/BackgroundWake.kt.
+ * [onInternetLost] – über den Netz-Rückruf, solange Android den Prozess nicht eingefroren hat, sonst über
+ * die Prüfung alle 15 Minuten ([onPeriodicCheck]); Grenzen siehe push/BackgroundWake.kt.
  */
 class MeshController(private val c: AppContainer) {
     @Volatile
@@ -364,7 +364,7 @@ class MeshController(private val c: AppContainer) {
     /** Schläft die Engine im Hintergrund, sobald nichts mehr läuft (Push-Modus oder ohne Hintergrund)? */
     private val sleepsInBackground: Boolean get() = pushMode || !c.settings.settings.value.runInBackground
 
-    /** Internet und Mesh-Node verfolgen (Hysterese) und den Netz-Rückruf an den Push-Modus koppeln. */
+    /** Internet und Mesh-Node verfolgen (Hysterese). */
     fun start() {
         c.appScope.launch {
             combine(
@@ -378,10 +378,10 @@ class MeshController(private val c: AppContainer) {
                 if (online) offlineJob?.cancel() else confirmOffline()
             }
         }
-        // Neues Netz meldet Android auch einer eingefrorenen bzw. beendeten App – nur im Push-Modus nötig.
+        // Push aus: Die Prüfung im Schlaf wird nicht mehr gebraucht.
         c.appScope.launch {
             c.settings.settings.map { it.onboarded && it.advertisedPushEndpoint != null }.distinctUntilChanged().collect { push ->
-                if (push) NetworkWake.register(c.app) else NetworkWake.unregister(c.app)
+                if (!push) OfflineCheckJob.cancel(c.app)
             }
         }
     }
@@ -518,14 +518,19 @@ class MeshController(private val c: AppContainer) {
     }
 
     /**
-     * Ein neues Netz ist aufgetaucht (Rückruf über PendingIntent, auch bei eingefrorenem Prozess). Android
-     * prüft es erst noch auf Internet – so lange warten; hat es dann keins, wie bei [onInternetLost].
+     * Prüfung im Schlaf (OfflineCheckJob, etwa alle 15 Minuten): Ist das Internet weg, wie [onInternetLost].
+     * Ein Netzwechsel dauert ein paar Sekunden – so lange warten, bevor wir aufwachen.
      */
-    suspend fun onNetworkAppeared() {
-        if (!asleep || foreground || !pushMode) return
+    suspend fun onPeriodicCheck() {
+        if (!asleep || foreground || !pushMode) {
+            if (!pushMode) OfflineCheckJob.cancel(c.app)
+            return
+        }
         c.internet.refresh()
-        val online = withTimeoutOrNull(VALIDATION_WAIT_MS) { c.internet.online.first { it } } ?: false
-        if (!online && !c.internet.current()) onInternetLost()
+        val online = c.internet.current() || withTimeoutOrNull(OFFLINE_CONFIRM_MS) { c.internet.online.first { it } } == true
+        if (online) return
+        Log.i(TAG, "Prüfung im Schlaf: kein Internet")
+        onInternetLost()
     }
 
     // ---------------------------------------------------------------- schlafen
@@ -547,6 +552,8 @@ class MeshController(private val c: AppContainer) {
                 Log.i(TAG, "Keine Arbeit mehr – schlafen bis zum nächsten Weckruf")
                 MeshService.stop(c.app)
                 c.engine.stop()
+                // Im Schlaf ab und zu nachsehen, ob noch Internet da ist (eingefroren meldet Android es nicht).
+                if (pushMode) OfflineCheckJob.schedule(c.app)
                 lastReason = null
                 return@launch
             }
@@ -585,7 +592,5 @@ class MeshController(private val c: AppContainer) {
         /** Internet so lange weg, bevor eine schlafende Engine aufwacht (Netzwechsel überbrücken). */
         const val OFFLINE_CONFIRM_MS = 15_000L
 
-        /** So lange auf Androids Internet-Prüfung eines neuen Netzes warten. */
-        const val VALIDATION_WAIT_MS = 20_000L
     }
 }

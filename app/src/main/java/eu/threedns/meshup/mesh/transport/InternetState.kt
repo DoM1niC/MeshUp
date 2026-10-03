@@ -29,8 +29,9 @@ class InternetState(context: Context) {
             }
 
             override fun onLost(network: Network) {
-                // Das nächste Standardnetz meldet sich gleich mit onCapabilitiesChanged.
-                _online.value = current()
+                // Kein Standardnetz mehr (activeNetwork zeigt hier oft noch das alte). Ein neues meldet sich
+                // gleich mit onCapabilitiesChanged; den kurzen Wechsel überbrückt MeshController.
+                _online.value = false
             }
         }
         runCatching { cm?.registerDefaultNetworkCallback(callback) }
