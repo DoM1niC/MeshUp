@@ -9,7 +9,8 @@
  *  - Blase: neue Wellenform unverändert; alte und fehlende rechnet die Oberfläche nach dem Laden der
  *    Tondatei selbst nach – das Ergebnis muss dem unter Node aus ffmpeg-PCM gerechneten entsprechen,
  *  - Abspielen mit fließendem Fortschritt (je Bild), Geschwindigkeit, Spulen durch Ziehen,
- *  - Aufnahme: mitlaufende Wellenform, und die gesendete Wellenform passt zur gesendeten Aufnahme.
+ *  - Aufnahme: mitlaufende Wellenform, und die gesendete Wellenform passt zur gesendeten Aufnahme,
+ *  - abgespielt → „played“ ans Handy; nicht gesendet → rotes Ausrufezeichen, erneut senden, löschen.
  *
  *   node tools/voice-e2e.js [--audio <sprache.wav>] [--record-ms 4500] [--shots <Ordner>] [--dir <Datenordner>]
  *        [--keep] [--port 47535] [--debug-port 9393] [--inspect-port 9394] [--root <desktop-Ordner>] [--before]
@@ -242,11 +243,17 @@ async function main() {
       { ...base, id: 'v-old', outgoing: false, time: now - 540000, voice: voice(legacy, true) },
       { ...base, id: 'v-none', outgoing: false, time: now - 480000, voice: voice(null, true) },
       { ...base, id: 'v-out', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 420000, voice: voice(fresh, true) },
+      // Nicht gesendet (Status 4): rotes Ausrufezeichen mit „Erneut senden“ und „Löschen“.
+      { ...base, id: 'v-fail', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 360000, status: 4, voice: voice(fresh, true), canRevoke: true },
+      { ...base, id: 't-fail', kind: 0, text: 'Bin gleich da!', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 300000, status: 4, canRevoke: true },
     ];
     const media = [];
     const uploads = new Map();
     const sent = [];
     const played = [];
+    const retried = [];
+    const deleted = [];
+    const pushMessages = () => setTimeout(() => phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages }), 100);
     const handler = (req) => {
       switch (req.t) {
         case 'profile':
@@ -270,7 +277,7 @@ async function main() {
           const bytes = uploads.get(req.upload);
           sent.push({ bytes, waveform: req.waveform, durationMs: req.durationMs, size: req.size });
           messages.push({ ...base, id: `v-sent-${sent.length}`, outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: Date.now(), status: 1, voice: { ms: req.durationMs, waveform: req.waveform, played: true } });
-          setTimeout(() => phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages }), 100);
+          pushMessages();
           return { messageId: `v-sent-${sent.length}` };
         }
         case 'played': {
@@ -278,9 +285,25 @@ async function main() {
           played.push(req.message);
           const m = messages.find((x) => x.id === req.message);
           if (m?.voice) m.voice = { ...m.voice, played: true };
-          setTimeout(() => phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages }), 100);
+          pushMessages();
           return {};
         }
+        case 'retry': {
+          // Wie ChatRepository.retry: wieder „wird gesendet“.
+          retried.push(req.message);
+          const m = messages.find((x) => x.id === req.message);
+          if (m) m.status = 0;
+          pushMessages();
+          return {};
+        }
+        case 'delete':
+          deleted.push({ messages: req.messages, everyone: req.everyone });
+          for (const id of req.messages) {
+            const i = messages.findIndex((x) => x.id === id);
+            if (i >= 0) messages.splice(i, 1);
+          }
+          pushMessages();
+          return {};
         case 'read':
         case 'close':
         case 'typing':
@@ -379,15 +402,43 @@ async function main() {
     await page.click('.voice[data-voice-id="v-new"] .play');
     await waitFor('angehalten', () => page.eval(`!document.querySelector('.voice.playing')`), 3000);
     // Gehörte (schon am Handy) und eigene melden nichts; dieselbe nur einmal, auch nach neuer Liste.
+    // (Zwischen Start und Anhalten etwas warten: play() läuft noch, wenn die Blase schon „spielt“.)
     await page.click('.voice[data-voice-id="v-old"] .play');
     await waitFor('spielt', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-old"].playing')`), 5000);
+    await sleep(400);
     await page.click('.voice[data-voice-id="v-old"] .play');
     await page.click('.voice[data-voice-id="v-new"] .play');
     await waitFor('spielt', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-new"].playing')`), 5000);
+    await sleep(400);
     await page.click('.voice[data-voice-id="v-new"] .play');
     await waitFor('angehalten', () => page.eval(`!document.querySelector('.voice.playing')`), 3000);
     await sleep(300);
     check('„played“ nur einmal und nur für die ungehörte', JSON.stringify(played) === '["v-new"]' && !(await unplayed('v-new')), JSON.stringify(played));
+
+    // ---------------------------------------------------------------- Nicht gesendet
+    const marks = () => page.eval(`[...document.querySelectorAll('.msg .failed-mark')].map((b) => b.closest('.msg').dataset.id)`);
+    const menuItems = () => page.eval(`[...document.querySelectorAll('.failed-menu button')].map((b) => b.textContent)`);
+    const menuClick = (label) => page.eval(`[...document.querySelectorAll('.failed-menu button, .overlay .dialog button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
+    check('Nicht gesendet: rotes Ausrufezeichen neben der Blase, sonst keins', JSON.stringify(await marks()) === '["v-fail","t-fail"]', JSON.stringify(await marks()));
+    await page.shot(shots, 'nicht-gesendet');
+    await page.shot(shots, 'nicht-gesendet', true);
+    await page.click('.msg[data-id="v-fail"] .failed-mark');
+    check('Klick zeigt „Erneut senden“ und „Löschen“', JSON.stringify(await menuItems()) === '["Erneut senden","Löschen"]', JSON.stringify(await menuItems()));
+    await page.shot(shots, 'nicht-gesendet-menue');
+    await page.shot(shots, 'nicht-gesendet-menue', true);
+    await menuClick('Erneut senden');
+    await waitFor('retry am Handy', () => retried.length > 0, 3000).catch(() => false);
+    check('„Erneut senden“ schickt retry {message} ans Handy', JSON.stringify(retried) === '["v-fail"]', JSON.stringify(retried));
+    await waitFor('Ausrufezeichen weg', async () => !(await marks()).includes('v-fail'), 3000).catch(() => false);
+    check('… danach „wird gesendet“ statt Ausrufezeichen', JSON.stringify(await marks()) === '["t-fail"]' && (await page.eval(`!!document.querySelector('.msg[data-id="v-fail"] .meta .tick')`)));
+    await page.click('.msg[data-id="t-fail"] .failed-mark');
+    await menuClick('Löschen');
+    await waitFor('Löschen-Dialog', () => page.eval(`!!document.querySelector('.overlay .dialog')`), 3000);
+    await menuClick('Für mich löschen');
+    await waitFor('delete am Handy', () => deleted.length > 0, 3000).catch(() => false);
+    check('„Löschen“ fragt wie gewohnt und löscht über das Handy', JSON.stringify(deleted) === '[{"messages":["t-fail"],"everyone":false}]', JSON.stringify(deleted));
+    await waitFor('Nachricht weg', () => page.eval(`!document.querySelector('.msg[data-id="t-fail"]')`), 3000).catch(() => false);
+    check('… und die Nachricht ist weg', (await marks()).length === 0 && (await page.eval(`!document.querySelector('.msg[data-id="t-fail"]')`)));
 
     // ---------------------------------------------------------------- Aufnahme
     await recordAndSend(page, shots, 'aufnahme', sent);

@@ -7,7 +7,9 @@ in der App.
 
 Was geht:
 - Chats lesen und schreiben, antworten (Klick aufs Zitat springt hin), reagieren, **bearbeiten**
-  (auch ↑ im leeren Feld), **löschen** für mich/alle, **weiterleiten**, Nachrichteninfo
+  (auch ↑ im leeren Feld), **löschen** für mich/alle, **weiterleiten**, Nachrichteninfo; nicht
+  gesendete Nachrichten tragen wie bei WhatsApp ein rotes Ausrufezeichen – ein Klick darauf sendet
+  sie über das Handy **erneut** (beim Album alle nicht gesendeten Teile) oder löscht sie
 - **Fotos, Videos und Dateien senden** – auswählen, hineinziehen oder mit **Strg+V aus der
   Zwischenablage einfügen** (Bildschirmfotos, Bilder aus dem Browser, im Dateimanager kopierte
   Dateien). Vorschau mit Bildunterschrift und Qualität wie in der App; mehrere werden ein Album
@@ -252,7 +254,8 @@ Kamera, Mikrofon und Bildschirm durch die echten Freigaben der App.
 (`--audio`, sonst espeak-ng oder Töne aus ffmpeg) und zeigt Sprachnachrichten mit neuer, alter
 (48 Balken) und ohne Wellenform. Geprüft wird, dass alte und fehlende nach dem Laden der Tondatei
 genau so nachgerechnet werden wie unter Node, der Fortschritt je Bild läuft, Ziehen spult und die
-gesendete Wellenform zur gesendeten Aufnahme passt. Mit `--before --root <älterer Stand>` nimmt
+gesendete Wellenform zur gesendeten Aufnahme passt; dazu `played` beim ersten Abspielen einer
+ungehörten Nachricht und das rote Ausrufezeichen nicht gesendeter Nachrichten (`retry`, Löschen). Mit `--before --root <älterer Stand>` nimmt
 er dort nur auf und macht Bildschirmfotos (Vergleich vorher/nachher).
 
 `tools/video-e2e.js` (Ports 47555 und 9413) erzeugt mit ffmpeg kurze Videos (H.264 + AAC, ein

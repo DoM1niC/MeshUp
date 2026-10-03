@@ -62,6 +62,35 @@ function openMessageMenu(m, anchor, point) {
   }
 }
 
+/**
+ * Am roten Ausrufezeichen einer nicht gesendeten Nachricht (failedEl): erneut senden – vom Handy
+ * wie dort mit „Erneut senden“, beim Album alle nicht gesendeten Teile – oder löschen.
+ */
+function openFailedMenu(list, anchor) {
+  closeFloating();
+  const ids = list.map((x) => x.id);
+  const retry = async () => {
+    for (const id of ids) {
+      try {
+        await api.rpc('retry', { message: id });
+      } catch (e) {
+        toast(errorText(e));
+        return;
+      }
+    }
+  };
+  const menu = h(
+    'div',
+    { class: 'menu with-icons failed-menu' },
+    // Nicht .menu-info – die ergänzt update.js im ⋮-Menü um Version und Updates.
+    h('div', { class: 'menu-title' }, t('not_sent')),
+    menuButton(t('retry'), 'send', retry),
+    menuButton(t('delete'), 'delete', () => deleteDialog(list[0], ids), true),
+  );
+  anchor.closest('.msg')?.classList.add('menu-open');
+  placeNear(menu, anchor, false);
+}
+
 function startReply(m) {
   S.editing = null;
   S.replyTo = m;
@@ -95,11 +124,12 @@ async function saveEdit(text) {
   }
 }
 
-function deleteDialog(m) {
+/** Löschen für mich oder alle; ids = mehrere zugleich (die nicht gesendeten Teile eines Albums). */
+function deleteDialog(m, ids = [m.id]) {
   const buttons = [h('button', { onclick: () => overlay.remove() }, t('cancel'))];
   const run = (everyone) => {
     overlay.remove();
-    api.rpc('delete', { messages: [m.id], everyone }).catch((e) => toast(errorText(e)));
+    api.rpc('delete', { messages: ids, everyone }).catch((e) => toast(errorText(e)));
   };
   buttons.push(h('button', { class: 'danger', onclick: () => run(false) }, t('delete_for_me')));
   if (m.canRevoke) buttons.push(h('button', { class: 'danger', onclick: () => run(true) }, t('delete_for_everyone')));

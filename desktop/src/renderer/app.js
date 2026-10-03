@@ -43,6 +43,7 @@ const ICONS = {
   checks: 'M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41 6 19l1.41-1.41L1.83 12 .41 13.41z',
   clock: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
   error: 'M11 15h2v2h-2zm0-8h2v6h-2zm.99-5C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z',
+  alert: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z',
   play: 'M8 5v14l11-7z',
   pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
   place: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z',
@@ -1315,6 +1316,21 @@ function openReactions(m, anchor) {
   placeNear(pop, anchor, true);
 }
 
+/**
+ * Nicht gesendet: rotes Ausrufezeichen neben der Blase wie bei WhatsApp; ein Klick bietet „Erneut
+ * senden“ und „Löschen“ (actions.js). Beim Album gilt es für alle nicht gesendeten Teile.
+ */
+function failedEl(list) {
+  const failed = list.filter((x) => x.outgoing && !x.deleted && x.status === STATUS.FAILED);
+  if (!failed.length) return null;
+  const btn = h('button', { class: 'failed-mark', title: t('not_sent'), 'aria-label': t('not_sent') }, icon('alert'));
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    openFailedMenu(failed, btn);
+  };
+  return btn;
+}
+
 function actionsEl(m) {
   if (m.kind === KIND.CALL || m.id.startsWith('pending-')) return h('div', { class: 'actions' });
   const more = h('button', { title: t('more_options') }, icon('down'));
@@ -1479,7 +1495,7 @@ function messageEls() {
     const showSender = group && first && !m.outgoing;
     const content = album ? albumBubble(album, showSender) : count ? bigEmojiEl(m, count, showSender) : bubbleEl(m, showSender);
     const actions = actionsEl(m);
-    if (m.outgoing) row.append(actions, content);
+    if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
     else row.append(content, actions);
     out.push(row);
     prev = album ? album[album.length - 1] : m;

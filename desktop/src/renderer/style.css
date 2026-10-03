@@ -1220,6 +1220,29 @@ button {
   margin-bottom: 16px;
 }
 
+/* Nicht gesendet: rotes Ausrufezeichen links neben der eigenen Blase (Klick: erneut senden, löschen) */
+.failed-mark {
+  flex: none;
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  margin-right: 4px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--danger);
+}
+
+.failed-mark:hover {
+  background: var(--chip);
+  box-shadow: var(--shadow);
+}
+
+.failed-mark .icon {
+  width: 24px;
+  height: 24px;
+}
+
 /* Aktionen beim Überfahren: Antworten, Reagieren */
 .actions {
   display: none;
@@ -1433,7 +1456,8 @@ button {
   color: var(--danger);
 }
 
-.menu .menu-info {
+.menu .menu-info,
+.menu .menu-title {
   padding: 8px 22px 10px;
   font-size: 12.5px;
   color: var(--text-2);
