@@ -17,7 +17,8 @@
  *  - GIF-artige: stumm in Schleife, beim nächsten Mal von selbst; Album → Vollbildansicht mit Spieler;
  *    nicht auf dem Handy → lädt dort und spielt; Zitat mit Vorschaubild,
  *  - der Knopf „Nach unten“ verdeckt nichts (Antwort- und Bearbeiten-Leiste mit ✕, Sendekarte, geplante
- *    Nachrichten, Pin-Leiste).
+ *    Nachrichten, Pin-Leiste),
+ *  - meldet das Handy file.audio, läuft ein Video ohne Ton gleich als GIF (Chat „Mia“).
  *
  *   node tools/video-e2e.js [--shots <Ordner>] [--dir <Arbeitsordner>] [--keep] [--port 47555] [--debug-port 9413]
  *
@@ -163,6 +164,15 @@ function chatMessages(now) {
   ];
 }
 
+/** Chat „Mia“: ein kurzes Video ohne Ton und eins mit – ob mit Ton, sagt das Handy (file.audio). */
+function miaMessages(now) {
+  const base = { outgoing: false, sender: 'Mia', senderKey: 'd4'.repeat(32), kind: 5, text: null, status: 3, deleted: false, edited: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, album: null, reactions: [], canEdit: false, forwardable: true };
+  return [
+    { ...base, id: 'vsilent', time: now - 4 * 86400000 },
+    { ...base, id: 'vtone', time: now - 4 * 86400000 + 60000 },
+  ];
+}
+
 /** Übrig gebliebene Electron-Prozesse dieses Laufs (am Datenordner erkennbar) per PID beenden. */
 function killLeftovers(dataDir) {
   let out = '';
@@ -218,12 +228,17 @@ async function main() {
   // Langsames Handy: Der Anfang (das erste Stück) braucht, die nächsten kommen schon – so zeigt der
   // Ladekreis Fortschritt, während die Wiedergabe noch wartet.
   files.add('vcancel', { ...v['lang.mp4'], name: 'VID_abbrechen.mp4', delayMs: (i) => (i === 0 ? 4000 : 700) });
-  const fresh = () => messages.map((m) => (files.files.has(m.id) ? { ...m, file: files.json(m.id) } : m));
+  // Chat „Mia“: Das Handy meldet, ob ein Video Ton hat (file.audio wie neuere Apps).
+  files.add('vsilent', { ...v['gif.mp4'], name: 'VID_still.mp4', audio: false });
+  files.add('vtone', { ...v['clip.mp4'], name: 'VID_ton.mp4', audio: true });
+  const mia = miaMessages(now);
+  const fresh = (list = messages) => list.map((m) => (files.files.has(m.id) ? { ...m, file: files.json(m.id) } : m));
   const pushMessages = () => phone?.send({ t: 'event', e: 'messages', chat: 'aa11', messages: fresh() });
   const chunkLog = (id) => files.log.filter((e) => e.t === 'fileChunk' && e.id === id);
   const chats = [
     { id: 'aa11', title: 'Lucas Brandt', group: false, peerKey: PEER, avatarId: null, lastText: '🎥 Video', lastKind: 5, lastOutgoing: false, lastStatus: 3, lastTime: now - 20 * 60000, unread: 0, muted: false, pinned: false, favorite: false, online: true, status: 'online', typing: false },
     { id: 'cc33', title: 'Steven Burghardt', group: false, peerKey: 'c3'.repeat(32), avatarId: null, lastText: 'Bis dann', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 3 * 86400000, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: '', typing: false },
+    { id: 'dd44', title: 'Mia', group: false, peerKey: 'd4'.repeat(32), avatarId: null, lastText: '🎥 Video', lastKind: 5, lastOutgoing: false, lastStatus: 3, lastTime: now - 4 * 86400000, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: '', typing: false },
   ];
   const handler = async (req) => {
     const r = await files.handle(req);
@@ -234,7 +249,7 @@ async function main() {
       case 'chats':
         return { chats };
       case 'open':
-        return { chat: req.chat, messages: req.chat === 'aa11' ? fresh() : [] };
+        return { chat: req.chat, messages: req.chat === 'aa11' ? fresh() : req.chat === 'dd44' ? fresh(mia) : [] };
       case 'more':
         return { chat: req.chat, messages: [] };
       case 'media':
@@ -628,6 +643,31 @@ async function run(page, { shots, files, chunkLog, pushMessages, dataDir }) {
   }
 
   await toBottomLayout(page, shots);
+  await audioFromPhone(page, shots);
+}
+
+/**
+ * Meldet das Handy file.audio, weiß der Computer es vor dem ersten Abspielen: Das Video ohne Ton läuft
+ * gleich stumm als GIF (nicht erst nach Klick und Erkennung), das mit Ton zeigt Dauer und Ton-Knopf.
+ */
+async function audioFromPhone(page, shots) {
+  await page.eval(`openChat('dd44')`);
+  await waitFor('Chat „Mia“', () => page.eval(`!!document.querySelector('#messages [data-vid="vsilent"]') && !!document.querySelector('#messages [data-vid="vtone"]')`), 5000);
+  const auto = await playing(page, 'vsilent');
+  const silent = await page.eval(`(() => { const b = document.querySelector('#messages [data-vid="vsilent"]'); return { gif: b.classList.contains('vp-gif'), label: !b.querySelector('.vp-gif-label').hidden, stored: localStorage.getItem('videoaudio:vsilent') }; })()`);
+  check('Ohne Ton laut Handy: startet sofort stumm als GIF, ohne Klick und ohne Erkennung', auto.muted && auto.loop && silent.gif && silent.label && silent.stored === null, JSON.stringify({ muted: auto.muted, loop: auto.loop, ...silent }));
+  const tone = await page.eval(`(() => { const b = document.querySelector('#messages [data-vid="vtone"]'); return { meta: b.querySelector('.video-meta span').textContent, player: VP.players.has('vtone') }; })()`);
+  check('Mit Ton laut Handy: Vorschaubild mit Dauer, startet nicht von selbst', /^0:08/.test(tone.meta) && !tone.player, JSON.stringify(tone));
+  await page.click('#messages [data-vid="vtone"]');
+  const played = await playing(page, 'vtone');
+  const mute = await page.eval(`(() => { const b = document.querySelector('#messages [data-vid="vtone"]'); return { mute: !b.querySelector('.vp-mute').hidden, gif: b.classList.contains('vp-gif'), stored: localStorage.getItem('videoaudio:vtone') }; })()`);
+  check('… spielt mit Ton und Ton-Knopf, ohne eigene Erkennung', !played.muted && mute.mute && !mute.gif && mute.stored === null, JSON.stringify({ muted: played.muted, ...mute }));
+  await page.shot(shots, 'video-ton-vom-handy');
+  if (shots) {
+    await page.theme(true);
+    await page.shot(shots, 'video-ton-vom-handy-dunkel');
+    await page.theme(false);
+  }
 }
 
 /**

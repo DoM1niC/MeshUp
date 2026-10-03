@@ -269,7 +269,8 @@ function chunkSizeFor(size) {
  * Stücke kurz warten wie neuere Apps), download und media mit thumb. Je Datei lässt sich einstellen,
  * wie langsam Stücke kommen (delayMs, auch je Stück als Funktion) und ob sie schon auf dem Handy ist
  * (onPhone: false – nach download kommt dann alle phoneMs ein Stück dazu; onChange meldet das, z. B.
- * für „messages“).
+ * für „messages“). audio (true/false) meldet wie neuere Apps, ob ein Video Ton hat – erst, wenn es
+ * ganz auf dem Handy ist; ohne audio wie ältere Apps (der Computer erkennt es beim Abspielen).
  */
 class DemoFiles {
   constructor(onChange = () => {}) {
@@ -279,16 +280,17 @@ class DemoFiles {
     this.log = [];
   }
 
-  add(id, { bytes, name, mime = 'video/mp4', thumb = null, w = 0, h = 0, ms = 0, delayMs = 0, onPhone = true, phoneMs = 200, own = false }) {
+  add(id, { bytes, name, mime = 'video/mp4', thumb = null, w = 0, h = 0, ms = 0, delayMs = 0, onPhone = true, phoneMs = 200, own = false, audio = null }) {
     const chunkSize = chunkSizeFor(bytes.length);
     const chunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
-    this.files.set(id, { bytes, name, mime, thumb, w, h, ms, delayMs, chunkSize, chunks, have: onPhone ? chunks : 0, wanted: false, phoneMs, own, timer: null });
+    this.files.set(id, { bytes, name, mime, thumb, w, h, ms, delayMs, chunkSize, chunks, have: onPhone ? chunks : 0, wanted: false, phoneMs, own, audio, timer: null });
   }
 
   /** „file“ im Nachrichten-JSON wie messageJson in DesktopApi.kt. */
   json(id) {
     const f = this.files.get(id);
-    return { name: f.name, size: f.bytes.length, mime: f.mime, complete: f.have >= f.chunks, have: f.have, chunks: f.chunks, own: f.own, wanted: f.wanted, thumb: !!f.thumb, w: f.w, h: f.h, ms: f.ms };
+    const complete = f.have >= f.chunks;
+    return { name: f.name, size: f.bytes.length, mime: f.mime, complete, have: f.have, chunks: f.chunks, own: f.own, wanted: f.wanted, thumb: !!f.thumb, w: f.w, h: f.h, ms: f.ms, audio: complete ? f.audio : null };
   }
 
   /** Antwort auf eine Anfrage nach Dateien; undefined, wenn sie keine ist. */
@@ -497,11 +499,12 @@ function demoHandler(calls = null, sos = null, files = null) {
 function demoFiles(dir, onChange) {
   const v = makeDemoVideos(dir);
   const files = new DemoFiles(onChange);
-  files.add('bv1', { ...v['clip.mp4'], name: 'VID_Rasenmaeher.mp4' });
-  files.add('bv2', { ...v['hoch.mp4'], name: 'VID_Garten.mp4', own: true });
-  files.add('bv3', { ...v['gif.mp4'], name: 'VID_Opa.mp4' });
-  files.add('bv4', { ...v['lang.mp4'], name: 'VID_Ganz.mp4', delayMs: 300 });
-  files.add('bv5', { ...v['clip.mp4'], name: 'VID_Spaeter.mp4', onPhone: false, phoneMs: 250 });
+  // Ob mit Ton, meldet das Handy wie neuere Apps – „VID_Opa“ läuft damit gleich als GIF.
+  files.add('bv1', { ...v['clip.mp4'], name: 'VID_Rasenmaeher.mp4', audio: true });
+  files.add('bv2', { ...v['hoch.mp4'], name: 'VID_Garten.mp4', own: true, audio: true });
+  files.add('bv3', { ...v['gif.mp4'], name: 'VID_Opa.mp4', audio: false });
+  files.add('bv4', { ...v['lang.mp4'], name: 'VID_Ganz.mp4', delayMs: 300, audio: true });
+  files.add('bv5', { ...v['clip.mp4'], name: 'VID_Spaeter.mp4', onPhone: false, phoneMs: 250, audio: true });
   return files;
 }
 

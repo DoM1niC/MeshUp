@@ -23,7 +23,9 @@ Was geht:
   ✕ bricht ab. Hat das Handy das Video selbst noch nicht, lädt es es, und der Computer wartet darauf.
   Danach liegt es im Zwischenspeicher und spielt auch ohne Handy. Es läuft immer nur ein Video mit Ton
   (auch Sprachnachrichten, Status und Anrufe halten es an), Wegscrollen hält an; kurze Videos ohne Ton
-  laufen wie GIFs stumm in Schleife und beim nächsten Mal von selbst. Alben öffnen die Vollbildansicht
+  laufen wie GIFs stumm in Schleife und beim nächsten Mal von selbst – gleich beim ersten Mal, wenn das
+  Handy schon meldet, dass ein Video keinen Ton hat (`file.audio`: liest es aus der Datei, sobald sie
+  ganz dort ist, und merkt es sich bis zum Neustart). Alben öffnen die Vollbildansicht
   mit demselben Spieler, Antworten zeigen ein zitiertes Video mit Vorschaubild. Tastatur, wenn das
   Video den Fokus hat: Leertaste oder K spielt bzw. hält an, ←/→ spulen 5 s, M schaltet den Ton, F
   Vollbild; Escape verlässt das Vollbild
@@ -266,9 +268,9 @@ es „geladen“ hat. Geprüft wird über das DevTools-Protokoll und an der Leit
 zugleich, Weiterlaufen beim Neuzeichnen der Liste, Anhalten beim Wegscrollen, Übergabe an die
 Vollbildansicht (dasselbe Element, gleiche Stelle) und Escape, Streaming (spielt nach wenigen von
 vielen Stücken, Fortschritt, Spulen ans Ende während des Ladens, danach im Zwischenspeicher, jedes
-Stück nur einmal), Abbrechen (keine weiteren Stücke, halbe Datei weg), GIF-artige, Album und Zitat;
-dazu, dass der Knopf „Nach unten“ nichts verdeckt (Antwort- und Bearbeiten-Leiste, Sendekarte, geplante
-Nachrichten, Pin-Leiste).
+Stück nur einmal), Abbrechen (keine weiteren Stücke, halbe Datei weg), GIF-artige (selbst erkannt und
+vom Handy gemeldet), Album und Zitat; dazu, dass der Knopf „Nach unten“ nichts verdeckt (Antwort- und
+Bearbeiten-Leiste, Sendekarte, geplante Nachrichten, Pin-Leiste).
 Echtes Vollbild wird nur angefragt – das unsichtbare Fenster bleibt unsichtbar. Videos und
 Datenordner liegen unter `build-test/` (nicht unter `/tmp`, das im Arbeitsspeicher liegt) und werden
 danach gelöscht, außer mit `--keep` oder eigenem `--dir`.

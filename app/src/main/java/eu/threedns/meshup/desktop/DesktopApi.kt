@@ -111,6 +111,7 @@ internal class DesktopApi(
     private val calls = DesktopCalls(context, callManager, repo, scope)
     private val ongoingGroupCalls = callManager.ongoingGroupCalls
     private val staticMap by lazy { StaticMap(context) }
+    private val videoAudio = VideoAudio(transfers, scope)
     private val lastProgress = ConcurrentHashMap<String, Long>()
 
     /** Reste abgebrochener Übertragungen aufräumen. */
@@ -474,6 +475,8 @@ internal class DesktopApi(
                     repo.pinned(conv.id),
                     repo.conversation(conv.id),
                     scheduler.observe(conv.id),
+                    // Neu gelesen, ob ein Video Ton hat (file.audio).
+                    videoAudio.changes,
                 ),
             ) { Unit }
                 .drop(1)
@@ -609,6 +612,8 @@ internal class DesktopApi(
                     "w" to m.mediaWidth,
                     "h" to m.mediaHeight,
                     "ms" to m.mediaDuration,
+                    // Video mit Ton? Unbekannt (null), bis die Datei ganz auf dem Handy ist.
+                    "audio" to videoAudio.of(it),
                 )
             },
             "link" to m.linkUrl?.let { obj("url" to it, "title" to m.linkTitle, "description" to m.linkDescription, "hasImage" to (m.linkImagePath != null)) },
