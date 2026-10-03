@@ -213,7 +213,8 @@ class OwnState(
     suspend fun arrival(id: String): OwnPending.Arrival {
         if (!mayHavePending) return OwnPending.NONE
         val rows = dao.pending(id).filter { it.recipient.isEmpty() }
-        return if (rows.isEmpty()) OwnPending.NONE else OwnPending.arrival(rows.map { it.kind })
+        if (rows.isEmpty()) return OwnPending.NONE
+        return OwnPending.arrival(rows.map { it.kind }).also { Log.i(TAG, "Nachricht ${id.take(8)} kommt an, anderswo schon: $it") }
     }
 
     /** Nachricht [id] ist da (als eigene von einem anderen Gerät: auch Quittungen nachholen) – ihr Abgleich-Zustand ist erledigt. */
@@ -352,10 +353,14 @@ class OwnState(
             return
         }
         val known = ids.chunked(500).flatMap { messages.getMany(it) }.map { it.id }.toSet()
-        addPending(ids.filter { it !in known }, OwnPending.READ, r.at)
-        if (messages.markReadIds(conv.id, ids) == 0) return
+        val missing = ids.filter { it !in known }
+        addPending(missing, OwnPending.READ, r.at)
+        if (missing.isNotEmpty()) Log.i(TAG, "Gelesen von einem anderen Gerät, bevor ${missing.size} Nachricht(en) hier sind – gilt bei Ankunft")
+        val marked = messages.markReadIds(conv.id, ids)
+        if (marked == 0) return
         conversations.recountUnread(conv.id)
         if (messages.unread(conv.id).isEmpty()) notifier.cancelConversation(conv.id) else notifier.onMessagesDeleted(conv.id, ids)
+        Log.i(TAG, "$marked Nachricht(en) in ${conv.id.take(8)} auf einem anderen Gerät gelesen")
     }
 
     /** Anderswo abgespielt bzw. „Einmal ansehen“ geöffnet – hier ebenso (das Medium ist danach auch hier weg). */
@@ -370,6 +375,7 @@ class OwnState(
             }
             if (m.outgoing || (chat != null && m.conversationId != chat)) continue
             openedHereFromOther(m, o.at)
+            Log.i(TAG, "Nachricht ${m.id.take(8)} auf einem anderen Gerät ${if (ChatRepository.isViewOnce(m)) "geöffnet" else "abgespielt"}")
         }
         addPending(missing, OwnPending.OPENED, o.at)
     }
