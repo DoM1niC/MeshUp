@@ -276,6 +276,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Gemerkt über einen Neuaufbau der Activity (etwa hell/dunkel) – das Formular behält auch seine Eingabe.
     var createPoll by rememberSaveable { mutableStateOf(false) }
     var pollDetailsFor by remember { mutableStateOf<String?>(null) }
+    // Uhr an einer noch nicht zugestellten Nachricht angetippt: warum sie noch unterwegs ist.
+    var pendingFor by remember { mutableStateOf<String?>(null) }
     // „Umfrage beenden?“ für diese Nachricht (aus den Details oder dem Menü).
     var closePollFor by remember { mutableStateOf<String?>(null) }
     // Bitte um den Live-Standort: „Teilen“ angetippt (Dauer wählen); fehlt die Berechtigung, wartet die Wahl auf sie.
@@ -1208,6 +1210,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 null
                                             },
                                             selecting = selection.isNotEmpty(),
+                                            onPending = { if (selection.isNotEmpty()) toggle() else pendingFor = m.id },
                                         ),
                                     )
                                 }
@@ -1586,6 +1589,18 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 onClose = { closePollFor = id }.takeIf { own != null && eu.threedns.meshup.data.Polls.canClose(own.outgoing, own.deleted, poll.closedAt) },
             )
         }
+    }
+
+    pendingFor?.let { id ->
+        eu.threedns.meshup.ui.delivery.PendingMessageSheet(
+            conversationId = conversationId,
+            messageId = id,
+            onMessageInfo = {
+                pendingFor = null
+                nav.open(MessageInfo(conversationId, id))
+            },
+            onDismiss = { pendingFor = null },
+        )
     }
 
     closePollFor?.let { id ->

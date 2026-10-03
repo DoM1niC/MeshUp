@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -25,13 +26,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -47,6 +51,12 @@ import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.delivery.DeliveryTexts
+import eu.threedns.meshup.delivery.PendingInfo
+import eu.threedns.meshup.delivery.PendingReason
+import eu.threedns.meshup.ui.delivery.RelayInfoSheet
+import eu.threedns.meshup.ui.delivery.TTL_DAYS
+import eu.threedns.meshup.ui.delivery.rememberPendingInfos
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.StatusTicks
@@ -120,6 +130,16 @@ private fun pendingText(r: ReceiptEntity?): String =
     r?.sentAt?.let { stringResource(R.string.chat_info_in_transit, Format.time(it)) } ?: stringResource(R.string.chat_info_waiting)
 
 /**
+ * Noch nicht zugestellt: der wahrscheinliche Grund für [name] (siehe delivery.PendingReasons) samt „seit … · läuft …
+ * ab“; ohne Umschlag bei einer fehlgeschlagenen Nachricht „abgelaufen“, sonst wie bisher.
+ */
+private fun pendingReason(info: PendingInfo?, name: String, failed: Boolean, now: Long): Pair<String, String?>? = when {
+    info != null -> DeliveryTexts.reason(info.reason, name, now) to DeliveryTexts.details(info, now)
+    failed -> DeliveryTexts.reason(PendingReason.Expired, name, now) to null
+    else -> null
+}
+
+/**
  * „Nachrichteninfo“ wie bei WhatsApp: oben die Nachricht als Blase auf dem Chat-Hintergrund, darunter
  * im Einzelchat „Gelesen“ und „Zugestellt“ mit Zeitpunkt (bei Sprachnachrichten zusätzlich
  * „Abgespielt“, bei „Einmal ansehen“ „Geöffnet“), in Gruppen je Mitglied in Abschnitten nach Stand.
@@ -147,6 +167,9 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
     val polls by remember(conversationId) { repo.polls(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val votes by remember(conversationId) { repo.pollVotes(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val wallpaper = rememberLocalImage(settings.wallpaperPath, 1600)
+    // Warum noch nicht zugestellt – je Empfänger, live (Verbindungen, Mesh-Node, Push).
+    val pendingInfos = rememberPendingInfos(messageId)
+    var relayInfo by remember { mutableStateOf(false) }
     // „vor 3 Minuten“ soll mitlaufen.
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -245,8 +268,10 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                 // Sprachnachricht: „Abgespielt“; „Einmal ansehen“: „Geöffnet“.
                 val viewOnce = ChatRepository.isViewOnce(m)
                 val extra = viewOnce || m.kind == MessageKind.VOICE
+                val failed = m.status == MessageStatus.FAILED
                 if (!group) {
                     val r = receipts.firstOrNull()
+                    val reason = r?.takeIf { it.deliveredAt == null }?.let { pendingReason(pendingInfos[it.recipientKey], nameOf(it.recipientKey), failed, now) }
                     item(key = "direct") {
                         Column(Modifier.padding(vertical = 8.dp)) {
                             if (extra) {
@@ -267,10 +292,15 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                                 icon = { StatusTicks(MessageStatus.DELIVERED, size = 20.dp) },
                                 label = stringResource(R.string.msginfo_delivered),
                                 value = infoTimeText(r?.deliveredAt, now),
-                                note = if (r?.deliveredAt == null) pendingText(r) else null,
+                                note = when {
+                                    r?.deliveredAt != null -> null
+                                    reason != null -> listOfNotNull(reason.first, reason.second).joinToString("\n")
+                                    else -> pendingText(r)
+                                },
                             )
                         }
                     }
+                    if (r != null && r.deliveredAt == null) item(key = "explain") { ExplainLine { relayInfo = true } }
                 } else if (receipts.isEmpty()) {
                     item(key = "none") {
                         Text(
@@ -296,17 +326,41 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                             SectionHead(stage, viewOnce)
                         }
                         items(list.sortedByDescending { timeOf(it) ?: 0L }, key = { "${stage.name}-${it.recipientKey}" }) { r ->
+                            val reason = if (stage == InfoStage.PENDING) pendingReason(pendingInfos[r.recipientKey], nameOf(r.recipientKey), failed, now) else null
                             MemberLine(
                                 avatar = contactByKey[r.recipientKey]?.avatarPath,
                                 name = nameOf(r.recipientKey),
                                 colorKey = r.recipientKey,
-                                value = if (stage == InfoStage.PENDING) pendingText(r) else infoTimeText(timeOf(r), now),
+                                value = when {
+                                    stage != InfoStage.PENDING -> infoTimeText(timeOf(r), now)
+                                    reason != null -> reason.first
+                                    else -> pendingText(r)
+                                },
+                                note = reason?.second,
+                                valueLines = if (reason != null) 4 else 1,
                             )
                         }
+                        if (stage == InfoStage.PENDING) item(key = "explain") { ExplainLine { relayInfo = true } }
                     }
                 }
                 item(key = "end") { Spacer(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) }
             }
+        }
+    }
+    if (relayInfo) RelayInfoSheet(onDismiss = { relayInfo = false })
+}
+
+/** Unter „Noch nicht zugestellt“: wie Nachrichten ohne Server reisen, mit Weg zur ausführlichen Erklärung. */
+@Composable
+private fun ExplainLine(onMore: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 20.dp, top = 2.dp, bottom = 4.dp)) {
+        Text(
+            stringResource(R.string.delivery_explain, TTL_DAYS),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = onMore, contentPadding = PaddingValues(horizontal = 0.dp)) {
+            Text(stringResource(R.string.delivery_explain_more))
         }
     }
 }
@@ -363,9 +417,9 @@ private fun SectionHead(stage: InfoStage, viewOnce: Boolean) {
     }
 }
 
-/** Ein Mitglied: Profilbild, Name und Zeitpunkt. */
+/** Ein Mitglied: Profilbild, Name und Zeitpunkt (bzw. Grund); [note] darunter klein. */
 @Composable
-private fun MemberLine(avatar: String?, name: String, colorKey: String, value: String) {
+private fun MemberLine(avatar: String?, name: String, colorKey: String, value: String, note: String? = null, valueLines: Int = 1) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -376,7 +430,8 @@ private fun MemberLine(avatar: String?, name: String, colorKey: String, value: S
         Avatar(avatar, 44.dp, name = name, colorKey = colorKey)
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = valueLines, overflow = TextOverflow.Ellipsis)
+            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

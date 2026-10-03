@@ -58,6 +58,8 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -114,6 +116,7 @@ import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.files.TransferInfo
 import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.StatusTicks
@@ -241,6 +244,9 @@ fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Un
     }
 }
 
+/** Uhr an einer eigenen, noch nicht zugestellten Nachricht antippen (siehe [BubbleActions.onPending]); null = nicht antippbar. */
+internal val LocalPendingTap = compositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
     val m = row.message
@@ -252,7 +258,17 @@ fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
     }
     // Kopie einer eigenen Rundnachricht im Einzelchat: kleines Megafon wie bei WhatsApp.
     val broadcastCopy = Broadcasts.isCopy(m)
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // Mit der Uhr antippbar: warum sie noch nicht zugestellt ist. Langes Drücken wählt weiter aus (MessageItem
+    // erkennt es vorab und verbraucht die Geste).
+    val pendingTap = LocalPendingTap.current?.takeIf { m.outgoing && !m.deleted && m.status == MessageStatus.PENDING }
+    Row(
+        modifier = if (pendingTap != null) {
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = stringResource(R.string.delivery_pending_why), onClick = pendingTap)
+        } else {
+            Modifier
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (m.starredAt > 0 && !m.deleted) {
             Icon(Icons.Filled.Star, stringResource(R.string.star_starred), Modifier.size(12.dp), tint = tint)
             Spacer(Modifier.width(3.dp))
@@ -313,6 +329,8 @@ data class BubbleActions(
     val onDeclineLocation: (() -> Unit)? = null,
     /** Mehrfachauswahl läuft: Antippen einer Karte (Kontakt, Termin) markiert sie, statt sie zu öffnen. */
     val selecting: Boolean = false,
+    /** Uhr an einer eigenen, noch nicht zugestellten Nachricht antippen: warum; null = nicht antippbar. */
+    val onPending: (() -> Unit)? = null,
 )
 
 @Composable
@@ -485,13 +503,15 @@ fun MessageItem(
                     Modifier
                 },
             ) {
-                if (emojis > 0) {
-                    BigEmoji(row, emojis, showSender)
-                } else {
-                    // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
-                    val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
-                        (if (forward != null) 50.dp else 0.dp)
-                    Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras)
+                CompositionLocalProvider(LocalPendingTap provides actions.onPending) {
+                    if (emojis > 0) {
+                        BigEmoji(row, emojis, showSender)
+                    } else {
+                        // Mit Weiterleiten-Knopf etwas schmaler, damit er neben großen Fotos Platz hat.
+                        val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp) -
+                            (if (forward != null) 50.dp else 0.dp)
+                        Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras)
+                    }
                 }
                 if (reactions.isNotEmpty()) {
                     ReactionChip(
