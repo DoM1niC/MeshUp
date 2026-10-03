@@ -159,6 +159,8 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
     val row = loaded?.getOrNull()
     val conversation by remember(conversationId) { repo.conversation(conversationId) }.collectAsStateWithLifecycle(null)
     val receipts by remember(messageId) { repo.receipts(messageId) }.collectAsStateWithLifecycle(emptyList())
+    // Mehrgeräte: Empfänger, die dieses Zweitgerät nur über das Hauptgerät erreicht – und das hat noch nicht abgeholt.
+    val waiting by remember(messageId) { repo.waitingForPrimary(messageId) }.collectAsStateWithLifecycle(emptyList())
     val members by remember(conversationId) { repo.groupMembers(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val keys = remember(receipts) { receipts.map { it.recipientKey } }
     val contacts by remember(keys) { if (keys.isEmpty()) flowOf(emptyList()) else repo.contacts(keys) }.collectAsStateWithLifecycle(emptyList())
@@ -297,6 +299,7 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                                 route = r?.takeIf { it.deliveredAt != null }?.let { routeOf(it) },
                                 note = when {
                                     r?.deliveredAt != null -> null
+                                    r != null && r.recipientKey in waiting -> stringResource(R.string.devices_waiting_primary_hint, nameOf(r.recipientKey))
                                     reason != null -> listOfNotNull(reason.first, reason.second).joinToString("\n")
                                     else -> pendingText(r)
                                 },
@@ -336,11 +339,12 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                                 colorKey = r.recipientKey,
                                 value = when {
                                     stage != InfoStage.PENDING -> infoTimeText(timeOf(r), now)
+                                    r.recipientKey in waiting -> stringResource(R.string.devices_waiting_primary)
                                     reason != null -> reason.first
                                     else -> pendingText(r)
                                 },
-                                note = reason?.second,
-                                valueLines = if (reason != null) 4 else 1,
+                                note = if (r.recipientKey in waiting) null else reason?.second,
+                                valueLines = if (reason != null && r.recipientKey !in waiting) 4 else 1,
                                 route = if (stage != InfoStage.PENDING) routeOf(r) else null,
                             )
                         }

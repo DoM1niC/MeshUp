@@ -72,7 +72,7 @@ fun NewChatScreen(forCall: Boolean) {
     val context = LocalContext.current
     val contacts by container.repository.savedContacts().collectAsStateWithLifecycle(emptyList())
     val peers by container.engine.peers.collectAsStateWithLifecycle()
-    val online = peers.map { it.key }.toSet()
+    val online = peers.map { it.account }.toSet()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val addressBook = rememberAddressBookUi(active = !forCall) { scope.launch { snackbar.showSnackbar(it) } }

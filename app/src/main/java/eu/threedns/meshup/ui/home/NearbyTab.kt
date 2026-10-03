@@ -83,7 +83,12 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit, onRelayInfo: () ->
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val peers by vm.peers.collectAsStateWithLifecycle()
+    val connected by vm.peers.collectAsStateWithLifecycle()
+    // Mehrgeräte: je Konto eine Zeile; eigene Geräte stehen unter „Verknüpfte Geräte“, und ein Zweitgerät, dessen Liste
+    // (noch) nicht bekannt ist, lässt sich nicht als Kontakt anlegen – sein Schlüssel ist nicht das Konto.
+    val peers = remember(connected) {
+        connected.filter { it.account != vm.myKey && !(it.secondary && it.account == it.key) }.distinctBy { it.account }
+    }
     val contacts by vm.contacts.collectAsStateWithLifecycle()
     val tcp by vm.tcpState.collectAsStateWithLifecycle()
     val ble by vm.bleState.collectAsStateWithLifecycle()
@@ -185,17 +190,17 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit, onRelayInfo: () ->
                 )
             }
         }
-        items(peers, key = { it.key }) { peer ->
-            val contact = contacts[peer.key]
+        items(peers, key = { it.account }) { peer ->
+            val contact = contacts[peer.account]
             PeerRow(
                 peer = peer,
                 name = contact?.displayName() ?: peer.name.ifBlank { "~" + peer.shortId.take(8) },
                 avatar = contact?.avatarPath,
                 saved = contact?.saved == true,
                 verified = contact?.verified == true,
-                onChat = { nav.open(Chat(peer.key)) },
+                onChat = { nav.open(Chat(peer.account)) },
                 onCall = {
-                    val error = vm.startCall(peer.key)
+                    val error = vm.startCall(peer.account)
                     if (error != null) onMessage(error) else context.startActivity(CallActivity.intent(context, null))
                 },
                 onAdd = {

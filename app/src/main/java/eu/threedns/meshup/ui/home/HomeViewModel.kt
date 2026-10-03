@@ -94,7 +94,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         ids.forEach { c.repository.markRead(it) }
     }
 
-    suspend fun addPeer(peer: ConnectedPeer): String = c.repository.addContact(peer.key, peer.name, verified = false)
+    /** Das Konto hinter einem verbundenen Gerät als Kontakt (Mehrgeräte: nie den Geräteschlüssel eines Zweitgeräts). */
+    suspend fun addPeer(peer: ConnectedPeer): String = c.repository.addContact(peer.account, peer.name, verified = false)
+
+    /** Eigenes Konto – eigene Geräte erscheinen nicht unter „In der Nähe“. */
+    val myKey: String get() = c.myKey
 
     fun localAddresses(): List<String> = c.tcp.localAddresses()
     fun port(): Int = c.tcp.port

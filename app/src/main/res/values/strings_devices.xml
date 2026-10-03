@@ -14,4 +14,7 @@
         <item quantity="one">%d computer</item>
         <item quantity="other">%d computers</item>
     </plurals>
+    <!-- Mehrgeräte: Ein Zweitgerät erreicht ältere App-Versionen nur über das Hauptgerät (Nachrichteninfo) -->
+    <string name="devices_waiting_primary">Waiting for your main device</string>
+    <string name="devices_waiting_primary_hint">Waiting for your main device – %1$s uses an older version of MeshUp. Your main device delivers the message as soon as it\'s online.</string>
 </resources>

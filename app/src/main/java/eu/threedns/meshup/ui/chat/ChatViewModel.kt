@@ -268,7 +268,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             ChatHeader(conv?.title ?: Strings.get(R.string.chat_group), subtitle, conv?.avatarPath, true, false, null, typing = someoneTyping)
         } else {
             val key = conv?.peerKey
-            val link = peers.firstOrNull { it.key == key }
+            // Mehrgeräte: verbunden mit irgendeinem Gerät des Kontos (das beste zuerst).
+            val link = peers.filter { it.account == key }.maxByOrNull { it.transport.medium }
             val peerTyping = key != null && typing[key]?.groupId == null && typing.containsKey(key)
             val subtitle = when {
                 peerTyping && typing[key]?.recording == true -> Strings.get(R.string.chat_header_recording)

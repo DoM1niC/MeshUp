@@ -131,7 +131,7 @@ fun ContactInfoScreen(key: String) {
     val presence by container.engine.presence.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val devices by remember(key) { container.deviceLists.observe(key) }.collectAsStateWithLifecycle(emptyList())
-    val link = peers.firstOrNull { it.key == key }
+    val link = peers.filter { it.account == key }.maxByOrNull { it.transport.medium }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val scroll = rememberScrollState()
