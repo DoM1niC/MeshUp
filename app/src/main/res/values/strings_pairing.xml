@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Developer section (Help) -->
+    <string name="developer_section">Developer</string>
+    <string name="developer_multi_device">Multi-device (preview)</string>
+    <string name="developer_multi_device_summary">One account on several phones: “Link to existing account” during setup and adding phones under Linked devices. Messages don’t appear on all devices yet.</string>
+    <string name="developer_multi_device_on">Multi-device (preview) turned on</string>
+    <string name="developer_multi_device_off">Multi-device (preview) turned off</string>
+
+    <!-- Backups auf Zweitgeräten -->
+    <string name="pair_backup_secondary">This backup comes from a secondary device and doesn’t contain the account key. Link the device to your primary device again instead.</string>
+</resources>

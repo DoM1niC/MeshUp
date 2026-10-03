@@ -1,5 +1,6 @@
 package eu.threedns.meshup.data
 
+import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.mesh.transport.RelayTransport
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -167,6 +168,19 @@ data class AppSettings(
     val widgetPreviews: Boolean = true,
     /** Verknüpfte Computer im Hintergrund verbunden halten (Vordergrunddienst mit dezenter Benachrichtigung). */
     val desktopKeepConnected: Boolean = true,
+    /**
+     * „Mehrgeräte (Vorschau)“: ein Konto auf mehreren Handys – Einrichtung „Mit bestehendem Konto verknüpfen“ und
+     * „Gerät hinzufügen“ für Handys. Ohne Zustellung je Gerät (Phase 3) ist ein Zweitgerät nur halb fertig, deshalb
+     * aus, außer in Debug-Builds; sonst im Entwickler-Bereich der Hilfe.
+     */
+    val multiDevicePreview: Boolean = false,
+    /** Entwickler-Bereich unter Hilfe sichtbar (in Debug-Builds immer). */
+    val developerOptions: Boolean = false,
+    /**
+     * Zweitgerät: Push-Adresse des Hauptgeräts, wie sie beim Koppeln war. Sie steht in Profilen, die dieses Gerät an
+     * Kontakte schickt – sonst weckten sie das Zweitgerät statt des Hauptgeräts (Push je Gerät folgt mit Phase 3).
+     */
+    val primaryPushEndpoint: String? = null,
 ) {
     /** Push-Adresse, die Kontakte bekommen: nur wenn Push an ist und die App im Hintergrund erreichbar sein soll. */
     val advertisedPushEndpoint: String? get() = pushEndpoint?.takeIf { pushEnabled && runInBackground }
@@ -261,6 +275,10 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val sosRelay = booleanPreferencesKey("sos_relay")
         val widgetPreviews = booleanPreferencesKey("widget_previews")
         val desktopKeepConnected = booleanPreferencesKey("desktop_keep_connected")
+        val multiDevice = booleanPreferencesKey("multi_device_preview")
+        val developerOptions = booleanPreferencesKey("developer_options")
+        val primaryPush = stringPreferencesKey("primary_push_endpoint")
+        val ownDevices = stringPreferencesKey("own_devices")
     }
 
     private fun Preferences.toProfile() = MyProfile(
@@ -332,6 +350,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         sosRelay = this[Keys.sosRelay] ?: true,
         widgetPreviews = this[Keys.widgetPreviews] ?: true,
         desktopKeepConnected = this[Keys.desktopKeepConnected] ?: true,
+        multiDevicePreview = this[Keys.multiDevice] ?: BuildConfig.DEBUG,
+        developerOptions = BuildConfig.DEBUG || this[Keys.developerOptions] == true,
+        primaryPushEndpoint = this[Keys.primaryPush],
     )
 
     // Einmal synchron laden, damit Start-Entscheidungen (Onboarding, Theme) nicht flackern.
@@ -348,6 +369,85 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         store.data.map { it[Keys.linkedDesktops] }.stateIn(scope, SharingStarted.Eagerly, initial[Keys.linkedDesktops])
 
     suspend fun updateLinkedDesktopsJson(transform: (String?) -> String) = edit { it[Keys.linkedDesktops] = transform(it[Keys.linkedDesktops]) }
+
+    /** Eigene Geräte (Mehrgeräte): lokale Namen und „zuletzt aktiv“ als JSON, siehe devices.OwnDeviceNotes. */
+    val ownDevicesJson: StateFlow<String?> =
+        store.data.map { it[Keys.ownDevices] }.stateIn(scope, SharingStarted.Eagerly, initial[Keys.ownDevices])
+
+    suspend fun updateOwnDevicesJson(transform: (String?) -> String) = edit { it[Keys.ownDevices] = transform(it[Keys.ownDevices]) }
+
+    suspend fun setMultiDevicePreview(v: Boolean) = edit { it[Keys.multiDevice] = v }
+    suspend fun setDeveloperOptions(v: Boolean) = edit { it[Keys.developerOptions] = v }
+
+    /**
+     * Konto-Einstellungen für ein neues Gerät (Koppeln): Profil und, was laut Design „Wird abgeglichen“ zum Konto gehört –
+     * Lesebestätigungen, Sichtbarkeiten, Standard-Timer, Linkvorschauen, Status-Freigaben. Was je Gerät bleibt (Transporte,
+     * Push, Design, App-Sperre, Benachrichtigungen, Backup, Computer), kommt nicht mit; ebenso nichts fürs Verzeichnis –
+     * eintragen darf nur das Hauptgerät.
+     */
+    fun accountSettings(): AccountSettings {
+        val p = profile.value
+        val s = settings.value
+        return AccountSettings(
+            name = p.name,
+            about = p.about,
+            avatarPath = p.avatarPath,
+            avatarHash = p.avatarHash,
+            bannerPath = p.bannerPath,
+            bannerHash = p.bannerHash,
+            profileVersion = p.version,
+            readReceipts = s.readReceipts,
+            typingIndicators = s.typingIndicators,
+            profilePhotoVisibility = s.profilePhotoVisibility,
+            aboutVisibility = s.aboutVisibility,
+            lastSeenVisibility = s.lastSeenVisibility,
+            onlineVisibility = s.onlineVisibility,
+            groupsAddPolicy = s.groupsAddPolicy,
+            silenceUnknownCallers = s.silenceUnknownCallers,
+            defaultDisappearingMs = s.defaultDisappearingMs,
+            linkPreviews = s.linkPreviews,
+            mapPreviews = s.mapPreviews,
+            storyPrivacy = s.storyPrivacy,
+            storyExcept = s.storyExcept,
+            storyOnly = s.storyOnly,
+            storyMuted = s.storyMuted,
+            pushEndpoint = s.advertisedPushEndpoint,
+        )
+    }
+
+    /**
+     * Zweitgerät nach dem Koppeln: Konto-Einstellungen des Hauptgeräts übernehmen ([path] passt Bildpfade an diesen
+     * App-Ordner an) und die Einrichtung als erledigt merken. Nach dem Verzeichnis wird nicht gefragt – eintragen darf
+     * nur das Hauptgerät.
+     */
+    suspend fun applyAccountSettings(a: AccountSettings, path: (String?) -> String?) = edit {
+        it[Keys.name] = a.name
+        it[Keys.about] = a.about
+        setOrRemove(it, Keys.avatarPath, path(a.avatarPath))
+        setOrRemove(it, Keys.avatarHash, a.avatarHash)
+        setOrRemove(it, Keys.bannerPath, path(a.bannerPath))
+        setOrRemove(it, Keys.bannerHash, a.bannerHash)
+        // Dieselbe Version wie beim Hauptgerät: Kontakte haben dieses Profil schon.
+        it[Keys.version] = a.profileVersion
+        it[Keys.readReceipts] = a.readReceipts
+        it[Keys.typing] = a.typingIndicators
+        it[Keys.photoVisibility] = a.profilePhotoVisibility
+        it[Keys.aboutVisibility] = a.aboutVisibility
+        it[Keys.lastSeenVisibility] = a.lastSeenVisibility
+        it[Keys.onlineVisibility] = a.onlineVisibility
+        it[Keys.groupsAdd] = a.groupsAddPolicy
+        it[Keys.silenceUnknown] = a.silenceUnknownCallers
+        it[Keys.defaultTimer] = a.defaultDisappearingMs
+        it[Keys.linkPreviews] = a.linkPreviews
+        it[Keys.mapPreviews] = a.mapPreviews
+        it[Keys.storyPrivacy] = a.storyPrivacy
+        it[Keys.storyExcept] = a.storyExcept
+        it[Keys.storyOnly] = a.storyOnly
+        it[Keys.storyMuted] = a.storyMuted
+        setOrRemove(it, Keys.primaryPush, a.pushEndpoint)
+        it[Keys.discoveryAsked] = true
+        it[Keys.onboarded] = true
+    }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
         store.edit { block(it) }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Entwickler-Bereich (Hilfe) -->
+    <string name="developer_section">Entwickler</string>
+    <string name="developer_multi_device">Mehrgeräte (Vorschau)</string>
+    <string name="developer_multi_device_summary">Ein Konto auf mehreren Handys: Einrichtung „Mit bestehendem Konto verknüpfen“ und Handys unter Verknüpfte Geräte hinzufügen. Nachrichten erscheinen noch nicht auf allen Geräten.</string>
+    <string name="developer_multi_device_on">Mehrgeräte (Vorschau) eingeschaltet</string>
+    <string name="developer_multi_device_off">Mehrgeräte (Vorschau) ausgeschaltet</string>
+
+    <!-- Backups auf Zweitgeräten -->
+    <string name="pair_backup_secondary">Dieses Backup stammt von einem Zweitgerät und enthält den Kontoschlüssel nicht. Verknüpfe das Gerät stattdessen wieder mit deinem Hauptgerät.</string>
+</resources>

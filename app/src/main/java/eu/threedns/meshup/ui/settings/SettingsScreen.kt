@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.push.PushManager
 import androidx.compose.material.icons.outlined.Dns
@@ -705,9 +706,13 @@ private fun HelpPage() {
     val context = LocalContext.current
     // „0.1.62 (3f2a1b9)“: Versionsnummer und Commit des Builds.
     val version = BuildConfig.VERSION_NAME + BuildConfig.GIT_COMMIT.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
     PlainRow(
         "MeshUp $version",
         stringResource(R.string.settings_help_about),
+        // Lange drücken: Entwickler-Bereich zeigen (in Debug-Builds ist er immer da).
+        onLongClick = { scope.launch { container.settings.setDeveloperOptions(true) } },
     ) {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
     }
@@ -718,6 +723,7 @@ private fun HelpPage() {
     PlainRow(stringResource(R.string.settings_help_maps), stringResource(R.string.settings_help_maps_attribution)) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.openstreetmap.org/copyright".toUri())) }
     }
+    DeveloperSection()
 }
 
 /** „App-Updates“ unter Hilfe: anstehendes Update, „Nach Updates suchen“ und die automatische Prüfung. */
@@ -846,11 +852,11 @@ internal fun ClickRow(icon: ImageVector, title: String, subtitle: String, onClic
 
 /** Zeile ohne Symbol wie auf WhatsApps Benachrichtigungsseite. */
 @Composable
-private fun PlainRow(title: String, subtitle: String, onClick: () -> Unit) {
+private fun PlainRow(title: String, subtitle: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
