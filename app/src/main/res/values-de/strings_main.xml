@@ -29,7 +29,7 @@
         <item quantity="one">Diesen Chat löschen?</item>
         <item quantity="other">%1$d Chats löschen?</item>
     </plurals>
-    <string name="home_delete_chats_text">Nachrichten und Medien werden von diesem Gerät gelöscht. Gruppen verlässt du dabei.</string>
+    <string name="home_delete_chats_text">Nachrichten und Medien werden bei dir gelöscht, nicht beim Gegenüber. Gruppen verlässt du dabei.</string>
     <string name="home_filter_all">Alle</string>
     <string name="home_filter_unread">Ungelesen</string>
     <string name="home_filter_favorites">Favoriten</string>
@@ -166,7 +166,7 @@
     <string name="contacts_block_text">Blockierte Kontakte können dich nicht mehr anrufen oder dir Nachrichten senden. Nachrichten für andere leitet dein Gerät weiterhin weiter.</string>
     <string name="contacts_block">Blockieren</string>
     <string name="contacts_clear_chat_title">Chat leeren?</string>
-    <string name="contacts_clear_chat_text">Alle Nachrichten und Medien dieses Chats werden von diesem Gerät gelöscht.</string>
+    <string name="contacts_clear_chat_text">Alle Nachrichten und Medien dieses Chats werden bei dir gelöscht, nicht beim Gegenüber.</string>
     <string name="contacts_clear">Leeren</string>
     <string name="contacts_safety_text">Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt. Vergleicht diese Sicherheitsnummer oder scannt gegenseitig eure QR-Codes, um sicherzugehen.</string>
     <string name="contacts_close">Schließen</string>

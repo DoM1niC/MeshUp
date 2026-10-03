@@ -29,7 +29,7 @@
         <item quantity="one">Delete this chat?</item>
         <item quantity="other">Delete %1$d chats?</item>
     </plurals>
-    <string name="home_delete_chats_text">Messages and media will be deleted from this device. You will also leave any groups.</string>
+    <string name="home_delete_chats_text">Messages and media will be deleted for you, not for the other person. You will also leave any groups.</string>
     <string name="home_filter_all">All</string>
     <string name="home_filter_unread">Unread</string>
     <string name="home_filter_favorites">Favorites</string>
@@ -166,7 +166,7 @@
     <string name="contacts_block_text">Blocked contacts can no longer call you or send you messages. Your device will still pass on messages for others.</string>
     <string name="contacts_block">Block</string>
     <string name="contacts_clear_chat_title">Clear chat?</string>
-    <string name="contacts_clear_chat_text">All messages and media in this chat will be deleted from this device.</string>
+    <string name="contacts_clear_chat_text">All messages and media in this chat will be deleted for you, not for the other person.</string>
     <string name="contacts_clear">Clear</string>
     <string name="contacts_safety_text">Messages and calls are end-to-end encrypted. Compare this safety number or scan each other\'s QR codes to make sure.</string>
     <string name="contacts_close">Close</string>
