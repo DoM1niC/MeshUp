@@ -68,9 +68,12 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     val contacts: StateFlow<Map<String, ContactEntity>> =
         c.repository.allContacts().map { list -> list.associateBy { it.key } }.state(emptyMap())
 
-    /** Wer meine Status angesehen hat, je Status (neueste zuerst). */
+    /** Wer meine Status angesehen hat, je Status (neueste zuerst), samt Likes. */
     val views: StateFlow<Map<String, List<StoryViewEntity>>> =
         repo.observeOwnViews().map { list -> list.groupBy { it.storyId } }.state(emptyMap())
+
+    /** Fremde Status, denen ich ein Like gegeben habe (Herz im Betrachter). */
+    val liked: StateFlow<Set<String>> = repo.observeMyLikes().state(emptySet())
 
     val profile = c.settings.profile
     val settings = c.settings.settings
@@ -79,6 +82,9 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     fun markViewed(id: String) = viewModelScope.launch { repo.markViewed(id) }
 
     fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
+
+    // Im App-Bereich: Das Like geht auch raus, wenn der Betrachter gleich danach schließt.
+    fun setLiked(id: String, liked: Boolean) = c.appScope.launch { repo.setLiked(id, liked) }
 
     fun reply(story: StoryEntity, text: String, onDone: (Boolean) -> Unit) = viewModelScope.launch {
         onDone(runCatching { c.repository.sendStoryReply(story.authorKey, story.id, text) }.getOrNull() != null)

@@ -43,6 +43,12 @@
         <item quantity="other">%d Aufrufe</item>
     </plurals>
     <string name="story_viewed_by">Angesehen von</string>
+    <string name="story_like">Gefällt mir</string>
+    <string name="story_liked">Geliket</string>
+    <plurals name="story_likes">
+        <item quantity="one">Gefällt %d Person</item>
+        <item quantity="other">Gefällt %d Personen</item>
+    </plurals>
     <string name="story_no_views">Noch keine Aufrufe</string>
     <string name="story_views_hidden">Lesebestätigungen sind aus – deshalb siehst du keine Aufrufe.</string>
     <string name="story_loading_video">Video wird geladen …</string>

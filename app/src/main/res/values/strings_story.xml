@@ -43,6 +43,12 @@
         <item quantity="other">%d views</item>
     </plurals>
     <string name="story_viewed_by">Viewed by</string>
+    <string name="story_like">Like</string>
+    <string name="story_liked">Liked</string>
+    <plurals name="story_likes">
+        <item quantity="one">%d like</item>
+        <item quantity="other">%d likes</item>
+    </plurals>
     <string name="story_no_views">No views yet</string>
     <string name="story_views_hidden">Read receipts are off, so you can\'t see views.</string>
     <string name="story_loading_video">Loading video…</string>

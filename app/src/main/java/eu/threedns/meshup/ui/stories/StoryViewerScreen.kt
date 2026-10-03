@@ -3,6 +3,8 @@ package eu.threedns.meshup.ui.stories
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,11 +37,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -63,12 +70,17 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -111,8 +123,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * Status ansehen wie bei WhatsApp: Balken oben je Status, rechts tippen = weiter, links = zurück,
- * halten = anhalten, nach unten wischen = schließen. Bei fremden Status unten „Antworten", bei
- * eigenen die Aufrufe. Danach geht es mit dem nächsten Kontakt aus [queue] weiter.
+ * halten = anhalten, nach unten wischen = schließen. Bei fremden Status unten „Antworten" und das
+ * Herz zum Liken, bei eigenen die Aufrufe samt Likes. Danach geht es mit dem nächsten Kontakt aus
+ * [queue] weiter.
  */
 @Composable
 fun StoryViewerScreen(authorKey: String, queue: List<String>) {
@@ -125,6 +138,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
     val profile by vm.profile.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val views by vm.views.collectAsStateWithLifecycle()
+    val liked by vm.liked.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
 
@@ -291,7 +305,9 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
                 )
             }
             if (own) {
-                val count = views[current.id].orEmpty().size
+                val seenBy = views[current.id].orEmpty()
+                val count = seenBy.size
+                val likes = seenBy.count { it.liked }
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(50))
@@ -302,9 +318,16 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
                     Icon(Icons.Filled.Visibility, null, tint = Color.White, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(pluralStringResource(R.plurals.story_views, count, count), color = Color.White)
+                    if (likes > 0) {
+                        Spacer(Modifier.width(16.dp))
+                        LikeCount(likes, Color.White)
+                    }
                 }
             } else {
+                val likedNow = current.id in liked
                 ReplyBar(
+                    liked = likedNow,
+                    onLike = { vm.setLiked(current.id, !likedNow) },
                     onFocus = { typing = it },
                     onSend = { text ->
                         vm.reply(current, text) { ok ->
@@ -320,11 +343,22 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
     if (showViews) {
         val list2 = views[current.id].orEmpty()
         ModalBottomSheet(onDismissRequest = { showViews = false }) {
-            Text(
-                stringResource(R.string.story_viewed_by),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.story_viewed_by), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                // Wie bei WhatsApp oben die Zahl der Aufrufe und daneben die der Likes.
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                val viewsText = pluralStringResource(R.plurals.story_views, list2.size, list2.size)
+                Row(Modifier.clearAndSetSemantics { contentDescription = viewsText }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Visibility, null, tint = muted, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("${list2.size}", color = muted)
+                }
+                val likes = list2.count { it.liked }
+                if (likes > 0) {
+                    Spacer(Modifier.width(16.dp))
+                    LikeCount(likes, muted)
+                }
+            }
             when {
                 !settings.readReceipts -> Text(
                     stringResource(R.string.story_views_hidden),
@@ -344,6 +378,10 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
                             Avatar(c?.avatarPath, 40.dp, name = name, colorKey = v.viewerKey)
                             Spacer(Modifier.width(12.dp))
                             Text(name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (v.liked) {
+                                Icon(Icons.Filled.Favorite, stringResource(R.string.story_liked), tint = LikeRed, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(10.dp))
+                            }
                             Text(Format.listTime(v.viewedAt), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -397,8 +435,9 @@ private fun Modifier.pointerInputs(
         },
     )
 
+/** Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz, beim Schreiben „Senden“. */
 @Composable
-private fun ReplyBar(onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
+private fun ReplyBar(liked: Boolean, onLike: () -> Unit, onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     Row(
         Modifier
@@ -426,13 +465,70 @@ private fun ReplyBar(onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
                     .onFocusChanged { onFocus(it.isFocused) },
             )
         }
+        Spacer(Modifier.width(8.dp))
         if (text.isNotBlank()) {
-            Spacer(Modifier.width(8.dp))
             IconButton(onClick = {
                 onSend(text)
                 text = ""
             }) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), tint = Color.White) }
+        } else {
+            LikeButton(liked, onLike)
         }
+    }
+}
+
+/** Herz der Status-Likes (wie bei Instagram/WhatsApp), hell und dunkel gut sichtbar. */
+private val LikeRed = Color(0xFFFF3040)
+
+/** Runder Herz-Knopf: ausgefüllt rot, wenn der Status gefällt; beim Liken springt das Herz kurz auf. */
+@Composable
+private fun LikeButton(liked: Boolean, onToggle: () -> Unit) {
+    val scale = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    IconToggleButton(
+        checked = liked,
+        onCheckedChange = { like ->
+            onToggle()
+            if (like) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch {
+                    // Klein anfangen und über das Ziel hinaus federn: das Herz „ploppt“ auf.
+                    scale.snapTo(0.5f)
+                    scale.animateTo(1f, spring(dampingRatio = 0.3f, stiffness = Spring.StiffnessMedium))
+                }
+            }
+        },
+        modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.iconToggleButtonColors(
+            containerColor = Color.White.copy(alpha = 0.16f),
+            contentColor = Color.White,
+            checkedContainerColor = Color.White.copy(alpha = 0.16f),
+            checkedContentColor = LikeRed,
+        ),
+        shape = CircleShape,
+    ) {
+        Icon(
+            if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = stringResource(R.string.story_like),
+            modifier = Modifier
+                .size(26.dp)
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                },
+        )
+    }
+}
+
+/** Rotes Herz mit der Zahl der Likes – neben der Zahl der Aufrufe. */
+@Composable
+private fun LikeCount(count: Int, color: Color) {
+    val description = pluralStringResource(R.plurals.story_likes, count, count)
+    Row(Modifier.clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Favorite, null, tint = LikeRed, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("$count", color = color)
     }
 }
 
