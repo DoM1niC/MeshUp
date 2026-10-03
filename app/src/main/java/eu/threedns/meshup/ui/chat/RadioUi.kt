@@ -180,6 +180,8 @@ internal fun RadioPanel(chatId: String, onClose: () -> Unit) {
     }
     val holding = remember { AtomicBoolean(false) }
     var pressedAt by remember { mutableStateOf(0L) }
+    // Ergebnis des letzten Drückens; null, solange es noch aussteht.
+    var lastResult by remember { mutableStateOf<TalkResult?>(null) }
     // Verschwindet der Knopf, während er gehalten wird (Chat verlassen, Anruf …): loslassen.
     DisposableEffect(chatId) {
         onDispose { if (holding.getAndSet(false)) radio.release() }
@@ -192,8 +194,11 @@ internal fun RadioPanel(chatId: String, onClose: () -> Unit) {
         }
         holding.set(true)
         pressedAt = SystemClock.elapsedRealtime()
+        lastResult = null
         scope.launch {
-            when (radio.press(chatId)) {
+            val result = radio.press(chatId)
+            lastResult = result
+            when (result) {
                 // Schon losgelassen, während der Kanal belegt wurde: gleich wieder freigeben.
                 TalkResult.STARTED -> if (holding.get()) haptics.performHapticFeedback(HapticFeedbackType.LongPress) else radio.release()
                 TalkResult.BUSY -> Unit // Rückmeldung über busyAt
@@ -207,7 +212,10 @@ internal fun RadioPanel(chatId: String, onClose: () -> Unit) {
     fun onRelease() {
         if (!holding.getAndSet(false)) return
         radio.release()
-        if (SystemClock.elapsedRealtime() - pressedAt < 400) notice = Strings.get(R.string.radio_too_short)
+        // „Zum Sprechen gedrückt halten“ nur, wenn wirklich gesendet wurde (bzw. es noch aussteht) – sonst
+        // bliebe der eigentliche Grund (Anruf, Mikrofon, belegt) nicht stehen.
+        val sending = lastResult == null || lastResult == TalkResult.STARTED
+        if (sending && SystemClock.elapsedRealtime() - pressedAt < 400) notice = Strings.get(R.string.radio_too_short)
     }
 
     val talking = state.talking
