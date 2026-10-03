@@ -49,7 +49,7 @@ val MIGRATION_DEVICE_LISTS = Migration(13, 14) { connection ->
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_devices_accountKey` ON `devices` (`accountKey`)")
     connection.execSQL(
         "CREATE TABLE IF NOT EXISTS `revoked_devices` (`accountKey` TEXT NOT NULL, `deviceKey` TEXT NOT NULL, `revokedAt` INTEGER NOT NULL, " +
-            "PRIMARY KEY(`accountKey`, `deviceKey`))",
+            "`wasDevice` INTEGER NOT NULL, PRIMARY KEY(`accountKey`, `deviceKey`))",
     )
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_revoked_devices_deviceKey` ON `revoked_devices` (`deviceKey`)")
     connection.execSQL(

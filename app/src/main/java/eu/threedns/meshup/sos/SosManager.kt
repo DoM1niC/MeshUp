@@ -219,7 +219,7 @@ class SosManager(
             // Nur der neueste Stand zählt: noch nicht zugestellte ältere ersetzen.
             val tag = "sos:${a.id}"
             db.envelopes().deleteOwnForMessages(listOf(tag))
-            val ids = contacts.map { outbox.seal(it, payload, messageId = tag, ttlMillis = ENVELOPE_TTL_MS) }
+            val ids = contacts.flatMap { outbox.seal(it, payload, messageId = tag, ttlMillis = ENVELOPE_TTL_MS) }
             outbox.announce(ids)
         }
         if (a.nearby) {
@@ -436,8 +436,7 @@ class SosManager(
         notifications.cancelAlarm(a.id)
         if (a.response >= kind) return
         val reply = Payload.SosReply(id = id, kind = kind, at = now, name = myName())
-        val envelope = outbox.seal(a.senderKey, reply, ttlMillis = REPLY_TTL_MS)
-        outbox.announce(listOf(envelope))
+        outbox.announce(outbox.seal(a.senderKey, reply, ttlMillis = REPLY_TTL_MS))
         Log.i(TAG, "Antwort $kind auf Notruf ${id.take(8)}")
     }
 

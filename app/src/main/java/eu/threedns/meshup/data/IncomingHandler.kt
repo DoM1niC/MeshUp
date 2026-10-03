@@ -19,6 +19,8 @@ import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
+import eu.threedns.meshup.devices.DeviceEnvelopes
+import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.mesh.MeshCallbacks
 import eu.threedns.meshup.mesh.protocol.Codec
@@ -48,11 +50,8 @@ class IncomingHandler(
     private val radioHeard: (String) -> Boolean = { false },
     /** Notrufe von Kontakten und Antworten auf den eigenen (siehe sos.SosManager). */
     private val sos: () -> eu.threedns.meshup.sos.SosManager? = { null },
-    /**
-     * Geräteschlüssel → Konto (Mehrgeräte, aus den geprüften Gerätelisten). Unbekannte Schlüssel und
-     * Hauptgeräte (D0 = A) bleiben, wie sie sind.
-     */
-    private val accountOf: (String) -> String = { it },
+    /** Mehrgeräte: Gerätelisten – Geräteschlüssel → Konto, eigene Liste fürs Hello, Listen der Kontakte. */
+    private val devices: DeviceLists,
 ) : MeshCallbacks {
     private val contacts = db.contacts()
     private val conversations = db.conversations()
@@ -60,6 +59,9 @@ class IncomingHandler(
     private val messages = db.messages()
     private val receipts = db.receipts()
     private val myKey get() = repo.myKey
+
+    /** Geräteschlüssel → Konto; unbekannte Schlüssel und Hauptgeräte (D0 = A) bleiben, wie sie sind. */
+    private fun accountOf(deviceKey: String): String = devices.accountOf(deviceKey)
 
     // ---------------------------------------------------------------- Profil & Einstellungen
 
@@ -77,6 +79,8 @@ class IncomingHandler(
             avatarHash = if (photoShared) p.avatarHash?.hexToBytes() else null,
             bannerHash = if (photoShared) p.bannerHash?.hexToBytes() else null,
             relay = settings.settings.value.relayEnabled,
+            devices = devices.ownVersion(),
+            features = Hello.FEATURE_DEVICE_LISTS,
         )
     }
 
@@ -197,14 +201,23 @@ class IncomingHandler(
 
     // ---------------------------------------------------------------- Zustellstand
 
+    // Quittungen gelten je Umschlag. Mit mehreren Geräten beim Empfänger hat jedes seinen eigenen (receipt_envelopes):
+    // ✓ = an irgendein Gerät übergeben, ✓✓ = ein Gerät hat geöffnet, blau = auf einem Gerät gelesen.
+
     override suspend fun onEnvelopeSent(envelopeId: String) {
-        receipts.markSent(envelopeId, System.currentTimeMillis())
-        receipts.forEnvelope(envelopeId)?.let { repo.refreshStatus(it.messageId) }
+        val now = System.currentTimeMillis()
+        receipts.markSent(envelopeId, now)
+        receipts.markSentByDevice(envelopeId, now)
+        (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.let { repo.refreshStatus(it.messageId) }
     }
 
     override suspend fun onEnvelopeDelivered(envelopeId: String) {
-        receipts.markDelivered(envelopeId, System.currentTimeMillis())
-        receipts.forEnvelope(envelopeId)?.let { repo.refreshStatus(it.messageId) }
+        val now = System.currentTimeMillis()
+        receipts.markDelivered(envelopeId, now)
+        receipts.markDeliveredByDevice(envelopeId, now)
+        (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.let { repo.refreshStatus(it.messageId) }
+        // Trug der Umschlag die eigene Geräteliste, hat der Kontakt sie jetzt.
+        devices.onEnvelopeDelivered(envelopeId)
     }
 
     override suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>) {
@@ -218,6 +231,8 @@ class IncomingHandler(
             Log.w(TAG, "Unbekannter Inhalt von ${senderDevice.take(8)}: ${it.message}")
             return
         }
+        // Ein widerrufenes Gerät spricht nicht mehr für sein Konto.
+        if (devices.isRevokedDevice(senderDevice)) return
         // Umschläge kommen von Geräten, alles Weitere sieht das Konto dahinter (auf Hauptgeräten D0 = A).
         val senderKey = accountOf(senderDevice)
         // Eigenes Konto: bewusst verworfen – auch von anderen eigenen Geräten. Ab Phase 3 gleichen sie sich hier ab.
@@ -229,30 +244,39 @@ class IncomingHandler(
         // An ein Pseudonym adressiert: nur, was zu dessen Gruppe gehört. Direktnachrichten
         // und Profile würden die anonyme Identität mit einer echten verknüpfen.
         val pseudonym = recipientKey != myKey
-        when (decoded) {
-            is Payload.Message -> if (!pseudonym || decoded.groupId != null) onMessage(senderKey, decoded, recipientKey)
-            is Payload.ReadReceipt -> onReadReceipt(senderKey, decoded)
-            is Payload.Profile -> if (!pseudonym) onProfile(senderKey, decoded)
-            is Payload.GroupUpdate -> onGroupUpdate(senderKey, decoded, recipientKey)
-            is Payload.GroupLeave -> onGroupLeave(senderKey, decoded, recipientKey)
-            is Payload.Delete -> onDelete(senderKey, decoded)
-            is Payload.Edit -> onEdit(senderKey, decoded)
-            is Payload.AddLinkPreview -> onAddLinkPreview(senderKey, decoded)
-            is Payload.JoinRequest -> onJoinRequest(senderKey, decoded, recipientKey)
-            is Payload.JoinRejected -> onJoinRejected(senderKey, decoded, recipientKey)
-            is Payload.LocationUpdate -> onLocationUpdate(senderKey, decoded, recipientKey)
-            is Payload.ChatTimer -> onChatTimer(senderKey, decoded, recipientKey)
-            is Payload.Reaction -> onReaction(senderKey, decoded, recipientKey)
-            is Payload.Vote -> onVote(senderKey, decoded, recipientKey)
-            is Payload.Story -> if (!pseudonym) stories.receive(senderKey, decoded)
-            is Payload.StoryView -> if (!pseudonym) stories.receiveView(senderKey, decoded)
-            is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, decoded)
-            is Payload.Pin -> onPin(senderKey, decoded, recipientKey)
-            is Payload.Opened -> onOpened(senderKey, decoded)
-            is Payload.Sos -> if (!pseudonym) sos()?.onContactSos(senderKey, decoded)
-            is Payload.SosReply -> if (!pseudonym) sos()?.onReply(senderKey, decoded)
-            // Gerätelisten und Mehrgeräte-Hülle: werden mit Phase 1 angeschlossen.
-            is Payload.DeviceList, is Payload.MultiDevice -> Unit
+        // Mehrgeräte-Hülle: Der Absender hat für jedes unserer Geräte einen eigenen Umschlag versiegelt – das ist
+        // unserer, der Inhalt steckt darin. (Kommt etwas ohne Hülle, hat es nur dieses Gerät; Weiterreichen an die
+        // übrigen eigenen Geräte folgt mit Phase 3.) Hüllen gehen nur an die Hauptidentität, verschachtelt nie.
+        if (decoded is Payload.MultiDevice && pseudonym) return
+        val content = DeviceEnvelopes.unwrap(decoded) ?: run {
+            Log.w(TAG, "Unlesbarer Inhalt in Mehrgeräte-Hülle von ${senderDevice.take(8)}")
+            return
+        }
+        when (content) {
+            is Payload.Message -> if (!pseudonym || content.groupId != null) onMessage(senderKey, content, recipientKey)
+            is Payload.ReadReceipt -> onReadReceipt(senderKey, content)
+            is Payload.Profile -> if (!pseudonym) onProfile(senderKey, content)
+            is Payload.GroupUpdate -> onGroupUpdate(senderKey, content, recipientKey)
+            is Payload.GroupLeave -> onGroupLeave(senderKey, content, recipientKey)
+            is Payload.Delete -> onDelete(senderKey, content)
+            is Payload.Edit -> onEdit(senderKey, content)
+            is Payload.AddLinkPreview -> onAddLinkPreview(senderKey, content)
+            is Payload.JoinRequest -> onJoinRequest(senderKey, content, recipientKey)
+            is Payload.JoinRejected -> onJoinRejected(senderKey, content, recipientKey)
+            is Payload.LocationUpdate -> onLocationUpdate(senderKey, content, recipientKey)
+            is Payload.ChatTimer -> onChatTimer(senderKey, content, recipientKey)
+            is Payload.Reaction -> onReaction(senderKey, content, recipientKey)
+            is Payload.Vote -> onVote(senderKey, content, recipientKey)
+            is Payload.Story -> if (!pseudonym) stories.receive(senderKey, content)
+            is Payload.StoryView -> if (!pseudonym) stories.receiveView(senderKey, content)
+            is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, content)
+            is Payload.Pin -> onPin(senderKey, content, recipientKey)
+            is Payload.Opened -> onOpened(senderKey, content)
+            is Payload.Sos -> if (!pseudonym) sos()?.onContactSos(senderKey, content)
+            is Payload.SosReply -> if (!pseudonym) sos()?.onReply(senderKey, content)
+            // Geräteliste des Absender-Kontos: prüfen und übernehmen (nur zwischen Hauptidentitäten).
+            is Payload.DeviceList -> if (!pseudonym) devices.receive(senderDevice, content.signed())
+            is Payload.MultiDevice -> Unit
         }
     }
 
@@ -803,8 +827,7 @@ class IncomingHandler(
         if (last != null && now - last < 3600_000L) return
         rejectedAt[requester] = now
         val sender = repo.identities.keyPair(conv.selfKey) ?: return
-        val id = outbox.seal(requester, Payload.JoinRejected(conv.id, reason), sender = sender)
-        outbox.announce(listOf(id))
+        outbox.announce(outbox.seal(requester, Payload.JoinRejected(conv.id, reason), sender = sender))
     }
 
     private suspend fun onJoinRejected(senderKey: String, r: Payload.JoinRejected, self: String) {

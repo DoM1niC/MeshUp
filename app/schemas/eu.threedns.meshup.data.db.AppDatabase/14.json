@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 14,
-    "identityHash": "7de352ea0f1eaa4161722bc57d3c07f0",
+    "identityHash": "89a8687f3b83e904a540c10289aed9ce",
     "entities": [
       {
         "tableName": "contacts",
@@ -1758,7 +1758,7 @@
       },
       {
         "tableName": "revoked_devices",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountKey` TEXT NOT NULL, `deviceKey` TEXT NOT NULL, `revokedAt` INTEGER NOT NULL, PRIMARY KEY(`accountKey`, `deviceKey`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountKey` TEXT NOT NULL, `deviceKey` TEXT NOT NULL, `revokedAt` INTEGER NOT NULL, `wasDevice` INTEGER NOT NULL, PRIMARY KEY(`accountKey`, `deviceKey`))",
         "fields": [
           {
             "fieldPath": "accountKey",
@@ -1775,6 +1775,12 @@
           {
             "fieldPath": "revokedAt",
             "columnName": "revokedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wasDevice",
+            "columnName": "wasDevice",
             "affinity": "INTEGER",
             "notNull": true
           }
@@ -1877,7 +1883,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7de352ea0f1eaa4161722bc57d3c07f0')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '89a8687f3b83e904a540c10289aed9ce')"
     ]
   }
 }

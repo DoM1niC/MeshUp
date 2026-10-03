@@ -519,13 +519,22 @@ data class DeviceEntity(
     val addedAt: Long,
 )
 
-/** Widerrufene Geräteschlüssel je Konto – bleiben dauerhaft gesperrt, auch wenn sie aus den letzten 32 der Liste fallen. */
+/**
+ * Widerrufene Geräteschlüssel je Konto – bleiben für dieses Konto dauerhaft gesperrt, auch wenn sie aus den letzten
+ * 32 der Liste fallen.
+ */
 @Entity(tableName = "revoked_devices", primaryKeys = ["accountKey", "deviceKey"], indices = [Index("deviceKey")])
 data class RevokedDeviceEntity(
     val accountKey: String,
     val deviceKey: String,
     /** Wann der Widerruf hier ankam (eigene Uhr). */
     val revokedAt: Long,
+    /**
+     * War hier als Gerät dieses Kontos bekannt. Nur dann gehört der Schlüssel weiter zu diesem Konto (kein anderes
+     * kann ihn übernehmen) und spricht nicht mehr für jemanden; ein Widerruf fremder, nie gesehener Schlüssel
+     * könnte sonst anderen Konten Geräte sperren.
+     */
+    val wasDevice: Boolean,
 )
 
 /**

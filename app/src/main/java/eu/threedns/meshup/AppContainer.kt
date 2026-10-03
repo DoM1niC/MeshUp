@@ -20,6 +20,9 @@ import eu.threedns.meshup.data.Outbox
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.devices.DeviceLists
+import eu.threedns.meshup.devices.RoomDeviceListStore
+import eu.threedns.meshup.mesh.protocol.DeviceKind
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaExport
@@ -93,7 +96,19 @@ class AppContainer(val app: Application) {
     val identities = Identities(local, db, identityStore)
 
     private lateinit var engineRef: MeshEngine
-    val outbox = Outbox(db, local.device, settings, media) { engineRef }
+
+    /**
+     * Mehrgeräte: Gerätelisten – die eigene (auf dem Hauptgerät D0 = A) veröffentlichen, die der Kontakte prüfen,
+     * Geräte ihrem Konto zuordnen. Die Liste fragen Kontakte über die Verbindung an, sie geht aber auch in Umschlägen mit.
+     */
+    val deviceLists = DeviceLists(
+        RoomDeviceListStore(db),
+        local,
+        if (app.resources.configuration.smallestScreenWidthDp >= 600) DeviceKind.TABLET else DeviceKind.PHONE,
+        appScope,
+        send = { peer, type, body -> engineRef.sendDevicesFrame(peer, type, body) },
+    )
+    val outbox = Outbox(db, local.device, settings, media, deviceLists) { engineRef }
     val compressor = MediaCompressor(app)
     val mediaExport = MediaExport(app)
     private lateinit var transfersRef: FileTransfers
@@ -112,6 +127,7 @@ class AppContainer(val app: Application) {
         db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence, stories,
         radioHeard = { id -> ::radioRef.isInitialized && radioRef.heardLive(id) },
         sos = { if (::sosRef.isInitialized) sosRef else null },
+        devices = deviceLists,
     )
 
     val engine: MeshEngine = MeshEngine(local.device, db, incoming) { kind ->
@@ -121,7 +137,10 @@ class AppContainer(val app: Application) {
             TransportKind.RELAY -> s.meshNodesEnabled
             else -> s.lanEnabled
         }
-    }.also { engineRef = it }
+    }.also {
+        engineRef = it
+        it.devices = deviceLists
+    }
 
     val transfers = FileTransfers(app, db, engine).also { transfersRef = it }
 
@@ -185,7 +204,12 @@ class AppContainer(val app: Application) {
         identities.onIdentity = { engine.addIdentity(it) }
         repository.onSentWithoutPreview = latePreviews::add
         repository.onMessagesDeleted = { conv, ids -> appScope.launch { notifier.onMessagesDeleted(conv, ids) } }
-        runBlocking { identities.load() }
+        runBlocking {
+            identities.load()
+            // Geräte vor dem ersten Verbindungsaufbau zuordnen können; das Hello nennt die eigene Liste.
+            deviceLists.load()
+            deviceLists.ensureOwn()
+        }
         engine.registerTransport(tcp)
         engine.registerTransport(ble)
         engine.registerTransport(relay)

@@ -126,6 +126,15 @@ interface RadioHandler {
     fun onRadioLinkChanged(peerKey: String, connected: Boolean)
 }
 
+/** Mehrgeräte: Gerätelisten über direkte Verbindungen (FrameType.DEVICES_REQUEST und DEVICES). */
+interface DeviceListHandler {
+    /** Neue Verbindung zu Gerät [peerKey]; sein Hello nennt die Version der Geräteliste seines Kontos. */
+    fun onDevicesLinkUp(peerKey: String, hello: Hello)
+
+    /** Ein Gerätelisten-Frame von [peerKey]; kommt im Netzwerk-Thread. */
+    fun onDevicesFrame(peerKey: String, type: Int, body: ByteArray)
+}
+
 /** Notrufe, die von Gerät zu Gerät weitergereicht werden (FrameType.SOS). */
 interface SosHandler {
     /** Ein Notruf-Frame von [peerKey]; kommt im Netzwerk-Thread. */
@@ -225,6 +234,9 @@ class MeshEngine(
 
     @Volatile
     var sos: SosHandler? = null
+
+    @Volatile
+    var devices: DeviceListHandler? = null
     private var housekeeping: Job? = null
 
     @Volatile
@@ -737,6 +749,8 @@ class MeshEngine(
         if (callbacks.needsProfileMedia(s.key, s.hello.avatarHash?.toHex(), s.hello.bannerHash?.toHex())) {
             s.send(FrameType.PROFILE_REQUEST)
         }
+        // 5. Geräteliste der Gegenseite anfragen, wenn ihr Hello eine neuere nennt.
+        devices?.onDevicesLinkUp(s.key, s.hello)
     }
 
     private suspend fun handleFrame(s: Session, frame: Frame) {
@@ -789,6 +803,7 @@ class MeshEngine(
             }.getOrNull()?.let { radio?.onRadioSignal(s.key, it) }
             FrameType.RADIO_AUDIO -> radio?.onRadioAudio(s.key, frame.body)
             FrameType.SOS -> sos?.onSosFrame(s.key, s.kind, frame.body)
+            FrameType.DEVICES_REQUEST, FrameType.DEVICES -> devices?.onDevicesFrame(s.key, frame.type, frame.body)
             FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
                 files?.onFileFrame(s.key, frame.type, frame.body)
             else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
@@ -1033,6 +1048,13 @@ class MeshEngine(
     fun sendSosTo(peerKey: String, body: ByteArray): Boolean {
         val s = sessions.values.filter { it.usable && it.key == peerKey && it.kind.nearby }.maxByOrNull { it.kind.medium } ?: return false
         return s.sendSignal(FrameType.SOS, body)
+    }
+
+    /** Gerätelisten-Frame an die beste Verbindung zu [peerKey]. */
+    fun sendDevicesFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
+        val s = bestSession(peerKey) ?: return false
+        s.send(type, body)
+        return true
     }
 
     fun sendFileFrame(peerKey: String, type: Int, body: ByteArray): Boolean {

@@ -29,6 +29,7 @@ import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.ReceiptEntity
+import eu.threedns.meshup.data.db.ReceiptEnvelopeEntity
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaExport
@@ -145,7 +146,7 @@ class ChatRepository(
         val isNew = conversations.get(key) == null
         val conv = ensureDirectConversation(key)
         // Damit die Gegenseite weiß, wer wir sind, auch bevor wir schreiben.
-        if (existing?.saved != true) outbox.announce(listOf(outbox.introduce(key, viaDirectory)))
+        if (existing?.saved != true) outbox.announce(outbox.introduce(key, viaDirectory))
         if (isNew) applyDefaultTimer(conv.id)
         return conv.id
     }
@@ -167,7 +168,7 @@ class ChatRepository(
         val c = contacts.get(key) ?: return
         contacts.upsert(c.copy(alias = alias?.trim()?.ifBlank { null }?.take(MAX_NAME), saved = true))
         // Umbenennen speichert eine „unbekannte Nummer" – die Gegenseite erfährt es wie beim Hinzufügen.
-        if (!c.saved) outbox.announce(listOf(outbox.introduce(key)))
+        if (!c.saved) outbox.announce(outbox.introduce(key))
     }
 
     suspend fun setBlocked(key: String, blocked: Boolean) {
@@ -178,7 +179,7 @@ class ChatRepository(
     suspend fun setVerified(key: String) {
         val c = contacts.get(key) ?: return
         contacts.upsert(c.copy(verified = true, saved = true))
-        if (!c.saved) outbox.announce(listOf(outbox.introduce(key)))
+        if (!c.saved) outbox.announce(outbox.introduce(key))
     }
 
     /** Wie bei WhatsApp: der Chat bleibt, der Kontakt wird zur „unbekannten Nummer". */
@@ -277,7 +278,7 @@ class ChatRepository(
         polls.upsertVote(PollVoteEntity(messageId, me, Polls.encodeChoices(choices), maxOf(now, (existing?.at ?: 0) + 1)))
         val sender = senderOf(conv) ?: return
         val payload = Payload.Vote(messageId.substringBefore('~'), choices.sorted(), conv.id.takeIf { conv.type == ConversationType.GROUP }, now)
-        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
         outbox.announce(ids)
     }
 
@@ -746,12 +747,15 @@ class ChatRepository(
             return false
         }
         val all = mutableListOf<String>()
+        // Mehrgeräte: weitere Umschläge an Geräte desselben Empfängers – Quittungen gelten je Umschlag.
+        val deviceRows = mutableListOf<ReceiptEnvelopeEntity>()
         val rows = try {
             recipients.map { r ->
                 ensureContact(r)
-                val (main, ids) = outbox.sealWithProfile(r, payload, messageId, sender)
-                all += ids
-                ReceiptEntity(messageId = messageId, recipientKey = r, envelopeId = main)
+                val sealed = outbox.sealWithProfile(r, payload, messageId, sender)
+                all += sealed.all
+                sealed.devices.mapTo(deviceRows) { ReceiptEnvelopeEntity(it, messageId, r) }
+                ReceiptEntity(messageId = messageId, recipientKey = r, envelopeId = sealed.main)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -768,6 +772,7 @@ class ChatRepository(
             return false
         }
         receipts.insertAll(rows)
+        if (deviceRows.isNotEmpty()) receipts.insertDeviceEnvelopes(deviceRows)
         outbox.announce(all)
         return true
     }
@@ -1073,7 +1078,7 @@ class ChatRepository(
         val sender = senderOf(conv) ?: return
         val tag = "${m.id}#loc"
         envelopes.deleteOwnForMessages(listOf(tag))
-        val ids = recipientsOf(conv).map { r -> outbox.seal(r, update, tag, sender, ttlMillis = LIVE_UPDATE_TTL_MS) }
+        val ids = recipientsOf(conv).flatMap { r -> outbox.seal(r, update, tag, sender, ttlMillis = LIVE_UPDATE_TTL_MS) }
         outbox.announce(ids)
     }
 
@@ -1215,7 +1220,7 @@ class ChatRepository(
         val sender = senderOf(conv) ?: return
         // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — die anderen kennen nur die ID.
         val payload = Payload.Reaction(messageId.substringBefore('~'), value, conv.id.takeIf { conv.type == ConversationType.GROUP }, now)
-        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
         outbox.announce(ids)
     }
 
@@ -1259,8 +1264,7 @@ class ChatRepository(
         val conv = conversations.get(m.conversationId) ?: return
         val me = senderOf(conv) ?: return
         // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — der Absender kennt nur die ID.
-        val id = outbox.seal(m.senderKey, Payload.Opened(listOf(m.id.substringBefore('~')), now), sender = me)
-        outbox.announce(listOf(id))
+        outbox.announce(outbox.seal(m.senderKey, Payload.Opened(listOf(m.id.substringBefore('~')), now), sender = me))
     }
 
     /** Medium einer „Einmal ansehen“-Nachricht löschen: nach dem Ansehen bzw. wenn es niemand mehr braucht. */
@@ -1336,7 +1340,7 @@ class ChatRepository(
         val sender = senderOf(conv) ?: return true
         // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — die anderen kennen nur die ID.
         val payload = Payload.Pin(m.id.substringBefore('~'), durationMs.coerceAtLeast(0), conv.id.takeIf { conv.type == ConversationType.GROUP }, at)
-        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
         outbox.announce(ids)
         return true
     }
@@ -1362,7 +1366,7 @@ class ChatRepository(
         addSystemMessage(conversationId, timerText(who = null, ms))
         val sender = senderOf(conv) ?: return
         val payload = Payload.ChatTimer(conversationId.takeIf { conv.type == ConversationType.GROUP }, ms)
-        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
         outbox.announce(ids)
     }
 
@@ -1413,6 +1417,7 @@ class ChatRepository(
         pins.deleteForMessages(ids)
         envelopes.deleteOwnForMessages(ids)
         receipts.deleteForMessages(ids)
+        receipts.deleteDeviceEnvelopes(ids)
         messages.delete(ids)
         deleteUnreferencedMedia(list.flatMap { listOf(it.mediaPath, it.linkImagePath) }, list.mapNotNull { it.broadcastId })
         deleteUnreferencedFiles(list.mapNotNull { it.fileId })
@@ -1479,7 +1484,7 @@ class ChatRepository(
     private suspend fun editSingle(m: MessageEntity, conv: ConversationEntity, text: String, now: Long): Boolean {
         val sender = senderOf(conv) ?: return false
         val payload = Payload.Edit(m.id, text, now)
-        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
         applyEdit(m, text, now)
         outbox.announce(ids)
         return true
@@ -1505,14 +1510,14 @@ class ChatRepository(
                 val sender = senderOf(direct) ?: continue
                 messages.setLink(copy.id, link.url, link.title, link.description, image)
                 val payload = Payload.AddLinkPreview(copy.id, link)
-                outbox.announce(recipientsOf(direct).map { outbox.seal(it, payload, sender = sender) })
+                outbox.announce(recipientsOf(direct).flatMap { outbox.seal(it, payload, sender = sender) })
             }
             return
         }
         val sender = senderOf(conv) ?: return
         applyLinkPreview(m.id, link)
         val payload = Payload.AddLinkPreview(m.id, link)
-        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
         outbox.announce(ids)
     }
 
@@ -1663,6 +1668,7 @@ class ChatRepository(
         val targets = recipientsOf(conv).filter { it !in delivered }
         envelopes.deleteOwnForMessages(listOf(m.id))
         receipts.deleteUndelivered(m.id)
+        receipts.deleteDeviceEnvelopes(listOf(m.id))
         if (targets.isEmpty()) {
             if (delivered.isEmpty()) messages.setStatus(m.id, MessageStatus.READ) else refreshStatus(m.id)
             return Resend.SENT
@@ -1911,7 +1917,7 @@ class ChatRepository(
         val me = selfOf(conv)
         val sender = senderOf(conv) ?: return
         val others = groups.members(groupId).map { it.memberKey }.filter { !identities.isMine(it) }
-        val ids = others.map { outbox.seal(it, Payload.GroupLeave(groupId, now), sender = sender) }
+        val ids = others.flatMap { outbox.seal(it, Payload.GroupLeave(groupId, now), sender = sender) }
         groups.delete(groupId, me)
         conversations.upsert(conv.copy(active = false, inviteSecret = null))
         addSystemMessage(groupId, Strings.get(R.string.data_sys_group_left_you))
@@ -2023,7 +2029,7 @@ class ChatRepository(
             var update = base
             if (r in adminKeys) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
             if (imagesChanged || r in imagesFor) update = update.copy(avatar = avatarBytes, banner = bannerBytes)
-            all += outbox.sealWithProfile(r, update, sender = sender).second
+            all += outbox.sealWithProfile(r, update, sender = sender).all
         }
         outbox.announce(all)
     }

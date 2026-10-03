@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -93,6 +94,7 @@ import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.data.shortIdOf
+import eu.threedns.meshup.devices.DeviceTexts
 import eu.threedns.meshup.ui.chat.TimerDialog
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
@@ -128,6 +130,7 @@ fun ContactInfoScreen(key: String) {
     val peers by container.engine.peers.collectAsStateWithLifecycle()
     val presence by container.engine.presence.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val devices by remember(key) { container.deviceLists.observe(key) }.collectAsStateWithLifecycle(emptyList())
     val link = peers.firstOrNull { it.key == key }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -240,6 +243,10 @@ fun ContactInfoScreen(key: String) {
                 }
                 InfoRow(Icons.Outlined.Lock, stringResource(R.string.contacts_encryption), stringResource(R.string.contacts_encryption_subtitle)) {
                     safetyDialog = true
+                }
+                // Mehrgeräte (Entscheidung 6): Geräte laut geprüfter Geräteliste – nur hier, und nur wenn es eine gibt.
+                if (devices.isNotEmpty()) {
+                    InfoRow(Icons.Outlined.Devices, stringResource(R.string.devices_title), DeviceTexts.summary(devices))
                 }
                 InfoRow(Icons.Outlined.Timer, stringResource(R.string.contacts_disappearing_messages), ChatRepository.timerLabel(conversation?.disappearingMs ?: 0)) {
                     timerDialog = true

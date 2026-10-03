@@ -39,6 +39,15 @@ object FrameType {
     const val DONE = 0x13
     const val PROFILE_REQUEST = 0x20
     const val PROFILE = 0x21
+
+    /**
+     * Mehrgeräte: Bitte um die Geräteliste – wenn das Hello eine neuere Version nennt als die gespeicherte.
+     * Ältere Versionen ignorieren diesen und [DEVICES].
+     */
+    const val DEVICES_REQUEST = 0x22
+
+    /** Die signierte Geräteliste ([eu.threedns.meshup.mesh.protocol.SignedDeviceList]) – nur an Kontakte. */
+    const val DEVICES = 0x23
     const val TYPING = 0x30
     const val PRESENCE = 0x31
     const val CALL_SIGNAL = 0x40

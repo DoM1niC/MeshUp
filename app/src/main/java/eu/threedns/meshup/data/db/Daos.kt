@@ -1018,11 +1018,12 @@ interface DeviceListDao {
     @Query("SELECT deviceKey FROM revoked_devices WHERE accountKey = :account")
     suspend fun revokedOf(account: String): List<String>
 
-    @Query("SELECT deviceKey FROM revoked_devices")
-    suspend fun allRevoked(): List<String>
+    /** Widerrufene Schlüssel, die hier als Gerät ihres Kontos bekannt waren – sie sprechen für niemanden mehr. */
+    @Query("SELECT deviceKey FROM revoked_devices WHERE wasDevice = 1")
+    suspend fun revokedDevices(): List<String>
 
-    /** Wem ein Schlüssel schon gehört – als Gerät oder Widerruf einer Liste. */
-    @Query("SELECT accountKey FROM devices WHERE deviceKey = :key UNION SELECT accountKey FROM revoked_devices WHERE deviceKey = :key LIMIT 1")
+    /** Wem ein Schlüssel schon gehört – als Gerät einer Liste oder als dort widerrufenes Gerät. */
+    @Query("SELECT accountKey FROM devices WHERE deviceKey = :key UNION SELECT accountKey FROM revoked_devices WHERE deviceKey = :key AND wasDevice = 1 LIMIT 1")
     suspend fun ownerOf(key: String): String?
 
     @Upsert

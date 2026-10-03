@@ -183,7 +183,7 @@ class StoryRepository(
     suspend fun delete(id: String) {
         val story = stories.get(id)?.takeIf { it.authorKey == myKey } ?: return
         remove(listOf(story))
-        val ids = recipients().map { outbox.seal(it, Payload.StoryDelete(listOf(id)), messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS) }
+        val ids = recipients().flatMap { outbox.seal(it, Payload.StoryDelete(listOf(id)), messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS) }
         outbox.announce(ids)
     }
 
@@ -196,7 +196,7 @@ class StoryRepository(
         if (!settings.settings.value.readReceipts) return
         val payload = Payload.StoryView(originalId(story), System.currentTimeMillis())
         val ttl = (story.expiresAt - System.currentTimeMillis()).coerceIn(60_000L, Stories.TTL_MS)
-        outbox.announce(listOf(outbox.seal(story.authorKey, payload, messageId = Stories.envelopeTag(story.id), ttlMillis = ttl)))
+        outbox.announce(outbox.seal(story.authorKey, payload, messageId = Stories.envelopeTag(story.id), ttlMillis = ttl))
     }
 
     /**
@@ -215,7 +215,7 @@ class StoryRepository(
             stories.upsertView(StoryViewEntity(id, myKey, old?.viewedAt ?: now, liked, at))
             val ttl = (story.expiresAt - now).coerceIn(60_000L, Stories.TTL_MS)
             val payload = Payload.StoryView(originalId(story), at, liked)
-            outbox.announce(listOf(outbox.seal(story.authorKey, payload, messageId = Stories.envelopeTag(story.id), ttlMillis = ttl)))
+            outbox.announce(outbox.seal(story.authorKey, payload, messageId = Stories.envelopeTag(story.id), ttlMillis = ttl))
         }
     }
 
@@ -231,7 +231,7 @@ class StoryRepository(
     }
 
     private suspend fun distribute(storyId: String, payload: Payload.Story) {
-        val ids = recipients().map { outbox.seal(it, payload, messageId = Stories.envelopeTag(storyId), ttlMillis = Stories.TTL_MS) }
+        val ids = recipients().flatMap { outbox.seal(it, payload, messageId = Stories.envelopeTag(storyId), ttlMillis = Stories.TTL_MS) }
         outbox.announce(ids)
     }
 
@@ -245,9 +245,9 @@ class StoryRepository(
         val ids = stories.byAuthor(myKey)
             .filter { it.expiresAt - now >= MIN_RESEND_MS }
             .sortedBy { it.createdAt }
-            .mapNotNull { s ->
+            .flatMap { s ->
                 val remaining = s.expiresAt - now
-                val payload = payloadOf(s, remaining) ?: return@mapNotNull null
+                val payload = payloadOf(s, remaining) ?: return@flatMap emptyList()
                 outbox.seal(key, payload, messageId = Stories.envelopeTag(s.id), ttlMillis = remaining)
             }
         if (ids.isNotEmpty()) Log.i(TAG, "${ids.size} laufende Status an ${key.take(8)} nachgeliefert")
