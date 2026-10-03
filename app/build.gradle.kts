@@ -56,12 +56,56 @@ val appVersionName: String = providers.environmentVariable("MESHUP_VERSION_NAME"
 // Update in der App: Metadaten der neuesten Nightly (versionCode, APK-Name, Größe, SHA-256).
 val updateUrl = "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.json"
 
+// FCM (Firebase Cloud Messaging) als Ausweg zum Wecken, wenn kein UnifiedPush-Verteiler (ntfy) da ist.
+// Die Angaben kommen aus app/google-services.json (Firebase-Konsole; zum Testen auch eine andere Datei
+// über MESHUP_GOOGLE_SERVICES_JSON=<pfad>). Bewusst ohne das Google-Services-Plugin: Es bricht den Build
+// ab, wenn die Datei fehlt oder darin der Client für die applicationId einer Variante (etwa „.peer“).
+// So baut jede Variante immer – ohne passenden Client bleiben die Felder leer, und FCM ist in dieser
+// Variante schlicht nicht verfügbar. Firebase startet erst nach Einwilligung, von Hand mit
+// FirebaseOptions aus diesen Feldern (push/FcmConfig.kt): kein automatischer Start, keine Analytics.
+data class FirebaseClient(val appId: String, val apiKey: String, val projectId: String, val senderId: String)
+
+val firebaseClients: Map<String, FirebaseClient> = run {
+    val path = providers.environmentVariable("MESHUP_GOOGLE_SERVICES_JSON").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    val file = if (path != null) rootProject.file(path) else project.file("google-services.json")
+    val text = providers.fileContents(objects.fileProperty().fileValue(file)).asText.orNull ?: return@run emptyMap()
+    runCatching {
+        @Suppress("UNCHECKED_CAST")
+        val root = groovy.json.JsonSlurper().parseText(text) as Map<String, Any?>
+        val projectInfo = root["project_info"] as? Map<String, Any?> ?: emptyMap()
+        val projectId = projectInfo["project_id"]?.toString().orEmpty()
+        val senderId = projectInfo["project_number"]?.toString().orEmpty()
+        @Suppress("UNCHECKED_CAST")
+        (root["client"] as? List<Map<String, Any?>>).orEmpty().mapNotNull { client ->
+            val info = client["client_info"] as? Map<String, Any?> ?: return@mapNotNull null
+            val pkg = (info["android_client_info"] as? Map<String, Any?>)?.get("package_name")?.toString() ?: return@mapNotNull null
+            val appId = info["mobilesdk_app_id"]?.toString() ?: return@mapNotNull null
+            val apiKey = (client["api_key"] as? List<Map<String, Any?>>)?.firstOrNull()?.get("current_key")?.toString() ?: return@mapNotNull null
+            pkg to FirebaseClient(appId, apiKey, projectId, senderId)
+        }.toMap()
+    }.onFailure { logger.warn("google-services.json unlesbar – FCM nicht verfügbar: ${it.message}") }
+        .getOrDefault(emptyMap())
+}
+
+/** FCM-Angaben für [applicationId] als BuildConfig-Felder; leer = FCM in dieser Variante nicht verfügbar. */
+fun com.android.build.api.dsl.VariantDimension.fcmFields(applicationId: String) {
+    val client = firebaseClients[applicationId]
+    fun field(name: String, value: String?) =
+        buildConfigField("String", name, "\"${value.orEmpty().replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+    field("FCM_APP_ID", client?.appId)
+    field("FCM_API_KEY", client?.apiKey)
+    field("FCM_PROJECT_ID", client?.projectId)
+    field("FCM_SENDER_ID", client?.senderId)
+}
+
+val baseApplicationId = "eu.threedns.meshup"
+
 android {
     namespace = "eu.threedns.meshup"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "eu.threedns.meshup"
+        applicationId = baseApplicationId
         // 29 = Android 10: ab hier gibt es BLE-L2CAP-Kanäle (CoC), über die
         // der Bluetooth-Transport läuft.
         minSdk = 29
@@ -75,6 +119,10 @@ android {
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
         buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
         buildConfigField("boolean", "SELF_UPDATE", "true")
+        // Weckrufe per FCM sendet der Mesh-Node des Nutzers (relay/src/fcm.js, Caddy reicht /fcm/* weiter):
+        // eigene Push-Adresse = <FCM_GATEWAY>/<FCM-Token>.
+        buildConfigField("String", "FCM_GATEWAY", "\"https://mesh-node1.3xd.eu/fcm\"")
+        fcmFields(baseApplicationId)
     }
 
     signingConfigs {
@@ -103,6 +151,8 @@ android {
             applicationIdSuffix = ".peer"
             manifestPlaceholders["appLabel"] = "MeshUp B"
             matchingFallbacks += "debug"
+            // Eigene App in Firebase („eu.threedns.meshup.peer“); fehlt sie in google-services.json, gibt es hier kein FCM.
+            fcmFields(baseApplicationId + applicationIdSuffix.orEmpty())
         }
         release {
             isMinifyEnabled = true
@@ -203,6 +253,10 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.osmdroid.android)
     implementation(libs.unifiedpush.connector)
+    // Nur Firebase Messaging (zieht die nötigen Play-Dienste-Teile mit); keine Analytics, kein Plugin.
+    // Läuft auch ohne Google-Dienste: Firebase startet erst mit Einwilligung und vorhandenen Play-Diensten.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
 
     // Startbildschirm-Widgets (Material You über GlanceTheme).
     implementation(libs.androidx.glance.appwidget)
@@ -210,6 +264,8 @@ dependencies {
     constraints {
         // Glance zieht WorkManager 2.7.1 – auf die aktuelle Version heben.
         implementation(libs.androidx.work.runtime.ktx)
+        // Die Play-Dienste-Teile von Firebase ziehen Fragment 1.1.0 (Lint: registerForActivityResult braucht ≥ 1.3).
+        implementation(libs.androidx.fragment)
     }
 
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wecken über Firebase Cloud Messaging (Ausweg ohne ntfy): Einrichtung, Hinweis in der Chatliste, Einstellungen. -->
+<resources>
+    <string name="push_fcm_title">Über Google wecken lassen?</string>
+    <string name="push_fcm_text">Damit MeshUp kaum Akku braucht, schläft die App im Hintergrund und wird geweckt, wenn dir jemand schreibt oder dich anruft. Eine Push-App wie ntfy ist nicht installiert – Google kann das übernehmen (Firebase Cloud Messaging).</string>
+    <string name="push_fcm_ntfy_installed">ntfy ist installiert und hat Vorrang. Google springt nur ein, wenn ntfy nicht verfügbar ist.</string>
+    <string name="push_fcm_switch">Firebase Cloud Messaging nutzen</string>
+    <string name="push_fcm_switch_summary">Weckrufe über Google</string>
+    <string name="push_fcm_privacy">Google erfährt nur, dass dein Gerät geweckt wird – nie Inhalte, Absender oder Kontakte. Den Weckruf schickt der Mesh-Node von MeshUp. Jederzeit in den Einstellungen abschaltbar.</string>
+    <string name="push_fcm_next">Weiter</string>
+    <string name="push_fcm_card_title">Push über Google?</string>
+    <string name="push_fcm_card_text">Spart Akku: MeshUp schläft im Hintergrund und wird über Google geweckt. Google sieht nur, dass geweckt wird, nie Inhalte.</string>
+    <string name="push_fcm_card_later">Nicht jetzt</string>
+    <string name="push_fcm_card_enable">Einschalten</string>
+    <string name="push_settings_fcm">Über Google wecken (FCM)</string>
+    <string name="push_settings_fcm_summary">Ausweg, wenn keine Push-App wie ntfy installiert ist. Google sieht nur, dass geweckt wird – nie Inhalte oder Absender.</string>
+    <string name="push_settings_fcm_unavailable">Nicht verfügbar: Auf diesem Gerät fehlen die Google-Play-Dienste</string>
+    <string name="push_settings_fcm_standby">ntfy hat Vorrang – Google springt nur ein, wenn ntfy ausfällt</string>
+    <string name="push_active_fcm">Aktiv über Google (Firebase Cloud Messaging)</string>
+    <string name="push_failed_fcm">Push über Google fehlgeschlagen</string>
+    <string name="push_failed_fcm_summary">Zum Wiederholen tippen – bis dahin läuft der Dienst im Hintergrund</string>
+    <string name="push_no_app_fcm_hint">Oder unten „Über Google wecken“ einschalten.</string>
+    <string name="push_offline">Kein Internet – der Dienst läuft weiter, damit dich Geräte in der Nähe erreichen</string>
+</resources>

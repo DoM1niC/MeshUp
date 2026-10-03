@@ -144,6 +144,8 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
         if (query.isBlank()) item(key = "update") { eu.threedns.meshup.ui.update.UpdateBanner() }
         // Einmal fragen, ob die Telefonnummer verknüpft werden soll (nur mit SIM-Karte).
         if (query.isBlank()) item(key = "discovery") { eu.threedns.meshup.ui.discovery.DiscoveryCard() }
+        // Einmal fragen, ob ohne ntfy über Google (FCM) geweckt werden darf (nur mit Play-Diensten).
+        if (query.isBlank()) item(key = "fcm") { eu.threedns.meshup.ui.push.FcmCard() }
         if (chats.isEmpty()) {
             item(key = "empty") { EmptyChats { nav.open(AddContact()) } }
         }

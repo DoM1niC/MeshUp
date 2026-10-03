@@ -92,8 +92,15 @@ data class AppSettings(
     val meshNodes: Set<String> = setOf(RelayTransport.DEFAULT_NODE),
     /** Im Hintergrund über Push (UnifiedPush, z. B. ntfy) wecken lassen statt Dauer-Dienst. */
     val pushEnabled: Boolean = true,
-    /** Eigene Push-Adresse vom Verteiler; geht über das Profil an Kontakte. */
+    /** Eigene Push-Adresse vom Verteiler (bzw. über FCM); geht über das Profil an Kontakte. */
     val pushEndpoint: String? = null,
+    /**
+     * Einwilligung: ohne ntfy über Firebase Cloud Messaging (Google) wecken lassen. Google sieht nur, dass
+     * geweckt wird. Aus, bis man zustimmt (Einrichtung, Karte in der Chatliste, Einstellungen).
+     */
+    val fcmEnabled: Boolean = false,
+    /** Schon einmal nach FCM gefragt (Einrichtung oder Karte in der Chatliste). */
+    val fcmAsked: Boolean = false,
     /** Wer meinen Status sieht: [StoryPrivacy]; dazu die Ausnahmen bzw. die Auswahl. */
     val storyPrivacy: Int = StoryPrivacy.CONTACTS,
     val storyExcept: Set<String> = emptySet(),
@@ -235,6 +242,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val meshNodes = stringSetPreferencesKey("mesh_nodes")
         val pushEnabled = booleanPreferencesKey("push_enabled")
         val pushEndpoint = stringPreferencesKey("push_endpoint")
+        val fcmEnabled = booleanPreferencesKey("fcm_enabled")
+        val fcmAsked = booleanPreferencesKey("fcm_asked")
+        val fcmTokenHeld = booleanPreferencesKey("fcm_token_held")
         val storyPrivacy = intPreferencesKey("story_privacy")
         val storyExcept = stringSetPreferencesKey("story_except")
         val storyOnly = stringSetPreferencesKey("story_only")
@@ -312,6 +322,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         meshNodes = this[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE),
         pushEnabled = this[Keys.pushEnabled] ?: true,
         pushEndpoint = this[Keys.pushEndpoint],
+        fcmEnabled = this[Keys.fcmEnabled] ?: false,
+        fcmAsked = this[Keys.fcmAsked] ?: false,
         storyPrivacy = this[Keys.storyPrivacy] ?: StoryPrivacy.CONTACTS,
         storyExcept = this[Keys.storyExcept] ?: emptySet(),
         storyOnly = this[Keys.storyOnly] ?: emptySet(),
@@ -513,6 +525,18 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         setOrRemove(it, Keys.pushEndpoint, url)
         bumpProfile(it)
     }
+
+    /** FCM erlauben bzw. widerrufen; beantwortet zugleich die Frage danach. */
+    suspend fun setFcmEnabled(v: Boolean) = edit {
+        it[Keys.fcmEnabled] = v
+        it[Keys.fcmAsked] = true
+    }
+
+    suspend fun setFcmAsked() = edit { it[Keys.fcmAsked] = true }
+
+    /** Gibt es ein FCM-Token, das beim Widerruf gelöscht werden muss? Nicht Teil von [settings]. */
+    suspend fun fcmTokenHeld(): Boolean = store.data.first()[Keys.fcmTokenHeld] ?: false
+    suspend fun setFcmTokenHeld(v: Boolean) = edit { it[Keys.fcmTokenHeld] = v }
     suspend fun setNotifications(v: Boolean) = edit { it[Keys.notifications] = v }
     suspend fun setTheme(v: Int) = edit { it[Keys.theme] = v }
     suspend fun setAccentColor(v: Int) = edit { it[Keys.accent] = v }

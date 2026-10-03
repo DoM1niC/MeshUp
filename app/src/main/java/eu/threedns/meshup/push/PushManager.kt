@@ -2,9 +2,11 @@ package eu.threedns.meshup.push
 
 import android.app.Application
 import android.util.Log
+import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.mesh.MeshEngine
+import eu.threedns.meshup.push.PushRoute.Via
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -17,6 +19,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.unifiedpush.android.connector.UnifiedPush
 import java.io.IOException
@@ -25,12 +29,16 @@ import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Wecken per Push (UnifiedPush, etwa mit der App ntfy und dem Server push-gateway.messenger.3dns.eu):
- * Statt eines Dauer-Dienstes schläft MeshUp im Hintergrund. Wer einem schlafenden Kontakt etwas
- * schicken will, sendet an dessen Push-Adresse einen inhaltslosen Weckruf; das Gerät wacht kurz auf,
- * verbindet sich (etwa über einen Mesh-Node) und holt die Nachricht ab. Der Push-Server sieht nur,
- * dass jemand weckt – keine Inhalte, keine Absender. Die eigene Adresse geht nur über das
- * verschlüsselte Profil an Kontakte.
+ * Wecken per Push statt eines Dauer-Dienstes: MeshUp schläft im Hintergrund. Wer einem schlafenden Kontakt
+ * etwas schicken will, sendet an dessen Push-Adresse einen inhaltslosen Weckruf; das Gerät wacht kurz auf,
+ * verbindet sich (etwa über einen Mesh-Node) und holt die Nachricht ab. Der Push-Dienst sieht nur, dass
+ * jemand weckt – keine Inhalte, keine Absender. Die eigene Adresse geht nur über das verschlüsselte Profil
+ * an Kontakte.
+ *
+ * Zwei Wege, Rangfolge siehe [PushRoute]: UnifiedPush (etwa die App ntfy mit dem Server
+ * push-gateway.messenger.3dns.eu) vor Firebase Cloud Messaging. FCM nur mit Einwilligung und mit
+ * Google-Play-Diensten (oder microG); die Adresse ist dann <FCM_GATEWAY>/<Token>, den Weckruf an Google
+ * schickt der Mesh-Node des Nutzers (relay/src/fcm.js). Senden ist für beide Wege gleich (POST an die Adresse).
  */
 class PushManager(
     private val app: Application,
@@ -41,11 +49,48 @@ class PushManager(
 ) {
     enum class Status { OFF, NO_DISTRIBUTOR, CHOOSE_DISTRIBUTOR, REGISTERING, ACTIVE, FAILED }
 
-    private val _status = MutableStateFlow(Status.OFF)
-    val status: StateFlow<Status> = _status.asStateFlow()
+    /** Stand der Einrichtung und der Weg, über den geweckt wird (aktiv über ntfy, aktiv über FCM, aus …). */
+    data class State(val status: Status, val via: Via = Via.NONE)
+
+    private val _state = MutableStateFlow(State(Status.OFF))
+    val state: StateFlow<State> = _state.asStateFlow()
 
     /** Wird beim Weckruf aufgerufen (siehe MeshController). */
     var onWake: (() -> Unit)? = null
+
+    // ---------------------------------------------------------------- FCM
+
+    private val firebase = FirebaseFcmBackend(app)
+    private val simulated by lazy { SimulatedFcmBackend(app) }
+
+    /** Echtes FCM – oder in Debug-Builds die Nachstellung per adb (FcmDebugReceiver). */
+    private val fcmBackend: FcmBackend
+        get() = if (BuildConfig.DEBUG && FcmDebug.simulated(app)) simulated else firebase
+
+    private val fcm = FcmRegistration(
+        backend = { fcmBackend },
+        gateway = FcmConfig.GATEWAY,
+        held = { settings.fcmTokenHeld() },
+        setHeld = { settings.setFcmTokenHeld(it) },
+    )
+
+    /** FCM für diese Variante eingerichtet (google-services.json mit passendem Client)? */
+    fun fcmConfigured(): Boolean = fcmBackend.configured
+
+    /** Eingerichtet und Play-Dienste (bzw. microG) da – nur dann fragt und schaltet die App. */
+    fun fcmAvailable(): Boolean = fcmBackend.available()
+
+    /** Kommt die eigene Adresse gerade über FCM? */
+    fun viaFcm(): Boolean = fcm.isAddress(settings.settings.value.pushEndpoint)
+
+    /** Die Anmeldung beim Verteiler schlug fehl – FCM springt ein, bis ntfy wieder eine Adresse liefert. */
+    @Volatile
+    private var unifiedPushFailed = false
+
+    /** Adresse ändern und Kontakten mitteilen – nacheinander, damit sich ntfy und FCM nicht überholen. */
+    private val endpointLock = Mutex()
+
+    // ---------------------------------------------------------------- Kontakte wecken
 
     /** Push-Adressen der Kontakte – für Weckrufe ohne Datenbankzugriff. */
     private val endpoints: StateFlow<Map<String, String>> = db.contacts().observePushEndpoints()
@@ -71,7 +116,7 @@ class PushManager(
     var lastWakeSentAt = 0L
         private set
 
-    /** Push für den Hintergrund nutzbar: eingeschaltet, im Hintergrund erreichbar und eine Adresse vom Verteiler. */
+    /** Push für den Hintergrund nutzbar: eingeschaltet, im Hintergrund erreichbar und eine Adresse (ntfy oder FCM). */
     val active: Boolean get() = settings.settings.value.advertisedPushEndpoint != null
 
     /** Wartet noch etwas auf Kontakte, die wir eben geweckt haben? */
@@ -80,7 +125,7 @@ class PushManager(
 
     fun start() {
         scope.launch {
-            settings.settings.map { it.pushEnabled to it.onboarded }.distinctUntilChanged().collect { sync() }
+            settings.settings.map { Triple(it.pushEnabled, it.onboarded, it.fcmEnabled) }.distinctUntilChanged().collect { sync() }
         }
         scope.launch { sleepers.collect { keys -> keys.forEach { maybeWake(it) } } }
         scope.launch {
@@ -93,28 +138,43 @@ class PushManager(
 
     // ---------------------------------------------------------------- Registrierung
 
-    /** Beim Start, beim Öffnen der App und nach Änderungen: beim Verteiler (neu) anmelden. */
-    fun sync() {
+    /**
+     * Beim Start, beim Öffnen der App und nach Änderungen: Weg wählen und (neu) anmelden. [retryUnifiedPush]:
+     * beim Verteiler erneut anmelden (nicht direkt nach einem Fehlschlag, sonst ginge das endlos im Kreis).
+     */
+    fun sync(retryUnifiedPush: Boolean = true) {
         val s = settings.settings.value
         if (!s.onboarded) return
         if (!s.pushEnabled) {
             if (UnifiedPush.getSavedDistributor(app) != null) runCatching { UnifiedPush.unregister(app, INSTANCE) }
-            _status.value = Status.OFF
-            clearEndpoint()
+            _state.value = State(Status.OFF)
+            stopFcm()
+            replaceEndpoint(null)
             return
         }
-        if (UnifiedPush.getAckDistributor(app) != null || UnifiedPush.getSavedDistributor(app) != null) {
-            register()
-            return
-        }
+        val current = currentDistributor()
         val all = distributors()
-        when (all.size) {
-            0 -> {
-                _status.value = Status.NO_DISTRIBUTOR
-                clearEndpoint()
+        val unifiedPush = current != null || all.isNotEmpty()
+        when (PushRoute.choose(unifiedPush, unifiedPushFailed, s.fcmEnabled, fcmAvailable())) {
+            Via.UNIFIED_PUSH -> {
+                // Ein FCM-Token bleibt nur, solange seine Adresse noch gilt – onNewEndpoint räumt dann auf.
+                if (!fcm.isAddress(s.pushEndpoint)) stopFcm()
+                when {
+                    current != null -> if (retryUnifiedPush) register() else _state.value = State(Status.FAILED, Via.UNIFIED_PUSH)
+                    all.size == 1 -> choose(all.single())
+                    else -> _state.value = State(Status.CHOOSE_DISTRIBUTOR, Via.UNIFIED_PUSH)
+                }
             }
-            1 -> choose(all.single())
-            else -> _status.value = Status.CHOOSE_DISTRIBUTOR
+            Via.FCM -> {
+                startFcm()
+                // ntfy installiert, aber die Anmeldung schlug fehl: leise weiter versuchen; klappt es, hat ntfy Vorrang.
+                if (current != null && retryUnifiedPush) runCatching { UnifiedPush.register(app, INSTANCE, MESSAGE_FOR_DISTRIBUTOR) }
+            }
+            Via.NONE -> {
+                _state.value = State(Status.NO_DISTRIBUTOR)
+                stopFcm()
+                replaceEndpoint(null)
+            }
         }
     }
 
@@ -131,52 +191,149 @@ class PushManager(
     fun currentDistributor(): String? = UnifiedPush.getAckDistributor(app) ?: UnifiedPush.getSavedDistributor(app)
 
     fun choose(pkg: String) {
+        unifiedPushFailed = false
         UnifiedPush.saveDistributor(app, pkg)
         register()
     }
 
+    /** Von Hand erneut versuchen (Tippen auf „fehlgeschlagen“). */
+    fun retry() {
+        unifiedPushFailed = false
+        sync()
+    }
+
     private fun register() {
-        _status.value = if (settings.settings.value.pushEndpoint != null) Status.ACTIVE else Status.REGISTERING
+        val endpoint = settings.settings.value.pushEndpoint
+        _state.value = State(if (endpoint != null && !fcm.isAddress(endpoint)) Status.ACTIVE else Status.REGISTERING, Via.UNIFIED_PUSH)
         runCatching { UnifiedPush.register(app, INSTANCE, MESSAGE_FOR_DISTRIBUTOR) }
             .onFailure {
                 Log.w(TAG, "Anmeldung beim Verteiler", it)
-                _status.value = Status.FAILED
+                onRegistrationFailed(it.message ?: "Fehler")
             }
     }
 
-    private fun clearEndpoint() {
-        if (settings.settings.value.pushEndpoint == null) return
+    /**
+     * Eigene Adresse setzen bzw. löschen (null) und Kontakten mitteilen – direkt verbundenen sofort, den
+     * anderen mit der nächsten Nachricht. [onlyIf] prüft die bisherige Adresse (unter der Sperre).
+     */
+    private fun replaceEndpoint(url: String?, onlyIf: (String?) -> Boolean = { true }) {
+        scope.launch { replaceEndpointNow(url, onlyIf) }
+    }
+
+    private suspend fun replaceEndpointNow(url: String?, onlyIf: (String?) -> Boolean = { true }): Boolean = endpointLock.withLock {
+        val old = settings.settings.value.pushEndpoint
+        if (old == url || !onlyIf(old)) return@withLock false
+        settings.setPushEndpoint(url)
+        engine.broadcastProfile()
+        true
+    }
+
+    // ---------------------------------------------------------------- FCM: an, aus, Ereignisse
+
+    /** Soll gerade FCM wecken? (oder gilt die FCM-Adresse noch, bis ntfy eine liefert) */
+    private fun fcmWanted(): Boolean {
+        val s = settings.settings.value
+        if (!s.onboarded || !s.pushEnabled || !s.fcmEnabled || !fcmAvailable()) return false
+        val unifiedPush = currentDistributor() != null || distributors().isNotEmpty()
+        val via = PushRoute.choose(unifiedPush, unifiedPushFailed, true, true)
+        return via == Via.FCM || fcm.isAddress(s.pushEndpoint)
+    }
+
+    private fun startFcm() {
+        val active = fcm.isAddress(settings.settings.value.pushEndpoint)
+        _state.value = State(if (active) Status.ACTIVE else Status.REGISTERING, Via.FCM)
         scope.launch {
-            settings.setPushEndpoint(null)
-            engine.broadcastProfile()
+            when (val result = fcm.start()) {
+                is FcmRegistration.Result.Ok -> {
+                    // Inzwischen widerrufen oder ntfy da? Dann gleich wieder weg mit dem Token.
+                    if (!fcmWanted()) {
+                        fcm.stop()
+                        return@launch
+                    }
+                    replaceEndpointNow(result.address)
+                    if (_state.value.via == Via.FCM) _state.value = State(Status.ACTIVE, Via.FCM)
+                    Log.i(TAG, "Push aktiv über FCM")
+                }
+                is FcmRegistration.Result.Failed -> {
+                    // Etwa ohne Netz beim Start (die alte Adresse bleibt dann) oder microG ohne Cloud Messaging.
+                    Log.w(TAG, "FCM-Token nicht erhalten: ${result.reason}")
+                    if (_state.value.via == Via.FCM && !fcm.isAddress(settings.settings.value.pushEndpoint)) {
+                        _state.value = State(Status.FAILED, Via.FCM)
+                    }
+                }
+            }
         }
     }
 
-    // ---------------------------------------------------------------- Ereignisse vom Verteiler
+    /** FCM aus: Token löschen (falls eins da ist), automatische Erneuerung aus; die Adresse ändert [sync]. */
+    private fun stopFcm() {
+        scope.launch {
+            if (!fcm.stop()) Log.w(TAG, "FCM-Token nicht gelöscht – nächster Versuch beim nächsten Abgleich")
+        }
+    }
+
+    /** Neues Token von FCM (auch nach einer Erneuerung durch Google). */
+    fun onFcmToken(token: String) {
+        scope.launch {
+            if (!fcmWanted()) {
+                // Ohne Einwilligung oder mit ntfy: kein Token behalten.
+                fcm.stop(force = true)
+                return@launch
+            }
+            val address = fcm.onNewToken(token)
+            if (address == null) {
+                Log.w(TAG, "FCM-Token unbrauchbar")
+                return@launch
+            }
+            if (replaceEndpointNow(address)) Log.i(TAG, "Neue FCM-Adresse an Kontakte verteilt")
+            if (_state.value.via == Via.FCM) _state.value = State(Status.ACTIVE, Via.FCM)
+        }
+    }
+
+    /** Weckruf über FCM ({t: "wake"}, siehe MeshFcmService). */
+    fun onFcmMessage() {
+        if (!settings.settings.value.fcmEnabled) {
+            Log.i(TAG, "FCM-Weckruf ohne Einwilligung – Token wird gelöscht")
+            scope.launch { fcm.stop(force = true) }
+            return
+        }
+        onMessage()
+    }
+
+    // ---------------------------------------------------------------- Ereignisse vom Verteiler (UnifiedPush)
 
     fun onNewEndpoint(url: String) {
         val valid = validEndpoint(url)
         if (valid == null) {
             Log.w(TAG, "Push-Adresse ohne https wird nicht genutzt")
-            _status.value = Status.FAILED
+            onRegistrationFailed("ungültige Adresse")
             return
         }
+        unifiedPushFailed = false
         scope.launch {
-            settings.setPushEndpoint(valid)
-            _status.value = Status.ACTIVE
-            // Direkt verbundene Kontakte sofort, die anderen mit der nächsten Nachricht.
-            engine.broadcastProfile()
+            replaceEndpointNow(valid)
+            _state.value = State(Status.ACTIVE, Via.UNIFIED_PUSH)
+            // ntfy hat Vorrang: ein FCM-Token wird nicht mehr gebraucht.
+            fcm.stop()
         }
     }
 
     fun onUnregistered() {
-        _status.value = if (settings.settings.value.pushEnabled) Status.FAILED else Status.OFF
-        clearEndpoint()
+        // Die Adresse des Verteilers gilt nicht mehr; eine FCM-Adresse bleibt.
+        replaceEndpoint(null) { it != null && !fcm.isAddress(it) }
+        if (!settings.settings.value.pushEnabled) {
+            _state.value = State(Status.OFF)
+            return
+        }
+        unifiedPushFailed = true
+        sync(retryUnifiedPush = false)
     }
 
     fun onRegistrationFailed(reason: String) {
         Log.w(TAG, "Verteiler lehnt ab: $reason")
-        _status.value = Status.FAILED
+        unifiedPushFailed = true
+        // Mit FCM als Ausweg weiter; sonst „fehlgeschlagen“ (erneut beim nächsten Öffnen oder per Tippen).
+        sync(retryUnifiedPush = false)
     }
 
     fun onMessage() {
@@ -222,7 +379,7 @@ class PushManager(
             conn.instanceFollowRedirects = false
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/octet-stream")
-            // Web-Push-Angaben: zustellen, solange es sich lohnt, und dringend.
+            // Web-Push-Angaben: zustellen, solange es sich lohnt, und dringend (über FCM: android.priority HIGH).
             conn.setRequestProperty("TTL", TTL_SECONDS.toString())
             conn.setRequestProperty("Urgency", "high")
             conn.outputStream.use { it.write(WAKE_BODY) }
@@ -234,7 +391,7 @@ class PushManager(
                     true
                 }
                 404, 410 -> {
-                    // Adresse gibt es nicht mehr; der Kontakt schickt mit seinem Profil eine neue.
+                    // Adresse gibt es nicht mehr (bei FCM: Token abgemeldet); der Kontakt schickt mit seinem Profil eine neue.
                     db.contacts().setPushEndpoint(key, null)
                     false
                 }
@@ -266,7 +423,10 @@ class PushManager(
         /** Abstände zwischen wiederholten Weckrufen an denselben Kontakt. */
         private val BACKOFF_MS = longArrayOf(2 * 60_000L, 5 * 60_000L, 15 * 60_000L, 30 * 60_000L, 60 * 60_000L)
 
-        /** Nur https-Adressen mit richtigem Hostnamen – sonst könnte ein Kontakt Anfragen ins eigene Netz lenken. */
+        /**
+         * Nur https-Adressen mit richtigem Hostnamen – sonst könnte ein Kontakt Anfragen ins eigene Netz lenken.
+         * FCM-Adressen des Mesh-Nodes (https://mesh-node1.3xd.eu/fcm/<token>) erfüllen das wie jede andere.
+         */
         fun validEndpoint(url: String?): String? {
             if (url == null || url.length > 512) return null
             val uri = runCatching { URI(url) }.getOrNull() ?: return null

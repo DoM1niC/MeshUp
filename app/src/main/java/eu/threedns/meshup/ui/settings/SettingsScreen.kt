@@ -506,7 +506,7 @@ private fun ConnectionsPage() {
             onDismiss = { addNode = false },
         )
     }
-    val pushStatus by container.push.status.collectAsStateWithLifecycle()
+    val pushState by container.push.state.collectAsStateWithLifecycle()
     val pushActive = settings.advertisedPushEndpoint != null
     SwitchRow(
         Icons.Outlined.Sync,
@@ -522,7 +522,13 @@ private fun ConnectionsPage() {
     SwitchRow(Icons.Outlined.NotificationsActive, stringResource(R.string.settings_push), stringResource(R.string.settings_push_summary), settings.pushEnabled) {
         scope.launch { s.setPushEnabled(it) }
     }
-    if (settings.pushEnabled) PushStatusRows(pushStatus)
+    if (settings.pushEnabled) {
+        PushStatusRows(pushState)
+        // Ohne Internet weckt kein Push: dann läuft der Dienst weiter (MeshController/SleepPolicy).
+        val online by container.internet.online.collectAsStateWithLifecycle()
+        if (pushActive && !online) IndentedText(stringResource(R.string.push_offline), MaterialTheme.colorScheme.onSurfaceVariant)
+        eu.threedns.meshup.ui.push.FcmSwitchRow()
+    }
     val power = context.getSystemService(PowerManager::class.java)
     if (power != null && !power.isIgnoringBatteryOptimizations(context.packageName)) {
         ClickRow(Icons.Outlined.BatteryAlert, stringResource(R.string.settings_battery), stringResource(R.string.settings_battery_summary)) {
@@ -531,9 +537,11 @@ private fun ConnectionsPage() {
     }
 }
 
-/** Stand der Push-Einrichtung unter dem Schalter: aktiv, Auswahl, fehlende App, Server für ntfy. */
+/** Stand der Push-Einrichtung unter dem Schalter: aktiv über ntfy bzw. FCM, Auswahl, fehlende App, Server für ntfy. */
 @Composable
-private fun PushStatusRows(status: PushManager.Status) {
+private fun PushStatusRows(state: PushManager.State) {
+    val status = state.status
+    val fcm = state.via == eu.threedns.meshup.push.PushRoute.Via.FCM
     val container = LocalContainer.current
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -542,19 +550,29 @@ private fun PushStatusRows(status: PushManager.Status) {
     val server = PushManager.DEFAULT_SERVER
     val serverHost = server.removePrefix("https://")
     when (status) {
-        PushManager.Status.ACTIVE -> {
+        PushManager.Status.ACTIVE -> if (fcm) {
+            IndentedText(stringResource(R.string.push_active_fcm), MeshTheme.chat.online)
+        } else {
             val label = container.push.currentDistributor()?.let { container.push.distributorLabel(it) } ?: "UnifiedPush"
             IndentedText(stringResource(R.string.settings_push_active, label), MeshTheme.chat.online)
         }
         PushManager.Status.REGISTERING, PushManager.Status.OFF -> IndentedText(stringResource(R.string.settings_push_registering), MaterialTheme.colorScheme.onSurfaceVariant)
-        PushManager.Status.FAILED -> ClickRow(Icons.Outlined.ErrorOutline, stringResource(R.string.settings_push_failed), stringResource(R.string.settings_push_failed_summary)) {
-            container.push.sync()
+        PushManager.Status.FAILED -> if (fcm) {
+            ClickRow(Icons.Outlined.ErrorOutline, stringResource(R.string.push_failed_fcm), stringResource(R.string.push_failed_fcm_summary)) {
+                container.push.retry()
+            }
+        } else {
+            ClickRow(Icons.Outlined.ErrorOutline, stringResource(R.string.settings_push_failed), stringResource(R.string.settings_push_failed_summary)) {
+                container.push.retry()
+            }
         }
         PushManager.Status.CHOOSE_DISTRIBUTOR -> ClickRow(Icons.Outlined.Apps, stringResource(R.string.settings_push_choose), stringResource(R.string.settings_push_choose_summary)) {
             choose = true
         }
         PushManager.Status.NO_DISTRIBUTOR -> {
             IndentedText(stringResource(R.string.settings_push_no_app, serverHost), MaterialTheme.colorScheme.onSurfaceVariant)
+            // FCM wäre da, ist aber nicht eingeschaltet: auf den Schalter darunter hinweisen.
+            if (container.push.fcmAvailable()) IndentedText(stringResource(R.string.push_no_app_fcm_hint), MaterialTheme.colorScheme.onSurfaceVariant)
             ClickRow(Icons.Outlined.Download, stringResource(R.string.settings_push_install), stringResource(R.string.settings_push_install_summary)) {
                 val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${PushManager.NTFY_PACKAGE}"))
                 runCatching { context.startActivity(market) }.onFailure {
@@ -563,8 +581,8 @@ private fun PushStatusRows(status: PushManager.Status) {
             }
         }
     }
-    // Der Server lässt sich nur in der Push-App einstellen (ntfy: Einstellungen > Standardserver).
-    if (status != PushManager.Status.ACTIVE || container.push.currentDistributor() == PushManager.NTFY_PACKAGE) {
+    // Der Server lässt sich nur in der Push-App einstellen (ntfy: Einstellungen > Standardserver); mit FCM unnötig.
+    if (!fcm && (status != PushManager.Status.ACTIVE || container.push.currentDistributor() == PushManager.NTFY_PACKAGE)) {
         val copied = stringResource(R.string.settings_push_server)
         ClickRow(Icons.Outlined.Dns, stringResource(R.string.settings_push_server), server) {
             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(copied, server))) }

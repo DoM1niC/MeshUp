@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nur Debug-Builds: Klartext zum eigenen Rechner (siehe network_security_config_debug.xml). -->
+<!-- Nur Debug-Builds: Klartext zum eigenen Rechner (siehe network_security_config_debug.xml) und die
+     FCM-Nachstellung per adb (FcmDebugReceiver). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/network_security_config_debug" />
+    <application android:networkSecurityConfig="@xml/network_security_config_debug">
+        <!-- Nur adb (die Shell hat DUMP, normale Apps nicht) – FCM ohne Firebase-Projekt nachstellen. -->
+        <receiver
+            android:name=".push.FcmDebugReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="eu.threedns.meshup.debug.FCM" />
+            </intent-filter>
+        </receiver>
+    </application>
 </manifest>

@@ -76,11 +76,15 @@ import kotlinx.coroutines.launch
 /** Schritte der Einrichtung; die Berechtigungen bleiben 2 (dorthin springt die Wiederherstellung). */
 private const val STEP_PERMISSIONS = 2
 private const val STEP_DISCOVERY = 3
+private const val STEP_PUSH = 4
 
 @Composable
 fun OnboardingScreen(startStep: Int = 0) {
     var step by rememberSaveable { mutableIntStateOf(startStep) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Wecken über Google (FCM) nur anbieten, wo es geht: eingerichtet und mit Play-Diensten bzw. microG.
+    val container = LocalContainer.current
+    val beforePermissions = remember { if (container.push.fcmAvailable()) STEP_PUSH else STEP_PERMISSIONS }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) { Box(
         Modifier
             .fillMaxSize()
@@ -91,8 +95,9 @@ fun OnboardingScreen(startStep: Int = 0) {
         when (step) {
             0 -> Welcome { step = 1 }
             // Mit SIM-Karte einmal fragen, ob die Nummer verknüpft werden soll.
-            1 -> ProfileStep { step = if (PhoneInfo.simReady(context)) STEP_DISCOVERY else STEP_PERMISSIONS }
-            STEP_DISCOVERY -> DiscoveryStep { step = STEP_PERMISSIONS }
+            1 -> ProfileStep { step = if (PhoneInfo.simReady(context)) STEP_DISCOVERY else beforePermissions }
+            STEP_DISCOVERY -> DiscoveryStep { step = beforePermissions }
+            STEP_PUSH -> eu.threedns.meshup.ui.push.FcmConsentStep { step = STEP_PERMISSIONS }
             else -> PermissionStep()
         }
     } }

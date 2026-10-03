@@ -28,24 +28,32 @@ import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.MeshService
+import eu.threedns.meshup.mesh.SleepPolicy
 import eu.threedns.meshup.mesh.TransportKind
+import eu.threedns.meshup.mesh.TransportState
 import eu.threedns.meshup.mesh.transport.BleTransport
+import eu.threedns.meshup.mesh.transport.InternetState
 import eu.threedns.meshup.mesh.transport.RelayTransport
 import eu.threedns.meshup.mesh.transport.defaultNetworkChanges
 import eu.threedns.meshup.mesh.transport.TcpTransport
 import eu.threedns.meshup.notifications.Notifier
+import eu.threedns.meshup.push.NetworkWake
 import eu.threedns.meshup.push.PushManager
+import eu.threedns.meshup.push.WakeAlarm
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import eu.threedns.meshup.desktop.DesktopBridge
 
 /** Handgemachte Abhängigkeiten — überschaubar genug ohne DI-Framework. */
@@ -189,8 +197,11 @@ class AppContainer(val app: Application) {
     /** Freiwilliges Verzeichnis der Mesh-Nodes: über Telefonnummer/E-Mail finden und gefunden werden. */
     val discovery = eu.threedns.meshup.discovery.Discovery(app, settings, relay, repository, appScope, mayRegister = local.isPrimary)
 
-    /** Wecken per Push (UnifiedPush/ntfy) statt Dauer-Dienst im Hintergrund. */
+    /** Wecken per Push (UnifiedPush/ntfy, sonst FCM) statt Dauer-Dienst im Hintergrund. */
     val push = PushManager(app, settings, db, engine, appScope)
+
+    /** Internet (von Android geprüft) auf dem Standardnetz – ohne darf die Engine im Push-Modus nicht schlafen. */
+    val internet = InternetState(app)
 
     val voicePlayer = VoicePlayer(app)
     val voiceSession = VoiceMediaSession(app, voicePlayer, repository, settings)
@@ -250,6 +261,7 @@ class AppContainer(val app: Application) {
         }
         push.onWake = { controller.onPushWake() }
         push.start()
+        controller.start()
         appScope.launch {
             settings.settings
                 .map { listOf(it.lanEnabled, it.bluetoothEnabled, it.relayEnabled, it.meshNodesEnabled) }
@@ -318,10 +330,17 @@ class AppContainer(val app: Application) {
 
 /**
  * Wann die Engine läuft: im Vordergrund immer. Im Hintergrund entweder dauerhaft (Vordergrunddienst)
- * oder – wenn Push eingerichtet ist – nur kurz: nach dem Schließen, nach einem Weckruf und solange
- * etwas läuft (Anruf, Live-Standort, Dateiübertragung, eben geweckte Kontakte, verbundener Computer).
- * Auch ohne „Im Hintergrund erreichbar“ bleibt sie wach, solange ein Computer verbunden ist – sonst
- * wäre er beim Ausschalten des Bildschirms weg.
+ * oder – wenn Push eingerichtet ist (ntfy oder FCM) – nur kurz: nach dem Schließen, nach einem Weckruf
+ * und solange etwas läuft (Anruf, Funkgerät, Notruf, Live-Standort, Dateiübertragung, eben geweckte
+ * Kontakte, verbundener Computer). Auch ohne „Im Hintergrund erreichbar“ bleibt sie wach, solange ein
+ * Computer verbunden ist – sonst wäre er beim Ausschalten des Bildschirms weg.
+ *
+ * Push schont den Akku nur, wenn ein Weckruf ankommen kann: Ohne Internet oder ohne Mesh-Node schläft
+ * die Engine nicht ein, der Vordergrunddienst läuft ganz normal (Geräte in der Nähe erreichen uns über
+ * WLAN und Bluetooth). Geschlafen wird erst wieder, wenn beides eine Weile stabil da ist – die Regeln
+ * stehen in [SleepPolicy]. Fällt das Internet weg, während die Engine schon schläft, weckt sie
+ * [onInternetLost] bzw. [onNetworkAppeared] – soweit Android einer schlafenden App das meldet, siehe
+ * push/BackgroundWake.kt.
  */
 class MeshController(private val c: AppContainer) {
     @Volatile
@@ -331,10 +350,41 @@ class MeshController(private val c: AppContainer) {
     private var awakeUntil = 0L
     private var sleepJob: Job? = null
 
+    /** Engine aus (im Push-Modus: schlafend, bis ein Weckruf oder Netzverlust kommt) – auch in einem frisch gestarteten Prozess. */
+    private val asleep: Boolean get() = !c.engine.running
+
+    private val reachability = SleepPolicy.Reachability()
+    private var offlineJob: Job? = null
+
+    @Volatile
+    private var lastReason: SleepPolicy.Reason? = null
+
     private val pushMode: Boolean get() = c.push.active
 
     /** Schläft die Engine im Hintergrund, sobald nichts mehr läuft (Push-Modus oder ohne Hintergrund)? */
     private val sleepsInBackground: Boolean get() = pushMode || !c.settings.settings.value.runInBackground
+
+    /** Internet und Mesh-Node verfolgen (Hysterese) und den Netz-Rückruf an den Push-Modus koppeln. */
+    fun start() {
+        c.appScope.launch {
+            combine(
+                c.internet.online,
+                c.relay.state,
+                c.settings.settings.map { it.meshNodesEnabled && it.meshNodes.isNotEmpty() }.distinctUntilChanged(),
+            ) { online, relay, nodeNeeded ->
+                online to (!nodeNeeded || relay is TransportState.Active)
+            }.distinctUntilChanged().collect { (online, node) ->
+                reachability.update(online && node, System.currentTimeMillis())
+                if (online) offlineJob?.cancel() else confirmOffline()
+            }
+        }
+        // Neues Netz meldet Android auch einer eingefrorenen bzw. beendeten App – nur im Push-Modus nötig.
+        c.appScope.launch {
+            c.settings.settings.map { it.onboarded && it.advertisedPushEndpoint != null }.distinctUntilChanged().collect { push ->
+                if (push) NetworkWake.register(c.app) else NetworkWake.unregister(c.app)
+            }
+        }
+    }
 
     fun onAppForeground() {
         foreground = true
@@ -361,6 +411,7 @@ class MeshController(private val c: AppContainer) {
         val s = c.settings.settings.value
         if (s.runInBackground && !pushMode) return
         if (pushMode) {
+            // Schonfrist; danach entscheidet SleepPolicy (ohne Internet oder Node bleibt der Dienst).
             stayAwake(BACKGROUND_GRACE_MS)
             return
         }
@@ -375,13 +426,14 @@ class MeshController(private val c: AppContainer) {
         c.engine.stop()
     }
 
-    /** Weckruf per Push: kurz verbinden, Nachrichten und Anrufe annehmen, dann wieder schlafen. */
+    /** Weckruf per Push (ntfy oder FCM): kurz verbinden, Nachrichten und Anrufe annehmen, dann wieder schlafen. */
     fun onPushWake() {
         val s = c.settings.settings.value
         // „Im Hintergrund erreichbar" aus: Weckrufe ignorieren (die Adresse geht dann auch an niemanden).
         if (!s.onboarded || !s.runInBackground) return
-        // Der Verteiler hebt die App für einige Sekunden in den Vordergrund – dann ist der Start erlaubt.
+        // Der Verteiler bzw. eine FCM-Nachricht hoher Priorität erlaubt für einige Sekunden den Start des Dienstes.
         if (!MeshService.start(c.app)) c.engine.start()
+        // Schlafen erst nach WAKE_MS – und nur, wenn Internet und Node stabil da sind (SleepPolicy).
         if (!foreground && pushMode) stayAwake(WAKE_MS)
         // Vielleicht weckt gerade ein Computer (desktop/wake.js): sofort verbinden.
         c.desktop.nudge()
@@ -403,6 +455,11 @@ class MeshController(private val c: AppContainer) {
             // Verknüpfter Computer: auch im Push-Modus bzw. ohne Hintergrund verbunden bleiben.
             if (!MeshService.start(c.app)) c.engine.start()
             stayAwake(0)
+        } else if (pushMode) {
+            // Push-Modus nach dem Neustart: Das Netz steht meist noch nicht. Nach dem Booten darf der Dienst
+            // starten; er läuft, bis Internet und Mesh-Node stabil da sind, dann schläft die Engine ein.
+            if (!MeshService.start(c.app)) c.engine.start()
+            stayAwake(BOOT_GRACE_MS)
         }
     }
 
@@ -418,6 +475,62 @@ class MeshController(private val c: AppContainer) {
         if (pushMode) stayAwake(WAKE_MS)
     }
 
+    // ---------------------------------------------------------------- ohne Internet aufwachen
+
+    /** Internet weg (Rückruf im laufenden Prozess): kurz abwarten – bei einem Netzwechsel kommt es gleich wieder. */
+    private fun confirmOffline() {
+        if (offlineJob?.isActive == true) return
+        offlineJob = c.appScope.launch {
+            delay(OFFLINE_CONFIRM_MS)
+            if (!c.internet.current()) onInternetLost()
+        }
+    }
+
+    /**
+     * Kein Internet mehr, während die Engine im Push-Modus schläft: Ein Weckruf käme nicht an, also den
+     * Vordergrunddienst starten, damit uns Geräte in der Nähe erreichen. Aus dem Hintergrund erlaubt
+     * Android das nur mit Ausnahme (ab Android 12) – sonst über einen exakten Wecker ([onWakeAlarm]),
+     * und geht auch das nicht, läuft wenigstens die Engine, solange der Prozess wach ist.
+     */
+    fun onInternetLost() {
+        val s = c.settings.settings.value
+        if (!s.onboarded || !s.runInBackground) return
+        if (!SleepPolicy.wakeForOffline(asleep, foreground, pushMode, c.internet.current())) return
+        Log.i(TAG, "Kein Internet – Vordergrunddienst, damit Geräte in der Nähe uns erreichen")
+        when {
+            MeshService.start(c.app) -> stayAwake(0)
+            WakeAlarm.schedule(c.app) -> Log.i(TAG, "Dienst aus dem Hintergrund verweigert – starte ihn über einen exakten Wecker")
+            else -> {
+                Log.w(TAG, "Dienst nicht erlaubt (Akku-Optimierung, „Wecker und Erinnerungen“) – nur die Engine, solange der Prozess läuft")
+                c.engine.start()
+                stayAwake(0)
+            }
+        }
+    }
+
+    /** Der exakte Wecker aus [onInternetLost]: Jetzt darf der Dienst starten. */
+    fun onWakeAlarm() {
+        val s = c.settings.settings.value
+        if (!s.onboarded || !s.runInBackground || foreground) return
+        if (!asleep) return
+        if (!MeshService.start(c.app)) c.engine.start()
+        stayAwake(0)
+    }
+
+    /**
+     * Ein neues Netz ist aufgetaucht (Rückruf über PendingIntent, auch bei eingefrorenem Prozess). Android
+     * prüft es erst noch auf Internet – so lange warten; hat es dann keins, wie bei [onInternetLost].
+     */
+    suspend fun onNetworkAppeared() {
+        if (!asleep || foreground || !pushMode) return
+        c.internet.refresh()
+        val online = withTimeoutOrNull(VALIDATION_WAIT_MS) { c.internet.online.first { it } } ?: false
+        if (!online && !c.internet.current()) onInternetLost()
+    }
+
+    // ---------------------------------------------------------------- schlafen
+
+    @Synchronized
     private fun stayAwake(ms: Long) {
         awakeUntil = maxOf(awakeUntil, System.currentTimeMillis() + ms)
         if (sleepJob?.isActive == true) return
@@ -425,26 +538,54 @@ class MeshController(private val c: AppContainer) {
             while (true) {
                 delay((awakeUntil - System.currentTimeMillis()).coerceAtLeast(CHECK_MS))
                 if (foreground || !sleepsInBackground) return@launch
-                if (System.currentTimeMillis() < awakeUntil || busy()) continue
-                Log.i("MeshUp", "Keine Arbeit mehr – schlafen bis zum nächsten Weckruf")
+                val reason = SleepPolicy.reason(sleepState())
+                if (reason != lastReason) {
+                    lastReason = reason
+                    if (SleepPolicy.unreachable(reason)) Log.i(TAG, "Bleibe wach (${reason.name}): ein Weckruf käme jetzt nicht an")
+                }
+                if (reason != SleepPolicy.Reason.NONE) continue
+                Log.i(TAG, "Keine Arbeit mehr – schlafen bis zum nächsten Weckruf")
                 MeshService.stop(c.app)
                 c.engine.stop()
+                lastReason = null
                 return@launch
             }
         }
     }
 
-    private fun busy(): Boolean = c.calls.state.value != null ||
-        c.radio.listensInBackground ||
-        eu.threedns.meshup.sos.SosService.running ||
-        eu.threedns.meshup.location.LiveLocationService.running ||
-        c.transfers.busy ||
-        c.push.waitingForWoken() ||
-        c.desktop.keepAwake()
+    private fun sleepState(): SleepPolicy.State {
+        val s = c.settings.settings.value
+        return SleepPolicy.State(
+            foreground = foreground,
+            runInBackground = s.runInBackground,
+            pushMode = pushMode,
+            now = System.currentTimeMillis(),
+            awakeUntil = awakeUntil,
+            call = c.calls.state.value != null,
+            radio = c.radio.listensInBackground,
+            sos = eu.threedns.meshup.sos.SosService.running,
+            liveLocation = eu.threedns.meshup.location.LiveLocationService.running,
+            transfers = c.transfers.busy,
+            wokenContacts = c.push.waitingForWoken(),
+            desktop = c.desktop.keepAwake(),
+            online = c.internet.online.value,
+            nodeNeeded = s.meshNodesEnabled && s.meshNodes.isNotEmpty(),
+            nodeConnected = c.relay.state.value is TransportState.Active,
+            reachableSince = reachability.since,
+        )
+    }
 
     private companion object {
+        const val TAG = "MeshUp"
         const val BACKGROUND_GRACE_MS = 30_000L
         const val WAKE_MS = 60_000L
+        const val BOOT_GRACE_MS = 60_000L
         const val CHECK_MS = 10_000L
+
+        /** Internet so lange weg, bevor eine schlafende Engine aufwacht (Netzwechsel überbrücken). */
+        const val OFFLINE_CONFIRM_MS = 15_000L
+
+        /** So lange auf Androids Internet-Prüfung eines neuen Netzes warten. */
+        const val VALIDATION_WAIT_MS = 20_000L
     }
 }
