@@ -4264,6 +4264,7 @@ button.member-row:hover {
   object-fit: contain;
 }
 
+/* Größe, Zeilenhöhe und Rand setzt fitTextStory (panels.js) wie am Handy; hier nur der Rückfall. */
 .sv-text {
   position: absolute;
   inset: 0;

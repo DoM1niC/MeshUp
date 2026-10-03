@@ -11,7 +11,9 @@
  *  - stummgeschalteter Verfasser: öffnet trotzdem,
  *  - abgelaufen bzw. gelöscht: Zitat „nicht mehr verfügbar“, Klick zeigt nur einen Hinweis; ebenso, wenn der Status
  *    erst nach dem Anzeigen gelöscht wurde,
- *  - Nachricht eines älteren Handys (ohne storyId): Zitat wie bisher, nicht anklickbar.
+ *  - Nachricht eines älteren Handys (ohne storyId): Zitat wie bisher, nicht anklickbar,
+ *  - Textstatus in der Größe vom Handy (textScale): ohne Angabe (älteres Handy) automatisch, mit doppelter Größe
+ *    doppelt so groß, zu groß für die Fläche kleiner statt abgeschnitten – auch nach dem Verkleinern des Fensters.
  *
  *   node tools/story-e2e.js --dir <absoluter Datenordner> [--port 47565] [--debug-port 9423] [--keep] [--shots <Ordner>]
  */
@@ -131,11 +133,14 @@ function storyPhone() {
   const min = 60000;
   const me = 'ab'.repeat(32);
   const lucas = 'a1'.repeat(32);
+  const mia = 'b2'.repeat(32);
   const story = (id, o) => ({ id, kind: 2, text: '', background: '#0078D4', font: 0, w: 0, h: 0, ms: 0, created: now - 60 * min, expires: now + 20 * 60 * min, viewed: true, views: null, likes: null, liked: false, hasMedia: false, video: false, ...o });
   const state = {
     muted: false,
     lucas: [story('lucas-0', { text: 'Morgens am See 🌅', background: '#1F7A72', created: now - 90 * min }), story('lucas-1', { text: 'Neues Fahrrad! 🚲', background: '#7B47B8', created: now - 30 * min })],
     mine: [story('own-1', { text: 'Sonntag am See 🌊', background: '#B23A6B', views: 2, likes: 1 })],
+    // Textstatus mit Schriftgröße vom Handy – erst für den letzten Abschnitt.
+    mia: [],
   };
   const msg = (id, o) => ({ id, outgoing: false, sender: 'Lucas Brandt', senderKey: lucas, kind: 0, text: '', time: now, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], story: false, storyId: null, storyGone: null, ...o });
   const messages = () => [
@@ -147,6 +152,7 @@ function storyPhone() {
   const authors = () => [
     { key: me, mine: true, name: 'Anna', avatarId: null, unseen: false, muted: false, stories: state.mine },
     ...(state.lucas.length ? [{ key: lucas, mine: false, name: 'Lucas Brandt', avatarId: null, unseen: false, muted: state.muted, stories: state.lucas }] : []),
+    ...(state.mia.length ? [{ key: mia, mine: false, name: 'Mia Krüger', avatarId: null, unseen: false, muted: false, stories: state.mia }] : []),
   ];
   const rpcs = [];
   const handler = (req) => {
@@ -165,7 +171,7 @@ function storyPhone() {
         return demo(req);
     }
   };
-  return { handler, state, rpcs, messages };
+  return { handler, state, rpcs, messages, story, mia };
 }
 
 async function main() {
@@ -280,6 +286,53 @@ async function main() {
     phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages: sim.messages() });
     await waitFor('Zitat aktualisiert', () => page.eval(`${quote('r1')}.classList.contains('gone')`), 3000);
     check('… und das Zitat zeigt es mit der nächsten Liste an', (await page.eval(`${quote('r1')}.querySelector('.q-text').textContent`)) === 'Status nicht mehr verfügbar');
+
+    // ------------------------------------------------------------ Textstatus in der Größe vom Handy (textScale)
+    const long = 'Ein langer Textstatus mit vielen Wörtern, der am Handy mit zwei Fingern ganz groß gezogen wurde. '.repeat(2).trim();
+    sim.state.mia = [
+      sim.story('mia-0', { text: 'Vom älteren Handy ohne Größe', background: '#0078D4' }),
+      sim.story('mia-1', { text: 'Groß! 🎉', background: '#E65100', textScale: 2 }),
+      sim.story('mia-2', { text: long, background: '#2E7D4F', textScale: 4 }),
+    ];
+    await clearToasts();
+    await page.eval('loadStories()');
+    await waitFor('Status von Mia geladen', () => page.eval("(S.stories || []).some((a) => a.stories.some((s) => s.id === 'mia-2'))"));
+    const textInfo = () => page.eval("(() => { const t = document.querySelector('.sv-text'); if (!t) return null; return { text: t.textContent, size: parseFloat(getComputedStyle(t).fontSize), line: parseFloat(getComputedStyle(t).lineHeight), width: t.clientWidth, fits: t.scrollHeight <= t.clientHeight + 1 && t.scrollWidth <= t.clientWidth + 1 }; })()");
+    const shown = (text) => waitFor(`Textstatus „${text.slice(0, 20)}“`, async () => {
+      const i = await textInfo();
+      return i && i.text === text ? i : null;
+    });
+    const hold = () => page.eval("document.querySelector('.sv-stage').dispatchEvent(new PointerEvent('pointerdown'))");
+    await page.eval(`openStoryViewer('${sim.mia}', 'mia-0')`);
+    let tx = await shown('Vom älteren Handy ohne Größe');
+    await hold();
+    // Der Rahmen steht für ein Handy von 400 dp Breite: Schrift und Rand wachsen mit ihm.
+    let k = tx.width / 400;
+    check('Älteres Handy ohne textScale: automatische Größe wie am Handy (kurzer Text 38)', Math.abs(tx.size - 38 * k) < 0.6 && tx.fits, JSON.stringify({ ...tx, soll: 38 * k }));
+    await page.key('ArrowRight');
+    tx = await shown('Groß! 🎉');
+    await hold();
+    check('textScale 2: doppelt so groß, Zeilenhöhe 1,2', Math.abs(tx.size - 76 * k) < 0.6 && Math.abs(tx.line - 1.2 * tx.size) < 0.6 && tx.fits, JSON.stringify({ ...tx, soll: 76 * k }));
+    await page.shot(shots, 'textstatus-gross');
+    await page.shot(shots, 'textstatus-gross', true);
+    await page.key('ArrowRight');
+    tx = await shown(long);
+    await hold();
+    check('textScale 4, passt nicht: kleiner statt abgeschnitten (höchstens bis zur Hälfte)', tx.fits && tx.size < 24 * 4 * k && tx.size >= 24 * 0.5 * k - 0.6, JSON.stringify({ ...tx, gewuenscht: 96 * k }));
+    await page.shot(shots, 'textstatus-angepasst');
+    await page.shot(shots, 'textstatus-angepasst', true);
+    // Kleineres Fenster: Der Rahmen schrumpft, der Text passt sich an und bleibt ganz sichtbar. Angepasst wird im
+    // ResizeObserver, also mit dem nächsten Bild – vorher kann die Abfrage schon die neue Breite mit der alten Schrift
+    // sehen. Deshalb auf den angepassten Stand warten.
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 480, deviceScaleFactor: 1, mobile: false });
+    const adapted = (i) => !!i && i.width < tx.width && i.fits && i.size < tx.size;
+    const small = await waitFor('angepasst nach dem Verkleinern', async () => {
+      const i = await textInfo();
+      return adapted(i) ? i : null;
+    }).catch(() => textInfo());
+    check('Kleineres Fenster: Text wird kleiner und bleibt ganz sichtbar', adapted(small), JSON.stringify(small));
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
+    await page.key('Escape');
 
     check('Für Zitate wurden nur Status, Ansichten und Gesehen angefragt', sim.rpcs.filter((r) => /^story/.test(r.t)).every((r) => ['stories', 'storySeen', 'storyViews', 'storyMedia'].includes(r.t)));
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));

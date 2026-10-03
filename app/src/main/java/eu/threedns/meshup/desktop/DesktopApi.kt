@@ -1441,6 +1441,8 @@ internal class DesktopApi(
         "text" to s.text,
         "background" to String.format(Locale.ROOT, "#%06X", s.background and 0xFFFFFF),
         "font" to s.font,
+        // Textstatus: Schriftgröße relativ zur automatischen (1 = automatisch); ältere Computer überlesen es.
+        "textScale" to s.textScale,
         "w" to s.width,
         "h" to s.height,
         "ms" to s.durationMs,

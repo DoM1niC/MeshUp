@@ -15,6 +15,8 @@ const BROADCAST_MAX = 256;
 const STORY_BACKGROUNDS = ['#0078D4', '#7B47B8', '#1F7A72', '#B23A6B', '#E65100', '#2E7D4F', '#37474F', '#C2185B', '#5C6BC0', '#8D6E63'];
 const STORY_SHOW_MS = 6000;
 const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
+/** Breite eines Handys (dp), auf die sich Schrift und Rand des Textstatus beziehen – der Rahmen hier rechnet um. */
+const STORY_PHONE_WIDTH = 400;
 
 function timerLabel(ms) {
   if (!ms) return t('off');
@@ -871,6 +873,44 @@ async function photoStatus() {
   }
 }
 
+/** Automatische Schriftgröße eines Textstatus nach Länge – wie textStorySize in der App (sp). */
+function textStorySize(text) {
+  const n = text.length;
+  if (n <= 40) return 38;
+  if (n <= 120) return 30;
+  return n <= 300 ? 24 : 19;
+}
+
+/**
+ * Textstatus wie am Handy (TextStoryLayout in der App): automatische Größe nach Länge mal der dort per Pinch gewählten
+ * ([textScale]; ältere Handys schicken keine, dann 1), Zeilenhöhe 1,2 und Rand 32 – alles auf die Breite des Rahmens
+ * umgerechnet, so bricht der Text um wie auf einem Handy. Passt er nicht auf die Fläche, wird er kleiner statt
+ * abgeschnitten (höchstens bis zur Hälfte), wie im Betrachter am Handy.
+ */
+function fitTextStory(el, textScale) {
+  const width = el.clientWidth;
+  if (!width) return;
+  const k = width / STORY_PHONE_WIDTH;
+  el.style.padding = `${32 * k}px`;
+  const base = textStorySize(el.textContent) * k;
+  const wanted = Number.isFinite(textScale) && textScale > 0 ? Math.min(Math.max(textScale, 0.5), 4) : 1;
+  const fits = (scale) => {
+    el.style.fontSize = `${base * scale}px`;
+    el.style.lineHeight = `${base * scale * 1.2}px`;
+    return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1;
+  };
+  if (fits(wanted)) return;
+  let low = Math.min(0.5, wanted);
+  if (!fits(low)) return;
+  let high = wanted;
+  for (let i = 0; i < 10; i++) {
+    const mid = (low + high) / 2;
+    if (fits(mid)) low = mid;
+    else high = mid;
+  }
+  fits(low);
+}
+
 /** Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. */
 function openStoryViewer(authorKey, storyId = null) {
   closeFloating();
@@ -897,8 +937,14 @@ function openStoryViewer(authorKey, storyId = null) {
   const stage = h('div', { class: 'sv-stage' });
   const foot = h('div', { class: 'sv-foot' });
   const overlay = h('div', { class: 'story-viewer' }, h('div', { class: 'sv-frame' }, bars, head, stage, foot));
+  // Ändert sich die Fenstergröße, passt sich der Textstatus an (der Rahmen wächst und schrumpft mit dem Fenster).
+  const resized = new ResizeObserver(() => {
+    const text = stage.querySelector('.sv-text');
+    if (text) fitTextStory(text, authors[ai]?.stories[si]?.textScale);
+  });
 
   function close() {
+    resized.disconnect();
     clearInterval(timer);
     overlay.querySelector('video')?.pause();
     overlay.remove();
@@ -978,7 +1024,9 @@ function openStoryViewer(authorKey, storyId = null) {
       ].filter(Boolean),
     );
     if (s.kind === STORY_KIND.TEXT) {
-      stage.replaceChildren(h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, s.text || ''));
+      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, s.text || '');
+      stage.replaceChildren(text);
+      fitTextStory(text, s.textScale);
     } else if (s.kind === STORY_KIND.IMAGE) {
       const img = h('img', { alt: '' });
       stage.replaceChildren(...[img, s.text ? h('div', { class: 'sv-caption' }, s.text) : null].filter(Boolean));
@@ -1087,6 +1135,7 @@ function openStoryViewer(authorKey, storyId = null) {
   });
   document.addEventListener('keydown', onKey, true);
   overlayRoot().append(overlay);
+  resized.observe(stage);
   show();
 }
 
