@@ -1061,8 +1061,8 @@ function joinBanner(chat) {
   return h(
     'div',
     { class: 'call-join' },
-    h('span', { class: 'call-join-icon' }, callIcon('call')),
-    h('div', { class: 'call-join-text' }, h('b', {}, t('call_group_running')), h('span', {}, t('call_participants', { count: gc.count || 0 }))),
+    h('span', { class: 'call-join-icon' }, callIcon(gc.video ? 'video' : 'call')),
+    h('div', { class: 'call-join-text' }, h('b', {}, t(gc.video ? 'call_group_video_running' : 'call_group_running')), h('span', {}, t('call_participants', { count: gc.count || 0 }))),
     h('button', { class: 'call-join-btn', disabled: callBusy(), title: callBusy() ? t('call_busy') : t('call_join'), onclick: () => joinCall(chat) }, t('call_join')),
   );
 }

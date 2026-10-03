@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
@@ -38,9 +39,9 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.ui.components.Avatar
 
-/** Unter der Kopfzeile einer Gruppe: Hier läuft ein Gruppenanruf, [count] Leute sind drin. */
+/** Unter der Kopfzeile einer Gruppe: Hier läuft ein Gruppen-(Video-)Anruf, [count] Leute sind drin. */
 @Composable
-internal fun GroupCallBanner(count: Int, onJoin: () -> Unit) {
+internal fun GroupCallBanner(count: Int, video: Boolean, onJoin: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -50,7 +51,7 @@ internal fun GroupCallBanner(count: Int, onJoin: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Filled.Call,
+            if (video) Icons.Filled.Videocam else Icons.Filled.Call,
             null,
             tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
@@ -60,7 +61,7 @@ internal fun GroupCallBanner(count: Int, onJoin: () -> Unit) {
         )
         Spacer(Modifier.width(12.dp))
         Text(
-            pluralStringResource(R.plurals.call_group_in_progress, count, count),
+            pluralStringResource(if (video) R.plurals.call_group_video_in_progress else R.plurals.call_group_in_progress, count, count),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             maxLines = 1,

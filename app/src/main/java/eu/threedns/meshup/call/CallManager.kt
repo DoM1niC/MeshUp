@@ -106,7 +106,7 @@ interface CallMediaDevice {
     /** Tonpaket von Teilnehmer [from] (Netzwerk-Thread). */
     fun audio(from: String, packet: ByteArray)
 
-    /** Videofragment von [from] (nur 1:1, Netzwerk-Thread). */
+    /** Videofragment von [from] (1:1 und Gruppen-Video, Netzwerk-Thread). */
     fun video(from: String, packet: ByteArray)
 
     /** Gegenseite braucht ein Schlüsselbild. */

@@ -728,7 +728,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 anonymousName?.let { AnonymousBanner(it) }
                 if (isGroup) {
                     ongoingCall?.let { call ->
-                        GroupCallBanner(call.participants.size) {
+                        GroupCallBanner(call.participants.size, call.video) {
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                 joinGroupCall()
                             } else {

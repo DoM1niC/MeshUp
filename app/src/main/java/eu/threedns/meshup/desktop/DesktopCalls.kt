@@ -213,11 +213,11 @@ internal class DesktopCalls(
         PeerState.LEFT -> "left"
     }
 
-    /** Für die Chatliste: läuft in dieser Gruppe ein Anruf, dem man beitreten kann? */
+    /** Für die Chatliste: läuft in dieser Gruppe ein (Video-)Anruf, dem man beitreten kann? */
     fun groupCallJson(groupId: String): JsonObject? {
         val ongoing = calls.ongoingGroupCalls.value[groupId] ?: return null
         if (calls.state.value?.callId == ongoing.callId) return null
-        return obj("id" to ongoing.callId, "count" to ongoing.participants.size)
+        return obj("id" to ongoing.callId, "count" to ongoing.participants.size, "video" to ongoing.video)
     }
 
     private fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)

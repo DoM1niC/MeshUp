@@ -93,6 +93,11 @@ Prüfsummen.
   Gerät mischt selbst – kein Server dazwischen. Auswahl, wer angerufen wird; wer das Klingeln
   verpasst, tritt über „Gruppenanruf läuft · Beitreten“ im Gruppenchat später bei; ein Ring zeigt,
   wer gerade spricht; abgelehnt, besetzt, aufgelegt und Verbindungsabrisse je Teilnehmer
+- **Gruppen-Videoanrufe** (bis 4 Teilnehmer): jedes Bild direkt an jeden, Raster mit einer Kachel
+  je Teilnehmer; ein Profil für alle (480×360 bzw. 320×240 über Mesh-Nodes), der langsamste Weg
+  entscheidet
+- **Bildschirm teilen** im Video- und Gruppen-Videoanruf: läuft weiter, wenn man die App wechselt;
+  die anderen sehen den Bildschirm ganz statt beschnitten
 - Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio, Hörgeräte), Kabel/USB;
   ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus

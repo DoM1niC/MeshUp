@@ -29,6 +29,10 @@
     <string name="call_group_start_text">Who should be called? Up to %1$d people.</string>
     <string name="call_group_start">Call</string>
     <string name="call_group_join">Join</string>
+    <plurals name="call_group_video_in_progress">
+        <item quantity="one">Group video call in progress · %d person</item>
+        <item quantity="other">Group video call in progress · %d people</item>
+    </plurals>
     <plurals name="call_group_in_progress">
         <item quantity="one">Group call in progress · %d person</item>
         <item quantity="other">Group call in progress · %d people</item>
