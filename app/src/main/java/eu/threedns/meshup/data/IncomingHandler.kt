@@ -831,7 +831,8 @@ class IncomingHandler(
         if (e.editedAt - m.sentAt > ChatRepository.EDIT_WINDOW_MS + 60_000 || e.editedAt <= m.editedAt) return
         val text = e.text.take(ChatRepository.MAX_TEXT).takeIf { it.isNotBlank() } ?: return
         repo.applyEdit(m, text, e.editedAt)
-        notifier.notifyConversation(m.conversationId)
+        // Wie beim Löschen: eine Benachrichtigung, die den alten Text zeigt, still auffrischen – nicht neu klingeln.
+        notifier.onMessagesEdited(m.conversationId, listOf(m.id))
     }
 
     /** Nachgereichte Linkvorschau zu einer Textnachricht desselben Absenders – nur, solange sie noch keine hat. */

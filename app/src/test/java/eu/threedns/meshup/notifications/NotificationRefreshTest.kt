@@ -88,4 +88,16 @@ class NotificationRefreshTest {
         val result = NotificationRefresh.remaining(shown, unread, setOf("m7"), 8).map { it.id }
         assertEquals(listOf("m2", "m3", "m4", "m5", "m6", "m8", "m9", "m10"), result)
     }
+
+    @Test
+    fun editedMessageIsShownSilentlyWithTheSameMessages() {
+        // Zeigt die bearbeitete Nachricht: still neu aufbauen, mit denselben Nachrichten (und dem neuen Text).
+        assertEquals(Action.Update(listOf("a", "b")), NotificationRefresh.edited(true, listOf("a", "b"), setOf("b"), listOf("a", "b")))
+        // Weggewischt oder ohne die bearbeitete Nachricht: nichts tun – vor allem nicht neu klingeln.
+        assertEquals(Action.Keep, NotificationRefresh.edited(false, listOf("b"), setOf("b"), listOf("b")))
+        assertEquals(Action.Keep, NotificationRefresh.edited(true, listOf("a"), setOf("z"), listOf("a", "z")))
+        // Unbekannter Inhalt (ältere Version): aus den Ungelesenen, falls die bearbeitete dabei ist.
+        assertEquals(Action.Update(listOf("a", "b")), NotificationRefresh.edited(true, null, setOf("b"), listOf("a", "b")))
+        assertEquals(Action.Keep, NotificationRefresh.edited(true, null, setOf("z"), listOf("a", "b")))
+    }
 }

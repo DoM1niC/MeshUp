@@ -3,7 +3,7 @@ package eu.threedns.meshup.notifications
 import eu.threedns.meshup.data.db.MessageEntity
 
 /**
- * Gelöschte Nachrichten verschwinden auch aus den Benachrichtigungen. Reine Logik (NotificationRefreshTest),
+ * Gelöschte Nachrichten verschwinden auch aus den Benachrichtigungen, bearbeitete zeigen still den neuen Text. Reine Logik (NotificationRefreshTest),
  * der [Notifier] führt sie aus: Zeigt eine Benachrichtigung eine gelöschte Nachricht, wird sie still – ohne
  * erneut zu klingeln – mit dem Rest neu aufgebaut oder ganz entfernt, wenn nichts übrig bleibt. Was der
  * Nutzer schon weggewischt hat, bleibt weg; was keine gelöschte Nachricht zeigt, bleibt, wie es ist.
@@ -27,6 +27,19 @@ object NotificationRefresh {
         shown != null && shown.none { it in deleted } -> Action.Keep
         remaining.isEmpty() -> Action.Remove
         else -> Action.Update(remaining)
+    }
+
+    /**
+     * Nachrichten wurden bearbeitet ([edited]): Zeigt die Chat-Benachrichtigung eine davon, wird sie still mit dem
+     * neuen Text neu aufgebaut – dieselben Nachrichten wie bisher ([shown]); null = unbekannt (ältere Version), dann
+     * aus [unread]. Weggewischte bleiben weg, und es klingelt nicht noch einmal.
+     */
+    fun edited(visible: Boolean, shown: List<String>?, edited: Set<String>, unread: List<String>): Action = when {
+        !visible -> Action.Keep
+        shown != null && shown.none { it in edited } -> Action.Keep
+        shown != null -> Action.Update(shown)
+        unread.none { it in edited } -> Action.Keep
+        else -> Action.Update(unread)
     }
 
     /** Reaktion auf eine eigene Nachricht [about] (null = unbekannt). Sie zeigt nur die letzte – also ganz weg. */

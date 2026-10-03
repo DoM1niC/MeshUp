@@ -219,6 +219,31 @@ class Notifier(
         }
     }
 
+    /**
+     * Der Absender hat Nachrichten bearbeitet: Zeigt die Benachrichtigung des Chats eine davon, wird sie still – ohne
+     * Ton und Heads-up – mit dem neuen Text neu aufgebaut ([NotificationRefresh.edited]). Weggewischte bleiben weg;
+     * stumm, abgeschaltet oder ohne Inhalt (App-Sperre) ändert sich nichts, die Zahl der Ungelesenen bleibt ja gleich.
+     */
+    suspend fun onMessagesEdited(conversationId: String, ids: Collection<String>) {
+        val s = settings.settings.value
+        if (!s.notifications || s.hideNotificationContent || !canPost()) return
+        val chat = chatId(conversationId)
+        val (visible, shownChat) = synchronized(groupLock) {
+            restoreGroups()
+            perform(reconcile(), null)
+            (chat in groups.members) to messagesOf[chat]
+        }
+        val conv = db.conversations().get(conversationId)?.takeIf { !it.muted } ?: return
+        val unread = db.messages().unreadForNotification(conversationId, MAX_MESSAGES).map { it.id }.reversed()
+        when (val action = NotificationRefresh.edited(visible, shownChat, ids.toSet(), unread)) {
+            is NotificationRefresh.Action.Update -> {
+                val list = db.messages().getMany(action.messageIds).filter { !it.deleted }.sortedBy { it.timestamp }
+                if (list.isNotEmpty()) postConversation(conv, list, null, silent = true, onlyIfShown = true)
+            }
+            else -> Unit
+        }
+    }
+
     /** Chat- bzw. Reaktions-Benachrichtigungen selbst entfernen (die Zusammenfassung passt sich an). */
     private fun removeMembers(ids: List<Int>) {
         if (ids.isEmpty()) return
