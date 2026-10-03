@@ -55,10 +55,11 @@ class Notifier(
     private val groups = NotificationGroups(GROUP_MESSAGES)
     private var restored = false
 
-    /** Zuletzt gezeigte Benachrichtigung, Zeile für die Zusammenfassung und Chat je offener ID. */
+    /** Zuletzt gezeigte Benachrichtigung, Zeile für die Zusammenfassung, Chat und gezeigte Nachrichten je offener ID. */
     private val shown = HashMap<Int, Notification>()
     private val lines = HashMap<Int, CharSequence>()
     private val chatsOf = HashMap<Int, String>()
+    private val messagesOf = HashMap<Int, List<String>>()
     private val postedAt = HashMap<Int, Long>()
 
     init {
@@ -167,12 +168,74 @@ class Notifier(
             postHidden(force)
             return
         }
-        val unread = db.messages().unreadForNotification(conversationId, 8).reversed()
+        val unread = db.messages().unreadForNotification(conversationId, MAX_MESSAGES).reversed()
         if (unread.isEmpty() && !force) {
             cancelConversation(conversationId)
             return
         }
         postConversation(conv, unread, fallbackText, silent = false)
+    }
+
+    /**
+     * Nachrichten eines Chats wurden gelöscht – vom Absender für alle, hier selbst oder weil sie abgelaufen sind
+     * ([ids] = null: der ganze Chat). Benachrichtigungen, die eine davon zeigen, werden still mit dem Rest neu
+     * aufgebaut oder entfernt ([NotificationRefresh]); weggewischte bleiben weg, und es klingelt nicht noch einmal.
+     */
+    suspend fun onMessagesDeleted(conversationId: String, ids: Collection<String>?) {
+        val chat = chatId(conversationId)
+        val reaction = reactionId(conversationId)
+        val (visible, shownChat, shownReaction) = synchronized(groupLock) {
+            restoreGroups()
+            perform(reconcile(), null)
+            Triple(groups.members.toSet(), messagesOf[chat], messagesOf[reaction]?.firstOrNull())
+        }
+        val s = settings.settings.value
+        if (s.hideNotificationContent) refreshHidden()
+        if (ids == null) {
+            removeMembers(listOf(chat, reaction).filter { it in visible })
+            return
+        }
+        val deleted = ids.toSet()
+        if (NotificationRefresh.reaction(reaction in visible, shownReaction, deleted) == NotificationRefresh.Action.Remove) {
+            removeMembers(listOf(reaction))
+        }
+        if (chat !in visible) return
+        val conv = db.conversations().get(conversationId)
+        // Stumm, abgeschaltet oder ohne Inhalt: nichts neu zeigen, nur Gelöschtes entfernen.
+        val remaining = if (conv == null || conv.muted || !s.notifications || s.hideNotificationContent) {
+            emptyList()
+        } else {
+            NotificationRefresh.remaining(
+                db.messages().getMany(shownChat.orEmpty()),
+                db.messages().unreadForNotification(conversationId, MAX_MESSAGES),
+                deleted,
+                MAX_MESSAGES,
+            )
+        }
+        when (NotificationRefresh.chat(visible = true, shownChat, deleted, remaining.map { it.id })) {
+            NotificationRefresh.Action.Keep -> Unit
+            NotificationRefresh.Action.Remove -> removeMembers(listOf(chat))
+            is NotificationRefresh.Action.Update -> postConversation(conv ?: return, remaining, null, silent = true, onlyIfShown = true)
+        }
+    }
+
+    /** Chat- bzw. Reaktions-Benachrichtigungen selbst entfernen (die Zusammenfassung passt sich an). */
+    private fun removeMembers(ids: List<Int>) {
+        if (ids.isEmpty()) return
+        synchronized(groupLock) {
+            restoreGroups()
+            perform(reconcile() + groups.removeAll(ids, cancel = true), null)
+        }
+    }
+
+    /** Gemeinsame Benachrichtigung ohne Inhalt: nur die Zahl still anpassen, ohne Ungelesene entfernen – nie zurückholen. */
+    private suspend fun refreshHidden() {
+        val visible = activeIds()?.contains(ID_HIDDEN_MESSAGES) == true
+        when (NotificationRefresh.hidden(visible, db.conversations().unreadTotal())) {
+            NotificationRefresh.Action.Keep -> Unit
+            NotificationRefresh.Action.Remove -> manager.cancel(ID_HIDDEN_MESSAGES)
+            is NotificationRefresh.Action.Update -> postHidden(force = false, silent = true)
+        }
     }
 
     /**
@@ -187,7 +250,14 @@ class Notifier(
         postConversation(conv, recent, null, silent = true)
     }
 
-    private suspend fun postConversation(conv: eu.threedns.meshup.data.db.ConversationEntity, list: List<MessageEntity>, fallbackText: String?, silent: Boolean) {
+    /** [onlyIfShown]: nur auffrischen, solange sie noch zu sehen ist – eine weggewischte nicht zurückholen. */
+    private suspend fun postConversation(
+        conv: eu.threedns.meshup.data.db.ConversationEntity,
+        list: List<MessageEntity>,
+        fallbackText: String?,
+        silent: Boolean,
+        onlyIfShown: Boolean = false,
+    ) {
         val conversationId = conv.id
         val unread = list
         val isGroup = conv.type == ConversationType.GROUP
@@ -309,11 +379,14 @@ class Notifier(
             // Vor Android 11 gibt es keine Unterhaltungen: Profilbild als großes Symbol.
             avatar?.let { (it.loadDrawable(context) as? android.graphics.drawable.BitmapDrawable)?.bitmap }?.let(builder::setLargeIcon)
         }
-        postMember(notificationId, builder, "$title: $lastText", conversationId)
+        postMember(notificationId, builder, "$title: $lastText", conversationId, unread.map { it.id }, onlyIfShown)
     }
 
-    /** App-Sperre mit verborgenem Inhalt: eine Benachrichtigung für alle Chats – ohne Namen, Text und Antworten. */
-    private suspend fun postHidden(force: Boolean) {
+    /**
+     * App-Sperre mit verborgenem Inhalt: eine Benachrichtigung für alle Chats – ohne Namen, Text und Antworten.
+     * [silent]: nur die Zahl auffrischen, ohne erneut zu klingeln.
+     */
+    private suspend fun postHidden(force: Boolean, silent: Boolean = false) {
         val count = db.conversations().unreadTotal()
         if (count == 0 && !force) {
             manager.cancel(ID_HIDDEN_MESSAGES)
@@ -337,6 +410,8 @@ class Notifier(
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setNumber(count)
+            .setOnlyAlertOnce(silent)
+            .setSilent(silent)
             // Eigene Gruppe, sonst bündelt Android sie mit der Dienst-Benachrichtigung.
             .setGroup(GROUP_HIDDEN)
             .build()
@@ -391,20 +466,34 @@ class Notifier(
 
     /**
      * Chat- oder Reaktions-Benachrichtigung zeigen. [line] steht in der Zusammenfassung, sobald mehr
-     * als eine offen ist; Gruppe und Reihenfolge bestimmt [NotificationGroups].
+     * als eine offen ist; Gruppe und Reihenfolge bestimmt [NotificationGroups]. [messageIds] = die gezeigten
+     * Nachrichten (für [onMessagesDeleted]); mit [onlyIfShown] nur, solange sie noch zu sehen ist.
      */
-    private fun postMember(id: Int, builder: NotificationCompat.Builder, line: CharSequence, conversationId: String) {
+    private fun postMember(
+        id: Int,
+        builder: NotificationCompat.Builder,
+        line: CharSequence,
+        conversationId: String,
+        messageIds: List<String>,
+        onlyIfShown: Boolean = false,
+    ) {
         if (!canPost()) return
         builder.addExtras(Bundle().apply {
             putBoolean(EXTRA_MESSAGE_GROUP, true)
             putCharSequence(EXTRA_SUMMARY_LINE, line)
             putString(EXTRA_CONVERSATION, conversationId)
+            putStringArrayList(EXTRA_MESSAGE_IDS, ArrayList(messageIds))
         })
         synchronized(groupLock) {
             restoreGroups()
             val repaired = reconcile()
+            if (onlyIfShown && id !in groups.members) {
+                perform(repaired, null)
+                return
+            }
             lines[id] = line
             chatsOf[id] = conversationId
+            messagesOf[id] = messageIds
             perform(repaired + groups.post(id), id to builder)
         }
     }
@@ -439,6 +528,7 @@ class Notifier(
         shown.keys.retainAll(groups.members)
         lines.keys.retainAll(groups.members)
         chatsOf.keys.retainAll(groups.members)
+        messagesOf.keys.retainAll(groups.members)
         postedAt.keys.retainAll(groups.members)
     }
 
@@ -453,6 +543,7 @@ class Notifier(
             shown[sbn.id] = sbn.notification
             lines[sbn.id] = sbn.notification.extras.getCharSequence(EXTRA_SUMMARY_LINE) ?: ""
             sbn.notification.extras.getString(EXTRA_CONVERSATION)?.let { chatsOf[sbn.id] = it }
+            sbn.notification.extras.getStringArrayList(EXTRA_MESSAGE_IDS)?.let { messagesOf[sbn.id] = it }
         }
     }
 
@@ -525,8 +616,8 @@ class Notifier(
             .build()
     }
 
-    /** „Laura hat mit ❤️ auf deine Nachricht reagiert" — nur für eigene Nachrichten. */
-    suspend fun notifyReaction(conversationId: String, reactorKey: String, emoji: String, preview: String) {
+    /** „Laura hat mit ❤️ auf deine Nachricht reagiert" — nur für eigene Nachrichten ([messageId]). */
+    suspend fun notifyReaction(conversationId: String, reactorKey: String, emoji: String, preview: String, messageId: String) {
         val s = settings.settings.value
         // Ohne Inhalt in Benachrichtigungen verriete schon die Reaktion zu viel.
         if (!s.notifications || !canPost() || s.hideNotificationContent) return
@@ -556,7 +647,7 @@ class Notifier(
             .setDeleteIntent(dismissIntent(id))
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setAutoCancel(true)
-        postMember(id, builder, "$title: $text", conversationId)
+        postMember(id, builder, "$title: $text", conversationId, listOf(messageId))
     }
 
     private suspend fun contactName(key: String): String =
@@ -750,6 +841,13 @@ class Notifier(
         /** Merkmale einer Chat- oder Reaktions-Benachrichtigung (auch nach einem Neustart erkennbar). */
         private const val EXTRA_MESSAGE_GROUP = "eu.threedns.meshup.MESSAGE_GROUP"
         private const val EXTRA_SUMMARY_LINE = "eu.threedns.meshup.SUMMARY_LINE"
+
+        /** Gezeigte Nachrichten (IDs) – auch nach einem Neustart weiß der Notifier so, was zu löschen ist. */
+        private const val EXTRA_MESSAGE_IDS = "eu.threedns.meshup.MESSAGE_IDS"
+
+        /** Höchstens so viele Nachrichten je Chat-Benachrichtigung. */
+        private const val MAX_MESSAGES = 8
+
         private const val TAG = "Notifier"
 
         /** Funkgerät im Hintergrund: „Anna spricht …“. */

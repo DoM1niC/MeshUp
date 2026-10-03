@@ -167,8 +167,13 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE id = :id")
     fun observe(id: String): Flow<ConversationEntity?>
 
-    /** Alle ungelesenen Nachrichten in nicht stummgeschalteten Chats (Benachrichtigung ohne Inhalt). */
-    @Query("SELECT COALESCE(SUM(unreadCount), 0) FROM conversations WHERE muted = 0")
+    /** Alle ungelesenen Nachrichten in nicht stummgeschalteten Chats (Benachrichtigung ohne Inhalt), ohne gelöschte. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM messages m INNER JOIN conversations c ON c.id = m.conversationId
+        WHERE m.outgoing = 0 AND m.read = 0 AND m.deleted = 0 AND m.kind != 2 AND c.muted = 0
+        """,
+    )
     suspend fun unreadTotal(): Int
 
     @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0")
@@ -299,7 +304,8 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
     suspend fun unread(conversationId: String): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND kind != 2 ORDER BY timestamp DESC LIMIT :limit")
+    /** Neueste ungelesene für die Benachrichtigung – gelöschte zeigt sie nicht. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND deleted = 0 AND kind != 2 ORDER BY timestamp DESC LIMIT :limit")
     suspend fun unreadForNotification(conversationId: String, limit: Int): List<MessageEntity>
 
     /** Letzte Nachrichten beider Seiten – für die Benachrichtigung nach einer Antwort. */

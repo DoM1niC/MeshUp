@@ -1,0 +1,91 @@
+package eu.threedns.meshup.notifications
+
+import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.notifications.NotificationRefresh.Action
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** Gelöschte Nachrichten verschwinden aus den Benachrichtigungen – still, und nichts Weggewischtes kommt zurück. */
+class NotificationRefreshTest {
+    private fun msg(id: String, time: Long, outgoing: Boolean = false, read: Boolean = false, deleted: Boolean = false) = MessageEntity(
+        id = id,
+        conversationId = "c",
+        senderKey = if (outgoing) "ich" else "anna",
+        outgoing = outgoing,
+        kind = MessageKind.TEXT,
+        text = if (deleted) null else "Text $id",
+        timestamp = time,
+        sentAt = time,
+        read = read,
+        deleted = deleted,
+    )
+
+    @Test
+    fun chatShowingTheDeletedMessageIsRebuiltWithTheRest() {
+        assertEquals(Action.Update(listOf("a", "c")), NotificationRefresh.chat(true, listOf("a", "b", "c"), setOf("b"), listOf("a", "c")))
+    }
+
+    @Test
+    fun chatWithNothingLeftIsRemoved() {
+        assertEquals(Action.Remove, NotificationRefresh.chat(true, listOf("b"), setOf("b"), emptyList()))
+    }
+
+    @Test
+    fun dismissedOrUnaffectedNotificationsStayAsTheyAre() {
+        // Weggewischt: nicht zurückholen – auch wenn sie den gelöschten Text gezeigt hätte.
+        assertEquals(Action.Keep, NotificationRefresh.chat(false, listOf("b"), setOf("b"), listOf("a")))
+        // Zeigt keine der gelöschten Nachrichten (etwa „Anna hat dich hinzugefügt“ ohne Nachricht): bleibt.
+        assertEquals(Action.Keep, NotificationRefresh.chat(true, listOf("a"), setOf("z"), listOf("a")))
+        assertEquals(Action.Keep, NotificationRefresh.chat(true, emptyList(), setOf("z"), emptyList()))
+    }
+
+    @Test
+    fun unknownContentIsRebuiltToBeSafe() {
+        // Noch von einer älteren Version gezeigt: was darin steht, ist unbekannt.
+        assertEquals(Action.Update(listOf("a")), NotificationRefresh.chat(true, null, setOf("b"), listOf("a")))
+        assertEquals(Action.Remove, NotificationRefresh.chat(true, null, setOf("b"), emptyList()))
+    }
+
+    @Test
+    fun reactionToADeletedMessageDisappears() {
+        assertEquals(Action.Remove, NotificationRefresh.reaction(true, "b", setOf("b")))
+        assertEquals(Action.Keep, NotificationRefresh.reaction(true, "a", setOf("b")))
+        assertEquals(Action.Keep, NotificationRefresh.reaction(false, "b", setOf("b")))
+        assertEquals(Action.Remove, NotificationRefresh.reaction(true, null, setOf("b")))
+    }
+
+    @Test
+    fun hiddenNotificationOnlyChangesItsCount() {
+        assertEquals(Action.Update(emptyList()), NotificationRefresh.hidden(true, 2))
+        assertEquals(Action.Remove, NotificationRefresh.hidden(true, 0))
+        assertEquals(Action.Keep, NotificationRefresh.hidden(false, 2))
+    }
+
+    @Test
+    fun remainingKeepsTheRestInOrderWithoutDeletedOnes() {
+        val shown = listOf(msg("a", 1), msg("b", 2, deleted = true), msg("c", 3))
+        // Ungelesene kommen ohnehin neueste zuerst aus der Datenbank.
+        val unread = listOf(msg("c", 3), msg("a", 1))
+        assertEquals(listOf("a", "c"), NotificationRefresh.remaining(shown, unread, setOf("b"), 8).map { it.id })
+        // Auch ohne Löschmarke (für mich gelöscht: die Zeile ist schon weg, die ID genügt).
+        assertEquals(listOf("a"), NotificationRefresh.remaining(listOf(msg("a", 1), msg("c", 3)), emptyList(), setOf("c"), 8).map { it.id })
+    }
+
+    @Test
+    fun remainingAfterAReplyKeepsTheConversation() {
+        // Nach einer Antwort aus der Benachrichtigung zeigt sie gelesene und eigene Nachrichten.
+        val shown = listOf(msg("a", 1, read = true), msg("b", 2, read = true), msg("r", 3, outgoing = true))
+        assertEquals(listOf("a", "r"), NotificationRefresh.remaining(shown, emptyList(), setOf("b"), 8).map { it.id })
+    }
+
+    @Test
+    fun remainingFillsUpWithOlderUnreadMessages() {
+        // Zehn ungelesene, die Benachrichtigung zeigt die acht neuesten; eine davon wird gelöscht.
+        val all = (1..10).map { msg("m$it", it.toLong()) }
+        val shown = all.takeLast(8)
+        val unread = all.filter { it.id != "m7" }.asReversed().take(8)
+        val result = NotificationRefresh.remaining(shown, unread, setOf("m7"), 8).map { it.id }
+        assertEquals(listOf("m2", "m3", "m4", "m5", "m6", "m8", "m9", "m10"), result)
+    }
+}

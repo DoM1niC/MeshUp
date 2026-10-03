@@ -502,7 +502,7 @@ class IncomingHandler(
                 MessageKind.FILE -> m.text ?: Strings.get(R.string.data_file)
                 else -> m.text ?: ""
             }
-            notifier.notifyReaction(conv.id, senderKey, r.emoji, preview)
+            notifier.notifyReaction(conv.id, senderKey, r.emoji, preview, m.id)
         }
     }
 
@@ -800,6 +800,7 @@ class IncomingHandler(
     }
 
     private suspend fun onDelete(senderKey: String, d: Payload.Delete) {
+        val deleted = mutableListOf<MessageEntity>()
         for (id in d.ids.take(200)) {
             val m = messages.get(id) ?: continue
             if (m.senderKey != senderKey || m.outgoing) continue
@@ -807,8 +808,10 @@ class IncomingHandler(
             messages.markDeleted(id)
             // „Einmal ansehen“-Video: auch die Blöcke, sonst bliebe das Medium auf dem Gerät.
             if (ChatRepository.isViewOnce(m)) m.fileId?.let { if (messages.fileRefs(it) == 0) transfers().delete(it) }
+            deleted += m
         }
-        d.ids.mapNotNull { messages.get(it)?.conversationId }.distinct().forEach { notifier.notifyConversation(it) }
+        // Benachrichtigungen, die den Text noch zeigen, still auffrischen oder entfernen – nicht neu klingeln.
+        deleted.groupBy { it.conversationId }.forEach { (conv, list) -> notifier.onMessagesDeleted(conv, list.map { it.id }) }
     }
 
     private suspend fun onEdit(senderKey: String, e: Payload.Edit) {

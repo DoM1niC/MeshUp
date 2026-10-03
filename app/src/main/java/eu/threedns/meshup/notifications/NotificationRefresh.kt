@@ -1,0 +1,53 @@
+package eu.threedns.meshup.notifications
+
+import eu.threedns.meshup.data.db.MessageEntity
+
+/**
+ * Gelöschte Nachrichten verschwinden auch aus den Benachrichtigungen. Reine Logik (NotificationRefreshTest),
+ * der [Notifier] führt sie aus: Zeigt eine Benachrichtigung eine gelöschte Nachricht, wird sie still – ohne
+ * erneut zu klingeln – mit dem Rest neu aufgebaut oder ganz entfernt, wenn nichts übrig bleibt. Was der
+ * Nutzer schon weggewischt hat, bleibt weg; was keine gelöschte Nachricht zeigt, bleibt, wie es ist.
+ */
+object NotificationRefresh {
+    sealed interface Action {
+        data object Keep : Action
+
+        data object Remove : Action
+
+        /** Still neu zeigen, mit diesen Nachrichten (älteste zuerst; ohne Inhalt: nur die neue Zahl). */
+        data class Update(val messageIds: List<String>) : Action
+    }
+
+    /**
+     * Benachrichtigung eines Chats. [shown] = die Nachrichten darin (null = unbekannt, etwa noch von einer
+     * älteren Version: dann vorsichtshalber neu aufbauen), [remaining] = was sie danach zeigen soll.
+     */
+    fun chat(visible: Boolean, shown: Collection<String>?, deleted: Set<String>, remaining: List<String>): Action = when {
+        !visible -> Action.Keep
+        shown != null && shown.none { it in deleted } -> Action.Keep
+        remaining.isEmpty() -> Action.Remove
+        else -> Action.Update(remaining)
+    }
+
+    /** Reaktion auf eine eigene Nachricht [about] (null = unbekannt). Sie zeigt nur die letzte – also ganz weg. */
+    fun reaction(visible: Boolean, about: String?, deleted: Set<String>): Action =
+        if (visible && (about == null || about in deleted)) Action.Remove else Action.Keep
+
+    /** Gemeinsame Benachrichtigung ohne Inhalt (App-Sperre): nur die Zahl der Ungelesenen ändert sich. */
+    fun hidden(visible: Boolean, unread: Int): Action = when {
+        !visible -> Action.Keep
+        unread <= 0 -> Action.Remove
+        else -> Action.Update(emptyList())
+    }
+
+    /**
+     * Was eine Chat-Benachrichtigung danach zeigt: die übrigen ihrer Nachrichten (nach einer Antwort auch die
+     * eigenen) und alle ungelesenen – ohne gelöschte, zeitlich sortiert, höchstens die [limit] neuesten.
+     */
+    fun remaining(shown: List<MessageEntity>, unread: List<MessageEntity>, deleted: Set<String>, limit: Int): List<MessageEntity> =
+        (shown + unread)
+            .filter { !it.deleted && it.id !in deleted }
+            .distinctBy { it.id }
+            .sortedBy { it.timestamp }
+            .takeLast(limit)
+}

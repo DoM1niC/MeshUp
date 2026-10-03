@@ -172,6 +172,7 @@ class AppContainer(val app: Application) {
         // adressierte Umschläge als fremde weitergeleitet statt geöffnet.
         identities.onIdentity = { engine.addIdentity(it) }
         repository.onSentWithoutPreview = latePreviews::add
+        repository.onMessagesDeleted = { conv, ids -> appScope.launch { notifier.onMessagesDeleted(conv, ids) } }
         runBlocking { identities.load() }
         engine.registerTransport(tcp)
         engine.registerTransport(ble)

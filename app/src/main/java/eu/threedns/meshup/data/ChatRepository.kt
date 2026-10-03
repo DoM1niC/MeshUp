@@ -1067,7 +1067,14 @@ class ChatRepository(
         messages.delete(ids)
         deleteUnreferencedFiles(list.mapNotNull { it.fileId })
         list.map { it.conversationId }.distinct().forEach { refreshLast(it) }
+        list.groupBy { it.conversationId }.forEach { (conv, gone) -> onMessagesDeleted?.invoke(conv, gone.map { it.id }) }
     }
+
+    /**
+     * Nachrichten wurden gelöscht ([ids] = null: der ganze Chat) – Benachrichtigungen, die sie noch zeigen,
+     * passt der Notifier an (auch Reaktionen auf eigene Nachrichten).
+     */
+    var onMessagesDeleted: ((conversationId: String, ids: List<String>?) -> Unit)? = null
 
     /** Nur eigene Nachrichten; die Empfänger ersetzen sie durch „Diese Nachricht wurde gelöscht". */
     suspend fun deleteForEveryone(ids: List<String>) {
@@ -1088,6 +1095,7 @@ class ChatRepository(
         // Noch nicht zugestellte Umschläge gar nicht erst ausliefern.
         envelopes.deleteOwnForMessages(own.map { it.id })
         outbox.announce(all)
+        own.groupBy { it.conversationId }.forEach { (conv, gone) -> onMessagesDeleted?.invoke(conv, gone.map { it.id }) }
     }
 
     /**
@@ -1150,6 +1158,7 @@ class ChatRepository(
         deleteUnreferencedFiles(files)
         conversations.setLast(conversationId, null, 0)
         conversations.clearUnread(conversationId)
+        onMessagesDeleted?.invoke(conversationId, null)
     }
 
     /** Eine Datei kann (z. B. weitergeleitet) an mehreren Nachrichten hängen — nur löschen, wenn keine mehr übrig ist. */
