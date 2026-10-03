@@ -88,6 +88,8 @@ internal class DesktopApi(
     private val sos: eu.threedns.meshup.sos.SosManager,
     /** Läuft weiter, auch wenn der Computer die Verbindung verliert (z. B. Video umkodieren und senden). */
     private val scope: CoroutineScope,
+    /** Am Computer gelesen: Benachrichtigung des Chats auf dem Handy weg. */
+    private val notifier: eu.threedns.meshup.notifications.Notifier,
     /** Ereignis an alle verbundenen Computer. */
     private val broadcast: suspend (JsonObject) -> Unit,
 ) {
@@ -170,7 +172,7 @@ internal class DesktopApi(
             obj()
         }
         "read" -> {
-            repo.markRead(chatOf(request))
+            markRead(chatOf(request))
             obj()
         }
         "media" -> messageMedia(request)
@@ -268,6 +270,12 @@ internal class DesktopApi(
             obj()
         }
         else -> fail(R.string.desktop_error_unknown_request)
+    }
+
+    /** Am Computer gelesen: wie in der App gelesen markieren, die Benachrichtigung auf dem Handy verschwindet. */
+    private suspend fun markRead(chat: String) {
+        repo.markRead(chat)
+        notifier.cancelConversation(chat)
     }
 
     /** Ton- und Videopakete eines Anrufs vom Computer (ohne Antwort). */
@@ -447,7 +455,7 @@ internal class DesktopApi(
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         val n = limit.coerceIn(1, MAX_LIMIT)
         session.openJob?.cancel()
-        repo.markRead(conv.id)
+        markRead(conv.id)
         val initial = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
         session.openJob = scope.launch {
             combine(
