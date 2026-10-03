@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -49,7 +51,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -298,11 +299,11 @@ private fun VoterStack(voters: List<PollPerson>, ring: Color, modifier: Modifier
 // ------------------------------------------------------------------ Abstimmungsdetails
 
 /**
- * „Abstimmungsdetails" wie bei WhatsApp (Vollbild): oben die Frage, darunter je Antwort ein Abschnitt
- * mit Anzahl der Stimmen – Stern bei den meisten – und den Wählenden mit Profilbild und Zeitpunkt.
+ * „Abstimmungsdetails": oben die Frage, darunter je Antwort eine Karte mit der Anzahl der Stimmen –
+ * Stern bei den meisten – und den Wählenden mit Profilbild und Zeitpunkt (neueste zuerst).
  */
 @Composable
-fun PollDetailsDialog(
+fun PollDetailsSheet(
     question: String,
     poll: PollEntity,
     votes: List<PollVoteEntity>,
@@ -319,91 +320,61 @@ fun PollDetailsDialog(
             value = System.currentTimeMillis()
         }
     }
-    FullScreenDialog(onDismiss) {
-        val scheme = MaterialTheme.colorScheme
-        val dark = scheme.surface.luminance() < 0.5f
-        // Abschnitte als Karten: hell weiß auf Grau, dunkel etwas heller als der Hintergrund.
-        val background = if (dark) scheme.surface else scheme.surfaceContainerHigh
-        val card = if (dark) scheme.surfaceContainerHigh else scheme.surface
-        Scaffold(
-            containerColor = background,
-            topBar = {
-                TopAppBar(
-                    navigationIcon = { BackButton(onDismiss) },
-                    title = { Text(stringResource(R.string.poll_details)) },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                Text(
+                    stringResource(R.string.poll_details),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
-            },
-        ) { padding ->
-            LazyColumn(
-                Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "question") {
-                    Text(
-                        question,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontSize = 18.sp,
-                        lineHeight = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(card)
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                    )
-                }
-                itemsIndexed(options) { index, option ->
-                    OptionVotes(option, tally.getOrNull(index).orEmpty(), index in leading, card, now, person)
-                }
+                Text(
+                    question,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+            itemsIndexed(options) { index, option ->
+                OptionVotes(option, tally.getOrNull(index).orEmpty(), index in leading, now, person)
             }
         }
     }
 }
 
 @Composable
-private fun OptionVotes(
-    option: String,
-    votes: List<PollVoteEntity>,
-    leading: Boolean,
-    card: Color,
-    now: Long,
-    person: (String) -> PollPerson,
-) {
+private fun OptionVotes(option: String, votes: List<PollVoteEntity>, leading: Boolean, now: Long, person: (String) -> PollPerson) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(card)
-            .padding(vertical = 8.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(scheme.surfaceVariant.copy(alpha = 0.6f))
+            .padding(vertical = 10.dp),
     ) {
-        Row(Modifier.padding(start = 18.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Top) {
-            Text(option, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(12.dp))
+        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(option, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             if (leading) {
                 Icon(
                     Icons.Filled.Star,
                     stringResource(R.string.poll_leading),
                     tint = MeshTheme.chat.tickRead,
-                    modifier = Modifier.padding(top = 2.dp, end = 4.dp).size(18.dp),
+                    modifier = Modifier.padding(start = 8.dp, end = 4.dp).size(18.dp),
                 )
             }
             Text(
                 pluralStringResource(R.plurals.poll_votes, votes.size, votes.size),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 1.dp),
             )
         }
         votes.forEach { vote ->
             val p = person(vote.voterKey)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(p.avatarPath, 40.dp, name = p.avatarName, colorKey = p.colorKey)
-                Spacer(Modifier.width(14.dp))
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(p.avatarPath, 36.dp, name = p.avatarName, colorKey = p.colorKey)
+                Spacer(Modifier.width(12.dp))
                 Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
                 Text(voteTime(vote.at, now), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
         }

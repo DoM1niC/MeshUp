@@ -424,7 +424,7 @@ async function votersDialog(m) {
     const most = Math.max(0, ...r.options.map((o) => o.voters.length));
     const now = Date.now();
     const overlay = simpleDialog(t('poll_details'), [
-      h('div', { class: 'votes-card votes-question' }, r.question || m.text || ''),
+      h('div', { class: 'votes-question' }, r.question || m.text || ''),
       ...r.options.map((o) =>
         h(
           'div',
@@ -440,7 +440,7 @@ async function votersDialog(m) {
             h(
               'div',
               { class: 'votes-row' },
-              avatar(v.avatarId, 40, v.name, v.key),
+              avatar(v.avatarId, 36, v.name, v.key),
               h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.mine ? t('you') : v.name)),
               h('span', { class: 'info-sub' }, voteTime(v.at, now)),
             ),

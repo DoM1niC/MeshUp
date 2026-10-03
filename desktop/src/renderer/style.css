@@ -3567,29 +3567,28 @@ button.member-row:hover {
   margin-bottom: 8px;
 }
 
-/* „Abstimmungsdetails“: Frage und je Antwort eine Karte, Stern bei den meisten Stimmen. */
+/* „Abstimmungsdetails“ wie in der App: die Frage groß, je Antwort eine Karte, Stern bei den meisten Stimmen. */
 .dialog.votes-dialog {
   width: min(500px, calc(100% - 48px));
-  background: var(--app-bg);
 }
 
 .votes-dialog .dialog-scroll {
   display: grid;
   align-content: start;
-  gap: 10px;
-  padding: 4px 16px 0;
+  gap: 12px;
+  padding: 0 16px;
 }
 
 .votes-card {
-  background: var(--panel);
-  border-radius: 14px;
-  padding: 12px 16px 8px;
+  background: var(--hover);
+  border-radius: 12px;
+  padding: 10px 14px 6px;
 }
 
 .votes-question {
-  font-weight: 700;
-  font-size: 16.5px;
-  padding-bottom: 12px;
+  font-weight: 600;
+  font-size: 19px;
+  padding: 0 4px 2px;
   white-space: pre-wrap;
 }
 
@@ -3602,7 +3601,7 @@ button.member-row:hover {
 
 .votes-head b {
   flex: 1;
-  font-weight: 600;
+  font-weight: 500;
   font-size: 15px;
 }
 

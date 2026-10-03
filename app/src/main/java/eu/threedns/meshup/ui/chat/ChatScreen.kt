@@ -1341,7 +1341,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         if (poll == null || question == null) {
             pollDetailsFor = null
         } else {
-            PollDetailsDialog(question, poll, pollVotes[id].orEmpty(), pollPerson, onDismiss = { pollDetailsFor = null })
+            PollDetailsSheet(question, poll, pollVotes[id].orEmpty(), pollPerson, onDismiss = { pollDetailsFor = null })
         }
     }
 
