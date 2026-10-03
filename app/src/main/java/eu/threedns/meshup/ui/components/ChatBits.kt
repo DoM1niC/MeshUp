@@ -15,6 +15,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.AppTexts
+import eu.threedns.meshup.data.TextSource
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
@@ -123,9 +125,10 @@ object Format {
         else -> Strings.get(R.string.components_duration_hours, seconds / 3600, seconds / 60 % 60)
     }
 
-    fun bytes(bytes: Long): String = when {
-        bytes < 1024 -> Strings.get(R.string.components_size_bytes, bytes)
-        bytes < 1024 * 1024 -> Strings.get(R.string.components_size_kb, bytes / 1024.0)
-        else -> Strings.get(R.string.components_size_mb, bytes / (1024.0 * 1024))
+    /** „512 B“, „300 KB“, „4,2 MB“; [texts] für Unit-Tests ohne Context. */
+    fun bytes(bytes: Long, texts: TextSource = AppTexts): String = when {
+        bytes < 1024 -> texts.get(R.string.components_size_bytes, bytes)
+        bytes < 1024 * 1024 -> texts.get(R.string.components_size_kb, bytes / 1024.0)
+        else -> texts.get(R.string.components_size_mb, bytes / (1024.0 * 1024))
     }
 }
