@@ -153,7 +153,8 @@ fun ViewOnceContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?,
         Modifier
             .widthIn(min = 220.dp)
             .clip(RoundedCornerShape(6.dp))
-            .clickable(enabled = canOpen) { if (incomplete) onDownload() else onOpen() }
+            // Eigene: Antippen erklärt nur, dass es sich nicht mehr öffnen lässt.
+            .clickable(enabled = canOpen || !incoming) { if (incoming && incomplete) onDownload() else onOpen() }
             .semantics { contentDescription = description }
             .padding(start = 6.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

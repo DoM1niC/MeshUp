@@ -46,11 +46,11 @@ class ScheduledMessages(
     /** Dürfen exakte Wecker gestellt werden? (bis Android 11 immer) */
     fun canScheduleExact(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms?.canScheduleExactAlarms() == true
 
-    /** Nachricht planen; null = leer oder Zeitpunkt ungültig (vorbei bzw. mehr als ein Jahr hin). */
+    /** Nachricht planen; null = leer, Chat unbekannt oder Zeitpunkt ungültig (vorbei bzw. mehr als ein Jahr hin). */
     suspend fun schedule(conversationId: String, text: String, replyTo: String?, at: Long): String? {
         val now = System.currentTimeMillis()
         val clean = text.trim().take(ChatRepository.MAX_TEXT).takeIf { it.isNotEmpty() } ?: return null
-        if (!Scheduling.isValid(at, now)) return null
+        if (!Scheduling.isValid(at, now) || repo.getConversation(conversationId) == null) return null
         val id = UUID.randomUUID().toString()
         dao.upsert(ScheduledMessageEntity(id, conversationId, clean, replyTo, at, now))
         arm()
