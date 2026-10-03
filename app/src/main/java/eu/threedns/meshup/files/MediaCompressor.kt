@@ -216,7 +216,11 @@ class MediaCompressor(private val context: Context) {
         }
     }.getOrNull()?.takeIf { it in 1f..240f }
 
-    /** Vorschaubild als JPEG (Video: erstes Bild, Foto: verkleinert). */
+    /**
+     * Vorschaubild als JPEG samt Breite und Höhe (Video: erstes Bild, Foto: verkleinert). Beides steht wie angezeigt:
+     * MediaMetadataRetriever dreht Videobilder selbst, Fotos dreht [OrientedImages] (EXIF bzw. HEIF) – so stimmen
+     * Vorschau und Seitenverhältnis der Blase auch beim Empfänger.
+     */
     fun thumbnail(uri: Uri, mime: String, maxSide: Int = 480): Pair<ByteArray, Pair<Int, Int>>? = runCatching {
         val bitmap: Bitmap? = if (mime.startsWith("video/")) {
             val r = MediaMetadataRetriever()
@@ -227,13 +231,7 @@ class MediaCompressor(private val context: Context) {
                 r.release()
             }
         } else if (mime.startsWith("image/")) {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
-                android.graphics.BitmapFactory.decodeStream(input, null, opts)
-            }?.let { b ->
-                val f = maxSide.toFloat() / max(b.width, b.height)
-                if (f < 1) Bitmap.createScaledBitmap(b, (b.width * f).toInt(), (b.height * f).toInt(), true) else b
-            }
+            OrientedImages.decode(context, uri, maxSide)
         } else {
             null
         }

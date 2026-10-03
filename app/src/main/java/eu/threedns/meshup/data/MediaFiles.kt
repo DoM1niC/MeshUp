@@ -2,13 +2,12 @@ package eu.threedns.meshup.data
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.OrientedImages
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -129,7 +128,8 @@ class MediaFiles(private val context: Context) {
             MediaQuality.HIGH -> Triple(2560, 90, MAX_IMAGE_HIGH_BYTES)
             else -> Triple(1600, 82, MAX_IMAGE_BYTES)
         }
-        val bitmap = decodeOriented(uri, side) ?: error("Bild konnte nicht gelesen werden")
+        // Richtig gedreht (EXIF bzw. HEIF): Die Pixel stehen, das neue JPEG trägt höchstens die Orientierung „normal“.
+        val bitmap = OrientedImages.decode(context, uri, side) ?: error("Bild konnte nicht gelesen werden")
         var current = bitmap
         var currentSide = 0
         for ((maxSide, q) in imageSteps(side, startQuality)) {
@@ -164,7 +164,7 @@ class MediaFiles(private val context: Context) {
     }
 
     /** Für den Zuschnitt-Editor: richtig gedreht, längste Seite höchstens 2048 px. */
-    fun loadForCrop(uri: Uri): Bitmap? = decodeOriented(uri, 2048)?.scaleDown(2048)
+    fun loadForCrop(uri: Uri): Bitmap? = OrientedImages.decode(context, uri, 2048)
 
     /** Zugeschnittenes Profilbild (quadratisch) als JPEG. */
     fun encodeAvatar(cropped: Bitmap): ByteArray =
@@ -188,45 +188,7 @@ class MediaFiles(private val context: Context) {
     private fun withSafeExif(jpeg: ByteArray, source: Uri): ByteArray {
         val src = runCatching { context.contentResolver.openInputStream(source)?.use { ExifInterface(it) } }.getOrNull() ?: return jpeg
         val values = SAFE_EXIF_TAGS.mapNotNull { tag -> src.getAttribute(tag)?.takeIf { it.isNotBlank() }?.let { tag to it } }
-        if (values.isEmpty()) return jpeg
-        val tmp = File.createTempFile("exif", ".jpg", context.cacheDir)
-        return try {
-            tmp.writeBytes(jpeg)
-            ExifInterface(tmp).apply {
-                values.forEach { (tag, value) -> setAttribute(tag, value) }
-                saveAttributes()
-            }
-            tmp.readBytes()
-        } catch (e: Exception) {
-            jpeg
-        } finally {
-            tmp.delete()
-        }
-    }
-
-    private fun decodeOriented(uri: Uri, targetMaxSide: Int): Bitmap? {
-        val resolver = context.contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= targetMaxSide) sample *= 2
-        val bitmap = resolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return null
-        val orientation = runCatching {
-            resolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
-        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            else -> return bitmap
-        }
-        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        return writeExif(jpeg, values, context.cacheDir)
     }
 
     private fun Bitmap.scaleDown(maxSide: Int): Bitmap {
@@ -278,6 +240,30 @@ class MediaFiles(private val context: Context) {
         const val MAX_VOICE_BYTES = 680 * 1024
 
         fun avatarHash(bytes: ByteArray): String = Crypto.sha256(bytes).copyOf(16).toHex()
+
+        /**
+         * Schreibt [values] (EXIF-Tag → Wert) in ein frisch kodiertes [jpeg]; ohne Werte bleibt es ganz ohne EXIF.
+         * Die Orientierung steht dabei immer auf „normal“: Die Pixel sind schon gedreht – ExifInterface trüge sonst
+         * „0“ (undefiniert) ein, und eine übernommene Drehung drehte das Bild bei jedem Betrachter noch einmal.
+         * [dir] = Ort für die Zwischendatei. Scheitert das Schreiben, kommt [jpeg] unverändert zurück.
+         */
+        fun writeExif(jpeg: ByteArray, values: List<Pair<String, String>>, dir: File): ByteArray {
+            if (values.isEmpty()) return jpeg
+            val tmp = File.createTempFile("exif", ".jpg", dir)
+            return try {
+                tmp.writeBytes(jpeg)
+                ExifInterface(tmp).apply {
+                    values.forEach { (tag, value) -> setAttribute(tag, value) }
+                    setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+                    saveAttributes()
+                }
+                tmp.readBytes()
+            } catch (e: Exception) {
+                jpeg
+            } finally {
+                tmp.delete()
+            }
+        }
 
         /** Kameradaten, die mit komprimierten Fotos mitgehen dürfen — ohne Standort und Kennungen. */
         val SAFE_EXIF_TAGS = listOf(
