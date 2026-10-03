@@ -82,7 +82,13 @@ Prüfsummen.
   WhatsApp (ab vier Teilen 2×2 mit „+N"), langes Drücken wählt das ganze Album
 - **Lightbox:** alle Fotos und Videos eines Chats seitlich durchwischen; Videos spielen nur,
   solange ihre Seite zu sehen ist
-- **Medien speichern** in Galerie (Pictures/Movies/MeshUp), Recordings oder Download
+- **Medien speichern** in Galerie (Pictures/Movies/MeshUp), Recordings, Music oder Download
+- **Musik und andere Audiodateien** (MP3, WAV auch 24 Bit/48 kHz, M4A/AAC, Ogg Opus/Vorbis, FLAC)
+  direkt im Chat abspielen: Blase mit Cover, Titel und Interpret aus den Tags (sonst Dateiname),
+  Spulen, Zeit, 1×/1,5×/2×, Typ und Größe; „Speichern“ legt sie unter Music/MeshUp ab, dazu
+  „Öffnen mit …“. Noch nicht geladene spielen schon während des Ladens; Dauer und Cover gehen beim
+  Senden mit. Immer nur eine Tonquelle: Musik, Sprachnachrichten und Videos halten sich gegenseitig
+  an; Audiofokus, Abziehen der Kopfhörer und Anrufe halten die Musik an
 - **„Medien, Links und Doks"** je Chat
 - Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben
   zum Einrasten; mitlaufende Wellenform beim Aufnehmen, 1×/1,5×/2×, automatisches Weiterspielen
@@ -92,8 +98,8 @@ Prüfsummen.
   die App sie aus der Tondatei nach (`audio/VoiceWaveform.kt`, am Computer `voicewave.js`)
 - **Ohrhörer-Modus:** Handy ans Ohr → Näherungssensor schaltet Bildschirm aus und die
   Wiedergabe springt eine Sekunde zurück auf die Hörmuschel
-- **Medien-Benachrichtigung** für Sprachnachrichten: anhalten, weiter und spulen – auch auf
-  dem Sperrbildschirm und über Kopfhörer-Tasten; die Wiedergabe läuft beim Verlassen weiter
+- **Medien-Benachrichtigung** für Sprachnachrichten und Musik: anhalten, weiter und spulen – auch
+  auf dem Sperrbildschirm und über Kopfhörer-Tasten; die Wiedergabe läuft beim Verlassen weiter
 - **Benachrichtigungen wie bei WhatsApp:** je Chat genau eine mit Name, rundem Profilbild und
   den neuen Nachrichten (ab Android 11 als Unterhaltung), Antworten und „Als gelesen markieren“
   direkt darin; eine Zusammenfassung erst, wenn mehrere Chats offen sind
