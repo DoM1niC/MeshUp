@@ -30,7 +30,8 @@ Was geht:
   Video den Fokus hat: Leertaste oder K spielt bzw. hält an, ←/→ spulen 5 s, M schaltet den Ton, F
   Vollbild; Escape verlässt das Vollbild
 - **Sprachnachrichten** aufnehmen (Opus; das Handy packt sie in Ogg um wie aus der App) mit
-  mitlaufender Wellenform; abspielen mit fließendem Fortschritt, Spulen durch Klicken oder Ziehen und
+  mitlaufender Wellenform – wie in der App bis 30 Minuten, in anonymen Gruppen (keine Dateien) 3 Minuten
+  mit festen 16 kbit/s, 15 s vorher ein Hinweis, am Ende wird gesendet (`src/renderer/voicelimits.js`); abspielen mit fließendem Fortschritt, Spulen durch Klicken oder Ziehen und
   Geschwindigkeit 1×/1,5×/2×. Hier abgespielt gilt sie auch auf dem Handy als gehört. Die Wellenform
   rechnet `src/renderer/voicewave.js` genau wie die App; fehlt sie oder ist sie im alten Format
   (ältere App), wird sie hier aus der Tondatei nachgerechnet und gemerkt
@@ -262,7 +263,10 @@ Kamera, Mikrofon und Bildschirm durch die echten Freigaben der App.
 (48 Balken) und ohne Wellenform. Geprüft wird, dass alte und fehlende nach dem Laden der Tondatei
 genau so nachgerechnet werden wie unter Node, der Fortschritt je Bild läuft, Ziehen spult und die
 gesendete Wellenform zur gesendeten Aufnahme passt; dazu `played` beim ersten Abspielen einer
-ungehörten Nachricht und das rote Ausrufezeichen nicht gesendeter Nachrichten (`retry`, Löschen). Mit `--before --root <älterer Stand>` nimmt
+ungehörten Nachricht und das rote Ausrufezeichen nicht gesendeter Nachrichten (`retry`, Löschen). In
+einer anonymen Gruppe nimmt er mit verkürzten Grenzen auf (Hinweis, von selbst gesendet, feste 16 kbit/s
+laut ffprobe); `--anon-full` nimmt die echten 3 Minuten auf und prüft, dass das Ogg in einen Umschlag
+passt. Mit `--before --root <älterer Stand>` nimmt
 er dort nur auf und macht Bildschirmfotos (Vergleich vorher/nachher).
 
 `tools/video-e2e.js` (Ports 47555 und 9413) erzeugt mit ffmpeg kurze Videos (H.264 + AAC, ein

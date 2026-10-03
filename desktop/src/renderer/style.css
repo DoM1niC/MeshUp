@@ -1542,6 +1542,13 @@ button {
   z-index: 100;
   box-shadow: var(--menu-shadow);
   max-width: 80vw;
+  /* Nur Text: Klicks gehen an das, was darunter liegt. */
+  pointer-events: none;
+}
+
+/* Während der Aufnahme über der Leiste – sonst verdeckte der Hinweis „Noch 15 s …“ Zeit und Löschen. */
+body:has(.compose-row.recording) .toast {
+  bottom: 88px;
 }
 
 /* Notruf (renderer/sos.js): Hinweisfenster über allem, solange er läuft eine rote Pille oben. */

@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
-   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape */
+   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -10,8 +10,6 @@
 
 const QUALITIES = ['low', 'medium', 'high', 'original'];
 const MAX_ATTACH = 30;
-// Wie in der App (VoiceLimits): Lange Sprachnachrichten gehen vom Handy als Datei, Schluss ist nach 30 Minuten.
-const VOICE_MAX_MS = 30 * 60 * 1000;
 
 const isImage = (mime) => /^image\/(jpeg|png|gif|webp|bmp|avif|heic|heif)$/.test(mime || '');
 const isVideo = (mime) => /^video\//.test(mime || '');
@@ -452,10 +450,15 @@ function openViewer(messageId) {
 /** So viele Live-Pegel hält die Anzeige vor (8 s; mehr passt nicht in die Leiste). */
 const LIVE_LEVELS = 160;
 
-/** Aufnahme läuft: Leiste statt Eingabe mit Zeit, mitlaufender Wellenform, Abbrechen und Senden. */
+/**
+ * Aufnahme läuft: Leiste statt Eingabe mit Zeit, mitlaufender Wellenform, Abbrechen und Senden. Wie in der
+ * App höchstens 30 Minuten, in anonymen Gruppen 3 (voicelimits.js) – 15 s vorher ein Hinweis, am Ende wird
+ * gesendet.
+ */
 async function startRecording() {
   if (S.recording || !S.open) return;
   const chat = S.open;
+  const limit = MeshVoiceLimits.forChat(!!currentChat()?.anonymous);
   let stream;
   try {
     // Ohne automatische Lautstärkeregelung, wie bei Anrufen: die Aufnahme bleibt so laut, wie gesprochen wird.
@@ -471,16 +474,20 @@ async function startRecording() {
   analyser.fftSize = 8192;
   ctx.createMediaStreamSource(stream).connect(analyser);
   const samples = new Float32Array(analyser.fftSize);
-  const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 24000 });
+  const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: limit.bitrate, audioBitrateMode: limit.mode });
   const chunks = [];
   const started = performance.now();
-  const rec = { chat, recorder, stream, ctx, started, frames: [], live: [], liveAt: started, cancelled: false, replyTo: S.replyTo?.id || null };
+  const rec = { chat, recorder, stream, ctx, started, limit, bytes: 0, warned: false, full: false, frames: [], live: [], liveAt: started, cancelled: false, replyTo: S.replyTo?.id || null };
   S.recording = rec;
   // Wie in der App: Die Gegenseite sieht „nimmt Sprachnachricht auf …“ (Signal läuft nach 6 s ab).
   const announce = () => api.rpc('typing', { chat, typing: true, recording: true }).catch(() => {});
   announce();
   rec.signal = setInterval(announce, 3000);
-  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.ondataavailable = (e) => {
+    if (!e.data.size) return;
+    chunks.push(e.data);
+    rec.bytes += e.data.size;
+  };
   recorder.onstop = async () => {
     clearInterval(rec.timer);
     clearInterval(rec.signal);
@@ -502,9 +509,10 @@ async function startRecording() {
     try {
       // Wellenform aus der fertigen Aufnahme (genau wie in der App), sonst aus den Live-Pegeln.
       const wave = (await MeshVoiceWave.analyzeAudio(data.buffer.slice(0))) || MeshVoiceWave.fromFrames(rec.frames);
-      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, VOICE_MAX_MS), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo });
+      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo });
       if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
       renderComposer();
+      if (rec.full) toast(t('voice_limit_sent'));
     } catch (err) {
       toast(t('send_failed', { error: errorText(err) }));
     } finally {
@@ -521,9 +529,19 @@ async function startRecording() {
     rec.live.push(MeshVoiceWave.liveLevel(peak));
     if (rec.live.length > LIVE_LEVELS) rec.live.shift();
     rec.liveAt = performance.now();
+    const elapsed = performance.now() - started;
     const el = document.getElementById('rec-time');
-    if (el) el.textContent = duration(performance.now() - started);
-    if (performance.now() - started >= VOICE_MAX_MS) recorder.stop();
+    if (el) el.textContent = duration(elapsed);
+    // Kurz vor dem Ende Bescheid sagen (wie die App), am Ende senden.
+    const left = MeshVoiceLimits.warning(elapsed, limit);
+    if (left && !rec.warned) {
+      rec.warned = true;
+      toast(t('voice_near_limit', { seconds: left, max: duration(limit.ms) }));
+    }
+    if (!rec.full && MeshVoiceLimits.reached(elapsed, rec.bytes, limit) && recorder.state !== 'inactive') {
+      rec.full = true;
+      recorder.stop();
+    }
   }, MeshVoiceWave.FRAME_MS);
   const draw = () => {
     drawLiveWave(rec);

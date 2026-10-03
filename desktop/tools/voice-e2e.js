@@ -10,10 +10,14 @@
  *    Tondatei selbst nach – das Ergebnis muss dem unter Node aus ffmpeg-PCM gerechneten entsprechen,
  *  - Abspielen mit fließendem Fortschritt (je Bild), Geschwindigkeit, Spulen durch Ziehen,
  *  - Aufnahme: mitlaufende Wellenform, und die gesendete Wellenform passt zur gesendeten Aufnahme,
- *  - abgespielt → „played“ ans Handy; nicht gesendet → rotes Ausrufezeichen, erneut senden, löschen.
+ *  - abgespielt → „played“ ans Handy; nicht gesendet → rotes Ausrufezeichen, erneut senden, löschen,
+ *  - anonyme Gruppe: feste 16 kbit/s, Hinweis kurz vor der Höchstdauer, am Ende von selbst gesendet (mit
+ *    verkürzten Grenzen; --anon-full nimmt die echten 3 Minuten auf und prüft, dass das Ogg in einen
+ *    Umschlag passt), im Einzelchat weiter 24 kbit/s.
  *
  *   node tools/voice-e2e.js [--audio <sprache.wav>] [--record-ms 4500] [--shots <Ordner>] [--dir <Datenordner>]
  *        [--keep] [--port 47535] [--debug-port 9393] [--inspect-port 9394] [--root <desktop-Ordner>] [--before]
+ *        [--anon-full]
  *
  * Ohne --audio spricht espeak-ng (falls installiert) einen deutschen Satz, sonst gibt es Tonfolgen
  * aus ffmpeg. --before prüft nichts, sondern nimmt nur auf und macht Bildschirmfotos – für den
@@ -264,6 +268,7 @@ async function main() {
       { ...base, id: 'v-fail', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 360000, status: 4, voice: voice(fresh, true), canRevoke: true },
       { ...base, id: 't-fail', kind: 0, text: 'Bin gleich da!', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 300000, status: 4, canRevoke: true },
     ];
+    const anonMessages = [];
     const media = [];
     const uploads = new Map();
     const sent = [];
@@ -276,9 +281,15 @@ async function main() {
         case 'profile':
           return { name: 'Anna', about: '', key: 'ab'.repeat(32), shortId: 'abcd1234', avatarId: null };
         case 'chats':
-          return { chats: [{ id: 'aa11', title: 'Lucas Brandt', group: false, peerKey: PEER, avatarId: null, lastText: '🎤 Sprachnachricht', lastKind: 3, lastOutgoing: true, lastStatus: 3, lastTime: now - 420000, unread: 0, muted: false, pinned: false, favorite: false, online: true, status: 'online', typing: false, active: true, admin: false }] };
+          return {
+            chats: [
+              { id: 'aa11', title: 'Lucas Brandt', group: false, peerKey: PEER, avatarId: null, lastText: '🎤 Sprachnachricht', lastKind: 3, lastOutgoing: true, lastStatus: 3, lastTime: now - 420000, unread: 0, muted: false, pinned: false, favorite: false, online: true, status: 'online', typing: false, active: true, admin: false },
+              // Anonyme Gruppe: als Pseudonym, ohne Dateien – Sprachnachrichten höchstens 3 Minuten.
+              { id: 'anon1', title: 'Bergwacht anonym', group: true, avatarId: null, lastText: 'Fuchs: Wer ist dabei?', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 900000, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false, active: true, admin: false, anonymous: true },
+            ],
+          };
         case 'open':
-          return { chat: req.chat, messages };
+          return { chat: req.chat, messages: req.chat === 'aa11' ? messages : anonMessages };
         case 'more':
           return { chat: req.chat, messages: [] };
         case 'media':
@@ -292,9 +303,11 @@ async function main() {
         }
         case 'sendVoice': {
           const bytes = uploads.get(req.upload);
-          sent.push({ bytes, waveform: req.waveform, durationMs: req.durationMs, size: req.size });
-          messages.push({ ...base, id: `v-sent-${sent.length}`, outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: Date.now(), status: 1, voice: { ms: req.durationMs, waveform: req.waveform, played: true } });
-          pushMessages();
+          sent.push({ chat: req.chat, bytes, waveform: req.waveform, durationMs: req.durationMs, size: req.size });
+          const list = req.chat === 'aa11' ? messages : anonMessages;
+          list.push({ ...base, id: `v-sent-${sent.length}`, outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: Date.now(), status: 1, voice: { ms: req.durationMs, waveform: req.waveform, played: true } });
+          if (req.chat === 'aa11') pushMessages();
+          else setTimeout(() => phone.send({ t: 'event', e: 'messages', chat: req.chat, messages: anonMessages }), 100);
           return { messageId: `v-sent-${sent.length}` };
         }
         case 'played': {
@@ -474,6 +487,11 @@ async function main() {
     await waitFor('gesendete Blase', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-sent-1"]')`), 5000);
     await page.shot(shots, 'gesendet');
     await page.shot(shots, 'gesendet', true);
+    const normal = opusPackets(file);
+    check('Einzelchat: weiter 24 kbit/s (veränderlich)', Math.abs(normal.kbps - 24) < 6 && normal.max > normal.min, `${normal.kbps.toFixed(1)} kbit/s, Pakete ${normal.min}…${normal.max} B`);
+
+    // ---------------------------------------------------------------- Anonyme Gruppe: Höchstdauer
+    await anonymousLimit(page, shots, sent, dir);
     check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
   } finally {
     page?.ws.close();
@@ -485,6 +503,76 @@ async function main() {
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} bestanden`);
   if (failed.length) process.exitCode = 1;
+}
+
+/** Opus-Pakete einer Aufnahme (ffprobe): Größen und mittlere Bitrate des Tons ohne Behälter. */
+function opusPackets(file) {
+  const out = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'packet=size,duration_time', '-of', 'csv=p=0', file], { encoding: 'utf8' });
+  const packets = out
+    .trim()
+    .split('\n')
+    .map((line) => line.split(','))
+    .map(([dur, size]) => ({ size: Number(size), dur: Number(dur) || 0.02 }));
+  const sizes = packets.map((p) => p.size);
+  const bytes = sizes.reduce((a, b) => a + b, 0);
+  const seconds = packets.reduce((a, p) => a + p.dur, 0);
+  // Erstes und letztes Paket weichen oft ab – für fest/veränderlich zählen die übrigen.
+  const body = sizes.slice(1, -1);
+  return { count: sizes.length, bytes, seconds, kbps: (bytes * 8) / seconds / 1000, min: Math.min(...body), max: Math.max(...body) };
+}
+
+/**
+ * Anonyme Gruppe: Ohne Dateien geht nur, was in einen Umschlag passt – 3 Minuten mit festen 16 kbit/s.
+ * Standardmäßig mit verkürzten Grenzen (Ende nach 6 s, Hinweis 3 s vorher); mit --anon-full die echten
+ * 3 Minuten, dann muss das Ogg (wie es das Handy umpackt) unter 380 KB bleiben.
+ */
+async function anonymousLimit(page, shots, sent, dir) {
+  const full = flag('anon-full');
+  await page.eval(`openChat('anon1')`);
+  await waitFor('anonyme Gruppe offen', () => page.eval(`S.open === 'anon1' && !!document.getElementById('input')`), 5000);
+  if (!full) {
+    await page.eval(`(() => {
+      const real = MeshVoiceLimits.forChat;
+      MeshVoiceLimits.forChat = (anonymous) => (anonymous ? { ...real(true), ms: 6000, warnBefore: 3000 } : real(false));
+    })()`);
+  }
+  await page.eval(`(() => {
+    window.__toasts = [];
+    const el = document.getElementById('toast');
+    new MutationObserver(() => window.__toasts.push([Math.round(performance.now() - (S.recording?.started ?? performance.now())), el.textContent])).observe(el, { childList: true, characterData: true, subtree: true });
+  })()`);
+  const count = sent.length;
+  const startedAt = Date.now();
+  await page.eval('startRecording()');
+  await waitFor('Aufnahmeleiste', () => page.eval(`!!document.querySelector('.compose-row.recording')`), 5000);
+  const limitMs = full ? 180000 : 6000;
+  const warnMs = full ? 15000 : 3000;
+  await waitFor('Hinweis kurz vor dem Ende', () => page.eval('window.__toasts.length > 0'), limitMs + 5000, 100);
+  const warning = (await page.eval('window.__toasts'))[0];
+  const expected = full ? 'Noch 15 s – Sprachnachrichten sind hier höchstens 3:00 lang' : 'Noch 3 s – Sprachnachrichten sind hier höchstens 0:06 lang';
+  check('Anonyme Gruppe: Hinweis kurz vor der Höchstdauer', warning[1] === expected && Math.abs(warning[0] - (limitMs - warnMs)) < 400, `nach ${(warning[0] / 1000).toFixed(1)} s: ${warning[1]}`);
+  await page.shot(shots, 'anonym-hinweis');
+  await page.shot(shots, 'anonym-hinweis', true);
+  await waitFor('von selbst gesendet', () => sent.length > count, limitMs + 20000, 100);
+  const took = Date.now() - startedAt;
+  const voice = sent[sent.length - 1];
+  check('… am Ende ohne Klick gesendet, nicht länger als erlaubt', voice.chat === 'anon1' && voice.durationMs <= limitMs && voice.durationMs > limitMs - 1500 && took < limitMs + 8000, `${voice.durationMs} ms`);
+  const sentToast = `window.__toasts.some(([, text]) => text === 'Höchstlänge erreicht – Sprachnachricht gesendet')`;
+  await waitFor('Hinweis „gesendet“', () => page.eval(sentToast), 5000).catch(() => false);
+  check('… mit Hinweis „Höchstlänge erreicht – Sprachnachricht gesendet“', await page.eval(sentToast));
+  check('… Aufnahmeleiste wieder zu', await page.eval(`!document.querySelector('.compose-row.recording') && !S.recording`));
+  const file = path.join(dir, 'anonym.webm');
+  fs.writeFileSync(file, voice.bytes);
+  const p = opusPackets(file);
+  check('… mit festen 16 kbit/s aufgenommen', p.min === p.max && Math.abs(p.kbps - 16) < 1, `${p.kbps.toFixed(1)} kbit/s, Pakete ${p.min}…${p.max} B (${p.count})`);
+  if (full) {
+    // So packt das Handy um (VoiceRemux: gleicher Ton, Ogg statt WebM).
+    const ogg = path.join(dir, 'anonym.ogg');
+    ffmpeg(['-i', file, '-c:a', 'copy', ogg]);
+    const size = fs.statSync(ogg).size;
+    check('3 Minuten als Ogg passen in einen Umschlag (unter 380 KB wie VoiceLimits.INLINE_FILE_BYTES)', size < 380 * 1024, `WebM ${Math.round(voice.bytes.length / 1024)} KB, Ogg ${Math.round(size / 1024)} KB`);
+  }
+  await page.shot(shots, 'anonym-gesendet');
 }
 
 /** Aufnahme über die Oberfläche: starten, mitlaufende Wellenform prüfen, senden. */
