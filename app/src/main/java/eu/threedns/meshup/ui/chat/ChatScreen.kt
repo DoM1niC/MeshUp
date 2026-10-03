@@ -348,17 +348,26 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // An MeshUp Geteiltes: Fotos/Videos in den Sendedialog, Dateien zur Bestätigung, Text ins Eingabefeld.
     var shareTaken by rememberSaveable { mutableStateOf(false) }
     var sharedFiles by remember { mutableStateOf<SharedFiles?>(null) }
+    // Teilen-Sitzung, aus der die Fotos/Videos im Sendedialog bzw. die Dateien stammen: Sind beide Dialoge
+    // erledigt und ist das Senden durch, löscht ShareInbox die Kopien gleich – nicht erst nach sechs Stunden.
+    var shareMedia by remember { mutableStateOf<String?>(null) }
+    var shareFiles by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(share) {
         if (share == null || shareTaken) return@LaunchedEffect
         shareTaken = true
         val content = container.shareInbox.session(share)?.await() ?: return@LaunchedEffect
         val text = content.text
+        container.shareInbox.hold(share, (if (content.media.isNotEmpty()) 1 else 0) + (if (content.files.isNotEmpty()) 1 else 0))
         if (content.media.isNotEmpty()) {
             pendingMedia = content.media.take(MAX_ALBUM_ITEMS).mapIndexed { i, item ->
                 PendingMedia(item.uri, item.kind == eu.threedns.meshup.share.ShareKind.VIDEO, caption = text.takeIf { i == 0 })
             }
+            shareMedia = share
         }
-        if (content.files.isNotEmpty()) sharedFiles = SharedFiles(content.files, text.takeIf { content.media.isEmpty() }.orEmpty())
+        if (content.files.isNotEmpty()) {
+            sharedFiles = SharedFiles(content.files, text.takeIf { content.media.isEmpty() }.orEmpty())
+            shareFiles = share
+        }
         if (content.isTextOnly && text != null) {
             // Ein Entwurf bleibt erhalten, der geteilte Text kommt dahinter.
             val before = field.text.ifBlank { vm.draft().orEmpty() }
@@ -367,6 +376,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             vm.onTextChanged(next)
         }
         if (content.skipped > 0) snackbar.showSnackbar(Strings.plural(R.plurals.share_skipped, content.skipped, content.skipped))
+    }
+    // Chat verlassen, während ein Dialog mit Geteiltem offen war: dessen Kopien braucht niemand mehr.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            shareMedia?.let { container.shareInbox.release(it) }
+            shareFiles?.let { container.shareInbox.release(it) }
+        }
     }
     // Neue Nachrichten, während der Chat offen ist, gelten sofort als gelesen – nicht aber unter der App-Sperre.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -1318,19 +1334,28 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     ),
                 )
             },
-            onDismiss = { pendingMedia = null },
+            onDismiss = {
+                pendingMedia = null
+                shareMedia?.let { container.shareInbox.release(it) }
+                shareMedia = null
+            },
             onSend = { items, quality, viewOnce ->
-                when {
-                    anonymousName != null && items.any { it.video } ->
+                val sending = when {
+                    anonymousName != null && items.any { it.video } -> {
                         scope.launch { snackbar.showSnackbar(Strings.get(R.string.album_anonymous_videos)) }
-                    anonymousName != null && quality == MediaQuality.ORIGINAL && !viewOnce ->
-                        scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
-                    else -> {
-                        vm.sendAlbum(items, quality, replyTo?.message?.id, { msg -> scope.launch { snackbar.showSnackbar(msg) } }, viewOnce)
-                        replyTo = null
+                        null
                     }
+                    anonymousName != null && quality == MediaQuality.ORIGINAL && !viewOnce -> {
+                        scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
+                        null
+                    }
+                    else -> vm.sendAlbum(items, quality, replyTo?.message?.id, { msg -> scope.launch { snackbar.showSnackbar(msg) } }, viewOnce)
+                        .also { replyTo = null }
                 }
                 pendingMedia = null
+                // Geteilte Kopien erst löschen, wenn das Senden sie gelesen hat.
+                shareMedia?.let { container.shareInbox.release(it, sending) }
+                shareMedia = null
             },
         )
     }
@@ -1340,14 +1365,21 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         SharedFilesDialog(
             files = shared.items,
             initialCaption = shared.caption,
-            onDismiss = { sharedFiles = null },
+            onDismiss = {
+                sharedFiles = null
+                shareFiles?.let { container.shareInbox.release(it) }
+                shareFiles = null
+            },
             onSend = { caption ->
                 sharedFiles = null
-                if (anonymousName != null) {
+                val sending = if (anonymousName != null) {
                     scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
+                    null
                 } else {
                     vm.sendFiles(shared.items, caption) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
                 }
+                shareFiles?.let { container.shareInbox.release(it, sending) }
+                shareFiles = null
             },
         )
     }

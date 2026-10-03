@@ -385,23 +385,22 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         _linkPreview.value = null
     }
 
-    fun sendImage(uri: Uri, caption: String?, replyTo: String?, quality: MediaQuality, onError: (String) -> Unit, viewOnce: Boolean = false) {
+    fun sendImage(uri: Uri, caption: String?, replyTo: String?, quality: MediaQuality, onError: (String) -> Unit, viewOnce: Boolean = false): Job =
         viewModelScope.launch {
             runCatching { repo.sendImage(conversationId, uri, caption, replyTo, quality, viewOnce = viewOnce) }
                 .onFailure { onError(Strings.get(R.string.chat_send_image_failed)) }
         }
-    }
 
     /**
      * Foto oder Video in der gewählten Qualität senden. [viewOnce] = „Einmal ansehen“: Fotos gehen dann
      * immer als Bild in der Nachricht (Original würde zur Datei, die man öffnen und speichern könnte).
+     * Liefert das Senden (null, wenn noch eine andere Vorbereitung läuft).
      */
-    fun sendMedia(uri: Uri, video: Boolean, quality: MediaQuality, caption: String?, replyTo: String?, onError: (String) -> Unit, viewOnce: Boolean = false) {
+    fun sendMedia(uri: Uri, video: Boolean, quality: MediaQuality, caption: String?, replyTo: String?, onError: (String) -> Unit, viewOnce: Boolean = false): Job? {
         if (!video && (quality != MediaQuality.ORIGINAL || viewOnce)) {
-            sendImage(uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, onError, viewOnce)
-            return
+            return sendImage(uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, onError, viewOnce)
         }
-        runPreparing(onError) {
+        return runPreparing(onError) {
             if (video) {
                 repo.sendVideo(conversationId, uri, quality, caption, replyTo, viewOnce = viewOnce) { label, p -> _preparing.value = Preparing(label, p) }
             } else {
@@ -429,16 +428,15 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
      * damit sie bei allen als ein Raster erscheinen. Läuft weiter, auch wenn man den Chat verlässt.
      * Scheitert ein Teil, gehen die übrigen trotzdem raus; was fehlt, meldet [onError] am Ende.
      */
-    fun sendAlbum(items: List<PendingMedia>, quality: MediaQuality, replyTo: String?, onError: (String) -> Unit, viewOnce: Boolean = false) {
-        if (items.isEmpty()) return
+    fun sendAlbum(items: List<PendingMedia>, quality: MediaQuality, replyTo: String?, onError: (String) -> Unit, viewOnce: Boolean = false): Job? {
+        if (items.isEmpty()) return null
         if (items.size == 1) {
             // „Einmal ansehen“ gibt es nur für ein einzelnes Foto bzw. Video, ohne Bildunterschrift.
-            items[0].let { sendMedia(it.uri, it.video, quality, it.caption.takeIf { !viewOnce }, replyTo, onError, viewOnce) }
-            return
+            return items[0].let { sendMedia(it.uri, it.video, quality, it.caption.takeIf { !viewOnce }, replyTo, onError, viewOnce) }
         }
         if (prepareJob?.isActive == true) {
             onError(Strings.get(R.string.chat_wait_previous_file))
-            return
+            return null
         }
         val albumId = java.util.UUID.randomUUID().toString()
         val start = System.currentTimeMillis()
@@ -479,6 +477,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                 onError(Strings.get(R.string.album_send_failed, failed, items.size, reason ?: Strings.get(R.string.chat_not_possible)))
             }
         }
+        return prepareJob
     }
 
     fun sendDocument(uri: Uri, onError: (String) -> Unit) {
@@ -491,8 +490,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
      * An MeshUp geteilte Dateien nacheinander senden, [caption] an der ersten. Läuft wie ein Album
      * im App-Bereich weiter, auch wenn man den Chat verlässt.
      */
-    fun sendFiles(items: List<eu.threedns.meshup.share.SharedItem>, caption: String?, onError: (String) -> Unit) {
-        if (items.isEmpty()) return
+    fun sendFiles(items: List<eu.threedns.meshup.share.SharedItem>, caption: String?, onError: (String) -> Unit): Job? {
+        if (items.isEmpty()) return null
         // Zusammen mit Fotos/Videos geteilt: deren Vorbereitung (z. B. Komprimieren) läuft evtl. noch –
         // die Dateien kommen danach dran, statt abgewiesen zu werden.
         val previous = prepareJob?.takeIf { it.isActive }
@@ -525,6 +524,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                 _preparing.value = null
             }
         }
+        return prepareJob
     }
 
     private fun errorText(e: Exception): String = when (e) {
@@ -533,10 +533,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         else -> Strings.get(R.string.chat_send_failed, e.message ?: e::class.simpleName.toString())
     }
 
-    private fun runPreparing(onError: (String) -> Unit, block: suspend () -> Unit) {
+    private fun runPreparing(onError: (String) -> Unit, block: suspend () -> Unit): Job? {
         if (prepareJob?.isActive == true) {
             onError(Strings.get(R.string.chat_wait_previous_file))
-            return
+            return null
         }
         _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
         prepareJob = viewModelScope.launch {
@@ -550,6 +550,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                 _preparing.value = null
             }
         }
+        return prepareJob
     }
 
     fun cancelPreparing() {

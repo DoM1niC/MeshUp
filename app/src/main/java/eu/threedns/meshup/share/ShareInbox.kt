@@ -70,9 +70,40 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
 
     /** Teilen beendet oder abgebrochen: Kopien löschen. */
     fun close(id: String) {
+        holds.remove(id)
         val session = sessions.remove(id) ?: return
         session.job?.cancel()
         scope.launch(Dispatchers.IO) { session.dir.deleteRecursively() }
+    }
+
+    /** Offene Teile einer Sitzung im Chat (Sendedialog für Fotos/Videos, für Dateien) und deren laufendes Senden. */
+    private class Hold(var parts: Int, val sending: MutableList<Job> = mutableListOf())
+
+    private val holds = ConcurrentHashMap<String, Hold>()
+
+    /**
+     * Ein einzelner Chat übernimmt das Geteilte mit [parts] Dialogen. Jeder meldet sich mit [release] (gesendet: mit dem
+     * Senden, das die Kopien noch liest; verworfen: ohne). Danach werden die Kopien gleich gelöscht, nicht erst nach
+     * sechs Stunden ([cleanup]) – wie beim Senden an mehrere Chats.
+     */
+    fun hold(id: String, parts: Int) {
+        if (parts <= 0) close(id) else holds[id] = Hold(parts)
+    }
+
+    /** Ein Teil aus [hold] ist erledigt; [sending] = das Senden, nach dem die Kopien weg dürfen. */
+    fun release(id: String, sending: Job? = null) {
+        val hold = holds[id] ?: return
+        val jobs = synchronized(hold) {
+            sending?.let { hold.sending += it }
+            hold.parts--
+            if (hold.parts > 0) return
+            hold.sending.toList()
+        }
+        holds.remove(id, hold)
+        scope.launch {
+            jobs.forEach { it.join() }
+            close(id)
+        }
     }
 
     /** Ein Teilen-Intent; null, wenn er nichts Brauchbares enthält. */
