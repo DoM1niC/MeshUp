@@ -13,6 +13,10 @@
     <string name="poll_remove_option">Option entfernen</string>
     <string name="poll_reorder_option">Zum Umsortieren ziehen</string>
     <string name="poll_multiple">Mehrere Antworten erlauben</string>
+    <!-- Zurück mit Eingabe: erst nachfragen -->
+    <string name="poll_discard_title">Umfrage verwerfen?</string>
+    <string name="poll_discard">Verwerfen</string>
+    <string name="poll_keep">Abbrechen</string>
     <!-- In der Blase -->
     <string name="poll_select_one">Wähle eine Option aus.</string>
     <string name="poll_select_multiple">Wähle mindestens eine Option aus.</string>

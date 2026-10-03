@@ -385,24 +385,30 @@ function placeNear(el, anchor, above = true) {
   el.style.top = `${top}px`;
 }
 
-function dialog({ title, text, confirm, danger, onConfirm }) {
+/** Rückfrage mit Abbrechen und [confirm]; ohne [text] nur die Überschrift. [onCancel] auch bei Klick daneben. */
+function dialog({ title, text, confirm, danger, onConfirm, onCancel }) {
+  const cancel = () => {
+    overlay.remove();
+    onCancel?.();
+  };
   const overlay = h(
     'div',
-    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    { class: 'overlay', onclick: (e) => e.target === overlay && cancel() },
     h(
       'div',
       { class: 'dialog', role: 'dialog' },
       h('h3', {}, title),
-      h('p', {}, text),
+      text ? h('p', {}, text) : null,
       h(
         'div',
         { class: 'buttons' },
-        h('button', { onclick: () => overlay.remove() }, t('cancel')),
+        h('button', { onclick: cancel }, t('cancel')),
         h('button', { class: danger ? 'danger' : '', onclick: () => { overlay.remove(); onConfirm(); } }, confirm),
       ),
     ),
   );
   document.body.append(overlay);
+  return overlay;
 }
 
 // ------------------------------------------------------------------ Kopplung
@@ -1944,8 +1950,17 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (document.querySelector('.viewer, .overlay')) {
-      document.querySelectorAll('.viewer, .overlay').forEach((el) => el.remove());
+    const layers = [...document.querySelectorAll('.viewer, .overlay')];
+    if (layers.length) {
+      // Von oben nach unten schließen; ein Dialog mit Eingabe (requestClose) fragt stattdessen erst nach,
+      // etwa „Umfrage verwerfen?“ – und dessen Rückfrage schließt Escape allein.
+      for (const el of layers.reverse()) {
+        if (el.requestClose) {
+          el.requestClose();
+          break;
+        }
+        el.remove();
+      }
     } else if (document.querySelector('.popover, .menu, .emoji-panel')) {
       closeFloating();
     } else if (callLayerOpen()) {

@@ -458,7 +458,8 @@ async function votersDialog(m) {
 /**
  * „Abstimmung erstellen“ wie in der App: Frage, Antworten in umrandeten Feldern – sobald man ins letzte
  * tippt, kommt darunter ein neues (bis 12) –, am Griff umsortieren, mit × entfernen, mehrere Antworten
- * erlauben und runder Senden-Knopf (erst mit Frage und zwei Antworten aktiv).
+ * erlauben und runder Senden-Knopf (erst mit Frage und zwei Antworten aktiv). Schließen (×, Escape,
+ * Klick daneben) fragt mit Eingabe erst „Umfrage verwerfen?“.
  */
 function pollDialog() {
   const chat = S.open;
@@ -473,11 +474,11 @@ function pollDialog() {
   const send = h('button', { class: 'poll-send', title: t('send'), 'aria-label': t('send'), disabled: true }, icon('send'));
   const overlay = h(
     'div',
-    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.requestClose() },
     h(
       'div',
       { class: 'dialog list poll-dialog', role: 'dialog' },
-      h('div', { class: 'pick-head' }, h('h3', {}, t('create_poll')), h('button', { class: 'icon-btn', onclick: () => overlay.remove() }, icon('close'))),
+      h('div', { class: 'pick-head' }, h('h3', {}, t('create_poll')), h('button', { class: 'icon-btn', onclick: () => overlay.requestClose() }, icon('close'))),
       h(
         'div',
         { class: 'dialog-scroll' },
@@ -491,6 +492,21 @@ function pollDialog() {
     ),
   );
   const clean = () => [...new Set(options.map((o) => o.trim()).filter(Boolean))];
+  // Wie bei WhatsApp: Mit Eingabe erst nachfragen; Abbrechen kehrt ins Feld von vorher zurück.
+  overlay.requestClose = () => {
+    if (!question.value.trim() && !options.some((o) => o.trim())) {
+      overlay.remove();
+      return;
+    }
+    const focused = document.activeElement;
+    const ask = dialog({ title: t('poll_discard_title'), confirm: t('poll_discard'), danger: true, onConfirm: () => overlay.remove(), onCancel: () => focused?.focus() });
+    ask.requestClose = () => {
+      ask.remove();
+      focused?.focus();
+    };
+    // Fokus aus dem Feld darunter – sonst tippte man dort weiter; Enter bricht ab, verwirft also nichts.
+    ask.querySelector('.buttons button')?.focus();
+  };
   const update = () => {
     send.disabled = !(question.value.trim() && clean().length >= 2);
   };

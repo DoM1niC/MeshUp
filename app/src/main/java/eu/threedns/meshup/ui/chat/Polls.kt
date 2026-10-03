@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +51,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -447,6 +449,9 @@ object PollDrafts {
     /** Letzte ausgefüllte Antwort – weiter nach unten lässt sich nicht ziehen (das leere Feld bleibt unten). */
     fun lastFilled(list: List<OptionDraft>): Int = list.indexOfLast { it.text.isNotBlank() }
 
+    /** Steht schon etwas in Frage oder Antworten? Dann fragt Zurück erst nach, statt es still zu verwerfen. */
+    fun hasInput(question: String, list: List<OptionDraft>): Boolean = question.isNotBlank() || list.any { it.text.isNotBlank() }
+
     /**
      * Platz für die von [start] um [offset] Pixel gezogene Antwort: Sie überholt eine Nachbarin, sobald
      * sie deren halbe Höhe überstrichen hat. [height] = Höhe des Felds an einer Stelle samt Abstand.
@@ -493,7 +498,8 @@ private val FieldShape = RoundedCornerShape(14.dp)
 /**
  * „Abstimmung erstellen" wie bei WhatsApp (Vollbild): Frage, Antworten in umrandeten Feldern – tippt man
  * ins letzte, erscheint darunter ein neues –, per Ziehgriff umsortieren, mehrere Antworten erlauben,
- * runder Senden-Knopf (erst mit Frage und zwei Antworten aktiv).
+ * runder Senden-Knopf (erst mit Frage und zwei Antworten aktiv). Zurück fragt mit Eingabe erst
+ * „Umfrage verwerfen?".
  */
 @Composable
 fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple: Boolean) -> Unit, onDismiss: () -> Unit) {
@@ -504,6 +510,9 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
     val canSend = question.isNotBlank() && clean != null
     val questionFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+    var confirmDiscard by remember { mutableStateOf(false) }
+    // Wie bei WhatsApp: Ist schon etwas eingegeben, fragt Zurück (Taste, Geste oder Pfeil) erst nach.
+    val requestDismiss = { if (PollDrafts.hasInput(question, drafts)) confirmDiscard = true else onDismiss() }
     val gap = 10.dp
     val gapPx = with(LocalDensity.current) { gap.toPx() }
     // Umsortieren: Die gezogene Antwort folgt dem Finger, die anderen weichen aus; erst beim Loslassen
@@ -535,9 +544,11 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
         }
     }
 
-    FullScreenDialog(onDismiss) {
+    FullScreenDialog(requestDismiss) {
         // Wie bei WhatsApp gleich mit der Frage beginnen (erst hier im Fenster des Dialogs ist das Feld da).
         LaunchedEffect(Unit) { runCatching { questionFocus.requestFocus() } }
+        // Im Fenster des Vollbilds, damit die Rückfrage sicher darüber liegt.
+        if (confirmDiscard) DiscardPollDialog(onDiscard = onDismiss, onKeep = { confirmDiscard = false })
         // Frage und Antworten sind einzeilig gedacht, die Felder brechen nur um: Enter springt zum nächsten Feld.
         val focusManager = LocalFocusManager.current
         fun lineBreakMovesOn(text: String): String {
@@ -549,7 +560,7 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
             modifier = Modifier.fillMaxSize().imePadding(),
             topBar = {
                 TopAppBar(
-                    navigationIcon = { BackButton(onDismiss) },
+                    navigationIcon = { BackButton(requestDismiss) },
                     title = { Text(stringResource(R.string.poll_create)) },
                 )
             },
@@ -642,6 +653,19 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
             }
         }
     }
+}
+
+/** „Umfrage verwerfen?" – Verwerfen schließt das Formular, Abbrechen (auch Zurück) bleibt darin. */
+@Composable
+private fun DiscardPollDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(stringResource(R.string.poll_discard_title)) },
+        confirmButton = {
+            TextButton(onClick = onDiscard) { Text(stringResource(R.string.poll_discard), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.poll_keep)) } },
+    )
 }
 
 /** Breite des Ziehgriffs rechts im Feld. */

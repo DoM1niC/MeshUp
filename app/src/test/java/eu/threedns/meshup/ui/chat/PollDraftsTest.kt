@@ -2,6 +2,8 @@ package eu.threedns.meshup.ui.chat
 
 import eu.threedns.meshup.data.Polls
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -13,6 +15,18 @@ class PollDraftsTest {
     /** Füllt die Felder der Reihe nach, wie beim Tippen. */
     private fun typed(vararg options: String): List<OptionDraft> =
         options.fold(PollDrafts.initial()) { list, text -> PollDrafts.edit(list, list.first { it.text.isEmpty() }.id, text) }
+
+    @Test
+    fun `Zurück fragt erst nach, sobald Frage oder eine Antwort Text hat`() {
+        assertFalse(PollDrafts.hasInput("", PollDrafts.initial()))
+        // Nur Leerzeichen gehen nicht verloren – da fragt niemand nach.
+        assertFalse(PollDrafts.hasInput("   ", PollDrafts.initial()))
+        assertTrue(PollDrafts.hasInput("Wohin?", PollDrafts.initial()))
+        assertTrue(PollDrafts.hasInput("", typed("Pizza")))
+        // Wieder geleert: nichts mehr zu verlieren.
+        val cleared = typed("Pizza").let { PollDrafts.edit(it, it[0].id, "") }
+        assertFalse(PollDrafts.hasInput("", cleared))
+    }
 
     @Test
     fun `zwei leere Felder am Anfang, beim Tippen ins letzte kommt ein neues dazu`() {

@@ -13,6 +13,10 @@
     <string name="poll_remove_option">Remove option</string>
     <string name="poll_reorder_option">Drag to reorder</string>
     <string name="poll_multiple">Allow multiple answers</string>
+    <!-- Zurück mit Eingabe: erst nachfragen -->
+    <string name="poll_discard_title">Discard poll?</string>
+    <string name="poll_discard">Discard</string>
+    <string name="poll_keep">Cancel</string>
     <!-- In der Blase -->
     <string name="poll_select_one">Select one</string>
     <string name="poll_select_multiple">Select one or more</string>
