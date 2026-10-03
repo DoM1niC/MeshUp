@@ -2,9 +2,11 @@
 
 Serverloser Peer-to-Peer-Messenger für Android im Stil von WhatsApp (Akzentfarbe: 3DNS-Blau).
 Kein Server,
-kein Konto, keine Telefonnummer: Geräte finden sich über WLAN und Bluetooth LE,
+kein Konto, keine Telefonnummer nötig: Geräte finden sich über WLAN und Bluetooth LE,
 Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-Geräte
-(Mesh, Store-and-forward) zum Empfänger.
+(Mesh, Store-and-forward) zum Empfänger. Wer möchte, verknüpft seine Telefonnummer oder
+E-Mail-Adresse, damit Freunde ihn aus ihrem Adressbuch finden – beim Mesh-Node landen davon nur
+Prüfsummen.
 
 ## Funktionen
 
@@ -103,6 +105,14 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 - Sicherheitsnummer (60 Ziffern) und Verifizieren per QR-Scan
 - Profil mit Name, Info, **Profilbild und Banner mit Zuschneide-Editor**
 - Kontaktanfragen von Unbekannten mit „Hinzufügen/Blockieren"
+- **Kontakte aus dem Adressbuch finden (freiwillig):** Mit SIM-Karte fragt MeshUp einmal (bei
+  der Einrichtung bzw. als Karte in der Chatliste), ob die eigene Nummer verknüpft werden soll –
+  vorausgefüllt von der SIM, sonst von Hand, dazu optional eine E-Mail-Adresse. Unter
+  Einstellungen > Konto > Telefonnummer und E-Mail ändern, entfernen oder „auffindbar“ abschalten.
+  In „Neuer Chat“ zeigt „Kontakte aus deinem Adressbuch“ (nur auf Wunsch, mit Zugriff auf die
+  Kontakte) alle, die eine dort gespeicherte Nummer oder Adresse verknüpft haben, mit dem Namen
+  aus dem Adressbuch und „Anfrage senden“. Treffer sind unverifiziert; die Gegenseite sieht, dass
+  die Anfrage über ihre Nummer kam, und entscheidet mit „Hinzufügen/Blockieren“
 
 **Gruppen**
 - Admins, Mitglieder hinzufügen/entfernen, umbenennen, verlassen
@@ -121,6 +131,9 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 - Lesebestätigungen und Tipp-Anzeige abschaltbar; wer mich zu Gruppen hinzufügen darf
 - Unbekannte Anrufer stummschalten, blockierte Kontakte, laufende Live-Standorte
 - Linkvorschauen und Kartenausschnitte (OpenStreetMap) einzeln abschaltbar
+- Telefonnummer und E-Mail nur auf Wunsch: Sie bleiben auf dem Handy, der Mesh-Node bekommt nur
+  langsame Prüfsummen (Argon2id); das Adressbuch wird nur gelesen, wenn man den Abgleich
+  einschaltet, und Namen oder Nummern verlassen das Gerät nie
 
 **Am Computer (MeshUp Desktop)**
 - Electron-App unter [`desktop/`](desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
@@ -142,8 +155,10 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 - Tab „In der Nähe": verbundene Geräte, Transportstatus, Weiterleitungs-Speicher
 - **Mesh-Nodes** (Standard `mesh-node1.3xd.eu`): Kontakte über das Internet erreichen, wenn
   WLAN und Bluetooth nicht reichen. Der Node vermittelt nur Tunnel zwischen zwei Geräten,
-  darin läuft die normale Noise-Verbindung; er sieht keine Inhalte und speichert nichts.
-  Eigene Nodes lassen sich eintragen, der Server liegt unter [`relay/`](relay/)
+  darin läuft die normale Noise-Verbindung; er sieht keine Inhalte. Gespeichert wird nur das
+  freiwillige Verzeichnis (Prüfsummen von Telefonnummern bzw. E-Mail-Adressen, siehe
+  [relay/README.md](relay/README.md#verzeichnis-kontakte-finden)). Eigene Nodes lassen sich
+  eintragen, der Server liegt unter [`relay/`](relay/)
 - **Netzwechsel in Sekunden:** Schaltet die Gegenseite WLAN oder Bluetooth ab, prüft MeshUp die
   alte Verbindung kurz per Ping und übernimmt den Tunnel über den Mesh-Node; nach einem
   Wechsel ins Mobilfunknetz verbindet sich die App sofort neu mit dem Node
@@ -193,6 +208,7 @@ und muss vorher deinstalliert werden.
 | Bluetooth | BLE-Advertising (Service-UUID + Kurz-ID + PSM) und unsichere L2CAP-Kanäle (ab Android 10) |
 | Dateien | ChaCha20-Poly1305 je Block, SHA-256 je verschlüsseltem Block im Manifest; Manifest geht per Umschlag |
 | Mesh-Node | Steuerverbindung mit Noise_XX (Port 47480); Erreichbarkeit nur bei gegenseitigem Beobachten; Tunnel per Einmal-Token, darin die normale Geräteverbindung |
+| Verzeichnis | Nummer (E.164) bzw. E-Mail als Argon2id-Prüfsumme (8 MiB, 2 Durchläufe, festes Salz `MeshUp-directory/v1`), an den angemeldeten Schlüssel gebunden; wer zuerst einträgt, behält die Kennung, solange er erneuert (30 Tage); der Node speichert nur HMACs mit eigenem Geheimnis und begrenzt Abfragen je Schlüssel und Adresse |
 | Push | UnifiedPush-Adresse nur im verschlüsselten Profil an Kontakte; Weckruf ohne Inhalt und Absender; danach Verbindung über WLAN, Bluetooth oder Mesh-Node |
 
 Umschlag-IDs sind aus dem Inhalt abgeleitet (Empfänger-Tag, Quittungs-Hash, Zeiten,
@@ -263,6 +279,13 @@ installieren. Beide finden sich per mDNS im selben Netz und verbinden sich autom
 Debug-Builds schreiben die eigene Kontaktkarte ins Log (`adb logcat -s MeshUp`), z. B.
 zum Hinzufügen per `adb shell am start -d "meshup://add?…"`.
 
+„Kontakte finden“ lässt sich mit einem lokalen Mesh-Node ausprobieren:
+`node relay/src/index.js --port 47581 --data /tmp/meshup-node`, dann in beiden Instanzen unter
+Einstellungen > Verbindungen `10.0.2.2:47581` als Mesh-Node eintragen (Emulator → Rechner). Die
+SIM des Emulators hat die Nummer `+1 555 521 <Konsolen-Port>`; Adressbuch-Einträge lassen sich
+mit der Kontakte-App oder per `adb shell content insert --uri content://com.android.contacts/…`
+anlegen. `adb logcat -s Discovery` zeigt, wie lange die Prüfsummen gedauert haben.
+
 ## Grenzen und Hinweise
 
 - **Reichweite:** Nachrichten erreichen Kontakte über direkte Verbindungen, über andere
@@ -271,6 +294,15 @@ zum Hinzufügen per `adb shell am start -d "meshup://add?…"`.
 - **Mesh-Nodes und Push** sehen Metadaten: Der Node weiß, welche Schlüssel gerade verbunden
   sind und wer wen beobachtet, der Push-Server, dass ein Gerät geweckt wird. Inhalte sehen
   beide nicht. Beides lässt sich unter Einstellungen > Verbindungen abschalten.
+- **Kontakte finden ohne SMS-Bestätigung:** Es gibt keinen SMS-Dienst – der Mesh-Node kann
+  nicht prüfen, wem eine Nummer gehört. Wer eine Nummer zuerst verknüpft und erneuert, behält
+  sie (andere erst nach 30 Tagen ohne Erneuerung); eine von Hand eingegebene Nummer, die nicht
+  zur SIM passt, trägt die App nur nach einem Hinweis ein. Treffer sind Vorschläge, nichts
+  geschieht automatisch, die Gegenseite muss annehmen, und die Sicherheitsnummer zeigt, ob es
+  wirklich die Person ist. Telefonnummern haben wenige Möglichkeiten: Wer einen Node betreibt,
+  könnte mit viel Rechenzeit eingetragene Nummern durchprobieren; von außen bremsen die
+  Kontingente des Nodes. Beim Nachschlagen sieht der Node die Prüfsummen aus dem Adressbuch des
+  Fragenden (er speichert sie nicht). Gefunden wird nur, wer beim selben Node eingetragen ist.
 - **Anrufe und große Dateien** brauchen eine Verbindung zwischen beiden Geräten (direkt
   oder über einen Mesh-Node); über weitergeleitete Umschläge gehen nur Text, Fotos und
   Sprachnachrichten.
@@ -310,6 +342,7 @@ app/src/main/java/eu/threedns/meshup/
   call/        Anrufsteuerung, Audio (ADPCM), Anruf-Dienst und -Bildschirm
   audio/       Audio-Routing, Sprachnachrichten (Aufnahme/Wiedergabe), Näherungssensor
   contact/     Kontaktkarte, Gruppeneinladung, NFC (HCE-Tag + Leser)
+  discovery/   Kontakte finden: Nummer/E-Mail normalisieren, Argon2id, Verzeichnis der Nodes, Adressbuch
   notifications/  Benachrichtigungen, Aktionen, Boot
   push/        Wecken per UnifiedPush (Anmeldung beim Verteiler, Weckrufe)
   update/      Update in der App (Nightly-Info, Download mit Prüfung, PackageInstaller-Session)
