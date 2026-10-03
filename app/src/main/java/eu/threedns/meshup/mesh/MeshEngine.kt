@@ -161,6 +161,15 @@ interface PairingHandler {
     fun onPairFrame(peerKey: String, type: Int, body: ByteArray)
 }
 
+/**
+ * Mehrgeräte Phase 7: Pseudonyme zwischen den eigenen Geräten (FrameType.PSEUDONYM) – nur über Verbindungen in der Nähe
+ * ([TransportKind.nearby]); [kind] nennt, worüber der Frame kam.
+ */
+interface PseudonymHandler {
+    /** Kommt im Netzwerk-Thread und darf nicht blockieren. */
+    fun onPseudonymFrame(peerKey: String, kind: TransportKind, body: ByteArray)
+}
+
 /** Notrufe, die von Gerät zu Gerät weitergereicht werden (FrameType.SOS). */
 interface SosHandler {
     /** Ein Notruf-Frame von [peerKey]; kommt im Netzwerk-Thread. */
@@ -273,6 +282,9 @@ class MeshEngine(
 
     @Volatile
     var pairing: PairingHandler? = null
+
+    @Volatile
+    var pseudonyms: PseudonymHandler? = null
     private var housekeeping: Job? = null
 
     @Volatile
@@ -860,6 +872,7 @@ class MeshEngine(
             FrameType.SOS -> sos?.onSosFrame(s.key, s.kind, frame.body)
             FrameType.DEVICES_REQUEST, FrameType.DEVICES -> devices?.onDevicesFrame(s.key, frame.type, frame.body)
             FrameType.PAIR, FrameType.PAIR_DATA -> pairing?.onPairFrame(s.key, frame.type, frame.body)
+            FrameType.PSEUDONYM -> pseudonyms?.onPseudonymFrame(s.key, s.kind, frame.body)
             FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
                 files?.onFileFrame(s.key, frame.type, frame.body)
             else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
@@ -1122,6 +1135,19 @@ class MeshEngine(
         s.send(type, body)
         return true
     }
+
+    /**
+     * Mehrgeräte Phase 7: Pseudonym-Frame an [peerKey] – nur über eine Verbindung in der Nähe (WLAN, Bluetooth), nie über
+     * einen Mesh-Node. false = keine solche Verbindung.
+     */
+    fun sendPseudonymFrame(peerKey: String, body: ByteArray): Boolean {
+        val s = sessions.values.filter { it.usable && it.key == peerKey && it.kind.nearby }.maxByOrNull { it.kind.medium } ?: return false
+        s.send(FrameType.PSEUDONYM, body)
+        return true
+    }
+
+    /** Mehrgeräte Phase 7: Gibt es zu [peerKey] eine Verbindung in der Nähe (nicht über einen Mesh-Node)? */
+    fun hasNearbyLink(peerKey: String): Boolean = sessions.values.any { it.usable && it.key == peerKey && it.kind.nearby }
 
     fun sendFileFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
         val s = bestSession(peerKey) ?: return false

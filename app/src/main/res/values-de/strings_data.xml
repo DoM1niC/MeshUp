@@ -61,6 +61,7 @@
     <string name="data_sys_members_removed_banned">%1$s hat %2$s entfernt und gesperrt</string>
     <string name="data_sys_member_left">%1$s hat die Gruppe verlassen</string>
     <string name="data_sys_member_joined_link">%1$s ist über den Einladungslink beigetreten</string>
+    <string name="data_sys_pseudonym_from_other_device">Anonym als „%1$s“ von deinem anderen Gerät übernommen – frühere Nachrichten bleiben dort.</string>
     <string name="data_sys_join_rejected_banned">Beitritt abgelehnt — du bist in dieser Gruppe gesperrt.</string>
     <string name="data_sys_join_rejected_invalid_link">Beitritt abgelehnt — der Einladungslink ist ungültig oder wurde zurückgesetzt.</string>
 

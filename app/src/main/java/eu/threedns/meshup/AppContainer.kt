@@ -150,6 +150,13 @@ class AppContainer(val app: Application) {
      * Konto-Einstellungen, Profil, Status, Anrufliste, Häkchen. Ohne weitere eigene Geräte schickt es nichts.
      */
     val ownState = eu.threedns.meshup.data.OwnState(db, repository, stories, settings, media, outbox, notifier, deviceLists, appScope)
+
+    /**
+     * Mehrgeräte Phase 7: anonyme Gruppen auf allen eigenen Geräten – ein Pseudonym geht nur über eine direkte Verbindung an
+     * die anderen eigenen Geräte ([pseudonymDevices]); danach reichen sie einander weiter, was an P ging ([pseudonymFanout]).
+     */
+    val pseudonymFanout = eu.threedns.meshup.data.PseudonymFanout(db, identities, outbox, deviceLists, media.stateFile("pseudonym-outbox"), appScope)
+    val pseudonymDevices = eu.threedns.meshup.data.PseudonymDevices(db, identities, repository, media, deviceLists, pseudonymFanout, { engineRef }, appScope)
     private val incoming = IncomingHandler(
         db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence, stories,
         radioHeard = { id -> ::radioRef.isInitialized && radioRef.heardLive(id) },
@@ -158,6 +165,8 @@ class AppContainer(val app: Application) {
         ownState = ownState,
         // Mehrgeräte Phase 7: Beitrittsanfragen auf einem Zweitgerät mit kurzer Wartezeit entscheiden.
         scope = appScope,
+        pseudonymDevices = pseudonymDevices,
+        pseudonymFanout = pseudonymFanout,
     )
 
     val engine: MeshEngine = MeshEngine(
@@ -303,6 +312,9 @@ class AppContainer(val app: Application) {
         // Mehrgeräte Phase 4: Änderungen an Kontakten, Chats, Lesestand und Profil auch an die anderen eigenen Geräte.
         repository.ownState = ownState
         ownState.start()
+        // Mehrgeräte Phase 7: anonyme Gruppen auf allen eigenen Geräten.
+        repository.pseudonyms = pseudonymFanout
+        engine.pseudonyms = pseudonymDevices
         // Phase 8: neuere eigene Listen, die nicht dieses Gerät signiert hat (übertragen, übernommen, ersetzt).
         deviceLists.ownListGuard = handover::guard
         val handoverChanged = runBlocking {
@@ -316,6 +328,8 @@ class AppContainer(val app: Application) {
             runCatching { handover.applyAtStart() }.onFailure { Log.e("MeshUp", "Wechsel des Hauptgeräts nicht übernommen", it) }.getOrDefault(false)
         }
         engine.pairing = pairing
+        pseudonymDevices.start()
+        pseudonymFanout.start()
         deviceLists.onOwnListChanged = deviceListDistribution::publish
         // Neue eigene Liste nach einem Wechsel des Hauptgeräts: gleich an Kontakte und die eigenen Geräte.
         if (handoverChanged) deviceLists.own?.let { deviceListDistribution.publish(it, emptySet()) }

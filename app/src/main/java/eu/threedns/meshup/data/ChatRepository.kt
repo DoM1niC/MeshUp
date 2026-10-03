@@ -105,6 +105,12 @@ class ChatRepository(
      */
     var ownState: OwnState? = null
 
+    /**
+     * Mehrgeräte Phase 7: Was dieses Gerät als Pseudonym in einer anonymen Gruppe schickt, an die anderen eigenen Geräte mit
+     * demselben Pseudonym (nie im Abgleich des Kontos). Kommt nach dem Aufbau dazu; ohne solche Geräte schickt es nichts.
+     */
+    var pseudonyms: PseudonymFanout? = null
+
     // ---------------------------------------------------------------- Lesen
 
     fun chatList(): Flow<List<ChatListRow>> = conversations.observeList()
@@ -297,7 +303,12 @@ class ChatRepository(
         messageId: String? = null,
         ttlMillis: Long = eu.threedns.meshup.mesh.MeshEngine.ENVELOPE_TTL_MS,
         sync: Boolean = true,
-    ): List<String> = outbox.sealToChat(if (sync) syncChatOf(conv) else null, recipientsOf(conv), payload, messageId, sender, ttlMillis).all
+    ): List<String> {
+        val ids = outbox.sealToChat(if (sync) syncChatOf(conv) else null, recipientsOf(conv), payload, messageId, sender, ttlMillis).all
+        // Anonyme Gruppe: an die anderen eigenen Geräte mit diesem Pseudonym (gesammelt, zeitlich entkoppelt).
+        if (sync) conv.selfKey?.let { pseudonyms?.mirror(it, conv.id, payload) }
+        return ids
+    }
 
     /**
      * Textnachricht senden. Ohne fertige Vorschau [link] reicht [latePreview] sie für den ersten Link
@@ -1028,9 +1039,13 @@ class ChatRepository(
         recipients: List<String>,
         broadcast: eu.threedns.meshup.mesh.protocol.BroadcastRef? = null,
     ): Boolean {
-        // Mehrgeräte: Auch ohne Empfänger (Gruppe nur mit mir) bekommen die eigenen anderen Geräte die Nachricht.
+        // Mehrgeräte: Auch ohne Empfänger (Gruppe nur mit mir) bekommen die eigenen anderen Geräte die Nachricht – in einer
+        // anonymen Gruppe die mit demselben Pseudonym (Phase 7).
         val chat = syncChatOf(conv)
-        if (recipients.isEmpty() && chat == null) return true
+        if (recipients.isEmpty() && chat == null) {
+            conv.selfKey?.let { pseudonyms?.mirror(it, conv.id, payload) }
+            return true
+        }
         val sender = senderOf(conv) ?: run {
             messages.setStatus(messageId, MessageStatus.FAILED)
             return false
@@ -1059,6 +1074,7 @@ class ChatRepository(
         receipts.insertAll(rows)
         if (deviceRows.isNotEmpty()) receipts.insertDeviceEnvelopes(deviceRows)
         outbox.announce(sealed.all)
+        conv.selfKey?.let { pseudonyms?.mirror(it, conv.id, payload) }
         return true
     }
 
@@ -1780,6 +1796,11 @@ class ChatRepository(
             val ids = unread.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
             if (ids.isNotEmpty()) outbox.announce(outbox.syncOwn(chat, Payload.ReadReceipt(ids, System.currentTimeMillis())))
         }
+        // Anonyme Gruppe (Phase 7): ebenso an die anderen Geräte mit diesem Pseudonym – nie im Abgleich des Kontos.
+        conv.selfKey?.let { p ->
+            val ids = unread.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
+            if (ids.isNotEmpty()) pseudonyms?.mirror(p, conv.id, Payload.ReadReceipt(ids, System.currentTimeMillis()))
+        }
         if (!settings.settings.value.readReceipts) return
         val me = senderOf(conv) ?: return
         val now = System.currentTimeMillis()
@@ -2386,9 +2407,17 @@ class ChatRepository(
         if (!conv.active || !isAdmin(groupId)) return null
         val secret = conv.inviteSecret ?: Crypto.randomBytes(16).toHex().also {
             val before = groupSyncState(groupId)
-            conversations.upsert(conv.copy(inviteSecret = it))
-            // Mehrgeräte Phase 7: Die eigenen anderen Geräte brauchen dasselbe Geheimnis (Uhr am Einladungslink).
-            if (conv.selfKey == null) syncGroupToOwnDevices(groupId, before)
+            val p = conv.selfKey
+            if (p != null && pseudonyms?.hasOtherDevices(p) == true) {
+                // Pseudonym auf mehreren eigenen Geräten (Phase 7): Alle brauchen dasselbe Geheimnis, sonst wiese eines die
+                // Anfragen über den Link des anderen ab – neuer Stand für alle.
+                conversations.upsert(conv.copy(inviteSecret = it, groupVersion = nextVersion(conv)))
+                broadcastGroup(groupId)
+            } else {
+                conversations.upsert(conv.copy(inviteSecret = it))
+                // Mehrgeräte Phase 7: Die eigenen anderen Geräte brauchen dasselbe Geheimnis (Uhr am Einladungslink).
+                if (p == null) syncGroupToOwnDevices(groupId, before)
+            }
         }
         return GroupInvite(groupId, secret, selfOf(conv), conv.title ?: Strings.get(R.string.data_group))
     }
@@ -2454,6 +2483,7 @@ class ChatRepository(
      * Mehrgeräte Phase 7: An die eigenen anderen Geräte geht der Stand als Payload.OwnGroup mit den Uhren je Eintrag; [touch]
      * = eine Admin-Aktion hier – was sich gegenüber [before] (null = neue Gruppe) geändert hat, bekommt eine neue Uhr.
      * [joined] = über den Einladungslink aufgenommen (die Beitrittsanfrage ist damit für alle eigenen Geräte entschieden).
+     * In einer anonymen Gruppe geht der Stand stattdessen an die anderen Geräte mit dem Pseudonym.
      */
     suspend fun broadcastGroup(
         groupId: String,
@@ -2485,7 +2515,12 @@ class ChatRepository(
         var own = base
         if (selfOf(conv) in adminKeys) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
         if (imagesChanged) own = own.copy(avatar = avatarBytes, banner = bannerBytes)
-        if (conv.selfKey == null) all += syncGroupState(conv, own, before, touch, joined)
+        val p = conv.selfKey
+        if (p == null) {
+            all += syncGroupState(conv, own, before, touch, joined)
+        } else {
+            pseudonyms?.mirror(p, groupId, own)
+        }
         outbox.announce(all)
     }
 

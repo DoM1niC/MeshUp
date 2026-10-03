@@ -71,6 +71,10 @@ class IncomingHandler(
      * entscheiden.
      */
     private val scope: kotlinx.coroutines.CoroutineScope? = null,
+    /** Mehrgeräte Phase 7: Pseudonyme auf mehreren eigenen Geräten – Zustellschlüssel und Übergabe. */
+    private val pseudonymDevices: PseudonymDevices? = null,
+    /** Mehrgeräte Phase 7: an die anderen eigenen Geräte mit einem Pseudonym weiterreichen, was an es ging. */
+    private val pseudonymFanout: PseudonymFanout? = null,
 ) : MeshCallbacks {
     private val contacts = db.contacts()
     private val conversations = db.conversations()
@@ -307,6 +311,11 @@ class IncomingHandler(
             Log.w(TAG, "Unbekannter Inhalt von ${senderDevice.take(8)}: ${it.message}")
             return
         }
+        // Mehrgeräte Phase 7: an den Zustellschlüssel eines eigenen Pseudonyms – nur der Abgleich zwischen den Geräten mit P.
+        repo.identities.pseudonymOfDelivery(recipient)?.let { p ->
+            onPseudonymSync(p, senderDevice, decoded)
+            return
+        }
         // Ein widerrufenes Gerät spricht nicht mehr für sein Konto.
         if (devices.isRevokedDevice(senderDevice)) return
         // An dieses Gerät adressiert heißt: an das Konto.
@@ -358,7 +367,42 @@ class IncomingHandler(
             // Erst jetzt – beim ersten Kontakt gibt es ihn danach schon.
             learnFeatures(senderKey, features)
             if (decoded is Payload.FromDevice && decoded.push != null) ownSync.storeDevicePush(senderDevice, senderKey, decoded.push)
+        } else {
+            // Mehrgeräte Phase 7: an die anderen eigenen Geräte mit diesem Pseudonym (gesammelt, zeitlich entkoppelt).
+            pseudonymFanout?.forward(recipientKey, senderKey, content)
         }
+    }
+
+    /**
+     * Mehrgeräte Phase 7: Abgleich von Pseudonym [pseudonym] – ein anderes eigenes Gerät mit P reicht weiter, was es als P
+     * geschickt oder bekommen hat. Gilt nur, wenn der Umschlag von P selbst kam ([senderDevice]): Den privaten Schlüssel haben
+     * nur die eigenen Geräte, denen er über eine direkte Verbindung übergeben wurde. Von Mitgliedern Kommendes läuft wie direkt
+     * empfangen (auch die Benachrichtigung), eigenes wie der Abgleich des Kontos ([OwnSync.onPseudonymOwn]).
+     */
+    private suspend fun onPseudonymSync(pseudonym: String, senderDevice: String, decoded: Payload) {
+        if (senderDevice != pseudonym) {
+            Log.w(TAG, "Pseudonym-Abgleich nicht vom Pseudonym selbst – verworfen")
+            return
+        }
+        val sync = decoded as? Payload.PseudonymSync ?: return
+        sync.devices?.let { pseudonymDevices?.learnDevices(pseudonym, it) }
+        val group = conversations.getBySelfKey(pseudonym)?.id ?: return
+        var n = 0
+        for (item in sync.items.take(MAX_PSEUDONYM_ITEMS)) {
+            if (item.chat != group) continue
+            val inner = DeviceEnvelopes.innerOf(item.inner) ?: continue
+            val from = item.from?.let { OwnSync.normalizeKey(it) ?: continue }
+            if (from == null) {
+                ownSync.onPseudonymOwn(pseudonym, group, inner)
+            } else {
+                if (from == pseudonym || repo.identities.isMine(from) || devices.isOwnDevice(from)) continue
+                if (!eu.threedns.meshup.devices.PseudonymRules.forwardable(inner)) continue
+                if (contacts.get(from)?.blocked == true) continue
+                dispatch(from, from, inner, pseudonym)
+            }
+            n++
+        }
+        if (n > 0) Log.i(TAG, "Pseudonym ${pseudonym.take(8)}: $n Einträge von einem anderen eigenen Gerät")
     }
 
     /**
