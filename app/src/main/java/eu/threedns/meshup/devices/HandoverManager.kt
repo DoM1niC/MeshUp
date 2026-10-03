@@ -213,6 +213,10 @@ class HandoverManager(private val c: AppContainer) {
         _notice.value = null
     }
 
+    fun dismissLost() {
+        _lost.value = false
+    }
+
     // ---------------------------------------------------------------- Nachrichten
 
     /**

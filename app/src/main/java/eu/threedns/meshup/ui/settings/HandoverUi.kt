@@ -260,7 +260,7 @@ fun HandoverDialogs() {
 
     if (lost) {
         val pending by handover.pending.collectAsStateWithLifecycle()
-        ResultDialog(stringResource(R.string.handover_lost, pending.outgoing?.targetName.orEmpty().ifBlank { "?" }), onOk = {})
+        ResultDialog(stringResource(R.string.handover_lost, pending.outgoing?.targetName.orEmpty().ifBlank { "?" }), onOk = handover::dismissLost)
     }
 }
 
