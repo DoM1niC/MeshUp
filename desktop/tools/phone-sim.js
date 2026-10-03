@@ -5,18 +5,26 @@
  * Computer, koppelt per QR-Inhalt und beantwortet Anfragen mit Beispieldaten. Für Tests und um
  * die Oberfläche ohne echtes Handy auszuprobieren:
  *
- *   node tools/phone-sim.js 'meshup://link?k=…&s=…&a=…&n=…&v=1' [--incoming] [--video] [--group]
+ *   node tools/phone-sim.js 'meshup://link?k=…&s=…&a=…&n=…&v=1' [--incoming] [--video] [--group] [--videos]
  *
  * Anrufe gehen auch (vereinfacht): Gewählte klingeln kurz und nehmen an, mit --incoming ruft
  * nach drei Sekunden „Lucas“ an (--video: als Videoanruf, --group: die Gruppe „Schweden 2026“).
  * Ton und Bild kommen als Echo zurück – im Gruppen-Videoanruf das eigene Bild von jedem, der drin ist.
  * Mit --sos meldet „Lucas“ nach zwei Sekunden einen Notruf (Ereignis „sos“), der nach einer Minute endet.
+ *
+ * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
+ * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
+ * eins, das erst aufs Handy geladen werden muss. Dateien gehen in Stücken wie in DesktopApi.kt.
  */
+const fs = require('node:fs');
 const net = require('node:net');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { KeyPair, HandshakeState, EMPTY } = require('../src/main/noise');
 const { Reader, frame, MAGIC, PROLOGUE } = require('../src/main/link');
 
 const CHUNK = 60000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function parsePairing(uri) {
   const u = new URL(uri);
@@ -52,6 +60,7 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
   const { send, recv } = hs.split();
 
   const write = (message) => {
+    if (socket.destroyed) return;
     const bytes = Buffer.from(JSON.stringify(message));
     let offset = 0;
     do {
@@ -78,11 +87,13 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
         listeners.forEach((l) => l(m));
         if (m.t === 'ping') write({ t: 'pong' });
         else if (m.t !== 'pong' && typeof m.id === 'number') {
-          try {
-            write({ ...(await handler(m)), id: m.id, ok: true });
-          } catch (e) {
-            write({ id: m.id, ok: false, error: e.message });
-          }
+          // Wie DesktopBridge.kt: jede Anfrage für sich – ein langsames Dateistück hält die anderen nicht auf.
+          Promise.resolve()
+            .then(() => handler(m))
+            .then(
+              (r) => write({ ...r, id: m.id, ok: true }),
+              (e) => write({ id: m.id, ok: false, error: e.message }),
+            );
         }
       }
     } catch (e) {
@@ -232,6 +243,115 @@ class DemoCalls {
   }
 }
 
+/** Blockgröße wie FileTransfers.chunkSizeFor in der App: höchstens 4096 Blöcke, je 256–512 KiB. */
+function chunkSizeFor(size) {
+  const rounded = Math.ceil(Math.ceil(size / 4096) / 65536) * 65536;
+  return Math.min(512 * 1024, Math.max(256 * 1024, rounded));
+}
+
+/**
+ * Dateien der simulierten Nachrichten wie DesktopApi.kt: fileInfo, fileChunk (mit wait: auf fehlende
+ * Stücke kurz warten wie neuere Apps), download und media mit thumb. Je Datei lässt sich einstellen,
+ * wie langsam Stücke kommen (delayMs, auch je Stück als Funktion) und ob sie schon auf dem Handy ist
+ * (onPhone: false – nach download kommt dann alle phoneMs ein Stück dazu; onChange meldet das, z. B.
+ * für „messages“).
+ */
+class DemoFiles {
+  constructor(onChange = () => {}) {
+    this.files = new Map();
+    this.onChange = onChange;
+    /** Alle Anfragen nach Dateien (zum Prüfen in Tests). */
+    this.log = [];
+  }
+
+  add(id, { bytes, name, mime = 'video/mp4', thumb = null, w = 0, h = 0, ms = 0, delayMs = 0, onPhone = true, phoneMs = 200, own = false }) {
+    const chunkSize = chunkSizeFor(bytes.length);
+    const chunks = Math.max(1, Math.ceil(bytes.length / chunkSize));
+    this.files.set(id, { bytes, name, mime, thumb, w, h, ms, delayMs, chunkSize, chunks, have: onPhone ? chunks : 0, wanted: false, phoneMs, own, timer: null });
+  }
+
+  /** „file“ im Nachrichten-JSON wie messageJson in DesktopApi.kt. */
+  json(id) {
+    const f = this.files.get(id);
+    return { name: f.name, size: f.bytes.length, mime: f.mime, complete: f.have >= f.chunks, have: f.have, chunks: f.chunks, own: f.own, wanted: f.wanted, thumb: !!f.thumb, w: f.w, h: f.h, ms: f.ms };
+  }
+
+  /** Antwort auf eine Anfrage nach Dateien; undefined, wenn sie keine ist. */
+  async handle(req) {
+    const id = req.message;
+    if (!['fileInfo', 'fileChunk', 'download', 'media'].includes(req.t) || !this.files.has(id)) return undefined;
+    const f = this.files.get(id);
+    this.log.push({ t: req.t, id, index: req.index, wait: req.wait, at: Date.now() });
+    switch (req.t) {
+      case 'fileInfo':
+        return { name: f.name, mime: f.mime, size: f.bytes.length, chunkSize: f.chunkSize, chunks: f.chunks, have: f.have, complete: f.have >= f.chunks, wanted: f.wanted };
+      case 'download':
+        if (f.have < f.chunks && !f.timer) {
+          f.wanted = true;
+          f.timer = setInterval(() => {
+            f.have = Math.min(f.chunks, f.have + 1);
+            if (f.have >= f.chunks) {
+              clearInterval(f.timer);
+              f.wanted = false;
+            }
+            this.onChange(id);
+          }, f.phoneMs);
+          this.onChange(id);
+        }
+        return {};
+      case 'media':
+        if (!req.thumb || !f.thumb) throw new Error('Nur auf dem Handy verfügbar');
+        return { mime: 'image/jpeg', data: f.thumb.toString('base64') };
+      default: {
+        const index = Number(req.index) || 0;
+        const delay = typeof f.delayMs === 'function' ? f.delayMs(index) : f.delayMs;
+        if (delay) await sleep(delay);
+        // Wie die vorgeschlagene Ergänzung in DesktopApi.kt: höchstens 10 s auf das Stück warten.
+        for (const until = Date.now() + 10000; req.wait && index >= f.have && Date.now() < until; ) await sleep(50);
+        if (index >= f.have) throw new Error('Die Datei ist noch nicht vollständig auf dem Handy');
+        return { index, data: f.bytes.subarray(index * f.chunkSize, (index + 1) * f.chunkSize).toString('base64') };
+      }
+    }
+  }
+
+  stop() {
+    for (const f of this.files.values()) clearInterval(f.timer);
+  }
+}
+
+/**
+ * Videos für Tests und --videos, mit ffmpeg erzeugt (H.264 + AAC, moov vorn) und je ein Vorschaubild
+ * wie vom Handy (JPEG). Liegen sie schon in dir, werden sie wiederverwendet. Liefert je Name
+ * {bytes, thumb, w, h, ms}.
+ */
+function makeDemoVideos(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const ffmpeg = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+  const tone = (freq) => ['-f', 'lavfi', '-i', `sine=frequency=${freq}:sample_rate=48000`];
+  const h264 = (bitrate) => ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-b:v', bitrate, '-g', '30', '-movflags', '+faststart'];
+  // Feste Bitrate (mit Füllbytes) – das Testbild allein wäre viel kleiner, zum Streamen soll es Stücke geben.
+  const cbr = (bitrate) => [...h264(bitrate), '-minrate', bitrate, '-maxrate', bitrate, '-bufsize', bitrate, '-x264-params', 'nal-hrd=cbr'];
+  const specs = {
+    // Kurz, mit Ton; testsrc zeigt eine laufende Bildnummer – so sieht man auf Bildschirmfotos, dass es läuft.
+    'clip.mp4': { w: 640, h: 360, ms: 8000, args: ['-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30', ...tone(440), '-t', '8', ...h264('900k'), '-c:a', 'aac', '-b:a', '96k'] },
+    // Hochkant wie vom Handy.
+    'hoch.mp4': { w: 360, h: 640, ms: 6000, args: ['-f', 'lavfi', '-i', 'testsrc2=size=360x640:rate=30', ...tone(660), '-t', '6', ...h264('800k'), '-c:a', 'aac', '-b:a', '96k'] },
+    // GIF-artig: kurz, ohne Ton.
+    'gif.mp4': { w: 400, h: 400, ms: 3000, args: ['-f', 'lavfi', '-i', 'testsrc2=size=400x400:rate=25', '-t', '3', ...h264('500k'), '-an'] },
+    // Lang und groß genug zum Streamen (etwa 40 Stücke).
+    'lang.mp4': { w: 640, h: 360, ms: 40000, args: ['-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30', ...tone(330), '-t', '40', ...cbr('2000k'), '-c:a', 'aac', '-b:a', '96k'] },
+  };
+  const out = {};
+  for (const [name, s] of Object.entries(specs)) {
+    const file = path.join(dir, name);
+    const thumb = `${file}.jpg`;
+    if (!fs.existsSync(file)) ffmpeg([...s.args, file]);
+    if (!fs.existsSync(thumb)) ffmpeg(['-ss', '1', '-i', file, '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '5', thumb]);
+    out[name] = { bytes: fs.readFileSync(file), thumb: fs.readFileSync(thumb), w: s.w, h: s.h, ms: s.ms };
+  }
+  return out;
+}
+
 /** Notrufe zum Ausprobieren – wie der SosManager des Handys (Ereignis „sos“, Anfragen sosAlerts/sosRespond). */
 class DemoSos {
   constructor() {
@@ -273,8 +393,11 @@ class DemoSos {
   }
 }
 
-/** Beispieldaten, damit die Oberfläche etwas zeigt; calls = DemoCalls für Anrufe, sos = DemoSos für Notrufe. */
-function demoHandler(calls = null, sos = null) {
+/**
+ * Beispieldaten, damit die Oberfläche etwas zeigt; calls = DemoCalls für Anrufe, sos = DemoSos für
+ * Notrufe, files = DemoFiles mit Videos für „Mama“.
+ */
+function demoHandler(calls = null, sos = null, files = null) {
   const now = Date.now();
   const min = 60000;
   const chats = [
@@ -300,7 +423,22 @@ function demoHandler(calls = null, sos = null) {
       msg('a4', { sender: 'Lucas Brandt', senderKey: 'aa11', kind: 3, voice: { ms: 4200, waveform: null, played: true, radio: true }, time: now - 41 * min }),
     ],
   };
-  return (req) => {
+  if (files) {
+    const video = (id, o) => msg(id, { kind: 5, sender: 'Mama', senderKey: 'bb22', file: files.json(id), ...o });
+    messages.bb22 = [
+      msg('b1', { sender: 'Mama', senderKey: 'bb22', text: 'Schau mal, Opa mit dem neuen Rasenmäher', time: now - 27 * 60 * min }),
+      video('bv1', { time: now - 27 * 60 * min + min }),
+      video('bv2', { outgoing: true, sender: 'Du', text: 'Und hier unser Garten', time: now - 26.5 * 60 * min }),
+      msg('b2', { sender: 'Mama', senderKey: 'bb22', text: '😂😂', time: now - 26.4 * 60 * min, reply: { id: 'bv1', kind: 5, sender: 'Mama', text: 'Datei' } }),
+      video('bv3', { forwarded: true, time: now - 26.3 * 60 * min }),
+      video('bv4', { text: 'Das ganze Video', time: now - 26.2 * 60 * min }),
+      video('bv5', { time: now - 26.1 * 60 * min }),
+    ];
+  }
+  const fileOrDemo = (req, fallback) => (files ? files.handle(req).then((r) => r ?? fallback()) : fallback());
+  // Stand der Dateien (auf dem Handy geladen …) immer frisch, wie bei jeder Liste aus DesktopApi.kt.
+  const fresh = (m) => (files?.files.has(m.id) ? { ...m, file: files.json(m.id) } : m);
+  return (req) => fileOrDemo(req, () => {
     switch (req.t) {
       case 'profile':
         return { name: 'Anna', about: 'Hallo!', key: 'ab'.repeat(32), shortId: 'abcd1234', avatarId: null };
@@ -308,7 +446,7 @@ function demoHandler(calls = null, sos = null) {
         return { chats };
       case 'open':
       case 'more':
-        return { chat: req.chat, messages: req.t === 'open' ? messages[req.chat] || [] : [] };
+        return { chat: req.chat, messages: req.t === 'open' ? (messages[req.chat] || []).map(fresh) : [] };
       case 'send': {
         const list = (messages[req.chat] ||= []);
         list.push(msg(`x${Date.now()}`, { outgoing: true, sender: 'Du', text: req.text, time: Date.now(), status: 1 }));
@@ -329,16 +467,29 @@ function demoHandler(calls = null, sos = null) {
       case 'react':
       case 'read':
       case 'close':
+      case 'typing':
         return {};
       default:
         if (calls && req.t.startsWith('call')) return calls.handle(req);
         if (sos && req.t.startsWith('sos')) return sos.handle(req);
         throw new Error('Nur auf dem Handy verfügbar');
     }
-  };
+  });
 }
 
-module.exports = { connectPhone, parsePairing, demoHandler, DemoCalls, DemoSos };
+/** Videos für den Chat „Mama“ (--videos): kurz, hoch, GIF-artig, langsam, erst aufs Handy zu laden. */
+function demoFiles(dir, onChange) {
+  const v = makeDemoVideos(dir);
+  const files = new DemoFiles(onChange);
+  files.add('bv1', { ...v['clip.mp4'], name: 'VID_Rasenmaeher.mp4' });
+  files.add('bv2', { ...v['hoch.mp4'], name: 'VID_Garten.mp4', own: true });
+  files.add('bv3', { ...v['gif.mp4'], name: 'VID_Opa.mp4' });
+  files.add('bv4', { ...v['lang.mp4'], name: 'VID_Ganz.mp4', delayMs: 300 });
+  files.add('bv5', { ...v['clip.mp4'], name: 'VID_Spaeter.mp4', onPhone: false, phoneMs: 250 });
+  return files;
+}
+
+module.exports = { connectPhone, parsePairing, demoHandler, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor };
 
 if (require.main === module) {
   (async () => {
@@ -347,13 +498,23 @@ if (require.main === module) {
     const { chats } = await demoHandler()({ t: 'chats' });
     const calls = new DemoCalls(chats);
     const sos = new DemoSos();
-    const phone = await connectPhone({
+    // Videos für „Mama“: Fortschritt auf dem Handy kommt wie in der App als neue Nachrichtenliste.
+    let phone = null;
+    let pushTimer = null;
+    const files = process.argv.includes('--videos')
+      ? demoFiles(path.join(__dirname, '..', 'build-test', 'phone-sim'), () => {
+          clearTimeout(pushTimer);
+          pushTimer = setTimeout(async () => phone?.send({ t: 'event', e: 'messages', chat: 'bb22', messages: (await handler({ t: 'open', chat: 'bb22' })).messages }), 150);
+        })
+      : null;
+    const handler = demoHandler(calls, sos, files);
+    phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,
       identity,
       secret: pairing.secret,
       name: 'Simuliertes Handy',
-      handler: demoHandler(calls, sos),
+      handler,
       features: { calls: 1 },
     });
     calls.attach(phone);
@@ -367,6 +528,7 @@ if (require.main === module) {
       setTimeout(() => sos.end(), 62000);
     }
     console.log('Fehler/Ende:', (await phone.closed)?.message);
+    files?.stop();
   })().catch((e) => {
     console.error(e.message);
     process.exit(1);
