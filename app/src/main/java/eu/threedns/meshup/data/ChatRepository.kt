@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.annotation.PluralsRes
 import androidx.room3.withWriteTransaction
 import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.AudioFiles
 import eu.threedns.meshup.audio.VoiceLimits
 import eu.threedns.meshup.cards.CardPhotos
 import eu.threedns.meshup.cards.Cards
@@ -736,11 +737,19 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return null
         if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
         requireBroadcastTargets(conv)
+        val rawName = nameOverride ?: compressor.nameOf(uri)
+        // Sagt der gemeldete Typ nichts („application/octet-stream“), verrät eine Ton-Endung ihn (Musik aus Dateimanagern).
+        val claimed = (mimeOverride ?: compressor.mimeOf(uri)).let { m -> if (AudioFiles.isVague(m)) AudioFiles.extensionMime(rawName) ?: m else m }
         // Typ nach dem Inhalt, wenn er dem gemeldeten widerspricht – sonst hielte der Empfänger ein Foto für ein Video.
-        val mime = withContext(Dispatchers.IO) { compressor.contentMimeOf(uri, mimeOverride ?: compressor.mimeOf(uri)) }
-        val name = FileTransfers.sanitizeName(friendlyName(nameOverride ?: compressor.nameOf(uri), mime))
+        val mime = withContext(Dispatchers.IO) { compressor.contentMimeOf(uri, claimed) }
+        val name = FileTransfers.sanitizeName(friendlyName(rawName, mime))
         val size = compressor.sizeOf(uri)
-        val thumb = withContext(Dispatchers.IO) { compressor.thumbnail(uri, mime) }
+        // Musik: Dauer und Cover gehen mit – der Empfänger sieht beides schon vor dem Laden. Ältere Versionen
+        // übergehen das bei Tondateien (Vorschaubilder zeigen sie nur bei Fotos und Videos).
+        val audio = if (AudioFiles.isAudio(mime, name)) withContext(Dispatchers.IO) { compressor.probeAudio(uri) } else null
+        val thumb = withContext(Dispatchers.IO) {
+            if (audio != null) audio.coverJpeg(80)?.let { it to (0 to 0) } else compressor.thumbnail(uri, mime)
+        }
         val video = if (mime.startsWith("video/")) withContext(Dispatchers.IO) { compressor.probe(uri) } else null
         val input = withContext(Dispatchers.IO) { compressor.open(uri) } ?: return null
         val offer = transfers().prepareOutgoing(input, name, mime, size, id, onProgress).copy(
@@ -748,7 +757,7 @@ class ChatRepository(
             thumbnail = thumb?.first?.takeIf { !viewOnce },
             width = video?.width ?: thumb?.second?.first ?: 0,
             height = video?.height ?: thumb?.second?.second ?: 0,
-            durationMs = video?.durationMs?.toInt() ?: 0,
+            durationMs = video?.durationMs?.toInt() ?: audio?.durationMs ?: 0,
         )
         try {
             val thumbPath = thumb?.first?.takeIf { !viewOnce }?.let { media.saveThumbnail(id, it) }
@@ -1481,7 +1490,7 @@ class ChatRepository(
         return sendFileMessage(conv, id, offer, m.text, thumbPath, replyTo = null, forwarded = forwarded, album = album, timestamp = timestamp)
     }
 
-    /** Medium einer Nachricht in der Galerie, unter „Recordings" oder in „Download" ablegen. Liefert den Ordner. */
+    /** Medium einer Nachricht in der Galerie, unter „Recordings" (Sprachnachrichten), „Music" (Tondateien) oder in „Download" ablegen. Liefert den Ordner. */
     suspend fun saveMedia(messageId: String): String? = withContext(Dispatchers.IO) {
         val m = messages.get(messageId)?.takeIf { !isViewOnce(it) && !isUnsent(it) } ?: return@withContext null
         val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date(m.timestamp))

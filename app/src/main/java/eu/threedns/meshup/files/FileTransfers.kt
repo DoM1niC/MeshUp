@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.AudioFiles
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.CryptoException
 import eu.threedns.meshup.crypto.toHex
@@ -381,13 +382,25 @@ class FileTransfers(
         FileProvider.getUriForFile(context, "${context.packageName}.files", decryptedCopy(fileId))
 
     /**
-     * Auf dem Gerät ablegen: Fotos/Videos in der Galerie, Audio unter „Recordings", Rest in
+     * Auf dem Gerät ablegen: Fotos/Videos in der Galerie, Musik und andere Tondateien unter „Music", Rest in
      * „Download". Liefert den Ordner oder null.
      */
     suspend fun saveToDevice(fileId: String): String? = withContext(Dispatchers.IO) {
         val a = load(fileId) ?: return@withContext null
         if (!a.complete) return@withContext null
-        mediaExport.save(a.meta.name, a.meta.mime, a.meta.createdAt) { out -> export(fileId, out) }
+        val meta = a.meta
+        // Ton auch ohne brauchbaren MIME und ohne Endung – an den ersten Bytes.
+        val mime = if (AudioFiles.isVague(meta.mime)) {
+            readPlain(fileId, 0)?.let { MediaSniffer.audioMime(it.copyOf(minOf(it.size, MediaSniffer.HEAD_BYTES))) } ?: meta.mime
+        } else {
+            meta.mime
+        }
+        if (AudioFiles.isAudio(mime, meta.name)) {
+            // Name und Typ passend zueinander, wie MediaStore es verlangt.
+            val target = AudioFiles.saveTarget(meta.name, mime) { android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
+            return@withContext mediaExport.save(target.name, target.mime, music = true) { out -> export(fileId, out) }
+        }
+        mediaExport.save(meta.name, meta.mime, meta.createdAt) { out -> export(fileId, out) }
     }
 
     // ---------------------------------------------------------------- Engine
