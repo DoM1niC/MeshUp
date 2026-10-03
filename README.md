@@ -135,6 +135,24 @@ Prüfsummen.
   langsame Prüfsummen (Argon2id); das Adressbuch wird nur gelesen, wenn man den Abgleich
   einschaltet, und Namen oder Nummern verlassen das Gerät nie
 
+**Backup & Wiederherstellen** (Einstellungen > Chats > Chat-Backup)
+- Es gibt keinen Server, der etwas aufhebt – darum ein **verschlüsseltes Backup** mit allem, was
+  das Konto ausmacht: Schlüssel samt Pseudonymen, Kontakte, Gruppen, Chats (Schnappschuss der
+  Datenbank), Einstellungen, Profilbilder, Fotos, Sprachnachrichten und Dateien; **Videos auf
+  Wunsch nicht**, mit Größenhinweis
+- **Von Hand** in eine selbst gewählte Datei (Speicherkarte, USB-Stick, Cloud-App – über das
+  Speicherzugriffs-Framework von Android) oder **automatisch** täglich bzw. wöchentlich in einen
+  gewählten Ordner; die neuesten N Backups bleiben, ältere dieses Kontos werden gelöscht.
+  Fortschritt und Fehler als Benachrichtigung, „Jetzt sichern“ jederzeit
+- **Backup-Passwort** mit Mindestanforderungen (10 Zeichen, nicht nur Ziffern, keine Folgen,
+  Wiederholungen oder Allerweltswörter), Stärkeanzeige und „Passwort prüfen“. MeshUp speichert
+  das Passwort nie – nur einen daraus abgeleiteten öffentlichen Schlüssel, mit dem sich Backups
+  verschlüsseln, aber nicht öffnen lassen
+- **Wiederherstellen** beim Einrichten („Aus Backup wiederherstellen“) oder in den
+  Einstellungen (mit Warnung): Passwort prüfen, entschlüsseln, Datenbank, Dateien und Schlüssel
+  in einem Schritt tauschen, neu starten – danach gleiche Kurz-ID, gleiche Kontakte und Chats.
+  „Konto übertragen“ erzeugt Dateien im selben Format
+
 **Am Computer (MeshUp Desktop)**
 - Electron-App unter [`desktop/`](desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
   koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,
@@ -210,6 +228,7 @@ und muss vorher deinstalliert werden.
 | Mesh-Node | Steuerverbindung mit Noise_XX (Port 47480); Erreichbarkeit nur bei gegenseitigem Beobachten; Tunnel per Einmal-Token, darin die normale Geräteverbindung |
 | Verzeichnis | Nummer (E.164) bzw. E-Mail als Argon2id-Prüfsumme (8 MiB, 2 Durchläufe, festes Salz `MeshUp-directory/v1`), an den angemeldeten Schlüssel gebunden; wer zuerst einträgt, behält die Kennung, solange er erneuert (30 Tage); der Node speichert nur HMACs mit eigenem Geheimnis und begrenzt Abfragen je Schlüssel und Adresse |
 | Push | UnifiedPush-Adresse nur im verschlüsselten Profil an Kontakte; Weckruf ohne Inhalt und Absender; danach Verbindung über WLAN, Bluetooth oder Mesh-Node |
+| Backup | Argon2id (64 MiB, 3 Durchläufe, Salz je Passwort) → X25519-Backup-Schlüssel; je Datei ephemerer X25519-Schlüssel, HKDF-SHA256 → Kopf- und Datenschlüssel; Kopf mit HMAC-SHA256, Inhalt (ZIP) in Stücken zu 64 KiB mit ChaCha20-Poly1305, Zähler-Nonce, letztes Stück markiert – falsches Passwort, Manipulation, Vertauschen und Abschneiden fallen auf. Format in `backup/BackupFormat.kt` |
 
 Umschlag-IDs sind aus dem Inhalt abgeleitet (Empfänger-Tag, Quittungs-Hash, Zeiten,
 Ephemeral-Schlüssel); Weiterleitende verwerfen Umschläge mit falscher ID. So kann niemand
@@ -227,7 +246,7 @@ Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
 
 ```bash
 ./gradlew :app:assembleDebug        # APK: app/build/outputs/apk/debug/
-./gradlew :app:testDebugUnitTest    # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen …)
+./gradlew :app:testDebugUnitTest    # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen, Backup-Format …)
 ./gradlew :app:assemblePeer         # zweite Instanz „MeshUp B" (eigene Paket-ID) für Tests auf einem Gerät
 ./gradlew :app:assembleRelease      # Release mit R8: app/build/outputs/apk/release/
 ```
@@ -320,6 +339,13 @@ anlegen. `adb logcat -s Discovery` zeigt, wie lange die Prüfsummen gedauert hab
 - **Karten:** Kartenausschnitte kommen von den Kachelservern von OpenStreetMap — die sehen,
   welche Gegend angezeigt wird. Abschaltbar unter Datenschutz. Die Kartenbibliothek
   osmdroid (6.1.20) ist die neueste Version, das Projekt wird aber nicht mehr weiterentwickelt.
+- **Backup:** Ohne Passwort lässt sich ein Backup nicht öffnen – es gibt keine Hintertür.
+  Beim Wiederherstellen fehlt, was seit dem Backup dazukam; danach sollte MeshUp nur noch auf
+  einem Gerät laufen. Ordner-Berechtigung und Backup-Schlüssel gelten je Gerät: nach dem
+  Wiederherstellen auf einem neuen Handy das automatische Backup neu einrichten. Automatische
+  Backups laufen als Job des Systems mit dessen Zeitlimit (etwa 10 Minuten); sehr große
+  Mediensammlungen besser von Hand sichern. Über Cloud-Apps landet die Datei (verschlüsselt)
+  bei deren Anbieter.
 - **Live-Standort** läuft als Vordergrunddienst mit der Berechtigung „während der Nutzung";
   nach einem Neustart des Geräts nimmt die App ihn beim nächsten Öffnen wieder auf.
 - **Android 17:** Der Zugriff aufs lokale Netz ist eine eigene Berechtigung
@@ -346,6 +372,7 @@ app/src/main/java/eu/threedns/meshup/
   notifications/  Benachrichtigungen, Aktionen, Boot
   push/        Wecken per UnifiedPush (Anmeldung beim Verteiler, Weckrufe)
   update/      Update in der App (Nightly-Info, Download mit Prüfung, PackageInstaller-Session)
+  backup/      Verschlüsseltes Backup: Containerformat, Inhalt und Wiederherstellen, Planung (JobScheduler)
   ui/          Compose-Oberfläche (Navigation 3), darin stories/ für Status, Editor und Betrachter
 desktop/       MeshUp Desktop (Electron)
 relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten)
