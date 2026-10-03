@@ -45,6 +45,7 @@ let win = null;
 let qrCache = { uri: null, svg: null };
 const local = new files.LocalFiles();
 let cache;
+let streams;
 let tray = null;
 let quitting = false;
 let calls = null;
@@ -294,15 +295,14 @@ async function describeAll(paths) {
   return (await Promise.all(paths.slice(0, 30).map((p) => local.describe(String(p))))).filter(Boolean);
 }
 
-/** Datei einer Nachricht bzw. eines Status im Zwischenspeicher; lädt sie bei Bedarf vom Handy. */
+/**
+ * Datei einer Nachricht bzw. eines Status im Zwischenspeicher; lädt sie bei Bedarf vom Handy – über
+ * dieselbe Übertragung, die vielleicht schon zum Abspielen läuft (Fortschritt kommt von dort).
+ */
 async function cached(ref, name) {
   const file = cache.file(ref, name);
-  if (!(await cache.has(file))) {
-    await files.download(phone(), ref, file, (received, total) => transferEvent({ ref, kind: 'download', received, total }));
-    transferEvent({ ref, kind: 'download', done: true });
-    cache.prune().catch(() => {});
-  }
-  return file;
+  if (await cache.has(file)) return file;
+  return (await streams.get(phone(), ref, name)).done;
 }
 
 function safeName(name) {
@@ -316,7 +316,9 @@ function safeName(name) {
 function wireFiles() {
   cache = new files.MediaCache(files.cacheDir());
   cache.prune().catch(() => {});
-  protocol.handle(files.SCHEME, (request) => local.respond(request));
+  streams = new files.MediaStreams(cache, transferEvent);
+  // meshup-media://f/… lokale Dateien, meshup-media://s/… Videos vom Handy, die noch laden dürfen.
+  protocol.handle(files.SCHEME, (request) => (new URL(request.url).hostname === 's' ? streams.respond(request) : local.respond(request)));
 
   handle('pick-files', async (_e, opts = {}) => {
     const filters = opts.media ? [{ name: texts.MEDIA, extensions: MEDIA_EXTENSIONS }] : [];
@@ -366,6 +368,18 @@ function wireFiles() {
     const token = local.add(await cached(ref, name));
     return { url: local.url(token) };
   });
+  // Video in der Blase: sofort eine Adresse, die abspielt, während die Datei noch vom Handy kommt.
+  // Liegt sie schon hier, geht es auch ohne Handy.
+  handle('media-stream', async (_e, ref, name) => {
+    const file = cache.file(ref, name);
+    if (await cache.has(file)) {
+      const st = await fsp.stat(file);
+      return { url: local.url(local.add(file)), size: st.size, received: st.size, complete: true };
+    }
+    const dl = await streams.get(phone(), ref, name, { wait: true });
+    return { url: streams.url(dl), size: dl.size, received: dl.received, complete: dl.state === 'complete' };
+  });
+  handle('media-cancel', (_e, ref, name) => streams.cancel(ref, name));
   handle('open-file', async (_e, ref, name) => {
     const error = await shell.openPath(await cached(ref, name));
     if (error) throw new Error(error);
@@ -374,8 +388,8 @@ function wireFiles() {
     const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
     if (r.canceled || !r.filePath) return null;
     const file = cache.file(ref, name);
-    if (await cache.has(file)) {
-      await fsp.copyFile(file, r.filePath);
+    if ((await cache.has(file)) || streams.isRunning(ref, name)) {
+      await fsp.copyFile(await cached(ref, name), r.filePath);
     } else {
       await files.download(phone(), ref, r.filePath, (received, total) => transferEvent({ ref, kind: 'download', received, total }));
       transferEvent({ ref, kind: 'download', done: true });

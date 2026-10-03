@@ -5,11 +5,13 @@
  * (`fileChunk`), damit auch große Videos durch die Verbindung passen. Dazu: Zwischenablage (Bilder
  * und im Dateimanager kopierte Dateien), Dateidialoge und das Protokoll meshup-media:, über das die
  * Oberfläche lokale Dateien anzeigt und große Videos mit Spulen abspielt – ohne Pfade zu kennen.
+ * Videos vom Handy laufen schon während des Ladens (MediaStreams, meshup-media://s/…).
  */
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
 const { fileURLToPath } = require('node:url');
 const { app, clipboard, ClipboardItem, nativeImage, protocol } = require('electron');
@@ -19,6 +21,19 @@ const UPLOAD_CHUNK = 1024 * 1024;
 const TRANSFER_TIMEOUT_MS = 90000;
 const PARALLEL_CHUNKS = 3;
 const CACHE_LIMIT = 2 * 1024 * 1024 * 1024;
+/**
+ * Lädt das Handy die Datei selbst noch: so lange bis zum nächsten Versuch, so viele Stücke zugleich –
+ * und aufgeben, wenn so lange kein Stück kam (niemand in der Nähe hat sie).
+ */
+const PHONE_RETRY_MS = 1000;
+const PHONE_PARALLEL = 2;
+const PHONE_IDLE_MS = 10 * 60 * 1000;
+/** Zusätzliche Plätze für Stücke, auf die die Wiedergabe gerade wartet (Spulen soll sofort losgehen). */
+const URGENT_EXTRA = 2;
+/** Versuche je Stück, bevor eine Übertragung scheitert (Handy hat die Datei ganz). */
+const CHUNK_TRIES = 3;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const MIME = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
@@ -42,6 +57,39 @@ function mimeOf(name) {
 /** Das Schema muss vor app.ready angemeldet sein. */
 function registerScheme() {
   protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+}
+
+/** Range-Kopf → {start, end} (einschließlich); null = ganze Datei, false = nicht erfüllbar (416). */
+function byteRange(header, size) {
+  const range = /^bytes=(\d*)-(\d*)$/.exec(header || '');
+  if (!range || size <= 0) return null;
+  const start = range[1] === '' ? Math.max(0, size - Number(range[2])) : Number(range[1]);
+  const end = Math.min(range[1] !== '' && range[2] !== '' ? Number(range[2]) : size - 1, size - 1);
+  return start > end ? false : { start, end };
+}
+
+/** Antwort mit Range für Videos; body(start, end) liefert die Bytes als Web-Stream. */
+function rangeResponse(size, type, range, body) {
+  if (range === false) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes' };
+  if (!range) return new Response(body(0, size - 1), { headers: { ...headers, 'Content-Length': String(size) } });
+  const { start, end } = range;
+  return new Response(body(start, end), {
+    status: 206,
+    headers: { ...headers, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}` },
+  });
+}
+
+/** Lokale Datei als Antwort, mit Range. */
+async function fileResponse(file, request) {
+  let st;
+  try {
+    st = await fsp.stat(file);
+  } catch {
+    return new Response('not found', { status: 404 });
+  }
+  const range = byteRange(request.headers.get('range'), st.size);
+  return rangeResponse(st.size, mimeOf(file), range, (start, end) => Readable.toWeb(fs.createReadStream(file, range ? { start, end } : {})));
 }
 
 /**
@@ -86,27 +134,7 @@ class LocalFiles {
     const url = new URL(request.url);
     const file = this.path(url.pathname.replace(/^\//, ''));
     if (!file) return new Response('not found', { status: 404 });
-    let st;
-    try {
-      st = await fsp.stat(file);
-    } catch {
-      return new Response('not found', { status: 404 });
-    }
-    const type = mimeOf(file);
-    const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') || '');
-    if (range && st.size > 0) {
-      let start = range[1] === '' ? Math.max(0, st.size - Number(range[2])) : Number(range[1]);
-      let end = range[1] !== '' && range[2] !== '' ? Number(range[2]) : st.size - 1;
-      end = Math.min(end, st.size - 1);
-      if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${st.size}` } });
-      const body = Readable.toWeb(fs.createReadStream(file, { start, end }));
-      return new Response(body, {
-        status: 206,
-        headers: { 'Content-Type': type, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes' },
-      });
-    }
-    const body = Readable.toWeb(fs.createReadStream(file));
-    return new Response(body, { headers: { 'Content-Type': type, 'Content-Length': String(st.size), 'Accept-Ranges': 'bytes' } });
+    return fileResponse(file, request);
   }
 }
 
@@ -186,6 +214,396 @@ async function download(session, ref, target, onProgress) {
   return info;
 }
 
+const cancelled = () => Object.assign(new Error('cancelled'), { code: 'CANCELLED' });
+
+/**
+ * Datei einer Nachricht vom Handy nach target, in Stücken wie download() – aber schon während des
+ * Ladens lesbar (zum Abspielen, siehe MediaStreams): Stücke, auf die gerade gelesen wird (want),
+ * kommen zuerst, danach geht es ab dieser Stelle der Reihe nach weiter, am Ende von vorn. Spulen zieht
+ * so die neue Stelle vor. Hat das Handy die Datei selbst noch nicht ganz (wait), fragt es fehlende
+ * Stücke wieder an (neuere Apps warten dann kurz und holen sie vorrangig); sonst scheitert die
+ * Übertragung nach CHUNK_TRIES Versuchen. Ereignis 'progress' (empfangen, gesamt); done erfüllt sich
+ * mit dem Pfad, wenn alles da ist.
+ */
+class MediaDownload extends EventEmitter {
+  constructor(session, ref, target, info, { wait = false, retryMs = PHONE_RETRY_MS, idleMs = PHONE_IDLE_MS } = {}) {
+    super();
+    this.session = session;
+    this.ref = ref;
+    this.target = target;
+    this.part = `${target}.part`;
+    this.size = Number(info.size) || 0;
+    this.chunkSize = Math.max(1, Number(info.chunkSize) || 1);
+    this.chunks = Math.ceil(this.size / this.chunkSize);
+    this.wait = wait;
+    this.retryMs = retryMs;
+    this.idleMs = idleMs;
+    this.lastChunkAt = Date.now();
+    this.have = new Uint8Array(this.chunks);
+    this.count = 0;
+    this.received = 0;
+    this.inflight = new Set();
+    /** Stück → wer darauf wartet; urgent: diese Stücke zuerst (zuletzt gewünschtes vorn). */
+    this.waiters = new Map();
+    this.urgent = [];
+    this.playhead = 0;
+    this.workers = 0;
+    this.misses = 0;
+    this.reads = new Set();
+    this.fh = null;
+    this.state = 'loading';
+    this.error = null;
+    this.done = new Promise((resolve, reject) => {
+      this.resolveDone = resolve;
+      this.rejectDone = reject;
+    });
+    this.done.catch(() => {});
+  }
+
+  async start() {
+    try {
+      await fsp.mkdir(path.dirname(this.target), { recursive: true });
+      this.fh = await fsp.open(this.part, 'w+');
+    } catch (e) {
+      this.fail(e);
+      throw e;
+    }
+    if (this.state !== 'loading') return;
+    if (this.chunks === 0) await this.finish();
+    else this.spawn();
+  }
+
+  lengthOf(index) {
+    return Math.min(this.chunkSize, this.size - index * this.chunkSize);
+  }
+
+  /** Nächstes Stück: erst die gewünschten, dann ab der Wiedergabestelle der Reihe nach; -1 = nichts mehr offen. */
+  pick() {
+    for (const i of this.urgent) if (!this.have[i] && !this.inflight.has(i)) return i;
+    for (let k = 0; k < this.chunks; k++) {
+      const i = (this.playhead + k) % this.chunks;
+      if (!this.have[i] && !this.inflight.has(i)) return i;
+    }
+    return -1;
+  }
+
+  limit() {
+    return this.wait ? PHONE_PARALLEL : PARALLEL_CHUNKS;
+  }
+
+  /** Wartet die Wiedergabe auf ein Stück, das noch niemand holt? */
+  openUrgent() {
+    return this.urgent.some((i) => !this.have[i] && !this.inflight.has(i));
+  }
+
+  spawn() {
+    const room = () => this.workers < this.limit() || (this.workers < this.limit() + URGENT_EXTRA && this.openUrgent());
+    while (this.state === 'loading' && this.fh && room() && this.pick() >= 0) {
+      this.workers++;
+      this.work()
+        .catch((e) => this.fail(e))
+        .finally(() => {
+          this.workers--;
+        });
+    }
+  }
+
+  async work() {
+    while (this.state === 'loading') {
+      // Zusatzplatz nur, solange ein gewünschtes Stück offen ist.
+      if (this.workers > this.limit() && !this.openUrgent()) return;
+      const i = this.pick();
+      if (i < 0) return;
+      this.inflight.add(i);
+      let stored;
+      try {
+        stored = await this.fetch(i);
+      } catch (e) {
+        // Gleich scheitern, bevor jemand anderes das Stück noch einmal holt.
+        this.fail(e);
+        return;
+      } finally {
+        this.inflight.delete(i);
+      }
+      // Das Handy hat das Stück noch nicht: kurz warten, dann neu wählen (Spulen kann es geändert haben).
+      if (!stored) await sleep(this.retryMs);
+    }
+  }
+
+  /** Ein Stück holen und ablegen; false, wenn das Handy es selbst noch nicht hat (wait). */
+  async fetch(i) {
+    for (let attempt = 1; ; attempt++) {
+      let data;
+      try {
+        const r = await this.session.request('fileChunk', { ...this.ref, index: i, ...(this.wait ? { wait: true } : {}) }, TRANSFER_TIMEOUT_MS);
+        data = Buffer.from(r.data || '', 'base64');
+      } catch (e) {
+        if (this.state !== 'loading') return true;
+        if (e?.code === 'NOT_CONNECTED' || e?.code === 'DISCONNECTED') throw e;
+        if (this.wait) {
+          if (Date.now() - this.lastChunkAt > this.idleMs) throw e;
+          if (++this.misses % 5 === 0) await this.refresh();
+          return false;
+        }
+        if (attempt >= CHUNK_TRIES) throw e;
+        await sleep(250 * attempt);
+        continue;
+      }
+      if (this.state !== 'loading') return true;
+      if (data.length !== this.lengthOf(i)) throw new Error('Datei unvollständig');
+      await this.fh.write(data, 0, data.length, i * this.chunkSize);
+      if (this.state !== 'loading' || this.have[i]) return true;
+      this.have[i] = 1;
+      this.count++;
+      this.received += data.length;
+      this.lastChunkAt = Date.now();
+      this.wake(i);
+      this.emit('progress', this.received, this.size);
+      if (this.count === this.chunks) await this.finish();
+      return true;
+    }
+  }
+
+  /** Ist die Datei inzwischen ganz auf dem Handy, nicht mehr warten und mehr Stücke zugleich holen. */
+  async refresh() {
+    try {
+      const info = await this.session.request('fileInfo', this.ref);
+      if (info.complete && this.wait) {
+        this.wait = false;
+        this.spawn();
+      }
+    } catch {
+      // nächster Versuch
+    }
+  }
+
+  wake(i) {
+    const list = this.waiters.get(i);
+    this.waiters.delete(i);
+    this.urgent = this.urgent.filter((x) => x !== i);
+    list?.forEach((w) => w.resolve());
+  }
+
+  /**
+   * Auf Stück i warten und es vorziehen; ab hier geht es danach der Reihe nach weiter. cancel() gibt
+   * es frei, wenn die Wiedergabe woanders hinspringt.
+   */
+  want(i) {
+    if (this.have[i]) return { promise: Promise.resolve(), cancel() {} };
+    if (this.state !== 'loading') return { promise: Promise.reject(this.error || cancelled()), cancel() {} };
+    let waiter;
+    const promise = new Promise((resolve, reject) => {
+      waiter = { resolve, reject };
+    });
+    this.waiters.set(i, [...(this.waiters.get(i) || []), waiter]);
+    this.urgent = [i, ...this.urgent.filter((x) => x !== i)];
+    this.playhead = i;
+    this.spawn();
+    return {
+      promise,
+      cancel: () => {
+        const rest = (this.waiters.get(i) || []).filter((w) => w !== waiter);
+        if (rest.length) {
+          this.waiters.set(i, rest);
+        } else {
+          this.waiters.delete(i);
+          this.urgent = this.urgent.filter((x) => x !== i);
+        }
+      },
+    };
+  }
+
+  /** Bytes von Stück i (muss da sein) – aus der halben Datei oder, wenn fertig, aus der fertigen. */
+  async readChunk(i) {
+    const buf = Buffer.alloc(this.lengthOf(i));
+    if (this.state === 'complete' || this.finishing) {
+      const file = await this.done;
+      const fh = await fsp.open(file, 'r');
+      try {
+        await fh.read(buf, 0, buf.length, i * this.chunkSize);
+      } finally {
+        await fh.close();
+      }
+      return buf;
+    }
+    if (this.state !== 'loading' || !this.fh) throw this.error || cancelled();
+    const p = this.fh.read(buf, 0, buf.length, i * this.chunkSize);
+    this.reads.add(p);
+    try {
+      await p;
+    } finally {
+      this.reads.delete(p);
+    }
+    return buf;
+  }
+
+  async finish() {
+    if (this.finishing) return;
+    this.finishing = true;
+    try {
+      await Promise.allSettled([...this.reads]);
+      const fh = this.fh;
+      this.fh = null;
+      await fh.close();
+      await fsp.rename(this.part, this.target);
+      this.state = 'complete';
+      this.resolveDone(this.target);
+    } catch (e) {
+      this.finishing = false;
+      this.fail(e);
+    }
+  }
+
+  fail(error) {
+    if (this.state !== 'loading') return;
+    this.state = error?.code === 'CANCELLED' ? 'cancelled' : 'failed';
+    this.error = error;
+    for (const list of this.waiters.values()) list.forEach((w) => w.reject(error));
+    this.waiters.clear();
+    this.urgent = [];
+    const fh = this.fh;
+    this.fh = null;
+    // Laufendes Lesen und Schreiben noch zu Ende bringen, dann die halbe Datei weg.
+    Promise.allSettled([...this.reads])
+      .then(() => fh?.close())
+      .catch(() => {})
+      .then(() => fsp.rm(this.part, { force: true }))
+      .catch(() => {});
+    this.rejectDone(error);
+  }
+
+  cancel() {
+    this.fail(cancelled());
+  }
+}
+
+/** Bytes start…end einer Übertragung als Web-Stream; wartet auf jedes Stück, bevor es kommt. */
+function downloadStream(dl, start, end) {
+  let pos = start;
+  let wanted = null;
+  return new ReadableStream({
+    async pull(controller) {
+      if (pos > end) {
+        controller.close();
+        return;
+      }
+      const i = Math.floor(pos / dl.chunkSize);
+      wanted = dl.want(i);
+      try {
+        await wanted.promise;
+      } finally {
+        wanted = null;
+      }
+      const data = await dl.readChunk(i);
+      const from = pos - i * dl.chunkSize;
+      const to = Math.min(data.length, end - i * dl.chunkSize + 1);
+      controller.enqueue(new Uint8Array(data.buffer, data.byteOffset + from, to - from));
+      pos += to - from;
+    },
+    cancel() {
+      wanted?.cancel();
+    },
+  });
+}
+
+/**
+ * Laufende Übertragungen vom Handy, je Datei im Zwischenspeicher genau eine – Abspielen, Öffnen und
+ * Speichern teilen sie sich. Die Oberfläche spielt eine über meshup-media://s/<kennung> ab, schon
+ * während sie lädt (Range wie bei lokalen Dateien; fehlende Stellen werden vorgezogen). Ist sie fertig,
+ * kommt dieselbe Adresse aus der fertigen Datei. onTransfer bekommt den Fortschritt wie bei download();
+ * options gehen an MediaDownload (Tests: kürzere Wartezeiten).
+ */
+class MediaStreams {
+  constructor(cache, onTransfer = () => {}, options = {}) {
+    this.cache = cache;
+    this.onTransfer = onTransfer;
+    this.options = options;
+    /** Zieldatei → {promise} (schon während fileInfo läuft, damit keine zweite beginnt). */
+    this.running = new Map();
+    /** Kennung → MediaDownload. */
+    this.tokens = new Map();
+  }
+
+  /**
+   * Übertragung für die Datei von ref – die laufende oder eine neue. Fehlt die Datei noch auf dem
+   * Handy, lädt es sie; mit wait wird dann auf sie gewartet, sonst gibt es den Fehler FILE_INCOMPLETE.
+   */
+  get(session, ref, name, { wait = false } = {}) {
+    const target = this.cache.file(ref, name);
+    let entry = this.running.get(target);
+    if (!entry) {
+      entry = {};
+      entry.promise = this.begin(session, ref, target, wait, entry);
+      this.running.set(target, entry);
+      entry.promise.catch(() => this.settle(target, entry));
+    }
+    return entry.promise;
+  }
+
+  settle(target, entry) {
+    if (this.running.get(target) === entry) this.running.delete(target);
+  }
+
+  async begin(session, ref, target, wait, entry) {
+    const info = await session.request('fileInfo', ref);
+    if (!info.complete) {
+      await session.request('download', ref).catch(() => {});
+      if (!wait) throw Object.assign(new Error('incomplete'), { code: 'FILE_INCOMPLETE', info });
+    }
+    const dl = new MediaDownload(session, ref, target, info, { ...this.options, wait: !info.complete });
+    dl.token = crypto.randomBytes(12).toString('hex');
+    this.tokens.set(dl.token, dl);
+    dl.on('progress', (received, total) => this.onTransfer({ ref, kind: 'download', received, total }));
+    dl.done.then(
+      () => {
+        this.settle(target, entry);
+        this.onTransfer({ ref, kind: 'download', done: true });
+        this.cache.prune(this.busy()).catch(() => {});
+      },
+      (e) => {
+        this.settle(target, entry);
+        this.tokens.delete(dl.token);
+        this.onTransfer({ ref, kind: 'download', done: true, failed: true, cancelled: e?.code === 'CANCELLED' });
+      },
+    );
+    await dl.start();
+    return dl;
+  }
+
+  /** Läuft für diese Datei gerade eine Übertragung? */
+  isRunning(ref, name) {
+    return this.running.has(this.cache.file(ref, name));
+  }
+
+  /** Ordner laufender Übertragungen – die räumt prune nicht weg. */
+  busy() {
+    return new Set([...this.running.keys()].map((f) => path.dirname(f)));
+  }
+
+  url(dl) {
+    return `${SCHEME}://s/${dl.token}`;
+  }
+
+  /** Abbrechen (die halbe Datei wird gelöscht); false, wenn keine lief. */
+  async cancel(ref, name) {
+    const entry = this.running.get(this.cache.file(ref, name));
+    const dl = entry ? await entry.promise.catch(() => null) : null;
+    if (!dl || dl.state !== 'loading') return false;
+    dl.cancel();
+    return true;
+  }
+
+  /** Antwort für meshup-media://s/<kennung>, mit Range – auch während die Datei noch lädt. */
+  async respond(request) {
+    const dl = this.tokens.get(new URL(request.url).pathname.replace(/^\//, ''));
+    if (!dl) return new Response('not found', { status: 404 });
+    if (dl.state === 'complete') return fileResponse(dl.target, request);
+    if (dl.state !== 'loading') return new Response('gone', { status: 410 });
+    const range = byteRange(request.headers.get('range'), dl.size);
+    return rangeResponse(dl.size, mimeOf(dl.target), range, (start, end) => downloadStream(dl, start, end));
+  }
+}
+
 /** Zwischenspeicher für geladene Dateien (zum Abspielen und Öffnen), höchstens CACHE_LIMIT. */
 class MediaCache {
   constructor(dir) {
@@ -206,8 +624,8 @@ class MediaCache {
     }
   }
 
-  /** Älteste Einträge löschen, bis der Speicher wieder unter der Grenze liegt. */
-  async prune() {
+  /** Älteste Einträge löschen, bis der Speicher wieder unter der Grenze liegt; keep: Ordner, die bleiben. */
+  async prune(keep = new Set()) {
     let entries;
     try {
       entries = await fsp.readdir(this.dir, { withFileTypes: true });
@@ -219,6 +637,7 @@ class MediaCache {
     for (const e of entries) {
       if (!e.isDirectory()) continue;
       const d = path.join(this.dir, e.name);
+      if (keep.has(d)) continue;
       let size = 0;
       let time = 0;
       for (const f of await fsp.readdir(d).catch(() => [])) {
@@ -324,4 +743,20 @@ function cacheDir() {
   return path.join(app.getPath('userData'), 'media-cache');
 }
 
-module.exports = { SCHEME, registerScheme, LocalFiles, MediaCache, upload, download, clipboardPaths, clipboardImage, copyImage, parseDropFiles, mimeOf, cacheDir };
+module.exports = {
+  SCHEME,
+  registerScheme,
+  LocalFiles,
+  MediaCache,
+  MediaDownload,
+  MediaStreams,
+  byteRange,
+  upload,
+  download,
+  clipboardPaths,
+  clipboardImage,
+  copyImage,
+  parseDropFiles,
+  mimeOf,
+  cacheDir,
+};

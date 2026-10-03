@@ -39,6 +39,9 @@ contextBridge.exposeInMainWorld('meshup', {
   sendVoice: (args) => ipcRenderer.invoke('send-voice', args),
   postStoryImage: (args) => ipcRenderer.invoke('post-story-image', args),
   mediaFile: (ref, name) => ipcRenderer.invoke('media-file', ref, name),
+  // Video abspielen, während es noch vom Handy kommt: {url, size, received, complete}; abbrechen.
+  mediaStream: (ref, name) => ipcRenderer.invoke('media-stream', ref, name),
+  cancelMedia: (ref, name) => ipcRenderer.invoke('media-cancel', ref, name),
   openFile: (ref, name) => ipcRenderer.invoke('open-file', ref, name),
   saveFile: (ref, name) => ipcRenderer.invoke('save-file', ref, name),
   saveBytes: (bytes, name) => ipcRenderer.invoke('save-bytes', bytes, name),
