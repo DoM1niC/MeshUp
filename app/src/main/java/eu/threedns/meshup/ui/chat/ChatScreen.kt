@@ -1247,7 +1247,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     if (attachSheet) {
         val anonymous = anonymousName != null
-        AttachmentSheet(
+        // Die Kamera steht als erste Kachel vor den letzten Fotos und Videos.
+        ChatAttachmentSheet(
             options = listOf(
                 AttachOption(stringResource(R.string.chat_attach_document), AttachIcons.Document, AttachColors.Document, enabled = !anonymous) {
                     document.launch(arrayOf("*/*"))
@@ -1260,7 +1261,6 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         ),
                     )
                 },
-                AttachOption(stringResource(R.string.chat_camera), AttachIcons.Camera, AttachColors.Camera) { openCamera() },
                 AttachOption(stringResource(R.string.chat_attach_audio), AttachIcons.Audio, AttachColors.Audio, enabled = !anonymous) {
                     document.launch(arrayOf("audio/*"))
                 },
@@ -1269,6 +1269,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 },
                 AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true },
             ),
+            imagesOnly = anonymous,
+            onCamera = { openCamera() },
+            // Ein Foto/Video oder die Mehrfachauswahl: weiter wie aus der Galerie in den Sendedialog.
+            onPick = { picked ->
+                attachSheet = false
+                pendingMedia = picked.map { PendingMedia(it.uri, it.video) }
+            },
             onDismiss = { attachSheet = false },
         )
     }

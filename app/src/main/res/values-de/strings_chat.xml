@@ -90,6 +90,25 @@
     <string name="chat_attach_document">Dokument</string>
     <string name="chat_attach_gallery">Galerie</string>
     <string name="chat_attach_audio">Audio</string>
+    <!-- Letzte Fotos und Videos im Anhänge-Blatt -->
+    <string name="chat_attach_media_title">Fotos und Videos</string>
+    <string name="chat_attach_media_allow">Zugriff auf Fotos erlauben</string>
+    <string name="chat_attach_media_allow_hint">Dann erscheinen hier deine letzten Fotos und Videos. „Galerie“ geht auch ohne.</string>
+    <string name="chat_attach_media_settings">In den Einstellungen erlauben</string>
+    <string name="chat_attach_media_settings_hint">Android fragt nicht mehr. Erlaube „Fotos und Videos“ in den App-Einstellungen unter „Berechtigungen“.</string>
+    <string name="chat_attach_media_partial">Nur ausgewählte Fotos und Videos sind freigegeben.</string>
+    <string name="chat_attach_media_more">Mehr Fotos freigeben</string>
+    <string name="chat_attach_media_empty">Keine Fotos oder Videos gefunden</string>
+    <string name="chat_attach_video_duration">Video, %1$s</string>
+    <string name="chat_attach_select">Auswählen</string>
+    <string name="chat_attach_clear_selection">Auswahl aufheben</string>
+    <string name="chat_attach_send_selection">Auswahl senden</string>
+    <string name="chat_attach_max">Höchstens %1$d Fotos oder Videos auf einmal</string>
+    <string name="chat_attach_collapse">Einklappen</string>
+    <plurals name="chat_attach_selected">
+        <item quantity="one">%1$d ausgewählt</item>
+        <item quantity="other">%1$d ausgewählt</item>
+    </plurals>
 
     <!-- Chat: Löschen -->
     <plurals name="chat_delete_title">

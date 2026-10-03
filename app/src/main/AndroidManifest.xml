@@ -51,6 +51,14 @@
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <!-- Anhänge-Blatt im Chat: die letzten Fotos und Videos des Geräts. Gefragt wird erst dort, nie beim
+         Öffnen des Chats; ohne Erlaubnis geht „Galerie“ weiter über den System-Fotoauswähler.
+         Ab Android 14 auch die Teilfreigabe „nur ausgewählte“, bis Android 12 der Speicherzugriff. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
     <!-- QR-Code, Videoanrufe und NFC -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.NFC" />

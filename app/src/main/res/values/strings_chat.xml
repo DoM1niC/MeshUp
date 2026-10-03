@@ -90,6 +90,25 @@
     <string name="chat_attach_document">Document</string>
     <string name="chat_attach_gallery">Gallery</string>
     <string name="chat_attach_audio">Audio</string>
+    <!-- Letzte Fotos und Videos im Anhänge-Blatt -->
+    <string name="chat_attach_media_title">Photos and videos</string>
+    <string name="chat_attach_media_allow">Allow access to photos</string>
+    <string name="chat_attach_media_allow_hint">Your recent photos and videos will show up here. “Gallery” works without it, too.</string>
+    <string name="chat_attach_media_settings">Allow in settings</string>
+    <string name="chat_attach_media_settings_hint">Android won\'t ask again. Allow “Photos and videos” in the app settings under “Permissions”.</string>
+    <string name="chat_attach_media_partial">Only selected photos and videos are shared.</string>
+    <string name="chat_attach_media_more">Allow more photos</string>
+    <string name="chat_attach_media_empty">No photos or videos found</string>
+    <string name="chat_attach_video_duration">Video, %1$s</string>
+    <string name="chat_attach_select">Select</string>
+    <string name="chat_attach_clear_selection">Clear selection</string>
+    <string name="chat_attach_send_selection">Send selection</string>
+    <string name="chat_attach_max">Up to %1$d photos or videos at a time</string>
+    <string name="chat_attach_collapse">Collapse</string>
+    <plurals name="chat_attach_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
 
     <!-- Chat: Löschen -->
     <plurals name="chat_delete_title">
