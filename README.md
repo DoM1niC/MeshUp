@@ -361,11 +361,12 @@ Prüfsummen.
   dem Computer und findet ihn per mDNS wieder; die Chats bleiben auf dem Handy
 - **Verbindung, die hält:** Lebenszeichen in beide Richtungen – schläft das Handy, zeigt der
   Computer das binnen 20 bis 45 s („Handy schläft – verbinde neu …“); App öffnen, Bildschirm an
-  oder Netzwechsel verbinden in wenigen Sekunden neu (alle Adressen gleichzeitig). Solange ein
-  Computer verknüpft ist, hält ein Vordergrunddienst die Verbindung, auch im Standby und ohne
-  Änderung an der Akku-Optimierung („Mit Computer verbunden“ bzw. „Verbindet mit …“, abschaltbar);
-  sonst weckt der Computer das schlafende Handy per Push. Am Computer gelesene Chats
-  verschwinden aus den Benachrichtigungen des Handys
+  oder Netzwechsel verbinden in wenigen Sekunden neu (alle Adressen gleichzeitig). Solange der
+  Computer erreichbar ist, hält ein Vordergrunddienst die Verbindung, auch im Standby und ohne
+  Änderung an der Akku-Optimierung („Mit Computer verbunden“, kurz „Verbindet mit …“, dann ehrlich
+  „Computer … nicht erreichbar · zuletzt 14:52“). Mit Push schläft das Handy, wenn der Computer über
+  10 Minuten weg ist – kommt er wieder, weckt er es; ohne Push bleibt der Dienst und sucht immer
+  seltener. Am Computer gelesene Chats verschwinden aus den Benachrichtigungen des Handys
 - **Klare Hinweise:** veraltete App auf dem Handy (mit Link zur Nightly, gesperrte Knöpfe statt
   „Unbekannte Anfrage“); ein Computer, der inzwischen mit einem anderen Handy gekoppelt ist
   („Entfernen“, kein Dauerversuch mehr); am Computer „Ein anderes Handy versucht sich zu

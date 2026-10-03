@@ -406,13 +406,27 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   (Antwort binnen 4 s); die Wartezeit fängt dann wieder bei 2 s an, die mDNS-Suche startet neu.
   Alle bekannten Adressen werden gleichzeitig angewählt (leicht versetzt), der Handshake läuft nur
   über die erste, die antwortet.
-- **Im Standby verbunden** (Handy): Solange ein Computer verknüpft ist (der das Handy nicht
-  abweist), hält der Vordergrunddienst (`MeshService`, Typ connectedDevice) die App wach – auch im
-  Push-Modus und ohne „Im Hintergrund erreichbar“, nach dem Neustart des Handys ebenso. Ein
-  Vordergrunddienst darf auch im Doze ins Netz; eine Ausnahme von der Akku-Optimierung braucht es
-  nicht. Die dezente Benachrichtigung sagt „Mit Computer verbunden“ bzw. „Verbindet mit „Name“ …“.
-  Abschaltbar unter „Verknüpfte Geräte“ („Im Hintergrund verbunden bleiben“) – dann nur, solange
-  ein Computer verbunden ist, und fünf Minuten danach.
+- **Im Standby verbunden** (Handy): Solange ein Computer verbunden ist, hält der Vordergrunddienst
+  (`MeshService`, Typ connectedDevice) die App wach – auch im Push-Modus und ohne „Im Hintergrund
+  erreichbar“, nach dem Neustart des Handys ebenso. Ein Vordergrunddienst darf auch im Doze ins Netz;
+  eine Ausnahme von der Akku-Optimierung braucht es nicht. Ist der Computer weg, entscheidet
+  `LinkKeepAwake` (`LinkPresence.kt`): Mit Push, dessen aktuelle Adresse der Computer beim letzten
+  Verbinden bekam (ab Stufe 4), läuft der Dienst noch 10 Minuten nach dem letzten Lebenszeichen, dann
+  schläft die App – kommt der Computer wieder, weckt er sie. Ohne Push bleibt der Dienst, sonst fände der
+  Computer das Handy nicht wieder; die Versuche werden dann seltener (höchstens jede Minute, ab 10 Minuten
+  alle 5, ab einer Stunde alle 15 Minuten). Netzwechsel, App öffnen, Weckruf und ein Fund per mDNS
+  versuchen sofort, „Bildschirm an“ einmal. Abgewiesene Computer zählen nicht. Schalter „Im Hintergrund
+  verbunden bleiben“ (an) aus: nur, solange ein Computer verbunden ist, und fünf Minuten danach.
+- **Ehrliche Anzeige** (Handy): Die dezente Benachrichtigung sagt „Mit Computer verbunden“, die ersten
+  90 s ohne Verbindung „Verbindet mit „Name“ …“, danach „Computer „Name“ nicht erreichbar · zuletzt 14:52“
+  – und nichts zum Computer, wenn der Dienst aus anderen Gründen läuft. „Verknüpfte Geräte“ zeigt
+  „Verbunden“, „Verbindet …“ bzw. „Nicht erreichbar seit 14:52“. „Zuletzt“ ist das letzte Lebenszeichen
+  des Computers (gespeichert beim Verbinden, alle 5 Minuten und beim Trennen).
+- **Zurück im Netz ohne Weckruf** (Handy): Wechselt das WLAN, versucht es die laufende App sofort.
+  Schläft sie im Push-Modus und hat Android sie eingefroren, sieht die Prüfung im Schlaf (etwa alle
+  15 Minuten, siehe `BackgroundWake.kt`) 10 s lang nach. Steht die Verbindung, startet der Dienst – aus
+  dem Hintergrund über einen exakten Wecker („Wecker und Erinnerungen“); ohne den läuft die App, bis
+  Android sie einfriert, dann weckt der Computer sie per Push, weil sie verstummt.
 - **Weckruf** (`src/main/wake.js`): Mit „Push statt Dauer-Dienst“ meldet das Handy im Hello seine
   Push-Adresse (`push`). Ist es nicht verbunden, schickt der Computer einen Weckruf wie die App an
   Kontakte – kurz nach dem Start und nach einem Verlust, nach dem Ruhezustand, beim Holen des
