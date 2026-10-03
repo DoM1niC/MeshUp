@@ -131,6 +131,36 @@ Prüfsummen.
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
 - Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
 
+**Funkgerät (Push-to-Talk)**
+- In Einzel- und Gruppenchats: Antenne in der Chat-Leiste, dann **Knopf halten und sprechen** –
+  alle erreichbaren Mitglieder hören dich sofort, oben im Chat steht „Anna spricht …“. Geht
+  auch ganz ohne Internet über WLAN, Bluetooth oder einen Mesh-Node; Ton wie im Anruf (ADPCM,
+  Echo- und Rauschunterdrückung), Wiedergabe über den Lautsprecher wie bei einem Funkgerät
+- **Halbduplex:** Wer spricht, hat den Kanal, alle anderen sehen „belegt“. Drücken zwei
+  gleichzeitig, entscheidet auf allen Geräten dieselbe Regel (wer in einer früheren Sekunde
+  gedrückt hat, sonst der kleinere Schlüssel); der Verlierer hört sofort auf
+- **Kein Funkspruch geht verloren:** Nach dem Loslassen kommt die Aufnahme als Sprachnachricht
+  mit Funk-Kennzeichen bei allen Mitgliedern an (Ende-zu-Ende, auch über das Mesh). Wer live
+  zugehört hat, bekommt sie still als gehört; wer offline war, telefonierte oder den Chat zu
+  hatte, bekommt sie mit Benachrichtigung. Ältere Versionen sehen eine normale Sprachnachricht
+- Empfang bei offenem Chat sofort; mit **„Im Hintergrund hören“** (je Chat) auch bei
+  geschlossener App – die Verbindung bleibt dann offen (Vordergrunddienst mit
+  Medienwiedergabe, „Anna spricht …“ als Benachrichtigung). Während eines Anrufs schweigt der Funk
+
+**Notruf (SOS)**
+- **SOS-Knopf** oben auf der Startseite und als Verknüpfung am App-Symbol (lange drücken);
+  gegen versehentliches Auslösen **3 Sekunden halten**, optional mit kurzem Text
+- Geht mit Standort an die **Notfallkontakte** (Einstellungen > Notruf) – Ende-zu-Ende, auch
+  über das Mesh und Mesh-Nodes, schlafende werden per Push geweckt – und **nur mit ausdrücklicher
+  Zustimmung** an **alle Geräte in der Nähe**, auch Fremde: Sie reichen den Notruf über WLAN und
+  Bluetooth weiter (Flutung mit eindeutiger ID, Hop-Grenze, Ratenbegrenzung, signiert)
+- Der Standort wird alle paar Minuten aktualisiert (in Bewegung öfter), bis du beendest
+- Empfänger: Vollbild auch über dem Sperrbildschirm, Alarmton auf eigenem Kanal (wiederholt sich
+  bis zur Reaktion), Karte mit beiden Standorten, Entfernung und Richtung, **„Gesehen“** und
+  **„Ich komme“** (auch direkt aus der Benachrichtigung), Navigation; du siehst, wer kommt
+- Notrufe aus der Nähe anzeigen bzw. weiterreichen lässt sich abschalten; MeshUp Desktop zeigt
+  eingehende Notrufe ebenfalls an
+
 **Kontakte**
 - Hinzufügen per **QR-Code** (Kamera), **NFC** (Handys aneinanderhalten) oder
   **Einladungslink** über die Zwischenablage/Teilen; QR und NFC gelten als persönlich
@@ -202,6 +232,8 @@ Prüfsummen.
   Bildschirm oder ein Fenster, unter Wayland über die Auswahl des Systems), stumm, Kamera an/aus,
   das Gerät mitten im Anruf wechseln (Handy ↔ Computer). Der Anruf läuft im Handy; der Computer
   ist Mikrofon, Lautsprecher, Kamera und Bildschirm
+- **Notrufe am Computer:** Hinweisfenster mit Name, Text, Herkunft und Standort, dazu
+  Systembenachrichtigung und Blinken – „Gesehen“ und „Ich komme“ antworten über das Handy
 - **Symbol im Infobereich** (Windows, Linux) mit Punkt bei Ungelesenen; Schließen lässt MeshUp
   im Hintergrund weiterlaufen
 - Kein Server: Das Handy verbindet sich im selben Netz (WLAN/VPN) Noise-verschlüsselt mit
@@ -268,6 +300,8 @@ und muss vorher deinstalliert werden.
 | Verzeichnis | Nummer (E.164) bzw. E-Mail als Argon2id-Prüfsumme (8 MiB, 2 Durchläufe, festes Salz `MeshUp-directory/v1`), an den angemeldeten Schlüssel gebunden; wer zuerst einträgt, behält die Kennung, solange er erneuert (30 Tage); der Node speichert nur HMACs mit eigenem Geheimnis und begrenzt Abfragen je Schlüssel und Adresse |
 | Push | UnifiedPush-Adresse nur im verschlüsselten Profil an Kontakte; Weckruf ohne Inhalt und Absender; danach Verbindung über WLAN, Bluetooth oder Mesh-Node |
 | Backup | Argon2id (64 MiB, 3 Durchläufe, Salz je Passwort) → X25519-Backup-Schlüssel; je Datei ephemerer X25519-Schlüssel, HKDF-SHA256 → Kopf- und Datenschlüssel; Kopf mit HMAC-SHA256, Inhalt (ZIP) in Stücken zu 64 KiB mit ChaCha20-Poly1305, Zähler-Nonce, letztes Stück markiert – falsches Passwort, Manipulation, Vertauschen und Abschneiden fallen auf. Format in `backup/BackupFormat.kt` |
+| Funkgerät | Frames RADIO_SIGNAL (TALK/END, Vorrang wie Anruf-Signale) und RADIO_AUDIO (`txId \| seq \| ADPCM`, Vorrang wie Anrufton) über direkte Verbindungen; danach die Aufnahme als Opus-Sprachnachricht mit Funk-Kennzeichen |
+| Notruf | An Notfallkontakte als Inhalt `sos` im Umschlag; an Geräte in der Nähe als Frame SOS: Stand mit ID und Zähler, mit dem Identitätsschlüssel per XEdDSA signiert (nur die Hop-Zahl nicht), höchstens 8 Sprünge, je Verbindung und je Absender begrenzt |
 
 Umschlag-IDs sind aus dem Inhalt abgeleitet (Empfänger-Tag, Quittungs-Hash, Zeiten,
 Ephemeral-Schlüssel); Weiterleitende verwerfen Umschläge mit falscher ID. So kann niemand
@@ -275,6 +309,10 @@ einen fremden Umschlag mit gleicher ID vorwegnehmen und per eigener Quittung zen
 Eigene Umschläge starten mit zufälligem Hop-Zähler, Quittungen für Pseudonyme gehen
 verzögert raus. Jede Verbindung hat eine begrenzte Warteschlange; große Inhalte werden
 erst beim Senden geladen.
+
+Neue Frame-Typen und Inhalte sind abwärtskompatibel: Ältere Versionen ignorieren unbekannte
+Frames, ohne die Verbindung zu trennen, und verwerfen unbekannte Inhalte (der Umschlag wird
+trotzdem quittiert); neue Felder haben Standardwerte und werden von älteren Versionen überlesen.
 
 Die Noise-Implementierung ist gegen die offiziellen
 [cacophony](https://github.com/haskell-cryptography/cacophony)-Testvektoren geprüft.
@@ -285,7 +323,7 @@ Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
 
 ```bash
 ./gradlew :app:assembleDebug        # APK: app/build/outputs/apk/debug/
-./gradlew :app:testDebugUnitTest    # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen, Backup-Format …)
+./gradlew :app:testDebugUnitTest    # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen, Backup-Format, Funk, Notruf …)
 ./gradlew :app:assemblePeer         # zweite Instanz „MeshUp B" (eigene Paket-ID) für Tests auf einem Gerät
 ./gradlew :app:assembleRelease      # Release mit R8: app/build/outputs/apk/release/
 ```
@@ -361,9 +399,15 @@ anlegen. `adb logcat -s Discovery` zeigt, wie lange die Prüfsummen gedauert hab
   könnte mit viel Rechenzeit eingetragene Nummern durchprobieren; von außen bremsen die
   Kontingente des Nodes. Beim Nachschlagen sieht der Node die Prüfsummen aus dem Adressbuch des
   Fragenden (er speichert sie nicht). Gefunden wird nur, wer beim selben Node eingetragen ist.
-- **Anrufe und große Dateien** brauchen eine Verbindung zwischen beiden Geräten (direkt
-  oder über einen Mesh-Node); über weitergeleitete Umschläge gehen nur Text, Fotos und
-  Sprachnachrichten.
+- **Anrufe, Funkgerät und große Dateien** brauchen eine Verbindung zwischen beiden Geräten
+  (direkt oder über einen Mesh-Node); über weitergeleitete Umschläge gehen nur Text, Fotos und
+  Sprachnachrichten – beim Funkgerät die Aufnahme danach. Live geht ein Funkspruch an höchstens
+  16 Mitglieder zugleich (je ~9 KB/s), in anonym beigetretenen Gruppen gibt es kein Funkgerät.
+- **Notruf an Geräte in der Nähe** reicht nur so weit wie WLAN- und Bluetooth-Verbindungen
+  zwischen MeshUp-Geräten (nicht über Mesh-Nodes) und höchstens acht Sprünge; er ersetzt keinen
+  Anruf bei Rettungsdiensten. Wer ihn weiterreicht, sieht Name, Standort und Text. Die
+  Signatur beweist, dass er vom Schlüssel im Notruf stammt – bei Fremden nicht, wer dahintersteht.
+  Den Alarmton bei „Nicht stören“ erlaubt man in den Android-Einstellungen des Kanals „Notrufe“.
 - **Anonymität:** In anonymen Gruppen sind große Dateien deaktiviert (die Blöcke liefen
   über Verbindungen mit der Hauptidentität). Geräte in direkter Funkreichweite sehen den
   Profilnamen aus dem Verbindungsaufbau.
@@ -398,13 +442,15 @@ anlegen. `adb logcat -s Discovery` zeigt, wie lange die Prüfsummen gedauert hab
 
 ```
 app/src/main/java/eu/threedns/meshup/
-  crypto/      Noise, Primitive, Sicherheitsnummer
+  crypto/      Noise, Primitive, XEdDSA-Signaturen, Sicherheitsnummer
   mesh/        Engine, Protokoll (Umschlag, Inhalte), SecureLink, Transporte (TCP, BLE, Mesh-Node), Dienst
   data/        Room-3-Datenbank, Repository, Eingang, Ausgang, Identitäten, Einstellungen, Medien
   files/       P2P-Dateitransfer, Streaming-DataSource, Video-Kompression, Speichern auf dem Gerät
   location/    Standort (LocationManager), OSM-Kacheln, statische Karten, Live-Standort-Dienst
   net/         Linkvorschauen (Abruf und HTML-Parser)
   call/        Anrufsteuerung, Audio (ADPCM), Anruf-Dienst und -Bildschirm
+  radio/       Funkgerät: Kanalvergabe, Ton (Aufnahme/Wiedergabe), Aufnahme als Sprachnachricht
+  sos/         Notruf: Flutung, Auslösen/Empfangen, Standort-Dienst, Alarm, Vollbild
   audio/       Audio-Routing, Sprachnachrichten (Aufnahme/Wiedergabe), Näherungssensor
   contact/     Kontaktkarte, Gruppeneinladung, NFC (HCE-Tag + Leser)
   discovery/   Kontakte finden: Nummer/E-Mail normalisieren, Argon2id, Verzeichnis der Nodes, Adressbuch
