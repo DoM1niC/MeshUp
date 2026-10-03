@@ -12,13 +12,20 @@ import java.util.concurrent.ConcurrentHashMap
  * für genau eine Gruppe, der man anonym beigetreten ist: die anderen Mitglieder
  * sehen nur diesen Schlüssel und einen Fantasienamen — kein Profilbild, kein
  * Banner, keine Verbindung zur Hauptidentität.
+ *
+ * Die Hauptidentität ist nach außen das Konto ([mainKey] = A); versiegelt und geöffnet wird mit dem
+ * Schlüssel dieses Geräts ([main], siehe [LocalIdentity] – auf dem Hauptgerät D0 = A).
  */
 class Identities(
-    val main: KeyPair,
+    val local: LocalIdentity,
     private val db: AppDatabase,
     private val store: IdentityStore,
 ) {
-    val mainKey: String = main.publicKey.toHex()
+    /** Schlüssel, mit dem dieses Gerät für das Konto versiegelt und öffnet. */
+    val main: KeyPair = local.device
+
+    /** Das Konto, wie Kontakte und Gruppen es kennen. */
+    val mainKey: String = local.accountId
     private val pseudonyms = ConcurrentHashMap<String, KeyPair>()
 
     /** Wird für jede geladene oder neue Identität aufgerufen (Engine registriert den Empfänger-Tag). */
@@ -35,7 +42,7 @@ class Identities(
         }
     }
 
-    fun isMine(key: String?): Boolean = key != null && (key == mainKey || pseudonyms.containsKey(key))
+    fun isMine(key: String?): Boolean = key != null && (local.isOwnKey(key) || pseudonyms.containsKey(key))
 
     /**
      * Schlüssel für eine Identität. Fehlt ein Pseudonym (z. B. Keystore-Problem), gibt es

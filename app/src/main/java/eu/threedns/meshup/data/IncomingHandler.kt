@@ -48,6 +48,11 @@ class IncomingHandler(
     private val radioHeard: (String) -> Boolean = { false },
     /** Notrufe von Kontakten und Antworten auf den eigenen (siehe sos.SosManager). */
     private val sos: () -> eu.threedns.meshup.sos.SosManager? = { null },
+    /**
+     * Geräteschlüssel → Konto (Mehrgeräte, aus den geprüften Gerätelisten). Unbekannte Schlüssel und
+     * Hauptgeräte (D0 = A) bleiben, wie sie sind.
+     */
+    private val accountOf: (String) -> String = { it },
 ) : MeshCallbacks {
     private val contacts = db.contacts()
     private val conversations = db.conversations()
@@ -76,14 +81,15 @@ class IncomingHandler(
     }
 
     override suspend fun linkProfile(peerKey: String): LinkProfile {
+        val account = accountOf(peerKey)
         val p = settings.profile.value
         val privacy = settings.settings.value
-        val photo = outbox.visibleTo(peerKey, privacy.profilePhotoVisibility)
+        val photo = outbox.visibleTo(account, privacy.profilePhotoVisibility)
         // Die Push-Adresse nur an bekannte Kontakte, nicht an jedes Gerät in Reichweite.
-        val known = contacts.get(peerKey)?.let { !it.blocked } == true
+        val known = contacts.get(account)?.let { !it.blocked } == true
         return LinkProfile(
             name = p.name,
-            about = if (outbox.visibleTo(peerKey, privacy.aboutVisibility)) p.about else "",
+            about = if (outbox.visibleTo(account, privacy.aboutVisibility)) p.about else "",
             avatar = if (photo) media.read(p.avatarPath) else null,
             banner = if (photo) media.read(p.bannerPath) else null,
             pushEndpoint = privacy.advertisedPushEndpoint?.takeIf { known },
@@ -92,7 +98,7 @@ class IncomingHandler(
 
     override suspend fun presenceFor(peerKey: String): PresenceSignal {
         val s = settings.settings.value
-        val lastSeen = outbox.visibleTo(peerKey, s.lastSeenVisibility)
+        val lastSeen = outbox.visibleTo(accountOf(peerKey), s.lastSeenVisibility)
         val online = lastSeen || s.onlineVisibility == OnlineVisibility.EVERYONE
         val active = presence.active.value
         val last = presence.lastActive
@@ -108,7 +114,7 @@ class IncomingHandler(
 
     override suspend fun onPeerPresence(key: String, active: Boolean, lastActive: Long) {
         // „Zuletzt online“ kommt nur noch vom Gegenüber selbst; 0 = es teilt ihn nicht.
-        contacts.touch(key, lastActive)
+        contacts.touch(accountOf(key), lastActive)
     }
 
     override fun relayEnabled() = settings.settings.value.relayEnabled
@@ -116,7 +122,9 @@ class IncomingHandler(
 
     // ---------------------------------------------------------------- Verbindungen
 
-    override suspend fun onPeerConnected(key: String, hello: Hello): Boolean {
+    override suspend fun onPeerConnected(device: String, hello: Hello): Boolean {
+        // Verbunden ist ein Gerät; Name, Info und Bilder gehören seinem Konto (D0 = A: derselbe Schlüssel).
+        val key = accountOf(device)
         val c = contacts.get(key) ?: return true
         if (c.blocked) return false
         contacts.upsert(
@@ -141,12 +149,13 @@ class IncomingHandler(
 
     override suspend fun onPeerDisconnected(key: String) = Unit
 
-    override suspend fun needsProfileMedia(key: String, avatarHash: String?, bannerHash: String?): Boolean {
-        val c = contacts.get(key) ?: return false
+    override suspend fun needsProfileMedia(device: String, avatarHash: String?, bannerHash: String?): Boolean {
+        val c = contacts.get(accountOf(device)) ?: return false
         return (avatarHash != null && c.avatarHash != avatarHash) || (bannerHash != null && c.bannerHash != bannerHash)
     }
 
-    override suspend fun onPeerProfile(key: String, profile: LinkProfile) {
+    override suspend fun onPeerProfile(device: String, profile: LinkProfile) {
+        val key = accountOf(device)
         val c = contacts.get(key) ?: return
         // Das Profil über die Verbindung ist immer vollständig und schon nach Datenschutz gefiltert:
         // fehlt das Bild, darf man es (nicht mehr) sehen.
@@ -204,14 +213,19 @@ class IncomingHandler(
 
     // ---------------------------------------------------------------- Inhalte
 
-    override suspend fun onEnvelopeOpened(senderKey: String, payload: ByteArray, recipientKey: String) {
+    override suspend fun onEnvelopeOpened(senderDevice: String, payload: ByteArray, recipient: String) {
         val decoded = runCatching { Codec.decodePayload(payload) }.getOrElse {
-            Log.w(TAG, "Unbekannter Inhalt von ${senderKey.take(8)}: ${it.message}")
+            Log.w(TAG, "Unbekannter Inhalt von ${senderDevice.take(8)}: ${it.message}")
             return
         }
+        // Umschläge kommen von Geräten, alles Weitere sieht das Konto dahinter (auf Hauptgeräten D0 = A).
+        val senderKey = accountOf(senderDevice)
+        // Eigenes Konto: bewusst verworfen – auch von anderen eigenen Geräten. Ab Phase 3 gleichen sie sich hier ab.
         if (repo.identities.isMine(senderKey)) return
         val sender = contacts.get(senderKey)
         if (sender?.blocked == true) return
+        // An dieses Gerät adressiert heißt: an das Konto.
+        val recipientKey = repo.identities.local.accountFor(recipient)
         // An ein Pseudonym adressiert: nur, was zu dessen Gruppe gehört. Direktnachrichten
         // und Profile würden die anonyme Identität mit einer echten verknüpfen.
         val pseudonym = recipientKey != myKey

@@ -9,12 +9,12 @@ import eu.threedns.meshup.audio.VoicePlayer
 import eu.threedns.meshup.audio.VoiceRecorder
 import eu.threedns.meshup.call.CallManager
 import eu.threedns.meshup.crypto.KeyPair
-import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.AppPresence
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.Identities
 import eu.threedns.meshup.data.IdentityStore
 import eu.threedns.meshup.data.IncomingHandler
+import eu.threedns.meshup.data.LocalIdentity
 import eu.threedns.meshup.data.MediaFiles
 import eu.threedns.meshup.data.Outbox
 import eu.threedns.meshup.data.SettingsRepository
@@ -23,7 +23,6 @@ import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaExport
-import eu.threedns.meshup.data.shortIdOf
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.MeshService
 import eu.threedns.meshup.mesh.TransportKind
@@ -52,9 +51,22 @@ class AppContainer(val app: Application) {
 
     /** Versiegelt Schlüssel mit dem Android Keystore (auch für die Kontoübertragung). */
     val identityStore = IdentityStore(app)
-    val identity: KeyPair = identityStore.loadOrCreate()
-    val myKey: String = identity.publicKey.toHex()
-    val myShortId: String = shortIdOf(identity.publicKey)
+
+    /**
+     * Konto und dieses Gerät. Noch gibt es nur Hauptgeräte: D0 = A, ein Schlüssel in beiden Rollen wie vor
+     * den Mehrgeräten. Verbindungen, Umschläge, Kurz-ID im Funk, Mesh-Node und Push laufen über [LocalIdentity.device],
+     * Kontakte, Chats, Gruppen und Anzeige über das Konto.
+     */
+    val local: LocalIdentity = LocalIdentity.primary(identityStore.loadOrCreate())
+
+    /** Kontoschlüssel samt privatem Teil (Hauptgerät): Backup, Kontoübertragung, Notruf-Bake. */
+    val identity: KeyPair = requireNotNull(local.account)
+
+    /** Das Konto als Hex – Kontakt-ID, Chat-ID, Gruppenmitglied. */
+    val myKey: String = local.accountId
+
+    /** Kurz-ID des Kontos für die Anzeige (Einstellungen, eigener QR-Code). */
+    val myShortId: String = local.accountShortId
 
     val db: AppDatabase = AppDatabase.create(app)
     val settings = SettingsRepository(app, appScope)
@@ -78,10 +90,10 @@ class AppContainer(val app: Application) {
     /** Gerade geöffneter Chat — dort gibt es keine Benachrichtigung, sondern sofort „gelesen". */
     val activeConversation = MutableStateFlow<String?>(null)
 
-    val identities = Identities(identity, db, identityStore)
+    val identities = Identities(local, db, identityStore)
 
     private lateinit var engineRef: MeshEngine
-    val outbox = Outbox(db, identity, settings, media) { engineRef }
+    val outbox = Outbox(db, local.device, settings, media) { engineRef }
     val compressor = MediaCompressor(app)
     val mediaExport = MediaExport(app)
     private lateinit var transfersRef: FileTransfers
@@ -102,7 +114,7 @@ class AppContainer(val app: Application) {
         sos = { if (::sosRef.isInitialized) sosRef else null },
     )
 
-    val engine: MeshEngine = MeshEngine(identity, db, incoming) { kind ->
+    val engine: MeshEngine = MeshEngine(local.device, db, incoming) { kind ->
         val s = settings.settings.value
         when (kind) {
             TransportKind.BLUETOOTH -> s.bluetoothEnabled
@@ -130,7 +142,7 @@ class AppContainer(val app: Application) {
 
     /** Mesh-Nodes: Kontakte über das Internet erreichen, wenn WLAN und Bluetooth nicht reichen. */
     val relay = RelayTransport(
-        identity,
+        local.device,
         engine,
         nodes = { settings.settings.value.meshNodes.toList() },
         watchKeys = db.contacts().observeRelayWatch()

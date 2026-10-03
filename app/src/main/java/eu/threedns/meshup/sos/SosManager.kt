@@ -47,10 +47,12 @@ import kotlinx.coroutines.withContext
  * mit „Gesehen“ oder „Ich komme“ ([Payload.SosReply], Ende-zu-Ende an den Absender). Den Standort
  * aktualisiert der [SosService] (LiveTracker aus dem Live-Standort) alle paar Minuten, bis der
  * Absender beendet.
+ *
+ * Die Bake trägt und signiert der Kontoschlüssel ([account]) – unter ihm kennen die Kontakte die Person in Not.
  */
 class SosManager(
     private val context: Context,
-    private val identity: KeyPair,
+    private val account: KeyPair,
     private val engine: MeshEngine,
     private val db: AppDatabase,
     private val repo: ChatRepository,
@@ -60,7 +62,7 @@ class SosManager(
 ) : SosHandler {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val dao = db.sos()
-    private val myKey = identity.publicKey.toHex()
+    private val myKey = account.publicKey.toHex()
     private val flood = SosFlood(myKey)
 
     /** Eigener Notruf: Auslösen, Aktualisieren und Beenden nacheinander. */
@@ -229,7 +231,7 @@ class SosManager(
 
     private fun beaconOf(a: SosAlertEntity, sentAt: Long) = SosBeacon(
         id = a.id.hexToBytes(),
-        key = identity.publicKey,
+        key = account.publicKey,
         name = clean(a.name, SosBeacon.MAX_NAME).orEmpty(),
         startedAt = a.startedAt,
         seq = a.seq,
@@ -240,7 +242,7 @@ class SosManager(
         locatedAt = if (a.locatedAt > 0) a.locatedAt else 0,
         text = a.text,
         ended = a.endedAt > 0,
-    ).signed(identity.privateKey)
+    ).signed(account.privateKey)
 
     /** Nach einem Neustart: Ein laufender eigener Notruf geht weiter an neue Verbindungen in der Nähe. */
     private suspend fun restoreOwn() {

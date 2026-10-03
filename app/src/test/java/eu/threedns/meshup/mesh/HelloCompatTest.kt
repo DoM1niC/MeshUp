@@ -1,0 +1,71 @@
+@file:Suppress("ArrayInDataClass")
+
+package eu.threedns.meshup.mesh
+
+import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.Hello
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.cbor.Cbor
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** So sah das Hello vor den Mehrgeräten aus (gleiche Namen auf dem Draht). */
+@Serializable
+private data class OldHello(
+    val name: String,
+    val about: String = "",
+    val avatarHash: ByteArray? = null,
+    val bannerHash: ByteArray? = null,
+    val relay: Boolean = true,
+    val protocol: Int = 1,
+    val aboutHidden: Boolean = false,
+)
+
+/** Hello mit Geräteliste und Fähigkeiten – ältere Versionen müssen es weiter lesen, neue das alte. */
+class HelloCompatTest {
+    /** Wie Codec in älteren Versionen: unbekannte Felder überlesen. */
+    private val oldCbor = Cbor { ignoreUnknownKeys = true }
+
+    @Test
+    fun withoutDeviceListTheHelloIsByteForByteTheOldOne() {
+        // Standardwerte schreibt CBOR nicht: Ohne Liste und Fähigkeiten ändert sich auf dem Draht nichts.
+        val hash = ByteArray(32) { it.toByte() }
+        val new = Codec.cbor.encodeToByteArray(Hello.serializer(), Hello(name = "Anna", about = "hi", avatarHash = hash, relay = false))
+        val old = oldCbor.encodeToByteArray(OldHello.serializer(), OldHello(name = "Anna", about = "hi", avatarHash = hash, relay = false))
+        assertArrayEquals(old, new)
+    }
+
+    @Test
+    fun olderVersionsIgnoreTheNewFields() {
+        val hello = Hello(name = "Ben", aboutHidden = true, devices = 7, features = Hello.FEATURE_DEVICE_LISTS)
+        val old = oldCbor.decodeFromByteArray(OldHello.serializer(), Codec.cbor.encodeToByteArray(Hello.serializer(), hello))
+        assertEquals("Ben", old.name)
+        assertTrue(old.aboutHidden)
+        assertTrue(old.relay)
+        assertEquals(Hello.PROTOCOL_VERSION, old.protocol)
+    }
+
+    @Test
+    fun newVersionReadsTheOldHello() {
+        val bytes = oldCbor.encodeToByteArray(OldHello.serializer(), OldHello(name = "Carla", relay = false))
+        val hello = Codec.cbor.decodeFromByteArray(Hello.serializer(), bytes)
+        assertEquals("Carla", hello.name)
+        assertFalse(hello.relay)
+        assertEquals(0L, hello.devices)
+        assertEquals(0, hello.features)
+        assertFalse(hello.supports(Hello.FEATURE_DEVICE_LISTS))
+    }
+
+    @Test
+    fun featuresRoundTrip() {
+        val hello = Hello(name = "Dora", devices = 3, features = Hello.FEATURE_DEVICE_LISTS or 0x40)
+        val back = Codec.cbor.decodeFromByteArray(Hello.serializer(), Codec.cbor.encodeToByteArray(Hello.serializer(), hello))
+        assertEquals(3L, back.devices)
+        assertTrue(back.supports(Hello.FEATURE_DEVICE_LISTS))
+        assertTrue(back.supports(0x40))
+        assertFalse(back.supports(0x2))
+    }
+}

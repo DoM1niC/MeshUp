@@ -14,7 +14,7 @@ import eu.threedns.meshup.mesh.protocol.Payload
 /** Versiegelt Inhalte für einen Empfänger und legt sie in den Umschlagspeicher. */
 class Outbox(
     private val db: AppDatabase,
-    private val identity: KeyPair,
+    private val device: KeyPair,
     private val settings: SettingsRepository,
     private val media: MediaFiles,
     private val engine: () -> MeshEngine,
@@ -27,7 +27,7 @@ class Outbox(
         recipientKey: String,
         payload: Payload,
         messageId: String? = null,
-        sender: KeyPair = identity,
+        sender: KeyPair = device,
         ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
     ): String {
         val now = System.currentTimeMillis()
@@ -69,10 +69,10 @@ class Outbox(
         recipientKey: String,
         payload: Payload,
         messageId: String? = null,
-        sender: KeyPair = identity,
+        sender: KeyPair = device,
     ): Pair<String, List<String>> {
         val ids = mutableListOf<String>()
-        if (sender === identity) profileIfNeeded(recipientKey)?.let { ids += it }
+        if (sender === device) profileIfNeeded(recipientKey)?.let { ids += it }
         val main = seal(recipientKey, payload, messageId, sender)
         ids += main
         return main to ids

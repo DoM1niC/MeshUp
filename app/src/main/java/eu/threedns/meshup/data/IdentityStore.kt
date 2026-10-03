@@ -18,6 +18,10 @@ import javax.crypto.spec.GCMParameterSpec
  * Die eigene Identität ist ein X25519-Schlüsselpaar. Der private Schlüssel liegt
  * AES-GCM-verschlüsselt im App-Speicher; der AES-Schlüssel selbst verlässt den
  * Android Keystore nie.
+ *
+ * identity.bin hält den Kontoschlüssel A. Auf dem Hauptgerät ist er zugleich der Geräteschlüssel
+ * (D0 = A, siehe [LocalIdentity]); Zweitgeräte bekommen später eine eigene Datei für ihren
+ * Geräteschlüssel und kennen von A nur den öffentlichen Teil.
  */
 class IdentityStore(private val context: Context) {
     private val file = File(context.filesDir, "identity.bin")

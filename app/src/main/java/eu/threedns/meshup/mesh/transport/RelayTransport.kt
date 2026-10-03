@@ -74,9 +74,11 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * Nodes mit freiwilligem Verzeichnis (Handshake-Feld `features` enthält "dir") stehen in
  * [nodeSessions]; [directoryRequest] schickt ihnen dir-register/-remove/-lookup (siehe Discovery).
+ *
+ * Angemeldet wird mit dem Schlüssel dieses Geräts ([device]; auf dem Hauptgerät D0 = Konto).
  */
 class RelayTransport(
-    private val identity: KeyPair,
+    private val device: KeyPair,
     private val host: LinkHost,
     private val nodes: () -> List<String>,
     private val watchKeys: Flow<Set<String>>,
@@ -90,7 +92,7 @@ class RelayTransport(
     private var scope: CoroutineScope? = null
     private val links = ConcurrentHashMap<String, RelayControl>()
     private val failed = ConcurrentHashMap.newKeySet<String>()
-    private val myKey = identity.publicKey.toHex()
+    private val myKey = device.publicKey.toHex()
 
     /** Zählt Netzwechsel; eine bestehende Steuerverbindung zieht dann ins neue Netz um. */
     private val networkEpoch = MutableStateFlow(0L)
@@ -180,7 +182,7 @@ class RelayTransport(
             val epoch = networkEpoch.value
             val wake = wakeups.value
             val link = try {
-                runInterruptible { RelayControl.connect(node, identity) }
+                runInterruptible { RelayControl.connect(node, device) }
             } catch (e: Exception) {
                 Log.d(TAG, "Mesh-Node $node nicht erreichbar: ${e.message}")
                 null

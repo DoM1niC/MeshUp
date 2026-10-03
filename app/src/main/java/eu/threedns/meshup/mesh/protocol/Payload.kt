@@ -339,9 +339,26 @@ data class Hello(
     val protocol: Int = PROTOCOL_VERSION,
     /** Info nur für Kontakte: leeres [about] heißt dann nicht „gelöscht". */
     val aboutHidden: Boolean = false,
+    /**
+     * Mehrgeräte: Version der signierten Geräteliste des eigenen Kontos, 0 = keine. Wer eine ältere
+     * gespeichert hat, fragt die neue an (FrameType.DEVICES_REQUEST); die Liste selbst bekommen nur
+     * Kontakte und Gruppenmitglieder.
+     */
+    val devices: Long = 0,
+    /** Fähigkeiten als Bitfeld ([FEATURE_DEVICE_LISTS] …), 0 = keine bzw. ältere Version. */
+    val features: Int = 0,
 ) {
+    /** Kennt die Gegenseite [feature]? */
+    fun supports(feature: Int): Boolean = features and feature == feature
+
     companion object {
         const val PROTOCOL_VERSION = 1
+
+        /**
+         * Gerätelisten (Mehrgeräte Phase 1): versteht FrameType.DEVICES_REQUEST/DEVICES, [Payload.DeviceList]
+         * und die Mehrgeräte-Hülle [Payload.Devices].
+         */
+        const val FEATURE_DEVICE_LISTS = 1
     }
 }
 

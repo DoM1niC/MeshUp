@@ -60,19 +60,22 @@ interface MeshCallbacks {
     fun relayEnabled(): Boolean
     fun relayLimitBytes(): Long
 
-    /** false = Verbindung ablehnen (z. B. blockiert). */
-    suspend fun onPeerConnected(key: String, hello: Hello): Boolean
+    /** [device] = Geräteschlüssel der Gegenseite. false = Verbindung ablehnen (z. B. blockiert). */
+    suspend fun onPeerConnected(device: String, hello: Hello): Boolean
     suspend fun onPeerDisconnected(key: String)
-    suspend fun onPeerProfile(key: String, profile: LinkProfile)
+    suspend fun onPeerProfile(device: String, profile: LinkProfile)
     /** Eigener Online-Status für ein direkt verbundenes Gerät — je nach Datenschutz; null = nichts senden. */
     suspend fun presenceFor(peerKey: String): PresenceSignal?
     /** Online-Status der Gegenseite; [lastActive] in eigener Uhrzeit, 0 = verborgen. */
     suspend fun onPeerPresence(key: String, active: Boolean, lastActive: Long)
     /** Profilbild oder Banner der Gegenseite fehlt oder ist veraltet. */
-    suspend fun needsProfileMedia(key: String, avatarHash: String?, bannerHash: String?): Boolean
+    suspend fun needsProfileMedia(device: String, avatarHash: String?, bannerHash: String?): Boolean
 
-    /** [recipientKey] = welche eigene Identität angeschrieben wurde (Haupt- oder Pseudonym). */
-    suspend fun onEnvelopeOpened(senderKey: String, payload: ByteArray, recipientKey: String)
+    /**
+     * [senderDevice] = Geräteschlüssel des Absenders (auf dessen Hauptgerät zugleich sein Konto),
+     * [recipient] = welche eigene Identität angeschrieben wurde (dieses Gerät oder ein Pseudonym).
+     */
+    suspend fun onEnvelopeOpened(senderDevice: String, payload: ByteArray, recipient: String)
     suspend fun onEnvelopeSent(envelopeId: String)
     suspend fun onEnvelopeDelivered(envelopeId: String)
     suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>)
@@ -132,8 +135,14 @@ interface SosHandler {
     fun onSosPeerUp(peerKey: String, transport: TransportKind)
 }
 
+/**
+ * Verbindungen und Umschläge. Die Engine kennt nur Geräte: [device] ist der Schlüssel dieses Geräts
+ * (Noise, Empfänger-Tag, Kurz-ID), Gegenseiten heißen nach ihrem Geräteschlüssel. Welches Konto dahinter
+ * steht, lösen IncomingHandler und devices.DeviceLists auf – auf Hauptgeräten ist beides derselbe
+ * Schlüssel (D0 = A, siehe data.LocalIdentity).
+ */
 class MeshEngine(
-    private val identity: KeyPair,
+    private val device: KeyPair,
     private val db: AppDatabase,
     private val callbacks: MeshCallbacks,
     private val transportEnabled: (TransportKind) -> Boolean,
@@ -142,12 +151,13 @@ class MeshEngine(
     private val envelopes = db.envelopes()
     private val tombstones = db.tombstones()
 
-    val myKey: String = identity.publicKey.toHex()
-    override val myShortId: String = shortIdOf(identity.publicKey)
-    private val myTag: String = EnvelopeCrypto.tagFor(identity.publicKey).toHex()
+    /** Schlüssel dieses Geräts. */
+    val myKey: String = device.publicKey.toHex()
+    override val myShortId: String = shortIdOf(device.publicKey)
+    private val myTag: String = EnvelopeCrypto.tagFor(device.publicKey).toHex()
 
     /** Alle eigenen Identitäten nach Empfänger-Tag: Hauptidentität und Pseudonyme. */
-    private val ownTags = ConcurrentHashMap<String, KeyPair>().apply { put(myTag, identity) }
+    private val ownTags = ConcurrentHashMap<String, KeyPair>().apply { put(myTag, device) }
 
     fun addIdentity(keys: KeyPair) {
         ownTags[EnvelopeCrypto.tagFor(keys.publicKey).toHex()] = keys
@@ -309,7 +319,7 @@ class MeshEngine(
             runCatching { stream.close() }
         }
         val link = try {
-            runInterruptible { SecureLink.handshake(stream, identity, callbacks.currentHello(), initiator) }
+            runInterruptible { SecureLink.handshake(stream, device, callbacks.currentHello(), initiator) }
         } catch (e: Exception) {
             Log.d(TAG, "Handshake mit ${stream.description} fehlgeschlagen: ${e.message}")
             runCatching { stream.close() }
@@ -839,7 +849,7 @@ class MeshEngine(
             if (tombstone != null) {
                 // Schon zugestellt: Quittung noch einmal schicken, damit die Gegenseite aufräumt
                 // (nicht für Pseudonyme — das verriete, wem sie gehören).
-                if (tombstone.ackSecret != null && (owner == null || owner === identity)) {
+                if (tombstone.ackSecret != null && (owner == null || owner === device)) {
                     s.send(FrameType.DONE, packDone(listOf(id to tombstone.ackSecret)))
                 }
                 return
@@ -861,7 +871,7 @@ class MeshEngine(
                 }
                 tombstones.insert(TombstoneEntity(id, opened.ackSecret, now, envelope.expiresAt))
                 val done = packDone(listOf(id to opened.ackSecret))
-                if (owner === identity) {
+                if (owner === device) {
                     sessions.values.forEach { it.send(FrameType.DONE, done) }
                 } else {
                     // Pseudonym: nicht sofort an den Überbringer zurück, sondern verzögert an alle.
