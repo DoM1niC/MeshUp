@@ -251,8 +251,10 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
     /** Gespeicherte Kopplungsdatei verwerfen. */
     fun discardStored() {
         if (job?.isActive == true) return
-        store.dropOutgoing()
-        refreshStored()
+        scope.launch {
+            store.dropOutgoing()
+            refreshStored()
+        }
     }
 
     private fun refreshStored() {

@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -65,6 +66,7 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import eu.threedns.meshup.R
 import eu.threedns.meshup.devices.PairContent
 import eu.threedns.meshup.devices.PairProtocol
+import eu.threedns.meshup.devices.PairingManager
 import eu.threedns.meshup.devices.PairingSecondary
 import eu.threedns.meshup.mesh.transport.BleTransport
 import eu.threedns.meshup.mesh.transport.TcpTransport
@@ -75,8 +77,10 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.settings.pairReasonText
 import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Einrichtung, neben „Aus Backup wiederherstellen“: nur mit „Mehrgeräte (Vorschau)“. */
 @Composable
@@ -163,7 +167,11 @@ fun LinkAccountScreen() {
         ) {
             val current = state
             when {
-                current == null -> Intro(partial = remember { pairing.linkPartial() }, onStart = { launcher.launch(permissions) })
+                current == null -> {
+                    // Teilstand lesen heißt entsiegeln (Keystore) – nicht im Hauptthread.
+                    val partial by produceState<PairingManager.LinkPartial?>(null) { value = withContext(Dispatchers.IO) { pairing.linkPartial() } }
+                    Intro(partial = partial, onStart = { launcher.launch(permissions) })
+                }
                 step is PairingSecondary.State.Receiving -> {
                     Progress(
                         stringResource(R.string.link_receiving, Format.bytes(step.received), Format.bytes(step.total)),
@@ -250,7 +258,7 @@ fun LinkAccountScreen() {
 }
 
 @Composable
-private fun Intro(partial: eu.threedns.meshup.devices.PairingManager.LinkPartial?, onStart: () -> Unit) {
+private fun Intro(partial: PairingManager.LinkPartial?, onStart: () -> Unit) {
     val colors = MeshTheme.chat
     Icon(Icons.Outlined.Devices, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 24.dp).size(72.dp))
     Spacer(Modifier.height(24.dp))
