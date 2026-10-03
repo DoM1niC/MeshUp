@@ -1,12 +1,16 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,55 +18,83 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.times
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Polls
 import eu.threedns.meshup.data.choiceSet
@@ -73,11 +105,22 @@ import eu.threedns.meshup.data.optionList
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 
 /** Wer abgestimmt hat – Name, Profilbild, Farbschlüssel und Name für die Initialen (bei „Du" der eigene). */
 data class PollPerson(val name: String, val avatarPath: String?, val colorKey: String, val avatarName: String = name)
 
-/** Umfrage in der Blase: Frage, Antworten mit Anzahl, Balken und den Profilbildern der Wähler. */
+// ------------------------------------------------------------------ Blase
+
+/**
+ * Umfrage in der Blase wie bei WhatsApp: Frage fett, darunter der Hinweis zur Auswahl; je Antwort
+ * ein runder Auswahlkreis, die Profilbilder der Wählenden mit Anzahl und ein dicker Balken (eigene
+ * Wahl in der Akzentfarbe). Unten Uhrzeit und Haken, nach einer Trennlinie „Stimmen ansehen".
+ * [width] = Breite der Blase; die Umfrage nutzt sie ganz.
+ */
 @Composable
 fun PollContent(
     row: MessageRow,
@@ -87,62 +130,60 @@ fun PollContent(
     person: (String) -> PollPerson,
     onVote: (Set<Int>) -> Unit,
     onDetails: () -> Unit,
+    width: Dp = 300.dp,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
-    val accent = MeshTheme.accent
-    val options = poll?.optionList().orEmpty()
+    val meta = if (m.outgoing) colors.metaOut else colors.metaIn
+    val bubble = if (m.outgoing) colors.bubbleOut else colors.bubbleIn
+    val options = remember(poll) { poll?.optionList().orEmpty() }
     val multiple = poll?.multiple ?: true
-    val active = votes.filter { it.choiceSet().isNotEmpty() }
-    val mine = votes.firstOrNull { it.voterKey == selfKey }?.choiceSet().orEmpty()
-    Column(
-        Modifier
-            .width(290.dp)
-            .padding(start = 8.dp, end = 8.dp, top = 6.dp),
-    ) {
-        Text(m.text.orEmpty(), color = colors.onBubble, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (multiple) Icons.Filled.DoneAll else Icons.Filled.Done, null, tint = colors.metaIn, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(
-                stringResource(if (multiple) R.string.poll_select_multiple else R.string.poll_select_one),
-                color = colors.metaIn,
-                fontSize = 12.sp,
-            )
+    val tally = remember(options, votes) { Polls.tally(options.size, votes) }
+    val voters = remember(votes) { votes.count { it.choiceSet().isNotEmpty() } }
+    val mine = remember(votes, selfKey) { votes.firstOrNull { it.voterKey == selfKey }?.choiceSet().orEmpty() }
+    Column(Modifier.width(width)) {
+        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 5.dp)) {
+            Text(m.text.orEmpty(), color = colors.onBubble, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.padding(top = 3.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.DoneAll, null, tint = meta, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    stringResource(if (multiple) R.string.poll_select_multiple else R.string.poll_select_one),
+                    color = meta,
+                    fontSize = 13.sp,
+                )
+            }
+            options.forEachIndexed { index, option ->
+                val chosenBy = tally.getOrNull(index).orEmpty()
+                PollOptionRow(
+                    text = option,
+                    selected = index in mine,
+                    multiple = multiple,
+                    count = chosenBy.size,
+                    fraction = if (voters == 0) 0f else chosenBy.size / voters.toFloat(),
+                    voters = chosenBy.take(3).map { person(it.voterKey) },
+                    bubble = bubble,
+                    meta = meta,
+                    onClick = { onVote(Polls.toggle(mine, index, multiple)) },
+                )
+            }
+            Box(Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 5.dp), contentAlignment = Alignment.CenterEnd) {
+                MessageMeta(row)
+            }
         }
-        options.forEachIndexed { index, option ->
-            val chosenBy = active.filter { index in it.choiceSet() }.sortedByDescending { it.at }
-            PollOptionRow(
-                text = option,
-                selected = index in mine,
-                multiple = multiple,
-                count = chosenBy.size,
-                fraction = if (active.isEmpty()) 0f else chosenBy.size / active.size.toFloat(),
-                voters = chosenBy.take(3).map { person(it.voterKey) },
-                onClick = {
-                    onVote(
-                        when {
-                            index in mine -> mine - index
-                            multiple -> mine + index
-                            else -> setOf(index)
-                        },
-                    )
-                },
-            )
-        }
-        Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.CenterEnd) {
-            MessageMeta(row)
-        }
-        HorizontalDivider(color = colors.metaIn.copy(alpha = 0.25f))
-        Box(
-            Modifier
+        HorizontalDivider(thickness = 0.8.dp, color = meta.copy(alpha = 0.3f))
+        Text(
+            stringResource(R.string.poll_view_votes),
+            color = colors.tickRead,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onDetails)
-                .padding(vertical = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(stringResource(R.string.poll_view_votes), color = accent.a500, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-        }
+                .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
+                .clickable(role = Role.Button, onClick = onDetails)
+                .padding(top = 10.dp, bottom = 8.dp),
+        )
     }
 }
 
@@ -154,78 +195,99 @@ private fun PollOptionRow(
     count: Int,
     fraction: Float,
     voters: List<PollPerson>,
+    bubble: Color,
+    meta: Color,
     onClick: () -> Unit,
 ) {
     val colors = MeshTheme.chat
-    val accent = MeshTheme.accent
-    val animated by animateFloatAsState(fraction, label = "poll")
+    val animated by animateFloatAsState(fraction.coerceIn(0f, 1f), label = "poll")
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
+            .toggleable(value = selected, role = if (multiple) Role.Checkbox else Role.RadioButton, onValueChange = { onClick() })
+            .padding(top = 5.dp, bottom = 7.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        ChoiceMark(selected, multiple, accent.a500, colors.metaIn)
-        Spacer(Modifier.width(10.dp))
+        ChoiceCircle(selected, idle = meta)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text, color = colors.onBubble, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    text,
+                    color = colors.onBubble,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.weight(1f).padding(top = 1.dp),
+                )
+                Spacer(Modifier.width(8.dp))
                 if (voters.isNotEmpty()) {
-                    VoterStack(voters)
+                    VoterStack(voters, ring = bubble, modifier = Modifier.padding(top = 1.dp))
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(count.toString(), color = colors.metaIn, fontSize = 13.sp)
+                Text(count.toString(), color = colors.onBubble, fontSize = 15.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 1.dp))
             }
-            Spacer(Modifier.height(6.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.metaIn.copy(alpha = 0.2f)),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(animated.coerceIn(0f, 1f))
-                        .clip(RoundedCornerShape(50))
-                        .background(accent.a500),
-                )
-            }
+            Spacer(Modifier.height(7.dp))
+            PollBar(animated, mine = selected, bubble = bubble)
         }
     }
 }
 
-/** Kreis (eine Antwort) bzw. Kreis mit Haken (mehrere) – ausgefüllt, wenn gewählt. */
+/** Runder Auswahlkreis: leer mit Rand, gewählt in der Akzentfarbe mit Haken. */
 @Composable
-private fun ChoiceMark(selected: Boolean, multiple: Boolean, accent: Color, idle: Color) {
+private fun ChoiceCircle(selected: Boolean, idle: Color) {
+    val colors = MeshTheme.chat
     Box(
         Modifier
-            .padding(top = 1.dp)
             .size(22.dp)
             .clip(CircleShape)
-            .then(if (selected) Modifier.background(accent) else Modifier.border(2.dp, idle.copy(alpha = 0.7f), CircleShape)),
+            .then(if (selected) Modifier.background(colors.unreadBadge) else Modifier.border(2.dp, idle, CircleShape)),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(if (multiple) 16.dp else 14.dp))
+        if (selected) Icon(Icons.Filled.Check, null, tint = colors.onUnreadBadge, modifier = Modifier.size(16.dp))
     }
 }
 
-/** Bis zu drei Profilbilder, leicht übereinander. */
+/**
+ * Dicker, abgerundeter Balken: gefüllt ist der Anteil an allen, die abgestimmt haben. Die eigene Wahl
+ * in der Akzentfarbe, sonst deckend zwischen Blase und Schrift – passt hell wie dunkel, eigene wie fremde Blase.
+ */
 @Composable
-private fun VoterStack(voters: List<PollPerson>) {
-    val size = 18.dp
-    Box(Modifier.width(size + (voters.size - 1) * 10.dp).height(size)) {
-        voters.reversed().forEachIndexed { i, p ->
+private fun PollBar(fraction: Float, mine: Boolean, bubble: Color) {
+    val colors = MeshTheme.chat
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(RoundedCornerShape(50))
+            .background(lerp(bubble, colors.onBubble, 0.1f)),
+    ) {
+        if (fraction > 0f) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (mine) colors.unreadBadge else lerp(bubble, colors.onBubble, 0.38f)),
+            )
+        }
+    }
+}
+
+/** Bis zu drei Profilbilder, leicht übereinander – der neueste Wähler vorn; Ring in der Farbe der Blase. */
+@Composable
+private fun VoterStack(voters: List<PollPerson>, ring: Color, modifier: Modifier = Modifier) {
+    val size = 20.dp
+    val step = 12.dp
+    Box(modifier.width(size + step * (voters.size - 1)).height(size)) {
+        voters.asReversed().forEachIndexed { i, p ->
             val index = voters.size - 1 - i
             Avatar(
                 p.avatarPath,
                 size,
                 modifier = Modifier
-                    .offset(x = (index * 10).dp)
-                    .border(1.dp, MeshTheme.chat.wallpaper, CircleShape),
+                    .offset(x = step * index)
+                    .border(1.5.dp, ring, CircleShape),
                 name = p.avatarName,
                 colorKey = p.colorKey,
             )
@@ -233,180 +295,488 @@ private fun VoterStack(voters: List<PollPerson>) {
     }
 }
 
-/** Wer hat was gewählt – je Antwort die Wähler mit Zeitpunkt (neueste zuerst). */
+// ------------------------------------------------------------------ Abstimmungsdetails
+
+/**
+ * „Abstimmungsdetails" wie bei WhatsApp (Vollbild): oben die Frage, darunter je Antwort ein Abschnitt
+ * mit Anzahl der Stimmen – Stern bei den meisten – und den Wählenden mit Profilbild und Zeitpunkt.
+ */
 @Composable
-fun PollDetailsSheet(
+fun PollDetailsDialog(
     question: String,
     poll: PollEntity,
     votes: List<PollVoteEntity>,
     person: (String) -> PollPerson,
     onDismiss: () -> Unit,
 ) {
-    val options = poll.optionList()
-    val active = votes.filter { it.choiceSet().isNotEmpty() }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
-            item {
-                Text(
-                    stringResource(R.string.poll_details),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+    val options = remember(poll) { poll.optionList() }
+    val tally = remember(options, votes) { Polls.tally(options.size, votes) }
+    val leading = remember(tally) { Polls.leading(tally.map { it.size }) }
+    // „gerade eben" und „vor N Min." laufen weiter, solange die Details offen sind.
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(20_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    FullScreenDialog(onDismiss) {
+        val scheme = MaterialTheme.colorScheme
+        val dark = scheme.surface.luminance() < 0.5f
+        // Abschnitte als Karten: hell weiß auf Grau, dunkel etwas heller als der Hintergrund.
+        val background = if (dark) scheme.surface else scheme.surfaceContainerHigh
+        val card = if (dark) scheme.surfaceContainerHigh else scheme.surface
+        Scaffold(
+            containerColor = background,
+            topBar = {
+                TopAppBar(
+                    navigationIcon = { BackButton(onDismiss) },
+                    title = { Text(stringResource(R.string.poll_details)) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = background, scrolledContainerColor = background),
                 )
-                Text(
-                    question,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-            itemsIndexed(options) { index, option ->
-                val chosenBy = active.filter { index in it.choiceSet() }.sortedByDescending { it.at }
-                Column(
-                    Modifier
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                        .padding(vertical = 10.dp),
-                ) {
-                    Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(option, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        Text(
-                            pluralStringResource(R.plurals.poll_votes, chosenBy.size, chosenBy.size),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (chosenBy.isEmpty()) {
-                        Text(
-                            stringResource(R.string.poll_no_votes),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
-                    }
-                    chosenBy.forEach { vote ->
-                        val p = person(vote.voterKey)
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(p.avatarPath, 36.dp, name = p.avatarName, colorKey = p.colorKey)
-                            Spacer(Modifier.width(12.dp))
-                            Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text(
-                                Format.listTime(vote.at),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+            },
+        ) { padding ->
+            LazyColumn(
+                Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "question") {
+                    Text(
+                        question,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 18.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(card)
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                    )
+                }
+                itemsIndexed(options) { index, option ->
+                    OptionVotes(option, tally.getOrNull(index).orEmpty(), index in leading, card, now, person)
                 }
             }
         }
     }
 }
 
-/** „Umfrage erstellen" wie bei WhatsApp: Frage, Antworten (neue Zeile erscheint beim Tippen), mehrere erlauben. */
+@Composable
+private fun OptionVotes(
+    option: String,
+    votes: List<PollVoteEntity>,
+    leading: Boolean,
+    card: Color,
+    now: Long,
+    person: (String) -> PollPerson,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(card)
+            .padding(vertical = 8.dp),
+    ) {
+        Row(Modifier.padding(start = 18.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Top) {
+            Text(option, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            if (leading) {
+                Icon(
+                    Icons.Filled.Star,
+                    stringResource(R.string.poll_leading),
+                    tint = MeshTheme.chat.tickRead,
+                    modifier = Modifier.padding(top = 2.dp, end = 4.dp).size(18.dp),
+                )
+            }
+            Text(
+                pluralStringResource(R.plurals.poll_votes, votes.size, votes.size),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 1.dp),
+            )
+        }
+        votes.forEach { vote ->
+            val p = person(vote.voterKey)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(p.avatarPath, 40.dp, name = p.avatarName, colorKey = p.colorKey)
+                Spacer(Modifier.width(14.dp))
+                Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Text(voteTime(vote.at, now), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Zeitpunkt einer Stimme: „gerade eben", „vor 5 Min.", heute die Uhrzeit, „Gestern, 14:05", sonst Datum und Uhrzeit. */
+@Composable
+private fun voteTime(at: Long, now: Long): String = when (PollTimes.kind(at, now)) {
+    PollTimes.Kind.NOW -> stringResource(R.string.poll_time_now)
+    PollTimes.Kind.MINUTES -> ((now - at) / 60_000).toInt().let { pluralStringResource(R.plurals.poll_time_minutes, it, it) }
+    PollTimes.Kind.TODAY -> Format.time(at)
+    PollTimes.Kind.YESTERDAY -> stringResource(R.string.poll_time_yesterday, Format.time(at))
+    PollTimes.Kind.EARLIER -> Format.fullDateTime(at)
+}
+
+/** Einordnung des Zeitpunkts einer Stimme (ohne Android, damit es sich im JVM-Test prüfen lässt). */
+internal object PollTimes {
+    enum class Kind { NOW, MINUTES, TODAY, YESTERDAY, EARLIER }
+
+    fun kind(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): Kind {
+        val ago = now - at
+        if (ago < 60_000) return Kind.NOW
+        if (ago < 3_600_000) return Kind.MINUTES
+        val day = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return when (day) {
+            today -> Kind.TODAY
+            today.minusDays(1) -> Kind.YESTERDAY
+            else -> Kind.EARLIER
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Abstimmung erstellen
+
+/** Eine Antwort im Formular; [id] bleibt beim Umsortieren gleich, damit Eingabe und Fokus mitwandern. */
+data class OptionDraft(val id: Long, val text: String)
+
+/**
+ * Antworten im Formular „Abstimmung erstellen": unten steht immer ein leeres Feld „+ Hinzufügen"
+ * (bis zur Höchstzahl), es gibt mindestens zwei Felder. Ohne Compose, damit es sich im JVM-Test prüfen lässt.
+ */
+object PollDrafts {
+    fun initial(): List<OptionDraft> = List(Polls.MIN_OPTIONS) { OptionDraft(it.toLong(), "") }
+
+    /** Text ändern; wer ins letzte Feld tippt, bekommt darunter ein neues leeres. */
+    fun edit(list: List<OptionDraft>, id: Long, text: String): List<OptionDraft> =
+        normalize(list.map { if (it.id == id) it.copy(text = text.take(Polls.MAX_OPTION)) else it })
+
+    /** Antwort entfernen – bei nur zwei Feldern wird sie bloß geleert. */
+    fun remove(list: List<OptionDraft>, id: Long): List<OptionDraft> = normalize(
+        if (list.size > Polls.MIN_OPTIONS) list.filterNot { it.id == id } else list.map { if (it.id == id) it.copy(text = "") else it },
+    )
+
+    /** Ein geleertes Feld mitten in der Liste verschwindet, sobald es den Fokus verliert. */
+    fun dropIfEmpty(list: List<OptionDraft>, id: Long): List<OptionDraft> {
+        val index = list.indexOfFirst { it.id == id }
+        if (index < 0 || index == list.lastIndex || list[index].text.isNotBlank() || list.size <= Polls.MIN_OPTIONS) return list
+        return normalize(list.filterIndexed { i, _ -> i != index })
+    }
+
+    fun move(list: List<OptionDraft>, from: Int, to: Int): List<OptionDraft> {
+        if (from == to || from !in list.indices || to !in list.indices) return list
+        return list.toMutableList().apply { add(to, removeAt(from)) }
+    }
+
+    /** Letzte ausgefüllte Antwort – weiter nach unten lässt sich nicht ziehen (das leere Feld bleibt unten). */
+    fun lastFilled(list: List<OptionDraft>): Int = list.indexOfLast { it.text.isNotBlank() }
+
+    /**
+     * Platz für die von [start] um [offset] Pixel gezogene Antwort: Sie überholt eine Nachbarin, sobald
+     * sie deren halbe Höhe überstrichen hat. [height] = Höhe des Felds an einer Stelle samt Abstand.
+     */
+    fun dropIndex(list: List<OptionDraft>, start: Int, offset: Float, height: (Int) -> Float): Int {
+        val last = maxOf(start, lastFilled(list))
+        var target = start
+        var rest = offset
+        if (offset > 0) {
+            while (target < last && rest >= height(target + 1) / 2) {
+                rest -= height(target + 1)
+                target++
+            }
+        } else {
+            while (target > 0 && -rest >= height(target - 1) / 2) {
+                rest += height(target - 1)
+                target--
+            }
+        }
+        return target
+    }
+
+    /** Versatz, bei dem die von [start] gezogene Antwort genau auf Platz [target] liegt. */
+    fun slotOffset(start: Int, target: Int, height: (Int) -> Float): Float = when {
+        target > start -> (start + 1..target).sumOf { height(it).toDouble() }.toFloat()
+        target < start -> -(target until start).sumOf { height(it).toDouble() }.toFloat()
+        else -> 0f
+    }
+
+    /** Unten genau ein leeres Feld (solange die Höchstzahl nicht erreicht ist), mindestens zwei Felder. */
+    private fun normalize(list: List<OptionDraft>): List<OptionDraft> {
+        val out = list.toMutableList()
+        while (out.size > Polls.MIN_OPTIONS && out.last().text.isBlank() && out[out.lastIndex - 1].text.isBlank()) out.removeAt(out.lastIndex)
+        if (out.isNotEmpty() && out.last().text.isNotBlank() && out.size < Polls.MAX_OPTIONS) out += OptionDraft(nextId(out), "")
+        while (out.size < Polls.MIN_OPTIONS) out += OptionDraft(nextId(out), "")
+        return out
+    }
+
+    private fun nextId(list: List<OptionDraft>): Long = (list.maxOfOrNull { it.id } ?: -1L) + 1
+}
+
+private val FieldShape = RoundedCornerShape(14.dp)
+
+/**
+ * „Abstimmung erstellen" wie bei WhatsApp (Vollbild): Frage, Antworten in umrandeten Feldern – tippt man
+ * ins letzte, erscheint darunter ein neues –, per Ziehgriff umsortieren, mehrere Antworten erlauben,
+ * runder Senden-Knopf (erst mit Frage und zwei Antworten aktiv).
+ */
 @Composable
 fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple: Boolean) -> Unit, onDismiss: () -> Unit) {
     var question by remember { mutableStateOf("") }
-    val options = remember { mutableStateListOf("", "") }
+    var drafts by remember { mutableStateOf(PollDrafts.initial()) }
     var multiple by remember { mutableStateOf(true) }
-    val clean = Polls.cleanOptions(options)
+    val clean = Polls.cleanOptions(drafts.map { it.text })
     val canSend = question.isNotBlank() && clean != null
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        // Eigenes Fenster: eigener Tastatur-Abstand, der ebenso hängen bleiben könnte.
-        eu.threedns.meshup.ui.components.ImeInsetsGuard()
+    val questionFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val gap = 10.dp
+    val gapPx = with(LocalDensity.current) { gap.toPx() }
+    // Umsortieren: Die gezogene Antwort folgt dem Finger, die anderen weichen aus; erst beim Loslassen
+    // ändert sich die Liste (die Felder behalten über ihre ID Eingabe und Fokus).
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf(false) }
+    val heights = remember { mutableStateMapOf<Long, Int>() }
+    fun slot(index: Int): Float = (heights[drafts.getOrNull(index)?.id] ?: 0) + gapPx
+    fun settle() {
+        val start = drafts.indexOfFirst { it.id == dragId }
+        if (start < 0 || settling) return
+        settling = true
+        scope.launch {
+            val target = PollDrafts.dropIndex(drafts, start, dragOffset, ::slot)
+            animate(dragOffset, PollDrafts.slotOffset(start, target, ::slot)) { value, _ -> dragOffset = value }
+            drafts = PollDrafts.move(drafts, start, target)
+            dragId = null
+            dragOffset = 0f
+            settling = false
+        }
+    }
+
+    // Ziel der gezogenen Antwort; neu zusammensetzen nur, wenn es sich ändert – nicht bei jeder Fingerbewegung.
+    val target by remember {
+        derivedStateOf {
+            val from = drafts.indexOfFirst { it.id == dragId }
+            if (from >= 0) PollDrafts.dropIndex(drafts, from, dragOffset, ::slot) else -1
+        }
+    }
+
+    FullScreenDialog(onDismiss) {
+        // Wie bei WhatsApp gleich mit der Frage beginnen (erst hier im Fenster des Dialogs ist das Feld da).
+        LaunchedEffect(Unit) { runCatching { questionFocus.requestFocus() } }
+        // Frage und Antworten sind einzeilig gedacht, die Felder brechen nur um: Enter springt zum nächsten Feld.
+        val focusManager = LocalFocusManager.current
+        fun lineBreakMovesOn(text: String): String {
+            if ('\n' !in text) return text
+            focusManager.moveFocus(FocusDirection.Next)
+            return text.replace("\n", "")
+        }
         Scaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
             topBar = {
                 TopAppBar(
-                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, stringResource(R.string.poll_close)) } },
+                    navigationIcon = { BackButton(onDismiss) },
                     title = { Text(stringResource(R.string.poll_create)) },
                 )
             },
-            floatingActionButton = {
-                if (canSend) {
-                    FloatingActionButton(
-                        onClick = { onSend(question.trim(), clean!!, multiple) },
-                        containerColor = MeshTheme.accent.a500,
-                        contentColor = Color.White,
-                    ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.poll_send)) }
-                }
-            },
+            floatingActionButton = { SendButton(enabled = canSend) { onSend(question.trim(), clean!!, multiple) } },
         ) { padding ->
-            LazyColumn(
-                Modifier.fillMaxSize().padding(padding),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 96.dp),
             ) {
-                item { SectionLabel(stringResource(R.string.poll_question)) }
-                item {
-                    PollField(
-                        value = question,
-                        onValueChange = { question = it.take(Polls.MAX_QUESTION) },
-                        placeholder = stringResource(R.string.poll_question_hint),
-                    )
-                }
-                item { SectionLabel(stringResource(R.string.poll_options)) }
-                itemsIndexed(options, key = { index, _ -> index }) { index, value ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PollField(
-                            value = value,
-                            onValueChange = { text ->
-                                options[index] = text.take(Polls.MAX_OPTION)
-                                // Wie bei WhatsApp: wer in der letzten Zeile tippt, bekommt eine neue.
-                                if (index == options.lastIndex && text.isNotBlank() && options.size < Polls.MAX_OPTIONS) options.add("")
-                            },
-                            placeholder = stringResource(R.string.poll_option_hint),
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (options.size > Polls.MIN_OPTIONS && value.isNotEmpty()) {
-                            IconButton(onClick = { options.removeAt(index) }) {
-                                Icon(Icons.Filled.Close, stringResource(R.string.poll_remove_option), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                SectionLabel(stringResource(R.string.poll_question))
+                OutlinedTextField(
+                    value = question,
+                    onValueChange = { question = lineBreakMovesOn(it).take(Polls.MAX_QUESTION) },
+                    placeholder = { Text(stringResource(R.string.poll_question_hint)) },
+                    shape = FieldShape,
+                    maxLines = 6,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                    colors = fieldColors(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(questionFocus),
+                )
+                SectionLabel(stringResource(R.string.poll_options))
+                val start = drafts.indexOfFirst { it.id == dragId }
+                val shiftBy = (heights[dragId] ?: 0) + gapPx
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    drafts.forEachIndexed { index, draft ->
+                        key(draft.id) {
+                            val dragged = index == start
+                            val shift = when {
+                                start < 0 || dragged -> 0f
+                                index in start + 1..target -> -shiftBy
+                                index in target until start -> shiftBy
+                                else -> 0f
                             }
+                            // Ausweichen mit Bewegung; nach dem Loslassen sofort 0, denn dann stimmt die Liste.
+                            val shown = if (start >= 0 && !dragged) animateFloatAsState(shift, label = "shift").value else 0f
+                            OptionField(
+                                text = draft.text,
+                                dragged = dragged,
+                                translation = { if (dragged) dragOffset else shown },
+                                onText = { drafts = PollDrafts.edit(drafts, draft.id, lineBreakMovesOn(it)) },
+                                onRemove = { drafts = PollDrafts.remove(drafts, draft.id) },
+                                onFocusLost = { if (dragId == null) drafts = PollDrafts.dropIfEmpty(drafts, draft.id) },
+                                onHeight = { heights[draft.id] = it },
+                                handle = Modifier.pointerInput(draft.id) {
+                                    detectDragGestures(
+                                        onDragStart = { if (!settling) dragId = draft.id },
+                                        onDragEnd = { settle() },
+                                        onDragCancel = { settle() },
+                                    ) { change, amount ->
+                                        if (dragId != draft.id || settling) return@detectDragGestures
+                                        change.consume()
+                                        val from = drafts.indexOfFirst { it.id == draft.id }
+                                        val last = maxOf(from, PollDrafts.lastFilled(drafts))
+                                        dragOffset = (dragOffset + amount.y).coerceIn(
+                                            PollDrafts.slotOffset(from, 0, ::slot),
+                                            PollDrafts.slotOffset(from, last, ::slot),
+                                        )
+                                    }
+                                },
+                            )
                         }
                     }
                 }
-                item {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { multiple = !multiple }
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.poll_multiple), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        Switch(checked = multiple, onCheckedChange = { multiple = it })
-                    }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .toggleable(value = multiple, role = Role.Switch, onValueChange = { multiple = it })
+                        .padding(start = 4.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.poll_multiple), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = multiple, onCheckedChange = null)
                 }
             }
         }
     }
 }
+
+/** Feld einer Antwort: mit Text rechts der Ziehgriff, beim Bearbeiten zusätzlich „entfernen". */
+@Composable
+private fun OptionField(
+    text: String,
+    dragged: Boolean,
+    translation: () -> Float,
+    onText: (String) -> Unit,
+    onRemove: () -> Unit,
+    onFocusLost: () -> Unit,
+    onHeight: (Int) -> Unit,
+    handle: Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val elevation by animateDpAsState(if (dragged) 8.dp else 0.dp, label = "lift")
+    OutlinedTextField(
+        value = text,
+        onValueChange = onText,
+        placeholder = { Text(stringResource(R.string.poll_option_hint)) },
+        trailingIcon = if (text.isNotBlank()) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (focused) {
+                        IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, stringResource(R.string.poll_remove_option)) }
+                    }
+                    Icon(
+                        Icons.Filled.DragHandle,
+                        stringResource(R.string.poll_reorder_option),
+                        modifier = handle.padding(start = 4.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        shape = FieldShape,
+        maxLines = 3,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+        colors = fieldColors(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { onHeight(it.height) }
+            .zIndex(if (dragged) 1f else 0f)
+            .graphicsLayer {
+                translationY = translation()
+                shadowElevation = elevation.toPx()
+                shape = FieldShape
+            }
+            .onFocusChanged {
+                if (focused && !it.isFocused) onFocusLost()
+                focused = it.isFocused
+            },
+    )
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+    // Deckend, damit ein gezogenes Feld die anderen verdeckt.
+    focusedContainerColor = MaterialTheme.colorScheme.surface,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+)
 
 @Composable
 private fun SectionLabel(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 2.dp, top = 20.dp, bottom = 8.dp),
     )
 }
 
+/** Runder Senden-Knopf unten rechts; ausgegraut, solange Frage oder Antworten fehlen. */
 @Composable
-private fun PollField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        placeholder = { Text(placeholder) },
-        singleLine = false,
-        maxLines = 3,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = Color.Transparent,
-            focusedIndicatorColor = MeshTheme.accent.a500,
-        ),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp),
-    )
+private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
+    val colors = MeshTheme.chat
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (enabled) colors.sendButton else scheme.onSurface.copy(alpha = 0.12f),
+        contentColor = if (enabled) colors.onSendButton else scheme.onSurface.copy(alpha = 0.38f),
+        shadowElevation = if (enabled) 6.dp else 0.dp,
+        modifier = Modifier.size(58.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.poll_send), modifier = Modifier.padding(start = 3.dp))
+        }
+    }
+}
+
+@Composable
+private fun BackButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.poll_back)) }
+}
+
+/**
+ * Vollbild über dem Chat in eigenem Fenster; Zurück schließt. Das Fenster übernimmt die Farbe der
+ * Systemleisten-Symbole nicht von der App – also passend zum Hintergrund setzen.
+ */
+@Composable
+private fun FullScreenDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        val light = MaterialTheme.colorScheme.surface.luminance() >= 0.5f
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = light
+                    isAppearanceLightNavigationBars = light
+                }
+            }
+        }
+        // Eigenes Fenster: eigener Tastatur-Abstand, der ebenso hängen bleiben könnte.
+        eu.threedns.meshup.ui.components.ImeInsetsGuard()
+        content()
+    }
 }

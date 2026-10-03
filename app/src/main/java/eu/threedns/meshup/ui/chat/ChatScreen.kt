@@ -1001,8 +1001,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             onAvatar = members.firstOrNull { it.memberKey == m.senderKey }
                                                 ?.takeIf { isGroup && !it.anonymous && selection.isEmpty() }
                                                 ?.let { member -> { nav.open(ContactInfo(member.memberKey)) } },
-                                            onVote = { choices -> if (selection.isEmpty()) vm.vote(m.id, choices) },
-                                            onPollDetails = { if (selection.isEmpty()) pollDetailsFor = m.id },
+                                            // Während der Auswahl markiert Antippen die Nachricht, statt abzustimmen.
+                                            onVote = { choices -> if (selection.isEmpty()) vm.vote(m.id, choices) else toggle() },
+                                            onPollDetails = { if (selection.isEmpty()) pollDetailsFor = m.id else toggle() },
                                             onViewOnce = {
                                                 when {
                                                     selection.isNotEmpty() -> toggle()
@@ -1340,7 +1341,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         if (poll == null || question == null) {
             pollDetailsFor = null
         } else {
-            PollDetailsSheet(question, poll, pollVotes[id].orEmpty(), pollPerson, onDismiss = { pollDetailsFor = null })
+            PollDetailsDialog(question, poll, pollVotes[id].orEmpty(), pollPerson, onDismiss = { pollDetailsFor = null })
         }
     }
 

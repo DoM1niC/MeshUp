@@ -675,7 +675,17 @@ private fun Bubble(
                     avatar = if (outgoing) myAvatar else senderAvatar,
                     avatarName = if (outgoing) myName else row.senderName,
                 )
-                m.kind == MessageKind.POLL -> PollContent(row, extras.poll, extras.votes, myKey, extras.person, actions.onVote, actions.onPollDetails)
+                m.kind == MessageKind.POLL -> PollContent(
+                    row,
+                    extras.poll,
+                    extras.votes,
+                    myKey,
+                    extras.person,
+                    actions.onVote,
+                    actions.onPollDetails,
+                    // Wie bei WhatsApp so breit wie möglich (die Innenabstände der Blase ziehen das noch ab).
+                    width = maxWidth,
+                )
                 else -> {
                     if (m.linkUrl != null) LinkCard(row, actions.onLink)
                     TextWithMeta(

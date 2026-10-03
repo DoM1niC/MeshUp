@@ -2,21 +2,31 @@
 <resources>
     <!-- Umfragen -->
     <string name="poll_attach">Poll</string>
+    <!-- „Abstimmung erstellen" (Vollbild) -->
     <string name="poll_create">Create poll</string>
-    <string name="poll_close">Close</string>
+    <string name="poll_back">Back</string>
     <string name="poll_send">Send</string>
     <string name="poll_question">Question</string>
     <string name="poll_question_hint">Ask question</string>
     <string name="poll_options">Options</string>
     <string name="poll_option_hint">+ Add</string>
     <string name="poll_remove_option">Remove option</string>
+    <string name="poll_reorder_option">Drag to reorder</string>
     <string name="poll_multiple">Allow multiple answers</string>
+    <!-- In der Blase -->
     <string name="poll_select_one">Select one</string>
     <string name="poll_select_multiple">Select one or more</string>
     <string name="poll_view_votes">View votes</string>
+    <!-- „Abstimmungsdetails" (Vollbild) -->
     <string name="poll_details">Poll details</string>
-    <string name="poll_no_votes">No votes</string>
+    <string name="poll_leading">Most votes</string>
     <string name="poll_you">You</string>
+    <string name="poll_time_now">just now</string>
+    <plurals name="poll_time_minutes">
+        <item quantity="one">%d min ago</item>
+        <item quantity="other">%d min ago</item>
+    </plurals>
+    <string name="poll_time_yesterday">Yesterday, %1$s</string>
     <!-- Vorschau in Antworten, Chatliste und Benachrichtigungen -->
     <string name="poll_preview">📊 %1$s</string>
     <plurals name="poll_votes">

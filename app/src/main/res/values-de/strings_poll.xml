@@ -2,21 +2,31 @@
 <resources>
     <!-- Umfragen -->
     <string name="poll_attach">Umfrage</string>
-    <string name="poll_create">Umfrage erstellen</string>
-    <string name="poll_close">Schließen</string>
+    <!-- „Abstimmung erstellen" (Vollbild) -->
+    <string name="poll_create">Abstimmung erstellen</string>
+    <string name="poll_back">Zurück</string>
     <string name="poll_send">Senden</string>
     <string name="poll_question">Frage</string>
-    <string name="poll_question_hint">Frage stellen</string>
+    <string name="poll_question_hint">Stelle eine Frage.</string>
     <string name="poll_options">Optionen</string>
     <string name="poll_option_hint">+ Hinzufügen</string>
     <string name="poll_remove_option">Option entfernen</string>
+    <string name="poll_reorder_option">Zum Umsortieren ziehen</string>
     <string name="poll_multiple">Mehrere Antworten erlauben</string>
-    <string name="poll_select_one">Wähle eine Option</string>
-    <string name="poll_select_multiple">Wähle eine oder mehrere Optionen</string>
+    <!-- In der Blase -->
+    <string name="poll_select_one">Wähle eine Option aus.</string>
+    <string name="poll_select_multiple">Wähle mindestens eine Option aus.</string>
     <string name="poll_view_votes">Stimmen ansehen</string>
-    <string name="poll_details">Umfragedetails</string>
-    <string name="poll_no_votes">Keine Stimmen</string>
+    <!-- „Abstimmungsdetails" (Vollbild) -->
+    <string name="poll_details">Abstimmungsdetails</string>
+    <string name="poll_leading">Meiste Stimmen</string>
     <string name="poll_you">Du</string>
+    <string name="poll_time_now">gerade eben</string>
+    <plurals name="poll_time_minutes">
+        <item quantity="one">vor %d Min.</item>
+        <item quantity="other">vor %d Min.</item>
+    </plurals>
+    <string name="poll_time_yesterday">Gestern, %1$s</string>
     <!-- Vorschau in Antworten, Chatliste und Benachrichtigungen -->
     <string name="poll_preview">📊 %1$s</string>
     <plurals name="poll_votes">
