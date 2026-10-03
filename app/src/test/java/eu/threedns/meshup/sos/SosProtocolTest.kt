@@ -114,6 +114,17 @@ class SosProtocolTest {
     }
 
     @Test
+    fun recipientsAccumulate() {
+        // Wer den Notruf einmal bekam, bekommt auch das Ende – auch wenn er inzwischen kein Notfallkontakt mehr ist.
+        val first = SosManager.mergeRecipients("", listOf("ben", "clara"))
+        assertEquals("ben,clara", first)
+        val later = SosManager.mergeRecipients(first, listOf("clara", "dora"))
+        assertEquals(listOf("ben", "clara", "dora"), SosManager.splitRecipients(later))
+        assertEquals(later, SosManager.mergeRecipients(later, emptyList()))
+        assertTrue(SosManager.splitRecipients("").isEmpty())
+    }
+
+    @Test
     fun cleanStripsControlCharacters() {
         assertEquals("Hilfe\nbitte", SosManager.clean("  Hilfe\u0007\nbitte \u0000", 280))
         assertNull(SosManager.clean("   ", 280))

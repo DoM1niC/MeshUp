@@ -450,6 +450,11 @@ data class SosAlertEntity(
     @ColumnInfo(defaultValue = "0") val response: Int = 0,
     /** Lokal: Alarm zur Kenntnis genommen (Ton aus). */
     @ColumnInfo(defaultValue = "0") val seenAt: Long = 0,
+    /**
+     * Eigener Notruf: Notfallkontakte, die ihn bekommen haben (Schlüssel, durch Komma getrennt) – das
+     * Ende erreicht auch die, die man inzwischen aus den Notfallkontakten entfernt hat.
+     */
+    @ColumnInfo(defaultValue = "") val recipients: String = "",
 )
 
 /** Antwort auf den eigenen Notruf: „Gesehen“ oder „Ich komme“. */

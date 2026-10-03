@@ -78,6 +78,14 @@ class SosManager(
         engine.sos = this
         scope.launch {
             runCatching { restoreOwn() }.onFailure { Log.w(TAG, "Eigenen Notruf wiederherstellen", it) }
+            // Lebenszeichen: Ohne Standort-Dienst (keine Berechtigung) oder im Stillstand kämen sonst keine
+            // Stände mehr – Empfänger schließen einen stummen Notruf nach zwei Stunden.
+            launch {
+                while (true) {
+                    delay(HEARTBEAT_CHECK_MS)
+                    runCatching { heartbeat() }.onFailure { Log.w(TAG, "Lebenszeichen des Notrufs", it) }
+                }
+            }
             while (true) {
                 runCatching {
                     closeStale()
@@ -159,6 +167,15 @@ class SosManager(
         true
     }
 
+    /** Seit [HEARTBEAT_MS] nichts gesendet: denselben Stand noch einmal (mit neuem Zähler). */
+    private suspend fun heartbeat() = ownLock.withLock {
+        val a = dao.activeOwn() ?: return@withLock
+        if (System.currentTimeMillis() - lastSent < HEARTBEAT_MS) return@withLock
+        val again = a.copy(seq = a.seq + 1, updatedAt = System.currentTimeMillis())
+        dao.upsert(again)
+        send(again, emergencyContacts())
+    }
+
     /** Notruf beenden: Alle Empfänger erfahren es, der Standort wird nicht mehr geteilt. */
     suspend fun end() = detached { endNow() }
 
@@ -173,9 +190,16 @@ class SosManager(
         Log.i(TAG, "Notruf ${a.id.take(8)} beendet")
     }
 
-    /** Stand an die Notfallkontakte (Umschläge) und, falls erlaubt, an alle in der Nähe (Flutung). */
-    private suspend fun send(a: SosAlertEntity, contacts: List<String>) {
+    /**
+     * Stand an die Notfallkontakte (Umschläge) und, falls erlaubt, an alle in der Nähe (Flutung).
+     * Updates gehen an die jetzigen Notfallkontakte, das Ende an alle, die den Notruf je bekommen haben.
+     */
+    private suspend fun send(a: SosAlertEntity, current: List<String>) {
         lastSent = System.currentTimeMillis()
+        val ended = a.endedAt > 0
+        val recipients = mergeRecipients(a.recipients, current)
+        if (recipients != a.recipients) dao.upsert(a.copy(recipients = recipients))
+        val contacts = if (ended) splitRecipients(recipients).filter { repo.getContact(it)?.blocked != true } else current
         val payload = Payload.Sos(
             id = a.id,
             startedAt = a.startedAt,
@@ -186,7 +210,7 @@ class SosManager(
             accuracy = a.accuracy,
             locatedAt = a.locatedAt,
             text = a.text,
-            ended = a.endedAt > 0,
+            ended = ended,
             nearby = a.nearby,
         )
         if (contacts.isNotEmpty()) {
@@ -476,6 +500,16 @@ class SosManager(
         /** So lange ohne neuen Stand gilt ein empfangener Notruf als nicht mehr laufend. */
         private const val STALE_MS = 2 * 3600_000L
         private const val MAX_ENVELOPES_PER_MINUTE = 20
+
+        /** Ohne neuen Standort spätestens so oft ein Lebenszeichen; geprüft alle [HEARTBEAT_CHECK_MS]. */
+        const val HEARTBEAT_MS = 3 * 60_000L
+        private const val HEARTBEAT_CHECK_MS = 30_000L
+
+        fun splitRecipients(recipients: String): List<String> = recipients.split(',').filter { it.isNotBlank() }
+
+        /** Bisherige Empfänger plus [current], ohne Doppelte, in fester Reihenfolge. */
+        fun mergeRecipients(recipients: String, current: Collection<String>): String =
+            (splitRecipients(recipients) + current).distinct().joinToString(",")
 
         /** Steuerzeichen raus, auf [max] Zeichen kürzen; leer = null. */
         fun clean(text: String?, max: Int): String? =
