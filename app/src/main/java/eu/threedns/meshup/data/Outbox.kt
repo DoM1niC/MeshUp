@@ -87,15 +87,18 @@ class Outbox(
         return id
     }
 
-    /** Vorstellung nach dem Hinzufügen — immer, auch wenn das Profil schon bekannt ist. */
-    suspend fun introduce(recipientKey: String): String {
-        val id = seal(recipientKey, profilePayload(recipientKey, intro = true))
+    /**
+     * Vorstellung nach dem Hinzufügen — immer, auch wenn das Profil schon bekannt ist.
+     * [viaDirectory]: gefunden über Telefonnummer/E-Mail im Adressbuch (die Gegenseite erfährt es).
+     */
+    suspend fun introduce(recipientKey: String, viaDirectory: Boolean = false): String {
+        val id = seal(recipientKey, profilePayload(recipientKey, intro = true, viaDirectory = viaDirectory))
         contacts.setProfileSent(recipientKey, settings.profile.value.version)
         return id
     }
 
     /** Eigenes Profil für [recipientKey] — Profilbild, Banner und Info nur, wenn er sie sehen darf. */
-    suspend fun profilePayload(recipientKey: String, intro: Boolean = false): Payload.Profile {
+    suspend fun profilePayload(recipientKey: String, intro: Boolean = false, viaDirectory: Boolean = false): Payload.Profile {
         val profile = settings.profile.value
         val privacy = settings.settings.value
         val photo = visibleTo(recipientKey, privacy.profilePhotoVisibility)
@@ -107,6 +110,7 @@ class Outbox(
             version = profile.version,
             intro = intro,
             pushEndpoint = privacy.advertisedPushEndpoint,
+            viaDirectory = intro && viaDirectory,
         )
     }
 

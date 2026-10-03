@@ -52,6 +52,11 @@
     <!-- Update in der App: neue Nightly per PackageInstaller installieren (Android fragt nach). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Kontakte finden (freiwillig): eigene Nummer von der SIM vorschlagen, Adressbuch abgleichen.
+         Beides fragt die App erst, wenn der Nutzer es möchte. -->
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />

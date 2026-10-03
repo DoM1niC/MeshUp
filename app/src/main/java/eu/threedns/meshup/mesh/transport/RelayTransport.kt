@@ -12,11 +12,14 @@ import eu.threedns.meshup.mesh.Transport
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.TransportState
 import eu.threedns.meshup.util.UiText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -67,6 +71,9 @@ import java.util.concurrent.atomic.AtomicReference
  * [networkChanges] = Wechsel des Standardnetzes (WLAN ↔ Mobilfunk): dann sofort neu verbinden.
  * Für die Gegenüber eines laufenden Anrufs ([LinkHost.callPeers]) wird ohne Zögern ein neuer Tunnel
  * aufgebaut, sobald die Verbindung abreißt oder hängt.
+ *
+ * Nodes mit freiwilligem Verzeichnis (Handshake-Feld `features` enthält "dir") stehen in
+ * [nodeSessions]; [directoryRequest] schickt ihnen dir-register/-remove/-lookup (siehe Discovery).
  */
 class RelayTransport(
     private val identity: KeyPair,
@@ -90,6 +97,39 @@ class RelayTransport(
 
     /** Zählt Anlässe, eine Wartepause abzubrechen: Netzwechsel und Anrufbeginn. */
     private val wakeups = MutableStateFlow(0L)
+
+    /** Eine Steuerverbindung: [id] ist je Verbindung neu, [directory] = Node bietet das Verzeichnis an. */
+    data class NodeSession(val id: Long, val directory: Boolean)
+
+    private val _nodeSessions = MutableStateFlow<Map<String, NodeSession>>(emptyMap())
+
+    /** Gerade verbundene Nodes; nach jedem Neuverbinden mit neuer [NodeSession.id]. */
+    val nodeSessions: StateFlow<Map<String, NodeSession>> = _nodeSessions.asStateFlow()
+    private val sessionIds = AtomicLong(0)
+    private val directoryLinks = ConcurrentHashMap<String, DirectoryLink>()
+
+    /**
+     * Anfrage ans Verzeichnis von [node] (dir-register, dir-remove, dir-lookup). Liefert die Antwort
+     * mit derselben ref oder null: nicht verbunden, kein Verzeichnis, getrennt oder keine Antwort.
+     */
+    suspend fun directoryRequest(node: String, message: JsonObject, timeoutMs: Long = DIRECTORY_TIMEOUT_MS): JsonObject? {
+        val dir = directoryLinks[node] ?: return null
+        val ref = dir.nextRef.getAndIncrement()
+        val reply = CompletableDeferred<JsonObject>()
+        dir.pending[ref] = reply
+        return try {
+            withContext(Dispatchers.IO) { dir.link.send(JsonObject(message + ("ref" to JsonPrimitive(ref)))) }
+            withTimeoutOrNull(timeoutMs) { reply.await() }
+        } catch (e: CancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            null // Verbindung getrennt
+        } catch (e: Exception) {
+            Log.d(TAG, "Verzeichnis-Anfrage an $node: ${e.message}")
+            null
+        } finally {
+            dir.pending.remove(ref)
+        }
+    }
 
     @Synchronized
     override fun start() {
@@ -119,6 +159,8 @@ class RelayTransport(
         links.values.forEach { it.close() }
         links.clear()
         failed.clear()
+        directoryLinks.clear()
+        _nodeSessions.value = emptyMap()
         _state.value = TransportState.Off
     }
 
@@ -155,16 +197,27 @@ class RelayTransport(
             backoff = MIN_BACKOFF_MS
             failed -= node
             links[node] = link
+            // Ältere Nodes schicken keine features: dann kein Verzeichnis.
+            val dir = if ("dir" in link.features()) DirectoryLink(link) else null
+            dir?.let { directoryLinks[node] = it }
+            val session = NodeSession(sessionIds.incrementAndGet(), dir != null)
+            _nodeSessions.update { it + (node to session) }
             publishState()
-            Log.i(TAG, "Mit Mesh-Node $node verbunden (${link.info.str("name") ?: "?"})")
+            Log.i(TAG, "Mit Mesh-Node $node verbunden (${link.info.str("name") ?: "?"}${if (dir != null) ", Verzeichnis" else ""})")
             val since = System.currentTimeMillis()
             try {
-                serve(node, link, epoch)
+                serve(node, link, epoch, dir)
             } catch (e: Exception) {
                 Log.i(TAG, "Mesh-Node $node getrennt: ${e.message}")
             } finally {
                 link.close()
                 links.remove(node)
+                if (dir != null) {
+                    directoryLinks.remove(node, dir)
+                    dir.pending.values.forEach { it.cancel() }
+                }
+                // Nach stop()/start() kann schon die nächste Verbindung eingetragen sein – die bleibt.
+                _nodeSessions.update { if (it[node] == session) it - node else it }
                 publishState()
             }
             // Lief die Verbindung eine Weile (Netzwechsel, Funkloch), gleich wieder; sonst kurz Luft holen.
@@ -181,8 +234,8 @@ class RelayTransport(
 
     private fun currentScopeActive() = scope?.isActive == true
 
-    /** [epoch] = Stand der Netzwechsel beim Verbinden. */
-    private suspend fun serve(node: String, link: RelayControl, epoch: Long) = coroutineScope {
+    /** [epoch] = Stand der Netzwechsel beim Verbinden; [dir] = offene Verzeichnis-Anfragen (falls angeboten). */
+    private suspend fun serve(node: String, link: RelayControl, epoch: Long, dir: DirectoryLink?) = coroutineScope {
         val refs = ConcurrentHashMap<Int, String>()
         val nextRef = AtomicInteger(1)
         val pendingSince = ConcurrentHashMap<String, Long>()
@@ -366,6 +419,10 @@ class RelayTransport(
                     pendingSince.remove(it)
                     Log.d(TAG, "${it.take(8)} ist nicht am Mesh-Node")
                 }
+                "dir-registered", "dir-removed", "dir-result" -> {
+                    val ref = m["ref"]?.jsonPrimitive?.intOrNull ?: continue
+                    dir?.pending?.remove(ref)?.complete(m)
+                }
             }
         }
     }
@@ -398,6 +455,7 @@ class RelayTransport(
         /** Wartende Nachrichten: jede Minute erneut anfragen. */
         private const val WANTED_EVERY_TICKS = 4
         private const val MAX_WATCH = 5000
+        private const val DIRECTORY_TIMEOUT_MS = 10_000L
         const val DEFAULT_PORT = 47480
 
         /** "host", "host:port" oder "[IPv6]:port"; ohne Port gilt der Standard-Port der Nodes. */
@@ -428,6 +486,16 @@ class RelayTransport(
 
         private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
     }
+}
+
+/** Fähigkeiten des Nodes aus der Handshake-Nachricht 2 (z. B. "dir"); ältere Nodes: keine. */
+private fun RelayControl.features(): Set<String> =
+    (info["features"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet().orEmpty()
+
+/** Offene Verzeichnis-Anfragen einer Steuerverbindung, nach ref. */
+private class DirectoryLink(val link: RelayControl) {
+    val nextRef = AtomicInteger(1)
+    val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
 }
 
 /** Steuerverbindung zu einem Mesh-Node: Noise_XX mit dem eigenen Schlüssel, danach JSON in Stücken. */

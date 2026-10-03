@@ -16,7 +16,7 @@
     <string name="settings_title">Einstellungen</string>
     <string name="settings_my_qr_code">Mein QR-Code</string>
     <string name="settings_account">Konto</string>
-    <string name="settings_account_summary">Kurz-ID, Schlüssel, Konto übertragen</string>
+    <string name="settings_account_summary">Kurz-ID, Telefonnummer, Schlüssel, Konto übertragen</string>
     <string name="settings_privacy">Datenschutz</string>
     <string name="settings_privacy_summary">Blockierte Kontakte, selbstlöschende Nachrichten</string>
     <string name="settings_linked_devices">Verknüpfte Geräte</string>

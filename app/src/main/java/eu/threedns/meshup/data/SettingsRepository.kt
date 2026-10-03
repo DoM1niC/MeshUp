@@ -119,9 +119,30 @@ data class AppSettings(
     // Benachrichtigungen bei Reaktionen auf eigene Nachrichten
     val reactionNotificationsDirect: Boolean = true,
     val reactionNotificationsGroup: Boolean = true,
+    // Verzeichnis der Mesh-Nodes (Kontakte finden), siehe discovery/Discovery.kt
+    /** Eigene Telefonnummer (E.164) – nur zum Finden; der Node bekommt nur die Prüfsumme. */
+    val discoveryPhone: String? = null,
+    /** Eigene E-Mail-Adresse (normalisiert), ebenso. */
+    val discoveryEmail: String? = null,
+    /** Prüfsummen dazu (64 Hex-Zeichen), wie sie beim Node eingetragen werden. */
+    val discoveryPhoneId: String? = null,
+    val discoveryEmailId: String? = null,
+    /** Eingetragen sein; aus = bei den Nodes ausgetragen, Nummer und E-Mail bleiben hier gespeichert. */
+    val discoverable: Boolean = true,
+    /** Schon einmal gefragt, ob die Nummer verknüpft werden soll (Einrichtung oder Karte in der Chatliste). */
+    val discoveryAsked: Boolean = false,
+    /** Nodes, bei denen etwas eingetragen ist – dort wird beim Abschalten ausgetragen. */
+    val discoveryNodes: Set<String> = emptySet(),
+    /** Kontakte aus dem Adressbuch finden (nur auf Wunsch; liest dann das Adressbuch). */
+    val contactSync: Boolean = false,
+    /** Letzter Abgleich mit dem Adressbuch. */
+    val contactSyncAt: Long = 0,
 ) {
     /** Push-Adresse, die Kontakte bekommen: nur wenn Push an ist und die App im Hintergrund erreichbar sein soll. */
     val advertisedPushEndpoint: String? get() = pushEndpoint?.takeIf { pushEnabled && runInBackground }
+
+    /** Prüfsummen, die beim Node eingetragen sein sollen (leer = nichts eintragen bzw. austragen). */
+    val discoveryIds: List<String> get() = if (discoverable) listOfNotNull(discoveryPhoneId, discoveryEmailId) else emptyList()
 }
 
 class SettingsRepository(context: Context, scope: CoroutineScope) {
@@ -173,6 +194,15 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val reactionsDirect = booleanPreferencesKey("notify_reactions_direct")
         val reactionsGroup = booleanPreferencesKey("notify_reactions_group")
         val linkedDesktops = stringPreferencesKey("linked_desktops")
+        val discoveryPhone = stringPreferencesKey("discovery_phone")
+        val discoveryEmail = stringPreferencesKey("discovery_email")
+        val discoveryPhoneId = stringPreferencesKey("discovery_phone_id")
+        val discoveryEmailId = stringPreferencesKey("discovery_email_id")
+        val discoverable = booleanPreferencesKey("discovery_enabled")
+        val discoveryAsked = booleanPreferencesKey("discovery_asked")
+        val discoveryNodes = stringSetPreferencesKey("discovery_nodes")
+        val contactSync = booleanPreferencesKey("contact_sync")
+        val contactSyncAt = longPreferencesKey("contact_sync_at")
     }
 
     private fun Preferences.toProfile() = MyProfile(
@@ -222,6 +252,15 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         mapPreviews = this[Keys.mapPreviews] ?: true,
         reactionNotificationsDirect = this[Keys.reactionsDirect] ?: true,
         reactionNotificationsGroup = this[Keys.reactionsGroup] ?: true,
+        discoveryPhone = this[Keys.discoveryPhone],
+        discoveryEmail = this[Keys.discoveryEmail],
+        discoveryPhoneId = this[Keys.discoveryPhoneId],
+        discoveryEmailId = this[Keys.discoveryEmailId],
+        discoverable = this[Keys.discoverable] ?: true,
+        discoveryAsked = this[Keys.discoveryAsked] ?: false,
+        discoveryNodes = this[Keys.discoveryNodes] ?: emptySet(),
+        contactSync = this[Keys.contactSync] ?: false,
+        contactSyncAt = this[Keys.contactSyncAt] ?: 0,
     )
 
     // Einmal synchron laden, damit Start-Entscheidungen (Onboarding, Theme) nicht flackern.
@@ -349,6 +388,47 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setMapPreviews(v: Boolean) = edit { it[Keys.mapPreviews] = v }
     suspend fun setReactionNotificationsDirect(v: Boolean) = edit { it[Keys.reactionsDirect] = v }
     suspend fun setReactionNotificationsGroup(v: Boolean) = edit { it[Keys.reactionsGroup] = v }
+
+    /** Eigene Telefonnummer setzen bzw. entfernen (null), mit Prüfsumme. Der Schalter „auffindbar“ bleibt, wie er ist. */
+    suspend fun setDiscoveryPhone(phone: String?, id: String?) = edit {
+        setOrRemove(it, Keys.discoveryPhone, phone)
+        setOrRemove(it, Keys.discoveryPhoneId, id.takeIf { phone != null })
+        it[Keys.discoveryAsked] = true
+    }
+
+    /** Eigene E-Mail-Adresse setzen bzw. entfernen (null), mit Prüfsumme. */
+    suspend fun setDiscoveryEmail(email: String?, id: String?) = edit {
+        setOrRemove(it, Keys.discoveryEmail, email)
+        setOrRemove(it, Keys.discoveryEmailId, id.takeIf { email != null })
+        it[Keys.discoveryAsked] = true
+    }
+
+    /** Nummer und E-Mail auf einmal (Einrichtung): eine Änderung, also nur eine Eintragung beim Node. */
+    suspend fun setDiscovery(phone: String?, phoneId: String?, email: String?, emailId: String?) = edit {
+        setOrRemove(it, Keys.discoveryPhone, phone)
+        setOrRemove(it, Keys.discoveryPhoneId, phoneId.takeIf { phone != null })
+        setOrRemove(it, Keys.discoveryEmail, email)
+        setOrRemove(it, Keys.discoveryEmailId, emailId.takeIf { email != null })
+        it[Keys.discoveryAsked] = true
+    }
+
+    suspend fun setDiscoverable(v: Boolean) = edit { it[Keys.discoverable] = v }
+    suspend fun setDiscoveryAsked() = edit { it[Keys.discoveryAsked] = true }
+
+    suspend fun addDiscoveryNode(node: String) = edit {
+        it[Keys.discoveryNodes] = (it[Keys.discoveryNodes] ?: emptySet()) + node
+    }
+
+    suspend fun removeDiscoveryNode(node: String) = edit {
+        it[Keys.discoveryNodes] = (it[Keys.discoveryNodes] ?: emptySet()) - node
+    }
+
+    suspend fun setContactSync(v: Boolean) = edit {
+        it[Keys.contactSync] = v
+        if (!v) it.remove(Keys.contactSyncAt)
+    }
+
+    suspend fun setContactSyncAt(time: Long) = edit { it[Keys.contactSyncAt] = time }
 
     suspend fun addManualPeer(address: String) = edit {
         it[Keys.manualPeers] = (it[Keys.manualPeers] ?: emptySet()) + address

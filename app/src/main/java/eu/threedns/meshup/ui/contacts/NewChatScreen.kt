@@ -51,6 +51,8 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.contact.ContactCard
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.ui.discovery.addressBookItems
+import eu.threedns.meshup.ui.discovery.rememberAddressBookUi
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
 import eu.threedns.meshup.ui.nav.AddContact
@@ -73,6 +75,7 @@ fun NewChatScreen(forCall: Boolean) {
     val online = peers.map { it.key }.toSet()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val addressBook = rememberAddressBookUi(active = !forCall) { scope.launch { snackbar.showSnackbar(it) } }
 
     Scaffold(
         topBar = {
@@ -106,6 +109,8 @@ fun NewChatScreen(forCall: Boolean) {
                         shareInvitation(context, container)
                     }
                 }
+                // Vorschläge aus dem Adressbuch (freiwillig, über das Verzeichnis der Mesh-Nodes).
+                addressBookItems(addressBook)
             }
             item {
                 Text(

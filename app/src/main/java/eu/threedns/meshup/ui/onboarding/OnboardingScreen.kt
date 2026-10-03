@@ -60,10 +60,12 @@ import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.ImageEdit
+import eu.threedns.meshup.discovery.PhoneInfo
 import eu.threedns.meshup.mesh.MeshService
 import eu.threedns.meshup.mesh.transport.BleTransport
 import eu.threedns.meshup.mesh.transport.TcpTransport
 import eu.threedns.meshup.ui.components.CropShape
+import eu.threedns.meshup.ui.discovery.LinkForm
 import eu.threedns.meshup.ui.nav.Home
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -71,9 +73,14 @@ import eu.threedns.meshup.ui.settings.rememberImagePicker
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.launch
 
+/** Schritte der Einrichtung; die Berechtigungen bleiben 2 (dorthin springt die Wiederherstellung). */
+private const val STEP_PERMISSIONS = 2
+private const val STEP_DISCOVERY = 3
+
 @Composable
 fun OnboardingScreen(startStep: Int = 0) {
     var step by rememberSaveable { mutableIntStateOf(startStep) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) { Box(
         Modifier
             .fillMaxSize()
@@ -83,10 +90,32 @@ fun OnboardingScreen(startStep: Int = 0) {
     ) {
         when (step) {
             0 -> Welcome { step = 1 }
-            1 -> ProfileStep { step = 2 }
+            // Mit SIM-Karte einmal fragen, ob die Nummer verknüpft werden soll.
+            1 -> ProfileStep { step = if (PhoneInfo.simReady(context)) STEP_DISCOVERY else STEP_PERMISSIONS }
+            STEP_DISCOVERY -> DiscoveryStep { step = STEP_PERMISSIONS }
             else -> PermissionStep()
         }
     } }
+}
+
+/** Telefonnummer und E-Mail verknüpfen (freiwillig) – oder überspringen; beides beantwortet die Frage. */
+@Composable
+private fun DiscoveryStep(onNext: () -> Unit) {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    LinkForm(
+        onDone = onNext,
+        onSkip = {
+            scope.launch {
+                container.settings.setDiscoveryAsked()
+                onNext()
+            }
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(32.dp),
+    )
 }
 
 @Composable

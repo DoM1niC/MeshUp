@@ -530,7 +530,9 @@ class IncomingHandler(
         val existed = conversations.get(senderKey) != null
         val conv = repo.ensureDirectConversation(senderKey)
         if (!existed) {
-            val text = Strings.get(R.string.data_sys_contact_added_you, repo.displayName(senderKey))
+            // Über die eigene Nummer/E-Mail gefunden: sagen, woher die Anfrage kommt – ob man die Person kennt, entscheidet man selbst.
+            val template = if (p.viaDirectory) R.string.discovery_sys_found_you else R.string.data_sys_contact_added_you
+            val text = Strings.get(template, repo.displayName(senderKey))
             repo.addSystemMessage(conv.id, text, senderKey)
             notifier.notifyConversation(conv.id, force = true, fallbackText = text)
         }

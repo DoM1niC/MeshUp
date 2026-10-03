@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kontakte finden (Verzeichnis der Mesh-Nodes): Englisch (Standard und Rückfall). Deutsch in values-de. -->
+<resources>
+    <!-- Frage: Einrichtung und Karte in der Chatliste -->
+    <string name="discovery_ask_title">Link your phone number?</string>
+    <string name="discovery_ask_text">People who have your number or email address in their contacts can find you on MeshUp and send you a request. It’s only used for finding contacts – the mesh node only stores checksums, never the number itself.</string>
+    <string name="discovery_ask_card_text">So friends who have your number find you faster. The mesh node only stores checksums.</string>
+    <string name="discovery_ask_link">Link</string>
+    <string name="discovery_ask_later">Not now</string>
+    <string name="discovery_ask_skip">Skip</string>
+
+    <!-- Eingabe -->
+    <string name="discovery_phone">Phone number</string>
+    <string name="discovery_phone_placeholder">+49 151 23456789</string>
+    <string name="discovery_phone_from_sim">Use number from SIM</string>
+    <string name="discovery_phone_unreadable">The SIM card doesn’t reveal its number – please type it in.</string>
+    <string name="discovery_phone_invalid">Not a valid phone number. Add the country code if needed (+49 …).</string>
+    <string name="discovery_email">Email address</string>
+    <string name="discovery_email_optional">Email address (optional)</string>
+    <string name="discovery_email_invalid">Not a valid email address.</string>
+    <string name="discovery_working">Calculating checksums …</string>
+    <string name="discovery_note">Number and address stay on this phone. The mesh node only gets slow checksums and your MeshUp key, so that people who already know your number or address can find you. It can’t confirm that the number is yours (no SMS): whoever links a number first keeps it.</string>
+    <string name="discovery_sim_mismatch_title">Not the number of this SIM</string>
+    <string name="discovery_sim_mismatch_text">The SIM card in this phone has the number %1$s. Only link %2$s if it belongs to you: whoever links a number first keeps it, and requests from everyone who has it in their contacts will come to you.</string>
+    <string name="discovery_sim_mismatch_confirm">Link anyway</string>
+    <string name="discovery_save">Save</string>
+    <string name="discovery_cancel">Cancel</string>
+    <string name="discovery_remove">Remove</string>
+
+    <!-- Einstellungen > Konto -->
+    <string name="discovery_settings_title">Phone number and email</string>
+    <string name="discovery_settings_summary_none">Not linked – let friends find you by your number</string>
+    <string name="discovery_settings_summary_on">%1$s · findable</string>
+    <string name="discovery_settings_summary_off">%1$s · not findable</string>
+    <string name="discovery_not_linked">Not linked</string>
+    <string name="discovery_findable">Findable by number and email</string>
+    <string name="discovery_findable_summary">Mesh nodes keep checksums for people who have you in their contacts</string>
+    <string name="discovery_remove_all">Remove number and email</string>
+    <string name="discovery_remove_all_text">MeshUp removes the checksums from the connected mesh nodes. Nodes that aren’t connected right now forget them after 30 days at the latest.</string>
+    <string name="discovery_section_nodes">Mesh nodes</string>
+    <string name="discovery_section_contacts">Address book</string>
+    <string name="discovery_honest_note">Mesh nodes can’t check who a number belongs to. Whoever links a number first keeps it while renewing it; entries expire after 30 days without renewal. Found contacts are suggestions – the other person decides whether to add you, and the safety number shows whether it’s really them.</string>
+
+    <!-- Stand bei den Nodes -->
+    <string name="discovery_node_registered">Registered until %1$s</string>
+    <string name="discovery_node_taken">%1$s is already linked to another account here – for example from an earlier installation. Such entries expire after 30 days without renewal.</string>
+    <string name="discovery_node_working">Registering …</string>
+    <string name="discovery_node_limited">Too many new entries from this network today – trying again later</string>
+    <string name="discovery_node_full">The directory of this node is full</string>
+    <string name="discovery_node_no_answer">No answer – trying again on the next connection</string>
+    <string name="discovery_node_removed">Removed</string>
+    <string name="discovery_node_unsupported">Doesn’t offer a directory</string>
+    <string name="discovery_node_offline">Not connected – registers on the next connection</string>
+    <string name="discovery_node_idle">Nothing registered</string>
+    <string name="discovery_nodes_disabled">Mesh nodes are turned off (Settings &gt; Connections).</string>
+
+    <!-- Adressbuch -->
+    <string name="discovery_contacts_title">Contacts from your address book</string>
+    <string name="discovery_contacts_find">Find contacts from your address book</string>
+    <string name="discovery_contacts_find_summary">Compares checksums with the mesh node – names and numbers stay on this phone</string>
+    <string name="discovery_contacts_explain_title">Find contacts?</string>
+    <string name="discovery_contacts_explain_text">MeshUp reads the phone numbers and email addresses in your address book, turns them into checksums on this phone and asks the connected mesh nodes which of them belong to a MeshUp account. Names and numbers never leave your phone. Matches are suggestions and not verified – you decide whom to send a request to.</string>
+    <string name="discovery_contacts_allow">Continue</string>
+    <string name="discovery_contacts_sync_summary">Reads your address book when you ask and at most once a day on its own</string>
+    <string name="discovery_contacts_check_now">Check now</string>
+    <string name="discovery_contacts_last_checked">Last checked %1$s</string>
+    <string name="discovery_contacts_never">Not checked yet</string>
+    <string name="discovery_contacts_reading">Reading address book …</string>
+    <string name="discovery_contacts_hashing">Calculating checksums … %1$d of %2$d</string>
+    <string name="discovery_contacts_asking">Asking the mesh node …</string>
+    <string name="discovery_contacts_none">Nobody from your address book found yet.</string>
+    <string name="discovery_contacts_no_node">No mesh node with a directory is connected.</string>
+    <string name="discovery_contacts_no_answer">The mesh node didn’t answer – try again later.</string>
+    <string name="discovery_contacts_no_permission">Allow access to your contacts to find them.</string>
+    <string name="discovery_contacts_limited">The mesh node limits lookups – the rest follows later.</string>
+    <string name="discovery_contacts_unverified">From your address book · not verified</string>
+    <string name="discovery_contacts_ambiguous">Several accounts for this contact – compare the safety number</string>
+    <string name="discovery_request">Send request</string>
+    <string name="discovery_request_sent">Sent</string>
+    <string name="discovery_request_sent_to">Request sent to %1$s</string>
+    <string name="discovery_refresh">Check again</string>
+    <plurals name="discovery_contacts_found">
+        <item quantity="one">%1$d contact found</item>
+        <item quantity="other">%1$d contacts found</item>
+    </plurals>
+
+    <!-- Gegenseite: Systemnachricht im Chat -->
+    <string name="discovery_sys_found_you">%1$s found you through your phone number or email address and added you as a contact</string>
+</resources>

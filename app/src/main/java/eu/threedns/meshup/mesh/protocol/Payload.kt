@@ -58,6 +58,8 @@ sealed class Payload {
         val intro: Boolean = false,
         /** UnifiedPush-Adresse, über die man den Absender wecken kann (null = keine). */
         val pushEndpoint: String? = null,
+        /** Mit [intro]: gefunden über unsere Telefonnummer/E-Mail im Adressbuch des Absenders (Verzeichnis). */
+        val viaDirectory: Boolean = false,
     ) : Payload()
 
     /** Vollständiger Gruppenstand; nur Admins dürfen ihn ändern. */

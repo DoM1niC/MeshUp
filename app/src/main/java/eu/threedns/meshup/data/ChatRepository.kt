@@ -118,8 +118,11 @@ class ChatRepository(
 
     // ---------------------------------------------------------------- Kontakte
 
-    /** Kontakt speichern (QR-Code oder „In der Nähe"). Liefert die Konversations-ID. */
-    suspend fun addContact(key: String, name: String, verified: Boolean): String {
+    /**
+     * Kontakt speichern (QR-Code, „In der Nähe“, Vorschlag aus dem Adressbuch). Liefert die
+     * Konversations-ID. [viaDirectory]: über das Verzeichnis gefunden – steht in der Vorstellung.
+     */
+    suspend fun addContact(key: String, name: String, verified: Boolean, viaDirectory: Boolean = false): String {
         require(key.length == 64 && key != myKey) { "Ungültiger Schlüssel" }
         val now = System.currentTimeMillis()
         val existing = contacts.get(key)
@@ -133,7 +136,7 @@ class ChatRepository(
         val isNew = conversations.get(key) == null
         val conv = ensureDirectConversation(key)
         // Damit die Gegenseite weiß, wer wir sind, auch bevor wir schreiben.
-        if (existing?.saved != true) outbox.announce(listOf(outbox.introduce(key)))
+        if (existing?.saved != true) outbox.announce(listOf(outbox.introduce(key, viaDirectory)))
         if (isNew) applyDefaultTimer(conv.id)
         return conv.id
     }

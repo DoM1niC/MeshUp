@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kontakte finden (Verzeichnis der Mesh-Nodes): Deutsch. -->
+<resources>
+    <!-- Frage: Einrichtung und Karte in der Chatliste -->
+    <string name="discovery_ask_title">Telefonnummer verknüpfen?</string>
+    <string name="discovery_ask_text">Wer deine Nummer oder E-Mail-Adresse im Adressbuch hat, findet dich so in MeshUp und kann dir eine Anfrage schicken. Nur zum Finden von Kontakten – der Mesh-Node speichert nur Prüfsummen, nie die Nummer selbst.</string>
+    <string name="discovery_ask_card_text">Damit dich Freunde, die deine Nummer haben, schneller finden. Der Mesh-Node speichert nur Prüfsummen.</string>
+    <string name="discovery_ask_link">Verknüpfen</string>
+    <string name="discovery_ask_later">Nicht jetzt</string>
+    <string name="discovery_ask_skip">Überspringen</string>
+
+    <!-- Eingabe -->
+    <string name="discovery_phone">Telefonnummer</string>
+    <string name="discovery_phone_placeholder">+49 151 23456789</string>
+    <string name="discovery_phone_from_sim">Nummer von der SIM übernehmen</string>
+    <string name="discovery_phone_unreadable">Die SIM-Karte verrät ihre Nummer nicht – bitte eintippen.</string>
+    <string name="discovery_phone_invalid">Keine gültige Telefonnummer. Wenn nötig mit Ländervorwahl (+49 …).</string>
+    <string name="discovery_email">E-Mail-Adresse</string>
+    <string name="discovery_email_optional">E-Mail-Adresse (optional)</string>
+    <string name="discovery_email_invalid">Keine gültige E-Mail-Adresse.</string>
+    <string name="discovery_working">Prüfsummen werden berechnet …</string>
+    <string name="discovery_note">Nummer und Adresse bleiben auf diesem Handy. Der Mesh-Node bekommt nur langsame Prüfsummen und deinen MeshUp-Schlüssel – so findet dich, wer deine Nummer oder Adresse schon kennt. Ob die Nummer dir gehört, kann er nicht prüfen (keine SMS): Wer eine Nummer zuerst verknüpft, behält sie.</string>
+    <string name="discovery_sim_mismatch_title">Nicht die Nummer dieser SIM</string>
+    <string name="discovery_sim_mismatch_text">Die SIM-Karte in diesem Handy hat die Nummer %1$s. Verknüpfe %2$s nur, wenn sie dir gehört: Wer eine Nummer zuerst verknüpft, behält sie, und Anfragen von allen, die sie gespeichert haben, landen bei dir.</string>
+    <string name="discovery_sim_mismatch_confirm">Trotzdem verknüpfen</string>
+    <string name="discovery_save">Speichern</string>
+    <string name="discovery_cancel">Abbrechen</string>
+    <string name="discovery_remove">Entfernen</string>
+
+    <!-- Einstellungen > Konto -->
+    <string name="discovery_settings_title">Telefonnummer und E-Mail</string>
+    <string name="discovery_settings_summary_none">Nicht verknüpft – Freunde finden dich über deine Nummer</string>
+    <string name="discovery_settings_summary_on">%1$s · auffindbar</string>
+    <string name="discovery_settings_summary_off">%1$s · nicht auffindbar</string>
+    <string name="discovery_not_linked">Nicht verknüpft</string>
+    <string name="discovery_findable">Über Nummer und E-Mail auffindbar</string>
+    <string name="discovery_findable_summary">Mesh-Nodes halten Prüfsummen für alle bereit, die dich im Adressbuch haben</string>
+    <string name="discovery_remove_all">Nummer und E-Mail entfernen</string>
+    <string name="discovery_remove_all_text">MeshUp trägt die Prüfsummen bei den verbundenen Mesh-Nodes aus. Gerade nicht verbundene Nodes vergessen sie spätestens nach 30 Tagen.</string>
+    <string name="discovery_section_nodes">Mesh-Nodes</string>
+    <string name="discovery_section_contacts">Adressbuch</string>
+    <string name="discovery_honest_note">Mesh-Nodes können nicht prüfen, wem eine Nummer gehört. Wer eine Nummer zuerst verknüpft, behält sie, solange er erneuert; ohne Erneuerung laufen Einträge nach 30 Tagen ab. Gefundene Kontakte sind Vorschläge – ob sie dich hinzufügen, entscheidet die Gegenseite, und die Sicherheitsnummer zeigt, ob es wirklich die Person ist.</string>
+
+    <!-- Stand bei den Nodes -->
+    <string name="discovery_node_registered">Eingetragen bis %1$s</string>
+    <string name="discovery_node_taken">%1$s ist hier schon mit einem anderen Konto verknüpft – etwa von einer früheren Installation. Solche Einträge laufen nach 30 Tagen ohne Erneuerung ab.</string>
+    <string name="discovery_node_working">Wird eingetragen …</string>
+    <string name="discovery_node_limited">Heute zu viele neue Einträge aus diesem Netz – später erneut</string>
+    <string name="discovery_node_full">Das Verzeichnis dieses Nodes ist voll</string>
+    <string name="discovery_node_no_answer">Keine Antwort – nächster Versuch beim nächsten Verbinden</string>
+    <string name="discovery_node_removed">Ausgetragen</string>
+    <string name="discovery_node_unsupported">Bietet kein Verzeichnis an</string>
+    <string name="discovery_node_offline">Nicht verbunden – trägt beim nächsten Verbinden ein</string>
+    <string name="discovery_node_idle">Nichts eingetragen</string>
+    <string name="discovery_nodes_disabled">Mesh-Nodes sind ausgeschaltet (Einstellungen &gt; Verbindungen).</string>
+
+    <!-- Adressbuch -->
+    <string name="discovery_contacts_title">Kontakte aus deinem Adressbuch</string>
+    <string name="discovery_contacts_find">Kontakte aus dem Adressbuch finden</string>
+    <string name="discovery_contacts_find_summary">Gleicht Prüfsummen mit dem Mesh-Node ab – Namen und Nummern bleiben auf dem Handy</string>
+    <string name="discovery_contacts_explain_title">Kontakte finden?</string>
+    <string name="discovery_contacts_explain_text">MeshUp liest die Telefonnummern und E-Mail-Adressen in deinem Adressbuch, bildet daraus auf dem Handy Prüfsummen und fragt die verbundenen Mesh-Nodes, welche davon zu einem MeshUp-Konto gehören. Namen und Nummern verlassen dein Handy nie. Treffer sind Vorschläge und nicht verifiziert – wem du eine Anfrage schickst, entscheidest du.</string>
+    <string name="discovery_contacts_allow">Weiter</string>
+    <string name="discovery_contacts_sync_summary">Liest dein Adressbuch, wenn du es möchtest, und von selbst höchstens einmal am Tag</string>
+    <string name="discovery_contacts_check_now">Jetzt abgleichen</string>
+    <string name="discovery_contacts_last_checked">Zuletzt abgeglichen %1$s</string>
+    <string name="discovery_contacts_never">Noch nicht abgeglichen</string>
+    <string name="discovery_contacts_reading">Adressbuch wird gelesen …</string>
+    <string name="discovery_contacts_hashing">Prüfsummen werden berechnet … %1$d von %2$d</string>
+    <string name="discovery_contacts_asking">Mesh-Node wird gefragt …</string>
+    <string name="discovery_contacts_none">Noch niemanden aus deinem Adressbuch gefunden.</string>
+    <string name="discovery_contacts_no_node">Kein Mesh-Node mit Verzeichnis verbunden.</string>
+    <string name="discovery_contacts_no_answer">Der Mesh-Node hat nicht geantwortet – versuche es später noch einmal.</string>
+    <string name="discovery_contacts_no_permission">Erlaube den Zugriff auf deine Kontakte, um sie zu finden.</string>
+    <string name="discovery_contacts_limited">Der Mesh-Node begrenzt Abfragen – der Rest folgt später.</string>
+    <string name="discovery_contacts_unverified">Aus deinem Adressbuch · nicht verifiziert</string>
+    <string name="discovery_contacts_ambiguous">Mehrere Konten zu diesem Kontakt – Sicherheitsnummer vergleichen</string>
+    <string name="discovery_request">Anfrage senden</string>
+    <string name="discovery_request_sent">Gesendet</string>
+    <string name="discovery_request_sent_to">Anfrage an %1$s gesendet</string>
+    <string name="discovery_refresh">Erneut abgleichen</string>
+    <plurals name="discovery_contacts_found">
+        <item quantity="one">%1$d Kontakt gefunden</item>
+        <item quantity="other">%1$d Kontakte gefunden</item>
+    </plurals>
+
+    <!-- Gegenseite: Systemnachricht im Chat -->
+    <string name="discovery_sys_found_you">%1$s hat dich über deine Telefonnummer oder E-Mail-Adresse gefunden und als Kontakt hinzugefügt</string>
+</resources>

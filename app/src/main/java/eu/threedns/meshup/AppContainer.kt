@@ -110,6 +110,9 @@ class AppContainer(val app: Application) {
         networkChanges = defaultNetworkChanges(app),
     )
 
+    /** Freiwilliges Verzeichnis der Mesh-Nodes: über Telefonnummer/E-Mail finden und gefunden werden. */
+    val discovery = eu.threedns.meshup.discovery.Discovery(app, settings, relay, repository, appScope)
+
     /** Wecken per Push (UnifiedPush/ntfy) statt Dauer-Dienst im Hintergrund. */
     val push = PushManager(app, settings, db, engine, appScope)
 
@@ -128,6 +131,7 @@ class AppContainer(val app: Application) {
         engine.registerTransport(tcp)
         engine.registerTransport(ble)
         engine.registerTransport(relay)
+        discovery.start()
         desktop.start()
         push.onWake = { controller.onPushWake() }
         push.start()

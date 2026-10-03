@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhonelinkSetup
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
@@ -246,6 +247,18 @@ private fun AccountPage(snackbar: SnackbarHostState) {
     val keyLabel = stringResource(R.string.settings_key)
     ClickRow(Icons.Outlined.Key, stringResource(R.string.settings_your_short_id), formatShortId(container.myShortId)) { copy(shortIdLabel, formatShortId(container.myShortId)) }
     ClickRow(Icons.Outlined.QrCode2, stringResource(R.string.settings_my_qr_code), stringResource(R.string.settings_my_qr_code_summary)) { nav.open(AddContact(scan = false)) }
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val linked = settings.discoveryPhone?.let { eu.threedns.meshup.ui.discovery.formatPhone(context, it) } ?: settings.discoveryEmail
+    ClickRow(
+        Icons.Outlined.PhoneAndroid,
+        stringResource(R.string.discovery_settings_title),
+        when {
+            linked == null -> stringResource(R.string.discovery_settings_summary_none)
+            settings.discoverable -> stringResource(R.string.discovery_settings_summary_on, linked)
+            else -> stringResource(R.string.discovery_settings_summary_off, linked)
+        },
+    ) { nav.open(eu.threedns.meshup.ui.nav.DiscoverySettings) }
     ClickRow(Icons.Outlined.PhonelinkSetup, stringResource(R.string.settings_transfer_account), stringResource(R.string.settings_transfer_account_summary)) {
         nav.open(eu.threedns.meshup.ui.nav.AccountTransfer())
     }
@@ -757,7 +770,7 @@ private fun LanguageRow() {
 }
 
 @Composable
-private fun Header(text: String) {
+internal fun Header(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -767,7 +780,7 @@ private fun Header(text: String) {
 }
 
 @Composable
-private fun SwitchRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -787,7 +800,7 @@ private fun SwitchRow(icon: ImageVector, title: String, subtitle: String, checke
 }
 
 @Composable
-private fun ClickRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+internal fun ClickRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
