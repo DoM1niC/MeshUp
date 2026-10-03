@@ -119,6 +119,14 @@ sealed class Payload {
     data class Edit(val id: String, val text: String, val editedAt: Long) : Payload()
 
     /**
+     * Linkvorschau, die erst nach dem Senden fertig wurde, für die eigene Textnachricht [id] – gilt nur,
+     * solange sie noch keine hat. Ältere Versionen kennen das nicht und lassen es einfach liegen.
+     */
+    @Serializable
+    @SerialName("link")
+    data class AddLinkPreview(val id: String, val link: LinkPreviewInfo) : Payload()
+
+    /**
      * Neue Position zu einem Live-Standort [messageId] desselben Absenders.
      * [liveUntil] ≤ [at] heißt: Freigabe beendet.
      */

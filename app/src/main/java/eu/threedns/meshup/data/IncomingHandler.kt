@@ -22,9 +22,11 @@ import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.mesh.MeshCallbacks
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.Hello
+import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LinkProfile
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PresenceSignal
+import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.StateFlow
@@ -216,6 +218,7 @@ class IncomingHandler(
             is Payload.GroupLeave -> onGroupLeave(senderKey, decoded, recipientKey)
             is Payload.Delete -> onDelete(senderKey, decoded)
             is Payload.Edit -> onEdit(senderKey, decoded)
+            is Payload.AddLinkPreview -> onAddLinkPreview(senderKey, decoded)
             is Payload.JoinRequest -> onJoinRequest(senderKey, decoded, recipientKey)
             is Payload.JoinRejected -> onJoinRejected(senderKey, decoded, recipientKey)
             is Payload.LocationUpdate -> onLocationUpdate(senderKey, decoded, recipientKey)
@@ -735,6 +738,21 @@ class IncomingHandler(
         val text = e.text.take(ChatRepository.MAX_TEXT).takeIf { it.isNotBlank() } ?: return
         repo.applyEdit(m, text, e.editedAt)
         notifier.notifyConversation(m.conversationId)
+    }
+
+    /** Nachgereichte Linkvorschau zu einer Textnachricht desselben Absenders – nur, solange sie noch keine hat. */
+    private suspend fun onAddLinkPreview(senderKey: String, p: Payload.AddLinkPreview) {
+        val m = messages.get(p.id) ?: return
+        if (m.senderKey != senderKey || m.outgoing || m.deleted || m.kind != MessageKind.TEXT || m.linkUrl != null) return
+        // Nur zum Link, der wirklich im Text steht.
+        if (m.text?.let { firstUrl(it) } != p.link.url) return
+        val link = LinkPreviewInfo(
+            p.link.url,
+            p.link.title?.take(MAX_LINK_TITLE),
+            p.link.description?.take(MAX_LINK_DESCRIPTION),
+            p.link.image?.takeIf { it.size <= MAX_LINK_IMAGE },
+        )
+        repo.applyLinkPreview(m.id, link)
     }
 
     companion object {

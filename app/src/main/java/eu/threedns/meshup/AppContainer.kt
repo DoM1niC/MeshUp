@@ -84,6 +84,9 @@ class AppContainer(val app: Application) {
     private lateinit var transfersRef: FileTransfers
     val repository = ChatRepository(db, identities, settings, media, outbox, compressor, mediaExport) { transfersRef }
 
+    /** Linkvorschauen, die beim Senden noch nicht fertig waren, hinterher nachreichen. */
+    private val latePreviews = eu.threedns.meshup.data.LatePreviews(repository, settings, appScope)
+
     /** App geöffnet? Daraus wird „online“ bei anderen. */
     val presence = AppPresence(settings, appScope)
     /** Status (Stories) von mir und meinen Kontakten. */
@@ -135,6 +138,7 @@ class AppContainer(val app: Application) {
         // Pseudonyme vor dem ersten Verbindungsaufbau kennen, sonst würden an sie
         // adressierte Umschläge als fremde weitergeleitet statt geöffnet.
         identities.onIdentity = { engine.addIdentity(it) }
+        repository.onSentWithoutPreview = latePreviews::add
         runBlocking { identities.load() }
         engine.registerTransport(tcp)
         engine.registerTransport(ble)

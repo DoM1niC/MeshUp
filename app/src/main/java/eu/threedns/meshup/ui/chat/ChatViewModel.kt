@@ -242,10 +242,12 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         stopTyping()
         val preview = _linkPreview.value?.takeIf { it.url == firstUrl(text) }?.preview
         val link = preview?.let { LinkPreviewInfo(it.url, it.title, it.description, it.image) }
+        // Noch nicht fertig: Die Vorschau kommt hinterher – außer man hat sie weggeklickt.
+        val late = firstUrl(text) != dismissedUrl
         previewJob?.cancel()
         _linkPreview.value = null
         dismissedUrl = null
-        viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link) }
+        viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link, latePreview = late) }
     }
 
     // ---------------------------------------------------------------- Linkvorschau
@@ -258,7 +260,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     private var previewJob: Job? = null
     private var dismissedUrl: String? = null
     private val previewCache = HashMap<String, LinkPreview>()
-    private val fetcher by lazy { LinkPreviewFetcher(LINK_PREVIEW_AGENT) }
+    private val fetcher by lazy { LinkPreviewFetcher(LinkPreviewFetcher.USER_AGENT) }
 
     private fun updatePreview(text: String) {
         val url = firstUrl(text)?.takeIf { c.settings.settings.value.linkPreviews }
@@ -610,7 +612,6 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     companion object {
         private const val PAGE = 150
         private const val RECORDING_SIGNAL_MS = 3_000L
-        private const val LINK_PREVIEW_AGENT = "Mozilla/5.0 (compatible; MeshUp-Linkvorschau/0.1; +https://git.3dns.eu/dom1nic/meshup)"
     }
 }
 

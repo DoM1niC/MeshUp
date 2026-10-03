@@ -211,12 +211,21 @@ class ChatRepository(
         else -> if (conv.active) groups.members(conv.id).map { it.memberKey }.filter { !identities.isMine(it) } else emptyList()
     }
 
-    suspend fun sendText(conversationId: String, text: String, replyTo: String? = null, link: LinkPreviewInfo? = null): String? {
+    /**
+     * Textnachricht senden. Ohne fertige Vorschau [link] reicht [latePreview] sie für den ersten Link
+     * hinterher nach ([addLinkPreview]) – auch beim Senden vom Computer oder aus der Benachrichtigung.
+     */
+    suspend fun sendText(conversationId: String, text: String, replyTo: String? = null, link: LinkPreviewInfo? = null, latePreview: Boolean = true): String? {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
         val preview = link?.takeIf { trimmed.contains(it.url.removePrefix("https://").removePrefix("http://").take(40)) }
-        return sendMessage(conversationId, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, replyTo, Extras(link = preview))
+        val id = sendMessage(conversationId, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, replyTo, Extras(link = preview))
+        if (id != null && preview == null && latePreview) firstUrl(trimmed)?.let { url -> onSentWithoutPreview?.invoke(id, url) }
+        return id
     }
+
+    /** Eine Textnachricht mit Link ging ohne Vorschau raus (siehe LatePreviews). */
+    var onSentWithoutPreview: ((messageId: String, url: String) -> Unit)? = null
 
     /** Standort senden; [liveForMs] > 0 = Live-Standort für diese Dauer. */
     /** Antwort auf einen Status: als Nachricht im Einzelchat mit dem Verfasser, mit Zitat des Status. */
@@ -876,6 +885,27 @@ class ChatRepository(
         applyEdit(m, text, now)
         outbox.announce(ids)
         return true
+    }
+
+    /**
+     * Linkvorschau, die erst nach dem Senden fertig wurde: an die eigene Nachricht hängen und den
+     * Empfängern nachreichen. Nur, solange die Nachricht noch so dasteht (nicht gelöscht, Link noch drin).
+     */
+    suspend fun addLinkPreview(id: String, link: LinkPreviewInfo) {
+        val m = messages.get(id) ?: return
+        if (!m.outgoing || m.deleted || m.kind != MessageKind.TEXT || m.linkUrl != null) return
+        if (m.text?.let { firstUrl(it) } != link.url) return
+        val conv = conversations.get(m.conversationId) ?: return
+        val sender = senderOf(conv) ?: return
+        applyLinkPreview(m.id, link)
+        val payload = Payload.AddLinkPreview(m.id, link)
+        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        outbox.announce(ids)
+    }
+
+    /** Linkvorschau an eine Nachricht hängen (eigene nachgeladen oder vom Absender nachgereicht). */
+    suspend fun applyLinkPreview(id: String, link: LinkPreviewInfo) {
+        messages.setLink(id, link.url, link.title, link.description, link.image?.let { media.saveLinkImage(id, it) })
     }
 
     /** Neuer Text für eine Nachricht; eine Linkvorschau bleibt nur, wenn der Link noch drinsteht. */

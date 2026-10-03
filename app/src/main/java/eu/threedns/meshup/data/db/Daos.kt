@@ -293,6 +293,9 @@ interface MessageDao {
     @Query("UPDATE messages SET linkUrl = NULL, linkTitle = NULL, linkDescription = NULL, linkImagePath = NULL WHERE id = :id")
     suspend fun clearLink(id: String)
 
+    @Query("UPDATE messages SET linkUrl = :url, linkTitle = :title, linkDescription = :description, linkImagePath = :imagePath WHERE id = :id")
+    suspend fun setLink(id: String, url: String, title: String?, description: String?, imagePath: String?)
+
     @Query("DELETE FROM messages WHERE id IN (:ids)")
     suspend fun delete(ids: List<String>)
 

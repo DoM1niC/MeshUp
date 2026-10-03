@@ -546,6 +546,8 @@ class LinkPreviewFetcher(private val userAgent: String) {
     }
 
     companion object {
+        /** So meldet sich die App beim Abruf einer Vorschau. */
+        const val USER_AGENT = "Mozilla/5.0 (compatible; MeshUp-Linkvorschau/0.1; +https://git.3dns.eu/dom1nic/meshup)"
         private const val TAG = "LinkPreview"
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val READ_TIMEOUT_MS = 8_000
