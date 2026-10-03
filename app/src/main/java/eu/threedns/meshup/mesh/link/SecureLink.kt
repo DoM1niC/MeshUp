@@ -57,6 +57,13 @@ object FrameType {
 
     /** Kopplung: ein Stück der Kopplungsdatei, `u64 Offset | Bytes` (siehe devices.PairProtocol). */
     const val PAIR_DATA = 0x25
+
+    /**
+     * Mehrgeräte Phase 7: Übergabe eines Pseudonyms an ein anderes eigenes Gerät
+     * ([eu.threedns.meshup.mesh.protocol.PseudonymTransfer]) – nur über Verbindungen in der Nähe, nie über einen Mesh-Node.
+     * Ältere Versionen ignorieren den Typ.
+     */
+    const val PSEUDONYM = 0x26
     const val TYPING = 0x30
     const val PRESENCE = 0x31
     const val CALL_SIGNAL = 0x40

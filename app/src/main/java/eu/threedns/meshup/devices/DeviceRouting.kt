@@ -43,21 +43,23 @@ object DeviceRouting {
     }
 
     /**
-     * Gilt nur zwischen den eigenen Geräten (Abgleich, Brücke und die Abgleich-Ereignisse in [Payload.Own]) – von
-     * Kontakten verworfen, nie weitergereicht.
+     * Gilt nur zwischen den eigenen Geräten (Abgleich, Brücke und die Abgleich-Ereignisse in [Payload.Own]; Phase 7 auch
+     * der Abgleich eines Pseudonyms, der nur an dessen Zustellschlüssel gilt) – von Kontakten verworfen, nie weitergereicht.
      */
     fun ownOnly(content: Payload): Boolean = when (content) {
         is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt,
-        is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnReceipts -> true
+        is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnReceipts,
+        is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> true
         else -> false
     }
 
     /**
-     * Ausgepackter Inhalt, den die Brücke weitergibt. Nicht: Beitrittsanfragen (die bearbeitet nur das Hauptgerät, sonst
-     * nähmen zwei Geräte dasselbe Mitglied auf), Hüllen und alles, was nur zwischen eigenen Geräten gilt.
+     * Ausgepackter Inhalt, den die Brücke weitergibt. Nicht: Hüllen und alles, was nur zwischen eigenen Geräten gilt. Seit
+     * Phase 7 auch Beitrittsanfragen – sie erscheinen auf allen Geräten des Admins; entschieden wird trotzdem genau einmal:
+     * Was über die Brücke kommt, entscheidet das Hauptgerät, das es ja selbst hat (devices.GroupSync.joinAction).
      */
     fun bridgeable(content: Payload): Boolean = when (content) {
-        is Payload.JoinRequest, is Payload.DeviceLeave, is Payload.MultiDevice, is Payload.FromDevice -> false
+        is Payload.DeviceLeave, is Payload.MultiDevice, is Payload.FromDevice -> false
         else -> !ownOnly(content)
     }
 

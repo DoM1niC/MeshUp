@@ -400,6 +400,10 @@ sealed class Payload {
      * dort einer Nachricht zu (Zustellstand, Löschen), [ttl] ist ihre Lebensdauer (0 = Standard).
      *
      * [push] = Push-Adresse des sendenden Geräts: Die eigenen Geräte wecken einander damit.
+     *
+     * Phase 7: [broadcast] = die Nachricht in [inner] ist die Kopie einer Rundnachricht aus einer Broadcast-Liste – die
+     * anderen Geräte zeigen dann auch das Original in der Liste. Ältere eigene Geräte überlesen das Feld und zeigen die
+     * Kopie wie bisher nur im Einzelchat.
      */
     @Serializable
     @SerialName("own")
@@ -411,6 +415,7 @@ sealed class Payload {
         val tag: String? = null,
         val ttl: Long = 0,
         val push: String? = null,
+        val broadcast: BroadcastRef? = null,
     ) : Payload()
 
     /**
@@ -517,6 +522,112 @@ sealed class Payload {
     @Serializable
     @SerialName("own-receipts")
     data class OwnReceipts(val receipts: List<OwnReceipt>) : Payload()
+
+    // Mehrgeräte Phase 7 – Gruppen-Admin von jedem eigenen Gerät, Broadcast-Listen im Abgleich, Pseudonyme auf allen
+    // eigenen Geräten. [OwnGroup] und [OwnBroadcast] gehen nur in [Own]; eigene Geräte mit älteren Phasen kennen sie nicht
+    // und verwerfen den Abgleich still.
+
+    /**
+     * Mehrgeräte Phase 7, nur in [Own]: Gruppenstand [group], wie dieses Gerät ihn an die Mitglieder geschickt hat (mit
+     * Einladungsgeheimnis, Bilder nur bei Änderung), dazu die logische Uhr je Eintrag ([clocks], Namen siehe
+     * devices.GroupSync: Name, Bild, Banner, Anpinnen, Einladungslink, je Mitglied und je Sperre). So führen die eigenen
+     * Geräte gleichzeitige Admin-Aktionen zusammen, statt dass die höhere Version die andere verdrängt (Risiko R3); fehlt
+     * den Mitgliedern danach etwas, schickt das Hauptgerät den zusammengeführten Stand. [joined] = über den Einladungslink
+     * aufgenommen, [rejected] = Beitrittsanfrage abgelehnt (Konten bzw. Pseudonyme, Hex) – beides ist damit für alle
+     * eigenen Geräte entschieden. Ältere eigene Geräte verstehen weiter nur [GroupUpdate] in [Own].
+     */
+    @Serializable
+    @SerialName("own-group")
+    data class OwnGroup(
+        val group: GroupUpdate,
+        val clocks: List<OwnClockInfo> = emptyList(),
+        val joined: List<String> = emptyList(),
+        val rejected: List<String> = emptyList(),
+    ) : Payload()
+
+    /**
+     * Mehrgeräte Phase 7, nur in [Own]: Broadcast-Liste [id] auf einem anderen eigenen Gerät angelegt bzw. geändert –
+     * vollständig: [name] ("" = automatisch „N Empfänger“), [recipients] und die logische Uhr je Eintrag ([clocks]: Name
+     * und je Empfänger, siehe devices.BroadcastSync). Gelöscht wird eine Liste wie jeder Chat ([OwnChat] mit deleted); die
+     * Rundnachrichten selbst kommen als Kopien mit [Own.broadcast].
+     */
+    @Serializable
+    @SerialName("own-broadcast")
+    data class OwnBroadcast(
+        val id: String,
+        val name: String = "",
+        val recipients: List<GroupMember> = emptyList(),
+        val clocks: List<OwnClockInfo> = emptyList(),
+        val createdAt: Long = 0,
+    ) : Payload()
+
+    /**
+     * Mehrgeräte Phase 7: Abgleich eines Pseudonyms P zwischen den eigenen Geräten, die es haben (anonyme Gruppen auf
+     * allen Geräten). Absender des Umschlags ist P selbst, Empfänger der Zustellschlüssel Q eines anderen eigenen Geräts
+     * für P – frisch je Gerät und Pseudonym, nur den eigenen Geräten bekannt. Kein Kontoschlüssel, kein Geräteschlüssel und
+     * keine Geräteliste stehen darin oder davor: Mitglieder kennen nur P und schicken wie bisher einen Umschlag an P; das
+     * Gerät, das ihn öffnet, reicht den Inhalt weiter.
+     *
+     * [items] = was ein Gerät als P geschickt ([PseudonymItem.from] null) bzw. als P von einem Mitglied bekommen hat;
+     * [devices] = der aktuelle Satz der Zustellschlüssel von P (null = unverändert). Gilt nur an einen eigenen
+     * Zustellschlüssel von P und nur von P. Ältere Versionen bekommen den Typ nie.
+     */
+    @Serializable
+    @SerialName("pseudo")
+    data class PseudonymSync(
+        val items: List<PseudonymItem> = emptyList(),
+        val devices: List<PseudonymDevice>? = null,
+    ) : Payload()
+}
+
+/**
+ * Logische Uhr eines Eintrags im Abgleich ([Payload.OwnGroup], [Payload.OwnBroadcast]): Name des Eintrags und Zeitpunkt
+ * seiner letzten Änderung. Unbekannte Namen überliest der Empfänger.
+ */
+@Serializable
+data class OwnClockInfo(val item: String, val at: Long)
+
+/** Kopie der Rundnachricht [master] (ID des Originals) aus der Broadcast-Liste [list], nur in [Payload.Own]. */
+@Serializable
+data class BroadcastRef(val list: String, val master: String)
+
+/**
+ * Ein Eintrag im Pseudonym-Abgleich ([Payload.PseudonymSync]): kodierter Inhalt [inner] in Gruppe [chat]; [from] = Absender
+ * (Konto bzw. Pseudonym eines Mitglieds, Hex), null = vom Pseudonym selbst auf einem anderen eigenen Gerät geschickt.
+ */
+@Serializable
+data class PseudonymItem(val chat: String, @ByteString val inner: ByteArray, val from: String? = null)
+
+/** Zustellschlüssel [delivery] eines Pseudonyms auf dem eigenen Gerät [device] (beide 32 Byte). */
+@Serializable
+data class PseudonymDevice(@ByteString val delivery: ByteArray, @ByteString val device: ByteArray)
+
+/**
+ * Mehrgeräte Phase 7: Übergabe eines Pseudonyms an ein anderes eigenes Gerät (Frame PSEUDONYM) – nur über eine direkte
+ * Verbindung in der Nähe (WLAN, Bluetooth; Noise mit den Geräteschlüsseln), nie über einen Mesh-Node und nie in Umschlägen.
+ *
+ * [OFFER]: [pseudonym] mit privatem Schlüssel [privateKey], Name [name], Gruppe [groupId], [createdAt], der Gruppenstand
+ * [group] (kodierter Payload.GroupUpdate mit Bildern, Einladungsgeheimnis nur, wenn P Admin ist), [disappearingMs] und
+ * die bekannten Zustellschlüssel [devices]. [ACCEPT]: Das andere Gerät hat P (jetzt) und nennt seinen Zustellschlüssel
+ * [delivery].
+ */
+@Serializable
+data class PseudonymTransfer(
+    val kind: Int,
+    @ByteString val pseudonym: ByteArray,
+    @ByteString val privateKey: ByteArray? = null,
+    val name: String = "",
+    val groupId: String = "",
+    val createdAt: Long = 0,
+    @ByteString val group: ByteArray? = null,
+    val disappearingMs: Long = 0,
+    val devices: List<PseudonymDevice> = emptyList(),
+    @ByteString val delivery: ByteArray? = null,
+) {
+    companion object {
+        const val OFFER = 1
+        const val ACCEPT = 2
+    }
 }
 
 /** Konto-Einstellung im Abgleich ([Payload.OwnSettings]): Name, Wert als Text, logische Uhr. Unbekannte Namen überliest der Empfänger. */
@@ -675,8 +786,15 @@ data class Hello(
          */
         const val FEATURE_DEVICE_CALLS = 8
 
+        /**
+         * Mehrgeräte Phase 7: Gruppenstand mit Uhren im Abgleich ([Payload.OwnGroup]), Broadcast-Listen im Abgleich
+         * ([Payload.OwnBroadcast]) und Pseudonyme auf allen eigenen Geräten (Frame PSEUDONYM, [Payload.PseudonymSync]).
+         * Ein Pseudonym bekommen nur eigene Geräte, deren Hello das nennt.
+         */
+        const val FEATURE_DEVICE_GROUPS = 16
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
-        const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS
+        const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS
     }
 }
 

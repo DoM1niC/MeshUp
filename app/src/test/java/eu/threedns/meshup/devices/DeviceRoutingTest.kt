@@ -59,8 +59,8 @@ class DeviceRoutingTest {
         assertTrue(DeviceRouting.bridgeable(message))
         assertTrue(DeviceRouting.bridgeable(Payload.ReadReceipt(listOf("x"), 1)))
         assertTrue(DeviceRouting.bridgeable(Payload.Profile("Carl", version = 1)))
-        // Beitrittsanfragen bearbeitet nur das Hauptgerät.
-        assertFalse(DeviceRouting.bridgeable(Payload.JoinRequest("g", ByteArray(16), "Carl", false)))
+        // Phase 7: Beitrittsanfragen erscheinen auf allen Geräten des Admins (entschieden wird trotzdem nur einmal).
+        assertTrue(DeviceRouting.bridgeable(Payload.JoinRequest("g", ByteArray(16), "Carl", false)))
         assertFalse(DeviceRouting.bridgeable(Payload.DeleteForMe(listOf("x"))))
         // Weiterreichen an ältere Gegenüber: Inhalte ja, Profil ersetzt das Hauptgerät durch seins, die Liste nie.
         assertTrue(DeviceRouting.relayable(message))
