@@ -1915,12 +1915,17 @@ class ChatRepository(
             val source = unsent.remove(m.id)?.takeIf { !it.gone } ?: return Resend.GONE
             // Während des neuen Versuchs mit Uhr statt Ausrufezeichen.
             messages.setStatus(m.id, MessageStatus.PENDING)
+            var cancelled = false
             val sent = try {
                 source.again(m)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 unsent.putIfAbsent(m.id, source)
                 withContext(kotlinx.coroutines.NonCancellable) { messages.setStatus(m.id, MessageStatus.FAILED) }
                 throw e
+            } catch (e: eu.threedns.meshup.files.PreparationCancelledException) {
+                // „Abbrechen“ in der Benachrichtigung bzw. ✕ an der Karte im Chat: wieder „nicht gesendet“, ohne Fehlermeldung.
+                cancelled = true
+                null
             } catch (e: Exception) {
                 // keepUnsent hat den Platzhalter schon wieder auf „fehlgeschlagen“ gesetzt.
                 null
@@ -1929,7 +1934,11 @@ class ChatRepository(
             if (sent == null) {
                 messages.get(m.id)?.takeIf { it.sentAt == 0L && it.status == MessageStatus.PENDING }?.let { messages.setStatus(it.id, MessageStatus.FAILED) }
             }
-            return if (sent != null) Resend.SENT else Resend.FAILED
+            return when {
+                sent != null -> Resend.SENT
+                cancelled -> Resend.CANCELLED
+                else -> Resend.FAILED
+            }
         }
         val conv = conversations.get(m.conversationId) ?: return Resend.GONE
         if (conv.type == ConversationType.BROADCAST) {
@@ -1939,6 +1948,7 @@ class ChatRepository(
             return when {
                 Resend.SENT in results -> Resend.SENT
                 Resend.FAILED in results -> Resend.FAILED
+                Resend.CANCELLED in results -> Resend.CANCELLED
                 else -> Resend.GONE
             }
         }
@@ -1961,8 +1971,11 @@ class ChatRepository(
         return if (sent) Resend.SENT else Resend.FAILED
     }
 
-    /** Ergebnis von [retry]: wieder unterwegs, erneut gescheitert oder nicht mehr möglich (Medium, Datei oder Chat weg). */
-    enum class Resend { SENT, FAILED, GONE }
+    /**
+     * Ergebnis von [retry]: wieder unterwegs, erneut gescheitert, nicht mehr möglich (Medium, Datei oder Chat weg)
+     * oder beim neuen Vorbereiten abgebrochen (steht wieder als „nicht gesendet“ da – keine Fehlermeldung).
+     */
+    enum class Resend { SENT, FAILED, GONE, CANCELLED }
 
     /** Inhalt zum erneuten Senden; null, wenn das Medium nicht mehr da ist (z. B. „Einmal ansehen“ schon gelöscht). */
     private suspend fun retryPayload(m: MessageEntity, conv: ConversationEntity): Payload.Message? = when (m.kind) {

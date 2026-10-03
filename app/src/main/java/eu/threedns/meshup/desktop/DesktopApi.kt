@@ -260,6 +260,8 @@ internal class DesktopApi(
                 ChatRepository.Resend.SENT -> obj()
                 ChatRepository.Resend.FAILED -> fail(R.string.desktop_error_send_failed)
                 ChatRepository.Resend.GONE -> fail(R.string.desktop_error_file_missing)
+                // Auf dem Handy abgebrochen: Die Nachricht steht wieder als „nicht gesendet“ da – kein Fehler.
+                ChatRepository.Resend.CANCELLED -> obj()
             }
         }
         "info" -> messageInfo(session, messageOf(request))

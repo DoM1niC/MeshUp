@@ -130,6 +130,9 @@ class PreparationProgressTest {
         assertEquals("Datei wird vorbereitet … 0 %", PreparationProgress.title(PreparationProgress.summarize(listOf(part(kind = Kind.FILE)))!!, de))
         assertEquals("Foto wird vorbereitet … 0 %", PreparationProgress.title(PreparationProgress.summarize(listOf(part(kind = Kind.PHOTO)))!!, de))
         assertEquals("Status wird vorbereitet … 100 %", PreparationProgress.title(PreparationProgress.summarize(listOf(part(kind = Kind.STATUS, progress = 1f)))!!, de))
+        // Karte im Chat: ohne Prozent (die stehen daneben), „2 von 5“ vorn wie beim Album im Chat selbst.
+        assertEquals("Video wird vorbereitet …", PreparationProgress.label(video, de))
+        assertEquals("2 von 5 · Medien werden vorbereitet …", PreparationProgress.label(album, de))
     }
 
     @Test
@@ -141,6 +144,8 @@ class PreparationProgressTest {
         val share = PreparationProgress.summarize(listOf(part(kind = Kind.SHARE, chat = null, chats = 2)))!!
         assertEquals("Sending to 2 chats… 0%", PreparationProgress.title(share, en))
         assertEquals("Preparing file… 0%", PreparationProgress.title(PreparationProgress.summarize(listOf(part(kind = Kind.FILE)))!!, en))
+        assertEquals("2 of 5 · Preparing video…", PreparationProgress.label(video, en))
+        assertEquals("Preparing file…", PreparationProgress.label(PreparationProgress.summarize(listOf(part(kind = Kind.FILE)))!!, en))
     }
 
     @Test

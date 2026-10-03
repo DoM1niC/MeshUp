@@ -82,6 +82,14 @@ class PreparationJobs(private val clock: () -> Long, private val changed: () -> 
     fun summary(): PreparationProgress.Summary? = synchronized(lock) { PreparationProgress.summarize(entries.map { it.part() }, done) }
 
     /**
+     * Nur was für Chat [conversationId] vorbereitet wird; null, wenn dort nichts läuft – für die Karte im Chat, auch
+     * wenn ihn jemand anders angestoßen hat (Chat wieder geöffnet, „Erneut senden“, Computer, Teilen an diesen Chat).
+     */
+    fun summaryFor(conversationId: String): PreparationProgress.Summary? = synchronized(lock) {
+        PreparationProgress.summarize(entries.filter { it.conversationId == conversationId }.map { it.part() })
+    }
+
+    /**
      * Einen Teil vorbereiten, der spürbar dauern kann (Video umwandeln, Datei verschlüsseln). [block] meldet seinen
      * Fortschritt 0..1. In einem [batch] zählt er dort mit; sonst ist er ein eigener Vorgang. Wird er über die
      * Benachrichtigung abgebrochen ([cancelAll]), wirft er [PreparationCancelledException].
@@ -117,8 +125,12 @@ class PreparationJobs(private val clock: () -> Long, private val changed: () -> 
     }
 
     /** „Abbrechen“: alles, was gerade vorbereitet wird. Liefert die Zahl der Vorgänge. */
-    fun cancelAll(): Int {
-        val list = synchronized(lock) { entries.toList() }
+    fun cancelAll(): Int = cancel(synchronized(lock) { entries.toList() })
+
+    /** ✕ an der Karte im Chat: nur, was für Chat [conversationId] vorbereitet wird. Liefert die Zahl der Vorgänge. */
+    fun cancel(conversationId: String): Int = cancel(synchronized(lock) { entries.filter { it.conversationId == conversationId } })
+
+    private fun cancel(list: List<Entry>): Int {
         list.forEach {
             it.cancelled = true
             it.job?.cancel(CancellationException(CANCELLED))

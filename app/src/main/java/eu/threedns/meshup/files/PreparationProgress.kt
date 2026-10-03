@@ -120,16 +120,24 @@ object PreparationProgress {
     private const val RECHECK_MS = 250L
 
     /** „Video wird vorbereitet … 45 %“. */
-    fun title(s: Summary, texts: TextSource): String {
-        val label = when (s.kind) {
-            Kind.VIDEO -> texts.get(R.string.mediaprep_video)
-            Kind.PHOTO -> texts.get(R.string.mediaprep_photo)
-            Kind.FILE -> texts.get(R.string.mediaprep_file)
-            Kind.STATUS -> texts.get(R.string.mediaprep_status)
-            Kind.MEDIA -> texts.get(R.string.mediaprep_media)
-            Kind.SHARE -> texts.plural(R.plurals.mediaprep_share, s.chats, s.chats)
-        }
-        return texts.get(R.string.mediaprep_title_percent, label, s.percent)
+    fun title(s: Summary, texts: TextSource): String = texts.get(R.string.mediaprep_title_percent, kindLabel(s, texts), s.percent)
+
+    /**
+     * Für die Karte über dem Eingabefeld (die Prozent stehen dort daneben): „2 von 5 · Video wird vorbereitet …“ –
+     * wenn der Chat nicht selbst weiß, was läuft (wieder geöffnet, „Erneut senden“, vom Computer).
+     */
+    fun label(s: Summary, texts: TextSource): String {
+        val kind = kindLabel(s, texts)
+        return if (s.total > 1) texts.get(R.string.mediaprep_position, s.position, s.total) + " · " + kind else kind
+    }
+
+    private fun kindLabel(s: Summary, texts: TextSource): String = when (s.kind) {
+        Kind.VIDEO -> texts.get(R.string.mediaprep_video)
+        Kind.PHOTO -> texts.get(R.string.mediaprep_photo)
+        Kind.FILE -> texts.get(R.string.mediaprep_file)
+        Kind.STATUS -> texts.get(R.string.mediaprep_status)
+        Kind.MEDIA -> texts.get(R.string.mediaprep_media)
+        Kind.SHARE -> texts.plural(R.plurals.mediaprep_share, s.chats, s.chats)
     }
 
     /**

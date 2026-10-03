@@ -207,8 +207,18 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     data class Preparing(val label: String, val progress: Float)
 
+    /** Was dieser Chat selbst gerade vorbereitet (mit den genauen Schritten vom ChatRepository). */
     private val _preparing = MutableStateFlow<Preparing?>(null)
-    val preparing: StateFlow<Preparing?> = _preparing
+
+    /**
+     * Fortschrittskarte über dem Eingabefeld: was dieser Chat selbst vorbereitet, sonst was sonst für ihn läuft –
+     * nach dem Wiederkommen (etwa über die Benachrichtigung „Video wird vorbereitet …“), bei „Erneut senden“, vom
+     * Computer oder aus dem Teilen an diesen Chat. Der Stand wird bei jeder Änderung frisch gelesen, nicht
+     * zwischengespeichert – so bleibt die Karte nicht stehen, wenn es gerade fertig wurde.
+     */
+    val preparing: StateFlow<Preparing?> = combine(_preparing, c.mediaPrep.changes) { own, _ ->
+        own ?: c.mediaPrep.progressIn(conversationId)?.let { Preparing(PreparationProgress.label(it, eu.threedns.meshup.data.AppTexts), it.fraction) }
+    }.state(null)
     private var prepareJob: Job? = null
     val myAvatar = c.settings.profile.map { it.avatarPath }.state(c.settings.profile.value.avatarPath)
     val myName = c.settings.profile.map { it.name }.state(c.settings.profile.value.name)
@@ -612,9 +622,14 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         return prepareJob
     }
 
-    /** ✕ an der Fortschrittskarte: wie „Abbrechen“ in der Benachrichtigung – was dran war, bleibt als „nicht gesendet“ stehen. */
+    /**
+     * ✕ an der Fortschrittskarte: wie „Abbrechen“ in der Benachrichtigung, nur für diesen Chat – was dran war, bleibt
+     * als „nicht gesendet“ stehen. Zeigt die Karte, was anderswo angestoßen wurde (Chat wieder geöffnet, „Erneut
+     * senden“, Computer), trifft es das.
+     */
     fun cancelPreparing() {
-        prepareJob?.cancel()
+        val own = prepareJob?.takeIf { it.isActive }
+        if (own != null) own.cancel() else c.mediaPrep.cancel(conversationId)
         _preparing.value = null
     }
 

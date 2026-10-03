@@ -21,6 +21,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -49,7 +50,15 @@ class MediaPreparation(
     private val db: AppDatabase,
 ) {
     private val kick = Channel<Unit>(Channel.CONFLATED)
-    private val jobs = PreparationJobs(SystemClock::elapsedRealtime) { kick.trySend(Unit) }
+    private val _changes = MutableStateFlow(0L)
+
+    /** Zählt jede Änderung (Start, Fortschritt, Ende) – dazu liest die Karte im Chat [progressIn]. */
+    val changes: StateFlow<Long> = _changes.asStateFlow()
+
+    private val jobs = PreparationJobs(SystemClock::elapsedRealtime) {
+        kick.trySend(Unit)
+        _changes.update { it + 1 }
+    }
     private val notifications = PreparationNotifications(context)
     private val names = HashMap<String, String?>()
 
@@ -95,6 +104,14 @@ class MediaPreparation(
     /** „Abbrechen“ in der Benachrichtigung: alles, was gerade vorbereitet wird. */
     fun cancelAll() {
         Log.i(TAG, "Abgebrochen: ${jobs.cancelAll()} Vorgang/Vorgänge")
+    }
+
+    /** Was gerade für Chat [conversationId] vorbereitet wird (siehe [PreparationJobs.summaryFor]); null, wenn nichts. */
+    fun progressIn(conversationId: String): PreparationProgress.Summary? = jobs.summaryFor(conversationId)
+
+    /** ✕ an der Karte im Chat, wenn der Chat den Vorgang nicht selbst gestartet hat: nur, was für ihn läuft. */
+    fun cancel(conversationId: String) {
+        Log.i(TAG, "Im Chat abgebrochen: ${jobs.cancel(conversationId)} Vorgang/Vorgänge")
     }
 
     /** App vorn: Vordergrunddienst nachholen, falls er vorhin nicht starten durfte. */

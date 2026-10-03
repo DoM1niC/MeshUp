@@ -227,6 +227,75 @@ class PreparationJobsTest {
     @Test
     fun cancelWithNothingRunningDoesNothing() {
         assertEquals(0, jobs.cancelAll())
+        assertEquals(0, jobs.cancel("anna"))
+        assertFalse(jobs.busy)
+    }
+
+    @Test
+    fun aChatSeesOnlyWhatIsPreparedForIt() = runTest {
+        // Chat wieder geöffnet (etwa über die Benachrichtigung): Die Karte zeigt nur, was für diesen Chat läuft.
+        val gates = List(3) { CompletableDeferred<Unit>() }
+        val video = async { jobs.item(Kind.VIDEO, "anna") { report -> report(0.4f); gates[0].await() } }
+        val album = async {
+            jobs.batch(Kind.MEDIA, "ben", total = 3) { batch ->
+                batch.at(1)
+                jobs.item(Kind.VIDEO, "ben") { report -> report(0.5f); gates[1].await() }
+            }
+        }
+        // Teilen an mehrere Chats gehört keinem Chat allein.
+        val share = async { jobs.batch(Kind.SHARE, null, total = 4, chats = 2) { gates[2].await() } }
+        runCurrent()
+        jobs.summaryFor("anna")!!.let {
+            assertEquals(Kind.VIDEO, it.kind)
+            assertEquals(40, it.percent)
+            assertEquals(1, it.total)
+        }
+        jobs.summaryFor("ben")!!.let {
+            assertEquals(2, it.position)
+            assertEquals(3, it.total)
+            assertEquals(50, it.percent) // (1 + 0,5) / 3
+        }
+        assertNull(jobs.summaryFor("carla"))
+        // Die Benachrichtigung zählt alles zusammen.
+        assertEquals(8, jobs.summary()!!.total)
+        gates.forEach { it.complete(Unit) }
+        video.await()
+        album.await()
+        share.await()
+        assertNull(jobs.summaryFor("anna"))
+    }
+
+    @Test
+    fun cancelInAChatLeavesOtherChatsRunning() = runTest {
+        val reached = List(2) { CompletableDeferred<Unit>() }
+        val gate = CompletableDeferred<Unit>()
+        val anna = async {
+            try {
+                jobs.item(Kind.VIDEO, "anna") {
+                    reached[0].complete(Unit)
+                    awaitCancellation()
+                }
+                "fertig"
+            } catch (e: PreparationCancelledException) {
+                "abgebrochen"
+            }
+        }
+        val ben = async {
+            jobs.item(Kind.VIDEO, "ben") {
+                reached[1].complete(Unit)
+                gate.await()
+                "fertig"
+            }
+        }
+        reached.forEach { it.await() }
+        // ✕ an der Karte im Chat mit Anna: wie „Abbrechen“ in der Benachrichtigung, aber nur dort.
+        assertEquals(1, jobs.cancel("anna"))
+        assertEquals("abgebrochen", anna.await())
+        assertTrue(jobs.busy)
+        assertNull(jobs.summaryFor("anna"))
+        assertEquals("ben", jobs.summary()!!.conversationId)
+        gate.complete(Unit)
+        assertEquals("fertig", ben.await())
         assertFalse(jobs.busy)
     }
 }
