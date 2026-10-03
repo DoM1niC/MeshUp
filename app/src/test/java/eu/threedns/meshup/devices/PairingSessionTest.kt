@@ -541,6 +541,29 @@ class PairingSessionTest {
     }
 
     @Test
+    fun aResumedFullSizeTransferWaitsForWlanInsteadOfTurningIntoPreviews() = runBlocking {
+        ensureOwn()
+        val run = Pairing(PrimarySide().apply { answer = PairContent.FULL })
+        val s = async(Dispatchers.Default) { run.secondary.run() }
+        withTimeout(10_000) { run.primary(Wire(cutAfter = 70)).run() }
+        withTimeout(5_000) { run.secondary.state.first { it is PairingSecondary.State.Interrupted } }
+        // Neu verbunden, aber nur über den Mesh-Node: Die angefangene Datei bleibt die mit Fotos in voller Größe und wartet.
+        val relay = withTimeout(10_000) { run.primary(Wire(direct = false)).run() }
+        assertEquals(PairingPrimary.State.Failed(PairProtocol.Reason.RELAY_ONLY, false), relay)
+        val request = run.primarySide.requests.last()
+        assertTrue(request.relay)
+        assertEquals(PairContent.FULL, request.resume?.content)
+        assertEquals(listOf(PairContent.FULL), run.primarySide.prepared)
+        withTimeout(5_000) { run.secondary.state.first { it is PairingSecondary.State.Interrupted && it.reason == PairProtocol.Reason.RELAY_ONLY } }
+        // Wieder im selben WLAN: weiter mit derselben Datei.
+        val p = withTimeout(10_000) { run.primary(Wire()).run() }
+        assertTrue("$p", p is PairingPrimary.State.Done)
+        assertTrue(withTimeout(10_000) { s.await() } is PairingSecondary.State.Done)
+        assertEquals(listOf(PairContent.FULL), run.primarySide.prepared)
+        assertArrayEquals(run.primarySide.data, run.secondarySide.staged)
+    }
+
+    @Test
     fun cancellingDeletesBothSides() {
         ensureOwn()
         val run = Pairing()

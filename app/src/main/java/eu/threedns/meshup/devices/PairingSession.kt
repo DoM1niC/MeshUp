@@ -386,8 +386,10 @@ class PairingPrimary(
             )
             _state.value = State.Confirm(name, info.kind, request)
             val wanted = hooks.confirm(name, info.kind, request) ?: throw PairFailure(PairProtocol.Reason.DECLINED)
-            // Über den Mesh-Node nur Texte und Vorschaubilder (Entscheidung 8).
-            val content = if (link.direct) wanted else PairContent.PREVIEWS
+            // Über den Mesh-Node nur Texte und Vorschaubilder (Entscheidung 8): Eine neue Datei mit Fotos in voller Größe gibt
+            // es dort nicht. Eine schon begonnene (neu verbunden, nur über den Mesh-Node) wird nicht still zu Vorschauen –
+            // sie wartet beim Senden auf WLAN oder Bluetooth und endet sonst mit RELAY_ONLY, fortsetzbar.
+            val content = if (link.direct || resumable?.content == wanted) wanted else PairContent.PREVIEWS
             val file = resumable?.takeIf { it.content == content } ?: run {
                 resumable?.let { hooks.release(it, keep = false) }
                 archive = null

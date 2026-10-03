@@ -673,7 +673,7 @@ fun AddPhoneFlow() {
     when {
         s.reason != 0 -> result(stringResource(R.string.pair_failed, pairReasonText(s.reason)), retry = s.reason == PairingManager.UNREACHABLE)
         s.reconnecting -> busy(
-            stringResource(R.string.pair_reconnecting, Format.bytes(s.sent), Format.bytes(s.total)),
+            if (s.total > 0) stringResource(R.string.pair_reconnecting, Format.bytes(s.sent), Format.bytes(s.total)) else stringResource(R.string.pair_reconnecting_early),
             fraction = if (s.total > 0) s.sent.toFloat() / s.total else null,
         )
         step == null || step is PairingPrimary.State.Authenticating -> busy(stringResource(R.string.pair_connecting, s.code.name))

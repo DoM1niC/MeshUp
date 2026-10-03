@@ -33,6 +33,7 @@
     <string name="link_cancel_text">What has been transferred is deleted on both devices. If you leave this page instead, you can resume later.</string>
     <string name="link_keep_going">Keep going</string>
     <string name="link_interrupted">Interrupted at %1$s of %2$s – %3$s Waiting for your primary device, it resumes there.</string>
+    <string name="link_interrupted_early">%1$s Waiting for your primary device …</string>
     <string name="link_partial">Transfer from %1$s interrupted: %2$s of %3$s are already here. Show the code again – your primary device resumes there.</string>
     <string name="link_resume">Resume</string>
     <string name="link_staging">Setting up data …</string>
@@ -64,6 +65,7 @@
     <string name="pair_left">%1$s left</string>
     <string name="pair_waiting_direct">Now connected only via the mesh node. Full-size photos only go over Wi-Fi or Bluetooth – waiting until both devices are on the same Wi-Fi again …</string>
     <string name="pair_reconnecting">Connection interrupted at %1$s of %2$s. Reconnecting …</string>
+    <string name="pair_reconnecting_early">Connection interrupted. Reconnecting …</string>
     <string name="pair_interrupted">Transfer interrupted: %1$s</string>
     <string name="pair_interrupted_progress">%1$s of %2$s are already on the new device. A new attempt resumes there – without scanning again if it still shows the same code.</string>
     <string name="pair_resume">Resume</string>

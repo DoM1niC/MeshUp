@@ -33,6 +33,7 @@
     <string name="link_cancel_text">Was schon übertragen ist, wird auf beiden Geräten gelöscht. Verlässt du die Seite stattdessen, lässt sich später fortsetzen.</string>
     <string name="link_keep_going">Weiter übertragen</string>
     <string name="link_interrupted">Unterbrochen bei %1$s von %2$s – %3$s Warte auf dein Hauptgerät, es setzt dort fort.</string>
+    <string name="link_interrupted_early">%1$s Warte auf dein Hauptgerät …</string>
     <string name="link_partial">Übertragung von %1$s unterbrochen: %2$s von %3$s sind schon da. Zeig den Code wieder – dein Hauptgerät setzt dort fort.</string>
     <string name="link_resume">Fortsetzen</string>
     <string name="link_staging">Daten werden eingerichtet …</string>
@@ -64,6 +65,7 @@
     <string name="pair_left">noch %1$s</string>
     <string name="pair_waiting_direct">Nur noch über den Mesh-Node verbunden. Fotos in voller Größe gehen nur über WLAN oder Bluetooth – warte, bis beide Geräte wieder im selben WLAN sind …</string>
     <string name="pair_reconnecting">Verbindung unterbrochen bei %1$s von %2$s. Verbinde neu …</string>
+    <string name="pair_reconnecting_early">Verbindung unterbrochen. Verbinde neu …</string>
     <string name="pair_interrupted">Übertragung unterbrochen: %1$s</string>
     <string name="pair_interrupted_progress">%1$s von %2$s sind schon auf dem neuen Gerät. Ein neuer Versuch setzt dort fort – zeigt es noch denselben Code, auch ohne neuen Scan.</string>
     <string name="pair_resume">Fortsetzen</string>

@@ -313,12 +313,13 @@ private fun CodeView(uri: String, name: String, step: PairingSecondary.State?) {
                 is PairingSecondary.State.Connected -> stringResource(R.string.link_connected, step.accountName)
                 is PairingSecondary.State.Confirm -> stringResource(R.string.link_connected, step.accountName)
                 // Unterbrochen: Der Code bleibt gültig – das Hauptgerät verbindet sich neu (oder scannt ihn noch einmal).
-                is PairingSecondary.State.Interrupted -> stringResource(
-                    R.string.link_interrupted,
-                    Format.bytes(step.received),
-                    Format.bytes(step.total),
-                    pairReasonText(step.reason),
-                )
+                is PairingSecondary.State.Interrupted ->
+                    if (step.total > 0) {
+                        stringResource(R.string.link_interrupted, Format.bytes(step.received), Format.bytes(step.total), pairReasonText(step.reason))
+                    } else {
+                        // Noch vor den Daten unterbrochen: nur der Grund.
+                        stringResource(R.string.link_interrupted_early, pairReasonText(step.reason))
+                    }
                 else -> stringResource(R.string.link_waiting)
             },
             style = MaterialTheme.typography.bodyMedium,
