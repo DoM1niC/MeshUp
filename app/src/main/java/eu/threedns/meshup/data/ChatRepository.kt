@@ -256,30 +256,63 @@ class ChatRepository(
         return sendMessage(conv.id, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, null, Extras(storyId = storyId))
     }
 
-    /** Umfrage senden; null, wenn Frage oder Antworten nicht passen. */
-    suspend fun sendPoll(conversationId: String, question: String, options: List<String>, multiple: Boolean): String? {
+    /**
+     * Umfrage senden; null, wenn Frage, Antworten oder Ende nicht passen. [endsAt] = Ende der Laufzeit (in dieser Uhr,
+     * null = ohne): in der Zukunft und höchstens ein Jahr hin. Zum Ende schickt [PollEnds] den Endstand von selbst.
+     */
+    suspend fun sendPoll(conversationId: String, question: String, options: List<String>, multiple: Boolean, endsAt: Long? = null): String? {
         val q = question.trim().take(Polls.MAX_QUESTION).takeIf { it.isNotEmpty() } ?: return null
         val clean = Polls.cleanOptions(options) ?: return null
-        return sendMessage(conversationId, MessageKind.POLL, q, null, null, Extras(poll = PollInfo(clean, multiple)))
+        if (endsAt != null && !Polls.validEnd(endsAt, System.currentTimeMillis())) return null
+        return sendMessage(conversationId, MessageKind.POLL, q, null, null, Extras(poll = PollInfo(clean, multiple, endsAt)))
     }
 
-    /** Eigene Stimme setzen (vollständige Auswahl; leer = zurückziehen) und an alle im Chat schicken. */
+    /** Eigene Stimme setzen (vollständige Auswahl; leer = zurückziehen) und an alle im Chat schicken – nur bis zum Ende. */
     suspend fun vote(messageId: String, choices: Set<Int>) {
         val m = messages.get(messageId) ?: return
         if (m.deleted || m.kind != MessageKind.POLL) return
-        val poll = polls.get(messageId) ?: return
-        if (!Polls.validChoices(choices, poll.optionList().size, poll.multiple)) return
         val conv = conversations.get(m.conversationId) ?: return
         if (conv.type == ConversationType.GROUP && !conv.active) return
         val me = selfOf(conv)
         val now = System.currentTimeMillis()
-        val existing = polls.vote(messageId, me)
-        if (existing != null && existing.choiceSet() == choices) return
-        polls.upsertVote(PollVoteEntity(messageId, me, Polls.encodeChoices(choices), maxOf(now, (existing?.at ?: 0) + 1)))
+        // Prüfen und Speichern in einem Zug: Beendet der Ersteller gerade (closePoll), zählt die Stimme ganz oder gar nicht.
+        val stored = db.withWriteTransaction<Boolean> {
+            val poll = polls.get(messageId) ?: return@withWriteTransaction false
+            if (poll.isEnded(now) || !Polls.validChoices(choices, poll.optionList().size, poll.multiple)) return@withWriteTransaction false
+            val existing = polls.vote(messageId, me)
+            if (existing != null && existing.choiceSet() == choices) return@withWriteTransaction false
+            polls.upsertVote(PollVoteEntity(messageId, me, Polls.encodeChoices(choices), maxOf(now, (existing?.at ?: 0) + 1)))
+            true
+        }
+        if (!stored) return
         val sender = senderOf(conv) ?: return
         val payload = Payload.Vote(messageId.substringBefore('~'), choices.sorted(), conv.id.takeIf { conv.type == ConversationType.GROUP }, now)
         val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
         outbox.announce(ids)
+    }
+
+    /**
+     * Eigene Umfrage beenden – von Hand oder zum Ende der Laufzeit ([PollEnds], dann mit [closedAt] = Ende): den
+     * Endstand festhalten und als [Payload.PollClose] an alle im Chat schicken, an die auch die Stimmen gehen. Was
+     * danach ankommt, zählt nicht mehr. false, wenn es nicht (mehr) geht: fremd, gelöscht oder schon beendet.
+     */
+    suspend fun closePoll(messageId: String, closedAt: Long = System.currentTimeMillis()): Boolean {
+        val m = messages.get(messageId) ?: return false
+        if (m.kind != MessageKind.POLL) return false
+        val conv = conversations.get(m.conversationId) ?: return false
+        // Endstand lesen und beenden in einem Zug – eine gleichzeitig ankommende Stimme ist ganz dabei oder gar nicht.
+        val votes: List<PollVoteEntity> = db.withWriteTransaction<List<PollVoteEntity>?> {
+            val poll = polls.get(messageId) ?: return@withWriteTransaction null
+            if (!Polls.canClose(m.outgoing, m.deleted, poll.closedAt)) return@withWriteTransaction null
+            polls.votes(messageId).takeIf { polls.close(messageId, closedAt) > 0 }
+        } ?: return false
+        // Gruppe verlassen: bleibt hier beendet, schicken lässt sich nichts mehr.
+        if (conv.type == ConversationType.GROUP && !conv.active) return true
+        val sender = senderOf(conv) ?: return true
+        val payload = Payload.PollClose(messageId.substringBefore('~'), conv.id.takeIf { conv.type == ConversationType.GROUP }, closedAt, Polls.finalInfo(votes))
+        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
+        outbox.announce(ids)
+        return true
     }
 
     suspend fun sendLocation(conversationId: String, lat: Double, lon: Double, accuracy: Float, liveForMs: Long = 0): String? {
@@ -978,7 +1011,7 @@ class ChatRepository(
         db.withWriteTransaction {
             if (replaced != null) messages.delete(listOf(id))
             messages.insertIgnore(entity)
-            extras.poll?.let { polls.insert(PollEntity(id, Polls.encodeOptions(it.options), it.multiple)) }
+            extras.poll?.let { polls.insert(PollEntity(id, Polls.encodeOptions(it.options), it.multiple, endsAt = it.endsAt ?: 0)) }
             conversations.setLast(conv.id, id, now)
             if (kind != MessageKind.LOCATION && !extras.keepDraft && replaced == null) conversations.setDraft(conv.id, null)
         }

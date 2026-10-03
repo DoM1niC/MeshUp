@@ -1,5 +1,6 @@
 package eu.threedns.meshup.data
 
+import androidx.room3.withWriteTransaction
 import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.PollEntity
 import android.util.Log
@@ -267,6 +268,8 @@ class IncomingHandler(
             is Payload.ChatTimer -> onChatTimer(senderKey, content, recipientKey)
             is Payload.Reaction -> onReaction(senderKey, content, recipientKey)
             is Payload.Vote -> onVote(senderKey, content, recipientKey)
+            // Endstand einer Umfrage: senderKey ist schon das Konto (bzw. Pseudonym) – verglichen wird mit dem Ersteller.
+            is Payload.PollClose -> onPollClose(senderKey, content, recipientKey)
             is Payload.Story -> if (!pseudonym) stories.receive(senderKey, content)
             is Payload.StoryView -> if (!pseudonym) stories.receiveView(senderKey, content)
             is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, content)
@@ -451,7 +454,10 @@ class IncomingHandler(
                 return
             }
         }
-        if (pollOptions != null) db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple))
+        if (pollOptions != null) {
+            // Ende in der Uhr des Erstellers; liegt es schon zurück, ist die Umfrage hier gleich zu Ende.
+            db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple, endsAt = m.poll.endsAt?.takeIf { it > 0 } ?: 0))
+        }
         // Ohne brauchbare Wellenform (ältere Version, altes Format): aus der Tondatei nachrechnen.
         repo.voiceWaves.request(stored)
         // Lange Sprachnachricht schon vollständig da (z. B. vom selben Gerät schon geladen): gleich abspielbar machen.
@@ -555,7 +561,10 @@ class IncomingHandler(
         }
     }
 
-    /** Stimme in einer Umfrage: nur von Teilnehmern des Chats, nur gültige Auswahl, nur neuere ersetzen ältere. */
+    /**
+     * Stimme in einer Umfrage: nur von Teilnehmern des Chats, nur gültige Auswahl, nur neuere ersetzen ältere – und nur
+     * bis zum Ende: Was danach ankommt (beendet oder nach der Uhr dieses Geräts abgelaufen), zählt nicht.
+     */
     private suspend fun onVote(senderKey: String, v: Payload.Vote, self: String) {
         if (!MESSAGE_ID.matches(v.pollId) || v.choices.size > Polls.MAX_OPTIONS) return
         val m = messages.get(v.pollId) ?: return
@@ -568,12 +577,41 @@ class IncomingHandler(
             v.groupId == null && conv.id == senderKey
         }
         if (!allowed) return
-        val poll = db.polls().get(m.id) ?: return
-        if (!Polls.validChoices(v.choices, poll.optionList().size, poll.multiple)) return
-        val existing = db.polls().vote(m.id, senderKey)
-        val at = minOf(v.at, System.currentTimeMillis())
-        if (existing != null && existing.at >= at) return
-        db.polls().upsertVote(PollVoteEntity(m.id, senderKey, Polls.encodeChoices(v.choices), at))
+        val now = System.currentTimeMillis()
+        // Prüfen und Speichern in einem Zug: Beendet der Ersteller gerade, ist die Stimme im Endstand oder gar nicht da.
+        db.withWriteTransaction<Unit> {
+            val poll = db.polls().get(m.id) ?: return@withWriteTransaction
+            if (poll.isEnded(now) || !Polls.validChoices(v.choices, poll.optionList().size, poll.multiple)) return@withWriteTransaction
+            val existing = db.polls().vote(m.id, senderKey)
+            val at = minOf(v.at, now)
+            if (existing != null && existing.at >= at) return@withWriteTransaction
+            db.polls().upsertVote(PollVoteEntity(m.id, senderKey, Polls.encodeChoices(v.choices), at))
+        }
+    }
+
+    /**
+     * Endstand einer Umfrage – nur vom Ersteller (Konto, in anonymen Gruppen sein Pseudonym), nur aus dem Chat der
+     * Umfrage und nur einmal. Er ersetzt die eigene Auszählung verbindlich: So landen alle beim selben Ergebnis, auch
+     * wenn unterwegs Stimmen fehlten. Fehlt die Umfrage (noch), bleibt es bei ihrem Ende nach der Uhr.
+     */
+    private suspend fun onPollClose(senderKey: String, c: Payload.PollClose, self: String) {
+        if (!MESSAGE_ID.matches(c.pollId) || c.votes.size > MAX_POLL_VOTES) return
+        // Gleiche ID von einem anderen Absender liegt unter eigener ID (siehe onMessage).
+        val m = messages.get(c.pollId)?.takeIf { it.senderKey == senderKey } ?: messages.get("${c.pollId}~${senderKey.take(8)}") ?: return
+        if (m.deleted || m.kind != MessageKind.POLL || !Polls.acceptsClose(m.senderKey, m.outgoing, senderKey)) return
+        val conv = conversations.get(m.conversationId) ?: return
+        if (repo.selfOf(conv) != self) return
+        val inChat = if (conv.type == ConversationType.GROUP) c.groupId == conv.id else c.groupId == null && conv.id == senderKey
+        if (!inChat) return
+        val now = System.currentTimeMillis()
+        db.withWriteTransaction<Unit> {
+            val poll = db.polls().get(m.id) ?: return@withWriteTransaction
+            if (poll.closedAt > 0) return@withWriteTransaction
+            val votes = Polls.finalVotes(m.id, c.votes, poll.optionList().size, poll.multiple, now)
+            db.polls().deleteVotes(m.id)
+            if (votes.isNotEmpty()) db.polls().insertVotes(votes)
+            db.polls().close(m.id, c.closedAt.coerceIn(1, now))
+        }
     }
 
     /** Selbstlöschende Nachrichten: im Direktchat vom Gegenüber, in Gruppen nur von Admins. */
@@ -903,6 +941,9 @@ class IncomingHandler(
         const val AUTO_DOWNLOAD_BYTES = 50L * 1024 * 1024
 
         private const val MAX_EMOJI = 16
+
+        /** Endstand einer Umfrage: höchstens so viele Stimmen (Gruppen haben weniger Mitglieder). */
+        private const val MAX_POLL_VOTES = 1024
         private const val MAX_LINK_TITLE = 200
         private const val MAX_LINK_DESCRIPTION = 300
         private const val MAX_LINK_IMAGE = 64 * 1024

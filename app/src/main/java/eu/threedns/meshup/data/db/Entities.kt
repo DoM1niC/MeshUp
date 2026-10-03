@@ -376,6 +376,10 @@ data class PollEntity(
     val options: String,
     /** Mehrere Antworten wählbar. */
     val multiple: Boolean,
+    /** Ende der Laufzeit in der Uhr des Erstellers (0 = ohne); danach stimmt dieses Gerät nicht mehr ab. */
+    @ColumnInfo(defaultValue = "0") val endsAt: Long = 0,
+    /** Beendet (0 = nein): beim Ersteller beim Beenden, sonst mit dem Endstand ([eu.threedns.meshup.mesh.protocol.Payload.PollClose]). */
+    @ColumnInfo(defaultValue = "0") val closedAt: Long = 0,
 )
 
 /**

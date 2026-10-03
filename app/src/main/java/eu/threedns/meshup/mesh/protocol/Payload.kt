@@ -168,6 +168,16 @@ sealed class Payload {
     @SerialName("vote")
     data class Vote(val pollId: String, val choices: List<Int>, val groupId: String? = null, val at: Long) : Payload()
 
+    /**
+     * Umfrage beendet – nur vom Ersteller (in anonymen Gruppen von dessen Pseudonym), an alle im Chat wie die
+     * Stimmen. [votes] ist der Endstand, wie er beim Ersteller vorliegt: Die Empfänger ersetzen damit ihre eigene
+     * Auszählung, so landen alle beim selben Ergebnis, auch wenn unterwegs Stimmen fehlten. [closedAt] in der Uhr
+     * des Erstellers. Ältere Versionen kennen den Typ nicht und verwerfen ihn still (die Quittung kommt trotzdem).
+     */
+    @Serializable
+    @SerialName("poll-close")
+    data class PollClose(val pollId: String, val groupId: String? = null, val closedAt: Long, val votes: List<PollVoteInfo> = emptyList()) : Payload()
+
     /** Status (Story) an Kontakte; nach [expiresInMs] ab Empfang wieder weg. */
     @Serializable
     @SerialName("story")
@@ -332,7 +342,17 @@ data class PollInfo(
     val options: List<String>,
     /** Mehrere Antworten wählbar. */
     val multiple: Boolean = true,
+    /**
+     * Ende der Laufzeit in der Uhr des Erstellers; null = läuft, bis er sie beendet. Ab dann stimmt kein Gerät mehr
+     * ab (jedes nach seiner Uhr), den Endstand schickt der Ersteller ([Payload.PollClose]). Ältere Versionen
+     * überlesen das Feld und zeigen die Umfrage wie bisher.
+     */
+    val endsAt: Long? = null,
 )
+
+/** Eine Stimme im Endstand einer Umfrage ([Payload.PollClose]): wer ([voter], öffentlicher Schlüssel), was und wann. */
+@Serializable
+data class PollVoteInfo(@ByteString val voter: ByteArray, val choices: List<Int>, val at: Long)
 
 @Serializable
 data class GroupMember(val key: ByteArray, val name: String)

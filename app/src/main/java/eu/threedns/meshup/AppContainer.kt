@@ -187,6 +187,9 @@ class AppContainer(val app: Application) {
     /** Geplante Nachrichten (Senden zum Zeitpunkt per AlarmManager). */
     val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository)
 
+    /** Ende eigener Umfragen: Endstand zum Ende der Laufzeit (Wecker wie bei den geplanten Nachrichten). */
+    val pollEnds = eu.threedns.meshup.data.PollEnds(app, db, repository, appScope)
+
     /** Funkgerät (Push-to-Talk) in Chats. */
     val radio = eu.threedns.meshup.radio.RadioManager(app, engine, repository, settings, notifier, calls, media, activeConversation)
         .also { radioRef = it }
@@ -258,6 +261,10 @@ class AppContainer(val app: Application) {
         // Geplante Nachrichten: nach dem Senden kurz verbinden; beim Start Verpasstes senden und den Wecker stellen.
         scheduler.onSent = { controller.onScheduledSend() }
         appScope.launch { runCatching { scheduler.sendDue() }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) } }
+        // Umfragen mit Laufzeit: Endstand nach dem Schicken gleich zustellen; Verpasstes beim Start nachholen.
+        pollEnds.onClosed = { controller.onScheduledSend() }
+        pollEnds.start()
+        appScope.launch { runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) } }
         shortcuts.start()
         widgets.start()
         // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
@@ -268,6 +275,7 @@ class AppContainer(val app: Application) {
                 runCatching { repository.sweepViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen eigener „Einmal ansehen“", it) }
                 // Solange die App läuft, auch ohne Wecker pünktlich (auf 30 Sekunden).
                 runCatching { scheduler.sendDue(rearm = false) }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) }
+                runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) }
                 delay(30_000)
             }
         }

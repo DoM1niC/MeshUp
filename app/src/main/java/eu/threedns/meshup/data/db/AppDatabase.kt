@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 14
+const val DB_VERSION = 15
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -61,6 +61,15 @@ val MIGRATION_DEVICE_LISTS = Migration(13, 14) { connection ->
             "PRIMARY KEY(`envelopeId`))",
     )
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_receipt_envelopes_messageId` ON `receipt_envelopes` (`messageId`)")
+}
+
+/**
+ * 14 → 15: Laufzeit und Ende von Umfragen (polls.endsAt und closedAt). Von Hand wie 11 → 12: zwei neue Spalten
+ * mit Standardwert, in sich geschlossen (PollEndMigrationTest vergleicht sie mit den Schema-Dateien).
+ */
+val MIGRATION_POLL_END = Migration(14, 15) { connection ->
+    connection.execSQL("ALTER TABLE `polls` ADD COLUMN `endsAt` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `polls` ADD COLUMN `closedAt` INTEGER NOT NULL DEFAULT 0")
 }
 
 @Database(
@@ -118,7 +127,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
                 .setDriver(AndroidSQLiteDriver())
-                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS)
+                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END)
                 .build()
     }
 }

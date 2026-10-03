@@ -72,7 +72,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
 /**
  * Nach dem Neustart wieder erreichbar sein (wenn im Hintergrund erlaubt). Wecker überleben einen
- * Neustart des Geräts nicht: geplante Nachrichten neu einplanen, Verpasstes gleich senden.
+ * Neustart des Geräts nicht: geplante Nachrichten neu einplanen, Verpasstes gleich senden – ebenso
+ * abgelaufene eigene Umfragen beenden (den Wecker für die nächste stellt PollEnds selbst).
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -83,6 +84,7 @@ class BootReceiver : BroadcastReceiver() {
         container.appScope.launch {
             try {
                 container.scheduler.sendDue()
+                container.pollEnds.closeDue()
             } finally {
                 pending.finish()
             }
@@ -91,8 +93,9 @@ class BootReceiver : BroadcastReceiver() {
 }
 
 /**
- * Wecker für geplante Nachrichten: alles Fällige senden (und kurz verbinden). Außerdem, wenn man
- * „Wecker und Erinnerungen“ erlaubt: den Wecker neu stellen – dann pünktlich (exakt).
+ * Wecker für geplante Nachrichten: alles Fällige senden (und kurz verbinden); ebenso für das Ende eigener
+ * Umfragen (Endstand schicken). Außerdem, wenn man „Wecker und Erinnerungen“ erlaubt: die Wecker neu
+ * stellen – dann pünktlich (exakt).
  */
 class ScheduledSendReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -102,7 +105,11 @@ class ScheduledSendReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     ACTION_SEND_DUE -> container.scheduler.sendDue()
-                    android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> container.scheduler.arm()
+                    ACTION_CLOSE_POLLS -> container.pollEnds.closeDue()
+                    android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
+                        container.scheduler.arm()
+                        container.pollEnds.arm()
+                    }
                 }
             } finally {
                 pending.finish()
@@ -112,5 +119,6 @@ class ScheduledSendReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_SEND_DUE = "eu.threedns.meshup.SEND_SCHEDULED"
+        const val ACTION_CLOSE_POLLS = "eu.threedns.meshup.CLOSE_POLLS"
     }
 }

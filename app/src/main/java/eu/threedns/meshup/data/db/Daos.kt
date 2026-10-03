@@ -624,6 +624,33 @@ interface PollDao {
     @Query("SELECT v.* FROM poll_votes v INNER JOIN messages m ON m.id = v.messageId WHERE m.conversationId = :conversationId ORDER BY v.at")
     fun observeVotesForConversation(conversationId: String): Flow<List<PollVoteEntity>>
 
+    @Query("SELECT * FROM poll_votes WHERE messageId = :messageId ORDER BY at")
+    suspend fun votes(messageId: String): List<PollVoteEntity>
+
+    /** Als beendet markieren – nur, wenn sie es noch nicht ist; liefert 1, wenn es geklappt hat. */
+    @Query("UPDATE polls SET closedAt = :closedAt WHERE messageId = :messageId AND closedAt = 0")
+    suspend fun close(messageId: String, closedAt: Long): Int
+
+    @Query("DELETE FROM poll_votes WHERE messageId = :messageId")
+    suspend fun deleteVotes(messageId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertVotes(votes: List<PollVoteEntity>)
+
+    /** Eigene, noch offene Umfragen, deren Laufzeit bis [now] abgelaufen ist – das Gerät des Erstellers beendet sie. */
+    @Query(
+        "SELECT p.* FROM polls p INNER JOIN messages m ON m.id = p.messageId " +
+            "WHERE m.outgoing = 1 AND m.deleted = 0 AND p.closedAt = 0 AND p.endsAt > 0 AND p.endsAt <= :now",
+    )
+    suspend fun ownDue(now: Long): List<PollEntity>
+
+    /** Nächstes Ende einer eigenen offenen Umfrage (für den Wecker); null = keine. */
+    @Query(
+        "SELECT MIN(p.endsAt) FROM polls p INNER JOIN messages m ON m.id = p.messageId " +
+            "WHERE m.outgoing = 1 AND m.deleted = 0 AND p.closedAt = 0 AND p.endsAt > 0",
+    )
+    fun observeNextOwnEnd(): Flow<Long?>
+
     @Query("DELETE FROM polls WHERE messageId IN (:ids)")
     suspend fun deleteForMessages(ids: List<String>)
 
