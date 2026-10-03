@@ -5,9 +5,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.RemoteInput
 import eu.threedns.meshup.MeshUpApp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Aktionen aus Benachrichtigungen: Antworten, Gelesen, Anruf ablehnen/auflegen. */
+/** Aktionen aus Benachrichtigungen: Antworten, Gelesen, Weggewischt, Anruf ablehnen/auflegen. */
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val container = (context.applicationContext as MeshUpApp).container
@@ -18,6 +19,22 @@ class NotificationActionReceiver : BroadcastReceiver() {
             }
             ACTION_HANG_UP -> {
                 container.calls.hangUp()
+                return
+            }
+            ACTION_DISMISSED -> {
+                // Weggewischt: Zusammenfassung anpassen (die letzte offene steht dann wieder allein). Wird
+                // die ganze Gruppe weggewischt, entfernt die Systemoberfläche die Benachrichtigungen einzeln
+                // nacheinander – erst danach aufräumen, sonst tauchte eine eben entfernte wieder auf.
+                val id = intent.getIntExtra(Notifier.EXTRA_NOTIFICATION_ID, 0)
+                val pending = goAsync()
+                container.appScope.launch {
+                    try {
+                        delay(Notifier.DISMISS_SETTLE_MS)
+                        container.notifier.onDismissed(id)
+                    } finally {
+                        pending.finish()
+                    }
+                }
                 return
             }
         }
@@ -49,6 +66,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_MARK_READ = "eu.threedns.meshup.MARK_READ"
         const val ACTION_DECLINE_CALL = "eu.threedns.meshup.DECLINE_CALL"
         const val ACTION_HANG_UP = "eu.threedns.meshup.HANG_UP"
+        const val ACTION_DISMISSED = "eu.threedns.meshup.NOTIFICATION_DISMISSED"
     }
 }
 

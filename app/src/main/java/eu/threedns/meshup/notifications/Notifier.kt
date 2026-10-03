@@ -15,13 +15,20 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import android.content.pm.ShortcutInfo
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
+import androidx.core.content.LocusIdCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import eu.threedns.meshup.data.db.MessageEntity
 import androidx.compose.ui.graphics.toArgb
@@ -42,6 +49,17 @@ class Notifier(
     private val settings: SettingsRepository,
 ) {
     private val manager = NotificationManagerCompat.from(context)
+
+    /** Gruppen der Chat- und Reaktions-Benachrichtigungen; alles darunter nur unter [groupLock]. */
+    private val groupLock = Any()
+    private val groups = NotificationGroups(GROUP_MESSAGES)
+    private var restored = false
+
+    /** Zuletzt gezeigte Benachrichtigung, Zeile für die Zusammenfassung und Chat je offener ID. */
+    private val shown = HashMap<Int, Notification>()
+    private val lines = HashMap<Int, CharSequence>()
+    private val chatsOf = HashMap<Int, String>()
+    private val postedAt = HashMap<Int, Long>()
 
     init {
         createChannels()
@@ -102,6 +120,15 @@ class Notifier(
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     // ---------------------------------------------------------------- Nachrichten
+    //
+    // Je Chat genau eine Benachrichtigung (MessagingStyle mit Personen, neue Nachrichten hängen sich an),
+    // ab Android 11 als Unterhaltung mit Konversations-Shortcut: Profilbild groß links, Name, Nachricht.
+    // Früher ohne Shortcut (Android zeigte das App-Symbol mit dem Namen und darunter Profilbild und
+    // Nachricht) und ohne Gruppe: Android bündelt ab zwei ungruppierten Benachrichtigungen einer App
+    // automatisch unter einer eigenen Zusammenfassung („ranker_group“, ab Android 16 je Bereich, etwa
+    // „Aggregate_AlertingSection“) – bis Android 15 zählt die Dauer-Benachrichtigung des
+    // Verbindungsdiensts mit, also schon ab der ersten Nachricht. Gruppen und Zusammenfassung regelt
+    // jetzt NotificationGroups.
 
     /** Zeigt bzw. aktualisiert die Benachrichtigung eines Chats aus den ungelesenen Nachrichten. */
     suspend fun notifyConversation(conversationId: String, force: Boolean = false, fallbackText: String? = null) {
@@ -110,7 +137,7 @@ class Notifier(
         if (conv.muted) return
         // App-Sperre mit verborgenem Inhalt: eine gemeinsame Benachrichtigung ohne Namen und Text.
         if (settings.settings.value.hideNotificationContent) {
-            manager.cancel(conversationId.hashCode())
+            cancelConversation(conversationId)
             postHidden(force)
             return
         }
@@ -156,10 +183,13 @@ class Notifier(
                 .setKey(key)
                 .setName(name)
                 .setIcon(personIcon(name, key, contact?.avatarPath))
+                .setImportant(!isGroup)
                 .build()
         }
+        var lastText: CharSequence = fallbackText ?: Strings.get(R.string.notif_new_activity)
+        var lastTime = System.currentTimeMillis()
         if (unread.isEmpty()) {
-            style.addMessage(fallbackText ?: Strings.get(R.string.notif_new_activity), System.currentTimeMillis(), person(conv.peerKey ?: conv.id))
+            style.addMessage(lastText, lastTime, person(conv.peerKey ?: conv.id))
         }
         for (m in unread) {
             val text = when (m.kind) {
@@ -175,16 +205,15 @@ class Notifier(
             }
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).
             style.addMessage(text, m.timestamp, if (m.outgoing) null else person(m.senderKey))
+            lastText = text
+            lastTime = m.timestamp
         }
 
-        val notificationId = conversationId.hashCode()
+        val notificationId = chatId(conversationId)
         val open = PendingIntent.getActivity(
             context,
             notificationId,
-            Intent(context, MainActivity::class.java)
-                .setAction(ACTION_OPEN_CHAT)
-                .putExtra(EXTRA_CONVERSATION, conversationId)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            openChatIntent(conversationId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val replyIntent = PendingIntent.getBroadcast(
@@ -213,12 +242,19 @@ class Notifier(
             .setShowsUserInterface(false)
             .build()
 
-        val notification = NotificationCompat.Builder(context, if (isGroup) CHANNEL_GROUPS else CHANNEL_DIRECT)
+        // Bild der Unterhaltung: Profilbild des Kontakts bzw. Gruppenbild, sonst Initialen.
+        val avatar = if (isGroup) personIcon(title, conv.id, conv.avatarPath) else persons[conv.peerKey]?.icon ?: person(conv.peerKey!!).icon
+        val shortcut = conversationShortcut(conv, title, avatar, persons.values.toList())
+        val builder = NotificationCompat.Builder(context, if (isGroup) CHANNEL_GROUPS else CHANNEL_DIRECT)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
             .setStyle(style)
             .setContentTitle(title)
+            .setContentText(lastText)
+            .setWhen(lastTime)
+            .setShowWhen(true)
             .setContentIntent(open)
+            .setDeleteIntent(dismissIntent(notificationId))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -227,14 +263,13 @@ class Notifier(
             .setNumber(unread.count { !it.outgoing })
             .addAction(replyAction)
             .addAction(readAction)
-            .build()
-        post(notificationId, notification)
-    }
-
-    fun cancelConversation(conversationId: String) {
-        manager.cancel(conversationId.hashCode())
-        // Die gemeinsame Benachrichtigung ohne Inhalt verrät keinen Chat – wer liest, braucht sie nicht mehr.
-        if (settings.settings.value.hideNotificationContent) manager.cancel(ID_HIDDEN_MESSAGES)
+        if (shortcut != null) {
+            builder.setShortcutInfo(shortcut)
+        } else {
+            // Vor Android 11 gibt es keine Unterhaltungen: Profilbild als großes Symbol.
+            avatar?.let { (it.loadDrawable(context) as? android.graphics.drawable.BitmapDrawable)?.bitmap }?.let(builder::setLargeIcon)
+        }
+        postMember(notificationId, builder, "$title: $lastText", conversationId)
     }
 
     /** App-Sperre mit verborgenem Inhalt: eine Benachrichtigung für alle Chats – ohne Namen, Text und Antworten. */
@@ -262,8 +297,195 @@ class Notifier(
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setNumber(count)
+            // Eigene Gruppe, sonst bündelt Android sie mit der Dienst-Benachrichtigung.
+            .setGroup(GROUP_HIDDEN)
             .build()
         post(ID_HIDDEN_MESSAGES, notification)
+    }
+
+    /**
+     * Konversations-Shortcut (ab Android 11), langlebig und mit Personen: Damit zeigt Android die
+     * Benachrichtigung als Unterhaltung – rundes Profilbild groß links, im Bereich „Unterhaltungen“ –
+     * und bündelt sie nie automatisch mit anderen Benachrichtigungen. Antippen öffnet den Chat.
+     */
+    private suspend fun conversationShortcut(
+        conv: eu.threedns.meshup.data.db.ConversationEntity,
+        title: String,
+        icon: IconCompat?,
+        people: List<Person>,
+    ): ShortcutInfoCompat? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val builder = ShortcutInfoCompat.Builder(context, conv.id)
+            .setShortLabel(title)
+            .setLongLived(true)
+            .setIntent(openChatIntent(conv.id))
+            .setLocusId(LocusIdCompat(conv.id))
+            .setCategories(setOf(ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION))
+        if (people.isNotEmpty()) builder.setPersons(people.toTypedArray())
+        icon?.let(builder::setIcon)
+        val shortcut = builder.build()
+        return runCatching {
+            ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+            pruneShortcuts()
+            shortcut
+        }.onFailure { android.util.Log.w(TAG, "Shortcut für ${conv.id} nicht gesetzt", it) }.getOrNull()
+    }
+
+    /** Shortcuts gelöschter Chats entfernen (sie stünden sonst noch im Menü des App-Symbols). */
+    private suspend fun pruneShortcuts() {
+        val stale = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.filter { db.conversations().get(it) == null }
+        if (stale.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, stale)
+    }
+
+    private fun openChatIntent(conversationId: String): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(ACTION_OPEN_CHAT)
+            .putExtra(EXTRA_CONVERSATION, conversationId)
+
+    private fun dismissIntent(notificationId: Int): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        notificationId,
+        Intent(context, NotificationActionReceiver::class.java)
+            .setAction(NotificationActionReceiver.ACTION_DISMISSED)
+            .putExtra(EXTRA_NOTIFICATION_ID, notificationId),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** Benachrichtigung des Chats (und Reaktionen darin) entfernen – Chat geöffnet, gelesen, nichts Ungelesenes. */
+    fun cancelConversation(conversationId: String) = synchronized(groupLock) {
+        restoreGroups()
+        perform(reconcile() + groups.removeAll(listOf(chatId(conversationId), reactionId(conversationId)), cancel = true), null)
+        // Die gemeinsame Benachrichtigung ohne Inhalt verrät keinen Chat – wer liest, braucht sie nicht mehr.
+        if (settings.settings.value.hideNotificationContent) manager.cancel(ID_HIDDEN_MESSAGES)
+    }
+
+    /** Vom Nutzer weggewischt (Lösch-Intent), auch mit der ganzen Gruppe. */
+    fun onDismissed(notificationId: Int) = synchronized(groupLock) {
+        restoreGroups()
+        perform(reconcile() + groups.remove(notificationId, cancel = false), null)
+    }
+
+    /**
+     * Was das System nicht mehr zeigt (weggewischt, mit der Gruppe entfernt, beim Antippen geschlossen),
+     * aus dem Stand nehmen – bevor etwas verschoben wird, das sonst wieder auftauchte. Eben Gesendetes
+     * zählt noch [SETTLE_MS] lang als gezeigt (das System übernimmt es nicht sofort).
+     */
+    private fun reconcile(): List<NotificationGroups.Step> {
+        val active = activeIds() ?: return emptyList()
+        val gone = groups.members.filter { it !in active && !recentlyPosted(it) }
+        return if (gone.isEmpty()) emptyList() else groups.removeAll(gone, cancel = false)
+    }
+
+    /** IDs, die das System gerade von uns zeigt (null, wenn es nicht zu erfahren ist). */
+    private fun activeIds(): Set<Int>? = runCatching {
+        context.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.tag == null }.mapTo(HashSet()) { it.id }
+    }.getOrNull()
+
+    private fun recentlyPosted(id: Int): Boolean = SystemClock.elapsedRealtime() - (postedAt[id] ?: 0L) <= SETTLE_MS
+
+    /**
+     * Chat- oder Reaktions-Benachrichtigung zeigen. [line] steht in der Zusammenfassung, sobald mehr
+     * als eine offen ist; Gruppe und Reihenfolge bestimmt [NotificationGroups].
+     */
+    private fun postMember(id: Int, builder: NotificationCompat.Builder, line: CharSequence, conversationId: String) {
+        if (!canPost()) return
+        builder.addExtras(Bundle().apply {
+            putBoolean(EXTRA_MESSAGE_GROUP, true)
+            putCharSequence(EXTRA_SUMMARY_LINE, line)
+            putString(EXTRA_CONVERSATION, conversationId)
+        })
+        synchronized(groupLock) {
+            restoreGroups()
+            val repaired = reconcile()
+            lines[id] = line
+            chatsOf[id] = conversationId
+            perform(repaired + groups.post(id), id to builder)
+        }
+    }
+
+    private fun perform(steps: List<NotificationGroups.Step>, posting: Pair<Int, NotificationCompat.Builder>?) {
+        for (step in steps) {
+            when (step) {
+                is NotificationGroups.Step.Post -> {
+                    val (id, builder) = posting ?: continue
+                    if (id != step.id) continue
+                    val n = builder.setGroup(step.group).build()
+                    shown[id] = n
+                    postedAt[id] = SystemClock.elapsedRealtime()
+                    post(id, n)
+                }
+                is NotificationGroups.Step.Regroup -> {
+                    val old = shown[step.id] ?: continue
+                    // Was das System nicht mehr zeigt, nicht verschieben – das zeigte sie neu.
+                    if (activeIds()?.contains(step.id) == false && !recentlyPosted(step.id)) continue
+                    // Still verschieben: gleiche Benachrichtigung, nur in der anderen Gruppe, ohne erneut zu klingeln.
+                    val moved = Notification.Builder.recoverBuilder(context, old).setGroup(step.group).setOnlyAlertOnce(true).build()
+                    shown[step.id] = moved
+                    postedAt[step.id] = SystemClock.elapsedRealtime()
+                    post(step.id, moved)
+                }
+                is NotificationGroups.Step.Cancel -> manager.cancel(step.id)
+                NotificationGroups.Step.PostSummary -> postSummary()
+                NotificationGroups.Step.CancelSummary -> manager.cancel(ID_MESSAGES_SUMMARY)
+            }
+        }
+        // Entfernte und weggewischte vergessen.
+        shown.keys.retainAll(groups.members)
+        lines.keys.retainAll(groups.members)
+        chatsOf.keys.retainAll(groups.members)
+        postedAt.keys.retainAll(groups.members)
+    }
+
+    /** Nach einem Neustart: was das System noch von uns zeigt, als Ausgangsstand übernehmen. */
+    private fun restoreGroups() {
+        if (restored) return
+        restored = true
+        val active = runCatching { context.getSystemService(NotificationManager::class.java).activeNotifications.toList() }.getOrDefault(emptyList())
+        val members = active.filter { it.tag == null && it.notification.extras.getBoolean(EXTRA_MESSAGE_GROUP) }
+        groups.restore(members.associate { it.id to it.notification.group }, active.any { it.tag == null && it.id == ID_MESSAGES_SUMMARY })
+        for (sbn in members) {
+            shown[sbn.id] = sbn.notification
+            lines[sbn.id] = sbn.notification.extras.getCharSequence(EXTRA_SUMMARY_LINE) ?: ""
+            sbn.notification.extras.getString(EXTRA_CONVERSATION)?.let { chatsOf[sbn.id] = it }
+        }
+    }
+
+    /** Zusammenfassung ab zwei offenen: meldet sich nie selbst (GROUP_ALERT_CHILDREN), zeigt je eine Zeile. */
+    private fun postSummary() {
+        val ids = groups.members.toList()
+        val chats = ids.mapNotNull { chatsOf[it] }.distinct().size.coerceAtLeast(1)
+        val style = NotificationCompat.InboxStyle()
+        ids.takeLast(MAX_SUMMARY_LINES).forEach { id -> lines[id]?.let(style::addLine) }
+        val title = Strings.plural(R.plurals.notif_group_title, chats, chats)
+        style.setBigContentTitle(title)
+        val open = PendingIntent.getActivity(
+            context,
+            ID_MESSAGES_SUMMARY,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, summaryChannel())
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentText(ids.mapNotNull { lines[it]?.toString()?.substringBefore(": ") }.distinct().joinToString(", "))
+            .setStyle(style)
+            .setGroup(GROUP_MESSAGES)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(open)
+            .build()
+        post(ID_MESSAGES_SUMMARY, n)
+    }
+
+    /** Kanal der Zusammenfassung: Einzelchats, außer der Nutzer hat sie abgeschaltet. */
+    private fun summaryChannel(): String {
+        val direct = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL_DIRECT)
+        return if (direct != null && direct.importance == NotificationManager.IMPORTANCE_NONE) CHANNEL_GROUPS else CHANNEL_DIRECT
     }
 
     /** Dauerhafte Benachrichtigung, solange der Live-Standort geteilt wird — mit „Beenden". */
@@ -291,6 +513,7 @@ class Notifier(
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setGroup(GROUP_LIVE_LOCATION)
             .setCategory(NotificationCompat.CATEGORY_LOCATION_SHARING)
             .addAction(0, Strings.get(R.string.notif_action_stop), stop)
             .build()
@@ -305,32 +528,29 @@ class Notifier(
         val isGroup = conv.type == ConversationType.GROUP
         if (conv.muted || (isGroup && !s.reactionNotificationsGroup) || (!isGroup && !s.reactionNotificationsDirect)) return
         val who = contactName(reactorKey)
-        val id = ("r:" + conversationId).hashCode()
+        val id = reactionId(conversationId)
         val open = PendingIntent.getActivity(
             context,
             id,
-            Intent(context, MainActivity::class.java)
-                .setAction(ACTION_OPEN_CHAT)
-                .putExtra(EXTRA_CONVERSATION, conversationId)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            openChatIntent(conversationId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_REACTIONS)
+        val title = if (isGroup) conv.title ?: Strings.get(R.string.data_group) else who
+        val text = if (isGroup) {
+            Strings.get(R.string.notif_reaction_group, who, emoji, preview.take(60))
+        } else {
+            Strings.get(R.string.notif_reaction, emoji, preview.take(60))
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL_REACTIONS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
-            .setContentTitle(if (isGroup) conv.title ?: Strings.get(R.string.data_group) else who)
-            .setContentText(
-                if (isGroup) {
-                    Strings.get(R.string.notif_reaction_group, who, emoji, preview.take(60))
-                } else {
-                    Strings.get(R.string.notif_reaction, emoji, preview.take(60))
-                },
-            )
+            .setContentTitle(title)
+            .setContentText(text)
             .setContentIntent(open)
+            .setDeleteIntent(dismissIntent(id))
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setAutoCancel(true)
-            .build()
-        post(id, notification)
+        postMember(id, builder, "$title: $text", conversationId)
     }
 
     private suspend fun contactName(key: String): String =
@@ -438,6 +658,7 @@ class Notifier(
             .setWhen(time)
             .setShowWhen(true)
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setGroup(GROUP_MISSED_CALLS)
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
@@ -472,6 +693,8 @@ class Notifier(
             .setOngoing(true)
             .setShowWhen(false)
             .setSilent(true)
+            // Eigene Gruppe: sonst bündelt Android diese Dauer-Benachrichtigung mit der ersten Chat-Nachricht.
+            .setGroup(GROUP_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
@@ -525,7 +748,25 @@ class Notifier(
         const val ID_INCOMING_CALL = 2
         const val ID_ONGOING_CALL = 3
         const val ID_LIVE_LOCATION = 4
-        private const val ID_HIDDEN_MESSAGES = 5
+        const val ID_MESSAGES_SUMMARY = 5
+        private const val ID_HIDDEN_MESSAGES = 6
+
+        /** Gemeinsame Gruppe der Chats und Reaktionen, sobald mehr als eine offen ist. */
+        const val GROUP_MESSAGES = "eu.threedns.meshup.MESSAGES"
+        private const val GROUP_SERVICE = "eu.threedns.meshup.SERVICE"
+        private const val GROUP_LIVE_LOCATION = "eu.threedns.meshup.LIVE_LOCATION"
+        private const val GROUP_MISSED_CALLS = "eu.threedns.meshup.MISSED_CALLS"
+        private const val GROUP_HIDDEN = "eu.threedns.meshup.HIDDEN"
+        private const val MAX_SUMMARY_LINES = 6
+        private const val SETTLE_MS = 3000L
+
+        /** So lange nach dem Wegwischen warten, bis die Systemoberfläche eine ganze Gruppe entfernt hat. */
+        const val DISMISS_SETTLE_MS = 1000L
+
+        /** Merkmale einer Chat- oder Reaktions-Benachrichtigung (auch nach einem Neustart erkennbar). */
+        private const val EXTRA_MESSAGE_GROUP = "eu.threedns.meshup.MESSAGE_GROUP"
+        private const val EXTRA_SUMMARY_LINE = "eu.threedns.meshup.SUMMARY_LINE"
+        private const val TAG = "Notifier"
         private const val ID_MISSED_BASE = 100_000
 
         private const val REQUEST_CALL_SCREEN = 10
@@ -536,9 +777,14 @@ class Notifier(
         const val ACTION_OPEN_CHAT = "eu.threedns.meshup.OPEN_CHAT"
         const val EXTRA_CONVERSATION = "conversation"
         const val EXTRA_CALL_ID = "call_id"
+        const val EXTRA_NOTIFICATION_ID = "notification_id"
         const val KEY_REPLY = "reply"
 
         private const val BRAND_COLOR = 0xFF0078D4.toInt()
+
+        /** ID der Benachrichtigung eines Chats bzw. der Reaktionen darin. */
+        fun chatId(conversationId: String): Int = conversationId.hashCode()
+        fun reactionId(conversationId: String): Int = ("r:" + conversationId).hashCode()
 
         fun formatDuration(seconds: Int): String {
             val s = seconds.coerceAtLeast(0)

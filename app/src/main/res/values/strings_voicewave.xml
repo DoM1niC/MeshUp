@@ -3,4 +3,10 @@
     <!-- Wellenform der Sprachnachrichten (Bedienungshilfen) -->
     <string name="voicewave_description">Voice message, %1$s. Tap or drag to seek</string>
     <string name="voicewave_speed">Playback speed %1$s</string>
+
+    <!-- Zusammenfassung der Benachrichtigungen, sobald mehrere Chats offen sind -->
+    <plurals name="notif_group_title">
+        <item quantity="one">New messages in %d chat</item>
+        <item quantity="other">New messages in %d chats</item>
+    </plurals>
 </resources>
