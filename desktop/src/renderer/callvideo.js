@@ -213,7 +213,9 @@ const MeshVideoCall = (() => {
         const { changed, keyframe } = this.rate.adapt(now);
         if (changed) this.applyBitrate();
         const key = keyframe || now - this.lastKeyAt >= KEYFRAME_INTERVAL_MS;
-        const input = new VideoFrame(frame, { visibleRect: size.rect, timestamp: Math.round((now - this.started) * 1000) });
+        // Anzeigegröße ausdrücklich: Liefert die Aufnahme verkleinert (Anzeige kleiner als der sichtbare
+        // Bereich, z. B. 480×360 aus 640×480), scheitert Chromium sonst beim Ausschnitt.
+        const input = new VideoFrame(frame, { visibleRect: size.rect, displayWidth: size.width, displayHeight: size.height, timestamp: Math.round((now - this.started) * 1000) });
         try {
           encoder.encode(input, { keyFrame: key });
         } finally {
