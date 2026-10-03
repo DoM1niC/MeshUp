@@ -289,9 +289,16 @@ object AccountBackup {
     /**
      * Entschlüsselt die Datei und bereitet alles für dieses Gerät vor. Danach muss die App neu
      * starten ([applyPending] übernimmt den Rest). Liefert das Manifest des Kontos.
-     * [onProgress] bekommt die ausgepackten Bytes.
+     * [onManifest] kommt, sobald Passwort und Manifest geprüft sind (Name, Größe für den
+     * Fortschritt); [onProgress] bekommt die ausgepackten Bytes.
      */
-    suspend fun stageImport(container: AppContainer, input: InputStream, password: CharArray, onProgress: (Long) -> Unit): Manifest =
+    suspend fun stageImport(
+        container: AppContainer,
+        input: InputStream,
+        password: CharArray,
+        onManifest: (Manifest) -> Unit = {},
+        onProgress: (Long) -> Unit,
+    ): Manifest =
         withContext(Dispatchers.IO) {
             val context = container.app
             val base = restoreDir(context).apply { deleteRecursively() }
@@ -309,7 +316,10 @@ object AccountBackup {
                         val name = entry.name
                         if (entry.isDirectory) continue
                         when {
-                            name == "manifest.json" -> manifest = json.decodeFromString(Manifest.serializer(), zip.readBytes().decodeToString()).also { checkManifest(context, it) }
+                            name == "manifest.json" -> manifest = json.decodeFromString(Manifest.serializer(), zip.readBytes().decodeToString()).also {
+                                checkManifest(context, it)
+                                onManifest(it)
+                            }
                             name == "keys/identity.key" -> identity = zip.readBytes()
                             name == "keys/pseudonyms.json" ->
                                 pseudonyms = json.decodeFromString(ListSerializer(Pseudonym.serializer()), zip.readBytes().decodeToString())
@@ -323,7 +333,7 @@ object AccountBackup {
                     }
                     // Bis zum Ende lesen: erst das letzte Stück beweist, dass nichts fehlt.
                     val buf = ByteArray(BUFFER)
-                    while (plain.read(buf) >= 0) Unit
+                    while (plain.read(buf) >= 0) continue
                 }
                 val m = manifest ?: throw incomplete(R.string.data_backup_no_manifest)
                 val key = identity ?: throw incomplete(R.string.data_backup_no_key)
@@ -427,7 +437,7 @@ object AccountBackup {
                         runCatching {
                             sql.execSQL(
                                 "UPDATE $table SET $column = ? || substr($column, ?) WHERE substr($column, 1, ?) = ?",
-                                arrayOf(new, old.length + 1, old.length, old),
+                                arrayOf<Any>(new, old.length + 1, old.length, old),
                             )
                         }
                     }

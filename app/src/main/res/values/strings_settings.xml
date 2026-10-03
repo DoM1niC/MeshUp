@@ -22,7 +22,7 @@
     <string name="settings_linked_devices">Linked devices</string>
     <string name="settings_linked_devices_summary">Use MeshUp on your computer</string>
     <string name="settings_chats">Chats</string>
-    <string name="settings_chats_summary">Input, media upload quality</string>
+    <string name="settings_chats_summary">Input, media quality, chat backup</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_appearance_summary">Theme: light, dark or system default</string>
     <string name="settings_notifications">Notifications</string>
@@ -232,22 +232,9 @@
     <string name="settings_transfer_restore_info">Replaces the account on this device with the one from the file – including all chats.</string>
     <string name="settings_transfer_choose_file">Choose file…</string>
     <string name="settings_transfer_security_info">Encrypted with Argon2id and ChaCha20-Poly1305. The file only leaves your device if you copy it yourself – by cable, cloud or Nearby Share.</string>
-    <string name="settings_transfer_file_password">Account file password</string>
-    <!-- %1$s = bisher gelesene Größe -->
-    <string name="settings_transfer_decrypting">Decrypting… %1$s</string>
-    <string name="settings_transfer_replace_warning">This will replace the account on this device.</string>
-    <string name="settings_transfer_restore_failed">Restore failed</string>
     <string name="settings_transfer_exported_title">Account exported</string>
     <!-- %1$s = Dateigröße -->
-    <string name="settings_transfer_exported_text">The file (%1$s) has been saved. On the new device: install MeshUp, choose “Restore account from another device” at startup, open the file and enter the password.\n\nDon\'t use MeshUp on this device afterwards – otherwise messages will only arrive on one of the two.</string>
-    <string name="settings_transfer_ready_title">Account ready</string>
-    <!-- %1$s = Profilname, %2$s = Datum der Kontodatei -->
-    <string name="settings_transfer_ready_text">The account of “%1$s” from %2$s will be restored. MeshUp will restart to do this.</string>
-    <!-- Ohne Profilnamen; %1$s = Datum der Kontodatei -->
-    <string name="settings_transfer_ready_text_own">Your account from %1$s will be restored. MeshUp will restart to do this.</string>
-    <!-- Datumsformat (SimpleDateFormat) für das Datum der Kontodatei -->
-    <string name="settings_transfer_date_pattern">MMMM d, yyyy, HH:mm</string>
-    <string name="settings_transfer_restart">Restart</string>
+    <string name="settings_transfer_exported_text">The file (%1$s) has been saved. On the new device: install MeshUp, choose “Restore from backup” at startup, open the file and enter the password.\n\nDon\'t use MeshUp on this device afterwards – otherwise messages will only arrive on one of the two.</string>
     <string name="settings_transfer_hide_password">Hide</string>
     <string name="settings_transfer_show_password">Show</string>
 
@@ -323,7 +310,7 @@
     <string name="onboarding_welcome_text">Chat, voice messages and calls — directly from device to device over Wi-Fi and Bluetooth. No server, no account, no phone number needed. If someone is out of range, other MeshUp devices pass your encrypted message along.</string>
     <string name="onboarding_encryption">End-to-end encrypted with the Noise protocol</string>
     <string name="onboarding_start">Let\'s go</string>
-    <string name="onboarding_restore">Restore account from another device</string>
+    <string name="onboarding_restore">Restore from backup</string>
     <string name="onboarding_profile_title">Profile</string>
     <string name="onboarding_profile_text">Enter your name and optionally choose a profile photo. You can set a banner later in Settings.</string>
     <string name="onboarding_profile_photo">Choose profile photo</string>

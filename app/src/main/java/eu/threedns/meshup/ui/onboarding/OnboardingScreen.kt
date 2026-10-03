@@ -158,8 +158,9 @@ private fun Welcome(onNext: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.onboarding_start), fontSize = 16.sp) }
         val nav = eu.threedns.meshup.ui.nav.LocalNavigator.current
+        // Backup oder Kontodatei vom alten Gerät – beides dasselbe Format.
         androidx.compose.material3.TextButton(
-            onClick = { nav.open(eu.threedns.meshup.ui.nav.AccountTransfer(restoreOnly = true)) },
+            onClick = { nav.open(eu.threedns.meshup.ui.nav.Backup(restoreOnly = true)) },
             modifier = Modifier.padding(top = 8.dp),
         ) { Text(stringResource(R.string.onboarding_restore)) }
     }

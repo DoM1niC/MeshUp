@@ -85,6 +85,10 @@ data class SettingsPage(val page: String) : NavKey
 @Serializable
 data class AccountTransfer(val restoreOnly: Boolean = false) : NavKey
 
+/** „Chat-Backup“: sichern, automatisch sichern, wiederherstellen; [restoreOnly] beim Einrichten. */
+@Serializable
+data class Backup(val restoreOnly: Boolean = false) : NavKey
+
 /** „Medien, Links und Doks" eines Chats. */
 @Serializable
 data class MediaGallery(val conversationId: String, val title: String) : NavKey

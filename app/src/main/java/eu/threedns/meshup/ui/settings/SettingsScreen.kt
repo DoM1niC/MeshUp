@@ -108,6 +108,7 @@ import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 import androidx.core.net.toUri
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.CloudUpload
 import eu.threedns.meshup.ui.nav.LinkedDevices
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -286,7 +287,9 @@ private fun AccountPage(snackbar: SnackbarHostState) {
 @Composable
 private fun ChatsPage() {
     val container = LocalContainer.current
+    val nav = LocalNavigator.current
     val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val backup by container.backups.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var qualityDialog by remember { mutableStateOf(false) }
     Header(stringResource(R.string.settings_chats_input))
@@ -302,6 +305,10 @@ private fun ChatsPage() {
             mediaQualityLabel(MediaQuality.entries.getOrNull(settings.mediaQuality) ?: MediaQuality.MEDIUM),
         ),
     ) { qualityDialog = true }
+    Header(stringResource(R.string.backup_settings_header))
+    ClickRow(Icons.Outlined.CloudUpload, stringResource(R.string.backup_settings_row), lastBackupText(backup)) {
+        nav.open(eu.threedns.meshup.ui.nav.Backup())
+    }
     if (qualityDialog) {
         ChoiceDialog(
             stringResource(R.string.settings_media_quality_dialog),

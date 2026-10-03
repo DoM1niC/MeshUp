@@ -22,7 +22,7 @@
     <string name="settings_linked_devices">Verknüpfte Geräte</string>
     <string name="settings_linked_devices_summary">MeshUp am Computer nutzen</string>
     <string name="settings_chats">Chats</string>
-    <string name="settings_chats_summary">Eingabe, Medienqualität beim Senden</string>
+    <string name="settings_chats_summary">Eingabe, Medienqualität, Chat-Backup</string>
     <string name="settings_appearance">Darstellung</string>
     <string name="settings_appearance_summary">App-Design: Hell, Dunkel oder wie das System</string>
     <string name="settings_notifications">Benachrichtigungen</string>
@@ -232,22 +232,9 @@
     <string name="settings_transfer_restore_info">Ersetzt das Konto auf diesem Gerät durch das aus der Datei – mit allen Chats.</string>
     <string name="settings_transfer_choose_file">Datei wählen …</string>
     <string name="settings_transfer_security_info">Verschlüsselt mit Argon2id und ChaCha20-Poly1305. Die Datei verlässt dein Gerät nur, wenn du sie selbst kopierst – per Kabel, Cloud oder Nearby Share.</string>
-    <string name="settings_transfer_file_password">Passwort der Kontodatei</string>
-    <!-- %1$s = bisher gelesene Größe -->
-    <string name="settings_transfer_decrypting">Wird entschlüsselt … %1$s</string>
-    <string name="settings_transfer_replace_warning">Das Konto auf diesem Gerät wird dabei ersetzt.</string>
-    <string name="settings_transfer_restore_failed">Wiederherstellen fehlgeschlagen</string>
     <string name="settings_transfer_exported_title">Konto exportiert</string>
     <!-- %1$s = Dateigröße -->
-    <string name="settings_transfer_exported_text">Die Datei (%1$s) ist gespeichert. Auf dem neuen Gerät: MeshUp installieren, beim Start „Konto wiederherstellen“ wählen, Datei öffnen und das Passwort eingeben.\n\nNutze MeshUp danach nicht mehr auf diesem Gerät – sonst kommen Nachrichten nur auf einem der beiden an.</string>
-    <string name="settings_transfer_ready_title">Konto bereit</string>
-    <!-- %1$s = Profilname, %2$s = Datum der Kontodatei -->
-    <string name="settings_transfer_ready_text">Das Konto von „%1$s“ vom %2$s wird übernommen. MeshUp startet dafür neu.</string>
-    <!-- Ohne Profilnamen; %1$s = Datum der Kontodatei -->
-    <string name="settings_transfer_ready_text_own">Das Konto von „dir“ vom %1$s wird übernommen. MeshUp startet dafür neu.</string>
-    <!-- Datumsformat (SimpleDateFormat) für das Datum der Kontodatei -->
-    <string name="settings_transfer_date_pattern">d. MMMM yyyy, HH:mm</string>
-    <string name="settings_transfer_restart">Neu starten</string>
+    <string name="settings_transfer_exported_text">Die Datei (%1$s) ist gespeichert. Auf dem neuen Gerät: MeshUp installieren, beim Start „Aus Backup wiederherstellen“ wählen, Datei öffnen und das Passwort eingeben.\n\nNutze MeshUp danach nicht mehr auf diesem Gerät – sonst kommen Nachrichten nur auf einem der beiden an.</string>
     <string name="settings_transfer_hide_password">Verbergen</string>
     <string name="settings_transfer_show_password">Anzeigen</string>
 
@@ -323,7 +310,7 @@
     <string name="onboarding_welcome_text">Chatten, Sprachnachrichten und Anrufe — direkt von Gerät zu Gerät über WLAN und Bluetooth. Kein Server, kein Konto, keine Telefonnummer nötig. Wenn jemand nicht in Reichweite ist, tragen andere MeshUp-Geräte deine verschlüsselte Nachricht weiter.</string>
     <string name="onboarding_encryption">Ende-zu-Ende-verschlüsselt mit dem Noise-Protokoll</string>
     <string name="onboarding_start">Los geht\'s</string>
-    <string name="onboarding_restore">Konto von einem anderen Gerät wiederherstellen</string>
+    <string name="onboarding_restore">Aus Backup wiederherstellen</string>
     <string name="onboarding_profile_title">Profil</string>
     <string name="onboarding_profile_text">Gib deinen Namen ein und wähle optional ein Profilbild. Ein Banner kannst du später in den Einstellungen festlegen.</string>
     <string name="onboarding_profile_photo">Profilbild wählen</string>

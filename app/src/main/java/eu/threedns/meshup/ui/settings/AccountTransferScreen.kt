@@ -1,12 +1,9 @@
 package eu.threedns.meshup.ui.settings
 
-import android.content.Context
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +25,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhonelinkSetup
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -102,11 +98,8 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
         size = withContext(Dispatchers.IO) { AccountBackup.estimateSize(context, includeMedia) }
     }
 
-    var importUri by remember { mutableStateOf<Uri?>(null) }
-    var importPassword by remember { mutableStateOf("") }
-    var importing by remember { mutableStateOf<Long?>(null) }
-    var importError by remember { mutableStateOf<String?>(null) }
-    var restored by remember { mutableStateOf<AccountBackup.Manifest?>(null) }
+    // Wiederherstellen wie auf der Backup-Seite (gleiches Dateiformat).
+    val restore = rememberRestoreFlow(confirmReplace = !restoreOnly)
 
     val createFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -130,37 +123,6 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
             progress = null
         }
     }
-    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            importUri = uri
-            importPassword = ""
-            importError = null
-        }
-    }
-
-    val restoreFailed = stringResource(R.string.settings_transfer_restore_failed)
-    fun restore(uri: Uri) {
-        val secret = importPassword.toCharArray()
-        importing = 0L
-        importError = null
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)!!.use { input ->
-                        AccountBackup.stageImport(container, input, secret) { n -> importing = n }
-                    }
-                }
-            }.onSuccess {
-                importUri = null
-                restored = it
-            }.onFailure {
-                importError = it.message ?: restoreFailed
-            }
-            secret.fill(' ')
-            importing = null
-        }
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -252,8 +214,8 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
             )
             OutlinedButton(
-                onClick = { openFile.launch(arrayOf("*/*")) },
-                enabled = importing == null,
+                onClick = { restore.start() },
+                enabled = !restore.busy,
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).height(48.dp),
             ) { Text(stringResource(R.string.settings_transfer_choose_file)) }
@@ -269,61 +231,12 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
         }
     }
 
-    importUri?.let { uri ->
-        AlertDialog(
-            onDismissRequest = { if (importing == null) importUri = null },
-            title = { Text(stringResource(R.string.settings_transfer_file_password)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = importPassword,
-                        onValueChange = { importPassword = it },
-                        label = { Text(stringResource(R.string.settings_transfer_password)) },
-                        singleLine = true,
-                        enabled = importing == null,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    )
-                    importing?.let { Text(stringResource(R.string.settings_transfer_decrypting, Format.bytes(it)), style = MaterialTheme.typography.bodySmall) }
-                    importError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    if (!restoreOnly) {
-                        Row(verticalAlignment = Alignment.Top) {
-                            Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings_transfer_replace_warning), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { restore(uri) }, enabled = importing == null && importPassword.isNotEmpty()) { Text(stringResource(R.string.settings_transfer_restore)) }
-            },
-            dismissButton = { TextButton(onClick = { importUri = null }, enabled = importing == null) { Text(stringResource(R.string.settings_cancel)) } },
-        )
-    }
     exported?.let { bytes ->
         AlertDialog(
             onDismissRequest = { exported = null },
             title = { Text(stringResource(R.string.settings_transfer_exported_title)) },
             text = { Text(stringResource(R.string.settings_transfer_exported_text, Format.bytes(bytes))) },
             confirmButton = { TextButton(onClick = { exported = null }) { Text(stringResource(R.string.settings_ok)) } },
-        )
-    }
-    restored?.let { manifest ->
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.settings_transfer_ready_title)) },
-            text = {
-                val date = SimpleDateFormat(stringResource(R.string.settings_transfer_date_pattern), Locale.getDefault()).format(Date(manifest.createdAt))
-                Text(
-                    if (manifest.name.isBlank()) {
-                        stringResource(R.string.settings_transfer_ready_text_own, date)
-                    } else {
-                        stringResource(R.string.settings_transfer_ready_text, manifest.name, date)
-                    },
-                )
-            },
-            confirmButton = { TextButton(onClick = { restartApp(context) }) { Text(stringResource(R.string.settings_transfer_restart)) } },
         )
     }
 }
@@ -356,6 +269,3 @@ private fun PasswordField(label: String, value: String, show: Boolean, onToggle:
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
     )
 }
-
-/** Startet die App neu, damit das vorbereitete Konto beim Start übernommen wird. */
-private fun restartApp(context: Context) = eu.threedns.meshup.RestartActivity.restart(context)

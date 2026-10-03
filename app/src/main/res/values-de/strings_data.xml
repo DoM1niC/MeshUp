@@ -85,8 +85,7 @@
     <string name="data_progress_compressing_video">Video wird komprimiert</string>
     <string name="data_progress_compress_failed">Komprimieren nicht möglich — sende Original</string>
 
-    <!-- Konto übertragen -->
-    <string name="data_backup_wrong_password">Falsches Passwort oder keine MeshUp-Kontodatei</string>
+    <!-- Konto übertragen und Backup -->
     <string name="data_backup_invalid_entry">Ungültiger Eintrag %1$s</string>
     <string name="data_backup_no_manifest">Datei unvollständig (kein Manifest)</string>
     <string name="data_backup_no_key">Datei unvollständig (kein Schlüssel)</string>
@@ -94,9 +93,7 @@
     <string name="data_backup_newer_version_update">Die Datei stammt aus einer neueren MeshUp-Version – bitte erst aktualisieren</string>
     <string name="data_backup_key_mismatch">Schlüssel passt nicht zum Konto</string>
     <string name="data_backup_no_database">Datei unvollständig (keine Datenbank)</string>
-    <string name="data_backup_not_account_file">Keine MeshUp-Kontodatei</string>
     <string name="data_backup_invalid_file">Ungültige Datei</string>
-    <string name="data_backup_incomplete">Datei unvollständig</string>
     <string name="data_backup_truncated">Datei unvollständig – wurde sie ganz kopiert?</string>
 
     <!-- Benachrichtigungskanäle -->
