@@ -161,6 +161,13 @@ Prüfsummen.
   ungenaue Messungen fallen weg; beim Live-Teilen GPS nur in Bewegung, sonst WLAN/Mobilfunk
 - Kartenvorschau in der Blase und Vollbildkarte (OpenStreetMap, osmdroid), „In Karten-App
   öffnen"; Standort direkt über Android, ohne Google-Dienste
+- **Live-Standort anfragen** (Einzelchats) über das Chat-Menü oder die Standortwahl: „Du hast um
+  den Live-Standort gebeten“ mit Stand – wartet, geteilt, abgelehnt oder nach 24 Stunden abgelaufen;
+  je Chat höchstens eine offene Anfrage. Das Gegenüber sieht „Anna möchte deinen Live-Standort
+  sehen“ mit **Teilen** (15 Minuten, 1 oder 8 Stunden) und **Ablehnen**, die Benachrichtigung
+  „📍 bittet um deinen Live-Standort“ – mit erteilter Standortberechtigung gleich mit „Teilen ·
+  1 Stunde“. Ältere Versionen bekommen einen Text mit dem Weg zum Teilen; teilen sie von Hand,
+  gilt die Anfrage als erledigt
 
 **Anrufe**
 - Sprachanrufe direkt über die verschlüsselte Verbindung (16-kHz-ADPCM, ~8 KB/s) – auch
@@ -570,7 +577,10 @@ und `-t image/jpeg`). Die App-Shortcuts zeigt `adb shell cmd shortcut get-shortc
   Mediensammlungen besser von Hand sichern. Über Cloud-Apps landet die Datei (verschlüsselt)
   bei deren Anbieter.
 - **Live-Standort** läuft als Vordergrunddienst mit der Berechtigung „während der Nutzung";
-  nach einem Neustart des Geräts nimmt die App ihn beim nächsten Öffnen wieder auf.
+  nach einem Neustart des Geräts nimmt die App ihn beim nächsten Öffnen wieder auf. Auf eine
+  Anfrage teilen geht in der App und über „Teilen“ in der Benachrichtigung (startet der Dienst
+  durch Antippen einer Benachrichtigung, darf er den Standort nutzen); vom Computer aus nur bei
+  offener App, sonst bestätigt man auf dem Handy. Hintergrund-Standort fragt MeshUp nicht an.
 - **Android 17:** Der Zugriff aufs lokale Netz ist eine eigene Berechtigung
   (`ACCESS_LOCAL_NETWORK`); die App fragt sie beim Start und im Tab „In der Nähe" an.
 - **Bluetooth-LE-L2CAP** verhält sich je nach Hersteller unterschiedlich; WLAN ist der

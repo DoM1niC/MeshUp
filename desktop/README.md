@@ -41,6 +41,11 @@ Was geht:
   Stufe 6 mit Laufzeit („Endet“, die Blase sperrt sich zum Ende nach der Uhr des Computers) und
   „Umfrage beenden“ für eigene (Menü der Nachricht, Details); danach „Endergebnis“
 - Kartenausschnitt bei Standorten (vom Handy, wenn dort erlaubt)
+- **Live-Standort anfragen** (Handy ab Stufe 7): Blasen „Du hast um den Live-Standort gebeten“ bzw.
+  „Anna möchte deinen Live-Standort sehen“ mit Stand (wartet, geteilt, abgelehnt, abgelaufen – nach der
+  Uhr des Computers); anfragen im Anhang-Menü (Einzelchats), ablehnen und teilen mit Dauer wie in der App.
+  Den Standort erlaubt Android dem Handy nur bei offener App – sonst steht „Auf dem Handy bestätigen“ da,
+  und das Handy zeigt eine Benachrichtigung mit „Teilen“
 - Chatinfo rechts (Kontakt, Gruppe mit Mitgliedern und Admin-Aktionen), Suche im Chat und über
   alle Chats, stummschalten, anheften, Favoriten, selbstlöschende Nachrichten, leeren, löschen,
   blockieren, Gruppe verlassen
@@ -247,6 +252,7 @@ node tools/phone-sim.js '<Link>' --sos     # … das nach 2 s einen Notruf melde
 node tools/sos-e2e.js --shots /tmp/shots   # Notrufe Ende zu Ende (Ports 47515 und 9373)
 node tools/video-e2e.js --shots build-test/shots  # Videos im Chat Ende zu Ende (Videos aus ffmpeg)
 node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # Umfragen: verwerfen?, Details live, Laufzeit, beenden (Ports 47545, 9403)
+node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # Live-Standort anfragen: teilen, auf dem Handy bestätigen, ablehnen, Ablauf, ältere App (Ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
@@ -328,7 +334,9 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     dann fragt der Computer nach einer Sekunde wieder)
   - Schreiben: `send`, `react`, `read`, `played` (Sprachnachricht hier abgespielt), `typing`,
     `edit`, `delete`, `forward`, `retry`, `poll` (ab Stufe 6 mit `endsAt`), `vote`, `pollClose`
-    (eigene Umfrage beenden, Stufe 6), `chatSet` (anheften, stumm, Favorit,
+    (eigene Umfrage beenden, Stufe 6), `locationRequest`, `locationDecline` und `locationShare
+    {message, duration}` (Bitte um den Live-Standort, Stufe 7; Antwort `started` oder `confirmOnPhone`),
+    `chatSet` (anheften, stumm, Favorit,
     Selbstlöschen), `clearChat`, `deleteChat`, `block`, `startChat`, `createGroup`, `group`
     (umbenennen, hinzufügen, entfernen, Admin, verlassen), `broadcast` (Broadcast-Liste anlegen,
     umbenennen, Empfänger hinzufügen und entfernen, löschen), `download` (Datei aufs Handy laden)
@@ -397,7 +405,8 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   1 Chats lesen und schreiben, 2 Fotos, Videos, Dateien, Sprachnachrichten, Umfragen, Bearbeiten,
   Chats verwalten, Gruppen, Kontakte, Suche, Status, 3 Anrufe (`calls`), 4 Fehlercodes, Absage,
   Weckruf-Adresse, Lebenszeichen, 5 Broadcast-Listen (`broadcast`), 6 Umfragen mit Laufzeit und
-  beenden (`poll` mit `endsAt`, `pollClose`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
+  beenden (`poll` mit `endsAt`, `pollClose`), 7 Bitte um den Live-Standort (`locationRequest`,
+  `locationShare`, `locationDecline`, Blasen der Art 8). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
   einmal mit einer Suche ohne Text nach (Stufe 2) – „Unbekannte Anfrage“ heißt Stufe 1. Ist die App
   auf dem Handy für eine Funktion zu alt, sagt das der Hinweis oben in der Chatliste (mit Version
   und Link zur Nightly), die Knöpfe sind gesperrt, und statt „Unbekannte Anfrage“ heißt es „Dafür
