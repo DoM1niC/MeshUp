@@ -113,7 +113,7 @@ internal class DesktopCalls(
                 calls.moveMedia(null)
             }
             "callMute" -> calls.setMuted(request.bool("muted") == true)
-            "callCamera" -> devices[session]?.let { calls.setDeviceCamera(it, request.bool("on") == true) }
+            "callCamera" -> devices[session]?.let { calls.setDeviceCamera(it, request.bool("on") == true, request.bool("screen") == true) }
             "callSignal" -> devices[session]?.let { calls.deviceSignal(it, request.int("type") ?: 0, request.str("to")) }
             else -> fail(R.string.desktop_error_unknown_request)
         }
@@ -189,6 +189,7 @@ internal class DesktopCalls(
             "device" to (if (s.device != null) "desktop" else "phone"),
             "here" to here,
             "cameraOn" to s.cameraOn,
+            "screenSharing" to s.screenSharing,
             "remoteCamera" to s.remoteCameraOn,
             "remotePaused" to s.remotePaused,
             "transport" to s.transport?.label,

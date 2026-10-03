@@ -450,6 +450,8 @@ class CallManager(
             if (s.group) audioTargets.forEach { engine.sendCallSignal(it, off) } else engine.sendCallSignal(s.peerKey, off)
         }
         cameraAnnounced = null
+        // Ein geteilter Bildschirm endet mit dem Gerätewechsel (der Sender wird neu angelegt).
+        screenGrant = null
         mediaDevice = device
         Log.i(TAG, "Ton und Bild jetzt auf " + (device?.name ?: "dem Handy"))
         if (device != null) {
@@ -460,9 +462,9 @@ class CallManager(
             routeJob?.cancel()
             router.stop()
             screenLock.release()
-            _state.update { it?.copy(device = device.name) }
+            _state.update { it?.copy(device = device.name, screenSharing = false) }
         } else {
-            _state.update { it?.copy(device = null) }
+            _state.update { it?.copy(device = null, screenSharing = false) }
             startRouting()
             if (s.connectedAt != null) startLocalAudio()
             if (s.video) {
@@ -516,12 +518,15 @@ class CallManager(
         }
     }
 
-    /** Kamera des Computers an/aus → VIDEO_ON/VIDEO_OFF an die Gegenseite. */
-    fun setDeviceCamera(device: CallMediaDevice, on: Boolean) {
+    /**
+     * Bild des Computers an/aus → VIDEO_ON/VIDEO_OFF an die Gegenseite; [screen] = er teilt seinen
+     * Bildschirm statt der Kamera.
+     */
+    fun setDeviceCamera(device: CallMediaDevice, on: Boolean, screen: Boolean = false) {
         if (mediaDevice !== device) return
         val s = _state.value ?: return
         if (!s.video) return
-        _state.update { it?.copy(cameraOn = on) }
+        _state.update { it?.copy(cameraOn = on && !screen, screenSharing = on && screen) }
         if (s.connectedAt != null && cameraAnnounced != on) {
             cameraAnnounced = on
             val type = if (on) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF
@@ -1413,7 +1418,7 @@ class CallManager(
     // ---------------------------------------------------------------- Bildschirm teilen
 
     /** Läuft gerade eine Bildschirmaufnahme bzw. soll eine starten? (Vordergrunddienst-Typ mediaProjection.) */
-    fun screenCaptureWanted(): Boolean = screenGrant != null || _state.value?.screenSharing == true
+    fun screenCaptureWanted(): Boolean = screenGrant != null || (mediaDevice == null && _state.value?.screenSharing == true)
 
     /**
      * Einwilligung zum Bildschirm teilen liegt vor ([resultCode]/[data] aus dem System-Dialog). Ab Android 14
