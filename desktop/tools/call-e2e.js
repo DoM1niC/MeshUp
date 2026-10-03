@@ -206,7 +206,8 @@ function streamAudio(phone, key, freq, amplitude) {
 
 /**
  * Bild der Gegenseite vom Handy: 24 Bilder pro Sekunde, jedes Fragment einzeln, Nummern laufen über
- * alle Ströme eines Anrufs weiter. skip(n) lässt die nächsten n Bilder aus (Lücke).
+ * alle Ströme eines Anrufs weiter. skip(n) lässt die nächsten n Bilder aus (Lücke) – und ein direkt
+ * folgendes Schlüsselbild auch, sonst wäre die Lücke gleich wieder geheilt und niemand fragte nach.
  */
 function streamVideo(phone, key, frames, { rotation = 90, from = 0 } = {}) {
   const started = Date.now();
@@ -217,6 +218,7 @@ function streamVideo(phone, key, frames, { rotation = 90, from = 0 } = {}) {
     for (; n <= due; n++) {
       if (skipping > 0) {
         skipping--;
+        if (skipping === 0 && frames[(n + 1) % frames.length].keyframe) skipping++;
         continue;
       }
       const f = frames[n % frames.length];
