@@ -1,6 +1,5 @@
 package eu.threedns.meshup.ui.chat
 
-import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -76,6 +75,7 @@ import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.files.P2PDataSource
 import eu.threedns.meshup.files.TransferInfo
 import eu.threedns.meshup.ui.components.Format
@@ -84,6 +84,7 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Symbol für „Einmal ansehen“ wie bei WhatsApp: eine Eins im Kreis; geöffnet mit gestricheltem Kreis.
@@ -245,7 +246,7 @@ fun ViewOnceViewer(message: MessageEntity, title: String, file: FileStatus?, onC
 @Composable
 private fun ViewOncePhoto(path: String?) {
     val image by produceState<ImageBitmap?>(null, path) {
-        value = path?.let { p -> withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(p)?.asImageBitmap() }.getOrNull() } }
+        value = path?.let { p -> withContext(Dispatchers.IO) { runCatching { OrientedImages.decode(File(p))?.asImageBitmap() }.getOrNull() } }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val bitmap = image

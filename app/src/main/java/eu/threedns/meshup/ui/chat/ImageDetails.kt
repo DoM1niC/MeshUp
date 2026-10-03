@@ -1,9 +1,9 @@
 package eu.threedns.meshup.ui.chat
 
-import android.graphics.BitmapFactory
 import androidx.annotation.StringRes
 import androidx.exifinterface.media.ExifInterface
 import eu.threedns.meshup.R
+import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.util.Strings
 import java.io.File
@@ -54,12 +54,12 @@ fun readImageDetails(path: String): ImageDetails {
         add(R.string.chat_exif_copyright, exif.getAttribute(ExifInterface.TAG_COPYRIGHT))
         add(R.string.chat_exif_description, exif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION))
     }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    runCatching { BitmapFactory.decodeFile(path, bounds) }
+    // Auflösung wie angezeigt: ein gedrehtes Hochformat ist 3000 × 4000, nicht 4000 × 3000.
+    val header = runCatching { OrientedImages.header(f) }.getOrNull()
     val fileRows = buildList {
-        if (bounds.outWidth > 0) add(Strings.get(R.string.chat_exif_resolution) to ExifFormat.resolution(bounds.outWidth, bounds.outHeight))
+        if (header != null) add(Strings.get(R.string.chat_exif_resolution) to ExifFormat.resolution(header.width, header.height))
         if (f.exists()) add(Strings.get(R.string.chat_exif_file_size) to Format.bytes(f.length()))
-        bounds.outMimeType?.let { add(Strings.get(R.string.chat_exif_format) to it.removePrefix("image/").uppercase()) }
+        header?.mimeType?.let { add(Strings.get(R.string.chat_exif_format) to it.removePrefix("image/").uppercase()) }
     }
     val latLong = exif?.latLong?.takeIf { it.size == 2 && !(it[0] == 0.0 && it[1] == 0.0) }
     return ImageDetails(

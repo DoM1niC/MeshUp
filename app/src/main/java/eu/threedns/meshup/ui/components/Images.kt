@@ -1,6 +1,5 @@
 package eu.threedns.meshup.ui.components
 
-import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,11 +28,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
-/** Kleiner Bild-Cache für lokale Dateien — Avatare, Banner, Fotos im Chat. */
+/**
+ * Kleiner Bild-Cache für lokale Dateien — Avatare, Banner, Fotos im Chat, Vollbild. Richtig gedreht: Als Datei bzw. im
+ * Original empfangene Fotos tragen ihre Drehung oft nur als EXIF-Orientierung oder im HEIF-Container ([OrientedImages]).
+ */
 object ImageCache {
     private val cache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
@@ -45,14 +49,9 @@ object ImageCache {
         val key = "$path@$maxPx"
         cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            runCatching {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(path, bounds)
-                if (bounds.outWidth <= 0) return@runCatching null
-                var sample = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
-                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
-            }.getOrNull()?.also { cache.put(key, it) }
+            // Nur in Zweierpotenzen verkleinert: Die lange Seite bleibt mindestens maxPx – Reserve fürs Zoomen.
+            runCatching { OrientedImages.decode(File(path), maxPx, sampleOnly = true)?.asImageBitmap() }
+                .getOrNull()?.also { cache.put(key, it) }
         }
     }
 }
