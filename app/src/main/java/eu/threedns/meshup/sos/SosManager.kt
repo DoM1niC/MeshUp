@@ -136,7 +136,9 @@ class SosManager(
         val a = dao.activeOwn() ?: return@withLock false
         val now = System.currentTimeMillis()
         val moved = a.copy(latitude = lat, longitude = lon, accuracy = accuracy, locatedAt = now, updatedAt = now)
-        if (!force && now - lastSent < MIN_UPDATE_MS) {
+        // Der erste Standort ist der wichtigste: sofort, auch kurz nach dem Auslösen.
+        val first = a.latitude == null
+        if (!force && !first && now - lastSent < MIN_UPDATE_MS) {
             dao.upsert(moved)
             return@withLock true
         }
@@ -347,10 +349,11 @@ class SosManager(
                 notifications.alarm(alert)
                 if (contact != null) chatNote(senderKey, Strings.get(R.string.sos_chat_started, name))
             }
-            ended && (existing == null || existing.endedAt == 0L) -> {
+            // Nur das Ende eines Notrufs, den man gesehen hat, ist eine Nachricht wert.
+            ended && existing != null && existing.endedAt == 0L -> {
                 Log.i(TAG, "Notruf ${id.take(8)} beendet")
                 notifications.ended(alert)
-                if (contact != null && existing != null) chatNote(senderKey, Strings.get(R.string.sos_chat_ended, name))
+                if (contact != null) chatNote(senderKey, Strings.get(R.string.sos_chat_ended, name))
             }
             // Laufender Notruf mit neuem Stand: Benachrichtigung still auffrischen, solange noch niemand reagiert hat.
             !ended && alert.seenAt == 0L -> notifications.alarm(alert, update = true)

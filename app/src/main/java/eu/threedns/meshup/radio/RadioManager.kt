@@ -320,26 +320,32 @@ class RadioManager(
     }
 
     private suspend fun startIncoming(peerKey: String, chatId: String, signal: RadioSignal) {
-        val play = shouldPlay(chatId)
+        val play = shouldPlay(peerKey, chatId)
         val info = Incoming(signal.txId, chatId, peerKey, signal.messageId?.take(64), play)
         synchronized(lock) {
             incoming[signal.txId] = info
             while (incoming.size > MAX_INCOMING) incoming.remove(incoming.keys.first())
         }
-        val name = nameOf(peerKey, chatId)
-        setState(chatId) { it.copy(speaker = peerKey, speakerName = name, audible = play) }
+        // Erst abspielen, dann den Namen suchen – sonst gingen die ersten Tonpakete verloren.
         if (play) {
             audio.startPlayback(peerKey)
             audio.chirp(start = true)
-            if (activeConversation.value != chatId) showNotification(chatId, name)
         }
+        setState(chatId) { it.copy(speaker = peerKey, speakerName = it.speakerName.takeIf { _ -> it.speaker == peerKey }, audible = play) }
+        val name = nameOf(peerKey, chatId)
+        setState(chatId) { if (it.speaker == peerKey) it.copy(speakerName = name) else it }
+        if (play && activeConversation.value != chatId) showNotification(chatId, name)
         ensureTicker()
         Log.i(TAG, "Funk von ${peerKey.take(8)} in ${chatId.take(8)}" + if (play) "" else " (nicht abgespielt)")
     }
 
-    /** Abspielen? Nicht im Anruf, nicht beim eigenen Senden, nur eins zugleich; Chat offen oder im Hintergrund erlaubt. */
-    private fun shouldPlay(chatId: String): Boolean {
-        if (calls.state.value != null || outgoing != null || audio.playingSender != null) return false
+    /**
+     * Abspielen? Nicht im Anruf, nicht beim eigenen Senden, nur einer zugleich (derselbe Sprecher darf
+     * gleich weiterreden, während sein letzter Funkspruch ausklingt); Chat offen oder im Hintergrund erlaubt.
+     */
+    private fun shouldPlay(peerKey: String, chatId: String): Boolean {
+        val playing = audio.playingSender
+        if (calls.state.value != null || outgoing != null || (playing != null && playing != peerKey)) return false
         return activeConversation.value == chatId || chatId in settings.settings.value.radioBackgroundChats
     }
 

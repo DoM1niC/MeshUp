@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -179,6 +180,10 @@ internal fun RadioPanel(chatId: String, onClose: () -> Unit) {
     }
     val holding = remember { AtomicBoolean(false) }
     var pressedAt by remember { mutableStateOf(0L) }
+    // Verschwindet der Knopf, während er gehalten wird (Chat verlassen, Anruf …): loslassen.
+    DisposableEffect(chatId) {
+        onDispose { if (holding.getAndSet(false)) radio.release() }
+    }
 
     fun onPress() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {

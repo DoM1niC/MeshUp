@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -573,7 +574,6 @@ fun SosAlertContent(id: String, onClose: () -> Unit, onOpenChat: (String) -> Uni
     val now = rememberNow()
     val state by remember(id) { container.sos.observe(id).map { it to true } }.collectAsStateWithLifecycle(null to false)
     val (alert, loaded) = state
-    LaunchedEffect(id) { container.sos.markSeen(id) }
     if (!loaded) return
     if (alert == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -589,7 +589,20 @@ fun SosAlertContent(id: String, onClose: () -> Unit, onOpenChat: (String) -> Uni
     val lat = alert.latitude
     val lon = alert.longitude
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    // Der Alarmton läuft, bis jemand den Bildschirm berührt – das Vollbild erscheint auf dem
+    // Sperrbildschirm von selbst, Anzeigen allein heißt nicht „gesehen“.
+    val silence: () -> Unit = { scope.launch { container.sos.markSeen(id) } }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(id) {
+                awaitEachGesture {
+                    awaitPointerEvent(PointerEventPass.Initial)
+                    silence()
+                }
+            }
+            .verticalScroll(rememberScrollState()),
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
