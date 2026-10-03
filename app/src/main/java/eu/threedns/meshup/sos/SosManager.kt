@@ -280,7 +280,7 @@ class SosManager(
         if (!transport.nearby) return
         when (val r = flood.receive(peerKey, body)) {
             is SosFlood.Result.Accepted -> {
-                if (settings.settings.value.sosRelay) r.forward?.let { engine.sendSos(it, except = peerKey) }
+                if (settings.settings.value.sosRelayActive) r.forward?.let { engine.sendSos(it, except = peerKey) }
                 scope.launch { runCatching { onBeacon(r.beacon) }.onFailure { Log.w(TAG, "Notruf aus der Nähe", it) } }
             }
             is SosFlood.Result.Dropped -> when (r.reason) {
@@ -292,7 +292,7 @@ class SosManager(
 
     override fun onSosPeerUp(peerKey: String, transport: TransportKind) {
         if (!transport.nearby) return
-        val relay = settings.settings.value.sosRelay
+        val relay = settings.settings.value.sosRelayActive
         val replay = flood.replay().filter { relay || SosBeacon.decode(it)?.key?.toHex() == myKey }
         if (replay.isEmpty()) return
         scope.launch { replay.forEach { engine.sendSosTo(peerKey, it) } }
@@ -302,8 +302,8 @@ class SosManager(
         val key = b.key.toHex()
         val contact = repo.getContact(key)
         if (contact?.blocked == true) return@withLock
-        // Notrufe von Kontakten kommen immer an, die von Fremden nur, wenn man das möchte.
-        if (contact?.saved != true && !settings.settings.value.sosReceiveNearby) return@withLock
+        // Notrufe von Kontakten kommen immer an, die von Fremden nur mit eingeschalteter Funktion und wenn man das möchte.
+        if (contact?.saved != true && !settings.settings.value.sosNearbyActive) return@withLock
         apply(
             id = b.idHex,
             senderKey = key,
@@ -326,7 +326,7 @@ class SosManager(
     suspend fun onContactSos(senderKey: String, p: Payload.Sos) = inLock.withLock {
         if (!ID.matches(p.id) || !allowed(senderKey)) return@withLock
         val contact = repo.getContact(senderKey)
-        if (contact?.saved != true && !settings.settings.value.sosReceiveNearby) return@withLock
+        if (contact?.saved != true && !settings.settings.value.sosNearbyActive) return@withLock
         val validLocation = p.lat != null && p.lon != null && p.lat in -90.0..90.0 && p.lon in -180.0..180.0
         apply(
             id = p.id,

@@ -134,6 +134,7 @@ fun SettingsScreen() {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val profile by container.settings.profile.collectAsStateWithLifecycle()
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -180,7 +181,11 @@ fun SettingsScreen() {
             CategoryRow(Icons.Outlined.Palette, stringResource(R.string.settings_appearance), stringResource(R.string.settings_appearance_summary)) { nav.open(SettingsPage(SettingsPages.APPEARANCE)) }
             CategoryRow(Icons.Outlined.Notifications, stringResource(R.string.settings_notifications), stringResource(R.string.settings_notifications_summary)) { nav.open(SettingsPage(SettingsPages.NOTIFICATIONS)) }
             CategoryRow(Icons.Outlined.Wifi, stringResource(R.string.settings_connections), stringResource(R.string.settings_connections_summary)) { nav.open(SettingsPage(SettingsPages.CONNECTIONS)) }
-            CategoryRow(Icons.Outlined.Sos, stringResource(R.string.sos_settings), stringResource(R.string.sos_settings_summary)) { nav.open(eu.threedns.meshup.ui.nav.EmergencySettings) }
+            CategoryRow(
+                Icons.Outlined.Sos,
+                stringResource(R.string.sos_settings),
+                stringResource(if (settings.sosEnabled) R.string.sos_settings_summary else R.string.sos_settings_summary_off),
+            ) { nav.open(eu.threedns.meshup.ui.nav.EmergencySettings) }
             CategoryRow(Icons.Outlined.DataUsage, stringResource(R.string.settings_storage), stringResource(R.string.settings_storage_summary)) { nav.open(SettingsPage(SettingsPages.STORAGE)) }
             LanguageRow()
             CategoryRow(Icons.AutoMirrored.Outlined.HelpOutline, stringResource(R.string.settings_help), stringResource(R.string.settings_help_summary)) { nav.open(SettingsPage(SettingsPages.HELP)) }

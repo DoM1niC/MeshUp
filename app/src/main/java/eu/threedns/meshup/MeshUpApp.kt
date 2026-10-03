@@ -3,6 +3,8 @@ package eu.threedns.meshup
 import android.app.Application
 import android.content.res.Configuration
 import eu.threedns.meshup.backup.AccountBackup
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -27,7 +29,10 @@ class MeshUpApp : Application() {
         if (movedFrom != null) {
             container.appScope.launch { container.settings.rewriteProfilePaths(movedFrom, filesDir.absolutePath) }
         }
-        eu.threedns.meshup.sos.SosShortcut.publish(this)
+        // Notruf-Verknüpfung am App-Symbol folgt dem Schalter in den Einstellungen.
+        container.appScope.launch {
+            container.settings.settings.map { it.sosEnabled }.distinctUntilChanged().collect { eu.threedns.meshup.sos.SosShortcut.update(this@MeshUpApp, it) }
+        }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 container.appLock.onForeground()
@@ -48,7 +53,7 @@ class MeshUpApp : Application() {
         // Sprache gewechselt: Kanalnamen der Benachrichtigungen gleich mitziehen.
         if (eu.threedns.meshup.util.Strings.locale.value != before && ::container.isInitialized) {
             container.notifier.createChannels()
-            eu.threedns.meshup.sos.SosShortcut.publish(this)
+            eu.threedns.meshup.sos.SosShortcut.update(this, container.settings.settings.value.sosEnabled)
         }
     }
 }

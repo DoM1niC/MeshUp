@@ -17,8 +17,15 @@ import eu.threedns.meshup.util.Strings
 object SosShortcut {
     private const val ID = "sos"
 
-    /** Beim Start und nach einem Sprachwechsel (die Beschriftung folgt der App-Sprache). */
-    fun publish(context: Context) {
+    /**
+     * Beim Start, nach einem Sprachwechsel (die Beschriftung folgt der App-Sprache) und wenn die
+     * Notruf-Funktion an- oder ausgeschaltet wird: nur mit eingeschalteter Funktion am App-Symbol.
+     */
+    fun update(context: Context, enabled: Boolean) {
+        if (!enabled) {
+            runCatching { ShortcutManagerCompat.removeDynamicShortcuts(context, listOf(ID)) }
+            return
+        }
         runCatching {
             val shortcut = ShortcutInfoCompat.Builder(context, ID)
                 .setShortLabel(Strings.get(R.string.sos_title))

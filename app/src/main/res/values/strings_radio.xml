@@ -129,6 +129,12 @@
     <!-- Notruf: Einstellungen -->
     <string name="sos_settings">Emergency</string>
     <string name="sos_settings_summary">Emergency contacts, alerts from nearby</string>
+    <string name="sos_settings_summary_off">Off</string>
+    <string name="sos_enable_title">Use emergency alerts</string>
+    <string name="sos_enable_desc">Adds the SOS button to the chat list and the app icon, alerts your emergency contacts in an emergency and, if you like, devices nearby. Alerts from contacts who chose you as their emergency contact always reach you.</string>
+    <string name="sos_disabled_title">Emergency alerts are off</string>
+    <string name="sos_disabled_text">Turn on emergency alerts in the settings to choose emergency contacts and call for help in an emergency.</string>
+    <string name="sos_disabled_action">Open settings</string>
     <string name="sos_settings_contacts">Emergency contacts</string>
     <string name="sos_settings_contacts_desc">They get your alert end-to-end encrypted, with your location, until you end it.</string>
     <string name="sos_settings_no_contacts">No saved contacts yet</string>

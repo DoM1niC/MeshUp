@@ -148,6 +148,9 @@ Prüfsummen.
   Medienwiedergabe, „Anna spricht …“ als Benachrichtigung). Während eines Anrufs schweigt der Funk
 
 **Notruf (SOS)**
+- **Standardmäßig aus** – einschalten unter Einstellungen > Notruf. Ausgeschaltet gibt es keinen
+  Knopf, keine Verknüpfung und keine Notrufe von Fremden; Notrufe von Kontakten, die dich als
+  Notfallkontakt gewählt haben, kommen trotzdem an
 - **SOS-Knopf** oben auf der Startseite und als Verknüpfung am App-Symbol (lange drücken);
   gegen versehentliches Auslösen **3 Sekunden halten**, optional mit kurzem Text
 - Geht mit Standort an die **Notfallkontakte** (Einstellungen > Notruf) – Ende-zu-Ende, auch

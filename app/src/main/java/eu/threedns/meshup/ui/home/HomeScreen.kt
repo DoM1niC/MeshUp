@@ -84,6 +84,8 @@ import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.nav.LinkedDevices
 import eu.threedns.meshup.ui.nav.LocationView
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
     CHATS(R.string.home_tab_chats, Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
@@ -95,6 +97,8 @@ private enum class Tab(@StringRes val label: Int, val icon: ImageVector, val sel
 @Composable
 fun HomeScreen() {
     val container = LocalContainer.current
+    val sosEnabled by remember { container.settings.settings.map { it.sosEnabled }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(container.settings.settings.value.sosEnabled)
     val nav = LocalNavigator.current
     val vm: HomeViewModel = viewModel { HomeViewModel(container) }
     val chats by vm.chats.collectAsStateWithLifecycle()
@@ -152,9 +156,11 @@ fun HomeScreen() {
                         )
                     },
                     actions = {
-                        // Notruf immer griffbereit: öffnet den Auslöser (dort 3 Sekunden halten).
-                        IconButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.Sos) }) {
-                            Icon(Icons.Filled.Sos, stringResource(R.string.sos_open), tint = eu.threedns.meshup.ui.sos.SosRed)
+                        // Notruf griffbereit, wenn eingeschaltet: öffnet den Auslöser (dort 3 Sekunden halten).
+                        if (sosEnabled) {
+                            IconButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.Sos) }) {
+                                Icon(Icons.Filled.Sos, stringResource(R.string.sos_open), tint = eu.threedns.meshup.ui.sos.SosRed)
+                            }
                         }
                         IconButton(onClick = { nav.open(AddContact(scan = true)) }) {
                             Icon(Icons.Filled.QrCodeScanner, stringResource(R.string.home_scan_qr))

@@ -182,6 +182,7 @@ fun SosScreen() {
     // Erst entscheiden, wenn die Datenbank geantwortet hat – sonst blitzte kurz der Auslöser auf.
     val state by remember { container.sos.observeActiveOwn().map { it to true } }.collectAsStateWithLifecycle(null to false)
     val (active, loaded) = state
+    val enabled by remember { container.settings.settings.map { it.sosEnabled } }.collectAsStateWithLifecycle(container.settings.settings.value.sosEnabled)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -195,9 +196,35 @@ fun SosScreen() {
             when {
                 !loaded -> Unit
                 active != null -> ActiveSos(active)
+                !enabled -> SosDisabled { nav.open(eu.threedns.meshup.ui.nav.EmergencySettings) }
                 else -> TriggerSos()
             }
         }
+    }
+}
+
+/** Die Notruf-Funktion ist aus (Standard): Hinweis mit Weg in die Einstellungen. */
+@Composable
+private fun SosDisabled(onSettings: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.Filled.Sos, null, tint = SosRed, modifier = Modifier.size(56.dp))
+        Spacer(Modifier.height(16.dp))
+        Text(stringResource(R.string.sos_disabled_title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.sos_disabled_text),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onSettings) { Text(stringResource(R.string.sos_disabled_action)) }
     }
 }
 
@@ -796,6 +823,7 @@ fun EmergencySettingsScreen() {
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val contacts by remember { container.repository.savedContacts() }.collectAsStateWithLifecycle(emptyList())
+    val activeOwn by remember { container.sos.observeActiveOwn() }.collectAsStateWithLifecycle(null)
     var consent by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
@@ -811,6 +839,12 @@ fun EmergencySettingsScreen() {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
+            SettingsSwitch(stringResource(R.string.sos_enable_title), stringResource(R.string.sos_enable_desc), settings.sosEnabled) { on ->
+                // Ein laufender eigener Notruf lässt sich nicht einfach abschalten – erst beenden.
+                if (on || activeOwn == null) scope.launch { container.settings.setSosEnabled(on) }
+            }
+            if (settings.sosEnabled) {
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
             SettingsHeader(stringResource(R.string.sos_settings_contacts))
             Text(
                 stringResource(R.string.sos_settings_contacts_desc),
@@ -874,6 +908,7 @@ fun EmergencySettingsScreen() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
+            }
             Spacer(Modifier.height(24.dp))
         }
     }

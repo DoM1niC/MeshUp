@@ -129,6 +129,12 @@
     <!-- Notruf: Einstellungen -->
     <string name="sos_settings">Notruf</string>
     <string name="sos_settings_summary">Notfallkontakte, Notrufe aus der Nähe</string>
+    <string name="sos_settings_summary_off">Aus</string>
+    <string name="sos_enable_title">Notruf-Funktion verwenden</string>
+    <string name="sos_enable_desc">Zeigt den SOS-Knopf in der Chatliste und am App-Symbol, alarmiert im Notfall deine Notfallkontakte und auf Wunsch Geräte in der Nähe. Notrufe von Kontakten, die dich als Notfallkontakt gewählt haben, erreichen dich immer.</string>
+    <string name="sos_disabled_title">Notruf ist ausgeschaltet</string>
+    <string name="sos_disabled_text">Schalte die Notruf-Funktion in den Einstellungen ein, um Notfallkontakte zu wählen und im Notfall Hilfe zu rufen.</string>
+    <string name="sos_disabled_action">Einstellungen öffnen</string>
     <string name="sos_settings_contacts">Notfallkontakte</string>
     <string name="sos_settings_contacts_desc">Sie bekommen deinen Notruf Ende-zu-Ende verschlüsselt, mit deinem Standort, bis du ihn beendest.</string>
     <string name="sos_settings_no_contacts">Noch keine gespeicherten Kontakte</string>
