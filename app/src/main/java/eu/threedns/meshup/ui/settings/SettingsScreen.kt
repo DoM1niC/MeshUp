@@ -270,8 +270,11 @@ private fun AccountPage(snackbar: SnackbarHostState) {
             else -> stringResource(R.string.discovery_settings_summary_off, linked)
         },
     ) { nav.open(eu.threedns.meshup.ui.nav.DiscoverySettings) }
-    ClickRow(Icons.Outlined.PhonelinkSetup, stringResource(R.string.settings_transfer_account), stringResource(R.string.settings_transfer_account_summary)) {
-        nav.open(eu.threedns.meshup.ui.nav.AccountTransfer())
+    // Den Kontoschlüssel hat nur das Hauptgerät – ein Zweitgerät kann das Konto nicht übertragen (Mehrgeräte).
+    if (container.local.isPrimary) {
+        ClickRow(Icons.Outlined.PhonelinkSetup, stringResource(R.string.settings_transfer_account), stringResource(R.string.settings_transfer_account_summary)) {
+            nav.open(eu.threedns.meshup.ui.nav.AccountTransfer())
+        }
     }
     Row(
         Modifier

@@ -225,7 +225,9 @@ class MainActivity : ComponentActivity() {
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) (application as MeshUpApp).container.updater.startUpdate()
             Intent.ACTION_VIEW, NfcAdapter.ACTION_NDEF_DISCOVERED -> {
                 val data = intent.dataString ?: return
-                if (DesktopPairing.parse(data) != null) {
+                // Computer koppeln – mit „Mehrgeräte (Vorschau)“ auch ein neues Handy (beides unter Verknüpfte Geräte).
+                val phone = eu.threedns.meshup.devices.PairCode.looksLike(data) && (application as MeshUpApp).container.settings.settings.value.multiDevicePreview
+                if (DesktopPairing.parse(data) != null || phone) {
                     events.trySend(AppEvent.DesktopLink(data))
                     return
                 }
@@ -337,6 +339,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<eu.threedns.meshup.ui.nav.DiscoverySettings> { eu.threedns.meshup.ui.discovery.DiscoveryScreen() }
                 entry<SettingsPage> { SettingsPageScreen(it.page) }
                 entry<LinkedDevices> { LinkedDevicesScreen(it.pairUri) }
+                entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen() }
                 entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                 entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
                 entry<SendLocation> { SendLocationScreen(it.conversationId) }
@@ -347,6 +350,8 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<Share> { ShareScreen(it.session, it.status, it.target) }
             },
         )
+        // Mehrgeräte: Dieses Zweitgerät wurde am Hauptgerät entfernt.
+        eu.threedns.meshup.ui.settings.DeviceRemovedDialog()
         pendingInvite?.let { invite ->
             JoinGroupDialog(
                 invite = invite,

@@ -9,4 +9,84 @@
 
     <!-- Backups auf Zweitgeräten -->
     <string name="pair_backup_secondary">Dieses Backup stammt von einem Zweitgerät und enthält den Kontoschlüssel nicht. Verknüpfe das Gerät stattdessen wieder mit deinem Hauptgerät.</string>
+
+    <!-- Einrichtung: mit bestehendem Konto verknüpfen (neues Gerät) -->
+    <string name="onboarding_link_account">Mit bestehendem Konto verknüpfen</string>
+    <string name="link_title">Mit Konto verknüpfen</string>
+    <string name="link_intro">Dieses Handy wird ein weiteres Gerät deines MeshUp-Kontos – mit eigenem Schlüssel. Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats (Fotos als Vorschau) kommen von deinem Hauptgerät.</string>
+    <string name="link_permissions">Damit es dein Hauptgerät über WLAN oder Bluetooth findet, braucht MeshUp Zugriff auf Geräte in der Nähe. Über das Internet (Mesh-Node) klappt es auch ohne.</string>
+    <string name="link_start">Code anzeigen</string>
+    <string name="link_scan_hint">Öffne MeshUp auf deinem Hauptgerät: Einstellungen › Verknüpfte Geräte › Gerät hinzufügen – und scanne diesen Code.</string>
+    <string name="link_device_name">Dieses Gerät: %1$s</string>
+    <string name="link_waiting">Warte auf dein Hauptgerät …</string>
+    <string name="link_starting">Verbindungen werden vorbereitet …</string>
+    <string name="link_connected">Verbunden mit %1$s – bitte dort bestätigen</string>
+    <string name="link_confirm_title">Mit Konto %1$s verknüpfen?</string>
+    <string name="link_confirm_text">Übertragen werden %1$s: Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats mit Vorschaubildern. Fotos in voller Größe, Sprachnachrichten und Videos bleiben vorerst auf dem Hauptgerät.</string>
+    <string name="link_confirm_ok">Verknüpfen</string>
+    <string name="link_receiving">Daten werden übertragen … %1$s von %2$s</string>
+    <string name="link_staging">Daten werden eingerichtet …</string>
+    <string name="link_done">Fertig! MeshUp startet neu und läuft dann als Gerät von %1$s.</string>
+    <string name="link_restart">Neu starten</string>
+    <string name="link_failed">Verknüpfen fehlgeschlagen: %1$s</string>
+    <string name="link_retry">Erneut versuchen</string>
+    <string name="link_reset">Zurücksetzen</string>
+    <string name="link_preview_note">Vorschau: Nachrichten erscheinen noch nicht auf allen Geräten.</string>
+
+    <!-- Hauptgerät: Gerät hinzufügen -->
+    <string name="pair_scan_hint">Scanne den QR-Code am neuen Handy oder in MeshUp Desktop auf deinem Computer.</string>
+    <string name="pair_connecting">Verbinde mit %1$s …</string>
+    <string name="pair_confirm_title">Gerät %1$s hinzufügen?</string>
+    <string name="pair_confirm_text">Es wird ein weiteres Gerät deines Kontos und bekommt Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats. Füge es nur hinzu, wenn es dir gehört.</string>
+    <string name="pair_confirm_ok">Hinzufügen</string>
+    <string name="pair_lock_title">Gerät hinzufügen</string>
+    <string name="pair_preparing">Daten werden vorbereitet …</string>
+    <string name="pair_waiting_accept">Bestätige auf dem neuen Gerät (%1$s).</string>
+    <string name="pair_sending">Übertrage … %1$s von %2$s</string>
+    <string name="pair_finishing">Gerät wird eingetragen …</string>
+    <string name="pair_done">%1$s hinzugefügt</string>
+    <string name="pair_done_unconfirmed">%1$s hinzugefügt. Das Gerät hat den Abschluss nicht bestätigt – startet es nicht als Teil deines Kontos, dort erneut verknüpfen.</string>
+    <string name="pair_failed">Hinzufügen fehlgeschlagen: %1$s</string>
+    <string name="pair_not_primary">Am Hauptgerät hinzufügen: Nur das Hauptgerät kann weitere Geräte mit deinem Konto verknüpfen.</string>
+
+    <!-- Gründe für einen Abbruch der Kopplung -->
+    <string name="pair_reason_declined">abgelehnt.</string>
+    <string name="pair_reason_not_primary">Das bestehende Gerät ist ein Zweitgerät. Füge Geräte am Hauptgerät hinzu.</string>
+    <string name="pair_reason_limit">Mit diesem Konto sind schon 4 Handys oder Tablets verknüpft.</string>
+    <string name="pair_reason_revoked">Dieser Geräteschlüssel wurde schon einmal entfernt. Setze das neue Gerät zurück, dann bekommt es einen frischen Schlüssel.</string>
+    <string name="pair_reason_foreign">Der Geräteschlüssel gehört schon zu einem anderen Konto.</string>
+    <string name="pair_reason_timeout">Das andere Gerät antwortet nicht.</string>
+    <string name="pair_reason_disconnected">Die Verbindung wurde unterbrochen.</string>
+    <string name="pair_reason_newer">Das Hauptgerät hat eine neuere App-Version. Aktualisiere MeshUp auf diesem Gerät.</string>
+    <string name="pair_reason_space">Nicht genug Speicherplatz.</string>
+    <string name="pair_reason_cancelled">abgebrochen.</string>
+    <string name="pair_reason_unreachable">Das neue Gerät ist nicht erreichbar. Sind beide im selben WLAN, ist Bluetooth an oder sind beide mit dem Internet verbunden?</string>
+    <string name="pair_reason_failed">unerwarteter Fehler.</string>
+
+    <!-- Verknüpfte Geräte: eigene Handys und Tablets -->
+    <string name="devices_section">HANDYS UND TABLETS</string>
+    <string name="devices_this">Dieses Gerät</string>
+    <string name="devices_primary">Hauptgerät</string>
+    <string name="devices_kind_phone">Handy</string>
+    <string name="devices_kind_tablet">Tablet</string>
+    <string name="devices_kind_desktop">Computer</string>
+    <string name="devices_unnamed">Gerät %1$s</string>
+    <string name="devices_added_at">Hinzugefügt am %1$s</string>
+    <string name="devices_last_active">Zuletzt aktiv: %1$s</string>
+    <string name="devices_connected">Verbunden</string>
+    <string name="devices_never_active">Noch nicht verbunden</string>
+    <string name="devices_secondary_hint">Dieses Handy ist ein Zweitgerät deines Kontos. Weitere Geräte fügst du am Hauptgerät hinzu.</string>
+    <string name="devices_remove">Entfernen</string>
+    <string name="devices_remove_title">%1$s entfernen?</string>
+    <string name="devices_remove_text">Das Gerät gehört dann nicht mehr zu deinem Konto: Es spricht für niemanden mehr und löscht seine Kontodaten. Neu verknüpfen geht jederzeit.</string>
+    <string name="devices_removed_done">%1$s entfernt</string>
+    <string name="devices_leave">Abmelden</string>
+    <string name="devices_leave_title">Dieses Gerät abmelden?</string>
+    <string name="devices_leave_text">Chats, Kontakte und Einstellungen werden von diesem Gerät gelöscht, danach beginnt die Einrichtung neu. Auf deinen anderen Geräten bleibt alles erhalten.</string>
+    <string name="devices_leaving">Melde beim Hauptgerät ab …</string>
+    <string name="devices_leave_unconfirmed">Das Hauptgerät war nicht erreichbar. Entferne dieses Gerät dort unter Verknüpfte Geräte.</string>
+    <string name="devices_removed_title">Gerät entfernt</string>
+    <string name="devices_removed_text">Dieses Gerät wurde am Hauptgerät aus deinem Konto entfernt. Seine Kontodaten werden jetzt gelöscht; danach kannst du es neu einrichten oder wieder verknüpfen.</string>
+    <string name="devices_removed_ok">Daten löschen</string>
+    <string name="devices_ok">OK</string>
 </resources>

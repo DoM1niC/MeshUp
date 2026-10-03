@@ -132,7 +132,9 @@ private fun Welcome(onNext: () -> Unit) {
             Modifier
                 .size(140.dp)
                 .clip(CircleShape)
-                .background(colors.fab),
+                .background(colors.fab)
+                // Lange drücken: „Mehrgeräte (Vorschau)“ ein/aus – sonst nur im Entwickler-Bereich (Debug-Builds: an).
+                .multiDevicePreviewToggle(),
             contentAlignment = Alignment.Center,
         ) {
             Image(painterResource(R.drawable.ic_launcher_foreground), null, modifier = Modifier.size(200.dp))
@@ -163,6 +165,8 @@ private fun Welcome(onNext: () -> Unit) {
             onClick = { nav.open(eu.threedns.meshup.ui.nav.Backup(restoreOnly = true)) },
             modifier = Modifier.padding(top = 8.dp),
         ) { Text(stringResource(R.string.onboarding_restore)) }
+        // Mehrgeräte (Vorschau): dieses Gerät als weiteres Gerät eines bestehenden Kontos einrichten.
+        LinkAccountButton()
     }
 }
 

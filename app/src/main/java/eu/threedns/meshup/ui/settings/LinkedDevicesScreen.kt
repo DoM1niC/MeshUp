@@ -81,6 +81,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.desktop.DesktopPairing
+import eu.threedns.meshup.devices.PairCode
 import eu.threedns.meshup.desktop.DesktopProtocol
 import eu.threedns.meshup.desktop.LinkedDesktop
 import eu.threedns.meshup.ui.components.Format
@@ -121,6 +122,17 @@ fun LinkedDevicesScreen(pairUri: String?) {
         if (it) scanning = true
     }
     val appSettings by container.settings.settings.collectAsStateWithLifecycle()
+    val notPrimary = stringResource(R.string.pair_not_primary)
+
+    /** Mehrgeräte (Vorschau): Kopplungscode eines neuen Handys – am Hauptgerät koppeln, sonst Hinweis. */
+    fun startPhone(code: PairCode) {
+        scanning = false
+        startPhonePairing(container, code) { scope.launch { snackbar.showSnackbar(notPrimary) } }
+    }
+
+    LaunchedEffect(pairUri) {
+        if (pairUri != null && appSettings.multiDevicePreview) PairCode.parse(pairUri)?.let { startPhone(it) }
+    }
 
     fun startPairing(p: DesktopPairing) {
         scanning = false
@@ -162,8 +174,11 @@ fun LinkedDevicesScreen(pairUri: String?) {
                 val invalidMessage = stringResource(R.string.settings_linked_invalid_code)
                 QrScanner(Modifier.fillMaxSize()) { text ->
                     val p = DesktopPairing.parse(text)
+                    val phone = if (appSettings.multiDevicePreview) PairCode.parse(text) else null
                     if (p != null) {
                         pairing = p
+                    } else if (phone != null) {
+                        startPhone(phone)
                     } else if (text != invalid) {
                         invalid = text
                         scope.launch { snackbar.showSnackbar(invalidMessage) }
@@ -175,7 +190,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
                         .border(3.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(24.dp)),
                 )
                 Text(
-                    stringResource(R.string.settings_linked_scan_hint),
+                    stringResource(if (appSettings.multiDevicePreview) R.string.pair_scan_hint else R.string.settings_linked_scan_hint),
                     color = Color.White,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
@@ -230,6 +245,8 @@ fun LinkedDevicesScreen(pairUri: String?) {
                     Text(stringResource(R.string.settings_linked_add), fontWeight = FontWeight.SemiBold)
                 }
             }
+            // Mehrgeräte: eigene Handys und Tablets (mit „Mehrgeräte (Vorschau)“ oder sobald es mehrere gibt).
+            AccountDevicesSection(snackbar)
             if (devices.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 Text(
@@ -274,6 +291,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
         }
     }
 
+    AddPhoneFlow()
     details?.let { key -> devices.firstOrNull { it.key == key } }?.let { d ->
         DeviceSheet(
             device = d,

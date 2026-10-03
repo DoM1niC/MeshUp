@@ -93,9 +93,16 @@ data object Privacy : NavKey
 @Serializable
 data object DiscoverySettings : NavKey
 
-/** „Verknüpfte Geräte“ (MeshUp Desktop); [pairUri] = gerade gescannter/geöffneter Kopplungslink. */
+/**
+ * „Verknüpfte Geräte“ (MeshUp Desktop, mit „Mehrgeräte (Vorschau)“ auch Handys); [pairUri] = gerade gescannter/geöffneter
+ * Kopplungslink (meshup://link für einen Computer, meshup://pair für ein neues Handy).
+ */
 @Serializable
 data class LinkedDevices(val pairUri: String? = null) : NavKey
+
+/** Einrichtung: dieses Gerät mit einem bestehenden Konto verknüpfen (Mehrgeräte) – QR-Code zeigen, Hauptgerät scannt. */
+@Serializable
+data object LinkAccount : NavKey
 
 /** Unterseite der Einstellungen (siehe SettingsPages). */
 @Serializable

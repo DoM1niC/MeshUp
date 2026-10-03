@@ -9,4 +9,84 @@
 
     <!-- Backups auf Zweitgeräten -->
     <string name="pair_backup_secondary">This backup comes from a secondary device and doesn’t contain the account key. Link the device to your primary device again instead.</string>
+
+    <!-- Setup: link to an existing account (new device) -->
+    <string name="onboarding_link_account">Link to existing account</string>
+    <string name="link_title">Link to account</string>
+    <string name="link_intro">This phone becomes another device of your MeshUp account – with its own key. Profile, account settings, contacts, groups and chats (photos as previews) come from your primary device.</string>
+    <string name="link_permissions">To find your primary device over Wi-Fi or Bluetooth, MeshUp needs access to nearby devices. Over the internet (mesh node) it works without.</string>
+    <string name="link_start">Show code</string>
+    <string name="link_scan_hint">Open MeshUp on your primary device: Settings › Linked devices › Add device – and scan this code.</string>
+    <string name="link_device_name">This device: %1$s</string>
+    <string name="link_waiting">Waiting for your primary device …</string>
+    <string name="link_starting">Preparing connections …</string>
+    <string name="link_connected">Connected to %1$s – please confirm there</string>
+    <string name="link_confirm_title">Link to account %1$s?</string>
+    <string name="link_confirm_text">%1$s will be transferred: profile, account settings, contacts, groups and chats with preview images. Full-size photos, voice messages and videos stay on the primary device for now.</string>
+    <string name="link_confirm_ok">Link</string>
+    <string name="link_receiving">Transferring data … %1$s of %2$s</string>
+    <string name="link_staging">Setting up data …</string>
+    <string name="link_done">Done! MeshUp restarts and then runs as a device of %1$s.</string>
+    <string name="link_restart">Restart</string>
+    <string name="link_failed">Linking failed: %1$s</string>
+    <string name="link_retry">Try again</string>
+    <string name="link_reset">Reset</string>
+    <string name="link_preview_note">Preview: messages don’t appear on all devices yet.</string>
+
+    <!-- Primary device: add device -->
+    <string name="pair_scan_hint">Scan the QR code on the new phone or in MeshUp Desktop on your computer.</string>
+    <string name="pair_connecting">Connecting to %1$s …</string>
+    <string name="pair_confirm_title">Add device %1$s?</string>
+    <string name="pair_confirm_text">It becomes another device of your account and gets your profile, account settings, contacts, groups and chats. Only add it if it’s yours.</string>
+    <string name="pair_confirm_ok">Add</string>
+    <string name="pair_lock_title">Add device</string>
+    <string name="pair_preparing">Preparing data …</string>
+    <string name="pair_waiting_accept">Confirm on the new device (%1$s).</string>
+    <string name="pair_sending">Transferring … %1$s of %2$s</string>
+    <string name="pair_finishing">Adding the device …</string>
+    <string name="pair_done">%1$s added</string>
+    <string name="pair_done_unconfirmed">%1$s added. The device didn’t confirm the last step – if it doesn’t start as part of your account, link it again there.</string>
+    <string name="pair_failed">Adding failed: %1$s</string>
+    <string name="pair_not_primary">Add it on your primary device: only the primary device can link further devices to your account.</string>
+
+    <!-- Reasons for an aborted pairing -->
+    <string name="pair_reason_declined">declined.</string>
+    <string name="pair_reason_not_primary">The existing device is a secondary device. Add devices on the primary device.</string>
+    <string name="pair_reason_limit">4 phones or tablets are already linked to this account.</string>
+    <string name="pair_reason_revoked">This device key was removed before. Reset the new device so it gets a fresh key.</string>
+    <string name="pair_reason_foreign">The device key already belongs to another account.</string>
+    <string name="pair_reason_timeout">The other device doesn’t respond.</string>
+    <string name="pair_reason_disconnected">The connection was interrupted.</string>
+    <string name="pair_reason_newer">The primary device has a newer app version. Update MeshUp on this device.</string>
+    <string name="pair_reason_space">Not enough storage.</string>
+    <string name="pair_reason_cancelled">cancelled.</string>
+    <string name="pair_reason_unreachable">The new device can’t be reached. Are both on the same Wi-Fi, is Bluetooth on, or are both online?</string>
+    <string name="pair_reason_failed">unexpected error.</string>
+
+    <!-- Linked devices: own phones and tablets -->
+    <string name="devices_section">PHONES AND TABLETS</string>
+    <string name="devices_this">This device</string>
+    <string name="devices_primary">Primary device</string>
+    <string name="devices_kind_phone">Phone</string>
+    <string name="devices_kind_tablet">Tablet</string>
+    <string name="devices_kind_desktop">Computer</string>
+    <string name="devices_unnamed">Device %1$s</string>
+    <string name="devices_added_at">Added on %1$s</string>
+    <string name="devices_last_active">Last active: %1$s</string>
+    <string name="devices_connected">Connected</string>
+    <string name="devices_never_active">Not connected yet</string>
+    <string name="devices_secondary_hint">This phone is a secondary device of your account. Add further devices on the primary device.</string>
+    <string name="devices_remove">Remove</string>
+    <string name="devices_remove_title">Remove %1$s?</string>
+    <string name="devices_remove_text">The device then no longer belongs to your account: it speaks for no one and deletes its account data. You can link it again any time.</string>
+    <string name="devices_removed_done">%1$s removed</string>
+    <string name="devices_leave">Log out</string>
+    <string name="devices_leave_title">Log out this device?</string>
+    <string name="devices_leave_text">Chats, contacts and settings are deleted from this device, then setup starts over. Everything stays on your other devices.</string>
+    <string name="devices_leaving">Logging out at the primary device …</string>
+    <string name="devices_leave_unconfirmed">The primary device couldn’t be reached. Remove this device there under Linked devices.</string>
+    <string name="devices_removed_title">Device removed</string>
+    <string name="devices_removed_text">This device was removed from your account on the primary device. Its account data is deleted now; afterwards you can set it up again or link it again.</string>
+    <string name="devices_removed_ok">Delete data</string>
+    <string name="devices_ok">OK</string>
 </resources>

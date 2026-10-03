@@ -1,0 +1,505 @@
+package eu.threedns.meshup.ui.settings
+
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.TabletAndroid
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.R
+import eu.threedns.meshup.devices.ListedDevice
+import eu.threedns.meshup.devices.OwnDeviceNote
+import eu.threedns.meshup.devices.PairCode
+import eu.threedns.meshup.devices.PairProtocol
+import eu.threedns.meshup.devices.PairingManager
+import eu.threedns.meshup.devices.PairingPrimary
+import eu.threedns.meshup.lock.LockPrompt
+import eu.threedns.meshup.mesh.protocol.DeviceKind
+import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.launch
+
+/** Warum eine Kopplung nicht klappte – für Meldungen auf beiden Geräten. */
+@Composable
+fun pairReasonText(reason: Int): String = stringResource(
+    when (reason) {
+        PairProtocol.Reason.DECLINED -> R.string.pair_reason_declined
+        PairProtocol.Reason.NOT_PRIMARY -> R.string.pair_reason_not_primary
+        PairProtocol.Reason.LIMIT -> R.string.pair_reason_limit
+        PairProtocol.Reason.REVOKED -> R.string.pair_reason_revoked
+        PairProtocol.Reason.FOREIGN -> R.string.pair_reason_foreign
+        PairProtocol.Reason.TIMEOUT -> R.string.pair_reason_timeout
+        PairProtocol.Reason.DISCONNECTED -> R.string.pair_reason_disconnected
+        PairProtocol.Reason.NEWER_VERSION -> R.string.pair_reason_newer
+        PairProtocol.Reason.NO_SPACE -> R.string.pair_reason_space
+        PairProtocol.Reason.CANCELLED -> R.string.pair_reason_cancelled
+        PairingManager.UNREACHABLE -> R.string.pair_reason_unreachable
+        else -> R.string.pair_reason_failed
+    },
+)
+
+/**
+ * Gescannter oder geöffneter Kopplungscode eines neuen Handys: am Hauptgerät koppeln, an einem Zweitgerät nur der
+ * Hinweis „Am Hauptgerät hinzufügen“.
+ */
+fun startPhonePairing(container: AppContainer, code: PairCode, onNotPrimary: () -> Unit) {
+    if (!container.local.isPrimary) onNotPrimary() else container.pairing.startAdd(code)
+}
+
+/**
+ * Eigene Handys und Tablets unter Verknüpfte Geräte (Mehrgeräte): Name, Art, hinzugefügt am, zuletzt aktiv; antippen
+ * zum Umbenennen (nur hier) und Entfernen (am Hauptgerät) bzw. Abmelden (dieses Zweitgerät). Erscheint mit „Mehrgeräte
+ * (Vorschau)“ oder sobald das Konto mehr als ein Gerät hat.
+ */
+@Composable
+fun AccountDevicesSection(snackbar: SnackbarHostState) {
+    val container = LocalContainer.current
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val local = container.local
+    val devices by remember { container.deviceLists.observe(local.accountId) }.collectAsStateWithLifecycle(emptyList())
+    val notes by container.ownDeviceNotes.notes.collectAsStateWithLifecycle(emptyMap())
+    val peers by container.engine.peers.collectAsStateWithLifecycle()
+    if (!settings.multiDevicePreview && devices.size <= 1 && local.isPrimary) return
+    val scope = rememberCoroutineScope()
+    var details by remember { mutableStateOf<String?>(null) }
+    var rename by remember { mutableStateOf<String?>(null) }
+    var remove by remember { mutableStateOf<String?>(null) }
+    var leave by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    var leaveUnconfirmed by remember { mutableStateOf(false) }
+    val connected = peers.map { it.key }.toSet()
+    // Hauptgerät zuerst, dieses Gerät danach, sonst nach Aufnahme.
+    val sorted = devices.sortedWith(compareByDescending<ListedDevice> { it.primary }.thenByDescending { it.key == local.deviceId }.thenBy { it.addedAt })
+
+    @Composable
+    fun nameOf(d: ListedDevice): String = notes[d.key]?.displayName?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.devices_unnamed, d.key.take(8).uppercase())
+
+    Text(
+        stringResource(R.string.devices_section),
+        style = MaterialTheme.typography.labelMedium,
+        letterSpacing = 0.8.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
+    )
+    if (!local.isPrimary) {
+        Text(
+            stringResource(R.string.devices_secondary_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+        )
+    }
+    sorted.forEach { d ->
+        OwnDeviceRow(d, nameOf(d), notes[d.key], self = d.key == local.deviceId, online = d.key in connected) { details = d.key }
+    }
+
+    details?.let { key -> sorted.firstOrNull { it.key == key } }?.let { d ->
+        val self = d.key == local.deviceId
+        OwnDeviceSheet(
+            device = d,
+            name = nameOf(d),
+            note = notes[d.key],
+            self = self,
+            online = d.key in connected,
+            // Entfernen kann nur das Hauptgerät, und nicht sich selbst; ein Zweitgerät meldet sich selbst ab.
+            canRemove = local.isPrimary && !d.primary,
+            canLeave = self && !local.isPrimary,
+            onRename = { rename = d.key },
+            onRemove = { remove = d.key },
+            onLeave = { leave = true },
+            onDismiss = { details = null },
+        )
+    }
+    rename?.let { key ->
+        val d = sorted.firstOrNull { it.key == key }
+        var name by remember(key) { mutableStateOf(notes[key]?.displayName.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { rename = null },
+            title = { Text(stringResource(R.string.settings_linked_rename_title)) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(PairCode.MAX_NAME) },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.settings_linked_device_name)) },
+                    supportingText = notes[key]?.name?.takeIf { it.isNotBlank() }?.let { { Text(stringResource(R.string.settings_linked_rename_hint, it)) } },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    rename = null
+                    if (d != null) scope.launch { container.ownDeviceNotes.rename(key, name) }
+                }) { Text(stringResource(R.string.settings_save)) }
+            },
+            dismissButton = { TextButton(onClick = { rename = null }) { Text(stringResource(R.string.settings_cancel)) } },
+        )
+    }
+    remove?.let { key ->
+        val d = sorted.firstOrNull { it.key == key }
+        val label = d?.let { nameOf(it) } ?: key.take(8)
+        AlertDialog(
+            onDismissRequest = { remove = null },
+            title = { Text(stringResource(R.string.devices_remove_title, label)) },
+            text = { Text(stringResource(R.string.devices_remove_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    remove = null
+                    details = null
+                    scope.launch {
+                        if (container.deviceLists.removeDevice(key) != null) {
+                            container.ownDeviceNotes.forget(key)
+                            snackbar.showSnackbar(Strings.get(R.string.devices_removed_done, label))
+                        }
+                    }
+                }) { Text(stringResource(R.string.devices_remove), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { remove = null }) { Text(stringResource(R.string.settings_cancel)) } },
+        )
+    }
+    if (leave) {
+        AlertDialog(
+            onDismissRequest = { if (!leaving) leave = false },
+            title = { Text(stringResource(R.string.devices_leave_title)) },
+            text = {
+                if (leaving) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.devices_leaving))
+                    }
+                } else {
+                    Text(stringResource(R.string.devices_leave_text))
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !leaving, onClick = {
+                    leaving = true
+                    scope.launch {
+                        val confirmed = container.pairing.leave()
+                        if (confirmed) container.pairing.resetAndRestart() else leaveUnconfirmed = true
+                    }
+                }) { Text(stringResource(R.string.devices_leave), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { if (!leaving) TextButton(onClick = { leave = false }) { Text(stringResource(R.string.settings_cancel)) } },
+        )
+    }
+    if (leaveUnconfirmed) {
+        // Gelöscht wird trotzdem – am Hauptgerät lässt sich das Gerät auch von Hand entfernen.
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            text = { Text(stringResource(R.string.devices_leave_unconfirmed)) },
+            confirmButton = { TextButton(onClick = { container.pairing.resetAndRestart() }) { Text(stringResource(R.string.devices_ok)) } },
+        )
+    }
+}
+
+@Composable
+private fun OwnDeviceRow(d: ListedDevice, name: String, note: OwnDeviceNote?, self: Boolean, online: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        KindIcon(d.kind, online || self, 48)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge)
+            // Art, Rolle und „hinzugefügt am“, darunter „zuletzt aktiv“ (bei diesem Gerät nicht nötig).
+            Text(
+                listOfNotNull(
+                    stringResource(R.string.devices_this).takeIf { self },
+                    stringResource(R.string.devices_primary).takeIf { d.primary },
+                    kindText(d.kind),
+                    stringResource(R.string.devices_added_at, Format.date(d.addedAt, withYear = true)),
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!self) {
+                Text(
+                    activityText(note, online),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (online) MeshTheme.chat.online else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun activityText(note: OwnDeviceNote?, online: Boolean): String = when {
+    online -> stringResource(R.string.devices_connected)
+    note != null && note.lastSeen > 0 -> stringResource(R.string.devices_last_active, Format.fullDateTime(note.lastSeen))
+    else -> stringResource(R.string.devices_never_active)
+}
+
+@Composable
+private fun kindText(kind: Int): String = stringResource(
+    when (kind) {
+        DeviceKind.TABLET -> R.string.devices_kind_tablet
+        DeviceKind.DESKTOP -> R.string.devices_kind_desktop
+        else -> R.string.devices_kind_phone
+    },
+)
+
+@Composable
+private fun KindIcon(kind: Int, active: Boolean, size: Int) {
+    val icon: ImageVector = when (kind) {
+        DeviceKind.TABLET -> Icons.Outlined.TabletAndroid
+        DeviceKind.DESKTOP -> Icons.Outlined.Devices
+        else -> Icons.Outlined.PhoneAndroid
+    }
+    Box(
+        Modifier
+            .size(size.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size((size / 2).dp))
+    }
+}
+
+@Composable
+private fun OwnDeviceSheet(
+    device: ListedDevice,
+    name: String,
+    note: OwnDeviceNote?,
+    self: Boolean,
+    online: Boolean,
+    canRemove: Boolean,
+    canLeave: Boolean,
+    onRename: () -> Unit,
+    onRemove: () -> Unit,
+    onLeave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            KindIcon(device.kind, online || self, 72)
+            Spacer(Modifier.height(12.dp))
+            Text(name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Text(
+                listOfNotNull(
+                    stringResource(R.string.devices_this).takeIf { self },
+                    stringResource(R.string.devices_primary).takeIf { device.primary },
+                    kindText(device.kind),
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!self) {
+                Text(
+                    activityText(note, online),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (online) MeshTheme.chat.online else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                note?.name?.takeIf { it.isNotBlank() && it != name }?.let { DetailLine(stringResource(R.string.settings_linked_reported_name), it) }
+                DetailLine(stringResource(R.string.settings_linked_paired_at), Format.fullDateTime(device.addedAt))
+                DetailLine(stringResource(R.string.settings_linked_device_id), device.key.take(16).uppercase().chunked(4).joinToString(" "))
+            }
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onRename, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f).height(48.dp)) {
+                    Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.settings_linked_rename))
+                }
+                if (canRemove || canLeave) {
+                    Button(
+                        onClick = if (canLeave) onLeave else onRemove,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Icon(if (canLeave) Icons.AutoMirrored.Outlined.Logout else Icons.Outlined.Delete, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(if (canLeave) R.string.devices_leave else R.string.devices_remove))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/**
+ * Ablauf „Gerät hinzufügen“ am Hauptgerät als Dialoge: verbinden, „Gerät … hinzufügen?“ (mit App-Sperre erst Fingerabdruck
+ * oder PIN), vorbereiten, auf die Bestätigung am neuen Gerät warten, übertragen, Ergebnis.
+ */
+@Composable
+fun AddPhoneFlow() {
+    val container = LocalContainer.current
+    val pairing = container.pairing
+    val state by pairing.adding.collectAsStateWithLifecycle()
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
+    val lockTitle = stringResource(R.string.pair_lock_title)
+    val s = state ?: return
+    val step = s.step
+
+    @Composable
+    fun busy(text: String, fraction: Float? = null) = AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (fraction != null) LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                else CircularProgressIndicator()
+                Spacer(Modifier.height(16.dp))
+                Text(text, textAlign = TextAlign.Center)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = { pairing.cancel() }) { Text(stringResource(R.string.settings_cancel)) } },
+    )
+
+    @Composable
+    fun result(text: String, retry: Boolean) = AlertDialog(
+        onDismissRequest = { pairing.dismiss() },
+        icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = { pairing.dismiss() }) { Text(stringResource(R.string.devices_ok)) } },
+        dismissButton = if (retry) {
+            {
+                TextButton(onClick = {
+                    pairing.dismiss()
+                    pairing.startAdd(s.code)
+                }) { Text(stringResource(R.string.link_retry)) }
+            }
+        } else null,
+    )
+
+    when {
+        s.reason != 0 -> result(stringResource(R.string.pair_failed, pairReasonText(s.reason)), retry = s.reason == PairingManager.UNREACHABLE)
+        step == null || step is PairingPrimary.State.Authenticating -> busy(stringResource(R.string.pair_connecting, s.code.name))
+        step is PairingPrimary.State.Confirm -> AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
+            title = { Text(stringResource(R.string.pair_confirm_title, step.name)) },
+            text = { Text(stringResource(R.string.pair_confirm_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    // Mit App-Sperre erst ausweisen (Fingerabdruck, Gesicht, PIN) – ein fremder Finger soll kein Gerät hinzufügen.
+                    val lock = container.appLock
+                    if (settings.appLock && activity != null && lock.deviceSecure()) {
+                        LockPrompt.show(activity, lock, lockTitle) { ok, _ -> if (ok) pairing.answer(true) }
+                    } else {
+                        pairing.answer(true)
+                    }
+                }) { Text(stringResource(R.string.pair_confirm_ok)) }
+            },
+            dismissButton = { TextButton(onClick = { pairing.answer(false) }) { Text(stringResource(R.string.settings_cancel)) } },
+        )
+        step is PairingPrimary.State.Preparing -> busy(stringResource(R.string.pair_preparing))
+        step is PairingPrimary.State.WaitingAccept -> busy(stringResource(R.string.pair_waiting_accept, Format.bytes(step.size)))
+        step is PairingPrimary.State.Sending -> busy(
+            stringResource(R.string.pair_sending, Format.bytes(step.sent), Format.bytes(step.total)),
+            step.sent.toFloat() / step.total.coerceAtLeast(1),
+        )
+        step is PairingPrimary.State.Finishing -> busy(stringResource(R.string.pair_finishing))
+        step is PairingPrimary.State.Done -> result(
+            stringResource(if (step.confirmed) R.string.pair_done else R.string.pair_done_unconfirmed, step.name),
+            retry = false,
+        )
+        step is PairingPrimary.State.Failed -> result(stringResource(R.string.pair_failed, pairReasonText(step.reason)), retry = false)
+    }
+}
+
+/** Dieses Zweitgerät wurde am Hauptgerät entfernt: Kontodaten löschen und neu einrichten. */
+@Composable
+fun DeviceRemovedDialog() {
+    val container = LocalContainer.current
+    val removed by container.deviceLists.removed.collectAsStateWithLifecycle()
+    if (!removed) return
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        icon = { Icon(Icons.Outlined.Devices, null) },
+        title = { Text(stringResource(R.string.devices_removed_title)) },
+        text = { Text(stringResource(R.string.devices_removed_text)) },
+        confirmButton = { TextButton(onClick = { container.pairing.resetAndRestart() }) { Text(stringResource(R.string.devices_removed_ok)) } },
+    )
+}
