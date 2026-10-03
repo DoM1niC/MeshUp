@@ -81,10 +81,9 @@ fun rememberLinkState(): LinkState {
 
 /** Je Empfänger, den [messageId] noch nicht erreicht hat: Grund, seit wann unterwegs, Ablauf – live. */
 @Composable
-fun rememberPendingInfos(messageId: String): Map<String, PendingInfo> {
+fun rememberPendingInfos(messageId: String, links: LinkState = rememberLinkState()): Map<String, PendingInfo> {
     val delivery = LocalContainer.current.delivery
     val rows by remember(messageId) { delivery.pendingFor(messageId) }.collectAsStateWithLifecycle(emptyList())
-    val links = rememberLinkState()
     return remember(rows, links) { rows.associate { it.recipientKey to delivery.info(it, links) } }
 }
 
@@ -255,8 +254,9 @@ private fun PendingChatRow(
 @Composable
 fun PendingMessageSheet(conversationId: String, messageId: String, onMessageInfo: () -> Unit, onDismiss: () -> Unit) {
     val container = LocalContainer.current
-    val infos = rememberPendingInfos(messageId)
-    val now = rememberLinkState().at
+    val links = rememberLinkState()
+    val infos = rememberPendingInfos(messageId, links)
+    val now = links.at
     val conversation by remember(conversationId) { container.repository.conversation(conversationId) }.collectAsStateWithLifecycle(null)
     val keys = remember(infos.keys) { infos.keys.toList() }
     val contacts by remember(keys) { if (keys.isEmpty()) flowOf(emptyList()) else container.repository.contacts(keys) }
