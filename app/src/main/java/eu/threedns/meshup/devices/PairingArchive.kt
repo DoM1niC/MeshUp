@@ -53,6 +53,7 @@ import kotlin.coroutines.coroutineContext
  * files/banners/…
  * files/media/…              Vorschaubilder: Fotos verkleinert (…_preview.jpg), Video- und Linkbilder wie sie sind;
  *                            mit „voller Größe“ die Fotos selbst
+ * files/cards/…              geteilte Kontakte und Termine (vCard, iCalendar) – klein, gehören zum Verlauf
  * files/voice/…              nur mit „voller Größe“: Sprachnachrichten
  * files/files/…              nur mit „voller Größe“: als Original gesendete Fotos (P2P-Datei, verschlüsselte Blöcke)
  * ```
@@ -79,7 +80,7 @@ object PairingArchive {
     private val IMAGE_DIRS = listOf("avatars", "banners")
 
     /** Verzeichnisse mit Dateien von Nachrichten – was davon mitkommt, entscheidet [mediaCopy]. */
-    private val MEDIA_DIRS = listOf("media", "voice", "files")
+    private val MEDIA_DIRS = listOf("media", "cards", "voice", "files")
 
     /**
      * Bereinigung des Schnappschusses vor dem Senden. Was nur zu diesem Gerät gehört oder sich nicht übertragen lässt,
@@ -131,8 +132,9 @@ object PairingArchive {
 
     /**
      * Was mit einer Datei einer Nachricht geschieht ([relative] = Pfad unterhalb des App-Ordners, [kind] = MessageKind,
-     * [mime] = Typ einer P2P-Datei aus files/): Vorschaubilder von Videos und Dateien sowie Linkbilder kommen immer wie
-     * sie sind, Fotos als Vorschau. Mit [PairContent.FULL] kommen Fotos – auch als Original gesendete – und
+     * [mime] = Typ einer P2P-Datei aus files/): Vorschaubilder von Videos und Dateien, Linkbilder sowie geteilte Kontakte
+     * und Termine kommen immer wie sie sind, Fotos als Vorschau. Mit [PairContent.FULL] kommen Fotos – auch als Original
+     * gesendete – und
      * Sprachnachrichten in voller Größe. Videos und andere Dateien bleiben hier (das neue Gerät lädt sie per P2P).
      */
     fun mediaCopy(relative: String, kind: Int?, content: PairContent = PairContent.PREVIEWS, mime: String? = null): MediaCopy {
@@ -144,6 +146,8 @@ object PairingArchive {
                 kind == MessageKind.IMAGE -> if (full) MediaCopy.AS_IS else MediaCopy.PREVIEW
                 else -> MediaCopy.SKIP
             }
+            // Geteilte Kontakte und Termine: klein und Teil des Verlaufs – immer.
+            "cards" -> MediaCopy.AS_IS
             "voice" -> if (full && kind == MessageKind.VOICE) MediaCopy.AS_IS else MediaCopy.SKIP
             "files" -> if (full && mime?.startsWith("image/") == true) MediaCopy.AS_IS else MediaCopy.SKIP
             else -> MediaCopy.SKIP

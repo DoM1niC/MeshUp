@@ -143,6 +143,16 @@ class PairingArchiveTest {
     }
 
     @Test
+    fun sharedContactsAndEventsAlwaysComeAlong() {
+        for (content in PairContent.entries) {
+            assertEquals(PairingArchive.MediaCopy.AS_IS, PairingArchive.mediaCopy("cards/m6-ab.vcf", MessageKind.CONTACT, content))
+            assertEquals(PairingArchive.MediaCopy.AS_IS, PairingArchive.mediaCopy("cards/m7-ab.ics", MessageKind.EVENT, content))
+        }
+        assertTrue(PairingArchive.allowedEntry("files/cards/m6-ab.vcf"))
+        assertEquals(PairingArchive.MediaCopy.SKIP, PairingArchive.mediaCopy("cards/sub/x.vcf", MessageKind.CONTACT))
+    }
+
+    @Test
     fun onlyFullSizePhotosAndVoiceAreLoadedLater() {
         assertEquals(PairingArchive.MediaEntry("m1", MessageKind.IMAGE, "files/media/m1-ab.jpg"), PairingArchive.fullMediaEntry("m1", MessageKind.IMAGE, "media/m1-ab.jpg"))
         assertEquals(PairingArchive.MediaEntry("m2", MessageKind.VOICE, "files/voice/m2-ab.ogg"), PairingArchive.fullMediaEntry("m2", MessageKind.VOICE, "voice/m2-ab.ogg"))

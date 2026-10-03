@@ -338,10 +338,10 @@ object AccountBackup {
     }
 
     /**
-     * Beim Koppeln ersetzt: Profil- und Gruppenbilder, Vorschaubilder der Nachrichten und – mit Fotos und
-     * Sprachnachrichten in voller Größe (Phase 5a) – diese samt als Original gesendeter Fotos.
+     * Beim Koppeln ersetzt: Profil- und Gruppenbilder, Vorschaubilder der Nachrichten, geteilte Kontakte und Termine
+     * und – mit Fotos und Sprachnachrichten in voller Größe (Phase 5a) – diese samt als Original gesendeter Fotos.
      */
-    private val PAIR_DIRS = listOf("avatars", "banners", "media", "voice", "files")
+    private val PAIR_DIRS = listOf("avatars", "banners", "media", "cards", "voice", "files")
 
     /** Zweitgerät, bis zum ersten Start nach dem Koppeln: die neue Liste mit diesem Gerät (siehe devices.PairingArchive). */
     const val PAIR_LIST_FILE = "device_list.pending"
