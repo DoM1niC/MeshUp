@@ -30,6 +30,7 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.AudioTags
+import eu.threedns.meshup.audio.WavInfo
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -183,13 +184,30 @@ class MediaCompressor(private val context: Context) {
     /** Titel, Interpret, Dauer und Cover einer Tondatei vor dem Senden; null, wenn sie sich nicht lesen lässt. Nicht auf dem Hauptthread. */
     fun probeAudio(uri: Uri): AudioTags? = runCatching {
         val r = MediaMetadataRetriever()
-        try {
+        val tags = try {
             r.setDataSource(context, uri)
             AudioTags.from(r)
         } finally {
             runCatching { r.release() }
         }
+        // WAV: Titel und Interpret stehen in LIST/INFO (liest MediaMetadataRetriever nicht).
+        if (tags.title != null && tags.artist != null) tags else tags.merged(runCatching { wavInfo(uri) }.getOrNull())
     }.onFailure { Log.w(TAG, "Ton nicht lesbar", it) }.getOrNull()
+
+    private fun wavInfo(uri: Uri): WavInfo.Info? = context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+        java.io.FileInputStream(pfd.fileDescriptor).channel.use { channel ->
+            WavInfo.read(channel.size()) { offset, length ->
+                val buffer = java.nio.ByteBuffer.allocate(length)
+                var at = offset
+                while (buffer.hasRemaining()) {
+                    val n = channel.read(buffer, at)
+                    if (n <= 0) break
+                    at += n
+                }
+                if (buffer.position() == 0) null else buffer.array().copyOf(buffer.position())
+            }
+        }
+    }
 
     fun probe(uri: Uri): VideoInfo? = runCatching {
         val r = MediaMetadataRetriever()

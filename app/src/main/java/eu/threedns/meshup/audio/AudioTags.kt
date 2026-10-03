@@ -35,6 +35,10 @@ class AudioTags(
     val durationMs: Int,
     val cover: Bitmap?,
 ) {
+    /** Fehlende Angaben aus LIST/INFO einer WAV-Datei ergänzen (die liest MediaMetadataRetriever nicht). */
+    fun merged(info: WavInfo.Info?): AudioTags =
+        if (info == null) this else AudioTags(title ?: info.title, artist ?: info.artist, albumArtist, album ?: info.album, durationMs, cover)
+
     /** Cover als JPEG (Vorschaubild beim Senden, Computer). */
     fun coverJpeg(quality: Int = 85): ByteArray? = cover?.let { b ->
         ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
@@ -144,8 +148,21 @@ class AudioTagReader(private val transfers: FileTransfers) {
         if (size <= 0) return null
         val r = MediaMetadataRetriever()
         return try {
-            r.setDataSource(ChunkSource(size, transfers.chunkSize(fileId)) { transfers.readPlain(fileId, it) })
-            AudioTags.from(r).also { cache.put(fileId, it) }
+            val chunks = transfers.chunkSize(fileId)
+            r.setDataSource(ChunkSource(size, chunks) { transfers.readPlain(fileId, it) })
+            val tags = AudioTags.from(r)
+            // WAV: Titel und Interpret stehen in LIST/INFO.
+            val wav = if (tags.title == null || tags.artist == null) {
+                val source = ChunkSource(size, chunks) { transfers.readPlain(fileId, it) }
+                WavInfo.read(size) { offset, length ->
+                    val buffer = ByteArray(length)
+                    val n = source.readAt(offset, buffer, 0, length)
+                    if (n <= 0) null else buffer.copyOf(n)
+                }
+            } else {
+                null
+            }
+            tags.merged(wav).also { cache.put(fileId, it) }
         } catch (e: Exception) {
             failed += fileId
             Log.w(TAG, "Tags von $fileId nicht lesbar: ${e.message}")
