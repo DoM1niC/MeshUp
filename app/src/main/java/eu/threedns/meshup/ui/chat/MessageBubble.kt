@@ -244,7 +244,7 @@ fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Un
     }
 }
 
-/** Uhr an einer eigenen, noch nicht zugestellten Nachricht antippen (siehe [BubbleActions.onPending]); null = nicht antippbar. */
+/** Uhr bzw. Häkchen an einer eigenen, noch nicht zugestellten Nachricht antippen (siehe [BubbleActions.onPending]); null = nicht antippbar. */
 internal val LocalPendingTap = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
@@ -258,9 +258,10 @@ fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
     }
     // Kopie einer eigenen Rundnachricht im Einzelchat: kleines Megafon wie bei WhatsApp.
     val broadcastCopy = Broadcasts.isCopy(m)
-    // Mit der Uhr antippbar: warum sie noch nicht zugestellt ist. Langes Drücken wählt weiter aus (MessageItem
-    // erkennt es vorab und verbraucht die Geste).
-    val pendingTap = LocalPendingTap.current?.takeIf { m.outgoing && !m.deleted && m.status == MessageStatus.PENDING }
+    // Uhr bzw. ein Häkchen (an ein anderes Gerät übergeben) antippbar: warum sie noch nicht zugestellt ist. Langes
+    // Drücken wählt weiter aus (MessageItem erkennt es vorab und verbraucht die Geste).
+    val pendingTap = LocalPendingTap.current
+        ?.takeIf { m.outgoing && !m.deleted && (m.status == MessageStatus.PENDING || m.status == MessageStatus.SENT) }
     Row(
         modifier = if (pendingTap != null) {
             Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = stringResource(R.string.delivery_pending_why), onClick = pendingTap)
@@ -329,7 +330,7 @@ data class BubbleActions(
     val onDeclineLocation: (() -> Unit)? = null,
     /** Mehrfachauswahl läuft: Antippen einer Karte (Kontakt, Termin) markiert sie, statt sie zu öffnen. */
     val selecting: Boolean = false,
-    /** Uhr an einer eigenen, noch nicht zugestellten Nachricht antippen: warum; null = nicht antippbar. */
+    /** Uhr bzw. Häkchen an einer eigenen, noch nicht zugestellten Nachricht antippen: warum; null = nicht antippbar. */
     val onPending: (() -> Unit)? = null,
 )
 

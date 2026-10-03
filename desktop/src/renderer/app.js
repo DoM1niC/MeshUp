@@ -846,7 +846,7 @@ function onMessagesClick(e) {
     api.openExternal(a.dataset.url);
     return;
   }
-  // Uhr an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
+  // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
   const pending = e.target.closest('[data-pending]');
   const m = pending && S.msgs.find((x) => x.id === pending.closest('.msg')?.dataset.id);
   if (m) {
@@ -884,9 +884,9 @@ function metaEl(m, onImage = false) {
   return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, star, broadcastMark(m), edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? statusTick(m) : null);
 }
 
-/** Häkchen bzw. Uhr; die Uhr einer noch nicht zugestellten Nachricht erklärt beim Klick, warum (Nachrichteninfo). */
+/** Häkchen bzw. Uhr; noch nicht zugestellt (Uhr oder ein Häkchen) erklärt ein Klick, warum (Nachrichteninfo). */
 function statusTick(m) {
-  if (m.status !== STATUS.PENDING) return tickIcon(m.status);
+  if (m.status !== STATUS.PENDING && m.status !== STATUS.SENT) return tickIcon(m.status);
   return h('span', { class: 'tick-hint', 'data-pending': '1', title: t('pending_hint') }, tickIcon(m.status));
 }
 

@@ -276,7 +276,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Gemerkt über einen Neuaufbau der Activity (etwa hell/dunkel) – das Formular behält auch seine Eingabe.
     var createPoll by rememberSaveable { mutableStateOf(false) }
     var pollDetailsFor by remember { mutableStateOf<String?>(null) }
-    // Uhr an einer noch nicht zugestellten Nachricht angetippt: warum sie noch unterwegs ist.
+    // Uhr bzw. Häkchen an einer noch nicht zugestellten Nachricht angetippt: warum sie noch unterwegs ist.
     var pendingFor by remember { mutableStateOf<String?>(null) }
     // „Umfrage beenden?“ für diese Nachricht (aus den Details oder dem Menü).
     var closePollFor by remember { mutableStateOf<String?>(null) }
