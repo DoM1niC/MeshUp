@@ -75,11 +75,19 @@ import java.util.Calendar
 
 /**
  * Zeitpunkt wählen (Material 3): erst der Tag im Datumswähler, dann die Uhrzeit im Zeitwähler.
- * [onPick] bekommt den Zeitpunkt; einer in der Vergangenheit wird nicht angenommen.
+ * [onPick] bekommt den Zeitpunkt; einer in der Vergangenheit wird nicht angenommen. Die Überschriften
+ * fragen nach dem Senden – mit [dateTitle] und [timeTitle] etwa nach dem Ende einer Umfrage.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleTimePicker(initial: Long?, confirmLabel: String, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+fun ScheduleTimePicker(
+    initial: Long?,
+    confirmLabel: String,
+    onPick: (Long) -> Unit,
+    onDismiss: () -> Unit,
+    dateTitle: String = stringResource(R.string.sched_pick_date),
+    timeTitle: String = stringResource(R.string.sched_pick_time),
+) {
     val context = LocalContext.current
     val zone = remember { ZoneId.systemDefault() }
     val start = remember { initial ?: Scheduling.suggestion(System.currentTimeMillis(), zone) }
@@ -110,13 +118,13 @@ fun ScheduleTimePicker(initial: Long?, confirmLabel: String, onPick: (Long) -> U
         ) {
             DatePicker(
                 state = dateState,
-                title = { Text(stringResource(R.string.sched_pick_date), Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)) },
+                title = { Text(dateTitle, Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)) },
             )
         }
     } else {
         TimePickerDialog(
             onDismissRequest = onDismiss,
-            title = { Text(stringResource(R.string.sched_pick_time)) },
+            title = { Text(timeTitle) },
             confirmButton = {
                 TextButton(onClick = {
                     val at = Scheduling.combine(dateState.selectedDateMillis ?: today, timeState.hour, timeState.minute, zone)

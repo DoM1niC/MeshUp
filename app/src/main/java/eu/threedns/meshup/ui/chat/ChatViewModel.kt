@@ -141,8 +141,11 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val stories: StateFlow<Map<String, eu.threedns.meshup.data.db.StoryEntity>> =
         c.stories.observeAll().map { list -> list.associateBy { it.id } }.state(emptyMap())
 
-    fun sendPoll(question: String, options: List<String>, multiple: Boolean) =
-        viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple) }
+    fun sendPoll(question: String, options: List<String>, multiple: Boolean, endsAt: Long? = null) =
+        viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple, endsAt) }
+
+    /** Eigene Umfrage beenden: Endstand an alle im Chat (siehe ChatRepository.closePoll). */
+    fun closePoll(messageId: String) = viewModelScope.launch { repo.closePoll(messageId) }
 
     fun vote(messageId: String, choices: Set<Int>) = viewModelScope.launch { repo.vote(messageId, choices) }
 

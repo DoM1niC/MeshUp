@@ -3,6 +3,7 @@ package eu.threedns.meshup.ui.chat
 import eu.threedns.meshup.data.Polls
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
@@ -136,5 +137,46 @@ class PollDraftsTest {
         assertEquals(PollTimes.Kind.TODAY, PollTimes.kind(at(3, 9, 0), now, zone))
         assertEquals(PollTimes.Kind.YESTERDAY, PollTimes.kind(at(2, 23, 0), now, zone))
         assertEquals(PollTimes.Kind.EARLIER, PollTimes.kind(at(1, 12, 0), now, zone))
+    }
+
+    // ------------------------------------------------------------ Laufzeit
+
+    private val zone = ZoneId.of("Europe/Berlin")
+    private fun at(day: Int, hour: Int, minute: Int) = LocalDateTime.of(2026, 10, day, hour, minute).atZone(zone).toInstant().toEpochMilli()
+
+    @Test
+    fun `Zeile unter der Frage – heute, morgen, in N Tagen, beendet, Endergebnis`() {
+        val now = at(3, 15, 0)
+        assertEquals(PollStatus.Kind.NONE, PollStatus.kind(0, 0, now, zone))
+        assertEquals(PollStatus.Kind.TODAY, PollStatus.kind(at(3, 18, 0), 0, now, zone))
+        assertEquals(PollStatus.Kind.TOMORROW, PollStatus.kind(at(4, 9, 0), 0, now, zone))
+        assertEquals(PollStatus.Kind.DAYS, PollStatus.kind(at(5, 9, 0), 0, now, zone))
+        assertEquals(2L, PollStatus.days(at(5, 9, 0), now, zone))
+        // 1 Woche ab jetzt: in 7 Tagen.
+        assertEquals(7L, PollStatus.days(now + 7 * 86_400_000L, now, zone))
+        assertEquals(PollStatus.Kind.ENDED, PollStatus.kind(now, 0, now, zone))
+        assertEquals(PollStatus.Kind.FINAL, PollStatus.kind(at(5, 9, 0), now - 1, now, zone))
+        assertEquals(PollStatus.Kind.FINAL, PollStatus.kind(0, now - 1, now, zone))
+    }
+
+    @Test
+    fun `die Blase zeichnet zum Ende und um Mitternacht neu`() {
+        val now = at(3, 15, 0)
+        assertEquals(at(3, 18, 0), PollStatus.nextChange(at(3, 18, 0), 0, now, zone))
+        // Erst „Endet morgen …“ wird um Mitternacht zu „Endet heute …“.
+        assertEquals(at(4, 0, 0), PollStatus.nextChange(at(4, 9, 0), 0, now, zone))
+        assertNull(PollStatus.nextChange(0, 0, now, zone))
+        assertNull(PollStatus.nextChange(now - 1, 0, now, zone))
+        assertNull(PollStatus.nextChange(at(4, 9, 0), now - 1, now, zone))
+    }
+
+    @Test
+    fun `Ende aus der Auswahl beim Erstellen`() {
+        val now = at(3, 15, 0)
+        assertNull(PollStatus.endFor(PollStatus.NO_END, 0, now))
+        assertEquals(now + 3_600_000L, PollStatus.endFor(0, 0, now))
+        assertEquals(now + 7 * 86_400_000L, PollStatus.endFor(3, 0, now))
+        assertEquals(at(4, 9, 0), PollStatus.endFor(PollStatus.CUSTOM_END, at(4, 9, 0), now))
+        assertNull(PollStatus.endFor(99, 0, now))
     }
 }

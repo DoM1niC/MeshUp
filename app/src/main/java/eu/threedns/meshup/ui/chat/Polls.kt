@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -46,7 +48,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -60,6 +64,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -105,6 +111,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Polls
+import eu.threedns.meshup.data.Scheduling
 import eu.threedns.meshup.data.choiceSet
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.PollEntity
@@ -127,7 +134,9 @@ data class PollPerson(val name: String, val avatarPath: String?, val colorKey: S
  * Umfrage in der Blase wie bei WhatsApp: Frage fett, darunter der Hinweis zur Auswahl; je Antwort
  * ein runder Auswahlkreis, die Profilbilder der Wählenden mit Anzahl und ein dicker Balken (eigene
  * Wahl in der Akzentfarbe). Unten Uhrzeit und Haken, nach einer Trennlinie „Stimmen ansehen".
- * [width] = Breite der Blase; die Umfrage nutzt sie ganz.
+ * [width] = Breite der Blase; die Umfrage nutzt sie ganz. Mit Laufzeit steht darunter „Endet heute um 18:00“
+ * bzw. „Endet in 2 Tagen“; zu Ende „Beendet“ (nach der Uhr dieses Geräts) oder „Endergebnis“ (Endstand des
+ * Erstellers) – dann sind die Auswahlkreise gesperrt und die führenden Antworten mit Stern markiert.
  */
 @Composable
 fun PollContent(
@@ -149,17 +158,29 @@ fun PollContent(
     val tally = remember(options, votes) { Polls.tally(options.size, votes) }
     val voters = remember(votes) { votes.count { it.choiceSet().isNotEmpty() } }
     val mine = remember(votes, selfKey) { votes.firstOrNull { it.voterKey == selfKey }?.choiceSet().orEmpty() }
+    val endsAt = poll?.endsAt ?: 0L
+    val closedAt = poll?.closedAt ?: 0L
+    val now = rememberPollClock(endsAt, closedAt)
+    val ended = Polls.isEnded(endsAt, closedAt, now)
+    val leading = remember(tally, ended) { if (ended) Polls.leading(tally.map { it.size }) else emptySet() }
     Column(Modifier.width(width)) {
         Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 5.dp)) {
             Text(m.text.orEmpty(), color = colors.onBubble, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
-            Row(Modifier.padding(top = 3.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.DoneAll, null, tint = meta, modifier = Modifier.size(16.dp))
+            Row(Modifier.padding(top = 3.dp, bottom = if (ended || endsAt == 0L) 6.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (ended) Icons.Filled.Lock else Icons.Filled.DoneAll, null, tint = meta, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    stringResource(if (multiple) R.string.poll_select_multiple else R.string.poll_select_one),
+                    if (ended) pollStatus(endsAt, closedAt, now) else stringResource(if (multiple) R.string.poll_select_multiple else R.string.poll_select_one),
                     color = meta,
                     fontSize = 13.sp,
                 )
+            }
+            if (!ended && endsAt > 0) {
+                Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Schedule, null, tint = meta, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(pollStatus(endsAt, closedAt, now), color = meta, fontSize = 13.sp)
+                }
             }
             options.forEachIndexed { index, option ->
                 val chosenBy = tally.getOrNull(index).orEmpty()
@@ -172,6 +193,8 @@ fun PollContent(
                     voters = chosenBy.take(3).map { person(it.voterKey) },
                     bubble = bubble,
                     meta = meta,
+                    enabled = !ended,
+                    leading = index in leading,
                     onClick = { onVote(Polls.toggle(mine, index, multiple)) },
                 )
             }
@@ -205,6 +228,8 @@ private fun PollOptionRow(
     voters: List<PollPerson>,
     bubble: Color,
     meta: Color,
+    enabled: Boolean,
+    leading: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = MeshTheme.chat
@@ -213,7 +238,7 @@ private fun PollOptionRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .toggleable(value = selected, role = if (multiple) Role.Checkbox else Role.RadioButton, onValueChange = { onClick() })
+            .toggleable(value = selected, enabled = enabled, role = if (multiple) Role.Checkbox else Role.RadioButton, onValueChange = { onClick() })
             .padding(top = 5.dp, bottom = 7.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -234,6 +259,10 @@ private fun PollOptionRow(
                     // Initialen in der Farbe der Blase erkennen.
                     VoterStack(voters, ring = lerp(bubble, colors.onBubble, 0.18f), modifier = Modifier.padding(top = 1.dp))
                     Spacer(Modifier.width(6.dp))
+                }
+                // Zu Ende: die meisten Stimmen mit Stern wie in den Details.
+                if (leading) {
+                    Icon(Icons.Filled.Star, stringResource(R.string.poll_leading), tint = colors.tickRead, modifier = Modifier.padding(top = 2.dp, end = 2.dp).size(16.dp))
                 }
                 Text(count.toString(), color = colors.onBubble, fontSize = 15.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 1.dp))
             }
@@ -309,7 +338,8 @@ private fun VoterStack(voters: List<PollPerson>, ring: Color, modifier: Modifier
 
 /**
  * „Abstimmungsdetails": oben die Frage, darunter je Antwort eine Karte mit der Anzahl der Stimmen –
- * Stern bei den meisten – und den Wählenden mit Profilbild und Zeitpunkt (neueste zuerst).
+ * Stern bei den meisten – und den Wählenden mit Profilbild und Zeitpunkt (neueste zuerst). Mit Laufzeit
+ * „Endet am …“ bzw. „Beendet am …“; [onClose] (nur für eigene, noch offene) zeigt unten „Umfrage beenden“.
  */
 @Composable
 fun PollDetailsSheet(
@@ -318,6 +348,7 @@ fun PollDetailsSheet(
     votes: List<PollVoteEntity>,
     person: (String) -> PollPerson,
     onDismiss: () -> Unit,
+    onClose: (() -> Unit)? = null,
 ) {
     val options = remember(poll) { poll.optionList() }
     val tally = remember(options, votes) { Polls.tally(options.size, votes) }
@@ -343,12 +374,119 @@ fun PollDetailsSheet(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
+                pollEndLine(poll.endsAt, poll.closedAt, now)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                    )
+                }
             }
             itemsIndexed(options) { index, option ->
                 OptionVotes(option, tally.getOrNull(index).orEmpty(), index in leading, now, person)
             }
+            if (onClose != null && poll.closedAt == 0L) {
+                item {
+                    OutlinedButton(
+                        onClick = onClose,
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    ) {
+                        Text(stringResource(R.string.poll_close), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
         }
     }
+}
+
+/** „Umfrage beenden?“ – danach kann niemand mehr abstimmen; Beenden schickt den Endstand an alle im Chat. */
+@Composable
+fun ClosePollDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.poll_close_title)) },
+        text = { Text(stringResource(R.string.poll_close_text)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.poll_close_confirm), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.poll_keep)) } },
+    )
+}
+
+/**
+ * Uhr für Umfragen mit Laufzeit: neu zum Ende und um Mitternacht („heute“ wird „morgen“), auch ohne neue Daten –
+ * so sperrt die Blase pünktlich. Ohne Laufzeit oder zu Ende steht sie.
+ */
+@Composable
+private fun rememberPollClock(endsAt: Long, closedAt: Long): Long {
+    val now by produceState(System.currentTimeMillis(), endsAt, closedAt) {
+        while (true) {
+            val next = PollStatus.nextChange(endsAt, closedAt, value, ZoneId.systemDefault()) ?: break
+            delay((next - System.currentTimeMillis()).coerceIn(1_000, 3_600_000))
+            value = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+/** Zeile unter der Frage: „Endet heute um 18:00“, „Endet morgen um 9:00“, „Endet in 2 Tagen“, „Beendet“, „Endergebnis“. */
+@Composable
+private fun pollStatus(endsAt: Long, closedAt: Long, now: Long): String {
+    val zone = ZoneId.systemDefault()
+    return when (PollStatus.kind(endsAt, closedAt, now, zone)) {
+        PollStatus.Kind.NONE -> ""
+        PollStatus.Kind.TODAY -> stringResource(R.string.poll_ends_today, Format.time(endsAt))
+        PollStatus.Kind.TOMORROW -> stringResource(R.string.poll_ends_tomorrow, Format.time(endsAt))
+        PollStatus.Kind.DAYS -> PollStatus.days(endsAt, now, zone).toInt().let { pluralStringResource(R.plurals.poll_ends_in_days, it, it) }
+        PollStatus.Kind.ENDED -> stringResource(R.string.poll_ended)
+        PollStatus.Kind.FINAL -> stringResource(R.string.poll_final)
+    }
+}
+
+/** In den Details: „Beendet am 3. Oktober, 15:12“ bzw. „Endet am …“; ohne Laufzeit und offen nichts. */
+@Composable
+private fun pollEndLine(endsAt: Long, closedAt: Long, now: Long): String? = when {
+    closedAt > 0 -> stringResource(R.string.poll_ended_at, Format.fullDateTime(closedAt))
+    endsAt in 1..now -> stringResource(R.string.poll_ended_at, Format.fullDateTime(endsAt))
+    endsAt > 0 -> stringResource(R.string.poll_ends_at, Format.fullDateTime(endsAt))
+    else -> null
+}
+
+/** Einordnung der Laufzeit einer Umfrage (ohne Android, damit es sich im JVM-Test prüfen lässt). */
+internal object PollStatus {
+    enum class Kind { NONE, TODAY, TOMORROW, DAYS, ENDED, FINAL }
+
+    fun kind(endsAt: Long, closedAt: Long, now: Long, zone: ZoneId): Kind = when {
+        closedAt > 0 -> Kind.FINAL
+        endsAt <= 0 -> Kind.NONE
+        endsAt <= now -> Kind.ENDED
+        else -> when (Scheduling.daysFromToday(endsAt, now, zone)) {
+            0L -> Kind.TODAY
+            1L -> Kind.TOMORROW
+            else -> Kind.DAYS
+        }
+    }
+
+    /** Kalendertage bis zum Ende („in 2 Tagen“ = übermorgen). */
+    fun days(endsAt: Long, now: Long, zone: ZoneId): Long = Scheduling.daysFromToday(endsAt, now, zone)
+
+    /** Nächster Zeitpunkt, an dem sich die Zeile ändert: das Ende oder die nächste Mitternacht; null = nie mehr. */
+    fun nextChange(endsAt: Long, closedAt: Long, now: Long, zone: ZoneId): Long? {
+        if (closedAt > 0 || endsAt <= 0 || endsAt <= now) return null
+        val midnight = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return minOf(endsAt, midnight)
+    }
+
+    /** Ende aus der Auswahl beim Erstellen: [choice] = Index in [Polls.DURATIONS_MS], [NO_END] oder [CUSTOM_END]. */
+    fun endFor(choice: Int, custom: Long, now: Long): Long? = when (choice) {
+        NO_END -> null
+        CUSTOM_END -> custom
+        else -> Polls.DURATIONS_MS.getOrNull(choice)?.let { now + it }
+    }
+
+    const val NO_END = -1
+    const val CUSTOM_END = -2
 }
 
 @Composable
@@ -525,7 +663,7 @@ private const val QUESTION_FIELD = -1L
  * bleiben.
  */
 @Composable
-fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple: Boolean) -> Unit, onDismiss: () -> Unit) {
+fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple: Boolean, endsAt: Long?) -> Unit, onDismiss: () -> Unit) {
     var question by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var drafts by rememberSaveable(stateSaver = DraftsSaver) { mutableStateOf(PollDrafts.initial()) }
     var multiple by rememberSaveable { mutableStateOf(true) }
@@ -537,6 +675,12 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
     val optionFocus = remember { HashMap<Long, FocusRequester>() }
     val scope = rememberCoroutineScope()
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    // „Endet“: Nie (Standard), eine Laufzeit ab dem Senden oder ein eigener Zeitpunkt (PollStatus.endFor).
+    var endChoice by rememberSaveable { mutableIntStateOf(PollStatus.NO_END) }
+    var customEnd by rememberSaveable { mutableLongStateOf(0L) }
+    var endMenu by rememberSaveable { mutableStateOf(false) }
+    var endPicker by rememberSaveable { mutableStateOf(false) }
+    var endPast by remember { mutableStateOf(false) }
     // Wie bei WhatsApp: Ist schon etwas eingegeben, fragt Zurück (Taste, Geste oder Pfeil) erst nach.
     val requestDismiss = { if (PollDrafts.hasInput(question.text, drafts)) confirmDiscard = true else onDismiss() }
     val gap = 10.dp
@@ -584,6 +728,31 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
         }
         // Im Fenster des Vollbilds, damit die Rückfrage sicher darüber liegt.
         if (confirmDiscard) DiscardPollDialog(onDiscard = onDismiss, onKeep = { confirmDiscard = false })
+        if (endMenu) {
+            EndChoiceDialog(
+                selected = endChoice,
+                onSelect = { choice ->
+                    endMenu = false
+                    endPast = false
+                    if (choice == PollStatus.CUSTOM_END) endPicker = true else endChoice = choice
+                },
+                onDismiss = { endMenu = false },
+            )
+        }
+        if (endPicker) {
+            ScheduleTimePicker(
+                initial = customEnd.takeIf { endChoice == PollStatus.CUSTOM_END && it > System.currentTimeMillis() },
+                confirmLabel = stringResource(R.string.poll_ends_set),
+                dateTitle = stringResource(R.string.poll_ends_pick_date),
+                timeTitle = stringResource(R.string.poll_ends_pick_time),
+                onPick = {
+                    customEnd = it
+                    endChoice = PollStatus.CUSTOM_END
+                    endPicker = false
+                },
+                onDismiss = { endPicker = false },
+            )
+        }
         // Frage und Antworten sind einzeilig gedacht, die Felder brechen nur um: Enter springt zum nächsten Feld.
         val focusManager = LocalFocusManager.current
         fun lineBreakMovesOn(text: String): String {
@@ -608,7 +777,12 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
-                    SendButton(enabled = canSend) { onSend(question.text.trim(), clean!!, multiple) }
+                    SendButton(enabled = canSend) {
+                        val now = System.currentTimeMillis()
+                        val endsAt = PollStatus.endFor(endChoice, customEnd, now)
+                        // Der eigene Zeitpunkt kann inzwischen vorbei sein – dann erst einen neuen wählen.
+                        if (endsAt != null && !Polls.validEnd(endsAt, now)) endPast = true else onSend(question.text.trim(), clean!!, multiple, endsAt)
+                    }
                 }
             },
         ) { padding ->
@@ -693,9 +867,78 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
                     Text(stringResource(R.string.poll_multiple), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Switch(checked = multiple, onCheckedChange = null)
                 }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) {
+                            // Ohne Fokus bleibt die Tastatur danach zu – sonst verdeckte sie die Zeile gleich wieder.
+                            focusManager.clearFocus()
+                            endMenu = true
+                        }
+                        .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.poll_ends), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text(
+                        endChoiceLabel(endChoice, customEnd),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (endPast) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (endPast) {
+                    Text(
+                        stringResource(R.string.poll_ends_past),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
             }
         }
     }
+}
+
+/** Beschriftung der Auswahl „Endet“: „Nie“, „1 Stunde“ … oder der eigene Zeitpunkt („heute, 18:30“). */
+@Composable
+private fun endChoiceLabel(choice: Int, custom: Long): String = when (choice) {
+    PollStatus.NO_END -> stringResource(R.string.poll_ends_never)
+    PollStatus.CUSTOM_END -> scheduledLabel(custom)
+    else -> stringResource(END_LABELS[choice])
+}
+
+/** Texte zu [Polls.DURATIONS_MS]. */
+private val END_LABELS = listOf(R.string.poll_ends_hour, R.string.poll_ends_day, R.string.poll_ends_3days, R.string.poll_ends_week)
+
+/** „Endet“: Nie, 1 Stunde, 1 Tag, 3 Tage, 1 Woche oder ein eigener Zeitpunkt (dann Datum und Uhrzeit wählen). */
+@Composable
+private fun EndChoiceDialog(selected: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
+    val choices = listOf(PollStatus.NO_END to stringResource(R.string.poll_ends_never)) +
+        END_LABELS.mapIndexed { i, label -> i to stringResource(label) } +
+        (PollStatus.CUSTOM_END to stringResource(R.string.poll_ends_custom))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.poll_ends)) },
+        text = {
+            Column {
+                choices.forEach { (choice, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.RadioButton) { onSelect(choice) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choice == selected, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.poll_keep)) } },
+    )
 }
 
 /** „Umfrage verwerfen?" – Verwerfen schließt das Formular, Abbrechen (auch Zurück) bleibt darin. */

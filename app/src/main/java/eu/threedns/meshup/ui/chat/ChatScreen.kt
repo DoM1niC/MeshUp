@@ -276,6 +276,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Gemerkt über einen Neuaufbau der Activity (etwa hell/dunkel) – das Formular behält auch seine Eingabe.
     var createPoll by rememberSaveable { mutableStateOf(false) }
     var pollDetailsFor by remember { mutableStateOf<String?>(null) }
+    // „Umfrage beenden?“ für diese Nachricht (aus den Details oder dem Menü).
+    var closePollFor by remember { mutableStateOf<String?>(null) }
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val searchIndex by vm.searchIndex.collectAsStateWithLifecycle()
@@ -676,10 +678,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             selected[0].message.kind != MessageKind.CALL
                         val editable = selected.size == 1 && eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
                         val pinnable = selected.size == 1 && vm.canPin && eu.threedns.meshup.data.Pins.canPin(selected[0].message)
+                        // Eigene, noch offene Umfrage: „Umfrage beenden“.
+                        val closable = selected.size == 1 && selected[0].message.kind == MessageKind.POLL &&
+                            polls[selected[0].message.id]?.let { eu.threedns.meshup.data.Polls.canClose(selected[0].message.outgoing, selected[0].message.deleted, it.closedAt) } == true
                         // Teilen nach außen (Android-Teilen-Menü) – nur, wenn alles Ausgewählte teilbar ist.
                         val shareable = selected.isNotEmpty() &&
                             selected.all { r -> eu.threedns.meshup.share.canShare(r.message, r.message.fileId?.let { fileStates[it] }) }
-                        if (savable.isNotEmpty() || info || editable || pinnable || shareable) {
+                        if (savable.isNotEmpty() || info || editable || pinnable || shareable || closable) {
                             Box {
                                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
@@ -728,6 +733,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 selectionMenu = false
                                                 selection = emptySet()
                                                 scope.launch { snackbar.showSnackbar(vm.saveMedia(savable.map { it.message.id })) }
+                                            },
+                                        )
+                                    }
+                                    if (closable) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.poll_close)) },
+                                            onClick = {
+                                                selectionMenu = false
+                                                closePollFor = selected[0].message.id
+                                                selection = emptySet()
                                             },
                                         )
                                     }
@@ -1441,8 +1456,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     if (createPoll) {
         CreatePollDialog(
-            onSend = { question, options, multiple ->
-                vm.sendPoll(question, options, multiple)
+            onSend = { question, options, multiple, endsAt ->
+                vm.sendPoll(question, options, multiple, endsAt)
                 createPoll = false
             },
             onDismiss = { createPoll = false },
@@ -1455,8 +1470,26 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         if (poll == null || question == null) {
             pollDetailsFor = null
         } else {
-            PollDetailsSheet(question, poll, pollVotes[id].orEmpty(), pollPerson, onDismiss = { pollDetailsFor = null })
+            val own = messages.firstOrNull { it.message.id == id }?.message
+            PollDetailsSheet(
+                question,
+                poll,
+                pollVotes[id].orEmpty(),
+                pollPerson,
+                onDismiss = { pollDetailsFor = null },
+                onClose = { closePollFor = id }.takeIf { own != null && eu.threedns.meshup.data.Polls.canClose(own.outgoing, own.deleted, poll.closedAt) },
+            )
         }
+    }
+
+    closePollFor?.let { id ->
+        ClosePollDialog(
+            onConfirm = {
+                vm.closePoll(id)
+                closePollFor = null
+            },
+            onDismiss = { closePollFor = null },
+        )
     }
 
     emojiPickerFor?.let { id ->

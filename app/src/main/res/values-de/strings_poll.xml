@@ -17,10 +17,38 @@
     <string name="poll_discard_title">Umfrage verwerfen?</string>
     <string name="poll_discard">Verwerfen</string>
     <string name="poll_keep">Abbrechen</string>
+    <!-- Laufzeit („Endet“) beim Erstellen -->
+    <string name="poll_ends">Endet</string>
+    <string name="poll_ends_never">Nie</string>
+    <string name="poll_ends_hour">1 Stunde</string>
+    <string name="poll_ends_day">1 Tag</string>
+    <string name="poll_ends_3days">3 Tage</string>
+    <string name="poll_ends_week">1 Woche</string>
+    <string name="poll_ends_custom">Eigenes Datum …</string>
+    <string name="poll_ends_set">Festlegen</string>
+    <string name="poll_ends_pick_date">Wann endet die Umfrage?</string>
+    <string name="poll_ends_pick_time">Um wie viel Uhr?</string>
+    <string name="poll_ends_past">Dieser Zeitpunkt ist schon vorbei – bitte einen neuen wählen.</string>
     <!-- In der Blase -->
     <string name="poll_select_one">Wähle eine Option aus.</string>
     <string name="poll_select_multiple">Wähle mindestens eine Option aus.</string>
     <string name="poll_view_votes">Stimmen ansehen</string>
+    <!-- Laufzeit und Ende in der Blase und in den Details -->
+    <string name="poll_ends_today">Endet heute um %1$s</string>
+    <string name="poll_ends_tomorrow">Endet morgen um %1$s</string>
+    <plurals name="poll_ends_in_days">
+        <item quantity="one">Endet in %d Tag</item>
+        <item quantity="other">Endet in %d Tagen</item>
+    </plurals>
+    <string name="poll_ended">Beendet</string>
+    <string name="poll_final">Endergebnis</string>
+    <string name="poll_ended_at">Beendet am %1$s</string>
+    <string name="poll_ends_at">Endet am %1$s</string>
+    <!-- Beenden durch den Ersteller -->
+    <string name="poll_close">Umfrage beenden</string>
+    <string name="poll_close_title">Umfrage beenden?</string>
+    <string name="poll_close_text">Danach kann niemand mehr abstimmen.</string>
+    <string name="poll_close_confirm">Beenden</string>
     <!-- „Abstimmungsdetails" (Vollbild) -->
     <string name="poll_details">Abstimmungsdetails</string>
     <string name="poll_leading">Meiste Stimmen</string>

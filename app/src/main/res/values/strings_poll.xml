@@ -17,10 +17,38 @@
     <string name="poll_discard_title">Discard poll?</string>
     <string name="poll_discard">Discard</string>
     <string name="poll_keep">Cancel</string>
+    <!-- Laufzeit („Endet“) beim Erstellen -->
+    <string name="poll_ends">Ends</string>
+    <string name="poll_ends_never">Never</string>
+    <string name="poll_ends_hour">1 hour</string>
+    <string name="poll_ends_day">1 day</string>
+    <string name="poll_ends_3days">3 days</string>
+    <string name="poll_ends_week">1 week</string>
+    <string name="poll_ends_custom">Custom date …</string>
+    <string name="poll_ends_set">Set</string>
+    <string name="poll_ends_pick_date">When does the poll end?</string>
+    <string name="poll_ends_pick_time">At what time?</string>
+    <string name="poll_ends_past">That time has already passed – please choose a new one.</string>
     <!-- In der Blase -->
     <string name="poll_select_one">Select one</string>
     <string name="poll_select_multiple">Select one or more</string>
     <string name="poll_view_votes">View votes</string>
+    <!-- Laufzeit und Ende in der Blase und in den Details -->
+    <string name="poll_ends_today">Ends today at %1$s</string>
+    <string name="poll_ends_tomorrow">Ends tomorrow at %1$s</string>
+    <plurals name="poll_ends_in_days">
+        <item quantity="one">Ends in %d day</item>
+        <item quantity="other">Ends in %d days</item>
+    </plurals>
+    <string name="poll_ended">Ended</string>
+    <string name="poll_final">Final results</string>
+    <string name="poll_ended_at">Ended on %1$s</string>
+    <string name="poll_ends_at">Ends on %1$s</string>
+    <!-- Beenden durch den Ersteller -->
+    <string name="poll_close">End poll</string>
+    <string name="poll_close_title">End poll?</string>
+    <string name="poll_close_text">After that, nobody can vote anymore.</string>
+    <string name="poll_close_confirm">End</string>
     <!-- „Abstimmungsdetails" (Vollbild) -->
     <string name="poll_details">Poll details</string>
     <string name="poll_leading">Most votes</string>
