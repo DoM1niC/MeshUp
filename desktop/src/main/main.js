@@ -566,6 +566,7 @@ async function start() {
     link = { state: 'connected', since: Date.now() };
     // Das Handy, das es eben noch vergeblich versucht hat, ist jetzt gekoppelt – kein Hinweis mehr.
     if (otherPhone?.key === session.phoneKey) otherPhone = null;
+    console.log(`Verbunden mit ${session.phoneName || 'Handy'} über ${session.address} (Stufe ${session.api ?? 'unbekannt'}${session.appVersion ? `, ${session.appVersion}` : ''})`);
     waker.reset();
     clearTimeout(wakeTimer);
     wireSession(session);

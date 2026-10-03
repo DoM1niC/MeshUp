@@ -59,6 +59,12 @@ Was geht:
   ungelesenen Nachrichten (Windows zusätzlich an der Taskleiste). Schließen lässt MeshUp dort weiter
   laufen, „MeshUp beenden“ im Menü des Symbols beendet
 - **Aktualisiert sich selbst** als AppImage und unter Windows (siehe Automatische Updates)
+- **Verbindung, die hält:** Schläft das Handy oder verschwindet es, merkt der Computer das binnen
+  20 bis 45 Sekunden und sagt es ehrlich („Handy schläft – verbinde neu …“); nach dem Aufwachen
+  verbindet sich das Handy in wenigen Sekunden neu. Im Push-Modus weckt der Computer ein
+  schlafendes Handy selbst (siehe Verbindung zum Handy)
+- **Veraltete App auf dem Handy:** klarer Hinweis mit Link zur Nightly, nicht verfügbare Knöpfe
+  sind gesperrt und sagen warum; **anderes Handy:** dezenter Hinweis und „Neu koppeln“
 
 ## Download (Nightly)
 
@@ -216,6 +222,8 @@ node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats
 node tools/phone-sim.js '<Link>' --incoming --video  # … das nach 3 s per Video anruft (Echo)
 node tools/phone-sim.js '<Link>' --incoming --video --group  # … Gruppen-Videoanruf (Echo je Teilnehmer)
+node tools/phone-sim.js '<Link>' --old      # … mit der ersten Desktop-Version der App (Stufe 1)
+node tools/phone-sim.js '<Link>' --silent-after 5 --keys sim.key  # … das nach 5 s verstummt
 node tools/call-e2e.js --shots /tmp/shots  # Anrufe Ende zu Ende: unsichtbares MeshUp + simuliertes Handy
 node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Sprache als Mikrofon-Attrappe)
 node tools/phone-sim.js '<Link>' --sos     # … das nach 2 s einen Notruf meldet (endet nach einer Minute)
@@ -275,12 +283,15 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
   (Base64url). Das Geheimnis gilt zehn Minuten und koppelt genau ein Handy.
 - Das Handy verbindet sich per TCP (Standardport 47475) und sendet `MSHD` 0x01.
   Danach folgt Noise_XX_25519_ChaChaPoly_SHA256 mit dem Prolog `MeshUp-desktop/1`; jede
-  Noise-Nachricht ist `u16-Länge | Bytes`. Nachricht 2 trägt `{name, app, version}`,
-  Nachricht 3 `{name, secret|null, version, calls}` (`calls` = 1: Anrufe über den Computer).
-  Ohne gültiges Geheimnis wird nur das schon gekoppelte Handy angenommen.
+  Noise-Nachricht ist `u16-Länge | Bytes`. Nachricht 2 trägt `{name, app, version, api,
+  appVersion}`, Nachricht 3 `{name, secret|null, version, calls, api, appVersion, push}`
+  (`calls` = 1: Anrufe über den Computer; die übrigen Felder siehe Verbindung zum Handy).
+  Ohne gültiges Geheimnis wird nur das schon gekoppelte Handy angenommen; alle anderen bekommen
+  vor dem Schließen `{t: "rejected", reason}`.
 - Danach JSON in verschlüsselten Stücken (`u16-Länge | Chiffretext`, Klartext
   `Flag | ≤ 60000 Byte`, Bit 0 = letztes Stück, höchstens 16 MiB je Nachricht).
-- Anfragen `{id, t, …}` → Antwort `{id, ok, …}` oder `{id, ok: false, error}`.
+- Anfragen `{id, t, …}` → Antwort `{id, ok, …}` oder `{id, ok: false, error, code}` (`code`
+  ab Stufe 4, z. B. `UNKNOWN_REQUEST`; ältere Apps schicken nur den Text).
   Methoden (Handy: `desktop/DesktopApi.kt`):
   - Lesen: `profile`, `chats`, `avatar`, `open`, `close`, `more`, `around`, `media` (Bild,
     Sprachnachricht, Link-, Vorschau- und Kartenbild), `search`, `chatInfo`, `contacts`, `info`,
@@ -307,8 +318,54 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     "progress", …}`; für Anrufe `call` (Stand oder `null`, mit `profile`, `screenSharing` und im
     Gruppenanruf `participants[].camera`), `ca`/`cv` (Ton bzw. ein Videofragment von Teilnehmer
     `k`, je Absender eigene Nummern), `callKeyframe`, `callSlow`, `callVideoDrop`
-  Ping alle 30 s, nach 90 s Stille gilt die Verbindung als tot.
+  Lebenszeichen mit `{t: "ping"}`/`{t: "pong"}`, siehe Verbindung zum Handy.
 - mDNS: `_meshup-desktop._tcp` mit TXT `k` = erste 16 Hex-Zeichen von SHA-256(Schlüssel).
+
+## Verbindung zum Handy
+
+Alles ist in beide Richtungen abwärtskompatibel: Neue Felder übergehen ältere Gegenstellen, was
+eine ältere Gegenstelle nicht schickt, wird erschlossen.
+
+- **Lebenszeichen** (`src/main/link.js`, Liveness; auf dem Handy `LinkLiveness` in
+  `DesktopProtocol.kt`): Es zählt nur, was ankommt – Node rechnete beim Socket-Timeout auch das
+  eigene Schreiben mit, die eigenen Pings hielten ein verstummtes Handy früher ewig „verbunden“.
+  Der Computer sendet spätestens alle 10 s (Fenster vorn, Anruf, offene Anfrage) bzw. 25 s selbst
+  etwas und trennt nach 20 s bzw. 45 s ohne alles vom Handy; das Handy pingt nach 25 s Stille und
+  trennt nach 60 s. Große eigene Sendungen verlängern die Frist (gerechnet mit 32 KiB/s), denn die
+  Antwort steht hinter den Daten. Nach dem Ruhezustand, beim Holen des Fensters und bei Anfragen
+  nach mehr als 5 s Stille fragt der Computer nach (Antwort binnen 6 s).
+- **Schneller Reconnect** (Handy): Kommt die App in den Vordergrund, geht der Bildschirm an,
+  wechselt das Netz oder kommt ein Weckruf, verbindet es sofort neu bzw. prüft die Verbindung
+  (Antwort binnen 4 s); die Wartezeit fängt dann wieder bei 2 s an, die mDNS-Suche startet neu.
+  Alle bekannten Adressen werden gleichzeitig angewählt (leicht versetzt), der Handshake läuft nur
+  über die erste, die antwortet.
+- **Im Standby verbunden** (Handy): Solange ein Computer verbunden ist und fünf Minuten danach
+  hält der Vordergrunddienst die App wach – auch im Push-Modus und ohne „Im Hintergrund
+  erreichbar“; die Benachrichtigung sagt „Mit Computer verbunden“. Unter „Verknüpfte Geräte“ gibt
+  es einen Hinweis samt Weg zur Ausnahme von der Akku-Optimierung, wenn sie fehlt.
+- **Weckruf** (`src/main/wake.js`): Mit „Push statt Dauer-Dienst“ meldet das Handy im Hello seine
+  Push-Adresse (`push`). Ist es nicht verbunden, schickt der Computer einen Weckruf wie die App an
+  Kontakte – kurz nach dem Start und nach einem Verlust, nach dem Ruhezustand, beim Holen des
+  Fensters, dann mit wachsenden Abständen (1, 2, 5, 10, 30 min) und auf Knopfdruck („Handy
+  wecken“). Das Handy startet daraufhin und verbindet sich. Von selbst gehen je Verlust höchstens
+  sechs Weckrufe raus, danach nur noch, wenn jemand am Computer sitzt (höchstens alle 30 min).
+- **Absage**: Ein Handy, das der Computer nicht (mehr) kennt, bekommt verschlüsselt
+  `{t: "rejected", reason}` – `unknown-phone` (ein anderes ist gekoppelt), `not-paired` (gar keins)
+  oder `pairing-expired` (Code abgelaufen). Das Handy zeigt das unter „Verknüpfte Geräte“ mit
+  „Entfernen“ und versucht es nur noch alle 30 Minuten, sofort erst nach neuem QR-Scan. Ältere
+  Computer ohne Absage erkennt es an drei sofortigen Abbrüchen in Folge. Der Computer zeigt
+  dezent „Ein anderes Handy (Name) versucht sich zu verbinden“ mit „Neu koppeln“: Der QR-Code
+  erscheint, das bisherige Handy bleibt gekoppelt, bis das neue gescannt hat. Meldet man den
+  Computer am Handy ab, während er verbunden ist, schickt das Handy `{t: "unlinked"}` – der
+  Computer vergisst es dann und zeigt wieder den QR-Code.
+- **Funktionsstufe** (`api` im Hello, `src/renderer/phonecompat.js`, `DesktopProtocol.kt`):
+  1 Chats lesen und schreiben, 2 Fotos, Videos, Dateien, Sprachnachrichten, Umfragen, Bearbeiten,
+  Chats verwalten, Gruppen, Kontakte, Suche, Status, 3 Anrufe (`calls`), 4 Fehlercodes, Absage,
+  Weckruf-Adresse, Lebenszeichen. Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
+  einmal mit einer Suche ohne Text nach (Stufe 2) – „Unbekannte Anfrage“ heißt Stufe 1. Ist die App
+  auf dem Handy für eine Funktion zu alt, sagt das der Hinweis oben in der Chatliste (mit Version
+  und Link zur Nightly), die Knöpfe sind gesperrt, und statt „Unbekannte Anfrage“ heißt es „Dafür
+  ist MeshUp auf dem Handy zu alt – bitte aktualisieren“.
 
 Gespeichert wird nur der eigene Schlüssel (wenn möglich über den Schlüsselbund des Systems
 verschlüsselt) und welches Handy gekoppelt ist – keine Chats.
