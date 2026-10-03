@@ -368,6 +368,21 @@ object Codec {
 }
 
 /**
+ * Passt ein Inhalt in einen Umschlag ([Envelope.MAX_SIZE])? Gezählt wird die echte Kodierung, nicht die
+ * Größe der Datei: CBOR legt ByteArrays (Bilder, Sprachnachrichten) als Liste einzelner Zahlen ab, jedes
+ * Byte kostet dort ein bis zwei – ein JPEG im Mittel das 1,8-Fache. Ein Foto mit 700 KB passt deshalb nicht
+ * in 768 KB. Das Format bleibt so, sonst könnten ältere Versionen solche Nachrichten nicht mehr lesen.
+ */
+object PayloadBudget {
+    /** Spielraum für Felder, die sich bis zum Versiegeln noch ändern können (Zeitstempel, Restlaufzeit). */
+    const val RESERVE = 512
+
+    fun fits(payload: Payload): Boolean = fitsEncoded(Codec.encodePayload(payload).size)
+
+    fun fitsEncoded(encodedSize: Int): Boolean = EnvelopeCrypto.sealedSize(encodedSize) + RESERVE <= Envelope.MAX_SIZE
+}
+
+/**
  * Anruf-Signalisierung, nur über direkte Verbindungen. Ältere Versionen kennen [video] und die
  * Video-Typen nicht: Das Feld überlesen sie, unbekannte Typen ignorieren sie — ein Videoanruf
  * wird mit ihnen zum Sprachanruf.

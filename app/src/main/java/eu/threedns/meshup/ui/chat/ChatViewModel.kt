@@ -393,6 +393,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     /**
      * Mehrere Fotos/Videos als Album: nacheinander in fester Reihenfolge (Zeitstempel Start + Index),
      * damit sie bei allen als ein Raster erscheinen. Läuft weiter, auch wenn man den Chat verlässt.
+     * Scheitert ein Teil, gehen die übrigen trotzdem raus; was fehlt, meldet [onError] am Ende.
      */
     fun sendAlbum(items: List<PendingMedia>, quality: MediaQuality, replyTo: String?, onError: (String) -> Unit, viewOnce: Boolean = false) {
         if (items.isEmpty()) return
@@ -409,28 +410,39 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         val start = System.currentTimeMillis()
         _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
         prepareJob = c.appScope.launch {
+            var failed = 0
+            var reason: String? = null
             try {
                 items.forEachIndexed { index, item ->
                     val album = eu.threedns.meshup.mesh.protocol.AlbumInfo(albumId, index)
                     val reply = replyTo.takeIf { index == 0 }
                     val step = Strings.get(R.string.album_progress, index + 1, items.size)
                     _preparing.value = Preparing(step, index.toFloat() / items.size)
-                    when {
-                        item.video -> repo.sendVideo(conversationId, item.uri, quality, item.caption, reply, album, start + index) { label, p ->
-                            _preparing.value = Preparing("$step · $label", p)
+                    val id = try {
+                        when {
+                            item.video -> repo.sendVideo(conversationId, item.uri, quality, item.caption, reply, album, start + index) { label, p ->
+                                _preparing.value = Preparing("$step · $label", p)
+                            }
+                            quality == MediaQuality.ORIGINAL -> repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index) {
+                                _preparing.value = Preparing(step, it)
+                            }
+                            else -> repo.sendImage(conversationId, item.uri, item.caption, reply, quality, album, start + index)
                         }
-                        quality == MediaQuality.ORIGINAL -> repo.sendFile(conversationId, item.uri, item.caption, reply, album = album, timestamp = start + index) {
-                            _preparing.value = Preparing(step, it)
-                        }
-                        else -> repo.sendImage(conversationId, item.uri, item.caption, reply, quality, album, start + index)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Nicht abbrechen: die übrigen Teile gehen trotzdem raus.
+                        android.util.Log.w("ChatViewModel", "Album-Teil ${index + 1}/${items.size} nicht gesendet", e)
+                        reason = e.message ?: e::class.simpleName
+                        null
                     }
+                    if (id == null) failed++
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onError(Strings.get(R.string.chat_send_failed, e.message ?: e::class.simpleName.toString()))
             } finally {
                 _preparing.value = null
+            }
+            if (failed > 0) {
+                onError(Strings.get(R.string.album_send_failed, failed, items.size, reason ?: Strings.get(R.string.chat_not_possible)))
             }
         }
     }

@@ -51,7 +51,7 @@ class Envelope(
         const val TAG_SIZE = 16
         const val HEADER_SIZE = 1 + ID_SIZE + TAG_SIZE + 16 + 8 + 8 + 1
 
-        /** Obergrenze für einen kompletten Umschlag (Bilder werden vorher verkleinert). */
+        /** Obergrenze für einen kompletten Umschlag (Bilder werden vorher verkleinert, siehe [PayloadBudget]). */
         const val MAX_SIZE = 768 * 1024
 
         private val PROLOGUE_LABEL = "MeshUp-envelope/1".toByteArray()
@@ -93,6 +93,12 @@ object EnvelopeCrypto {
     private val ID_LABEL = "MeshUp-id/1".toByteArray()
     private const val ACK_LABEL = "MeshUp-ack/1"
     private const val PAD_BLOCK = 128
+
+    /** Noise_X: Ephemeral (32), verschlüsselter statischer Schlüssel (32 + 16 MAC) und MAC des Inhalts (16). */
+    private const val NOISE_OVERHEAD = 32 + 48 + 16
+
+    /** Größe des fertigen Umschlags für einen Inhalt von [payloadSize] Byte – samt Längenfeld und Auffüllen. */
+    fun sealedSize(payloadSize: Int): Int = Envelope.HEADER_SIZE + NOISE_OVERHEAD + paddedSize(payloadSize)
 
     /** Routing-Tag eines Empfängers: aus dem öffentlichen Schlüssel ableitbar, verrät ihn aber nicht direkt. */
     fun tagFor(publicKey: ByteArray): ByteArray = Crypto.sha256(TAG_LABEL, publicKey).copyOf(Envelope.TAG_SIZE)
@@ -167,10 +173,10 @@ object EnvelopeCrypto {
     }
 
     /** Länge voranstellen und auf ein Vielfaches von 128 Byte auffüllen, damit Größen weniger verraten. */
-    private fun pad(data: ByteArray): ByteArray {
-        val total = ((4 + data.size + PAD_BLOCK - 1) / PAD_BLOCK) * PAD_BLOCK
-        return ByteBuffer.allocate(total).putInt(data.size).put(data).array()
-    }
+    private fun pad(data: ByteArray): ByteArray =
+        ByteBuffer.allocate(paddedSize(data.size)).putInt(data.size).put(data).array()
+
+    private fun paddedSize(size: Int): Int = ((4 + size + PAD_BLOCK - 1) / PAD_BLOCK) * PAD_BLOCK
 
     private fun unpad(padded: ByteArray): ByteArray {
         if (padded.size < 4) throw ProtocolException("Inhalt zu kurz")

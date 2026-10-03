@@ -38,6 +38,8 @@ import eu.threedns.meshup.mesh.protocol.GroupMember
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LocationInfo
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.mesh.protocol.PayloadBudget
+import eu.threedns.meshup.mesh.protocol.ProtocolException
 import kotlinx.coroutines.Dispatchers
 import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.util.Strings
@@ -297,24 +299,35 @@ class ChatRepository(
         timestamp: Long? = null,
         viewOnce: Boolean = false,
     ): String? {
+        val conv = conversations.get(conversationId) ?: return null
         // Als Pseudonym keine Kameradaten mitschicken — sie könnten das Gerät verraten. Bei „Einmal
         // ansehen“ auch nicht: Ort und Gerät sollen nicht länger leben als das Foto selbst.
-        val anonymous = conversations.get(conversationId)?.selfKey != null
-        val image = withContext(Dispatchers.IO) { media.encodeForMessage(uri, quality, keepExif = !anonymous && !viewOnce) }
+        val anonymous = conv.selfKey != null
+        val text = caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)?.takeIf { !viewOnce }
+        val albumInfo = album.takeIf { !viewOnce }
+        // So wird die Nachricht verschickt: Das Bild muss samt Bildunterschrift, Album und Kodierung in einen
+        // Umschlag passen – sonst scheiterte das Versiegeln mit „Nachricht zu groß“.
+        val probe = Payload.Message(
+            id = UUID.randomUUID().toString(),
+            sentAt = System.currentTimeMillis(),
+            groupId = conv.id.takeIf { conv.type == ConversationType.GROUP },
+            text = text,
+            replyTo = replyTo,
+            expiresInMs = conv.disappearingMs,
+            album = albumInfo,
+        )
+        val image = withContext(Dispatchers.IO) {
+            media.encodeForMessage(uri, quality, keepExif = !anonymous && !viewOnce) {
+                PayloadBudget.fits(probe.copy(image = it.bytes, imageWidth = it.width, imageHeight = it.height))
+            }
+        }
         val attachment = Attachment(
             kind = MessageKind.IMAGE,
             bytes = image.bytes,
             width = image.width,
             height = image.height,
         )
-        return sendMessage(
-            conversationId,
-            MessageKind.IMAGE,
-            caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)?.takeIf { !viewOnce },
-            attachment,
-            replyTo,
-            Extras(album = album.takeIf { !viewOnce }, timestamp = timestamp, viewOnce = viewOnce),
-        )
+        return sendMessage(conversationId, MessageKind.IMAGE, text, attachment, replyTo, Extras(album = albumInfo, timestamp = timestamp, viewOnce = viewOnce))
     }
 
     /**
@@ -517,16 +530,34 @@ class ChatRepository(
         )
         val payload = if (viewOnce) ViewOnce.wrap(plain, ViewOnce.Kind.VIDEO) else plain
         val sender = senderOf(conv) ?: return id
+        deliver(id, payload, sender, recipients)
+        return id
+    }
+
+    /**
+     * Für alle [recipients] versiegeln und verschicken. Passt der Inhalt nicht in einen Umschlag, steht die
+     * Nachricht als fehlgeschlagen da (mit „Erneut senden“), statt für immer als ausstehend zu hängen.
+     */
+    private suspend fun deliver(messageId: String, payload: Payload.Message, sender: KeyPair, recipients: List<String>): Boolean {
         val all = mutableListOf<String>()
-        val rows = recipients.map { r ->
-            ensureContact(r)
-            val (main, ids) = outbox.sealWithProfile(r, payload, id, sender)
-            all += ids
-            ReceiptEntity(messageId = id, recipientKey = r, envelopeId = main)
+        val rows = try {
+            recipients.map { r ->
+                ensureContact(r)
+                val (main, ids) = outbox.sealWithProfile(r, payload, messageId, sender)
+                all += ids
+                ReceiptEntity(messageId = messageId, recipientKey = r, envelopeId = main)
+            }
+        } catch (e: ProtocolException) {
+            android.util.Log.w("ChatRepository", "Nachricht $messageId nicht versiegelt: ${e.message}")
+            envelopes.deleteOwnForMessages(listOf(messageId))
+            messages.setStatus(messageId, MessageStatus.FAILED)
+            // Schon versiegelte Profile dürfen trotzdem raus.
+            outbox.announce(all)
+            return false
         }
         receipts.insertAll(rows)
         outbox.announce(all)
-        return id
+        return true
     }
 
     private class Attachment(
@@ -619,15 +650,7 @@ class ChatRepository(
         }
         val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll)
         val sender = senderOf(conv) ?: return id
-        val all = mutableListOf<String>()
-        val rows = recipients.map { r ->
-            ensureContact(r)
-            val (main, ids) = outbox.sealWithProfile(r, payload, id, sender)
-            all += ids
-            ReceiptEntity(messageId = id, recipientKey = r, envelopeId = main)
-        }
-        receipts.insertAll(rows)
-        outbox.announce(all)
+        deliver(id, payload, sender, recipients)
         return id
     }
 
@@ -1187,16 +1210,9 @@ class ChatRepository(
         val payload = payloadFor(m, conv, media.read(m.mediaPath), polls.get(m.id)?.toInfo())
         envelopes.deleteOwnForMessages(listOf(m.id))
         receipts.deleteForMessages(listOf(m.id))
-        val all = mutableListOf<String>()
         val sender = senderOf(conv) ?: return
-        val rows = recipientsOf(conv).map { r ->
-            val (main, ids) = outbox.sealWithProfile(r, payload, m.id, sender)
-            all += ids
-            ReceiptEntity(m.id, r, main)
-        }
-        receipts.insertAll(rows)
         messages.setStatus(m.id, MessageStatus.PENDING)
-        outbox.announce(all)
+        deliver(m.id, payload, sender, recipientsOf(conv))
     }
 
     // ---------------------------------------------------------------- Nachrichten (intern)

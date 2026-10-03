@@ -101,35 +101,38 @@ class MediaFiles(private val context: Context) {
 
     /**
      * Bild für den Versand im Umschlag. Stufen: Niedrig 1280 px/~200 KB,
-     * Mittel 1600 px/~350 KB, Hoch 2560 px/~700 KB (passt noch in einen Umschlag).
-     * „Original" geht nicht hierüber, sondern als P2P-Datei.
+     * Mittel 1600 px/~350 KB, Hoch 2560 px/~400 KB. „Original" geht nicht hierüber, sondern als P2P-Datei.
+     * [fits] prüft jeden Kandidaten gegen den fertigen Inhalt (Bildunterschrift, Album, Kodierung –
+     * siehe PayloadBudget); passt er nicht, wird weiter verkleinert, bis er in einen Umschlag passt.
      *
      * [keepExif]: unbedenkliche Kameradaten übernehmen (siehe [SAFE_EXIF_TAGS]) — nie Standort,
      * Seriennummern oder Urheber. In anonymen Gruppen false.
      */
-    fun encodeForMessage(uri: Uri, quality: MediaQuality = MediaQuality.MEDIUM, keepExif: Boolean = true): EncodedImage {
+    fun encodeForMessage(
+        uri: Uri,
+        quality: MediaQuality = MediaQuality.MEDIUM,
+        keepExif: Boolean = true,
+        fits: (EncodedImage) -> Boolean = { true },
+    ): EncodedImage {
         val (side, startQuality, limit) = when (quality) {
-            MediaQuality.LOW -> Triple(1280, 72, 200 * 1024)
+            MediaQuality.LOW -> Triple(1280, 72, MAX_IMAGE_LOW_BYTES)
             MediaQuality.HIGH -> Triple(2560, 90, MAX_IMAGE_HIGH_BYTES)
             else -> Triple(1600, 82, MAX_IMAGE_BYTES)
         }
         val bitmap = decodeOriented(uri, side) ?: error("Bild konnte nicht gelesen werden")
-        var maxSide = side
-        var current = bitmap.scaleDown(maxSide)
-        var q = startQuality
-        while (true) {
-            val bytes = current.toJpeg(q)
-            if (bytes.size <= limit || (q <= 50 && maxSide <= 800)) {
-                return EncodedImage(if (keepExif) withSafeExif(bytes, uri) else bytes, current.width, current.height)
-            }
-            if (q > 62) {
-                q -= 8
-            } else {
-                maxSide = (maxSide * 0.8).toInt()
+        var current = bitmap
+        var currentSide = 0
+        for ((maxSide, q) in imageSteps(side, startQuality)) {
+            if (maxSide != currentSide) {
                 current = bitmap.scaleDown(maxSide)
-                q = startQuality - 10
+                currentSide = maxSide
             }
+            val bytes = current.toJpeg(q)
+            if (bytes.size > limit) continue
+            val image = EncodedImage(if (keepExif) withSafeExif(bytes, uri) else bytes, current.width, current.height)
+            if (fits(image)) return image
         }
+        error("Bild passt auch verkleinert nicht in eine Nachricht")
     }
 
     /** Fertig bearbeitetes Status-Bild (Text, Zeichnungen schon eingebrannt) als JPEG, ohne Kameradaten. */
@@ -229,8 +232,35 @@ class MediaFiles(private val context: Context) {
     private fun safe(name: String) = name.filter { it.isLetterOrDigit() || it == '-' }.take(80)
 
     companion object {
+        const val MAX_IMAGE_LOW_BYTES = 200 * 1024
         const val MAX_IMAGE_BYTES = 350 * 1024
-        const val MAX_IMAGE_HIGH_BYTES = 700 * 1024
+
+        /** Mehr passt samt Kodierung (fast das Doppelte, siehe PayloadBudget) nicht sicher in einen Umschlag. */
+        const val MAX_IMAGE_HIGH_BYTES = 400 * 1024
+
+        /** Kleinste Stufe beim Verkleinern (lange Seite in Pixeln). */
+        const val MIN_IMAGE_SIDE = 320
+
+        /**
+         * Stufen beim Verkleinern eines Fotos, von der besten zur kleinsten (lange Seite, JPEG-Qualität): erst die
+         * Qualität in Schritten von 8 senken, solange sie über 62 liegt, dann die lange Seite um ein Fünftel kürzen
+         * und mit etwas weniger als der Startqualität weitermachen – bis hinunter zu [MIN_IMAGE_SIDE].
+         */
+        fun imageSteps(side: Int, startQuality: Int): Sequence<Pair<Int, Int>> = sequence {
+            var maxSide = side
+            var q = startQuality
+            while (true) {
+                yield(maxSide to q)
+                if (q > 62) {
+                    q -= 8
+                } else {
+                    if (maxSide <= MIN_IMAGE_SIDE) break
+                    maxSide = maxOf(MIN_IMAGE_SIDE, (maxSide * 0.8).toInt())
+                    q = startQuality - 10
+                }
+            }
+        }
+
         const val MAX_AVATAR_BYTES = 56 * 1024
         const val AVATAR_SIZE = 384
         const val MAX_BANNER_BYTES = 120 * 1024

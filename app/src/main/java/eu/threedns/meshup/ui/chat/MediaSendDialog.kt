@@ -415,7 +415,7 @@ private fun estimate(q: MediaQuality, video: Boolean, info: VideoInfo?, original
         return when (q) {
             MediaQuality.LOW -> "~200 KB"
             MediaQuality.MEDIUM -> "~350 KB"
-            else -> "~700 KB"
+            else -> "~400 KB"
         }
     }
     val plan = info?.let { VideoPresets.plan(it, q) } ?: return "…"

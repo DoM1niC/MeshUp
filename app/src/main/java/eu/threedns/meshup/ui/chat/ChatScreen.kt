@@ -918,7 +918,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             onTogglePlay = { vm.togglePlay(row) },
                                             onSeek = { vm.seek(row, it) },
                                             onSpeed = { vm.cycleSpeed() },
-                                            onRetry = { vm.retry(m.id) },
+                                            // Beim Album alle fehlgeschlagenen Teile, nicht nur den ersten.
+                                            onRetry = {
+                                                val failed = item.album?.map { it.message }?.filter { it.status == MessageStatus.FAILED }?.map { it.id }
+                                                (failed ?: listOf(m.id)).forEach { vm.retry(it) }
+                                            },
                                             onCallBack = { if (!isGroup) scope.launch { startCall(vm.wasVideoCall(m.id)) } else groupCallDialog = true },
                                             onFileOpen = {
                                                 if (selection.isNotEmpty()) {
