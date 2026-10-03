@@ -177,7 +177,7 @@ internal class DesktopApi(
             obj()
         }
         "played" -> {
-            // Sprachnachricht am Computer abgespielt: gilt wie in der App als gehört.
+            // Sprachnachricht am Computer abgespielt: gilt wie in der App als gehört (der Absender erfährt es).
             val m = repo.getMessage(messageOf(request)) ?: fail(R.string.desktop_error_message_not_found)
             if (m.kind == MessageKind.VOICE && !m.outgoing && !ChatRepository.isViewOnce(m)) repo.markPlayed(m.id)
             obj()
@@ -216,11 +216,6 @@ internal class DesktopApi(
             obj()
         }
         "info" -> messageInfo(session, messageOf(request))
-        // Sprachnachricht am Computer abgespielt: zählt wie auf dem Handy (der Absender erfährt es).
-        "played" -> {
-            repo.markPlayed(messageOf(request))
-            obj()
-        }
         "votes" -> pollVoters(messageOf(request))
         "reactors" -> reactors(messageOf(request))
         "typing" -> typing(chatOf(request), request.bool("typing") == true, request.bool("recording") == true)

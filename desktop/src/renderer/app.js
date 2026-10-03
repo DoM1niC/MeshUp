@@ -1037,8 +1037,9 @@ async function voiceAudio(m) {
 }
 
 /**
- * Hier abgespielt: Das Handy markiert die Sprachnachricht als gehört wie beim Abspielen in der App
- * (ältere Apps kennen „played“ nicht – dann bleibt es beim Punkt). Der Punkt verschwindet sofort.
+ * Hier abgespielt: Das Handy markiert die Sprachnachricht als gehört wie beim Abspielen in der App,
+ * der Absender erfährt es (ältere Apps kennen „played“ nicht – dann bleibt es beim Punkt). Der Punkt
+ * verschwindet sofort.
  */
 function markVoicePlayed(id) {
   const m = S.msgs.find((x) => x.id === id);
@@ -1053,21 +1054,12 @@ async function toggleVoice(m) {
     const a = await voiceAudio(m);
     if (a.paused) {
       await a.play();
-      notePlayed(m);
     } else {
       a.pause();
     }
   } catch (e) {
     toast(t('voice_failed', { error: errorText(e) }));
   }
-}
-
-/** Eingehende Sprachnachricht zum ersten Mal abgespielt: dem Handy melden (dort „abgespielt“, der Absender erfährt es). */
-function notePlayed(m) {
-  if (m.outgoing || !m.voice || m.voice.played !== false) return;
-  m.voice.played = true;
-  // Ältere Handys kennen die Anfrage nicht – dann bleibt es eben beim Handy.
-  api.rpc('played', { message: m.id }).catch(() => {});
 }
 
 /** Gesamtdauer in Sekunden – Chromium kennt sie bei manchen Dateien erst spät. */
@@ -1084,10 +1076,7 @@ async function seekVoice(m, p) {
     };
     if (a.readyState >= 1) apply();
     else a.addEventListener('loadedmetadata', apply, { once: true });
-    if (a.paused) {
-      await a.play();
-      notePlayed(m);
-    }
+    if (a.paused) await a.play();
   } catch (e) {
     toast(t('voice_failed', { error: errorText(e) }));
   }
