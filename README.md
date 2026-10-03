@@ -46,8 +46,9 @@ Prüfsummen.
   der Zeit in der eigenen Zeitzone (Hinweis, wenn die des Termins abweicht); Details mit Anrufen,
   SMS, E-Mail, Karte, „Zu Kontakten hinzufügen“ und „Zum Kalender hinzufügen“ (ohne Berechtigung)
   sowie „Als .vcf/.ics speichern“; steht eine Nummer im Verzeichnis der Mesh-Nodes, auch „In MeshUp
-  schreiben“. Empfangene .vcf-/.ics-Dateien werden ebenfalls zur Karte, kleine selbst geschickte
-  auch. Ältere Versionen bekommen den Kontakt bzw. Termin als lesbaren Text
+  schreiben“. Empfangene .vcf-/.ics-Dateien werden ebenfalls zur Karte – mit Namen bzw. Titel in
+  Chatliste, Benachrichtigung und Suche –, kleine selbst geschickte auch. Ältere Versionen bekommen
+  den Kontakt bzw. Termin als lesbaren Text
 - **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten, Kontakten, Terminen und großen Dateien an
   mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
 - **Suche** im Chat (mit Treffer-Navigation) und über alle Chats

@@ -231,8 +231,8 @@ class AppContainer(val app: Application) {
     /** Titel, Interpret und Cover von Tondateien – aus der Datei gelesen, nur im Speicher gemerkt. */
     val audioTags = AudioTagReader(transfers)
 
-    /** Was Chatliste, Benachrichtigung und Zitat aus Dateien lesen („🎵 Titel – Interpret“). */
-    val fileDetails = eu.threedns.meshup.data.FileDetails(audioTags).also { notifier.fileDetails = it }
+    /** Was Chatliste, Benachrichtigung und Zitat aus Dateien lesen („🎵 Titel – Interpret“, Namen aus einer .vcf). */
+    val fileDetails = eu.threedns.meshup.data.FileDetails(audioTags) { transfers }.also { notifier.fileDetails = it }
 
     /** Musik und andere Tondateien aus Datei-Nachrichten (ExoPlayer, auch während sie noch laden). */
     val musicPlayer = MusicPlayer(app, transfers, audioSources)

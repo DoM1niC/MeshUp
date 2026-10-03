@@ -23,9 +23,13 @@ data class ChatListRow(
     val peerSaved: Boolean?,
     val lastFileName: String?,
     val lastFileMime: String?,
-    /** Datei der letzten Nachricht und ob sie ganz da ist (bzw. eigene) – Musik zeigt dann Titel und Interpret. */
+    /**
+     * Datei der letzten Nachricht, ob sie ganz da ist (bzw. eigene) und ihre Größe – Musik zeigt dann Titel und Interpret,
+     * eine .vcf den Namen des Kontakts.
+     */
     val lastFileId: String? = null,
     val lastFileReady: Boolean? = null,
+    val lastFileSize: Long? = null,
     /** Letzte Nachricht ist „Einmal ansehen“. */
     val lastViewOnce: Boolean? = null,
     /** Letzte Nachricht ist ein Funkspruch (Sprachnachricht vom Funkgerät). */
@@ -174,7 +178,7 @@ interface ConversationDao {
           m.deleted AS lastDeleted, m.senderKey AS lastSenderKey,
           COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS lastSenderName,
           p.name AS peerName, p.alias AS peerAlias, p.avatarPath AS peerAvatar, p.saved AS peerSaved,
-          f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady,
+          f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
           m.viewOnce AS lastViewOnce, m.radio AS lastRadio,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount
         FROM conversations c
@@ -645,6 +649,29 @@ interface MessageDao {
         """,
     )
     fun searchAll(pattern: String): Flow<List<SearchHit>>
+
+    /**
+     * Fertige bzw. eigene .vcf- und .ics-Dateien (nach Endung bzw. Typ grob vorgewählt, bis [maxBytes]) – für die Suche
+     * nach den Namen bzw. dem Titel darin (data.CardFileSearch); [conversationId] null = alle Chats. Neueste zuerst.
+     */
+    @Query(
+        """
+        SELECT m.id, m.conversationId, m.text, m.kind, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
+          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS memberCount,
+          f.fileId AS fileId, f.name AS fileName, f.mime AS fileMime, f.size AS fileSize
+        FROM messages m
+        INNER JOIN files f ON f.fileId = m.fileId
+        INNER JOIN conversations c ON c.id = m.conversationId
+        LEFT JOIN contacts p ON p.`key` = c.peerKey
+        WHERE m.deleted = 0 AND m.kind = 5 AND m.viewOnce = 0 AND (f.complete = 1 OR f.own = 1) AND f.size BETWEEN 1 AND :maxBytes
+          AND (:conversationId IS NULL OR m.conversationId = :conversationId)
+          AND (LOWER(f.name) LIKE '%.vcf' OR LOWER(f.name) LIKE '%.vcard' OR LOWER(f.name) LIKE '%.ics' OR LOWER(f.name) LIKE '%.ical'
+            OR LOWER(f.name) LIKE '%.icalendar' OR LOWER(f.mime) LIKE '%vcard%' OR LOWER(f.mime) LIKE '%calendar%'
+            OR LOWER(f.mime) LIKE '%ics%' OR LOWER(f.mime) LIKE 'text/directory%')
+        ORDER BY m.timestamp DESC LIMIT 200
+        """,
+    )
+    suspend fun cardFiles(conversationId: String?, maxBytes: Long): List<CardFileRow>
 }
 
 @Dao
@@ -834,6 +861,15 @@ interface ScheduledDao {
 }
 
 /** Treffer der Textsuche über alle Chats. */
+/** Eine .vcf- bzw. .ics-Datei als möglicher Suchtreffer ([MessageDao.cardFiles]). */
+data class CardFileRow(
+    @Embedded val hit: SearchHit,
+    val fileId: String,
+    val fileName: String,
+    val fileMime: String,
+    val fileSize: Long,
+)
+
 data class SearchHit(
     val id: String,
     val conversationId: String,

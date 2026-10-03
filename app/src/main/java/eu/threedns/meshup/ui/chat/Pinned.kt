@@ -163,7 +163,7 @@ fun pinPreview(row: PinnedRow): String {
         MessageKind.POLL -> stringResource(R.string.poll_preview, m.text ?: "")
         MessageKind.LOCATION_REQUEST -> stringResource(if (m.outgoing) R.string.locreq_preview_out else R.string.locreq_preview_in)
         // „🎵 Titel – Interpret“, „🎬 Name“ bzw. „📎 Name“ (nur fertige Dateien werden gelesen).
-        MessageKind.FILE -> rememberFilePreview(m.text, m.fileId, row.fileName, row.fileMime, ready = true).line
+        MessageKind.FILE -> rememberFilePreview(m.text, m.fileId, row.fileName, row.fileMime, size = 0, ready = true).line
         MessageKind.CONTACT, MessageKind.EVENT -> eu.threedns.meshup.cards.Cards.preview(m.kind, m.text, rememberTexts()).orEmpty()
         else -> m.text.orEmpty()
     }

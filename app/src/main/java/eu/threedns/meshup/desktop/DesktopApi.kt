@@ -141,8 +141,8 @@ internal class DesktopApi(
     /** Titel, Interpret, Dauer und Cover von Tondateien (`file.music`) – auf dem Handy gelesen, nur im Speicher. */
     private val musicTags = AudioTagReader(transfers)
 
-    /** Für die Zeile von Datei-Nachrichten in Chatliste und Zitat („🎵 Titel – Interpret“). */
-    private val fileDetails = FileDetails(musicTags)
+    /** Für die Zeile von Datei-Nachrichten in Chatliste und Zitat („🎵 Titel – Interpret“, „👤 Name“ aus einer .vcf). */
+    private val fileDetails = FileDetails(musicTags) { transfers }
     private val lastProgress = ConcurrentHashMap<String, Long>()
 
     /** Reste abgebrochener Übertragungen aufräumen. */
@@ -466,9 +466,9 @@ internal class DesktopApi(
         val typingPeers = typing.filterValues { it.groupId == null }.keys
         val typingGroups = typing.values.mapNotNull { it.groupId }.toSet()
         val recording = typing.filterValues { it.recording }.let { r -> r.filterValues { it.groupId == null }.keys + r.values.mapNotNull { it.groupId } }
-        // Datei als letzte Nachricht: „🎵 Titel – Interpret“ aus der fertigen Datei, „🎬 Name“, „📎 Name“.
+        // Datei als letzte Nachricht: „🎵 Titel – Interpret“ bzw. „👤 Name“ (.vcf) aus der fertigen Datei, „🎬 Name“, „📎 Name“.
         val fileLines = rows.filter { it.lastKind == MessageKind.FILE && it.lastDeleted != true && it.lastViewOnce != true }.associate { r ->
-            val details = fileDetails.read(r.lastFileId, r.lastFileName, r.lastFileMime, r.lastFileReady == true)
+            val details = fileDetails.read(r.lastFileId, r.lastFileName, r.lastFileMime, r.lastFileSize ?: 0, r.lastFileReady == true)
             r.conversation.id to FilePreview.of(r.lastText, r.lastFileName, r.lastFileMime, AppTexts, details).line
         }
         return JsonArray(rows.map { chatJson(session, it, contacts, status + recipientLines, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id]) })
@@ -787,7 +787,7 @@ internal class DesktopApi(
                     } else if (row.replyKind == MessageKind.FILE && row.replyViewOnce != true) {
                         // „🎵 Titel – Interpret“, „🎬 Name“ bzw. „📎 Name“ statt nur „Datei“.
                         val f = row.replyFileId?.let { files[it] }
-                        FilePreview.of(row.replyText, f?.name, f?.mime, AppTexts, fileDetails.peek(f?.fileId, f?.name, f?.mime)).line
+                        FilePreview.of(row.replyText, f?.name, f?.mime, AppTexts, fileDetails.peek(f?.fileId, f?.name, f?.mime, f?.size ?: 0)).line
                     } else {
                         row.replyKind?.let { Cards.preview(it, row.replyText, AppTexts) } ?: row.replyText ?: replyPreview(row.replyKind)
                     },
@@ -877,7 +877,7 @@ internal class DesktopApi(
     private fun messagePreview(m: MessageEntity, fileName: String?, fileMime: String?): String = when (m.kind) {
         MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
         MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
-        MessageKind.FILE -> FilePreview.of(m.text, fileName, fileMime, AppTexts, fileDetails.peek(m.fileId, fileName, fileMime)).line
+        MessageKind.FILE -> FilePreview.of(m.text, fileName, fileMime, AppTexts, fileDetails.peek(m.fileId, fileName, fileMime, 0)).line
         MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
         MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
         MessageKind.LOCATION_REQUEST -> LocationRequests.preview(m.outgoing)

@@ -2,6 +2,7 @@ package eu.threedns.meshup.data
 
 import eu.threedns.meshup.data.FilePreview.Details
 import eu.threedns.meshup.data.FilePreview.Type
+import eu.threedns.meshup.data.db.MessageKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,10 +45,27 @@ class FilePreviewTest {
     }
 
     @Test
-    fun `nur Musik wird dafür gelesen`() {
-        assertTrue(FilePreview.readsFile("track01.mp3", "audio/mpeg"))
-        assertTrue(FilePreview.readsFile("Lied.flac", null))
-        assertFalse(FilePreview.readsFile("Urlaub.mp4", "video/mp4"))
-        assertFalse(FilePreview.readsFile("Rechnung.pdf", "application/pdf"))
+    fun `als Karte erkannte vcf zeigt den Namen des Kontakts`() {
+        val one = FilePreview.of(null, "kontakt.vcf", "text/x-vcard", de, Details(cardKind = MessageKind.CONTACT, cardText = "Max Mustermann"))
+        assertEquals(Type.CONTACT, one.type)
+        assertEquals("👤 Max Mustermann", one.line)
+        val three = Details(cardKind = MessageKind.CONTACT, cardText = "Max Mustermann\nErika Musterfrau\nZoë Weiß")
+        assertEquals("👤 Max Mustermann und 2 weitere", FilePreview.of(null, "alle.vcf", "text/vcard", de, three).line)
+        assertEquals("📅 Teamtreffen", FilePreview.of(null, "einladung.ics", "text/calendar", de, Details(cardKind = MessageKind.EVENT, cardText = "Teamtreffen")).line)
+        assertEquals("mit Bildunterschrift", "👤 Für dich", FilePreview.of("Für dich", "kontakt.vcf", "text/x-vcard", de, Details(cardKind = MessageKind.CONTACT, cardText = "Max")).line)
+        // Noch nicht gelesen bzw. keine Karte (kaputt, zu groß): wie jede Datei.
+        assertEquals("📎 kontakt.vcf", FilePreview.of(null, "kontakt.vcf", "text/x-vcard", de).line)
+    }
+
+    @Test
+    fun `nur Musik und kleine vcf und ics werden dafür gelesen`() {
+        assertTrue(FilePreview.readsFile("track01.mp3", "audio/mpeg", 4_000_000))
+        assertTrue(FilePreview.readsFile("Lied.flac", null, 4_000_000))
+        assertTrue(FilePreview.readsFile("kontakt.vcf", "text/x-vcard", 2_000))
+        assertTrue(FilePreview.readsFile("einladung.ics", "application/octet-stream", 2_000))
+        assertFalse("zu groß für eine Karte", FilePreview.readsFile("adressbuch.vcf", "text/x-vcard", 5_000_000))
+        assertFalse("Größe unbekannt", FilePreview.readsFile("kontakt.vcf", "text/x-vcard", 0))
+        assertFalse(FilePreview.readsFile("Urlaub.mp4", "video/mp4", 4_000_000))
+        assertFalse(FilePreview.readsFile("Rechnung.pdf", "application/pdf", 2_000))
     }
 }

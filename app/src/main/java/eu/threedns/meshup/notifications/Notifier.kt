@@ -253,11 +253,12 @@ class Notifier(
 
     /**
      * Eine Datei ist ganz da: Zeigt die Benachrichtigung ihres Chats die Nachricht noch, wird sie still mit dem neu
-     * aufgebaut, was erst die fertige Datei verrät – bei Musik Titel und Interpret ([FilePreview.readsFile]).
+     * aufgebaut, was erst die fertige Datei verrät – bei Musik Titel und Interpret, bei einer .vcf die Namen
+     * ([FilePreview.readsFile]).
      */
     suspend fun onFileComplete(fileId: String) {
         val f = db.files().get(fileId) ?: return
-        if (!eu.threedns.meshup.data.FilePreview.readsFile(f.name, f.mime)) return
+        if (!eu.threedns.meshup.data.FilePreview.readsFile(f.name, f.mime, f.size)) return
         val m = f.messageId?.let { db.messages().get(it) }?.takeIf { !it.outgoing && !it.deleted } ?: return
         onMessagesEdited(m.conversationId, listOf(m.id))
     }
@@ -343,10 +344,10 @@ class Notifier(
                 } else {
                     "🎤 " + Strings.get(R.string.notif_voice_message_duration, formatDuration(m.mediaDuration / 1000))
                 }
-                // „🎬 Name“, „🎵 Titel – Interpret“ (sobald die Datei da ist), „📎 Name“.
+                // „🎬 Name“, „🎵 Titel – Interpret“ bzw. „👤 Name“ aus einer .vcf (sobald die Datei da ist), „📎 Name“.
                 m.kind == MessageKind.FILE -> {
                     val f = m.fileId?.let { db.files().get(it) }
-                    val details = f?.let { fileDetails?.read(it.fileId, it.name, it.mime, it.complete || it.own) }
+                    val details = f?.let { fileDetails?.read(it.fileId, it.name, it.mime, it.size, it.complete || it.own) }
                     eu.threedns.meshup.data.FilePreview.of(m.text, f?.name, f?.mime, eu.threedns.meshup.data.AppTexts, details).line
                 }
                 m.kind == MessageKind.LOCATION -> "📍 " + Strings.get(if (m.liveUntil > 0) R.string.data_live_location else R.string.data_location)

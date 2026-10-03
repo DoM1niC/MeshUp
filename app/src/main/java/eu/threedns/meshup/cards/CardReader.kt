@@ -9,7 +9,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** Gelesene Karte: Kontakte bzw. ein Termin, dazu der Text, wie er ankam. */
-class ParsedCard(val kind: Int, val data: String, val contacts: List<ContactCard> = emptyList(), val event: CalendarEvent? = null)
+class ParsedCard(val kind: Int, val data: String, val contacts: List<ContactCard> = emptyList(), val event: CalendarEvent? = null) {
+    /** Namen je Zeile bzw. der Titel – wie im Text einer Karten-Nachricht (Vorschau, Suche). */
+    val summary: String get() = event?.let(Cards::eventSummary) ?: Cards.contactSummary(contacts)
+}
 
 /**
  * Liest Karten für die Anzeige – aus einer Karten-Nachricht (vCard bzw. ICS in mediaPath) oder aus einer .vcf- bzw.

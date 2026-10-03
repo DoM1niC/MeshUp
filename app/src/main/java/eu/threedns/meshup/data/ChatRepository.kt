@@ -55,6 +55,7 @@ import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -110,11 +111,31 @@ class ChatRepository(
     fun reactions(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ReactionEntity>> = reactions.observeForConversation(conversationId)
     fun polls(conversationId: String): Flow<List<PollEntity>> = polls.observeForConversation(conversationId)
     fun pollVotes(conversationId: String): Flow<List<PollVoteEntity>> = polls.observeVotesForConversation(conversationId)
-    fun searchAll(query: String): Flow<List<eu.threedns.meshup.data.db.SearchHit>> = messages.searchAll(likePattern(query))
+    /** Suche in allen Chats – samt .vcf/.ics, die als Datei kamen, nach den Namen bzw. dem Titel darin ([cardFileHits]). */
+    fun searchAll(query: String): Flow<List<eu.threedns.meshup.data.db.SearchHit>> =
+        messages.searchAll(likePattern(query)).map { hits -> CardFileSearch.merge(hits, cardFileHits(null, query), SEARCH_ALL_LIMIT) }
 
-    /** Treffer der Textsuche in einem Chat (IDs, neueste zuerst). */
-    suspend fun search(conversationId: String, query: String): List<String> =
-        if (query.isBlank()) emptyList() else messages.search(conversationId, likePattern(query))
+    /** Treffer der Textsuche in einem Chat (IDs, neueste zuerst) – auch .vcf/.ics als Datei nach den Namen darin. */
+    suspend fun search(conversationId: String, query: String): List<String> {
+        if (query.isBlank()) return emptyList()
+        val ids = messages.search(conversationId, likePattern(query))
+        val known = ids.toHashSet()
+        val cards = cardFileHits(conversationId, query).filter { it.id !in known }
+        if (cards.isEmpty()) return ids
+        val times = messages.getMany(ids).associate { it.id to it.timestamp }
+        return (ids.map { it to (times[it] ?: 0L) } + cards.map { it.id to it.timestamp }).sortedByDescending { it.second }.map { it.first }
+    }
+
+    /**
+     * .vcf- bzw. .ics-Dateien (fertig bzw. eigene, klein genug für eine Karte), in deren Namen bzw. Titel [query] steht –
+     * als Treffer wie eine Karten-Nachricht ([CardFileSearch]). Gelesen wird je Datei einmal (CardReader merkt sie sich).
+     */
+    private suspend fun cardFileHits(conversationId: String?, query: String): List<eu.threedns.meshup.data.db.SearchHit> =
+        messages.cardFiles(conversationId, Cards.MAX_FILE_BYTES.toLong()).mapNotNull { row ->
+            if (!Cards.isCardFile(row.fileName, row.fileMime, row.fileSize)) return@mapNotNull null
+            val card = eu.threedns.meshup.cards.CardReader.file(transfers(), row.fileId, row.fileName, row.fileMime, row.fileSize) ?: return@mapNotNull null
+            row.hit.takeIf { CardFileSearch.matches(card.summary, query) }?.let { CardFileSearch.asCard(it, card.kind, card.summary) }
+        }
 
     /** Position einer Nachricht von unten (0 = neueste) — zum Nachladen vor dem Hinspringen. */
     suspend fun positionOf(conversationId: String, messageId: String): Int = messages.newerThan(conversationId, messageId)
@@ -2686,6 +2707,9 @@ class ChatRepository(
         fun fallbackName(key: String) = "~" + key.take(8)
 
         /** LIKE-Muster für eine Suche: Platzhalter im Suchtext maskieren. */
+        /** Höchstens so viele Treffer der Suche in allen Chats (wie MessageDao.searchAll). */
+        private const val SEARCH_ALL_LIMIT = 100
+
         fun likePattern(query: String): String =
             "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
