@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.TabletAndroid
@@ -131,6 +132,8 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
     var leave by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var leaveUnconfirmed by remember { mutableStateOf(false) }
+    var makePrimary by remember { mutableStateOf<String?>(null) }
+    val handoverPending by container.handover.pending.collectAsStateWithLifecycle()
     val connected = peers.map { it.key }.toSet()
     // Hauptgerät zuerst, dieses Gerät danach, sonst nach Aufnahme.
     val sorted = devices.sortedWith(compareByDescending<ListedDevice> { it.primary }.thenByDescending { it.key == local.deviceId }.thenBy { it.addedAt })
@@ -164,6 +167,8 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
     sorted.forEach { d ->
         OwnDeviceRow(d, nameOf(d), notes[d.key], self = d.key == local.deviceId, online = d.key in connected) { details = d.key }
     }
+    // Phase 8: offene Übertragung, „Hauptgerät übernehmen“, Backup des Hauptgeräts.
+    HandoverSection(devices)
     // Zweitgerät (Phase 5a): Fotos und Sprachnachrichten in voller Größe vom Hauptgerät nachladen.
     if (!local.isPrimary) FetchMediaRow(snackbar, sorted.firstOrNull { it.primary }?.key, peers)
     // Abgebrochenes Hinzufügen (Phase 5a): fortsetzen, auch nach einem Neustart – mit dem gespeicherten Code.
@@ -184,11 +189,21 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
             // Entfernen kann nur das Hauptgerät, und nicht sich selbst; ein Zweitgerät meldet sich selbst ab.
             canRemove = local.isPrimary && !d.primary,
             canLeave = self && !local.isPrimary,
+            // Phase 8: Ein Handy oder Tablet kann Hauptgerät werden (nicht, solange eine Übertragung offen ist).
+            canMakePrimary = local.isPrimary && !d.primary && !d.desktop && settings.multiDevicePreview && handoverPending.outgoing == null,
+            onMakePrimary = {
+                details = null
+                makePrimary = d.key
+            },
             onRename = { rename = d.key },
             onRemove = { remove = d.key },
             onLeave = { leave = true },
             onDismiss = { details = null },
         )
+    }
+    makePrimary?.let { key ->
+        val d = sorted.firstOrNull { it.key == key }
+        MakePrimaryDialog(key, d?.let { nameOf(it) } ?: key.take(8)) { makePrimary = null }
     }
     rename?.let { key ->
         val d = sorted.firstOrNull { it.key == key }
@@ -291,7 +306,7 @@ private fun OwnDeviceRow(d: ListedDevice, name: String, note: OwnDeviceNote?, se
             Text(
                 listOfNotNull(
                     stringResource(R.string.devices_this).takeIf { self },
-                    stringResource(R.string.devices_primary).takeIf { d.primary },
+                    roleText(d),
                     kindText(d.kind),
                     stringResource(R.string.devices_added_at, Format.date(d.addedAt, withYear = true)),
                 ).joinToString(" · "),
@@ -307,6 +322,14 @@ private fun OwnDeviceRow(d: ListedDevice, name: String, note: OwnDeviceNote?, se
             }
         }
     }
+}
+
+/** Rolle eines Geräts: Hauptgerät oder Zweitgerät (Computer heißen nur nach ihrer Art). */
+@Composable
+private fun roleText(d: ListedDevice): String? = when {
+    d.primary -> stringResource(R.string.devices_primary)
+    d.desktop -> null
+    else -> stringResource(R.string.handover_role_secondary)
 }
 
 @Composable
@@ -351,6 +374,8 @@ private fun OwnDeviceSheet(
     online: Boolean,
     canRemove: Boolean,
     canLeave: Boolean,
+    canMakePrimary: Boolean,
+    onMakePrimary: () -> Unit,
     onRename: () -> Unit,
     onRemove: () -> Unit,
     onLeave: () -> Unit,
@@ -374,7 +399,7 @@ private fun OwnDeviceSheet(
             Text(
                 listOfNotNull(
                     stringResource(R.string.devices_this).takeIf { self },
-                    stringResource(R.string.devices_primary).takeIf { device.primary },
+                    roleText(device),
                     kindText(device.kind),
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
@@ -414,6 +439,14 @@ private fun OwnDeviceSheet(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(if (canLeave) R.string.devices_leave else R.string.devices_remove))
                     }
+                }
+            }
+            if (canMakePrimary) {
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onMakePrimary, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Icon(Icons.Outlined.Key, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.handover_make_primary))
                 }
             }
         }
@@ -690,10 +723,34 @@ fun AddPhoneFlow() {
             detail = stringResource(R.string.pair_left, Format.bytes(step.total - step.sent)).takeIf { !step.waitingDirect },
         )
         step is PairingPrimary.State.Finishing -> busy(stringResource(R.string.pair_finishing))
-        step is PairingPrimary.State.Done -> result(
-            stringResource(if (step.confirmed) R.string.pair_done else R.string.pair_done_unconfirmed, step.name),
-            retry = false,
-        )
+        // Risiko R5: nach dem Koppeln ein Backup des Hauptgeräts – automatisch, wenn eingerichtet, sonst der Hinweis darauf.
+        step is PairingPrimary.State.Done -> {
+            val backups by container.backups.settings.collectAsStateWithLifecycle()
+            val nav = eu.threedns.meshup.ui.nav.LocalNavigator.current
+            AlertDialog(
+                onDismissRequest = { pairing.dismiss() },
+                icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(if (step.confirmed) R.string.pair_done else R.string.pair_done_unconfirmed, step.name))
+                        Text(
+                            stringResource(if (backups.autoReady) R.string.handover_backup_started else R.string.handover_backup_advice_text),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                confirmButton = { TextButton(onClick = { pairing.dismiss() }) { Text(stringResource(R.string.devices_ok)) } },
+                dismissButton = if (!backups.autoReady) {
+                    {
+                        TextButton(onClick = {
+                            pairing.dismiss()
+                            nav.open(eu.threedns.meshup.ui.nav.Backup())
+                        }) { Text(stringResource(R.string.handover_backup_advice_action)) }
+                    }
+                } else null,
+            )
+        }
         // Unterbrochen, die Daten liegen bereit: fortsetzen (derselbe Code) oder später – auch nach einem Neustart.
         step is PairingPrimary.State.Failed && PairProtocol.Reason.resumable(step.reason) && stored?.device == s.code.deviceKey -> AlertDialog(
             onDismissRequest = { pairing.dismiss() },

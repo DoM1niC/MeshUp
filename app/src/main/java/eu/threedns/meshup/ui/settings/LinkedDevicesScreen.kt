@@ -306,6 +306,8 @@ fun LinkedDevicesScreen(pairUri: String?) {
     }
 
     AddPhoneFlow()
+    // Phase 8: Hauptgerät an ein Zweitgerät übertragen.
+    TransferFlow()
     details?.let { key -> devices.firstOrNull { it.key == key } }?.let { d ->
         DeviceSheet(
             device = d,

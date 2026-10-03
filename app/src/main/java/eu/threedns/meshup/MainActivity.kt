@@ -365,6 +365,8 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
         )
         // Mehrgeräte: Dieses Zweitgerät wurde am Hauptgerät entfernt.
         eu.threedns.meshup.ui.settings.DeviceRemovedDialog()
+        // Mehrgeräte Phase 8: Hauptgerät werden, Neustart nach dem Rollenwechsel, „nicht mehr Hauptgerät“.
+        eu.threedns.meshup.ui.settings.HandoverDialogs()
         pendingInvite?.let { invite ->
             JoinGroupDialog(
                 invite = invite,
