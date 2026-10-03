@@ -92,7 +92,11 @@ class DesktopLink private constructor(
         const val CHUNK = 60_000
         const val MAX_MESSAGE = 16 * 1024 * 1024
         const val CONNECT_TIMEOUT_MS = 5_000
-        private const val HANDSHAKE_TIMEOUT_MS = 10_000
+        /**
+         * Im lokalen Netz dauert der Handshake Millisekunden, über ein VPN unter einer Sekunde. Hängt er
+         * (Netz gerade erst wieder da), lieber bald neu versuchen statt lange zu warten.
+         */
+        private const val HANDSHAKE_TIMEOUT_MS = 5_000
 
         /**
          * Spätestens nach so langer Stille selbst etwas senden (Ping). Der Computer pingt seinerseits alle

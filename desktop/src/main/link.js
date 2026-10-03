@@ -284,8 +284,13 @@ class Session extends EventEmitter {
     const busy = this.active || this.pending.size > 0;
     const t = this.timing;
     const state = this.liveness.check(busy ? t.pingActive : t.pingIdle, busy ? t.deadActive : t.deadIdle);
-    if (state === 'dead') this.close(linkError('SILENT', 'Das Handy antwortet nicht mehr'));
-    else if (state === 'ping') this.ping();
+    if (state === 'dead') {
+      const silent = Math.round(this.silentFor() / 1000);
+      const sent = Math.round(this.liveness.sentSince / 1024);
+      this.close(linkError('SILENT', `Das Handy antwortet nicht mehr (seit ${silent} s still, ${sent} KiB unbeantwortet gesendet)`));
+    } else if (state === 'ping') {
+      this.ping();
+    }
   }
 
   /**
