@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.room3.withWriteTransaction
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.VoiceLimits
+import eu.threedns.meshup.cards.CardPhotos
+import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ConversationEntity
@@ -20,6 +22,7 @@ import eu.threedns.meshup.data.db.PushEndpointEntity
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.db.ReceiptEnvelopeEntity
+import eu.threedns.meshup.data.db.RequestState
 import eu.threedns.meshup.devices.DeviceEnvelopes
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.devices.DeviceRouting
@@ -36,8 +39,9 @@ import eu.threedns.meshup.util.Strings
 /**
  * Abgleich der eigenen Geräte (Mehrgeräte Phase 3, Design „Abgleich der eigenen Geräte“): übernimmt, was ein anderes
  * eigenes Gerät in einem Chat geschickt hat ([Payload.Own]) – dieselbe Nachricht mit derselben ID, Zeit, Anhängen bzw.
- * Vorschau, Zitat und Album als eigene ausgehende Nachricht, dazu Bearbeiten, Löschen (für alle und für mich),
- * Reaktionen, Stimmen, Umfrage-Ende, Anpinnen, Nachrichtendauer, Gruppenstand und Verlassen. Alles ist idempotent:
+ * Vorschau, Zitat und Album als eigene ausgehende Nachricht (auch Karten und Bitten um den Live-Standort), dazu
+ * Bearbeiten, Löschen (für alle und für mich), Reaktionen, Stimmen, Umfrage-Ende, Anpinnen, Nachrichtendauer,
+ * Gruppenstand, Verlassen und Antworten auf Bitten um den Live-Standort. Alles ist idempotent:
  * Derselbe Abgleich zweimal ändert nichts; Konflikte löst die logische Uhr (devices.LogicalClock) der Zeitstempel.
  *
  * Auf dem Hauptgerät außerdem die Brücke zu älteren Gegenübern: Was ein Zweitgerät ihm mit [Payload.Own.relay] gibt,
@@ -110,6 +114,7 @@ class OwnSync(
             is Payload.GroupUpdate -> groupUpdate(inner)
             is Payload.GroupLeave -> mirrorLeave(inner)
             is Payload.ReadReceipt -> mirrorRead(chat, inner)
+            is Payload.LocationRequestAnswer -> mirrorLocationAnswer(chat, inner)
             is Payload.OwnReceipt -> applyReceipt(inner)
             else -> Unit
         }
@@ -138,11 +143,19 @@ class OwnSync(
         val link = m.link?.takeIf { it.url.length <= 2048 && (it.url.startsWith("https://") || it.url.startsWith("http://")) }
         val pollOptions = m.poll?.takeIf { fileId == null && !voice && m.image == null && location == null && !m.text.isNullOrBlank() }
             ?.let { Polls.cleanOptions(it.options) }
+        // Bitte um den Live-Standort und Karten (Kontakte, Termin) wie beim Empfang – sonst bleibt es der Text.
+        val locationRequest = m.locationRequest?.takeIf { m.groupId == null && fileId == null && !voice && m.image == null && location == null && pollOptions == null }
+        val card = if (!viewOnce && fileId == null && !voice && m.image == null && location == null && pollOptions == null && (m.vcard != null || m.ics != null)) {
+            Cards.receive(m.vcard, m.ics, CardPhotos::windowsZone)
+        } else {
+            null
+        }
         val mediaPath = when {
             viewOnce -> null
             voice -> media.saveVoice(m.id, m.audio)
             m.image != null -> media.saveMessageImage(m.id, m.image)
             m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 && !voiceFile -> media.saveThumbnail(m.id, m.file.thumbnail)
+            card != null -> media.saveCard(m.id, card.data, contact = card.kind == MessageKind.CONTACT)
             else -> null
         }
         val kind = when {
@@ -150,14 +163,19 @@ class OwnSync(
             voiceFile -> MessageKind.VOICE
             fileId != null -> MessageKind.FILE
             voice -> MessageKind.VOICE
+            // Vor dem Foto: Auch die Karte liegt als Datei in mediaPath.
+            card != null -> card.kind
             mediaPath != null -> MessageKind.IMAGE
             location != null -> MessageKind.LOCATION
             pollOptions != null -> MessageKind.POLL
+            locationRequest != null -> MessageKind.LOCATION_REQUEST
             else -> MessageKind.TEXT
         }
         if (!viewOnce && m.text == null && mediaPath == null && fileId == null && location == null) return
         // Album: wie beim Empfang hinter die schon vorhandenen Teile, damit das Raster beisammen bleibt.
-        val album = m.album?.takeIf { MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && !voice && !voiceFile && (mediaPath != null || fileId != null || viewOnce) }
+        val album = m.album?.takeIf {
+            MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && !voice && !voiceFile && card == null && (mediaPath != null || fileId != null || viewOnce)
+        }
         val timestamp = album?.let { a ->
             messages.albumMember(conv.id, a.id, myKey)?.let { it.timestamp - it.albumIndex + a.index }
         } ?: sentAt
@@ -168,7 +186,8 @@ class OwnSync(
             senderKey = myKey,
             outgoing = true,
             kind = kind,
-            text = m.text?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
+            // Karte: Namen bzw. Titel statt des Rückfalltextes für ältere Versionen.
+            text = card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
             mediaPath = mediaPath,
             mediaWidth = if (fileId != null && !voiceFile) m.file!!.width else m.imageWidth,
             mediaHeight = if (fileId != null && !voiceFile) m.file!!.height else m.imageHeight,
@@ -201,6 +220,8 @@ class OwnSync(
             albumIndex = album?.index ?: 0,
             viewOnce = viewOnce,
             radio = m.radio && voice,
+            // Eigene Bitte um den Live-Standort: Restlaufzeit wie beim sendenden Gerät, ab jetzt.
+            requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
         )
         var inserted = false
         db.withWriteTransaction {
@@ -219,6 +240,8 @@ class OwnSync(
         // zustellt. Gelesen (blau) kommt mit den Lesebestätigungen, die die Empfänger an alle Geräte des Kontos schicken.
         receipts.insertAll(recipients.map { ReceiptEntity(m.id, it, envelopeId = null, sentAt = if (it in relayed) null else now) })
         repo.refreshStatus(m.id)
+        // Live-Standort als Antwort auf eine Bitte des Gegenübers: Die Anfrage ist auch hier beantwortet („geteilt“).
+        m.location?.requestId?.takeIf { MESSAGE_ID.matches(it) }?.let { messages.answerRequest(it, RequestState.SHARED) }
         repo.voiceWaves.request(entity)
         if (voiceFile) repo.materializeVoices(fileId)
         Log.i(TAG, "Eigene Nachricht ${m.id.take(8)} von einem anderen Gerät übernommen")
@@ -360,6 +383,14 @@ class OwnSync(
         if (conv.disappearingMs == t.disappearingMs) return
         conversations.setDisappearing(conv.id, t.disappearingMs)
         repo.addSystemMessage(conv.id, ChatRepository.timerText(who = null, t.disappearingMs))
+    }
+
+    /** Bitte um den Live-Standort anderswo abgelehnt: hier ebenso („Du hast abgelehnt“). */
+    private suspend fun mirrorLocationAnswer(chat: String?, a: Payload.LocationRequestAnswer) {
+        if (a.answer != Payload.LocationRequestAnswer.DECLINED || !MESSAGE_ID.matches(a.requestId)) return
+        val m = messages.get(a.requestId) ?: return
+        if (m.kind != MessageKind.LOCATION_REQUEST || m.outgoing || (chat != null && m.conversationId != chat)) return
+        messages.answerRequest(m.id, RequestState.DECLINED)
     }
 
     /** Gruppe anderswo verlassen: hier ebenso. */

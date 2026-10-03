@@ -440,7 +440,8 @@ class ChatRepository(
         if (messages.answerRequest(m.id, RequestState.DECLINED) == 0) return false
         val sender = senderOf(conv) ?: return true
         val answer = Payload.LocationRequestAnswer(m.id.substringBefore('~'), Payload.LocationRequestAnswer.DECLINED, now)
-        outbox.announce(outbox.seal(conv.peerKey!!, answer, sender = sender))
+        // Mehrgeräte: auch an die eigenen anderen Geräte – dort gilt die Anfrage dann ebenso als abgelehnt.
+        outbox.announce(sealToChat(conv, answer, sender))
         return true
     }
 
