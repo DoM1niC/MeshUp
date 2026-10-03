@@ -39,6 +39,9 @@
     <string name="locreq_notif_failed_no_fix">Dein Standort ließ sich nicht bestimmen. Tippe, um es im Chat erneut zu versuchen.</string>
     <string name="locreq_notif_failed_denied">Android erlaubt das gerade nicht aus dem Hintergrund. Tippe, um im Chat zu teilen.</string>
     <string name="locreq_notif_failed_closed">Die Anfrage ist nicht mehr offen.</string>
+    <!-- Beim Anfragenden: das Gegenüber hat abgelehnt (leise) -->
+    <string name="locreq_notif_declined_title">%1$s hat abgelehnt</string>
+    <string name="locreq_notif_declined_text">📍 Deine Bitte um den Live-Standort</string>
 
     <!-- Fehler für den Computer (Code = Name ohne „desktop_error_“) -->
     <string name="desktop_error_locreq_open">Du hast schon um den Live-Standort gebeten</string>

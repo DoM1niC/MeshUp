@@ -836,12 +836,14 @@ class IncomingHandler(
     /**
      * Antwort auf eine eigene Bitte um den Live-Standort: nur vom Gefragten (Konto, nicht Gerät – [senderKey] ist schon
      * das Konto), also aus dessen Einzelchat. Ein „Abgelehnt“ gilt auch, wenn die Anfrage hier schon abgelaufen ist.
+     * Dazu leise „Ben hat abgelehnt“ – nicht, wenn der Chat gerade offen ist (dort zeigt es die Blase).
      */
     private suspend fun onLocationRequestAnswer(senderKey: String, a: Payload.LocationRequestAnswer) {
         if (!MESSAGE_ID.matches(a.requestId) || a.answer != Payload.LocationRequestAnswer.DECLINED) return
         val m = messages.get(a.requestId) ?: return
         if (!LocationRequests.acceptsAnswer(m, senderKey)) return
-        messages.answerRequest(m.id, eu.threedns.meshup.data.db.RequestState.DECLINED)
+        if (messages.answerRequest(m.id, eu.threedns.meshup.data.db.RequestState.DECLINED) == 0) return
+        if (activeConversation.value != m.conversationId) notifier.notifyLocationDeclined(m.conversationId, senderKey, m.id)
     }
 
     /** Selbstlöschende Nachrichten: im Direktchat vom Gegenüber, in Gruppen nur von Admins. */

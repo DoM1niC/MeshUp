@@ -469,7 +469,7 @@ class Notifier(
     /** Benachrichtigung des Chats (und Reaktionen darin) entfernen – Chat geöffnet, gelesen, nichts Ungelesenes. */
     fun cancelConversation(conversationId: String) = synchronized(groupLock) {
         restoreGroups()
-        perform(reconcile() + groups.removeAll(listOf(chatId(conversationId), reactionId(conversationId)), cancel = true), null)
+        perform(reconcile() + groups.removeAll(listOf(chatId(conversationId), reactionId(conversationId), locationAnswerId(conversationId)), cancel = true), null)
         // Die gemeinsame Benachrichtigung ohne Inhalt verrät keinen Chat – wer liest, braucht sie nicht mehr.
         if (settings.settings.value.hideNotificationContent) manager.cancel(ID_HIDDEN_MESSAGES)
     }
@@ -682,6 +682,41 @@ class Notifier(
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setAutoCancel(true)
         postMember(id, builder, "$title: $text", conversationId, listOf(messageId))
+    }
+
+    /**
+     * „Ben hat abgelehnt“: Das Gegenüber teilt seinen Live-Standort nicht (Antwort auf die eigene Bitte [requestId]). Leise
+     * im Kanal der Einzelchats – kein Ton, kein Heads-up; wie Reaktionen bei den Chat-Benachrichtigungen, weg beim Öffnen
+     * des Chats. Stumm, abgeschaltet oder ohne Inhalt (App-Sperre): nichts.
+     */
+    suspend fun notifyLocationDeclined(conversationId: String, peerKey: String, requestId: String) {
+        val s = settings.settings.value
+        if (!s.notifications || !canPost() || s.hideNotificationContent) return
+        val conv = db.conversations().get(conversationId) ?: return
+        if (conv.muted) return
+        val contact = db.contacts().get(peerKey)
+        val who = contact?.displayName() ?: ChatRepository.fallbackName(peerKey)
+        val id = locationAnswerId(conversationId)
+        val open = PendingIntent.getActivity(
+            context,
+            id,
+            openChatIntent(conversationId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val title = Strings.get(R.string.locreq_notif_declined_title, who)
+        val text = Strings.get(R.string.locreq_notif_declined_text)
+        val builder = NotificationCompat.Builder(context, CHANNEL_DIRECT)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setLargeIcon(AvatarBitmaps.person(who, peerKey, contact?.avatarPath))
+            .setContentIntent(open)
+            .setDeleteIntent(dismissIntent(id))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setSilent(true)
+            .setAutoCancel(true)
+        postMember(id, builder, "$title: $text", conversationId, listOf(requestId))
     }
 
     private suspend fun contactName(key: String): String =
@@ -1040,6 +1075,9 @@ class Notifier(
         /** ID der Benachrichtigung eines Chats bzw. der Reaktionen darin. */
         fun chatId(conversationId: String): Int = conversationId.hashCode()
         fun reactionId(conversationId: String): Int = ("r:" + conversationId).hashCode()
+
+        /** „Ben hat abgelehnt“ (Bitte um den Live-Standort), je Chat eine. */
+        fun locationAnswerId(conversationId: String): Int = ("l:" + conversationId).hashCode()
 
         fun formatDuration(seconds: Int): String {
             val s = seconds.coerceAtLeast(0)
