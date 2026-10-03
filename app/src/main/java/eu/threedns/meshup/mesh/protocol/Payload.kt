@@ -4,6 +4,7 @@ package eu.threedns.meshup.mesh.protocol
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.cbor.ByteString
 import kotlinx.serialization.cbor.Cbor
 
 /** Inhalt eines Umschlags — nur für den Empfänger lesbar. */
@@ -17,14 +18,14 @@ sealed class Payload {
         val sentAt: Long,
         val groupId: String? = null,
         val text: String? = null,
-        val image: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
         val imageWidth: Int = 0,
         val imageHeight: Int = 0,
         val replyTo: String? = null,
         /** Sprachnachricht (Opus in Ogg). */
-        val audio: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val audio: ByteArray? = null,
         val audioDurationMs: Int = 0,
-        val waveform: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val waveform: ByteArray? = null,
         /** Große Datei: nur das Manifest, die Blöcke kommen P2P. */
         val file: FileOffer? = null,
         val forwarded: Boolean = false,
@@ -62,8 +63,8 @@ sealed class Payload {
     data class Profile(
         val name: String,
         val about: String = "",
-        val avatar: ByteArray? = null,
-        val banner: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val banner: ByteArray? = null,
         val version: Long,
         /** Absender hat uns gerade als Kontakt hinzugefügt (QR, NFC, Einladung). */
         val intro: Boolean = false,
@@ -90,9 +91,9 @@ sealed class Payload {
         val invite: ByteArray? = null,
         /** Gruppenbild und -banner: Hash immer (null = keins), Bild nur bei Änderung und für neue Mitglieder. */
         val avatarHash: ByteArray? = null,
-        val avatar: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
         val bannerHash: ByteArray? = null,
-        val banner: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val banner: ByteArray? = null,
         /**
          * Wer Nachrichten anpinnen darf: true = nur Admins, false = alle Mitglieder. null = der Admin
          * hat eine ältere Version, die die Einstellung nicht kennt – dann bleibt sie, wie sie ist.
@@ -178,7 +179,7 @@ sealed class Payload {
         val background: Int = 0,
         val font: Int = 0,
         /** Foto (JPEG) bzw. Vorschaubild eines Videos. */
-        val image: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
         val width: Int = 0,
         val height: Int = 0,
         /** Video: nur das Manifest, die Blöcke kommen P2P. */
@@ -268,11 +269,11 @@ sealed class Payload {
 @Serializable
 data class ViewOnceMedia(
     /** Foto (JPEG). */
-    val image: ByteArray? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
     val width: Int = 0,
     val height: Int = 0,
     /** Sprachnachricht (Opus in Ogg). */
-    val audio: ByteArray? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val audio: ByteArray? = null,
     val audioDurationMs: Int = 0,
     /** Video: nur das Manifest, die Blöcke kommen P2P. */
     val file: FileOffer? = null,
@@ -284,7 +285,7 @@ data class LinkPreviewInfo(
     val title: String? = null,
     val description: String? = null,
     /** Kleines JPEG. */
-    val image: ByteArray? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
 )
 
 @Serializable
@@ -319,8 +320,8 @@ data class FileOffer(
     val size: Long,
     val chunkSize: Int,
     val key: ByteArray,
-    val hashes: ByteArray,
-    val thumbnail: ByteArray? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val hashes: ByteArray,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val thumbnail: ByteArray? = null,
     val width: Int = 0,
     val height: Int = 0,
     val durationMs: Int = 0,
@@ -348,8 +349,8 @@ data class Hello(
 data class LinkProfile(
     val name: String,
     val about: String = "",
-    val avatar: ByteArray? = null,
-    val banner: ByteArray? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val banner: ByteArray? = null,
     /** Nur an bekannte Kontakte: UnifiedPush-Adresse zum Wecken. */
     val pushEndpoint: String? = null,
 )
@@ -376,7 +377,8 @@ object Codec {
  * Passt ein Inhalt in einen Umschlag ([Envelope.MAX_SIZE])? Gezählt wird die echte Kodierung, nicht die
  * Größe der Datei: CBOR legt ByteArrays (Bilder, Sprachnachrichten) als Liste einzelner Zahlen ab, jedes
  * Byte kostet dort ein bis zwei – ein JPEG im Mittel das 1,8-Fache. Ein Foto mit 700 KB passt deshalb nicht
- * in 768 KB. Das Format bleibt so, sonst könnten ältere Versionen solche Nachrichten nicht mehr lesen.
+ * in 768 KB. Das Format bleibt vorerst so, sonst könnten ältere Versionen solche Nachrichten nicht mehr lesen;
+ * lesen kann die App schon den kompakten Byte-String ([MediaBytesSerializer], Schritt 1 von 2).
  */
 object PayloadBudget {
     /** Spielraum für Felder, die sich bis zum Versiegeln noch ändern können (Zeitstempel, Restlaufzeit). */
