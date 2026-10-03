@@ -42,7 +42,7 @@
     <string name="link_failed">Verknüpfen fehlgeschlagen: %1$s</string>
     <string name="link_retry">Erneut versuchen</string>
     <string name="link_reset">Zurücksetzen</string>
-    <string name="link_preview_note">Vorschau: Nachrichten erscheinen auf allen Geräten, Kontakte, Profil und Einstellungen gleichen sich noch nicht ab.</string>
+    <string name="link_preview_note">Vorschau: Nachrichten und Anrufe kommen auf allen Geräten an, Kontakte, Profil und Einstellungen gleichen sich noch nicht ab.</string>
 
     <!-- Hauptgerät: Gerät hinzufügen -->
     <string name="pair_scan_hint">Scanne den QR-Code am neuen Handy oder in MeshUp Desktop auf deinem Computer.</string>

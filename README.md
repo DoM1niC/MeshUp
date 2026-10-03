@@ -227,6 +227,14 @@ Prüfsummen.
   ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
 - Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
+- **Mehrere Geräte (Vorschau):** Es klingelt auf allen Handys und Tablets eines Kontos, schlafende
+  werden je Gerät geweckt; wer zuerst annimmt, telefoniert, die anderen verstummen („Auf anderem
+  Gerät angenommen“). Ablehnen auf einem Gerät beendet den Anruf überall, und telefoniert ein
+  Gerät, ist das ganze Konto besetzt. Im Gruppenanruf (auch Video) tritt je Konto ein Gerät bei.
+  Angerufene sehen immer das Konto, nie ein einzelnes Gerät; die Anrufliste stimmt auf allen
+  Geräten (mit Dauer, zum Zurückrufen). Ältere App-Versionen kennen Zweitgeräte nicht – sie
+  erreichen das Konto wie bisher über das Hauptgerät, und von einem Zweitgerät aus sagt die App,
+  dass man sie vom Hauptgerät anruft
 
 **Funkgerät (Push-to-Talk)**
 - **Standardmäßig aus** – einschalten unter Einstellungen > Chats > Funkgerät. Ausgeschaltet
@@ -459,6 +467,7 @@ und muss vorher deinstalliert werden.
 | Funkgerät | Frames RADIO_SIGNAL (TALK/END, Vorrang wie Anruf-Signale) und RADIO_AUDIO (`txId \| seq \| ADPCM`, Vorrang wie Anrufton) über direkte Verbindungen; danach die Aufnahme als Opus-Sprachnachricht mit Funk-Kennzeichen |
 | Notruf | An Notfallkontakte als Inhalt `sos` im Umschlag; an Geräte in der Nähe als Frame SOS: Stand mit ID und Zähler, mit dem Identitätsschlüssel per XEdDSA signiert (nur die Hop-Zahl nicht), höchstens 8 Sprünge, je Verbindung und je Absender begrenzt |
 | Mehrgeräte (Vorschau) | Konto = bisheriger Schlüssel, jedes weitere Gerät hat einen eigenen; das Konto beglaubigt sie in einer signierten, versionierten Geräteliste (XEdDSA, Zustimmung jedes Geräts, Widerrufe dauerhaft), die nur Kontakte bekommen. Koppeln: Das neue Gerät zeigt einen QR-Code (Geräteschlüssel, Geheimnis, Adressen), das Hauptgerät verbindet sich über WLAN, Bluetooth oder Mesh-Node (Frames PAIR/PAIR_DATA) und schickt Profil, Kontakte, Gruppen und Verlauf wie ein Backup, aber an den Geräteschlüssel verschlüsselt und ohne Kontoschlüssel – Texte und Vorschaubilder oder auch Fotos und Sprachnachrichten in voller Größe (Größe je Auswahl vorher, in voller Größe nur über WLAN oder Bluetooth; Videos und Dateien lädt das neue Gerät per P2P). Bricht die Übertragung ab, setzt ein neuer Versuch hinter dem letzten geprüften Block fort (SHA-256 je Block, Teilstand an Schnappschuss und Konto gebunden, nach 48 Stunden neu); Fotos lassen sich später vom Hauptgerät nachladen (FETCH). Zweitgeräte senden in der Absender-Hülle `mdd` samt Liste. Nachrichten auf allen Geräten: Wer die Liste kennt, versiegelt je Gerät einen eigenen Umschlag (✓ an irgendein Gerät, ✓✓ von einem geöffnet, blau auf einem gelesen); die eigenen Geräte gleichen Nachrichten, Bearbeiten, Löschen, Reaktionen, Stimmen, Anpinnen und Gruppenstand über `own` ab (logische Uhr: die letzte Änderung gewinnt). Was nur das Hauptgerät erreicht (ältere Version, veraltete Liste), reicht es weiter (`bridged`); ein Zweitgerät schickt älteren Gegenübern über das Hauptgerät, das als Konto neu versiegelt („Wartet auf dein Hauptgerät“). Push-Adresse und Tunnel am Mesh-Node je Gerät. Nur mit dem Schalter im Entwickler-Bereich (Hilfe) |
+| Anrufe auf mehreren Geräten (Vorschau) | Signale, Ton und Bild gehen an Geräte, Teilnehmer sind Konten (Geräteliste). Wer anruft, schickt das OFFER an das Konto selbst (D0 = A, auch ältere Versionen) und an jedes verbundene Gerät mit der Fähigkeit `FEATURE_DEVICE_CALLS` im Hello, weckt die übrigen je Gerät und klingelt dort nach; das erste ACCEPT gewinnt, die anderen bekommen END mit Grund „anderswo angenommen“ (abgelehnt bzw. besetzt entsprechend – ein Gerät besetzt heißt: Konto besetzt). Die eigenen Geräte melden einander ihren Stand (CALL_SIGNAL `DEVICE_STATE`: telefoniert, frei, abgelehnt). Im Gruppenanruf lädt man alle passenden Geräte eines Mitglieds ein, je Konto tritt eins bei (zugleich zwei: das mit dem größeren Schlüssel geht); Teilnehmerlisten nennen weiter Konten, Zweitgeräte anderer Konten nur, wenn alle Mitglieder es verstehen. Wer den Anruf geführt hat, gleicht ihn danach über `own-call` ab |
 
 Umschlag-IDs sind aus dem Inhalt abgeleitet (Empfänger-Tag, Quittungs-Hash, Zeiten,
 Ephemeral-Schlüssel); Weiterleitende verwerfen Umschläge mit falscher ID. So kann niemand
