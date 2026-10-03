@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -65,6 +68,16 @@ fun LockableContent(locked: Boolean, content: @Composable () -> Unit) {
     val owner = remember(parent) { CappedLifecycleOwner(parent, maxState(locked)) }
     DisposableEffect(owner) { onDispose { owner.dispose() } }
     SideEffect { owner.max = maxState(locked) }
+    // Unter der Sperre hält nichts die Tastatur: Sonst ginge sie hinter dem Sperrfenster zu und nach dem
+    // Entsperren ungefragt wieder auf – und ihr Abstand bliebe womöglich stehen, obwohl sie zu ist.
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(locked) {
+        if (locked) {
+            keyboard?.hide()
+            focus.clearFocus(force = true)
+        }
+    }
     CompositionLocalProvider(LocalLifecycleOwner provides owner) {
         Box(if (locked) Modifier.clearAndSetSemantics { } else Modifier) { content() }
     }

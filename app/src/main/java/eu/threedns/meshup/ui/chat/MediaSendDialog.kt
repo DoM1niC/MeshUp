@@ -123,6 +123,8 @@ fun MediaSendDialog(
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Eigenes Fenster: eigener Tastatur-Abstand, der ebenso hängen bleiben könnte.
+        eu.threedns.meshup.ui.components.ImeInsetsGuard()
         Box(
             Modifier
                 .fillMaxSize()

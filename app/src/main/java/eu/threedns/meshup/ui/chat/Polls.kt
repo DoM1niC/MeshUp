@@ -313,6 +313,8 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
     val clean = Polls.cleanOptions(options)
     val canSend = question.isNotBlank() && clean != null
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Eigenes Fenster: eigener Tastatur-Abstand, der ebenso hängen bleiben könnte.
+        eu.threedns.meshup.ui.components.ImeInsetsGuard()
         Scaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
             topBar = {
