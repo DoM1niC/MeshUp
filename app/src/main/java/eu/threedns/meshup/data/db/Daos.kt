@@ -416,6 +416,18 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages WHERE fileId = :fileId")
     suspend fun fileRefs(fileId: String): Int
 
+    /** Lange Sprachnachrichten (als Datei gekommen), deren Tondatei noch fehlt – alle oder die zu [fileId]. */
+    @Query("SELECT * FROM messages WHERE kind = 3 AND fileId IS NOT NULL AND mediaPath IS NULL AND deleted = 0 AND (:fileId IS NULL OR fileId = :fileId)")
+    suspend fun voicesAwaitingAudio(fileId: String?): List<MessageEntity>
+
+    /** Tondatei einer langen Sprachnachricht eintragen – nur, solange es sie noch gibt. */
+    @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND mediaPath IS NULL AND deleted = 0")
+    suspend fun setVoicePath(id: String, path: String): Int
+
+    /** Sprachnachricht, die nachträglich als Datei verschickt wird (zu lang für einen Umschlag). */
+    @Query("UPDATE messages SET fileId = :fileId WHERE id = :id")
+    suspend fun setFileId(id: String, fileId: String)
+
     @Query("DELETE FROM messages WHERE conversationId = :conversationId")
     suspend fun deleteConversation(conversationId: String)
 

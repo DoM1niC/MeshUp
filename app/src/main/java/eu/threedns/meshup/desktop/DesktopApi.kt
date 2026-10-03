@@ -633,7 +633,8 @@ internal class DesktopApi(
             "viewOnce" to viewOnce?.let { obj("kind" to it.name.lowercase(Locale.ROOT), "opened" to (m.viewedAt > 0), "ms" to m.mediaDuration) },
             "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null && viewOnce == null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
             "voice" to if (m.kind == MessageKind.VOICE && viewOnce == null) {
-                obj("ms" to m.mediaDuration, "waveform" to m.waveform?.let(::b64), "played" to m.played, "radio" to m.radio)
+                // ready = false: lange Sprachnachricht (als Datei), die das Handy noch lädt.
+                obj("ms" to m.mediaDuration, "waveform" to m.waveform?.let(::b64), "played" to m.played, "radio" to m.radio, "ready" to (m.mediaPath != null))
             } else {
                 null
             },
@@ -799,6 +800,11 @@ internal class DesktopApi(
             request.bool("map") == true -> mapPreview(m, request.int("w"), request.int("h"))
             request.bool("thumb") == true -> media(m.mediaPath, "image/jpeg")
             m.kind == MessageKind.IMAGE -> media(m.mediaPath, "image/jpeg")
+            m.kind == MessageKind.VOICE && m.mediaPath == null && m.fileId != null -> {
+                // Lange Sprachnachricht, noch nicht auf dem Handy: dort laden, der Computer fragt später erneut.
+                transfers.startDownload(m.fileId)
+                fail(R.string.desktop_voice_loading)
+            }
             m.kind == MessageKind.VOICE -> media(m.mediaPath, "audio/ogg")
             else -> fail(R.string.desktop_error_phone_only)
         }
@@ -1369,7 +1375,7 @@ internal class DesktopApi(
         private const val MAX_UPLOAD_CHUNK = 4 * 1024 * 1024
         private const val MAX_UPLOAD = 2L * 1024 * 1024 * 1024
         private const val UPLOAD_MAX_AGE_MS = 12 * 3600_000L
-        private const val MAX_VOICE_MS = 5 * 60_000
+        private const val MAX_VOICE_MS = eu.threedns.meshup.audio.VoiceLimits.MAX_MS
         private const val MAX_WAVEFORM = 256
         private const val MAP_ZOOM = 15
         private const val MIN_QUERY = 2

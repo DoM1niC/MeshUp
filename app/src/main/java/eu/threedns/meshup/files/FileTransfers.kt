@@ -130,6 +130,10 @@ class FileTransfers(
     }
 
     private val meters = ConcurrentHashMap<String, Meter>()
+
+    /** Eine Datei ist vollständig angekommen (lange Sprachnachrichten werden dann zur Tondatei). */
+    @Volatile
+    var onComplete: ((fileId: String) -> Unit)? = null
     private val _progress = MutableStateFlow<Map<String, TransferInfo>>(emptyMap())
     val progress: StateFlow<Map<String, TransferInfo>> = _progress.asStateFlow()
 
@@ -496,6 +500,7 @@ class FileTransfers(
             scope.launch {
                 flush()
                 announce(a)
+                onComplete?.invoke(a.meta.fileId)
             }
         } else if (a.haveCount % ANNOUNCE_EVERY == 0) {
             scope.launch { announce(a) }

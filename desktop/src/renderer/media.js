@@ -10,7 +10,8 @@
 
 const QUALITIES = ['low', 'medium', 'high', 'original'];
 const MAX_ATTACH = 30;
-const VOICE_MAX_MS = 5 * 60 * 1000;
+// Wie in der App (VoiceLimits): Lange Sprachnachrichten gehen vom Handy als Datei, Schluss ist nach 30 Minuten.
+const VOICE_MAX_MS = 30 * 60 * 1000;
 
 const isImage = (mime) => /^image\/(jpeg|png|gif|webp|bmp|avif|heic|heif)$/.test(mime || '');
 const isVideo = (mime) => /^video\//.test(mime || '');

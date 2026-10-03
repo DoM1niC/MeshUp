@@ -133,8 +133,10 @@ fun ViewOnceContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?,
     val opened = m.viewedAt > 0
     val incoming = !m.outgoing
     val available = m.mediaPath != null || m.fileId != null
-    val canOpen = incoming && !opened && available
-    val incomplete = kind == ViewOnce.Kind.VIDEO && file != null && !file.complete && !file.own
+    // Lange Sprachnachricht (als Datei, VoiceLimits): erst laden, angehört wird aus der Tondatei.
+    val voicePending = kind == ViewOnce.Kind.VOICE && m.mediaPath == null
+    val canOpen = incoming && !opened && available && !voicePending
+    val incomplete = (kind == ViewOnce.Kind.VIDEO || voicePending) && file != null && !file.complete && !file.own
     val downloading = incomplete && file.wanted
     val fraction = if (file != null) file.haveCount.toFloat() / file.chunkCount.coerceAtLeast(1) else 0f
     val accent = if (canOpen) colors.unreadBadge else colors.metaIn
@@ -154,7 +156,7 @@ fun ViewOnceContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?,
             .widthIn(min = 220.dp)
             .clip(RoundedCornerShape(6.dp))
             // Eigene: Antippen erklärt nur, dass es sich nicht mehr öffnen lässt.
-            .clickable(enabled = canOpen || !incoming) { if (incoming && incomplete) onDownload() else onOpen() }
+            .clickable(enabled = canOpen || incomplete || !incoming) { if (incoming && incomplete) onDownload() else onOpen() }
             .semantics { contentDescription = description }
             .padding(start = 6.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -215,6 +215,10 @@ class AppContainer(val app: Application) {
         appScope.launch { stories.shareWithNewContacts() }
         // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), gleich löschen.
         appScope.launch { runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) } }
+        // Lange Sprachnachrichten kommen als Datei: vollständig geladen, werden sie zur abspielbaren Tondatei –
+        // beim Start auch die, deren Blöcke fertig wurden, während die App nicht lief.
+        transfers.onComplete = { fileId -> appScope.launch { runCatching { repository.materializeVoices(fileId) }.onFailure { Log.w("MeshUp", "Sprachnachricht", it) } } }
+        appScope.launch { runCatching { repository.materializeVoices() }.onFailure { Log.w("MeshUp", "Sprachnachrichten", it) } }
         // Geplante Nachrichten: nach dem Senden kurz verbinden; beim Start Verpasstes senden und den Wecker stellen.
         scheduler.onSent = { controller.onScheduledSend() }
         appScope.launch { runCatching { scheduler.sendDue() }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) } }

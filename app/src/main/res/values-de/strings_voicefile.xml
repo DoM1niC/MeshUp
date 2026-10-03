@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lange Sprachnachrichten (als Datei) -->
+    <string name="voicefile_near_limit">Noch %1$d s – Sprachnachrichten sind hier höchstens %2$s lang</string>
+    <string name="voicefile_limit_sent">Höchstlänge erreicht – Sprachnachricht gesendet</string>
+    <string name="voicefile_tap_to_load">Antippen zum Laden (%1$s)</string>
+    <string name="desktop_voice_loading">Die Sprachnachricht wird auf dem Handy noch geladen</string>
+</resources>

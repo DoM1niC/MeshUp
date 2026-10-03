@@ -1017,14 +1017,16 @@ function voiceEl(m) {
   );
   // Funkspruch (Funkgerät am Handy): wie eine Sprachnachricht, mit Kennzeichen.
   const radio = m.voice?.radio ? h('span', { class: 'radio-badge' }, t('radio_message')) : null;
-  const btn = h('button', { class: 'play', title: t('play') }, icon('play'));
+  // Lange Sprachnachricht (als Datei), die das Handy noch lädt: Antippen stößt das Laden dort an.
+  const loading = m.voice?.ready === false;
+  const btn = h('button', { class: 'play', title: loading ? t('voice_loading_phone') : t('play') }, icon(loading ? 'download' : 'play'));
   const speed = h('button', { class: 'speed', title: t('playback_speed') }, speedLabel(S.voiceSpeed));
   const unplayed = !m.outgoing && m.voice && m.voice.played === false;
   const el = h(
     'div',
     { class: `voice${unplayed ? ' unplayed' : ''}`, 'data-voice-id': m.id, 'data-ms': String(m.voice?.ms || 0) },
     btn,
-    h('div', { class: 'v-main' }, wave, h('div', { class: 'v-foot' }, h('span', { class: 'dur' }, duration(m.voice?.ms)), radio, speed)),
+    h('div', { class: 'v-main' }, wave, h('div', { class: 'v-foot' }, h('span', { class: 'dur' }, duration(m.voice?.ms) + (loading ? ` · ${t('voice_loading_phone')}` : '')), radio, speed)),
   );
   btn.onclick = () => toggleVoice(m);
   speed.onclick = (e) => {

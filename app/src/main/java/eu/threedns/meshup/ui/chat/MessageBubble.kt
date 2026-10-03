@@ -668,6 +668,8 @@ private fun Bubble(
                     avatarName = if (outgoing) myName else row.senderName,
                     playback = playback,
                     actions = actions,
+                    file = file,
+                    transfer = transfer,
                 )
                 m.kind == MessageKind.FILE -> {
                     FileContent(row, file, transfer, actions)
@@ -1087,8 +1089,19 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, playback: PlaybackState, actions: BubbleActions) {
+private fun VoiceContent(
+    row: MessageRow,
+    avatar: String?,
+    avatarName: String?,
+    playback: PlaybackState,
+    actions: BubbleActions,
+    file: FileStatus? = null,
+    transfer: TransferInfo? = null,
+) {
     val m = row.message
+    // Lange Sprachnachricht (als Datei gekommen, VoiceLimits), noch nicht geladen: Der Knopf lädt statt abzuspielen.
+    val pending = m.mediaPath == null && m.fileId != null
+    val downloading = pending && file != null && !file.complete && file.wanted
     val colors = MeshTheme.chat
     val active = playback.messageId == m.id
     val playing = active && playback.playing
@@ -1144,21 +1157,28 @@ private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, 
             side()
             Spacer(Modifier.width(6.dp))
         }
-        // Abspielen/Anhalten als runder Tonal-Knopf in der Akzentfarbe (Material 3 Expressive).
-        Box(
-            Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.14f))
-                .clickable(onClick = actions.onTogglePlay),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                stringResource(if (playing) R.string.chat_pause else R.string.chat_play),
-                tint = accent,
-                modifier = Modifier.size(28.dp),
-            )
+        if (pending && file?.complete != true) {
+            // Laden bzw. anhalten – wie bei Dateien; fertig geladen wird daraus gleich die Tondatei.
+            ProgressButton(downloading, file?.let { it.haveCount.toFloat() / it.chunkCount.coerceAtLeast(1) } ?: 0f, onClick = actions.onFileToggle, dark = false)
+        } else if (pending) {
+            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { CircularWavyProgressIndicator(color = accent, modifier = Modifier.size(34.dp)) }
+        } else {
+            // Abspielen/Anhalten als runder Tonal-Knopf in der Akzentfarbe (Material 3 Expressive).
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f))
+                    .clickable(onClick = actions.onTogglePlay),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    stringResource(if (playing) R.string.chat_pause else R.string.chat_play),
+                    tint = accent,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
@@ -1176,7 +1196,13 @@ private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, 
                     .height(28.dp),
             )
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                val time = if (active && playback.positionMs > 0) Format.duration(playback.positionMs) else Format.duration(m.mediaDuration)
+                val time = when {
+                    pending && downloading -> transferText(file!!, transfer)
+                    pending && file != null && !file.complete -> Format.duration(m.mediaDuration) + " · " +
+                        stringResource(R.string.voicefile_tap_to_load, Format.bytes(file.size))
+                    active && playback.positionMs > 0 -> Format.duration(playback.positionMs)
+                    else -> Format.duration(m.mediaDuration)
+                }
                 Text(
                     if (m.radio) time + " · " + stringResource(R.string.radio_badge) else time,
                     fontSize = 11.sp,

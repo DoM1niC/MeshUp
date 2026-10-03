@@ -4,6 +4,7 @@ import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.PollEntity
 import android.util.Log
 import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.VoiceLimits
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.hexToBytes
@@ -321,6 +322,9 @@ class IncomingHandler(
             transfers().registerIncoming(offer, m.id, auto) ?: return
         }
         val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
+        // Lange Sprachnachricht: kam als Datei (VoiceLimits) – trotzdem eine Sprachnachricht mit Wellenform. Die
+        // Tondatei legt ChatRepository.materializeVoices an, sobald die Blöcke da sind.
+        val voiceFile = fileId != null && VoiceLimits.isVoiceFile(m.file!!.mime, m.file.size, m.audioDurationMs, inlineAudio = m.audio != null)
         // Funkspruch, der hier schon live zu hören war: still und als gehört in den Verlauf.
         val heardLive = m.radio && voice && radioHeard(m.id)
         val now = System.currentTimeMillis()
@@ -332,12 +336,12 @@ class IncomingHandler(
         val mediaPath = when {
             voice -> media.saveVoice(m.id, m.audio!!)
             m.image != null -> media.saveMessageImage(m.id, m.image)
-            m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 -> media.saveThumbnail(m.id, m.file.thumbnail)
+            m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 && !voiceFile -> media.saveThumbnail(m.id, m.file.thumbnail)
             else -> null
         }
         // Album: Teile, die später kommen (Videos werden erst umkodiert), reihen sich hinter die
         // schon empfangenen ein – so bleibt das Raster beisammen.
-        val album = m.album?.takeIf { MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && (mediaPath != null || fileId != null) && !voice }
+        val album = m.album?.takeIf { MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && (mediaPath != null || fileId != null) && !voice && !voiceFile }
         val timestamp = album?.let { a ->
             messages.albumMember(conv.id, a.id, senderKey)?.let { it.timestamp - it.albumIndex + a.index }
         } ?: now
@@ -347,6 +351,7 @@ class IncomingHandler(
             senderKey = senderKey,
             outgoing = false,
             kind = when {
+                voiceFile -> MessageKind.VOICE
                 fileId != null -> MessageKind.FILE
                 voice -> MessageKind.VOICE
                 mediaPath != null -> MessageKind.IMAGE
@@ -356,15 +361,16 @@ class IncomingHandler(
             },
             text = m.text?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
             mediaPath = mediaPath,
-            mediaWidth = if (fileId != null) m.file!!.width else m.imageWidth,
-            mediaHeight = if (fileId != null) m.file!!.height else m.imageHeight,
+            mediaWidth = if (fileId != null && !voiceFile) m.file!!.width else m.imageWidth,
+            mediaHeight = if (fileId != null && !voiceFile) m.file!!.height else m.imageHeight,
             mediaDuration = when {
                 voice -> m.audioDurationMs.coerceIn(0, 30 * 60_000)
+                voiceFile -> m.audioDurationMs.coerceIn(0, VoiceLimits.MAX_RECEIVED_MS)
                 fileId != null -> m.file!!.durationMs.coerceAtLeast(0)
                 else -> 0
             },
             fileId = fileId,
-            waveform = if (voice) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
+            waveform = if (voice || voiceFile) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
             played = heardLive,
             replyToId = m.replyTo,
             timestamp = timestamp,
@@ -408,6 +414,8 @@ class IncomingHandler(
         if (pollOptions != null) db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple))
         // Ohne brauchbare Wellenform (ältere Version, altes Format): aus der Tondatei nachrechnen.
         repo.voiceWaves.request(stored)
+        // Lange Sprachnachricht schon vollständig da (z. B. vom selben Gerät schon geladen): gleich abspielbar machen.
+        if (voiceFile) repo.materializeVoices(fileId)
         if (active) {
             repo.markRead(conv.id)
         } else if (!heardLive) {

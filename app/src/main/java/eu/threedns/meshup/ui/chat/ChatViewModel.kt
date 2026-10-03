@@ -588,11 +588,31 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     private var recordingSignal: Job? = null
 
-    fun startRecording(onLimit: () -> Unit): Boolean {
+    /**
+     * Aufnahme beginnen. Lange Sprachnachrichten gehen als Datei ([eu.threedns.meshup.audio.VoiceLimits]), als
+     * Pseudonym ist nach rund drei Minuten Schluss. [onNearLimit] kommt kurz vor dem Ende (Restsekunden, Höchstdauer),
+     * [onLimit] am Ende – dann wird gesendet.
+     */
+    fun startRecording(onLimit: () -> Unit, onNearLimit: (secondsLeft: Int, limitMs: Int) -> Unit = { _, _ -> }): Boolean {
         c.voicePlayer.stop()
-        val started = c.voiceRecorder.start(viewModelScope, onLimit)
-        if (started) announceRecording()
+        val anonymous = conversation.value?.selfKey != null
+        val limit = eu.threedns.meshup.audio.VoiceLimits.recordingLimitMs(anonymous)
+        val started = c.voiceRecorder.start(viewModelScope, onLimit, limit, eu.threedns.meshup.audio.VoiceLimits.recordingLimitBytes(anonymous))
+        if (started) {
+            announceRecording()
+            watchLimit(limit, onNearLimit)
+        }
         return started
+    }
+
+    private var limitWatch: Job? = null
+
+    private fun watchLimit(limitMs: Int, onNearLimit: (Int, Int) -> Unit) {
+        limitWatch?.cancel()
+        limitWatch = viewModelScope.launch {
+            val at = c.voiceRecorder.elapsed.first { it >= limitMs - eu.threedns.meshup.audio.VoiceLimits.WARN_BEFORE_MS }
+            if (c.voiceRecorder.isRecording) onNearLimit(((limitMs - at) / 1000).toInt().coerceAtLeast(1), limitMs)
+        }
     }
 
     /**
@@ -621,6 +641,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     /** send = false verwirft die Aufnahme; [viewOnce] = „Einmal anhören“. */
     fun stopRecording(send: Boolean, replyTo: String?, viewOnce: Boolean = false) {
+        limitWatch?.cancel()
         endRecordingSignal()
         if (!send) {
             c.voiceRecorder.cancel()

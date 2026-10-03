@@ -19,8 +19,9 @@ import java.io.File
 class Recording(val file: File, val durationMs: Int, val waveform: ByteArray)
 
 /**
- * Sprachnachrichten: Opus in Ogg, mono, 16 kbit/s (~2 KB/s). Fünf Minuten
- * passen damit in einen Umschlag. Alle [VoiceWaveform.FRAME_MS] ms wird die Spitze
+ * Sprachnachrichten: Opus in Ogg, mono, 16 kbit/s (~2 KB/s). Bis ca. drei Minuten passen sie
+ * samt Kodierung in einen Umschlag, längere gehen als Datei ([VoiceLimits]); als Pseudonym ist
+ * dort Schluss. Alle [VoiceWaveform.FRAME_MS] ms wird die Spitze
  * seit dem letzten Mal abgefragt (getMaxAmplitude) – daraus entstehen die Live-Anzeige
  * und die Wellenform, die mitgeschickt wird ([VoiceWaveform.fromFrames]).
  */
@@ -30,6 +31,7 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
     private var startedAt = 0L
     private val frames = ArrayList<Float>()
     private var sampler: Job? = null
+    private var limitMs = VoiceLimits.MAX_MS
 
     /** Letzte Live-Pegel (0..1, neuester zuletzt) für die mitlaufende Wellenform. */
     private val _levels = MutableStateFlow(FloatArray(0))
@@ -40,7 +42,13 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
 
     val isRecording: Boolean get() = recorder != null
 
-    fun start(scope: CoroutineScope, onLimitReached: () -> Unit): Boolean {
+    /** Aufnahme beginnen; nach [maxDurationMs] bzw. [maxBytes] endet sie von selbst ([onLimitReached]). */
+    fun start(
+        scope: CoroutineScope,
+        onLimitReached: () -> Unit,
+        maxDurationMs: Int = VoiceLimits.MAX_MS,
+        maxBytes: Int = VoiceLimits.MAX_FILE_BYTES,
+    ): Boolean {
         if (recorder != null) return false
         val target = media.newRecordingFile()
         @Suppress("DEPRECATION")
@@ -52,8 +60,8 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
             r.setAudioChannels(1)
             r.setAudioSamplingRate(48_000)
             r.setAudioEncodingBitRate(16_000)
-            r.setMaxDuration(MAX_DURATION_MS)
-            r.setMaxFileSize(MediaFiles.MAX_VOICE_BYTES.toLong() - 16 * 1024)
+            r.setMaxDuration(maxDurationMs)
+            r.setMaxFileSize(maxBytes.toLong() - 16 * 1024)
             r.setOutputFile(target)
             r.setOnInfoListener { _, what, _ ->
                 if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
@@ -72,6 +80,7 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
         }
         recorder = r
         file = target
+        limitMs = maxDurationMs
         startedAt = System.currentTimeMillis()
         frames.clear()
         _levels.value = FloatArray(0)
@@ -105,7 +114,7 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
             f?.delete()
             return null
         }
-        return Recording(f, duration.coerceAtMost(MAX_DURATION_MS), VoiceWaveform.fromFrames(frames.toFloatArray()))
+        return Recording(f, duration.coerceAtMost(limitMs), VoiceWaveform.fromFrames(frames.toFloatArray()))
     }
 
     fun cancel() {
@@ -121,7 +130,6 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
 
     companion object {
         private const val TAG = "VoiceRecorder"
-        const val MAX_DURATION_MS = 5 * 60_000
         private const val MIN_DURATION_MS = 700
 
         /** So viele Live-Pegel hält die Anzeige vor (6 s, mehr passt nicht in die Leiste). */

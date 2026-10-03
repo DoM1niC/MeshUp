@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.annotation.PluralsRes
 import androidx.room3.withWriteTransaction
 import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.VoiceLimits
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.KeyPair
@@ -366,7 +367,7 @@ class ChatRepository(
     /**
      * Sprachnachricht aus einer fertigen Aufnahme; die Datei wird übernommen. [viewOnce] = „Einmal
      * anhören“; [radio] = Aufnahme eines Funkspruchs, dessen ID [messageId] schon im TALK an die
-     * Mitglieder ging.
+     * Mitglieder ging. Zu lang für einen Umschlag, geht sie als Datei ([VoiceLimits]).
      */
     suspend fun sendVoice(
         conversationId: String,
@@ -379,15 +380,119 @@ class ChatRepository(
         messageId: String? = null,
     ): String? {
         val bytes = withContext(Dispatchers.IO) { recording.readBytes().also { recording.delete() } }
-        if (bytes.isEmpty() || bytes.size > MediaFiles.MAX_VOICE_BYTES) return null
-        val attachment = Attachment(
+        if (bytes.isEmpty() || bytes.size > VoiceLimits.MAX_FILE_BYTES) return null
+        val conv = conversations.get(conversationId) ?: return null
+        // Ohne Wellenform: Sie verriete vorab etwas über den Inhalt und bliebe stehen.
+        return sendVoiceBytes(conv, messageId, bytes, durationMs, waveform.takeIf { !viewOnce }, replyTo, viewOnce, radio)
+    }
+
+    /**
+     * Sprachnachricht im Umschlag, solange sie samt Kodierung hineinpasst – sonst wie ein Video als Datei-Angebot
+     * mit Dauer und Wellenform ([VoiceLimits]); [offer] = schon vorhandenes Manifest (Weiterleiten). Als Pseudonym
+     * gibt es keine Dateien: Dann bleibt es beim Umschlag, und eine zu lange steht als fehlgeschlagen da.
+     */
+    private suspend fun sendVoiceBytes(
+        conv: ConversationEntity,
+        messageId: String?,
+        bytes: ByteArray,
+        durationMs: Int,
+        waveform: ByteArray?,
+        replyTo: String?,
+        viewOnce: Boolean,
+        radio: Boolean,
+        forwarded: Boolean = false,
+        offer: FileOffer? = null,
+    ): String? {
+        val inline = offer == null && fitsInline(conv, bytes, durationMs, waveform, replyTo, viewOnce, radio)
+        if (inline || conv.selfKey != null) {
+            val attachment = Attachment(kind = MessageKind.VOICE, bytes = bytes, durationMs = durationMs, waveform = waveform)
+            return sendMessage(conv.id, MessageKind.VOICE, null, attachment, replyTo, Extras(forwarded = forwarded, viewOnce = viewOnce, radio = radio, id = messageId))
+        }
+        if (conv.type == ConversationType.GROUP && !conv.active) return null
+        if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
+        val id = messageId ?: UUID.randomUUID().toString()
+        val file = offer ?: voiceOffer(id, bytes, durationMs)
+        val now = System.currentTimeMillis()
+        val recipients = recipientsOf(conv)
+        val entity = MessageEntity(
+            id = id,
+            conversationId = conv.id,
+            senderKey = selfOf(conv),
+            outgoing = true,
             kind = MessageKind.VOICE,
-            bytes = bytes,
-            durationMs = durationMs,
-            // Ohne Wellenform: Sie verriete vorab etwas über den Inhalt und bliebe stehen.
-            waveform = waveform.takeIf { !viewOnce },
+            // Abgespielt wird aus der eigenen Tondatei; die Blöcke holen sich die Empfänger.
+            mediaPath = media.saveVoice(id, bytes),
+            mediaDuration = durationMs,
+            waveform = waveform,
+            fileId = file.fileId.toHex(),
+            played = true,
+            replyToId = replyTo,
+            timestamp = now,
+            sentAt = now,
+            status = if (recipients.isEmpty()) MessageStatus.READ else MessageStatus.PENDING,
+            forwarded = forwarded,
+            expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
+            viewOnce = viewOnce,
         )
-        return sendMessage(conversationId, MessageKind.VOICE, null, attachment, replyTo, Extras(viewOnce = viewOnce, radio = radio, id = messageId))
+        db.withWriteTransaction {
+            messages.insertIgnore(entity)
+            conversations.setLast(conv.id, id, now)
+            conversations.setDraft(conv.id, null)
+        }
+        deliver(id, payloadFor(entity, conv, null, file = file), conv, recipients)
+        return id
+    }
+
+    /** Passt die Sprachnachricht samt Kodierung in einen Umschlag (und nimmt der Empfänger sie so an)? */
+    private fun fitsInline(conv: ConversationEntity, bytes: ByteArray, durationMs: Int, waveform: ByteArray?, replyTo: String?, viewOnce: Boolean, radio: Boolean): Boolean {
+        if (bytes.size > MediaFiles.MAX_VOICE_BYTES) return false
+        val probe = Payload.Message(
+            id = UUID.randomUUID().toString(),
+            sentAt = System.currentTimeMillis(),
+            groupId = conv.id.takeIf { conv.type == ConversationType.GROUP },
+            replyTo = replyTo,
+            audio = bytes,
+            audioDurationMs = durationMs,
+            waveform = waveform,
+            expiresInMs = conv.disappearingMs,
+            radio = radio,
+        )
+        return PayloadBudget.fits(if (viewOnce) ViewOnce.wrap(probe, ViewOnce.Kind.VOICE) else probe)
+    }
+
+    /** Tondatei einer langen Sprachnachricht als Datei vorbereiten (verschlüsselt, in Blöcken). */
+    private suspend fun voiceOffer(id: String, bytes: ByteArray, durationMs: Int): FileOffer {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.ROOT).format(java.util.Date())
+        val offer = transfers().prepareOutgoing(bytes.inputStream(), VoiceLimits.fileName(stamp), VoiceLimits.MIME, bytes.size.toLong(), id)
+        // Die Dauer auch im Manifest: Ältere Versionen zeigen sie dann an der Audiodatei.
+        return offer.copy(durationMs = durationMs)
+    }
+
+    /**
+     * Lange Sprachnachricht (als Datei gekommen) ist vollständig: als Tondatei ablegen, damit sie sich wie jede
+     * andere abspielen lässt; die Blöcke bleiben für andere Empfänger. [fileId] null = alle, die noch fehlen
+     * (beim Start). Die Wellenform rechnet [voiceWaves] nach, falls sie fehlt.
+     */
+    suspend fun materializeVoices(fileId: String? = null) {
+        for (m in messages.voicesAwaitingAudio(fileId)) {
+            val id = m.fileId ?: continue
+            val f = db.files().get(id)?.takeIf { it.complete && it.size <= VoiceLimits.MAX_RECEIVED_FILE_BYTES } ?: continue
+            val bytes = try {
+                java.io.ByteArrayOutputStream(f.size.toInt()).also { transfers().export(id, it) }.toByteArray()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ChatRepository", "Sprachnachricht ${m.id} nicht lesbar", e)
+                continue
+            }
+            val path = withContext(Dispatchers.IO) { media.saveVoice(m.id, bytes) }
+            if (messages.setVoicePath(m.id, path) == 0) {
+                // Inzwischen gelöscht oder schon da.
+                media.delete(path)
+                continue
+            }
+            voiceWaves.request(m.copy(mediaPath = path))
+        }
     }
 
     /**
@@ -899,7 +1004,8 @@ class ChatRepository(
             imageWidth = m.mediaWidth,
             imageHeight = m.mediaHeight,
             replyTo = m.replyToId,
-            file = file.takeIf { m.kind == MessageKind.FILE },
+            // Lange Sprachnachrichten gehen als Datei – mit Dauer und Wellenform, ohne Tondaten im Umschlag.
+            file = file.takeIf { m.kind == MessageKind.FILE || voice },
             audio = bytes.takeIf { voice },
             audioDurationMs = if (voice) m.mediaDuration else 0,
             waveform = m.waveform.takeIf { voice },
@@ -1019,8 +1125,9 @@ class ChatRepository(
             }
             MessageKind.VOICE -> {
                 val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.data_error_voice_gone))
-                val attachment = Attachment(MessageKind.VOICE, bytes, durationMs = m.mediaDuration, waveform = m.waveform)
-                sendMessage(conv.id, MessageKind.VOICE, null, attachment, null, forwarded)
+                // Lange Sprachnachricht: dasselbe Manifest weiter, nichts wird neu verschlüsselt.
+                val offer = m.fileId?.let { fileOfferFor(m)?.copy(thumbnail = null) }
+                sendVoiceBytes(conv, null, bytes, m.mediaDuration, m.waveform, null, viewOnce = false, radio = false, forwarded = true, offer = offer)
             }
             MessageKind.LOCATION -> {
                 val lat = m.latitude ?: return null
@@ -1135,6 +1242,8 @@ class ChatRepository(
     suspend fun openViewOnce(messageId: String): Boolean {
         val m = messages.get(messageId) ?: return false
         if (!isViewOnce(m) || m.outgoing || m.deleted || m.viewedAt > 0 || (m.mediaPath == null && m.fileId == null)) return false
+        // Lange Sprachnachricht, deren Tondatei noch fehlt: erst laden.
+        if (m.kind == MessageKind.VOICE && m.mediaPath == null) return false
         val now = System.currentTimeMillis()
         if (messages.markViewed(m.id, now) == 0) return false
         sendOpened(m, now)
@@ -1569,9 +1678,25 @@ class ChatRepository(
 
     /** Inhalt zum erneuten Senden; null, wenn das Medium nicht mehr da ist (z. B. „Einmal ansehen“ schon gelöscht). */
     private suspend fun retryPayload(m: MessageEntity, conv: ConversationEntity): Payload.Message? = when (m.kind) {
-        MessageKind.IMAGE, MessageKind.VOICE -> media.read(m.mediaPath)?.let { payloadFor(m, conv, it) }
+        MessageKind.IMAGE -> media.read(m.mediaPath)?.let { payloadFor(m, conv, it) }
+        MessageKind.VOICE -> voiceRetryPayload(m, conv)
         MessageKind.FILE -> fileOfferFor(m)?.let { payloadFor(m, conv, null, file = it) }
         else -> payloadFor(m, conv, null, polls.get(m.id)?.toInfo())
+    }
+
+    /**
+     * Sprachnachricht erneut: als Datei, wenn sie schon eine ist – oder jetzt eine wird, weil sie nicht in einen
+     * Umschlag passt (etwa von einer Version ohne lange Sprachnachrichten, dort „zu groß“ gescheitert).
+     */
+    private suspend fun voiceRetryPayload(m: MessageEntity, conv: ConversationEntity): Payload.Message? {
+        val bytes = media.read(m.mediaPath) ?: return null
+        if (m.fileId != null) return fileOfferFor(m)?.let { payloadFor(m, conv, null, file = it.copy(thumbnail = null)) }
+        val inline = payloadFor(m, conv, bytes)
+        if (conv.selfKey != null || (bytes.size <= MediaFiles.MAX_VOICE_BYTES && PayloadBudget.fits(inline))) return inline
+        val offer = voiceOffer(m.id, bytes, m.mediaDuration)
+        val hex = offer.fileId.toHex()
+        messages.setFileId(m.id, hex)
+        return payloadFor(m.copy(fileId = hex), conv, null, file = offer)
     }
 
     /** Manifest einer vollständig vorhandenen Datei – zum Weiterleiten und erneuten Senden; null, wenn sie weg ist. */

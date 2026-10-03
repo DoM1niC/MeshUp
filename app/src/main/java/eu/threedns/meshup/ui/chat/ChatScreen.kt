@@ -1185,12 +1185,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                                     false
-                                } else if (vm.startRecording(onLimit = {
-                                        vm.stopRecording(send = true, replyTo = replyTo?.message?.id, viewOnce = voiceViewOnce)
-                                        recordMode = RecordMode.IDLE
-                                        voiceViewOnce = false
-                                        replyTo = null
-                                    })
+                                } else if (vm.startRecording(
+                                        onLimit = {
+                                            vm.stopRecording(send = true, replyTo = replyTo?.message?.id, viewOnce = voiceViewOnce)
+                                            recordMode = RecordMode.IDLE
+                                            voiceViewOnce = false
+                                            replyTo = null
+                                            scope.launch { snackbar.showSnackbar(Strings.get(R.string.voicefile_limit_sent)) }
+                                        },
+                                        // Hinweis beim Aufnehmen: kurz vor der Höchstdauer (als Pseudonym ~3 Minuten).
+                                        onNearLimit = { left, limit ->
+                                            scope.launch { snackbar.showSnackbar(Strings.get(R.string.voicefile_near_limit, left, Format.duration(limit))) }
+                                        },
+                                    )
                                 ) {
                                     recordMode = RecordMode.HOLDING
                                     true
