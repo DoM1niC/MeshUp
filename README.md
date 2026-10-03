@@ -70,6 +70,31 @@ Prüfsummen.
   den neuen Nachrichten (ab Android 11 als Unterhaltung), Antworten und „Als gelesen markieren“
   direkt darin; eine Zusammenfassung erst, wenn mehrere Chats offen sind
 
+**Teilen, Shortcuts und Widgets**
+- **An MeshUp teilen:** Text und Links, Fotos, Videos, Audio und beliebige Dateien aus anderen
+  Apps (bis zu 30 auf einmal). „Senden an …“ zeigt, was geteilt wird, darunter „Mein Status“,
+  die letzten Chats, Gruppen und Kontakte – mit Suche und Mehrfachauswahl. Ein Chat: der
+  gewohnte Sendedialog mit Vorschau, Bildunterschrift und Qualitätswahl, Text landet im
+  Eingabefeld, Dateien mit Bestätigung. Mehrere Chats: alles auf einmal im Hintergrund;
+  Videos und Dateien werden dabei nur einmal vorbereitet und gehen mit demselben P2P-Manifest
+  an alle. Geteilte Dateien kopiert MeshUp sofort in den eigenen Cache – das Leserecht der
+  teilenden App endet, bevor im Hintergrund gesendet ist
+- **Direct Share:** die letzten Chats stehen direkt im Teilen-Menü von Android, die Auswahl
+  führt gleich in den Chat; eigener Eintrag **„Als Status teilen“** für Fotos, Videos und Text
+  (mehrere nacheinander im Status-Editor)
+- **Aus MeshUp teilen:** Texte, Fotos, Sprachnachrichten, fertig geladene Dateien und Videos
+  sowie Standorte (als OpenStreetMap-Link) über das Teilen-Menü von Android – im
+  Nachrichtenmenü, in der Lightbox und unter „Medien, Links und Doks“
+- **App-Shortcuts:** langes Drücken aufs App-Symbol zeigt die letzten Chats mit rundem
+  Profilbild; Nachrichten-Benachrichtigungen erscheinen als Unterhaltung
+- **Widgets** im Stil der Google-Widgets (ab Android 12 in den Farben des Hintergrundbilds,
+  davor in der Akzentfarbe): rund mit dem Profilbild eines Chats und Ungelesen-Plakette (ohne
+  Auswahl das MeshUp-Symbol mit der Zahl ungelesener Chats), als Karte mit den letzten Chats
+  und den Schnellknöpfen „Neuer Chat“ und „Status“, als Kontakt-Reihe mit Status-Ringen.
+  Sie aktualisieren sich bei neuen Nachrichten, beim Lesen und bei neuen Profilbildern oder
+  Status; „Vorschau in Widgets anzeigen“ lässt sich abschalten
+- Pseudonym-Chats und blockierte Kontakte erscheinen nie in Shortcuts, Direct Share oder Widgets
+
 **Status (Stories)**
 - Fotos, Videos (bis 30 Sekunden, 720p) und Textstatus mit Hintergrundfarben und Schriften,
   24 Stunden sichtbar; Tab „Aktuelles" mit Ringen um die Profilbilder
@@ -385,6 +410,11 @@ SIM des Emulators hat die Nummer `+1 555 521 <Konsolen-Port>`; Adressbuch-Eintr�
 mit der Kontakte-App oder per `adb shell content insert --uri content://com.android.contacts/…`
 anlegen. `adb logcat -s Discovery` zeigt, wie lange die Prüfsummen gedauert haben.
 
+Teilen an MeshUp lässt sich ohne andere App ausprobieren, etwa mit
+`adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "Hallo"`
+oder mit einem Bild aus dem Medienspeicher (`--eu android.intent.extra.STREAM content://media/…`
+und `-t image/jpeg`). Die App-Shortcuts zeigt `adb shell cmd shortcut get-shortcuts --user 0 eu.threedns.meshup`.
+
 ## Grenzen und Hinweise
 
 - **Reichweite:** Nachrichten erreichen Kontakte über direkte Verbindungen, über andere
@@ -459,6 +489,8 @@ app/src/main/java/eu/threedns/meshup/
   discovery/   Kontakte finden: Nummer/E-Mail normalisieren, Argon2id, Verzeichnis der Nodes, Adressbuch
   notifications/  Benachrichtigungen, Aktionen, Boot
   push/        Wecken per UnifiedPush (Anmeldung beim Verteiler, Weckrufe)
+  share/       Teilen an MeshUp (Eingang, Zielauswahl, Senden an mehrere), Teilen nach außen, App-Shortcuts
+  widget/      Startbildschirm-Widgets (Jetpack Glance) samt Auswahl des Chats
   update/      Update in der App (Nightly-Info, Download mit Prüfung, PackageInstaller-Session)
   backup/      Verschlüsseltes Backup: Containerformat, Inhalt und Wiederherstellen, Planung (JobScheduler)
   ui/          Compose-Oberfläche (Navigation 3), darin stories/ für Status, Editor und Betrachter
