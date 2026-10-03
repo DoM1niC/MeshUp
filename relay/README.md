@@ -112,9 +112,13 @@ Laden weg. Anfragen und Treffer protokolliert der Node nicht.
 - **Durchprobieren:** Telefonnummern haben wenige Möglichkeiten. Wer den Node betreibt (bzw.
   seinen privaten Schlüssel und die Datei hat), könnte mit viel Rechenzeit alle Nummern eines
   Landes durch Argon2id schicken und so eingetragene Nummern zurückrechnen; die Kosten bremsen
-  das, verhindern es aber nicht. Von außen begrenzen die Kontingente das Abfragen.
+  das, verhindern es aber nicht. Grob: Ein Kern schafft rund 150 Prüfsummen pro Sekunde, ein
+  Rechner mit 16 Kernen also etwa 2 500 – eine Milliarde Nummern (etwa alle Mobilnummern eines
+  großen Landes) dauert damit einige Tage, mit Grafikkarten weniger. Von außen begrenzen die
+  Kontingente das Abfragen.
 - **Was der Node im Betrieb sieht:** beim Eintragen den Schlüssel und die Prüfsummen, beim
   Nachschlagen die Prüfsummen aus dem Adressbuch des Fragenden. Er speichert davon nur das
   Verzeichnis oben; ein veränderter Node könnte mehr mitschreiben.
-- Gefunden wird nur, wer beim selben Node eingetragen ist. Ausgetragen wird bei Nodes, die gerade
-  verbunden sind; aus der Liste entfernte Nodes vergessen den Eintrag spätestens nach 30 Tagen.
+- Gefunden wird nur, wer beim selben Node eingetragen ist. Beim Abschalten trägt die App bei
+  verbundenen Nodes sofort aus, bei den übrigen eingetragenen beim nächsten Verbinden; aus der
+  Liste entfernte Nodes vergessen den Eintrag spätestens nach 30 Tagen.
