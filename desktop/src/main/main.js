@@ -9,6 +9,7 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const crypto = require('node:crypto');
 const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
 const QRCode = require('qrcode');
 const { Store } = require('./store');
@@ -33,6 +34,10 @@ const SHOT = process.env.MESHUP_SCREENSHOT || null;
 const HIDDEN = !!process.env.MESHUP_HIDDEN;
 // Für Tests: Benachrichtigungen nicht zeigen, sondern als JSON-Zeilen in diese Datei schreiben (Bild als PNG daneben).
 const NOTIFY_LOG = process.env.MESHUP_NOTIFY_LOG || null;
+// Für Tests: Dateien nicht mit der Standard-App öffnen, sondern ihren Pfad als JSON-Zeile in diese Datei schreiben –
+// und „Speichern unter“ ohne Dialog in diesen Ordner.
+const OPEN_LOG = process.env.MESHUP_OPEN_LOG || null;
+const SAVE_DIR = process.env.MESHUP_SAVE_DIR || null;
 if (process.env.MESHUP_DATA_DIR) app.setPath('userData', process.env.MESHUP_DATA_DIR);
 // Für Tests: Bildschirm teilen ohne echten Bildschirm und ohne Auswahl des Systems – Chromiums
 // Testquelle (DesktopMediaID::kFakeId = -3) liefert ein bewegtes Testbild.
@@ -444,6 +449,22 @@ function safeName(name) {
   return String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'file';
 }
 
+/** „Speichern unter“ in „Downloads“; in Tests (MESHUP_SAVE_DIR) ohne Dialog gleich in diesen Ordner. */
+function saveDialog(name) {
+  if (SAVE_DIR) return Promise.resolve({ canceled: false, filePath: path.join(SAVE_DIR, safeName(name)) });
+  return dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
+}
+
+/** Datei mit der Standard-App öffnen; in Tests (MESHUP_OPEN_LOG) nur aufschreiben. */
+async function openPath(file) {
+  if (OPEN_LOG) {
+    await fsp.appendFile(OPEN_LOG, `${JSON.stringify({ file, at: Date.now() })}\n`);
+    return;
+  }
+  const error = await shell.openPath(file);
+  if (error) throw new Error(error);
+}
+
 /**
  * Dateien, Zwischenablage und Medien. Pfade bleiben im Hauptprozess; die Oberfläche bekommt
  * Kennungen und meshup-media:-Adressen (siehe files.js).
@@ -515,12 +536,9 @@ function wireFiles() {
     return { url: streams.url(dl), size: dl.size, received: dl.received, complete: dl.state === 'complete' };
   });
   handle('media-cancel', (_e, ref, name) => streams.cancel(ref, name));
-  handle('open-file', async (_e, ref, name) => {
-    const error = await shell.openPath(await cached(ref, name));
-    if (error) throw new Error(error);
-  });
+  handle('open-file', async (_e, ref, name) => openPath(await cached(ref, name)));
   handle('save-file', async (_e, ref, name) => {
-    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
+    const r = await saveDialog(name);
     if (r.canceled || !r.filePath) return null;
     const file = cache.file(ref, name);
     if ((await cache.has(file)) || streams.isRunning(ref, name)) {
@@ -532,10 +550,20 @@ function wireFiles() {
     return r.filePath;
   });
   handle('save-bytes', async (_e, bytes, name) => {
-    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
+    const r = await saveDialog(name);
     if (r.canceled || !r.filePath) return null;
     await fsp.writeFile(r.filePath, Buffer.from(bytes));
     return r.filePath;
+  });
+  // Kontakt bzw. Termin (Karte) mit der Standard-App öffnen, etwa „Zum Kalender (.ics)“ – nur .vcf und .ics.
+  handle('open-bytes', async (_e, bytes, name) => {
+    const safe = safeName(name);
+    if (!/\.(vcf|ics)$/i.test(safe)) throw new Error('Nur .vcf und .ics');
+    const data = Buffer.from(bytes);
+    const file = cache.file({ card: crypto.createHash('sha256').update(data).digest('hex') }, safe);
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await fsp.writeFile(file, data);
+    await openPath(file);
   });
   ipcMain.on('show-file', (_e, file) => {
     if (typeof file === 'string' && file) shell.showItemInFolder(file);

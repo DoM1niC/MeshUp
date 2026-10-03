@@ -520,6 +520,25 @@
     info_today_at: 'Today, {time}',
     info_yesterday_at: 'Yesterday, {time}',
     info_date_at: '{date}, {time}',
+    // Kontakte und Termine (cards.js)
+    card_contact: 'Contact',
+    card_event: 'Event',
+    card_untitled: '(No title)',
+    card_contacts_label: { one: '{name} and {count} other', other: '{name} and {count} others' },
+    card_contacts_n: { one: '{count} contact', other: '{count} contacts' },
+    card_more: { one: '+{count} more', other: '+{count} more' },
+    card_details: 'Details',
+    card_view_all: 'View all',
+    card_save_vcf: 'Save contact (.vcf)',
+    card_save_ics: 'Save as .ics',
+    card_to_calendar: 'Add to calendar (.ics)',
+    card_all_day: 'all day',
+    card_zone_hint: '{times} in {place}',
+    card_copied: 'Copied',
+    card_birthday: 'Birthday',
+    card_note: 'Note',
+    card_location: 'Location',
+    card_repeat: 'Repeats',
   };
 
   const de = {
@@ -1030,6 +1049,25 @@
     info_today_at: 'Heute, {time}',
     info_yesterday_at: 'Gestern, {time}',
     info_date_at: '{date}, {time}',
+    // Kontakte und Termine (cards.js)
+    card_contact: 'Kontakt',
+    card_event: 'Termin',
+    card_untitled: '(Ohne Titel)',
+    card_contacts_label: { one: '{name} und {count} weiterer', other: '{name} und {count} weitere' },
+    card_contacts_n: { one: '{count} Kontakt', other: '{count} Kontakte' },
+    card_more: { one: '+{count} weiteres', other: '+{count} weitere' },
+    card_details: 'Details',
+    card_view_all: 'Alle ansehen',
+    card_save_vcf: 'Kontakt speichern (.vcf)',
+    card_save_ics: 'Als .ics speichern',
+    card_to_calendar: 'Zum Kalender (.ics)',
+    card_all_day: 'ganztägig',
+    card_zone_hint: '{times} in {place}',
+    card_copied: 'Kopiert',
+    card_birthday: 'Geburtstag',
+    card_note: 'Notiz',
+    card_location: 'Ort',
+    card_repeat: 'Wiederholung',
   };
 
   const system = String(navigator.language || 'en');

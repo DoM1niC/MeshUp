@@ -1,7 +1,7 @@
 'use strict';
 /* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
-   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation */
+   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -11,7 +11,7 @@
 
 const api = window.meshup;
 const { t, parts, locale: LOCALE } = MeshI18n;
-const KIND = { TEXT: 0, IMAGE: 1, SYSTEM: 2, VOICE: 3, CALL: 4, FILE: 5, LOCATION: 6, POLL: 7, LOCATION_REQUEST: 8 };
+const KIND = { TEXT: 0, IMAGE: 1, SYSTEM: 2, VOICE: 3, CALL: 4, FILE: 5, LOCATION: 6, POLL: 7, LOCATION_REQUEST: 8, CONTACT: 9, EVENT: 10 };
 const STATUS = { PENDING: 0, SENT: 1, DELIVERED: 2, READ: 3, FAILED: 4 };
 const PAGE = 80;
 const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -1434,6 +1434,12 @@ function bubbleEl(m, showSender) {
   } else if (m.viewOnce) {
     // „Einmal ansehen“ (extras.js): nur ein Platzhalter, geöffnet wird auf dem Handy.
     bubble.append(viewOnceEl(m), metaEl(m));
+  } else if (m.card && cardEl(m)) {
+    // Kontakte bzw. Termin (cards.js) – als Karten-Nachricht oder .vcf-/.ics-Datei.
+    bubble.classList.add('card-bubble');
+    bubble.append(cardEl(m));
+    if (m.kind === KIND.FILE && m.text) bubble.append(caption(m.text));
+    bubble.append(metaEl(m));
   } else if (m.kind === KIND.IMAGE) {
     bubble.append(imageEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
@@ -1794,6 +1800,8 @@ function stopTyping() {
 }
 
 function replyText(m) {
+  const card = cardPreview(m);
+  if (card) return card;
   if (m.kind === KIND.IMAGE) return `📷 ${m.text || t('photo')}`;
   if (m.kind === KIND.VOICE && m.voice?.radio) return `📻 ${t('radio_message')}`;
   if (m.kind === KIND.VOICE) return `🎤 ${t('voice_message', { duration: duration(m.voice?.ms) })}`;

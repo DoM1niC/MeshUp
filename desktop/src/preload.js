@@ -46,6 +46,8 @@ contextBridge.exposeInMainWorld('meshup', {
   openFile: (ref, name) => ipcRenderer.invoke('open-file', ref, name),
   saveFile: (ref, name) => ipcRenderer.invoke('save-file', ref, name),
   saveBytes: (bytes, name) => ipcRenderer.invoke('save-bytes', bytes, name),
+  // Kontakt bzw. Termin (.vcf/.ics) mit der Standard-App öffnen.
+  openBytes: (bytes, name) => ipcRenderer.invoke('open-bytes', bytes, name),
   showFile: (file) => ipcRenderer.send('show-file', file),
   onTransfer: on('transfer'),
 

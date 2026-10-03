@@ -10,7 +10,10 @@ import androidx.annotation.StringRes
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.VoiceAnalyzer
 import eu.threedns.meshup.audio.VoiceWaveform
+import eu.threedns.meshup.cards.CardFiles
+import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.data.AppTexts
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.LocationRequests
@@ -513,6 +516,7 @@ internal class DesktopApi(
             row.lastKind == MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
             row.lastKind == MessageKind.POLL -> Strings.get(R.string.poll_preview, row.lastText ?: "")
             row.lastKind == MessageKind.LOCATION_REQUEST -> LocationRequests.preview(row.lastOutgoing == true)
+            row.lastKind == MessageKind.CONTACT || row.lastKind == MessageKind.EVENT -> Cards.preview(row.lastKind, row.lastText, AppTexts).orEmpty()
             else -> row.lastText ?: ""
         }
         val group = row.conversation.type == ConversationType.GROUP
@@ -618,13 +622,21 @@ internal class DesktopApi(
         val storyIds = rows.mapNotNullTo(HashSet()) { it.message.storyId }
         val quoted = if (storyIds.isEmpty()) emptyMap() else stories.observeAll().first().filter { it.id in storyIds }.associateBy { it.id }
         val peerBlocked = !group && conv?.peerKey?.let { db.contacts().get(it)?.blocked } == true
+        // Kontakte und Termine (Karten-Nachrichten, .vcf-/.ics-Dateien): fertig gelesen für den Computer.
+        val cards = HashMap<String, JsonObject>()
+        val cardTexts = HashMap<String, String>()
+        for (row in rows) {
+            val m = row.message
+            DesktopCards.forMessage(m, m.fileId?.let { files[it] }, transfers)?.let { cards[m.id] = it }
+            DesktopCards.fallbackText(m)?.let { cardTexts[m.id] = it }
+        }
         // Die Liste kommt neueste zuerst; der Computer will sie chronologisch.
         return JsonArray(
             rows.reversed().map {
                 val m = it.message
                 val pins = PinState(m.id in pinned, mayPin && Pins.canPin(m))
                 val storyGone = m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
-                messageJson(session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone, peerBlocked)
+                messageJson(session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone, peerBlocked, cards[m.id], cardTexts[m.id])
             },
         )
     }
@@ -649,6 +661,10 @@ internal class DesktopApi(
         storyGone: Boolean?,
         /** Einzelchat mit einem blockierten Kontakt – Anfragen lassen sich dann nicht beantworten. */
         peerBlocked: Boolean = false,
+        /** Kontakte bzw. Termin (siehe [DesktopCards]); null = keine Karte. */
+        card: JsonObject? = null,
+        /** Karten-Nachricht: lesbarer Text für Computer, die keine Karten kennen. */
+        cardText: String? = null,
     ): JsonObject {
         val m = row.message
         val sender = when {
@@ -665,7 +681,9 @@ internal class DesktopApi(
             "sender" to sender,
             "senderKey" to m.senderKey,
             "kind" to m.kind,
-            "text" to m.text,
+            // Kontakte und Termine: ältere Computer zeigen den Text, neuere die Karte („card“).
+            "text" to (cardText ?: m.text),
+            "card" to card,
             "time" to m.timestamp,
             "status" to m.status,
             "deleted" to m.deleted,
@@ -732,7 +750,7 @@ internal class DesktopApi(
                     "text" to if (row.replyKind == MessageKind.LOCATION_REQUEST) {
                         LocationRequests.preview(row.replyOutgoing == true)
                     } else {
-                        row.replyText ?: replyPreview(row.replyKind)
+                        row.replyKind?.let { Cards.preview(it, row.replyText, AppTexts) } ?: row.replyText ?: replyPreview(row.replyKind)
                     },
                     "sender" to if (row.replyOutgoing == true) Strings.get(R.string.data_you) else (row.replySenderName ?: ""),
                 )
@@ -824,6 +842,7 @@ internal class DesktopApi(
         MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
         MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
         MessageKind.LOCATION_REQUEST -> LocationRequests.preview(m.outgoing)
+        MessageKind.CONTACT, MessageKind.EVENT -> Cards.preview(m.kind, m.text, AppTexts).orEmpty()
         else -> m.text ?: ""
     }
 
@@ -867,6 +886,9 @@ internal class DesktopApi(
         return when {
             request.bool("link") == true -> media(m.linkImagePath, "image/jpeg")
             request.bool("map") == true -> mapPreview(m, request.int("w"), request.int("h"))
+            // Kontakte bzw. Termin als .vcf/.ics – zum Speichern oder Öffnen am Computer.
+            request.bool("card") == true && (m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT) ->
+                JsonObject(media(m.mediaPath, CardFiles.mime(m.kind)) + obj("name" to CardFiles.exportName(m.kind, m.text, AppTexts)))
             request.bool("thumb") == true -> media(m.mediaPath, "image/jpeg")
             m.kind == MessageKind.IMAGE -> media(m.mediaPath, "image/jpeg")
             m.kind == MessageKind.VOICE && m.mediaPath == null && m.fileId != null -> {
