@@ -81,6 +81,10 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         ids.forEach { c.repository.setMuted(it, muted) }
     }
 
+    fun setFavorite(ids: Collection<String>, favorite: Boolean) = viewModelScope.launch {
+        ids.forEach { c.repository.setFavorite(it, favorite) }
+    }
+
     fun delete(ids: Collection<String>) = viewModelScope.launch {
         ids.forEach { c.repository.deleteChat(it) }
     }

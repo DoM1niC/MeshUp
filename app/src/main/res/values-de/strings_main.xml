@@ -12,6 +12,8 @@
     <string name="home_mute">Stummschalten</string>
     <string name="home_unmute">Stummschaltung aufheben</string>
     <string name="home_mark_read">Als gelesen markieren</string>
+    <string name="home_add_to_favorites">Zu Favoriten hinzufügen</string>
+    <string name="home_remove_from_favorites">Aus Favoriten entfernen</string>
     <string name="home_delete">Löschen</string>
     <string name="home_scan_qr">QR-Code scannen</string>
     <string name="home_menu">Menü</string>

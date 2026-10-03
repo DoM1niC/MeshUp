@@ -124,6 +124,9 @@ fun HomeScreen() {
                 val selected = chats.filter { it.conversation.id in selection }
                 val allPinned = selected.all { it.conversation.pinned }
                 val allMuted = selected.all { it.conversation.muted }
+                // Wie bei WhatsApp: „Entfernen“ erst, wenn alle gewählten schon Favoriten sind.
+                val allFavorite = selected.isNotEmpty() && selected.all { it.conversation.favorite }
+                var more by remember { mutableStateOf(false) }
                 TopAppBar(
                     title = { Text("${selection.size}") },
                     navigationIcon = {
@@ -142,6 +145,19 @@ fun HomeScreen() {
                             Icon(Icons.Filled.DoneAll, stringResource(R.string.home_mark_read))
                         }
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.home_delete)) }
+                        Box {
+                            IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.home_menu)) }
+                            MeshDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(if (allFavorite) R.string.home_remove_from_favorites else R.string.home_add_to_favorites)) },
+                                    onClick = {
+                                        more = false
+                                        vm.setFavorite(selection, !allFavorite)
+                                        selection = emptySet()
+                                    },
+                                )
+                            }
+                        }
                     },
                 )
             } else {
