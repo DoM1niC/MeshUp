@@ -223,7 +223,9 @@ private fun PollOptionRow(
                 )
                 Spacer(Modifier.width(8.dp))
                 if (voters.isNotEmpty()) {
-                    VoterStack(voters, ring = bubble, modifier = Modifier.padding(top = 1.dp))
+                    // Ring etwas dunkler bzw. heller als die Blase: Er trennt die Bilder und lässt auch
+                    // Initialen in der Farbe der Blase erkennen.
+                    VoterStack(voters, ring = lerp(bubble, colors.onBubble, 0.18f), modifier = Modifier.padding(top = 1.dp))
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(count.toString(), color = colors.onBubble, fontSize = 15.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 1.dp))
@@ -275,7 +277,7 @@ private fun PollBar(fraction: Float, mine: Boolean, bubble: Color) {
     }
 }
 
-/** Bis zu drei Profilbilder, leicht übereinander – der neueste Wähler vorn; Ring in der Farbe der Blase. */
+/** Bis zu drei Profilbilder, leicht übereinander – der neueste Wähler vorn. */
 @Composable
 private fun VoterStack(voters: List<PollPerson>, ring: Color, modifier: Modifier = Modifier) {
     val size = 20.dp
@@ -551,14 +553,25 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
                     title = { Text(stringResource(R.string.poll_create)) },
                 )
             },
-            floatingActionButton = { SendButton(enabled = canSend) { onSend(question.trim(), clean!!, multiple) } },
+            // Unten rechts in eigener Leiste statt schwebend: So verdeckt er bei offener Tastatur kein Feld.
+            bottomBar = {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    SendButton(enabled = canSend) { onSend(question.trim(), clean!!, multiple) }
+                }
+            },
         ) { padding ->
             Column(
                 Modifier
                     .fillMaxSize()
                     .padding(padding)
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, bottom = 96.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             ) {
                 SectionLabel(stringResource(R.string.poll_question))
                 OutlinedTextField(
@@ -631,7 +644,14 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
     }
 }
 
-/** Feld einer Antwort: mit Text rechts der Ziehgriff, beim Bearbeiten zusätzlich „entfernen". */
+/** Breite des Ziehgriffs rechts im Feld. */
+private val HandleWidth = 44.dp
+
+/**
+ * Feld einer Antwort: mit Text rechts der Ziehgriff, beim Bearbeiten zusätzlich „entfernen". Der Griff
+ * liegt als eigene Ebene über dem Feld statt darin – so zählt Ziehen (auch langsames) nie als Antippen
+ * oder langes Drücken im Textfeld.
+ */
 @Composable
 private fun OptionField(
     text: String,
@@ -645,31 +665,9 @@ private fun OptionField(
 ) {
     var focused by remember { mutableStateOf(false) }
     val elevation by animateDpAsState(if (dragged) 8.dp else 0.dp, label = "lift")
-    OutlinedTextField(
-        value = text,
-        onValueChange = onText,
-        placeholder = { Text(stringResource(R.string.poll_option_hint)) },
-        trailingIcon = if (text.isNotBlank()) {
-            {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (focused) {
-                        IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, stringResource(R.string.poll_remove_option)) }
-                    }
-                    Icon(
-                        Icons.Filled.DragHandle,
-                        stringResource(R.string.poll_reorder_option),
-                        modifier = handle.padding(start = 4.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-                    )
-                }
-            }
-        } else {
-            null
-        },
-        shape = FieldShape,
-        maxLines = 3,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-        colors = fieldColors(),
-        modifier = Modifier
+    val filled = text.isNotBlank()
+    Box(
+        Modifier
             .fillMaxWidth()
             .onSizeChanged { onHeight(it.height) }
             .zIndex(if (dragged) 1f else 0f)
@@ -677,12 +675,49 @@ private fun OptionField(
                 translationY = translation()
                 shadowElevation = elevation.toPx()
                 shape = FieldShape
-            }
-            .onFocusChanged {
-                if (focused && !it.isFocused) onFocusLost()
-                focused = it.isFocused
             },
-    )
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = onText,
+            placeholder = { Text(stringResource(R.string.poll_option_hint)) },
+            trailingIcon = if (filled) {
+                {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (focused) {
+                            IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, stringResource(R.string.poll_remove_option)) }
+                        }
+                        // Platz für den Griff darüber.
+                        Spacer(Modifier.width(HandleWidth))
+                    }
+                }
+            } else {
+                null
+            },
+            shape = FieldShape,
+            maxLines = 3,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            colors = fieldColors(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged {
+                    if (focused && !it.isFocused) onFocusLost()
+                    focused = it.isFocused
+                },
+        )
+        if (filled) {
+            Box(
+                Modifier
+                    .padding(end = 4.dp)
+                    .size(width = HandleWidth, height = 48.dp)
+                    .then(handle),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.DragHandle, stringResource(R.string.poll_reorder_option), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 @Composable
