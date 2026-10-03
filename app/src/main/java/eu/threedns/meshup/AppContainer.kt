@@ -82,6 +82,7 @@ class AppContainer(val app: Application) {
     val compressor = MediaCompressor(app)
     val mediaExport = MediaExport(app)
     private lateinit var transfersRef: FileTransfers
+    private lateinit var radioRef: eu.threedns.meshup.radio.RadioManager
     val repository = ChatRepository(db, identities, settings, media, outbox, compressor, mediaExport) { transfersRef }
 
     /** Linkvorschauen, die beim Senden noch nicht fertig waren, hinterher nachreichen. */
@@ -91,7 +92,10 @@ class AppContainer(val app: Application) {
     val presence = AppPresence(settings, appScope)
     /** Status (Stories) von mir und meinen Kontakten. */
     val stories = StoryRepository(db, settings, identities, outbox, media, compressor) { transfersRef }
-    private val incoming = IncomingHandler(db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence, stories)
+    private val incoming = IncomingHandler(
+        db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence, stories,
+        radioHeard = { id -> ::radioRef.isInitialized && radioRef.heardLive(id) },
+    )
 
     val engine: MeshEngine = MeshEngine(identity, db, incoming) { kind ->
         val s = settings.settings.value
@@ -134,6 +138,10 @@ class AppContainer(val app: Application) {
 
     /** Geplante Nachrichten (Senden zum Zeitpunkt per AlarmManager). */
     val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository)
+
+    /** Funkgerät (Push-to-Talk) in Chats. */
+    val radio = eu.threedns.meshup.radio.RadioManager(app, engine, repository, settings, notifier, calls, media, activeConversation)
+        .also { radioRef = it }
     val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler)
     val controller = MeshController(this)
 
@@ -242,7 +250,8 @@ class MeshController(private val c: AppContainer) {
             stayAwake(BACKGROUND_GRACE_MS)
             return
         }
-        if (c.calls.state.value != null) return
+        // Anruf oder Funkgerät im Hintergrund: Die Verbindungen bleiben offen.
+        if (c.calls.state.value != null || c.radio.listensInBackground) return
         MeshService.stop(c.app)
         c.engine.stop()
     }
@@ -259,7 +268,7 @@ class MeshController(private val c: AppContainer) {
 
     fun onBoot() {
         val s = c.settings.settings.value
-        if (s.onboarded && s.runInBackground && !c.push.active) MeshService.start(c.app)
+        if (s.onboarded && ((s.runInBackground && !c.push.active) || s.radioBackgroundChats.isNotEmpty())) MeshService.start(c.app)
     }
 
     /**
@@ -291,6 +300,7 @@ class MeshController(private val c: AppContainer) {
     }
 
     private fun busy(): Boolean = c.calls.state.value != null ||
+        c.radio.listensInBackground ||
         eu.threedns.meshup.location.LiveLocationService.running ||
         c.transfers.busy ||
         c.push.waitingForWoken()

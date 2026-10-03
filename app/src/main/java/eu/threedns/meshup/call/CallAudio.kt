@@ -68,35 +68,9 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         streams.remove(from)
     }
 
-    @SuppressLint("MissingPermission") // Wird nur nach erteilter Mikrofon-Berechtigung gestartet.
     private fun capture() {
-        val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val record = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuf, FRAME * 2 * 4),
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Mikrofon nicht verfügbar", e)
-            return
-        }
-        if (record.state != AudioRecord.STATE_INITIALIZED) {
-            Log.e(TAG, "AudioRecord nicht initialisiert")
-            record.release()
-            return
-        }
-        // Die Quelle VOICE_COMMUNICATION aktiviert meist schon Echo- und Rauschunterdrückung;
-        // wo verfügbar zusätzlich explizit einschalten. Die automatische Lautstärkeregelung dagegen
-        // aus: Sie zieht in Pausen Hintergrundgeräusche hoch und lässt die Stimme pumpen – schaltet
-        // die Quelle sie von sich aus ein, hier wieder ab.
-        val session = record.audioSessionId
-        val aec = if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(session)?.apply { enabled = true } else null
-        val ns = if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(session)?.apply { enabled = true } else null
-        val agc = if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(session)?.apply { enabled = false } else null
-
+        val input = VoiceInput.open() ?: return
+        val record = input.record
         val buffer = ShortArray(FRAME)
         val state = Adpcm.EncoderState()
         var seq = 0
@@ -122,11 +96,7 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         } catch (e: Exception) {
             Log.w(TAG, "Aufnahme beendet: ${e.message}")
         } finally {
-            runCatching { record.stop() }
-            record.release()
-            aec?.release()
-            ns?.release()
-            agc?.release()
+            input.release()
         }
     }
 
@@ -220,5 +190,60 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         private const val SPEAKING_INTERVAL_MS = 150L
         private const val SPEAKING_HOLD_MS = 400L
         private const val STATS_INTERVAL_MS = 10_000L
+    }
+}
+
+/**
+ * Mikrofon für Sprache in Echtzeit (Anruf, Funkgerät): 16 kHz mono, Quelle VOICE_COMMUNICATION mit
+ * Echo- und Rauschunterdrückung sowie automatischer Pegelanpassung, soweit das Gerät sie hat.
+ */
+internal class VoiceInput private constructor(
+    val record: AudioRecord,
+    private val effects: List<android.media.audiofx.AudioEffect>,
+) {
+    fun release() {
+        runCatching { record.stop() }
+        record.release()
+        effects.forEach { runCatching { it.release() } }
+    }
+
+    companion object {
+        private const val TAG = "CallAudio"
+
+        /** null, wenn das Mikrofon nicht verfügbar ist. Nur nach erteilter Mikrofon-Berechtigung aufrufen. */
+        @SuppressLint("MissingPermission")
+        fun open(): VoiceInput? {
+            val minBuf = AudioRecord.getMinBufferSize(CallAudio.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val record = try {
+                AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    CallAudio.RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuf, CallAudio.FRAME * 2 * 4),
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Mikrofon nicht verfügbar", e)
+                return null
+            }
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                Log.e(TAG, "AudioRecord nicht initialisiert")
+                record.release()
+                return null
+            }
+            // Die Quelle VOICE_COMMUNICATION aktiviert meist schon Echo- und Rauschunterdrückung;
+            // wo verfügbar zusätzlich explizit einschalten. Die automatische Lautstärkeregelung dagegen
+            // aus: Sie zieht in Pausen Hintergrundgeräusche hoch und lässt die Stimme pumpen – schaltet
+            // die Quelle sie von sich aus ein, hier wieder ab.
+            val session = record.audioSessionId
+            val effects = listOfNotNull(
+                if (AcousticEchoCanceler.isAvailable()) runCatching { AcousticEchoCanceler.create(session) }.getOrNull() else null,
+                if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(session) }.getOrNull() else null,
+            )
+            effects.forEach { runCatching { it.enabled = true } }
+            val agc = if (AutomaticGainControl.isAvailable()) runCatching { AutomaticGainControl.create(session) }.getOrNull() else null
+            agc?.let { runCatching { it.enabled = false } }
+            return VoiceInput(record, effects + listOfNotNull(agc))
+        }
     }
 }

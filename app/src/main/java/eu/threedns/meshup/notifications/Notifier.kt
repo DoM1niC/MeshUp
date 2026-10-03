@@ -107,7 +107,13 @@ class Notifier(
             description = Strings.get(R.string.notif_channel_live_location_desc)
             setShowBadge(false)
         }
-        nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, live))
+        val radio = NotificationChannel(CHANNEL_RADIO, Strings.get(R.string.radio_channel), NotificationManager.IMPORTANCE_LOW).apply {
+            description = Strings.get(R.string.radio_channel_desc)
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+        }
+        nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, live, radio))
     }
 
     /** Prüft die Berechtigung direkt vor dem Senden (Android 13+ kann sie jederzeit entziehen). */
@@ -115,6 +121,8 @@ class Notifier(
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         runCatching { manager.notify(id, notification) }
     }
+
+    fun cancel(id: Int) = manager.cancel(id)
 
     private fun canPost(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -199,7 +207,11 @@ class Notifier(
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VIDEO -> "🎬 " + Strings.get(R.string.vo_preview_video)
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VOICE -> "🎤 " + Strings.get(R.string.vo_preview_voice)
                 m.kind == MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
-                m.kind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.notif_voice_message_duration, formatDuration(m.mediaDuration / 1000))
+                m.kind == MessageKind.VOICE -> if (m.radio) {
+                    "📻 " + Strings.get(R.string.radio_message_duration, formatDuration(m.mediaDuration / 1000))
+                } else {
+                    "🎤 " + Strings.get(R.string.notif_voice_message_duration, formatDuration(m.mediaDuration / 1000))
+                }
                 m.kind == MessageKind.FILE -> {
                     val f = m.fileId?.let { db.files().get(it) }
                     (if (f?.mime?.startsWith("video/") == true) "🎬 " else "📎 ") + (m.text ?: f?.name ?: Strings.get(R.string.data_file))
@@ -672,7 +684,8 @@ class Notifier(
 
     // ---------------------------------------------------------------- Dienst
 
-    fun serviceNotification(peers: Int, relayed: Int): Notification {
+    /** [radioChats] = Chats mit „Funkgerät im Hintergrund“ (dann hört der Dienst mit). */
+    fun serviceNotification(peers: Int, relayed: Int, radioChats: Int = 0): Notification {
         val open = PendingIntent.getActivity(
             context,
             0,
@@ -688,6 +701,7 @@ class Notifier(
                 },
             )
             if (relayed > 0) append(" · ").append(Strings.plural(R.plurals.notif_service_relaying, relayed, relayed))
+            if (radioChats > 0) append(" · ").append(Strings.plural(R.plurals.radio_service_listening, radioChats, radioChats))
         }
         return NotificationCompat.Builder(context, CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
@@ -748,6 +762,7 @@ class Notifier(
         const val CHANNEL_ONGOING_CALL = "calls_ongoing"
         const val CHANNEL_MISSED = "calls_missed"
         const val CHANNEL_SERVICE = "service"
+        const val CHANNEL_RADIO = "radio"
 
         const val ID_SERVICE = 1
         const val ID_INCOMING_CALL = 2
@@ -772,6 +787,9 @@ class Notifier(
         private const val EXTRA_MESSAGE_GROUP = "eu.threedns.meshup.MESSAGE_GROUP"
         private const val EXTRA_SUMMARY_LINE = "eu.threedns.meshup.SUMMARY_LINE"
         private const val TAG = "Notifier"
+
+        /** Funkgerät im Hintergrund: „Anna spricht …“. */
+        const val ID_RADIO = 7
         private const val ID_MISSED_BASE = 100_000
 
         private const val REQUEST_CALL_SCREEN = 10

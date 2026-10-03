@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Funkgerät (Push-to-Talk) -->
+    <string name="radio_title">Walkie-talkie</string>
+    <string name="radio_open">Walkie-talkie</string>
+    <string name="radio_close">Close walkie-talkie</string>
+    <string name="radio_hold_to_talk">Hold to talk</string>
+    <string name="radio_hint">Hold the button and talk – everyone who is reachable hears you right away. Afterwards the recording arrives as a voice message for everyone.</string>
+    <string name="radio_talking">You’re talking · %1$s</string>
+    <plurals name="radio_listeners">
+        <item quantity="one">%d is listening live</item>
+        <item quantity="other">%d are listening live</item>
+    </plurals>
+    <plurals name="radio_free">
+        <item quantity="one">Channel free · %d reachable</item>
+        <item quantity="other">Channel free · %d reachable</item>
+    </plurals>
+    <string name="radio_nobody">Nobody reachable right now – your message will arrive as a voice message</string>
+    <string name="radio_speaking">%1$s is talking …</string>
+    <string name="radio_speaking_later">%1$s is talking … (you’ll get it as a voice message)</string>
+    <string name="radio_busy">Channel busy</string>
+    <string name="radio_busy_speaker">Channel busy – %1$s is talking</string>
+    <string name="radio_in_call">Not possible during a call</string>
+    <string name="radio_mic_needed">MeshUp needs the microphone for the walkie-talkie</string>
+    <string name="radio_unavailable">The walkie-talkie isn’t available in this chat</string>
+    <string name="radio_too_short">Hold the button while you talk</string>
+    <string name="radio_background">Listen in the background</string>
+    <string name="radio_background_summary">Play messages even when the chat is closed. Keeps the connection open in the background (uses more battery).</string>
+    <string name="radio_badge">Walkie-talkie</string>
+    <string name="radio_message_duration">Walkie-talkie message (%1$s)</string>
+    <string name="radio_channel">Walkie-talkie</string>
+    <string name="radio_channel_desc">Shows who is talking while you listen in the background</string>
+    <plurals name="radio_service_listening">
+        <item quantity="one">walkie-talkie on in %d chat</item>
+        <item quantity="other">walkie-talkie on in %d chats</item>
+    </plurals>
+</resources>

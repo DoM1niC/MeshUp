@@ -7,16 +7,19 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 /**
- * Ton eines Absenders auf der Empfangsseite: Pakete dekodieren, im Jitterpuffer sammeln und für die
+ * Ton eines Absenders auf der Empfangsseite (Anruf und Funkgerät): Pakete dekodieren, im Jitterpuffer sammeln und für die
  * Wiedergabe alle 20 ms einen Block liefern. Erst wird vorgepuffert ([JitterControl.target] Blöcke),
  * kurze Lücken werden verdeckt (letzter Block leiser, dann Stille), zu viel Vorlauf wird in
  * Sprechpausen abgebaut.
  *
  * [receive] kommt aus Netzwerk-Threads, [next] nur aus dem Wiedergabe-Thread.
  */
-internal class AudioStream(private val clock: () -> Long = SystemClock::elapsedRealtime) {
+internal class AudioStream(
+    /** Vorlauf: im Anruf knapp, beim Funkgerät großzügiger (dort zählt Verständlichkeit mehr als Verzögerung). */
+    private val jitter: JitterControl = JitterControl(),
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+) {
     private val queue = ArrayBlockingQueue<ShortArray>(64)
-    private val jitter = JitterControl()
     private var lastSeq = -1
 
     // Ab hier nur im Wiedergabe-Thread.
@@ -41,6 +44,9 @@ internal class AudioStream(private val clock: () -> Long = SystemClock::elapsedR
 
     /** Angestrebter Vorlauf in ms. */
     val bufferMs: Int get() = jitter.target * 20
+
+    /** Es kommt nichts mehr (Funkspruch zu Ende): Rest ausspielen, ohne auf vollen Vorlauf zu warten. */
+    @Volatile var draining = false
 
     @Synchronized
     fun receive(packet: ByteArray) {
@@ -79,7 +85,7 @@ internal class AudioStream(private val clock: () -> Long = SystemClock::elapsedR
                     jitter.onUnderrun(clock() - dryAt, refilled = true)
                     dryAt = 0L
                 }
-                if (queue.size < jitter.target) return null
+                if (queue.size < jitter.target && !(draining && queue.isNotEmpty())) return null
                 while (queue.size > jitter.target) queue.poll() // nach einem Stoß nicht mehr als nötig
                 primed = true
                 misses = 0

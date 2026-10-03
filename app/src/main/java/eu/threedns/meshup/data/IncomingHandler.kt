@@ -43,6 +43,8 @@ class IncomingHandler(
     private val transfers: () -> FileTransfers,
     private val presence: AppPresence,
     private val stories: StoryRepository,
+    /** Funkspruch zur Sprachnachricht mit dieser ID schon live gehört (siehe radio.RadioManager.heardLive)? */
+    private val radioHeard: (String) -> Boolean = { false },
 ) : MeshCallbacks {
     private val contacts = db.contacts()
     private val conversations = db.conversations()
@@ -314,6 +316,8 @@ class IncomingHandler(
             transfers().registerIncoming(offer, m.id, auto) ?: return
         }
         val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
+        // Funkspruch, der hier schon live zu hören war: still und als gehört in den Verlauf.
+        val heardLive = m.radio && voice && radioHeard(m.id)
         val now = System.currentTimeMillis()
         val location = m.location?.takeIf { fileId == null && !voice && m.image == null && validCoordinates(it.lat, it.lon) }
         val link = m.link?.takeIf { it.url.length <= 2048 && (it.url.startsWith("https://") || it.url.startsWith("http://")) }
@@ -356,12 +360,12 @@ class IncomingHandler(
             },
             fileId = fileId,
             waveform = if (voice) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
-            played = false,
+            played = heardLive,
             replyToId = m.replyTo,
             timestamp = timestamp,
             sentAt = m.sentAt,
             status = MessageStatus.DELIVERED,
-            read = active,
+            read = active || heardLive,
             forwarded = m.forwarded,
             linkUrl = link?.url,
             linkTitle = link?.title?.take(MAX_LINK_TITLE),
@@ -379,15 +383,17 @@ class IncomingHandler(
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
             viewOnce = viewOnce,
+            radio = m.radio && voice,
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return
         var stored = entity
-        if (!repo.insertIncoming(stored, countUnread = !active)) {
+        val countUnread = !active && !heardLive
+        if (!repo.insertIncoming(stored, countUnread = countUnread)) {
             val existing = messages.get(m.id)
             // Gleiche ID von einem anderen Absender: nicht verwerfen (sonst könnte ein Mitglied
             // Nachrichten anderer „wegfangen"), sondern unter eigener ID ablegen.
             val inserted = existing != null && existing.senderKey != senderKey &&
-                repo.insertIncoming(entity.copy(id = "${m.id}~${senderKey.take(8)}").also { stored = it }, countUnread = !active)
+                repo.insertIncoming(entity.copy(id = "${m.id}~${senderKey.take(8)}").also { stored = it }, countUnread = countUnread)
             if (!inserted) {
                 media.delete(mediaPath)
                 media.delete(entity.linkImagePath)
@@ -399,7 +405,7 @@ class IncomingHandler(
         repo.voiceWaves.request(stored)
         if (active) {
             repo.markRead(conv.id)
-        } else {
+        } else if (!heardLive) {
             notifier.notifyConversation(conv.id)
         }
         if (stored.id != m.id) android.util.Log.w(TAG, "Nachrichten-ID ${m.id} doppelt vergeben, gespeichert als ${stored.id}")

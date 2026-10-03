@@ -299,6 +299,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var emojiPickerFor by remember { mutableStateOf<String?>(null) }
     var reactionsFor by remember { mutableStateOf<String?>(null) }
     var draftLoaded by rememberSaveable { mutableStateOf(false) }
+    // Funkgerät (Push-to-Talk) über dem Eingabefeld.
+    var radioOpen by rememberSaveable { mutableStateOf(false) }
 
     LifecycleResumeEffect(conversationId) {
         vm.onVisible()
@@ -695,6 +697,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         }
                     },
                     actions = {
+                        if (radioAvailable(conversation, peer?.blocked == true)) RadioActionButton(radioOpen) { radioOpen = !radioOpen }
                         if (!isGroup) {
                             val callTint = if (header.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             IconButton(onClick = { startCall(video = true) }) {
@@ -773,6 +776,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     UnknownBanner(onAdd = { vm.addContact() }, onBlock = { vm.setBlocked(true) })
                 }
                 anonymousName?.let { AnonymousBanner(it) }
+                RadioSpeakingBanner(conversationId)
                 if (isGroup) {
                     ongoingCall?.let { call ->
                         GroupCallBanner(call.participants.size, call.video) {
@@ -945,6 +949,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     }
                 }
                 if (scheduled.isNotEmpty()) ScheduledChip(scheduled) { scheduledSheet = true }
+                if (radioOpen && radioAvailable(conversation, peer?.blocked == true)) RadioPanel(conversationId) { radioOpen = false }
                 when {
                     !isGroup && peer?.blocked == true -> BottomNotice(stringResource(R.string.chat_blocked_notice)) { vm.setBlocked(false) }
                     isGroup && conversation?.active == false && conversation?.groupVersion == -1L ->

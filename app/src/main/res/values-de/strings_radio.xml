@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Funkgerät (Push-to-Talk) -->
+    <string name="radio_title">Funkgerät</string>
+    <string name="radio_open">Funkgerät</string>
+    <string name="radio_close">Funkgerät schließen</string>
+    <string name="radio_hold_to_talk">Halten zum Sprechen</string>
+    <string name="radio_hint">Knopf gedrückt halten und sprechen – alle Erreichbaren hören dich sofort. Danach kommt die Aufnahme als Sprachnachricht bei allen an.</string>
+    <string name="radio_talking">Du sprichst · %1$s</string>
+    <plurals name="radio_listeners">
+        <item quantity="one">%d hört live zu</item>
+        <item quantity="other">%d hören live zu</item>
+    </plurals>
+    <plurals name="radio_free">
+        <item quantity="one">Kanal frei · %d erreichbar</item>
+        <item quantity="other">Kanal frei · %d erreichbar</item>
+    </plurals>
+    <string name="radio_nobody">Gerade niemand erreichbar – dein Funkspruch kommt als Sprachnachricht an</string>
+    <string name="radio_speaking">%1$s spricht …</string>
+    <string name="radio_speaking_later">%1$s spricht … (kommt danach als Sprachnachricht)</string>
+    <string name="radio_busy">Kanal belegt</string>
+    <string name="radio_busy_speaker">Kanal belegt – %1$s spricht</string>
+    <string name="radio_in_call">Während eines Anrufs nicht möglich</string>
+    <string name="radio_mic_needed">Für das Funkgerät braucht MeshUp das Mikrofon</string>
+    <string name="radio_unavailable">Das Funkgerät geht in diesem Chat nicht</string>
+    <string name="radio_too_short">Zum Sprechen gedrückt halten</string>
+    <string name="radio_background">Im Hintergrund hören</string>
+    <string name="radio_background_summary">Funksprüche auch bei geschlossenem Chat abspielen. Die Verbindung bleibt dafür im Hintergrund offen (braucht mehr Akku).</string>
+    <string name="radio_badge">Funkspruch</string>
+    <string name="radio_message_duration">Funkspruch (%1$s)</string>
+    <string name="radio_channel">Funkgerät</string>
+    <string name="radio_channel_desc">Zeigt, wer gerade spricht, während du im Hintergrund mithörst</string>
+    <plurals name="radio_service_listening">
+        <item quantity="one">Funkgerät hört in %d Chat mit</item>
+        <item quantity="other">Funkgerät hört in %d Chats mit</item>
+    </plurals>
+</resources>

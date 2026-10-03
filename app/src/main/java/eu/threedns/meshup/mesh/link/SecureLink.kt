@@ -44,6 +44,12 @@ object FrameType {
     const val CALL_SIGNAL = 0x40
     const val CALL_AUDIO = 0x41
     const val CALL_VIDEO = 0x42
+
+    /** Funkgerät (Push-to-Talk): Kanal belegen/freigeben ([eu.threedns.meshup.mesh.protocol.RadioSignal]). */
+    const val RADIO_SIGNAL = 0x43
+
+    /** Funkgerät: Ton, `txId(8) | seq(u16) | ADPCM-Block` (siehe radio.RadioPackets). */
+    const val RADIO_AUDIO = 0x44
     const val FILE_QUERY = 0x50
     const val FILE_HAVE = 0x51
     const val FILE_REQUEST = 0x52

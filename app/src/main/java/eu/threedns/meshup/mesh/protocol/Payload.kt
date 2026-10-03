@@ -45,6 +45,11 @@ sealed class Payload {
          * das Medium selbst bekommen sie nie zu sehen (sonst bliebe es bei ihnen dauerhaft).
          */
         val viewOnce: ViewOnceMedia? = null,
+        /**
+         * Sprachnachricht ist die Aufnahme eines Funkspruchs (Funkgerät, siehe [RadioSignal]); ihre ID
+         * stand schon im TALK. Ältere Versionen zeigen sie als normale Sprachnachricht.
+         */
+        val radio: Boolean = false,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -1083,7 +1084,8 @@ private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, 
             Box {
                 Avatar(avatar, 52.dp, name = avatarName, colorKey = m.senderKey)
                 Icon(
-                    Icons.Filled.Mic,
+                    // Funkspruch (Funkgerät) mit Antenne statt Mikrofon.
+                    if (m.radio) Icons.Outlined.SettingsInputAntenna else Icons.Filled.Mic,
                     null,
                     tint = accent,
                     modifier = Modifier
@@ -1136,10 +1138,12 @@ private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, 
                     .height(28.dp),
             )
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                val time = if (active && playback.positionMs > 0) Format.duration(playback.positionMs) else Format.duration(m.mediaDuration)
                 Text(
-                    if (active && playback.positionMs > 0) Format.duration(playback.positionMs) else Format.duration(m.mediaDuration),
+                    if (m.radio) time + " · " + stringResource(R.string.radio_badge) else time,
                     fontSize = 11.sp,
                     color = meta,
+                    maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
                 if (active && playback.earpiece) {

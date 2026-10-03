@@ -19,6 +19,7 @@ import eu.threedns.meshup.mesh.protocol.Envelope
 import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkProfile
+import eu.threedns.meshup.mesh.protocol.RadioSignal
 import eu.threedns.meshup.mesh.protocol.TypingSignal
 import eu.threedns.meshup.mesh.protocol.PresenceSignal
 import kotlinx.coroutines.CompletableDeferred
@@ -110,6 +111,19 @@ interface RealtimeHandler {
     fun onPeerLinkChanged(peerKey: String, connected: Boolean)
 }
 
+/**
+ * Funkgerät (Push-to-Talk) — nur über direkte Verbindungen, mit Vorrang wie Anrufe. Ältere Versionen
+ * kennen die Frame-Typen nicht und ignorieren sie.
+ */
+interface RadioHandler {
+    fun onRadioSignal(peerKey: String, signal: RadioSignal)
+
+    /** Ein Tonpaket (siehe radio.RadioPackets); kommt im Netzwerk-Thread. */
+    fun onRadioAudio(peerKey: String, data: ByteArray)
+    fun onRadioLinkChanged(peerKey: String, connected: Boolean)
+}
+
+
 class MeshEngine(
     private val identity: KeyPair,
     private val db: AppDatabase,
@@ -187,6 +201,9 @@ class MeshEngine(
 
     @Volatile
     var files: FileFrameHandler? = null
+
+    @Volatile
+    var radio: RadioHandler? = null
     private var housekeeping: Job? = null
 
     @Volatile
@@ -329,6 +346,7 @@ class MeshEngine(
             sessions[new.id] = new
             // Unter derselben Sperre wie unregister — sonst kann „getrennt" nach „verbunden" ankommen.
             realtime?.onPeerLinkChanged(new.key, true)
+            radio?.onRadioLinkChanged(new.key, true)
             files?.onFilePeerUp(new.key)
         }
         toClose.forEach { it.close() }
@@ -387,6 +405,7 @@ class MeshEngine(
                     _linkLost.tryEmit(session.key)
                     realtime?.onPeerLinkChanged(session.key, false)
                 }
+                radio?.onRadioLinkChanged(session.key, false)
                 files?.onFilePeerDown(session.key)
             }
             removed
@@ -447,10 +466,10 @@ class MeshEngine(
         val outgoing = Channel<Outgoing>(Channel.UNLIMITED)
         private val queued = AtomicInteger()
 
-        /** Anruf-Signale: höchste Priorität, gehen nie verloren. */
+        /** Anruf- und Funk-Signale: höchste Priorität, gehen nie verloren. */
         val signals = Channel<Outgoing>(Channel.UNLIMITED)
 
-        /** Vorrangige Frames (Anrufton): bei Rückstau fliegen die ältesten raus. */
+        /** Vorrangige Frames (Anruf- und Funkton): bei Rückstau fliegen die ältesten raus. */
         val realtime = Channel<Outgoing>(REALTIME_QUEUE, BufferOverflow.DROP_OLDEST)
 
         /** Videobilder: nach Ton und Signalen; bei Rückstau verwirft der Absender ganze Bilder. */
@@ -564,7 +583,7 @@ class MeshEngine(
                     // Ton und Signale zählen nicht mit, sonst käme bei laufendem Anruf nur noch Video dran.
                     when (o.type) {
                         FrameType.CALL_VIDEO -> videoTurn = false
-                        FrameType.CALL_SIGNAL, FrameType.CALL_AUDIO -> Unit
+                        FrameType.CALL_SIGNAL, FrameType.CALL_AUDIO, FrameType.RADIO_SIGNAL, FrameType.RADIO_AUDIO -> Unit
                         else -> videoTurn = true
                     }
                     s.dequeued(o)
@@ -743,6 +762,10 @@ class MeshEngine(
             }.getOrNull()?.let { realtime?.onCallSignal(s.key, it) }
             FrameType.CALL_AUDIO -> realtime?.onCallAudio(s.key, frame.body)
             FrameType.CALL_VIDEO -> realtime?.onCallVideo(s.key, frame.body)
+            FrameType.RADIO_SIGNAL -> runCatching {
+                Codec.cbor.decodeFromByteArray(RadioSignal.serializer(), frame.body)
+            }.getOrNull()?.let { radio?.onRadioSignal(s.key, it) }
+            FrameType.RADIO_AUDIO -> radio?.onRadioAudio(s.key, frame.body)
             FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
                 files?.onFileFrame(s.key, frame.type, frame.body)
             else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
@@ -957,6 +980,17 @@ class MeshEngine(
         bestSession(peerKey)?.sendVideo(FrameType.CALL_VIDEO, fragments) ?: false
 
     fun transportTo(peerKey: String): TransportKind? = bestSession(peerKey)?.kind
+
+    /** Funk: Kanal belegen/freigeben – mit Vorrang, geht nicht verloren. */
+    fun sendRadioSignal(peerKey: String, signal: RadioSignal): Boolean {
+        val s = bestSession(peerKey) ?: return false
+        return s.sendSignal(FrameType.RADIO_SIGNAL, Codec.cbor.encodeToByteArray(RadioSignal.serializer(), signal))
+    }
+
+    /** Funk: ein Tonpaket mit Vorrang wie Anrufton (bei Rückstau fliegen die ältesten raus). */
+    fun sendRadioAudio(peerKey: String, data: ByteArray): Boolean =
+        bestSession(peerKey)?.sendRealtime(FrameType.RADIO_AUDIO, data) ?: false
+
 
     fun sendFileFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
         val s = bestSession(peerKey) ?: return false

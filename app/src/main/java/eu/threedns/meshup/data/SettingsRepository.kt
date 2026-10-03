@@ -143,6 +143,8 @@ data class AppSettings(
     val contactSync: Boolean = false,
     /** Letzter Abgleich mit dem Adressbuch. */
     val contactSyncAt: Long = 0,
+    /** Funkgerät im Hintergrund: Chats (IDs), deren Funksprüche auch bei geschlossenem Chat zu hören sind. */
+    val radioBackgroundChats: Set<String> = emptySet(),
 ) {
     /** Push-Adresse, die Kontakte bekommen: nur wenn Push an ist und die App im Hintergrund erreichbar sein soll. */
     val advertisedPushEndpoint: String? get() = pushEndpoint?.takeIf { pushEnabled && runInBackground }
@@ -215,6 +217,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val discoveryNodes = stringSetPreferencesKey("discovery_nodes")
         val contactSync = booleanPreferencesKey("contact_sync")
         val contactSyncAt = longPreferencesKey("contact_sync_at")
+        val radioBackground = stringSetPreferencesKey("radio_background_chats")
     }
 
     private fun Preferences.toProfile() = MyProfile(
@@ -276,6 +279,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         discoveryNodes = this[Keys.discoveryNodes] ?: emptySet(),
         contactSync = this[Keys.contactSync] ?: false,
         contactSyncAt = this[Keys.contactSyncAt] ?: 0,
+        radioBackgroundChats = this[Keys.radioBackground] ?: emptySet(),
     )
 
     // Einmal synchron laden, damit Start-Entscheidungen (Onboarding, Theme) nicht flackern.
@@ -447,6 +451,11 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     }
 
     suspend fun setContactSyncAt(time: Long) = edit { it[Keys.contactSyncAt] = time }
+
+    suspend fun setRadioBackground(conversationId: String, on: Boolean) = edit {
+        val old = it[Keys.radioBackground] ?: emptySet()
+        it[Keys.radioBackground] = if (on) old + conversationId else old - conversationId
+    }
 
     suspend fun addManualPeer(address: String) = edit {
         it[Keys.manualPeers] = (it[Keys.manualPeers] ?: emptySet()) + address

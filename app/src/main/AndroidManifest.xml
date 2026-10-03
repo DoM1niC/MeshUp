@@ -148,10 +148,11 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.MeshUp.Call" />
 
+        <!-- mediaPlayback nur, solange das Funkgerät im Hintergrund mithört (Funksprüche abspielen). -->
         <service
             android:name=".mesh.MeshService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|mediaPlayback" />
 
         <!-- Live-Standort: läuft nur, solange eine Freigabe aktiv ist. -->
         <service

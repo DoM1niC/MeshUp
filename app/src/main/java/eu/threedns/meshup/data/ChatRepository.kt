@@ -317,7 +317,11 @@ class ChatRepository(
         )
     }
 
-    /** Sprachnachricht aus einer fertigen Aufnahme; die Datei wird übernommen. [viewOnce] = „Einmal anhören“. */
+    /**
+     * Sprachnachricht aus einer fertigen Aufnahme; die Datei wird übernommen. [viewOnce] = „Einmal
+     * anhören“; [radio] = Aufnahme eines Funkspruchs, dessen ID [messageId] schon im TALK an die
+     * Mitglieder ging.
+     */
     suspend fun sendVoice(
         conversationId: String,
         recording: File,
@@ -325,6 +329,8 @@ class ChatRepository(
         waveform: ByteArray,
         replyTo: String? = null,
         viewOnce: Boolean = false,
+        radio: Boolean = false,
+        messageId: String? = null,
     ): String? {
         val bytes = withContext(Dispatchers.IO) { recording.readBytes().also { recording.delete() } }
         if (bytes.isEmpty() || bytes.size > MediaFiles.MAX_VOICE_BYTES) return null
@@ -335,7 +341,7 @@ class ChatRepository(
             // Ohne Wellenform: Sie verriete vorab etwas über den Inhalt und bliebe stehen.
             waveform = waveform.takeIf { !viewOnce },
         )
-        return sendMessage(conversationId, MessageKind.VOICE, null, attachment, replyTo, Extras(viewOnce = viewOnce))
+        return sendMessage(conversationId, MessageKind.VOICE, null, attachment, replyTo, Extras(viewOnce = viewOnce, radio = radio, id = messageId))
     }
 
     /**
@@ -546,6 +552,10 @@ class ChatRepository(
         val viewOnce: Boolean = false,
         /** Entwurf im Chat nicht löschen – die Nachricht kam nicht aus dem Eingabefeld (geplant). */
         val keepDraft: Boolean = false,
+        /** Sprachnachricht ist die Aufnahme eines Funkspruchs. */
+        val radio: Boolean = false,
+        /** Vorab vergebene Nachrichten-ID (Funkspruch); null = neue. */
+        val id: String? = null,
     )
 
     private suspend fun sendMessage(
@@ -559,7 +569,7 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return null
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
-        val id = UUID.randomUUID().toString()
+        val id = extras.id ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val mediaPath = attachment?.let {
             if (it.kind == MessageKind.VOICE) media.saveVoice(id, it.bytes) else media.saveMessageImage(id, it.bytes)
@@ -599,6 +609,7 @@ class ChatRepository(
             albumId = extras.album?.id,
             albumIndex = extras.album?.index ?: 0,
             viewOnce = extras.viewOnce && (kind == MessageKind.IMAGE || kind == MessageKind.VOICE),
+            radio = extras.radio && kind == MessageKind.VOICE,
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -652,6 +663,7 @@ class ChatRepository(
             // Der Verfasser kennt seinen Status unter der ursprünglichen ID.
             storyId = m.storyId?.substringBefore('~'),
             album = m.albumId?.let { AlbumInfo(it, m.albumIndex) },
+            radio = m.radio && voice,
         )
     }
 

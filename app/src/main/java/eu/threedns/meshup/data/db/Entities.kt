@@ -191,6 +191,8 @@ data class MessageEntity(
      * allen Empfängern. 0 = noch nicht.
      */
     @ColumnInfo(defaultValue = "0") val viewedAt: Long = 0,
+    /** Sprachnachricht ist die Aufnahme eines Funkspruchs (Funkgerät). */
+    @ColumnInfo(defaultValue = "0") val radio: Boolean = false,
 )
 
 /**
