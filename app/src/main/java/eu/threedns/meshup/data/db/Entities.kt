@@ -122,6 +122,20 @@ object MessageKind {
     const val LOCATION = 6
     /** Umfrage; text = Frage, Antworten in [PollEntity], Stimmen in [PollVoteEntity]. */
     const val POLL = 7
+    /**
+     * Bitte um den Live-Standort (nur Einzelchats, siehe [eu.threedns.meshup.data.LocationRequests]); text = Hinweis für
+     * ältere Versionen, Stand in [MessageEntity.requestState], Ablauf in [MessageEntity.requestUntil].
+     */
+    const val LOCATION_REQUEST = 8
+}
+
+/** Stand einer Bitte um den Live-Standort ([MessageEntity.requestState]); abgelaufen ist eine offene nach requestUntil. */
+object RequestState {
+    const val OPEN = 0
+    const val SHARED = 1
+    const val DECLINED = 2
+    /** Eingehend: von einer neueren Anfrage desselben Kontakts abgelöst – gilt wie abgelaufen. */
+    const val REPLACED = 3
 }
 
 object MessageStatus {
@@ -205,6 +219,9 @@ data class MessageEntity(
      * den Einzelchats (siehe [eu.threedns.meshup.data.Broadcasts]); sonst null. Nur auf diesem Gerät.
      */
     val broadcastId: String? = null,
+    /** Bitte um den Live-Standort ([MessageKind.LOCATION_REQUEST]): Stand ([RequestState]) und Ablauf (lokale Zeit). */
+    @ColumnInfo(defaultValue = "0") val requestState: Int = RequestState.OPEN,
+    @ColumnInfo(defaultValue = "0") val requestUntil: Long = 0,
 )
 
 /**

@@ -51,6 +51,11 @@ sealed class Payload {
          * stand schon im TALK. Ältere Versionen zeigen sie als normale Sprachnachricht.
          */
         val radio: Boolean = false,
+        /**
+         * Bitte um den Live-Standort des Empfängers (nur Einzelchats). [text] ist der Hinweis für ältere Versionen:
+         * Sie überlesen das Feld und zeigen eine gewöhnliche Textnachricht.
+         */
+        val locationRequest: LocationRequestInfo? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -167,6 +172,20 @@ sealed class Payload {
     @Serializable
     @SerialName("vote")
     data class Vote(val pollId: String, val choices: List<Int>, val groupId: String? = null, val at: Long) : Payload()
+
+    /**
+     * Antwort auf eine Bitte um den Live-Standort ([LocationRequestInfo]) an den, der gefragt hat – bisher nur
+     * [DECLINED]; geteilt wird mit einem gewöhnlichen Live-Standort ([LocationInfo.requestId]). [requestId] ist die ID
+     * der Anfrage beim Anfragenden, [at] die Uhr des Antwortenden. Anfragen schicken nur Versionen, die das kennen;
+     * ältere bekämen den Typ nie (und verwürfen ihn still, die Quittung käme trotzdem).
+     */
+    @Serializable
+    @SerialName("loc-answer")
+    data class LocationRequestAnswer(val requestId: String, val answer: Int, val at: Long) : Payload() {
+        companion object {
+            const val DECLINED = 2
+        }
+    }
 
     /**
      * Umfrage beendet – nur vom Ersteller (in anonymen Gruppen von dessen Pseudonym), an alle im Chat wie die
@@ -368,7 +387,21 @@ data class LocationInfo(
     val accuracy: Float = 0f,
     /** > 0: Live-Standort bis zu diesem Zeitpunkt. */
     val liveUntil: Long = 0,
+    /**
+     * Live-Standort als Antwort auf diese Bitte um den Live-Standort ([Payload.Message.locationRequest], ID beim
+     * Anfragenden). Ältere Versionen überlesen das; beim Anfragenden gilt jeder Live-Standort des Gegenübers als
+     * Antwort auf eine offene Anfrage – mit der ID auch noch, wenn sie dort schon abgelaufen ist.
+     */
+    val requestId: String? = null,
 )
+
+/**
+ * Bitte um den Live-Standort ([Payload.Message.locationRequest]): gilt bis [until] (Uhr des Absenders; beim Empfänger
+ * zählt die Restlaufzeit ab Empfang wie beim Live-Standort). Antwort: ein Live-Standort mit [LocationInfo.requestId]
+ * oder [Payload.LocationRequestAnswer].
+ */
+@Serializable
+data class LocationRequestInfo(val until: Long)
 
 /** Album: gemeinsame ID und Position; der Empfänger zeigt die Teile in dieser Reihenfolge als Raster. */
 @Serializable

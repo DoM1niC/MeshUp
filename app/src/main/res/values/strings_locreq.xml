@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bitte um den Live-Standort (nur Einzelchats) -->
+    <!-- Text für ältere Versionen, die Anfragen nicht kennen – in der Sprache des Absenders; Wege wie in deren App -->
+    <string name="locreq_fallback">📍 Please share your live location with me (Attach → Location → Share live location).</string>
+    <!-- Eine Zeile Vorschau: Chatliste, Benachrichtigung, Zitat -->
+    <string name="locreq_preview_in">📍 is asking for your live location</string>
+    <string name="locreq_preview_out">📍 Live location requested</string>
+
+    <!-- Anfragen (Chat-Menü, Standortwahl) -->
+    <string name="locreq_request">Request live location</string>
+    <string name="locreq_request_subtitle">Ask %1$s to share their live location with you</string>
+    <string name="locreq_already_open">You\'ve already asked for the live location.</string>
+    <string name="locreq_already_sharing">%1$s is already sharing their live location with you.</string>
+    <string name="locreq_failed">Couldn\'t send the request.</string>
+
+    <!-- Blase im Chat -->
+    <string name="locreq_title_out">You asked for the live location</string>
+    <string name="locreq_title_in">%1$s wants to see your live location</string>
+    <string name="locreq_waiting">Waiting for an answer · until %1$s</string>
+    <string name="locreq_open_until">Open until %1$s</string>
+    <string name="locreq_tomorrow">tomorrow, %1$s</string>
+    <string name="locreq_shared_out">Live location shared</string>
+    <string name="locreq_shared_in">You shared your live location</string>
+    <string name="locreq_declined_out">Declined</string>
+    <string name="locreq_declined_in">You declined</string>
+    <string name="locreq_expired">Expired</string>
+    <string name="locreq_share">Share</string>
+    <string name="locreq_decline">Decline</string>
+    <string name="locreq_locating">Finding your location …</string>
+    <string name="locreq_not_open">This request is no longer open.</string>
+
+    <!-- Benachrichtigungen -->
+    <string name="locreq_action_share">Share · %1$s</string>
+    <string name="locreq_notif_confirm_title">Share your live location with %1$s?</string>
+    <string name="locreq_notif_confirm_text">Chosen on your computer: for %1$s. Tap “Share” to start.</string>
+    <string name="locreq_notif_failed_title">Live location not shared</string>
+    <string name="locreq_notif_failed_no_fix">Your location couldn\'t be determined. Tap to try again in the chat.</string>
+    <string name="locreq_notif_failed_denied">Android doesn\'t allow this from the background right now. Tap to share in the chat.</string>
+    <string name="locreq_notif_failed_closed">This request is no longer open.</string>
+
+    <!-- Fehler für den Computer (Code = Name ohne „desktop_error_“) -->
+    <string name="desktop_error_locreq_open">You\'ve already asked for the live location</string>
+    <string name="desktop_error_locreq_sharing">This contact is already sharing their live location with you</string>
+    <string name="desktop_error_locreq_closed">This request is no longer open</string>
+    <string name="desktop_error_locreq_direct">Only possible in one-to-one chats</string>
+</resources>

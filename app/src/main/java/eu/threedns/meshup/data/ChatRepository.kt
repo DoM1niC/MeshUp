@@ -30,6 +30,7 @@ import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.db.ReceiptEnvelopeEntity
+import eu.threedns.meshup.data.db.RequestState
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaExport
@@ -39,6 +40,7 @@ import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.GroupMember
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LocationInfo
+import eu.threedns.meshup.mesh.protocol.LocationRequestInfo
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PayloadBudget
 import eu.threedns.meshup.mesh.protocol.ProtocolException
@@ -47,6 +49,8 @@ import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -325,6 +329,88 @@ class ChatRepository(
             null,
             Extras(location = LocationInfo(lat, lon, accuracy, liveUntil)),
         )
+    }
+
+    // ---------------------------------------------------------------- Bitte um den Live-Standort
+
+    /** Ergebnis von [requestLiveLocation]: neue Anfrage ([LocationRequests.Check.OK]) bzw. warum nicht; [messageId] auch die schon offene. */
+    data class LocationRequestResult(val check: LocationRequests.Check, val messageId: String? = null)
+
+    /** Anfragen nacheinander: Zwei schnelle Klicks ergeben nicht zwei offene Anfragen. */
+    private val locationRequestLock = Mutex()
+
+    /**
+     * Im Einzelchat um den Live-Standort bitten ([LocationRequests]) – höchstens eine offene Anfrage je Chat, nicht bei
+     * Blockierten und nicht, solange das Gegenüber ihn schon teilt. Geht als Textnachricht mit Anfrage hinaus; ältere
+     * Versionen sehen nur den Text.
+     */
+    suspend fun requestLiveLocation(conversationId: String): LocationRequestResult = locationRequestLock.withLock {
+        val conv = conversations.get(conversationId) ?: return@withLock LocationRequestResult(LocationRequests.Check.NOT_DIRECT)
+        val now = System.currentTimeMillis()
+        val peer = conv.peerKey.takeIf { conv.type == ConversationType.DIRECT }
+        val open = peer?.let { messages.openOutgoingRequest(conv.id, now) }
+        val check = LocationRequests.check(
+            type = conv.type,
+            blocked = peer != null && contacts.get(peer)?.blocked == true,
+            openRequest = open != null,
+            peerSharing = peer != null && messages.liveFrom(conv.id, peer, now) > 0,
+        )
+        if (check != LocationRequests.Check.OK) return@withLock LocationRequestResult(check, open?.id)
+        val id = sendMessage(
+            conv.id,
+            MessageKind.LOCATION_REQUEST,
+            LocationRequests.fallbackText(),
+            null,
+            null,
+            Extras(requestUntil = now + LocationRequests.TTL_MS, keepDraft = true),
+        )
+        LocationRequestResult(if (id != null) LocationRequests.Check.OK else LocationRequests.Check.BLOCKED, id)
+    }
+
+    /**
+     * Eingehende Anfrage ablehnen: hier „Du hast abgelehnt“, der Anfragende sieht „Abgelehnt“
+     * ([Payload.LocationRequestAnswer]). false, wenn sie nicht (mehr) offen ist.
+     */
+    suspend fun declineLocationRequest(messageId: String): Boolean {
+        val m = messages.get(messageId) ?: return false
+        val now = System.currentTimeMillis()
+        val conv = answerableRequestChat(m, now) ?: return false
+        if (messages.answerRequest(m.id, RequestState.DECLINED) == 0) return false
+        val sender = senderOf(conv) ?: return true
+        val answer = Payload.LocationRequestAnswer(m.id.substringBefore('~'), Payload.LocationRequestAnswer.DECLINED, now)
+        outbox.announce(outbox.seal(conv.peerKey!!, answer, sender = sender))
+        return true
+    }
+
+    /**
+     * Eingehende Anfrage mit dem eigenen Live-Standort beantworten: Live-Standort für [liveForMs] in genau diesem Chat
+     * (wie aus dem Anhänge-Blatt, mit Verweis auf die Anfrage) und die Anfrage als geteilt markieren. Liefert die ID
+     * des Live-Standorts, null, wenn die Anfrage nicht (mehr) offen ist. Den Vordergrunddienst startet der Aufrufer
+     * ([eu.threedns.meshup.location.LiveLocationService]).
+     */
+    suspend fun shareLocationForRequest(messageId: String, lat: Double, lon: Double, accuracy: Float, liveForMs: Long): String? {
+        if (!LocationRequests.validDuration(liveForMs)) return null
+        val m = messages.get(messageId) ?: return null
+        val now = System.currentTimeMillis()
+        val conv = answerableRequestChat(m, now) ?: return null
+        // Erst festhalten, dann senden: Tippt man in App und Benachrichtigung zugleich, wird nur einmal geteilt.
+        if (messages.answerRequest(m.id, RequestState.SHARED) == 0) return null
+        return sendMessage(
+            conv.id,
+            MessageKind.LOCATION,
+            null,
+            null,
+            null,
+            Extras(location = LocationInfo(lat, lon, accuracy, now + liveForMs), answersRequest = m.id.substringBefore('~')),
+        )
+    }
+
+    /** Einzelchat einer offenen eingehenden Anfrage, auf die man antworten kann (nicht blockiert); sonst null. */
+    private suspend fun answerableRequestChat(m: MessageEntity, now: Long): ConversationEntity? {
+        if (!LocationRequests.canAnswer(m, now)) return null
+        val conv = conversations.get(m.conversationId)?.takeIf { it.type == ConversationType.DIRECT } ?: return null
+        val peer = conv.peerKey ?: return null
+        return conv.takeIf { contacts.get(peer)?.blocked != true }
     }
 
     /**
@@ -960,6 +1046,10 @@ class ChatRepository(
         val radio: Boolean = false,
         /** Vorab vergebene Nachrichten-ID (Funkspruch); null = neue. */
         val id: String? = null,
+        /** Bitte um den Live-Standort: läuft bis dahin (eigene Uhr). */
+        val requestUntil: Long = 0,
+        /** Live-Standort als Antwort auf diese Anfrage (ID beim Anfragenden). */
+        val answersRequest: String? = null,
     )
 
     private suspend fun sendMessage(
@@ -1019,6 +1109,7 @@ class ChatRepository(
             viewOnce = extras.viewOnce && (kind == MessageKind.IMAGE || kind == MessageKind.VOICE),
             radio = extras.radio && kind == MessageKind.VOICE,
             broadcastId = id.takeIf { broadcast },
+            requestUntil = extras.requestUntil.takeIf { kind == MessageKind.LOCATION_REQUEST } ?: 0,
         )
         // Neuer Versuch nach gescheitertem Vorbereiten: Der Platzhalter macht der echten Nachricht Platz.
         val replaced = extras.id?.let { unsentRow(it) }
@@ -1030,7 +1121,10 @@ class ChatRepository(
             if (kind != MessageKind.LOCATION && !extras.keepDraft && replaced == null) conversations.setDraft(conv.id, null)
         }
         replaced?.mediaPath?.takeIf { it != mediaPath }?.let { media.delete(it) }
-        val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll)
+        val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll).let { p ->
+            // Live-Standort als Antwort auf eine Anfrage: mit Verweis darauf (ältere Versionen überlesen ihn).
+            extras.answersRequest?.let { r -> p.copy(location = p.location?.copy(requestId = r)) } ?: p
+        }
         if (broadcast) {
             distribute(entity, targets, payload)
             return id
@@ -1074,6 +1168,7 @@ class ChatRepository(
             storyId = m.storyId?.substringBefore('~'),
             album = m.albumId?.let { AlbumInfo(it, m.albumIndex) },
             radio = m.radio && voice,
+            locationRequest = if (m.kind == MessageKind.LOCATION_REQUEST) LocationRequestInfo(m.requestUntil) else null,
         )
     }
 

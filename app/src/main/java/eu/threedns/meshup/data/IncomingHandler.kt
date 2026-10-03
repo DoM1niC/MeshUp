@@ -282,6 +282,8 @@ class IncomingHandler(
             is Payload.ChatTimer -> onChatTimer(senderKey, content, recipientKey)
             is Payload.Reaction -> onReaction(senderKey, content, recipientKey)
             is Payload.Vote -> onVote(senderKey, content, recipientKey)
+            // Antwort auf eine eigene Bitte um den Live-Standort – nur zwischen Hauptidentitäten (Einzelchat).
+            is Payload.LocationRequestAnswer -> if (!pseudonym) onLocationRequestAnswer(senderKey, content)
             // Endstand einer Umfrage: senderKey ist schon das Konto (bzw. Pseudonym) – verglichen wird mit dem Ersteller.
             is Payload.PollClose -> onPollClose(senderKey, content, recipientKey)
             is Payload.Story -> if (!pseudonym) stories.receive(senderKey, content)
@@ -391,6 +393,8 @@ class IncomingHandler(
         // Umfrage: nur als reine Textnachricht mit Frage und gültigen Antworten.
         val pollOptions = m.poll?.takeIf { fileId == null && !voice && m.image == null && location == null && !m.text.isNullOrBlank() }
             ?.let { Polls.cleanOptions(it.options) }
+        // Bitte um den Live-Standort: nur im Einzelchat und als reine Textnachricht – sonst bleibt es der Text (wie bei Älteren).
+        val locationRequest = m.locationRequest?.takeIf { m.groupId == null && fileId == null && !voice && m.image == null && location == null && pollOptions == null }
         val mediaPath = when {
             voice -> media.saveVoice(m.id, m.audio!!)
             m.image != null -> media.saveMessageImage(m.id, m.image)
@@ -415,9 +419,10 @@ class IncomingHandler(
                 mediaPath != null -> MessageKind.IMAGE
                 location != null -> MessageKind.LOCATION
                 pollOptions != null -> MessageKind.POLL
+                locationRequest != null -> MessageKind.LOCATION_REQUEST
                 else -> MessageKind.TEXT
             },
-            text = m.text?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
+            text = (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
             mediaPath = mediaPath,
             mediaWidth = if (fileId != null && !voiceFile) m.file!!.width else m.imageWidth,
             mediaHeight = if (fileId != null && !voiceFile) m.file!!.height else m.imageHeight,
@@ -453,6 +458,7 @@ class IncomingHandler(
             albumIndex = album?.index ?: 0,
             viewOnce = viewOnce,
             radio = m.radio && voice,
+            requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return
         var stored = entity
@@ -473,6 +479,10 @@ class IncomingHandler(
             // Ende in der Uhr des Erstellers; liegt es schon zurück, ist die Umfrage hier gleich zu Ende.
             db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple, endsAt = m.poll.endsAt?.takeIf { it > 0 } ?: 0))
         }
+        // Eine neue Anfrage löst die offenen älteren desselben Kontakts ab – je Chat ist höchstens eine offen.
+        if (locationRequest != null) messages.replaceIncomingRequests(conv.id, exceptId = stored.id)
+        // Live-Standort des Gegenübers: Die eigene offene Anfrage in diesem Chat ist damit erledigt („geteilt“).
+        if (stored.liveUntil > 0 && conv.type == ConversationType.DIRECT) messages.markOutgoingRequestsShared(conv.id, now, m.location?.requestId)
         // Ohne brauchbare Wellenform (ältere Version, altes Format): aus der Tondatei nachrechnen.
         repo.voiceWaves.request(stored)
         // Lange Sprachnachricht schon vollständig da (z. B. vom selben Gerät schon geladen): gleich abspielbar machen.
@@ -627,6 +637,17 @@ class IncomingHandler(
             if (votes.isNotEmpty()) db.polls().insertVotes(votes)
             db.polls().close(m.id, c.closedAt.coerceIn(1, now))
         }
+    }
+
+    /**
+     * Antwort auf eine eigene Bitte um den Live-Standort: nur vom Gefragten (Konto, nicht Gerät – [senderKey] ist schon
+     * das Konto), also aus dessen Einzelchat. Ein „Abgelehnt“ gilt auch, wenn die Anfrage hier schon abgelaufen ist.
+     */
+    private suspend fun onLocationRequestAnswer(senderKey: String, a: Payload.LocationRequestAnswer) {
+        if (!MESSAGE_ID.matches(a.requestId) || a.answer != Payload.LocationRequestAnswer.DECLINED) return
+        val m = messages.get(a.requestId) ?: return
+        if (!LocationRequests.acceptsAnswer(m, senderKey)) return
+        messages.answerRequest(m.id, eu.threedns.meshup.data.db.RequestState.DECLINED)
     }
 
     /** Selbstlöschende Nachrichten: im Direktchat vom Gegenüber, in Gruppen nur von Admins. */

@@ -529,6 +529,37 @@ interface MessageDao {
     )
     fun observeMapLocation(id: String): Flow<MapLocationRow?>
 
+    // Bitte um den Live-Standort (kind = 8, siehe data.LocationRequests).
+
+    /** Eigene offene Anfrage in diesem Chat – höchstens eine. */
+    @Query(
+        "SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 8 AND outgoing = 1 AND deleted = 0 " +
+            "AND requestState = 0 AND requestUntil > :now ORDER BY timestamp DESC LIMIT 1",
+    )
+    suspend fun openOutgoingRequest(conversationId: String, now: Long): MessageEntity?
+
+    /** Laufende Live-Standorte von [senderKey] in diesem Chat (teilt er schon mit mir?). */
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND senderKey = :senderKey AND outgoing = 0 AND kind = 6 AND deleted = 0 AND liveUntil > :now")
+    suspend fun liveFrom(conversationId: String, senderKey: String, now: Long): Int
+
+    /** Anfrage beantworten – nur, solange sie offen ist; liefert 1, wenn es geklappt hat. */
+    @Query("UPDATE messages SET requestState = :state WHERE id = :id AND kind = 8 AND requestState = 0")
+    suspend fun answerRequest(id: String, state: Int): Int
+
+    /** Eine neuere Anfrage desselben Kontakts löst die offenen ab ([RequestState.REPLACED]). */
+    @Query("UPDATE messages SET requestState = 3 WHERE conversationId = :conversationId AND kind = 8 AND outgoing = 0 AND requestState = 0 AND id != :exceptId")
+    suspend fun replaceIncomingRequests(conversationId: String, exceptId: String)
+
+    /**
+     * Ein Live-Standort des Gegenübers ist da: eigene offene Anfragen in diesem Chat gelten als geteilt – die mit
+     * [requestId] (er antwortet ausdrücklich darauf) auch, wenn sie hier schon abgelaufen ist.
+     */
+    @Query(
+        "UPDATE messages SET requestState = 1 WHERE conversationId = :conversationId AND kind = 8 AND outgoing = 1 AND deleted = 0 " +
+            "AND requestState = 0 AND (requestUntil > :now OR id = :requestId)",
+    )
+    suspend fun markOutgoingRequestsShared(conversationId: String, now: Long, requestId: String?): Int
+
     @Query("SELECT id FROM messages WHERE expiresAt > 0 AND expiresAt <= :now")
     suspend fun expiredIds(now: Long): List<String>
 

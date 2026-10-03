@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 16
+const val DB_VERSION = 17
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -81,6 +81,17 @@ val MIGRATION_STORY_TEXT_SCALE = Migration(15, 16) { connection ->
     connection.execSQL("ALTER TABLE `stories` ADD COLUMN `textScale` REAL NOT NULL DEFAULT 1")
 }
 
+/**
+ * 16 → 17: Bitte um den Live-Standort – Stand und Ablauf an der Nachricht (messages.requestState und requestUntil).
+ * Von Hand wie 14 → 15: zwei neue Spalten mit Standardwert; bestehende Nachrichten sind keine Anfragen. In sich
+ * geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (LocationRequestMigrationTest vergleicht sie mit
+ * den Schema-Dateien).
+ */
+val MIGRATION_LOCATION_REQUESTS = Migration(16, 17) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `requestState` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `requestUntil` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -136,7 +147,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
                 .setDriver(AndroidSQLiteDriver())
-                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE)
+                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE, MIGRATION_LOCATION_REQUESTS)
                 .build()
     }
 }
