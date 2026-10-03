@@ -29,15 +29,45 @@ internal class BackupNotifications(private val context: Context) {
     fun progress(percent: Int) {
         if (percent == shownPercent) return
         shownPercent = percent
+        post(progressNotification(percent))
+    }
+
+    /** Fortschritt – auch die Benachrichtigung des Vordergrunddienstes ([BackupService]), daher dieselbe [ID]. */
+    fun progressNotification(percent: Int): Notification {
+        createChannel()
+        return builder()
+            .setContentTitle(Strings.get(R.string.backup_notif_running))
+            .setContentText(Strings.get(R.string.backup_notif_progress, percent.coerceIn(0, 100)))
+            .setProgress(100, percent.coerceIn(0, 100), false)
+            .setOngoing(true)
+            .setContentIntent(openBackup())
+            // Endet der Prozess mitten im Backup, soll kein Fortschritt stehen bleiben.
+            .setTimeoutAfter(PROGRESS_TIMEOUT_MS)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    /**
+     * Das automatische Backup passte nicht in die Zeit eines Hintergrund-Jobs (~10 Minuten): Antippen setzt es als
+     * Vordergrunddienst fort – das darf eine App nur nach einer Aktion des Nutzers starten. Öffnen der App tut es auch.
+     */
+    fun needsForeground() {
+        shownPercent = -1
+        val text = Strings.get(R.string.backup_notif_needs_foreground_text)
+        val resume = PendingIntent.getForegroundService(
+            context,
+            REQUEST_CONTINUE,
+            Intent(context, BackupService::class.java).setAction(BackupService.ACTION_CONTINUE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         post(
             builder()
-                .setContentTitle(Strings.get(R.string.backup_notif_running))
-                .setContentText(Strings.get(R.string.backup_notif_progress, percent))
-                .setProgress(100, percent, false)
-                .setOngoing(true)
-                .setContentIntent(openBackup())
-                // Endet der Prozess mitten im Backup, soll kein Fortschritt stehen bleiben.
-                .setTimeoutAfter(PROGRESS_TIMEOUT_MS)
+                .setContentTitle(Strings.get(R.string.backup_notif_needs_foreground))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(resume)
+                .addAction(R.drawable.ic_notification, Strings.get(R.string.backup_notif_continue), resume)
+                .setAutoCancel(true)
                 .build(),
         )
     }
@@ -72,6 +102,8 @@ internal class BackupNotifications(private val context: Context) {
         .setCategory(NotificationCompat.CATEGORY_PROGRESS)
         .setOnlyAlertOnce(true)
         .setSilent(true)
+        // Eigene Gruppe, sonst bündelt Android sie mit Chats oder der Dienst-Benachrichtigung.
+        .setGroup(GROUP)
 
     // Bei jedem Posten neu anlegen: so folgt der Kanalname auch einem Sprachwechsel.
     private fun createChannel() {
@@ -96,8 +128,10 @@ internal class BackupNotifications(private val context: Context) {
 
         /** MainActivity öffnet damit die Backup-Seite. */
         const val ACTION_OPEN_BACKUP = "eu.threedns.meshup.OPEN_BACKUP"
-        private const val ID = 0x62616b75 // „baku“
+        const val ID = 0x62616b75 // „baku“
         private const val REQUEST_OPEN = 0x6261
+        private const val REQUEST_CONTINUE = 0x6262
+        private const val GROUP = "eu.threedns.meshup.BACKUP"
         private const val BRAND_COLOR = 0xFF0078D4.toInt()
         private const val PROGRESS_TIMEOUT_MS = 15 * 60_000L
     }

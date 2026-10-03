@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Große automatische Backups: im Vordergrund nachholen -->
+    <string name="backup_notif_needs_foreground">Automatic backup not finished</string>
+    <string name="backup_notif_needs_foreground_text">Too large for the background (Android allows about 10 minutes there). Tap to finish it – opening MeshUp does it too.</string>
+    <string name="backup_notif_continue">Finish backup</string>
+</resources>

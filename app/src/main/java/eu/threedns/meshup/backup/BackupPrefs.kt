@@ -45,6 +45,11 @@ data class BackupSettings(
     /** Letzter Fehler, solange danach kein Backup gelungen ist. */
     val lastFailure: Long = 0,
     val lastError: String? = null,
+    /**
+     * Das automatische Backup passte nicht in die ~10 Minuten eines Hintergrund-Jobs: Es wird als
+     * Vordergrunddienst nachgeholt (beim nächsten Öffnen der App oder über die Benachrichtigung).
+     */
+    val needsForeground: Boolean = false,
 ) {
     /** Automatisches Backup kann laufen: eingeschaltet, Ordner gewählt, Passwort festgelegt. */
     val autoReady: Boolean get() = frequency != BackupFrequency.OFF && folderUri != null && hasPassword
@@ -84,6 +89,7 @@ class BackupPrefs(context: Context, private val sealer: IdentityStore, scope: Co
         val lastAuto = longPreferencesKey("last_auto_success")
         val lastFailure = longPreferencesKey("last_failure")
         val lastError = stringPreferencesKey("last_error")
+        val needsForeground = booleanPreferencesKey("needs_foreground")
     }
 
     private fun Preferences.toSettings() = BackupSettings(
@@ -100,6 +106,7 @@ class BackupPrefs(context: Context, private val sealer: IdentityStore, scope: Co
         lastAutoSuccess = this[Keys.lastAuto] ?: 0,
         lastFailure = this[Keys.lastFailure] ?: 0,
         lastError = this[Keys.lastError],
+        needsForeground = this[Keys.needsForeground] ?: false,
     )
 
     // Einmal synchron laden (kleine Datei), damit die Oberfläche nicht kurz „Noch kein Backup“ zeigt.
@@ -151,18 +158,29 @@ class BackupPrefs(context: Context, private val sealer: IdentityStore, scope: Co
     suspend fun setFolder(uri: String, name: String?) = store.edit {
         it[Keys.folder] = uri
         if (name != null) it[Keys.folderName] = name else it.remove(Keys.folderName)
+        // Anderer Ordner (etwa lokal statt Cloud): vielleicht passt es jetzt wieder in den Hintergrund-Job.
+        it.remove(Keys.needsForeground)
     }
 
     suspend fun setKeep(keep: Int) = store.edit { it[Keys.keep] = keep.coerceIn(1, 100) }
 
-    suspend fun setIncludeVideos(include: Boolean) = store.edit { it[Keys.videos] = include }
+    suspend fun setIncludeVideos(include: Boolean) = store.edit {
+        it[Keys.videos] = include
+        it.remove(Keys.needsForeground)
+    }
+
+    /** Siehe [BackupSettings.needsForeground]. */
+    suspend fun setNeedsForeground(needed: Boolean) = store.edit { if (needed) it[Keys.needsForeground] = true else it.remove(Keys.needsForeground) }
 
     suspend fun recordSuccess(name: String, bytes: Long, automatic: Boolean, time: Long) = store.edit {
         it[Keys.lastSuccess] = time
         it[Keys.lastBytes] = bytes
         it[Keys.lastName] = name
         it[Keys.lastAutomatic] = automatic
-        if (automatic) it[Keys.lastAuto] = time
+        if (automatic) {
+            it[Keys.lastAuto] = time
+            it.remove(Keys.needsForeground)
+        }
         it.remove(Keys.lastFailure)
         it.remove(Keys.lastError)
     }

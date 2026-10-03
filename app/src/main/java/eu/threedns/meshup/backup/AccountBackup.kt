@@ -96,7 +96,7 @@ object AccountBackup {
     /** Was mitkommt: [media] = Fotos, Sprachnachrichten, Dateien; [videos] nur mit [media]. */
     data class Options(val media: Boolean = true, val videos: Boolean = true)
 
-    /** Ungefähre Größe vor dem Packen; [videos] ist darin enthalten. */
+    /** Ungefähre Größe der Backup-Datei ([BackupSize]); [videos] ist darin enthalten. */
     data class SizeEstimate(val total: Long, val videos: Long) {
         val withoutVideos: Long get() = total - videos
     }
@@ -106,10 +106,29 @@ object AccountBackup {
 
     // ---------------------------------------------------------------- Export
 
-    /** Ungefähre Größe der Kontoübertragung in Bytes (vor Kompression). */
+    /**
+     * Ungefähre Größe der Backup-Datei bzw. Kontoübertragung in Bytes: Medien, wie sie sind, die Datenbank so,
+     * wie sie sich packen lässt (Stichproben, [BackupSize]) – früher zählte sie unkomprimiert und die Schätzung
+     * lag deutlich zu hoch.
+     */
     fun estimateSize(context: Context, includeMedia: Boolean): Long {
         val dirs = PROFILE_DIRS + if (includeMedia) MEDIA_DIRS else emptyList()
-        return dirs.sumOf { dirSize(File(context.filesDir, it)) } + databaseSize(context)
+        var bytes = 0L
+        var count = 0
+        var names = 0L
+        for (dir in dirs) {
+            val root = File(context.filesDir, dir)
+            root.walkTopDown().filter { it.isFile }.forEach {
+                bytes += it.length()
+                count++
+                names += "files/$dir/".length + it.relativeTo(root).path.length
+            }
+        }
+        val ratio = runCatching { BackupSize.compressionRatio(BackupSize.samplesOf(context.getDatabasePath(DB_NAME))) }
+            .getOrDefault(BackupSize.DEFAULT_DB_RATIO)
+        // Einstellungen, Schlüssel, Pseudonyme und Manifest: wenige KB.
+        val small = File(context.filesDir, DATASTORE).length() + 4096
+        return BackupSize.estimate(bytes, count, names, databaseSize(context), ratio, small)
     }
 
     /**
@@ -132,8 +151,6 @@ object AccountBackup {
         val videos = container.db.files().videoPaths().sumOf { File(it).length() }
         SizeEstimate(estimateSize(container.app, includeMedia = true), videos)
     }
-
-    private fun dirSize(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     /** Kontoübertragung: mit eigenem Passwort, ohne den gespeicherten Backup-Schlüssel. */
     suspend fun export(container: AppContainer, out: OutputStream, password: CharArray, includeMedia: Boolean, onProgress: (Float) -> Unit): Long {

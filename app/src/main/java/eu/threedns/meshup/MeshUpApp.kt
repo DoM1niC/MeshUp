@@ -37,6 +37,8 @@ class MeshUpApp : Application() {
             override fun onStart(owner: LifecycleOwner) {
                 container.appLock.onForeground()
                 container.controller.onAppForeground()
+                // Automatisches Backup, das im Hintergrund nicht fertig wurde: jetzt im Vordergrund nachholen.
+                container.backups.onAppForeground()
             }
 
             override fun onStop(owner: LifecycleOwner) {
