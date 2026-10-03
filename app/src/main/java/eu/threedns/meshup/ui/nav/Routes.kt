@@ -86,6 +86,14 @@ data class LocationView(val messageId: String? = null) : NavKey
 @Serializable
 data class SendLocation(val conversationId: String) : NavKey
 
+/** „Kontakt senden“: Kontakte aus dem Adressbuch als Visitenkarte an [conversationId]. */
+@Serializable
+data class ShareContacts(val conversationId: String) : NavKey
+
+/** „Termin senden“: ein kommender Termin aus dem Kalender als Termin-Karte an [conversationId]. */
+@Serializable
+data class ShareEvent(val conversationId: String) : NavKey
+
 @Serializable
 data object Privacy : NavKey
 

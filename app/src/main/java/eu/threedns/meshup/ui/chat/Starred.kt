@@ -27,7 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -343,6 +345,8 @@ private fun StarredContent(row: StarredRow) {
         MessageKind.LOCATION_REQUEST -> Icons.Filled.LocationOn to
             stringResource(if (m.outgoing) R.string.locreq_preview_out else R.string.locreq_preview_in).removePrefix("📍 ").replaceFirstChar { it.titlecase() }
         MessageKind.FILE -> Icons.Filled.Description to (row.fileName ?: stringResource(R.string.chat_file))
+        MessageKind.CONTACT -> Icons.Filled.Person to eu.threedns.meshup.cards.Cards.label(m.kind, m.text, rememberTexts()).orEmpty()
+        MessageKind.EVENT -> Icons.Filled.Event to eu.threedns.meshup.cards.Cards.label(m.kind, m.text, rememberTexts()).orEmpty()
         else -> null to (m.text ?: "")
     }
     if (icon == null) {

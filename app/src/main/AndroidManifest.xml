@@ -71,7 +71,11 @@
     <!-- Kontakte finden (freiwillig): eigene Nummer von der SIM vorschlagen, Adressbuch abgleichen.
          Beides fragt die App erst, wenn der Nutzer es möchte. -->
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
+    <!-- Auch fürs Teilen von Kontakten (Visitenkarte) – gefragt erst beim Antippen von „Kontakt“. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Termin teilen: kommende Termine lesen – gefragt erst beim Antippen von „Termin“. Eintragen geht ohne
+         Berechtigung über die Kalender-App (ACTION_INSERT). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />

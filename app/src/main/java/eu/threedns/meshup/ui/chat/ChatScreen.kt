@@ -1207,6 +1207,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             } else {
                                                 null
                                             },
+                                            selecting = selection.isNotEmpty(),
                                         ),
                                     )
                                 }
@@ -1271,6 +1272,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         MessageKind.POLL -> stringResource(R.string.poll_preview, r.message.text ?: "")
                                         MessageKind.LOCATION_REQUEST ->
                                             stringResource(if (r.message.outgoing) R.string.locreq_preview_out else R.string.locreq_preview_in)
+                                        // „👤 Name“ bzw. „📅 Titel“.
+                                        MessageKind.CONTACT, MessageKind.EVENT -> eu.threedns.meshup.cards.Cards.preview(r.message.kind, r.message.text, rememberTexts()).orEmpty()
                                         else -> r.message.text ?: ""
                                     },
                                     accent = if (r.message.outgoing) colors.unreadBadge else senderColor(r.message.senderKey, colors.senderNames),
@@ -1508,6 +1511,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     if (attachSheet) {
         val anonymous = anonymousName != null
+        val cards = rememberCardAttach(conversationId)
         // Die Kamera steht als erste Kachel vor den letzten Fotos und Videos.
         ChatAttachmentSheet(
             options = listOf(
@@ -1528,8 +1532,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 AttachOption(stringResource(R.string.chat_location), AttachIcons.Location, AttachColors.Location) {
                     nav.open(SendLocation(conversationId))
                 },
+                // Kontakt und Termin wie bei WhatsApp (siehe CardBubbles, ui.cards).
+                cards.contact,
                 // Umfragen nicht an Broadcast-Listen: Abgestimmt würde in jedem Einzelchat für sich.
                 AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true }.takeIf { !isBroadcast },
+                cards.event,
             ).filterNotNull(),
             imagesOnly = anonymous,
             onCamera = { openCamera() },

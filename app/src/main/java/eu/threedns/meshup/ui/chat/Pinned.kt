@@ -164,6 +164,7 @@ fun pinPreview(row: PinnedRow): String {
         MessageKind.LOCATION_REQUEST -> stringResource(if (m.outgoing) R.string.locreq_preview_out else R.string.locreq_preview_in)
         MessageKind.FILE -> (if (row.fileMime?.startsWith("video/") == true) "🎬 " else "📎 ") +
             (m.text ?: row.fileName ?: stringResource(R.string.chat_file))
+        MessageKind.CONTACT, MessageKind.EVENT -> eu.threedns.meshup.cards.Cards.preview(m.kind, m.text, rememberTexts()).orEmpty()
         else -> m.text.orEmpty()
     }
 }

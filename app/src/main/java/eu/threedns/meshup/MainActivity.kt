@@ -343,6 +343,8 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                 entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
                 entry<SendLocation> { SendLocationScreen(it.conversationId) }
+                entry<eu.threedns.meshup.ui.nav.ShareContacts> { eu.threedns.meshup.ui.cards.ShareContactsScreen(it.conversationId) }
+                entry<eu.threedns.meshup.ui.nav.ShareEvent> { eu.threedns.meshup.ui.cards.ShareEventScreen(it.conversationId) }
                 entry<LocationView> { LocationViewScreen(it.messageId) }
                 entry<eu.threedns.meshup.ui.nav.Sos> { eu.threedns.meshup.ui.sos.SosScreen() }
                 entry<eu.threedns.meshup.ui.nav.SosAlert> { eu.threedns.meshup.ui.sos.SosAlertScreen(it.id) }

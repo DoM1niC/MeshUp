@@ -92,6 +92,7 @@
     <string name="card_event_zone_hint">%1$s in %2$s</string>
     <string name="card_no_calendar_app">No calendar app found – save as .ics instead?</string>
     <string name="card_save">Save</string>
+    <string name="card_copied">Copied</string>
 
     <!-- Arten von Nummern und Adressen -->
     <string name="card_type_mobile">Mobile</string>

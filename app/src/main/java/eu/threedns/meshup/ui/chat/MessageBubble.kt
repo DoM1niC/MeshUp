@@ -311,6 +311,8 @@ data class BubbleActions(
     /** Bitte um den Live-Standort: „Teilen“ bzw. „Ablehnen“; null = hier nicht beantwortbar. */
     val onShareLocation: (() -> Unit)? = null,
     val onDeclineLocation: (() -> Unit)? = null,
+    /** Mehrfachauswahl läuft: Antippen einer Karte (Kontakt, Termin) markiert sie, statt sie zu öffnen. */
+    val selecting: Boolean = false,
 )
 
 @Composable
@@ -687,8 +689,10 @@ private fun Bubble(
                     file = file,
                     transfer = transfer,
                 )
+                m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT -> SharedCardContent(row, actions, maxWidth)
                 m.kind == MessageKind.FILE -> {
-                    FileContent(row, file, transfer, actions)
+                    // .vcf- bzw. .ics-Datei: als Karte, sobald sie da ist (siehe CardBubbles).
+                    if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions)
                     if (!m.text.isNullOrBlank()) {
                         TextWithMeta(
                             linkify(m.text, colors.tickRead).highlighted(highlight, mark),
@@ -974,6 +978,7 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
     val accent = if (replyFromMe) colors.unreadBadge else row.replySenderKey?.let { senderColor(it, colors.senderNames) } ?: colors.metaIn
     val name = if (replyFromMe) stringResource(R.string.chat_you) else row.replySenderName ?: row.replySenderKey?.let { "~" + it.take(8) } ?: ""
     val replyViewOnce = row.replyViewOnce == true
+    val texts = rememberTexts()
     val preview = when {
         row.replyKind == null -> stringResource(R.string.chat_quote_unavailable)
         row.replyDeleted == true -> stringResource(R.string.chat_quote_deleted)
@@ -990,7 +995,8 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
         row.replyKind == MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
         row.replyKind == MessageKind.POLL -> stringResource(R.string.poll_preview, row.replyText ?: "")
         row.replyKind == MessageKind.LOCATION_REQUEST -> stringResource(if (replyFromMe) R.string.locreq_preview_out else R.string.locreq_preview_in)
-        else -> row.replyText ?: ""
+        // Kontakte und Termine: „👤 Name“ bzw. „📅 Titel“.
+        else -> eu.threedns.meshup.cards.Cards.preview(row.replyKind, row.replyText, texts) ?: row.replyText ?: ""
     }
     Row(
         Modifier

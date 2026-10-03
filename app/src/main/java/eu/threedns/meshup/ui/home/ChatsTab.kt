@@ -28,7 +28,9 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Poll
 import androidx.compose.material.icons.filled.PushPin
@@ -404,6 +406,8 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.LOCATION -> Icons.Filled.LocationOn
         row.lastKind == MessageKind.POLL -> Icons.Filled.Poll
         row.lastKind == MessageKind.LOCATION_REQUEST -> Icons.Outlined.ShareLocation
+        row.lastKind == MessageKind.CONTACT -> Icons.Filled.Person
+        row.lastKind == MessageKind.EVENT -> Icons.Filled.Event
         else -> null
     }
     if (icon != null) {
@@ -421,6 +425,9 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.LOCATION_REQUEST ->
             stringResource(if (row.lastOutgoing == true) R.string.locreq_preview_out else R.string.locreq_preview_in)
                 .removePrefix("📍 ").replaceFirstChar { it.titlecase() }
+        // Kontakte und Termine: Name bzw. „Max und 2 weitere“, Titel.
+        row.lastKind == MessageKind.CONTACT || row.lastKind == MessageKind.EVENT ->
+            eu.threedns.meshup.cards.Cards.label(row.lastKind, row.lastText, eu.threedns.meshup.ui.chat.rememberTexts()).orEmpty()
         else -> row.lastText ?: ""
     }
     Text(text, color = variant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
