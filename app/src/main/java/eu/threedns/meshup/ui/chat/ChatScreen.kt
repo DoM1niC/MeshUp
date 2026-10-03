@@ -1324,6 +1324,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         MessageKind.POLL -> stringResource(R.string.poll_preview, r.message.text ?: "")
                                         MessageKind.LOCATION_REQUEST ->
                                             stringResource(if (r.message.outgoing) R.string.locreq_preview_out else R.string.locreq_preview_in)
+                                        // „🎵 Titel – Interpret“, „🎬 Name“ bzw. „📎 Name“.
+                                        MessageKind.FILE -> rememberFilePreview(r.message.text, r.message.fileId?.let { fileStates[it] }).line
                                         // „👤 Name“ bzw. „📅 Titel“.
                                         MessageKind.CONTACT, MessageKind.EVENT -> eu.threedns.meshup.cards.Cards.preview(r.message.kind, r.message.text, rememberTexts()).orEmpty()
                                         else -> r.message.text ?: ""

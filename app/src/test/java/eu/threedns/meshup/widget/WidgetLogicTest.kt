@@ -16,7 +16,7 @@ class WidgetLogicTest {
         override fun get(id: Int, vararg args: Any): String = when (id) {
             R.string.home_photo -> "Foto"
             R.string.home_voice_message -> "Sprachnachricht"
-            R.string.home_file -> "Datei"
+            R.string.home_file, R.string.data_file -> "Datei"
             R.string.home_location -> "Standort"
             R.string.home_group -> "Gruppe"
             R.string.home_you_deleted_message -> "Du hast diese Nachricht gelöscht"
@@ -105,6 +105,10 @@ class WidgetLogicTest {
         assertEquals("📷 Foto", WidgetTexts.preview(photo, true, texts))
         val video = text.copy(lastKind = MessageKind.FILE, lastText = null, lastFileName = "Urlaub.mp4", lastFileMime = "video/mp4")
         assertEquals("🎬 Urlaub.mp4", WidgetTexts.preview(video, true, texts))
+        val music = text.copy(lastKind = MessageKind.FILE, lastText = null, lastFileName = "Bohemian Rhapsody.mp3", lastFileMime = "audio/mpeg")
+        assertEquals("🎵 Bohemian Rhapsody", WidgetTexts.preview(music, true, texts))
+        val doc = text.copy(lastKind = MessageKind.FILE, lastText = null, lastFileName = "Rechnung.pdf", lastFileMime = "application/pdf")
+        assertEquals("📎 Rechnung.pdf", WidgetTexts.preview(doc, true, texts))
         val deleted = text.copy(lastDeleted = true)
         assertEquals("Diese Nachricht wurde gelöscht", WidgetTexts.preview(deleted, true, texts))
         val group = fx.group("g", 1, "Familie").copy(lastSenderName = "Ben", lastKind = MessageKind.VOICE)

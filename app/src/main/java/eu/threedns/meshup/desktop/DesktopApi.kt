@@ -17,6 +17,8 @@ import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.data.AppTexts
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.FileDetails
+import eu.threedns.meshup.data.FilePreview
 import eu.threedns.meshup.data.LocationRequests
 import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.Polls
@@ -138,6 +140,9 @@ internal class DesktopApi(
 
     /** Titel, Interpret, Dauer und Cover von Tondateien (`file.music`) – auf dem Handy gelesen, nur im Speicher. */
     private val musicTags = AudioTagReader(transfers)
+
+    /** Für die Zeile von Datei-Nachrichten in Chatliste und Zitat („🎵 Titel – Interpret“). */
+    private val fileDetails = FileDetails(musicTags)
     private val lastProgress = ConcurrentHashMap<String, Long>()
 
     /** Reste abgebrochener Übertragungen aufräumen. */
@@ -461,7 +466,12 @@ internal class DesktopApi(
         val typingPeers = typing.filterValues { it.groupId == null }.keys
         val typingGroups = typing.values.mapNotNull { it.groupId }.toSet()
         val recording = typing.filterValues { it.recording }.let { r -> r.filterValues { it.groupId == null }.keys + r.values.mapNotNull { it.groupId } }
-        return JsonArray(rows.map { chatJson(session, it, contacts, status + recipientLines, online, typingPeers, typingGroups, recording, admin) })
+        // Datei als letzte Nachricht: „🎵 Titel – Interpret“ aus der fertigen Datei, „🎬 Name“, „📎 Name“.
+        val fileLines = rows.filter { it.lastKind == MessageKind.FILE && it.lastDeleted != true && it.lastViewOnce != true }.associate { r ->
+            val details = fileDetails.read(r.lastFileId, r.lastFileName, r.lastFileMime, r.lastFileReady == true)
+            r.conversation.id to FilePreview.of(r.lastText, r.lastFileName, r.lastFileMime, AppTexts, details).line
+        }
+        return JsonArray(rows.map { chatJson(session, it, contacts, status + recipientLines, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id]) })
     }
 
     private fun chatJson(
@@ -474,6 +484,8 @@ internal class DesktopApi(
         typingGroups: Set<String>,
         recording: Set<String>,
         admin: Set<String>,
+        /** Letzte Nachricht ist eine Datei: ihre Zeile ([FilePreview]). */
+        fileLine: String?,
     ): JsonObject {
         val c = row.conversation
         val group = c.type == ConversationType.GROUP
@@ -491,7 +503,7 @@ internal class DesktopApi(
             // Broadcast-Liste: Megafon, Untertitel = Empfänger (in „status“), keine Anrufe und Reaktionen.
             "broadcast" to broadcast,
             "avatarId" to (if (group) c.avatarPath else row.peerAvatar)?.let(session::register),
-            "lastText" to previewText(row),
+            "lastText" to previewText(row, fileLine),
             "lastKind" to row.lastKind,
             "lastOutgoing" to row.lastOutgoing,
             "lastStatus" to row.lastStatus,
@@ -519,7 +531,7 @@ internal class DesktopApi(
         )
     }
 
-    private fun previewText(row: ChatListRow): String? {
+    private fun previewText(row: ChatListRow, fileLine: String?): String? {
         val text = when {
             row.lastKind == null -> return null
             row.lastDeleted == true -> Strings.get(if (row.lastOutgoing == true) R.string.desktop_deleted_own else R.string.desktop_deleted)
@@ -531,7 +543,7 @@ internal class DesktopApi(
             row.lastKind == MessageKind.IMAGE -> "📷 " + (row.lastText ?: Strings.get(R.string.data_photo))
             row.lastKind == MessageKind.VOICE && row.lastRadio == true -> "📻 " + Strings.get(R.string.radio_badge)
             row.lastKind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
-            row.lastKind == MessageKind.FILE -> "📎 " + (row.lastText ?: row.lastFileName ?: Strings.get(R.string.data_file))
+            row.lastKind == MessageKind.FILE -> fileLine ?: FilePreview.of(row.lastText, row.lastFileName, row.lastFileMime, AppTexts).line
             row.lastKind == MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
             row.lastKind == MessageKind.POLL -> Strings.get(R.string.poll_preview, row.lastText ?: "")
             row.lastKind == MessageKind.LOCATION_REQUEST -> LocationRequests.preview(row.lastOutgoing == true)
@@ -600,7 +612,7 @@ internal class DesktopApi(
                     obj(
                         "id" to m.id,
                         "sender" to if (m.outgoing) Strings.get(R.string.data_you) else (p.senderName ?: ChatRepository.fallbackName(m.senderKey)),
-                        "text" to messagePreview(m, p.fileName),
+                        "text" to messagePreview(m, p.fileName, p.fileMime),
                         "until" to p.pinUntil,
                     )
                 },
@@ -772,6 +784,10 @@ internal class DesktopApi(
                     "kind" to row.replyKind,
                     "text" to if (row.replyKind == MessageKind.LOCATION_REQUEST) {
                         LocationRequests.preview(row.replyOutgoing == true)
+                    } else if (row.replyKind == MessageKind.FILE && row.replyViewOnce != true) {
+                        // „🎵 Titel – Interpret“, „🎬 Name“ bzw. „📎 Name“ statt nur „Datei“.
+                        val f = row.replyFileId?.let { files[it] }
+                        FilePreview.of(row.replyText, f?.name, f?.mime, AppTexts, fileDetails.peek(f?.fileId, f?.name, f?.mime)).line
                     } else {
                         row.replyKind?.let { Cards.preview(it, row.replyText, AppTexts) } ?: row.replyText ?: replyPreview(row.replyKind)
                     },
@@ -849,7 +865,7 @@ internal class DesktopApi(
                         "sender" to if (m.outgoing) Strings.get(R.string.data_you) else (r.senderName ?: ChatRepository.fallbackName(m.senderKey)),
                         "senderKey" to m.senderKey,
                         "kind" to m.kind,
-                        "text" to messagePreview(m, r.fileName),
+                        "text" to messagePreview(m, r.fileName, r.fileMime),
                         "time" to m.timestamp,
                     )
                 },
@@ -858,10 +874,10 @@ internal class DesktopApi(
     }
 
     /** Eine Zeile Vorschau zu einer Nachricht (wie in der Chatliste). */
-    private fun messagePreview(m: MessageEntity, fileName: String?): String = when (m.kind) {
+    private fun messagePreview(m: MessageEntity, fileName: String?, fileMime: String?): String = when (m.kind) {
         MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
         MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
-        MessageKind.FILE -> "📎 " + (m.text ?: fileName ?: Strings.get(R.string.data_file))
+        MessageKind.FILE -> FilePreview.of(m.text, fileName, fileMime, AppTexts, fileDetails.peek(m.fileId, fileName, fileMime)).line
         MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
         MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
         MessageKind.LOCATION_REQUEST -> LocationRequests.preview(m.outgoing)

@@ -106,6 +106,16 @@ object AudioFiles {
     /** Interpret aus den Tags (sonst der Album-Interpret); null, wenn keiner drinsteht. */
     fun artist(artist: String?, albumArtist: String? = null): String? = clean(artist) ?: clean(albumArtist)
 
+    /**
+     * Eine Zeile für Chatliste, Benachrichtigung und Zitat: „Titel – Interpret“; ohne Interpret nur der Titel, ohne Tags
+     * der Dateiname ohne Endung ([title]).
+     */
+    fun label(tagTitle: String?, artist: String?, fileName: String?): String {
+        val title = title(tagTitle, fileName)
+        val by = clean(artist) ?: return title
+        return if (title.isEmpty()) by else "$title – $by"
+    }
+
     /** „0:42“, „3:45“, ab einer Stunde „1:02:03“. */
     fun duration(ms: Long): String {
         val s = (ms / 1000).coerceAtLeast(0)

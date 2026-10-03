@@ -118,8 +118,8 @@ object WidgetTexts {
         val body = when (kind) {
             MessageKind.IMAGE -> "📷 " + (row.lastText ?: texts.get(R.string.home_photo))
             MessageKind.VOICE -> "🎤 " + texts.get(R.string.home_voice_message)
-            MessageKind.FILE ->
-                (if (row.lastFileMime?.startsWith("video/") == true) "🎬 " else "📎 ") + (row.lastText ?: row.lastFileName ?: texts.get(R.string.home_file))
+            // „🎬 Name“, „🎵 Titel“ (ohne Tags der Dateiname), „📎 Name“.
+            MessageKind.FILE -> eu.threedns.meshup.data.FilePreview.of(row.lastText, row.lastFileName, row.lastFileMime, texts).line
             MessageKind.LOCATION -> "📍 " + texts.get(R.string.home_location)
             MessageKind.POLL -> texts.get(R.string.poll_preview, row.lastText.orEmpty())
             MessageKind.LOCATION_REQUEST -> eu.threedns.meshup.data.LocationRequests.preview(row.lastOutgoing == true, texts)

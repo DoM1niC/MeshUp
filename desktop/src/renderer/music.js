@@ -44,9 +44,9 @@ function musicLength(m, a = null) {
   return m.file?.music?.ms || m.file?.ms || 0;
 }
 
-/** Vorschau in Zitaten und Antworten: „🎵 Titel“. */
+/** Vorschau in Zitaten und Antworten: „🎵 Titel – Interpret“ (ohne Tags der Dateiname). */
 function musicPreview(m) {
-  return `🎵 ${MI.title(m.file?.music?.title, m.file?.name || t('file'))}`;
+  return `🎵 ${MI.line(m.file?.music?.title, m.file?.music?.artist, m.file?.name || t('file'))}`;
 }
 
 function musicEl(m) {

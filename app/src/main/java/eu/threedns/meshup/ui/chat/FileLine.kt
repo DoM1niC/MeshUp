@@ -1,0 +1,51 @@
+package eu.threedns.meshup.ui.chat
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
+import eu.threedns.meshup.data.FilePreview
+import eu.threedns.meshup.data.db.FileStatus
+import eu.threedns.meshup.ui.nav.LocalContainer
+import kotlinx.coroutines.flow.flowOf
+
+/**
+ * Zeile einer Datei-Nachricht ([FilePreview]) für Chatliste, Zitat und Antwort: sofort mit dem, was schon gelesen ist,
+ * dann mit dem, was die fertige Datei verrät (Titel und Interpret von Musik). [ready]: Datei ganz da bzw. eigene.
+ */
+@Composable
+internal fun rememberFilePreview(caption: String?, fileId: String?, name: String?, mime: String?, ready: Boolean): FilePreview.Preview {
+    val reader = LocalContainer.current.fileDetails
+    val texts = rememberTexts()
+    val details by produceState(reader.peek(fileId, name, mime), fileId, name, mime, ready) {
+        if (value == null) value = reader.read(fileId, name, mime, ready)
+    }
+    return FilePreview.of(caption, name, mime, texts, details)
+}
+
+/** Zeile zu einer Datei, deren Stand ([FileStatus]) schon bekannt ist; ohne Stand nur die Bildunterschrift bzw. „Datei“. */
+@Composable
+internal fun rememberFilePreview(caption: String?, file: FileStatus?): FilePreview.Preview =
+    rememberFilePreview(caption, file?.fileId, file?.name, file?.mime, file != null && (file.complete || file.own))
+
+/** Stand einer Datei (Name, Typ, ganz da) – etwa für ein Zitat, dessen Datei nicht in der Zeile steht. */
+@Composable
+internal fun rememberFileStatus(fileId: String?): FileStatus? {
+    val db = LocalContainer.current.db
+    val status = remember(fileId) { fileId?.let { db.files().observeStatus(it) } ?: flowOf(null) }
+    return status.collectAsState(null).value
+}
+
+/** Symbol zur Art der Datei, etwa vor der Zeile in der Chatliste. */
+internal val FilePreview.Type.icon: ImageVector
+    get() = when (this) {
+        FilePreview.Type.VIDEO -> Icons.Filled.Videocam
+        FilePreview.Type.MUSIC -> Icons.Filled.MusicNote
+        FilePreview.Type.FILE -> Icons.Filled.AttachFile
+    }

@@ -89,7 +89,8 @@ Prüfsummen.
   Spulen, Zeit, 1×/1,5×/2×, Typ und Größe; „Speichern“ legt sie unter Music/MeshUp ab, dazu
   „Öffnen mit …“. Noch nicht geladene spielen schon während des Ladens; Dauer und Cover gehen beim
   Senden mit. Immer nur eine Tonquelle: Musik, Sprachnachrichten und Videos halten sich gegenseitig
-  an; Audiofokus, Abziehen der Kopfhörer und Anrufe halten die Musik an
+  an; Audiofokus, Abziehen der Kopfhörer und Anrufe halten die Musik an. Chatliste, Benachrichtigung,
+  Zitat und Antwort zeigen „🎵 Titel – Interpret“ (bis die Datei da ist bzw. ohne Tags den Dateinamen)
 - **„Medien, Links und Doks"** je Chat
 - Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben
   zum Einrasten; mitlaufende Wellenform beim Aufnehmen, 1×/1,5×/2×, automatisches Weiterspielen

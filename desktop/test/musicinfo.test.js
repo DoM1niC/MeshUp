@@ -40,6 +40,13 @@ test('Titel aus den Tags, sonst Dateiname ohne Endung', () => {
   assert.equal(M.title(undefined, 'ohne_endung'), 'ohne_endung');
 });
 
+test('Zeile für Zitate: Titel – Interpret, sonst Titel bzw. Dateiname', () => {
+  assert.equal(M.line('Bohemian Rhapsody', 'Queen', 'track01.mp3'), 'Bohemian Rhapsody – Queen');
+  assert.equal(M.line('Bohemian Rhapsody', null, 'track01.mp3'), 'Bohemian Rhapsody');
+  assert.equal(M.line(null, ' Queen ', 'track01.mp3'), 'track01 – Queen');
+  assert.equal(M.line(null, null, 'track01.mp3'), 'track01');
+});
+
 test('Dauer und Stelle', () => {
   assert.equal(M.duration(0), '0:00');
   assert.equal(M.duration(42900), '0:42');

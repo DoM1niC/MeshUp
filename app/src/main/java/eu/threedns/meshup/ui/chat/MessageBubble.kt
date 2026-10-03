@@ -1019,6 +1019,8 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
         row.replyKind == MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
         row.replyKind == MessageKind.POLL -> stringResource(R.string.poll_preview, row.replyText ?: "")
         row.replyKind == MessageKind.LOCATION_REQUEST -> stringResource(if (replyFromMe) R.string.locreq_preview_out else R.string.locreq_preview_in)
+        // Dateien: „🎵 Titel – Interpret“, „🎬 Name“ bzw. „📎 Name“.
+        row.replyKind == MessageKind.FILE -> rememberFilePreview(row.replyText, rememberFileStatus(row.replyFileId)).line
         // Kontakte und Termine: „👤 Name“ bzw. „📅 Titel“.
         else -> eu.threedns.meshup.cards.Cards.preview(row.replyKind, row.replyText, texts) ?: row.replyText ?: ""
     }

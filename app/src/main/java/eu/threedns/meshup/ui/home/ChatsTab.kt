@@ -23,10 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Mic
@@ -68,6 +66,7 @@ import eu.threedns.meshup.data.db.ChatListRow
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.mesh.TypingState
+import eu.threedns.meshup.ui.chat.icon
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
 import eu.threedns.meshup.ui.components.Format
@@ -395,14 +394,19 @@ private fun Preview(row: ChatListRow) {
         Text(eu.threedns.meshup.ui.chat.viewOnceLabel(kind), color = variant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
         return
     }
+    // Dateien: Video, Musik („Titel – Interpret“, sobald die Datei da ist) oder Datei – mit passendem Symbol davor.
+    val file = if (row.lastKind == MessageKind.FILE && row.lastDeleted != true) {
+        eu.threedns.meshup.ui.chat.rememberFilePreview(row.lastText, row.lastFileId, row.lastFileName, row.lastFileMime, row.lastFileReady == true)
+    } else {
+        null
+    }
     val icon = when {
         row.lastDeleted == true -> null
         row.lastKind == MessageKind.IMAGE -> Icons.Filled.Photo
         row.lastKind == MessageKind.VOICE && row.lastRadio == true -> Icons.Outlined.SettingsInputAntenna
         row.lastKind == MessageKind.VOICE -> Icons.Filled.Mic
         row.lastKind == MessageKind.CALL -> Icons.Outlined.Call
-        row.lastKind == MessageKind.FILE && row.lastFileMime?.startsWith("video/") == true -> Icons.Filled.Videocam
-        row.lastKind == MessageKind.FILE -> Icons.Filled.AttachFile
+        file != null -> file.type.icon
         row.lastKind == MessageKind.LOCATION -> Icons.Filled.LocationOn
         row.lastKind == MessageKind.POLL -> Icons.Filled.Poll
         row.lastKind == MessageKind.LOCATION_REQUEST -> Icons.Outlined.ShareLocation
@@ -419,7 +423,7 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.IMAGE -> row.lastText ?: stringResource(R.string.home_photo)
         row.lastKind == MessageKind.VOICE && row.lastRadio == true -> stringResource(R.string.radio_badge)
         row.lastKind == MessageKind.VOICE -> stringResource(R.string.home_voice_message)
-        row.lastKind == MessageKind.FILE -> row.lastText ?: row.lastFileName ?: stringResource(R.string.home_file)
+        file != null -> file.text
         row.lastKind == MessageKind.LOCATION -> stringResource(R.string.home_location)
         // Bitte um den Live-Standort: ohne das 📍 (das Symbol steht davor) und ohne den Hinweis für ältere Versionen.
         row.lastKind == MessageKind.LOCATION_REQUEST ->

@@ -36,7 +36,8 @@ Was geht:
   Apps nicht – dann zählen MIME und Dateiname), Spulen per Klick, Ziehen oder ←/→, Zeit und
   1×/1,5×/2×; „Öffnen“ und „Speichern unter …“. Abgespielt wird über dieselbe Stück-Übertragung wie
   Videos, also schon während des Ladens; nur eine Tonquelle zugleich (Musik, Sprachnachrichten und
-  Videos halten sich gegenseitig an). Im Sendedialog lässt sich eine Tondatei vorab anhören
+  Videos halten sich gegenseitig an). Im Sendedialog lässt sich eine Tondatei vorab anhören;
+  Chatliste und Zitate zeigen „🎵 Titel – Interpret“
 - **Sprachnachrichten** aufnehmen (Opus; das Handy packt sie in Ogg um wie aus der App) mit
   mitlaufender Wellenform – wie in der App bis 30 Minuten, in anonymen Gruppen (keine Dateien) 3 Minuten
   mit festen 16 kbit/s, 15 s vorher ein Hinweis, am Ende wird gesendet (`src/renderer/voicelimits.js`); abspielen mit fließendem Fortschritt, Spulen durch Klicken oder Ziehen und

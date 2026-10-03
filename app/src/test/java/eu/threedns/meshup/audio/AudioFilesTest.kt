@@ -68,6 +68,15 @@ class AudioFilesTest {
     }
 
     @Test
+    fun oneLineWithTitleAndArtistOrTheFileName() {
+        assertEquals("Bohemian Rhapsody – Queen", AudioFiles.label("Bohemian Rhapsody", "Queen", "track01.mp3"))
+        assertEquals("ohne Interpret", "Bohemian Rhapsody", AudioFiles.label("Bohemian Rhapsody", null, "track01.mp3"))
+        assertEquals("ohne Titel: Dateiname", "track01 – Queen", AudioFiles.label(null, " Queen ", "track01.mp3"))
+        assertEquals("ohne Tags", "track01", AudioFiles.label(null, null, "track01.mp3"))
+        assertEquals("Queen", AudioFiles.label(null, "Queen", null))
+    }
+
+    @Test
     fun durations() {
         assertEquals("0:00", AudioFiles.duration(0))
         assertEquals("0:42", AudioFiles.duration(42_900))

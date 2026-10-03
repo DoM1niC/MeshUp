@@ -231,6 +231,9 @@ class AppContainer(val app: Application) {
     /** Titel, Interpret und Cover von Tondateien – aus der Datei gelesen, nur im Speicher gemerkt. */
     val audioTags = AudioTagReader(transfers)
 
+    /** Was Chatliste, Benachrichtigung und Zitat aus Dateien lesen („🎵 Titel – Interpret“). */
+    val fileDetails = eu.threedns.meshup.data.FileDetails(audioTags).also { notifier.fileDetails = it }
+
     /** Musik und andere Tondateien aus Datei-Nachrichten (ExoPlayer, auch während sie noch laden). */
     val musicPlayer = MusicPlayer(app, transfers, audioSources)
     val voiceSession = VoiceMediaSession(app, voicePlayer, musicPlayer, audioTags, repository, settings)
@@ -329,8 +332,12 @@ class AppContainer(val app: Application) {
         // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), gleich löschen.
         appScope.launch { runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) } }
         // Lange Sprachnachrichten kommen als Datei: vollständig geladen, werden sie zur abspielbaren Tondatei –
-        // beim Start auch die, deren Blöcke fertig wurden, während die App nicht lief.
-        transfers.onComplete = { fileId -> appScope.launch { runCatching { repository.materializeVoices(fileId) }.onFailure { Log.w("MeshUp", "Sprachnachricht", it) } } }
+        // beim Start auch die, deren Blöcke fertig wurden, während die App nicht lief. Musik ganz da: Eine
+        // Benachrichtigung, die sie zeigt, bekommt Titel und Interpret.
+        transfers.onComplete = { fileId ->
+            appScope.launch { runCatching { repository.materializeVoices(fileId) }.onFailure { Log.w("MeshUp", "Sprachnachricht", it) } }
+            appScope.launch { runCatching { notifier.onFileComplete(fileId) }.onFailure { Log.w("MeshUp", "Benachrichtigung", it) } }
+        }
         appScope.launch { runCatching { repository.materializeVoices() }.onFailure { Log.w("MeshUp", "Sprachnachrichten", it) } }
         // Geplante Nachrichten: nach dem Senden kurz verbinden; beim Start Verpasstes senden und den Wecker stellen.
         scheduler.onSent = { controller.onScheduledSend() }

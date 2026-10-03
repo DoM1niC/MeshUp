@@ -69,6 +69,14 @@
     return ext && ext.length <= 5 ? n.slice(0, n.length - ext.length - 1) : n;
   }
 
+  /** Eine Zeile für Zitate: „Titel – Interpret“, ohne Interpret nur der Titel (wie AudioFiles.label). */
+  function line(tagTitle, artist, name) {
+    const t = title(tagTitle, name);
+    const by = String(artist || '').trim().replace(/\s+/g, ' ');
+    if (!by) return t;
+    return t ? `${t} – ${by}` : by;
+  }
+
   /** „0:42“, „3:45“, ab einer Stunde „1:02:03“. */
   function duration(ms) {
     const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -81,5 +89,5 @@
     return durationMs > 0 ? `${duration(positionMs)} / ${duration(durationMs)}` : duration(positionMs);
   }
 
-  return Object.freeze({ extension, isVague, isAudio, label, title, duration, progress });
+  return Object.freeze({ extension, isVague, isAudio, label, title, line, duration, progress });
 });
