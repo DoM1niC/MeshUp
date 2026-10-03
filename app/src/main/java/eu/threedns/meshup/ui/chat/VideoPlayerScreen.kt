@@ -261,6 +261,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
     }
     val saveLabel = stringResource(R.string.chat_save)
     val shareLabel = stringResource(R.string.chat_share)
+    val shareFailed = stringResource(R.string.share_out_failed)
 
     Box(
         Modifier
@@ -318,6 +319,14 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                     menu = buildList {
                         if (status?.complete == true) {
                             add(saveLabel to { scope.launch { snackbar.showSnackbar(MediaExport.savedMessage(transfers.saveToDevice(fileId))) } })
+                        }
+                        val message = viewer?.message
+                        if (message != null) {
+                            // Wie überall: teilen, was canShare erlaubt – samt Bildunterschrift.
+                            if (eu.threedns.meshup.share.canShare(message, status)) {
+                                add(shareLabel to { scope.launch { if (!container.shareOut.share(listOf(message))) snackbar.showSnackbar(shareFailed) } })
+                            }
+                        } else if (status?.complete == true) {
                             add(
                                 shareLabel to {
                                     scope.launch {

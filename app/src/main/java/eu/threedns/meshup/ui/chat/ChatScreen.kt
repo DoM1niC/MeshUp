@@ -583,7 +583,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         val info = selected.size == 1 && selected[0].message.outgoing && selected[0].message.kind != MessageKind.CALL
                         val editable = selected.size == 1 && eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
                         val pinnable = selected.size == 1 && vm.canPin && eu.threedns.meshup.data.Pins.canPin(selected[0].message)
-                        if (savable.isNotEmpty() || info || editable || pinnable) {
+                        // Teilen nach außen (Android-Teilen-Menü) – nur, wenn alles Ausgewählte teilbar ist.
+                        val shareable = selected.isNotEmpty() &&
+                            selected.all { r -> eu.threedns.meshup.share.canShare(r.message, r.message.fileId?.let { fileStates[it] }) }
+                        if (savable.isNotEmpty() || info || editable || pinnable || shareable) {
                             Box {
                                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
@@ -609,6 +612,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 replyTo = null
                                                 editing = target
                                                 setText(target.message.text.orEmpty())
+                                            },
+                                        )
+                                    }
+                                    if (shareable) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.chat_share)) },
+                                            onClick = {
+                                                selectionMenu = false
+                                                selection = emptySet()
+                                                val list = selected.map { it.message }
+                                                scope.launch {
+                                                    if (!container.shareOut.share(list)) snackbar.showSnackbar(Strings.get(R.string.share_out_failed))
+                                                }
                                             },
                                         )
                                     }

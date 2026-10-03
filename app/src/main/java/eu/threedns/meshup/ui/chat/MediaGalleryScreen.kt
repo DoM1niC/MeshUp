@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,20 +26,28 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Shortcut
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +57,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.share.canShare
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.nav.Forward
 import eu.threedns.meshup.ui.nav.MediaViewer
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -82,6 +95,13 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
     )
     val pager = rememberPagerState { tabs.size }
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val shareFailed = stringResource(R.string.share_out_failed)
+    // Teilen nach außen – nur, was canShare erlaubt (Dateien erst vollständig geladen).
+    fun shareable(m: MessageEntity) = canShare(m, m.fileId?.let { fileMap[it] })
+    fun share(m: MessageEntity) {
+        scope.launch { if (!container.shareOut.share(listOf(m))) snackbar.showSnackbar(shareFailed) }
+    }
 
     fun openFile(m: MessageEntity, f: FileStatus?) {
         val fileId = m.fileId ?: return
@@ -102,6 +122,7 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Column {
                 TopAppBar(
@@ -121,15 +142,34 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
                 0 -> if (media.isEmpty()) Empty(stringResource(R.string.chat_gallery_no_media)) else LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize()) {
                     items(media, key = { it.id }) { m ->
                         val f = fileMap[m.fileId]
+                        // Langes Drücken: Teilen und Weiterleiten.
+                        var menu by remember { mutableStateOf(false) }
                         Box(
                             Modifier
                                 .padding(1.dp)
                                 .aspectRatio(1f)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable {
-                                    if (m.kind == MessageKind.IMAGE) nav.open(MediaViewer(conversationId, m.id)) else openFile(m, f)
-                                },
+                                .combinedClickable(
+                                    onClick = { if (m.kind == MessageKind.IMAGE) nav.open(MediaViewer(conversationId, m.id)) else openFile(m, f) },
+                                    onLongClick = { menu = true },
+                                ),
                         ) {
+                            MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (shareable(m)) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chat_share)) },
+                                        leadingIcon = { Icon(Icons.Filled.Share, null) },
+                                        onClick = { menu = false; share(m) },
+                                    )
+                                }
+                                if (ChatRepository.isForwardable(m)) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chat_forward)) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Shortcut, null) },
+                                        onClick = { menu = false; nav.open(Forward(listOf(m.id), conversationId)) },
+                                    )
+                                }
+                            }
                             val image = rememberLocalImage(m.mediaPath, 360)
                             if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             if (f?.mime?.startsWith("video/") == true) {
@@ -152,6 +192,7 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
                             icon = { Thumb(m.linkImagePath) { Icon(Icons.Filled.Link, null) } },
                             title = m.linkTitle ?: m.linkUrl ?: "",
                             subtitle = m.linkUrl ?: "",
+                            onShare = if (shareable(m)) ({ share(m) }) else null,
                         ) {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(m.linkUrl))) }
                         }
@@ -164,6 +205,7 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
                             icon = { Thumb(null) { Icon(Icons.Filled.Description, null) } },
                             title = f?.name ?: stringResource(R.string.chat_file),
                             subtitle = listOfNotNull(f?.let { Format.bytes(it.size) }, Format.fullDateTime(m.timestamp)).joinToString(" · "),
+                            onShare = if (shareable(m)) ({ share(m) }) else null,
                         ) { openFile(m, f) }
                     }
                 }
@@ -194,12 +236,12 @@ private fun Thumb(path: String?, fallback: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ListRow(icon: @Composable () -> Unit, title: String, subtitle: String, onClick: () -> Unit) {
+private fun ListRow(icon: @Composable () -> Unit, title: String, subtitle: String, onShare: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = if (onShare != null) 4.dp else 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon()
@@ -207,6 +249,9 @@ private fun ListRow(icon: @Composable () -> Unit, title: String, subtitle: Strin
         Column(Modifier.weight(1f)) {
             Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (onShare != null) {
+            IconButton(onClick = onShare) { Icon(Icons.Filled.Share, stringResource(R.string.chat_share), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

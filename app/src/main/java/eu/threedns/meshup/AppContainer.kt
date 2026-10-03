@@ -110,6 +110,9 @@ class AppContainer(val app: Application) {
 
     val transfers = FileTransfers(app, db, engine).also { transfersRef = it }
 
+    /** Nachrichten über das Teilen-Menü von Android an andere Apps. */
+    val shareOut = eu.threedns.meshup.share.ShareOut(app, db) { transfers }
+
     val tcp = TcpTransport(app, engine) { settings.settings.value.manualPeers }
     val ble = BleTransport(app, engine)
 

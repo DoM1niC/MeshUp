@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.location.coordinatesText
@@ -86,6 +87,12 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val viewer = rememberViewerMessage(messageId)
+    // Teilen nur, was canShare erlaubt (Dateien erst, wenn sie fertig geladen sind).
+    val fileStatus by remember(viewer?.message?.fileId) {
+        viewer?.message?.fileId?.let { container.db.files().observeStatus(it) } ?: kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsStateWithLifecycle(null)
+    val shareable = viewer != null && eu.threedns.meshup.share.canShare(viewer.message, fileStatus)
+    val shareFailed = stringResource(R.string.share_out_failed)
     val state = rememberTransformableState { zoom, pan, _ ->
         scale = (scale * zoom).coerceIn(1f, 6f)
         offset = if (scale == 1f) Offset.Zero else offset + pan
@@ -130,15 +137,25 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
                 time = viewer?.message?.timestamp,
                 onBack = { nav.back() },
                 onForward = messageId?.let { id -> { nav.open(Forward(listOf(id))) } },
-                menu = listOf(
-                    stringResource(R.string.chat_save) to {
-                        scope.launch {
-                            val folder = if (messageId != null) container.repository.saveMedia(messageId) else container.repository.saveImageFile(path)
-                            snackbar.showSnackbar(MediaExport.savedMessage(folder))
-                        }
-                    },
-                    stringResource(R.string.chat_details) to { details = true },
-                ),
+                menu = buildList {
+                    add(
+                        stringResource(R.string.chat_save) to {
+                            scope.launch {
+                                val folder = if (messageId != null) container.repository.saveMedia(messageId) else container.repository.saveImageFile(path)
+                                snackbar.showSnackbar(MediaExport.savedMessage(folder))
+                            }
+                        },
+                    )
+                    if (shareable) {
+                        add(
+                            stringResource(R.string.chat_share) to {
+                                val m = viewer!!.message
+                                scope.launch { if (!container.shareOut.share(listOf(m))) snackbar.showSnackbar(shareFailed) }
+                            },
+                        )
+                    }
+                    add(stringResource(R.string.chat_details) to { details = true })
+                },
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {

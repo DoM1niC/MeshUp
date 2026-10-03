@@ -3,4 +3,10 @@
     <cache-path name="camera" path="camera/" />
     <files-path name="media" path="media/" />
     <cache-path name="open" path="open/" />
+    <!-- Sprachnachrichten über das Teilen-Menü an andere Apps. -->
+    <files-path name="voice" path="voice/" />
+    <!-- An MeshUp Geteiltes: Kopien im eigenen Cache, bis es gesendet ist. -->
+    <cache-path name="share" path="share/" />
+    <!-- Runde Profilbilder für App-Shortcuts und Direct Share (Launcher und Teilen-Menü lesen sie). -->
+    <files-path name="shortcuts" path="shortcuts/" />
 </paths>
