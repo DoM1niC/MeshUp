@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 20
+const val DB_VERSION = 21
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -142,6 +142,20 @@ val MIGRATION_OWN_STATE = Migration(19, 20) { connection ->
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_own_pending_createdAt` ON `own_pending` (`createdAt`)")
 }
 
+/**
+ * 20 → 21: Mehrgeräte Phase 7 – Zustellschlüssel der Pseudonyme je eigenem Gerät (pseudonym_devices), damit anonyme Gruppen
+ * auf allen eigenen Geräten laufen. Von Hand wie 19 → 20: nur eine neue, leere Tabelle; bestehende Daten bleiben unberührt
+ * (PseudonymDevicesMigrationTest vergleicht mit den Schema-Dateien). In sich geschlossen, damit sie sich beim
+ * Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_PSEUDONYM_DEVICES = Migration(20, 21) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `pseudonym_devices` (`pseudonym` TEXT NOT NULL, `deliveryKey` TEXT NOT NULL, `deviceKey` TEXT NOT NULL, " +
+            "`sealedPrivateKey` BLOB, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`pseudonym`, `deliveryKey`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_pseudonym_devices_deliveryKey` ON `pseudonym_devices` (`deliveryKey`)")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -173,6 +187,7 @@ val MIGRATION_OWN_STATE = Migration(19, 20) { connection ->
         OwnRelayEntity::class,
         OwnClockEntity::class,
         OwnPendingEntity::class,
+        PseudonymDeviceEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -199,6 +214,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pushEndpoints(): PushEndpointDao
     abstract fun ownRelays(): OwnRelayDao
     abstract fun ownState(): OwnStateDao
+    abstract fun pseudonymDevices(): PseudonymDeviceDao
 
     companion object {
         fun create(context: Context): AppDatabase =
@@ -207,6 +223,7 @@ abstract class AppDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
                     MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
+                    MIGRATION_PSEUDONYM_DEVICES,
                 )
                 .build()
     }

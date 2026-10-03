@@ -688,3 +688,19 @@ data class OwnPendingEntity(
     /** Wann er hier ankam (eigene Uhr). */
     val createdAt: Long,
 )
+
+/**
+ * Mehrgeräte Phase 7: Zustellschlüssel eines Pseudonyms ([pseudonym]) je eigenem Gerät – [deliveryKey] gehört dem Gerät
+ * [deviceKey]. Andere eigene Geräte mit demselben Pseudonym reichen einander darüber weiter, was an P ging bzw. von P kam
+ * (Payload.PseudonymSync). Nur der Zustellschlüssel dieses Geräts hat einen privaten Teil ([sealedPrivateKey], mit dem
+ * Keystore versiegelt) – er verlässt das Gerät nie; die übrigen kennt es nur öffentlich. Außerhalb der eigenen Geräte ist
+ * keiner bekannt, und nichts davon geht beim Koppeln oder im Backup mit.
+ */
+@Entity(tableName = "pseudonym_devices", primaryKeys = ["pseudonym", "deliveryKey"], indices = [Index("deliveryKey")])
+data class PseudonymDeviceEntity(
+    val pseudonym: String,
+    val deliveryKey: String,
+    val deviceKey: String,
+    val sealedPrivateKey: ByteArray? = null,
+    val addedAt: Long,
+)

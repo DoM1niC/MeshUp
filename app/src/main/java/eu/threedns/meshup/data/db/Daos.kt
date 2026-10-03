@@ -195,6 +195,10 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun get(id: String): ConversationEntity?
 
+    /** Mehrgeräte Phase 7: die anonyme Gruppe mit Pseudonym [key] als eigener Identität. */
+    @Query("SELECT * FROM conversations WHERE selfKey = :key LIMIT 1")
+    suspend fun getBySelfKey(key: String): ConversationEntity?
+
     @Query("SELECT * FROM conversations WHERE id = :id")
     fun observe(id: String): Flow<ConversationEntity?>
 
@@ -400,6 +404,10 @@ interface MessageDao {
 
     @Query("UPDATE messages SET status = :status WHERE id = :id")
     suspend fun setStatus(id: String, status: Int)
+
+    /** Mehrgeräte Phase 7: Kopie einer Rundnachricht ihrem Original [broadcastId] zuordnen (von einem anderen eigenen Gerät). */
+    @Query("UPDATE messages SET broadcastId = :broadcastId WHERE id = :id")
+    suspend fun setBroadcastId(id: String, broadcastId: String)
 
     @Query("UPDATE messages SET played = 1 WHERE id = :id")
     suspend fun markPlayed(id: String)
@@ -1393,6 +1401,10 @@ interface OwnStateDao {
     @Query("SELECT at FROM own_clocks WHERE item = :item")
     suspend fun clock(item: String): Long?
 
+    /** Mehrgeräte Phase 7: alle Uhren, deren Name mit [prefix] beginnt (etwa die Einträge einer Gruppe). */
+    @Query("SELECT * FROM own_clocks WHERE substr(item, 1, length(:prefix)) = :prefix")
+    suspend fun clocksWithPrefix(prefix: String): List<OwnClockEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun setClocks(clocks: List<OwnClockEntity>)
 
@@ -1410,4 +1422,23 @@ interface OwnStateDao {
 
     @Query("SELECT COUNT(*) FROM own_pending")
     suspend fun pendingCount(): Int
+}
+
+/** Mehrgeräte Phase 7: Zustellschlüssel der Pseudonyme je eigenem Gerät (siehe [PseudonymDeviceEntity]). */
+@Dao
+interface PseudonymDeviceDao {
+    @Query("SELECT * FROM pseudonym_devices")
+    suspend fun all(): List<PseudonymDeviceEntity>
+
+    @Query("SELECT * FROM pseudonym_devices WHERE pseudonym = :pseudonym")
+    suspend fun of(pseudonym: String): List<PseudonymDeviceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(rows: List<PseudonymDeviceEntity>)
+
+    @Query("DELETE FROM pseudonym_devices WHERE pseudonym = :pseudonym AND deliveryKey = :deliveryKey")
+    suspend fun delete(pseudonym: String, deliveryKey: String)
+
+    @Query("DELETE FROM pseudonym_devices WHERE pseudonym = :pseudonym")
+    suspend fun deleteAll(pseudonym: String)
 }

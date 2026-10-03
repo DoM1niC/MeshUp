@@ -84,7 +84,8 @@ object PairingArchive {
 
     /**
      * Bereinigung des Schnappschusses vor dem Senden. Was nur zu diesem Gerät gehört oder sich nicht übertragen lässt,
-     * bleibt hier: Pseudonyme und ihre anonymen Gruppen, Umschläge und Quittungsgeheimnisse (an die Schlüssel dieses
+     * bleibt hier: Pseudonyme und ihre anonymen Gruppen (samt Zustellschlüsseln; sie gehen später nur über eine direkte
+     * Verbindung an die eigenen Geräte, Phase 7), Umschläge und Quittungsgeheimnisse (an die Schlüssel dieses
      * Geräts gebunden), geplante Nachrichten (Wecker hier – sonst gingen sie doppelt raus), Notrufe, Status (24 Stunden;
      * neue gleichen sich ab Phase 4 ab), Entwürfe und Sterne. Eigene Live-Standorte teilt weiter dieses Gerät. Abgleich-Zustand
      * noch fehlender Nachrichten (own_pending) gehört zu diesem Gerät; die logischen Uhren (own_clocks) kommen mit – das neue
@@ -97,6 +98,7 @@ object PairingArchive {
         "DELETE FROM pins WHERE conversationId IN (SELECT id FROM conversations WHERE selfKey IS NOT NULL)",
         "DELETE FROM conversations WHERE selfKey IS NOT NULL",
         "DELETE FROM identities",
+        "DELETE FROM pseudonym_devices",
         "DELETE FROM envelopes",
         "DELETE FROM tombstones",
         "DELETE FROM scheduled_messages",
