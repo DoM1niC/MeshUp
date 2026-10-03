@@ -297,6 +297,7 @@ function demoHandler(calls = null, sos = null) {
       msg('a1', { sender: 'Lucas Brandt', senderKey: 'aa11', text: 'Hast du die neue Version schon?', time: now - 50 * min }),
       msg('a2', { outgoing: true, sender: 'Du', text: 'Ja, läuft super. Am Computer jetzt auch 😎', time: now - 45 * min }),
       msg('a3', { outgoing: true, sender: 'Du', text: 'Bis morgen!', time: now - 42 * min }),
+      msg('a4', { sender: 'Lucas Brandt', senderKey: 'aa11', kind: 3, voice: { ms: 4200, waveform: null, played: true, radio: true }, time: now - 41 * min }),
     ],
   };
   return (req) => {

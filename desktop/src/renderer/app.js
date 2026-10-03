@@ -855,6 +855,8 @@ function voiceEl(m) {
     h('div', { class: 'wave-bars fill' }, waveBarEls(levels)),
     h('span', { class: 'knob' }),
   );
+  // Funkspruch (Funkgerät am Handy): wie eine Sprachnachricht, mit Kennzeichen.
+  const radio = m.voice?.radio ? h('span', { class: 'radio-badge' }, t('radio_message')) : null;
   const btn = h('button', { class: 'play', title: t('play') }, icon('play'));
   const speed = h('button', { class: 'speed', title: t('playback_speed') }, speedLabel(S.voiceSpeed));
   const unplayed = !m.outgoing && m.voice && m.voice.played === false;
@@ -862,7 +864,7 @@ function voiceEl(m) {
     'div',
     { class: `voice${unplayed ? ' unplayed' : ''}`, 'data-voice-id': m.id, 'data-ms': String(m.voice?.ms || 0) },
     btn,
-    h('div', { class: 'v-main' }, wave, h('div', { class: 'v-foot' }, h('span', { class: 'dur' }, duration(m.voice?.ms)), speed)),
+    h('div', { class: 'v-main' }, wave, h('div', { class: 'v-foot' }, h('span', { class: 'dur' }, duration(m.voice?.ms)), radio, speed)),
   );
   btn.onclick = () => toggleVoice(m);
   speed.onclick = (e) => {
@@ -1566,6 +1568,7 @@ function stopTyping() {
 
 function replyText(m) {
   if (m.kind === KIND.IMAGE) return `📷 ${m.text || t('photo')}`;
+  if (m.kind === KIND.VOICE && m.voice?.radio) return `📻 ${t('radio_message')}`;
   if (m.kind === KIND.VOICE) return `🎤 ${t('voice_message', { duration: duration(m.voice?.ms) })}`;
   if (m.kind === KIND.LOCATION) return `📍 ${t('location')}`;
   if (m.kind === KIND.FILE) return `📎 ${m.file?.name || t('file')}`;

@@ -577,7 +577,7 @@ internal class DesktopApi(
             "viewOnce" to viewOnce?.let { obj("kind" to it.name.lowercase(Locale.ROOT), "opened" to (m.viewedAt > 0), "ms" to m.mediaDuration) },
             "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null && viewOnce == null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
             "voice" to if (m.kind == MessageKind.VOICE && viewOnce == null) {
-                obj("ms" to m.mediaDuration, "waveform" to m.waveform?.let(::b64), "played" to m.played)
+                obj("ms" to m.mediaDuration, "waveform" to m.waveform?.let(::b64), "played" to m.played, "radio" to m.radio)
             } else {
                 null
             },
