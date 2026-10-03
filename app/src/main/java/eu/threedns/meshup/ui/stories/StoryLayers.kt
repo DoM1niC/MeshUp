@@ -12,6 +12,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
+ * Ein Schritt einer Ebenen-Geste: Schwerpunkt der Finger vorher ([from]) und jetzt ([to]), Abstand mal [zoom],
+ * Winkel plus [rotation] Grad; [anchored]: ein Finger liegt auf der Ebene (siehe [StoryLayers.transform]).
+ */
+data class LayerMotion(val from: Offset, val to: Offset, val zoom: Float, val rotation: Float, val anchored: Boolean)
+
+/**
  * Geometrie der Text- und Emoji-Ebenen im Status-Editor, ohne Android – für Tests. „Bildschirm“ heißt hier: Pixel der
  * ganzen Editorfläche, auf der die Geste liegt; „Bild“: 0..1 relativ zum Foto bzw. Video wie in [StoryOverlay].
  *
@@ -77,6 +83,19 @@ object StoryLayers {
         val image = frame.toImage(moved)
         return o.copy(x = image.x.coerceIn(0f, 1f), y = image.y.coerceIn(0f, 1f), scale = scale, rotation = o.rotation + rotation)
     }
+
+    /**
+     * Zwei Schritte einer Geste als einer: erst [first], dann [second]. Ein Schritt bildet p auf
+     * to + zoom · R(rotation) · (p − from) ab; hintereinander ist das wieder einer – mit dem Ausgangspunkt des ersten,
+     * dem Produkt der Faktoren und der Summe der Winkel.
+     */
+    fun chain(first: LayerMotion, second: LayerMotion): LayerMotion = LayerMotion(
+        from = first.from,
+        to = second.to + rotate(first.to - second.from, second.rotation) * second.zoom,
+        zoom = first.zoom * second.zoom,
+        rotation = first.rotation + second.rotation,
+        anchored = second.anchored,
+    )
 
     /** Ergebnis des Einrastens: die Ebene und was gerade eingerastet ist (Hilfslinie senkrecht bzw. waagerecht, Winkel). */
     data class Snapped(val overlay: StoryOverlay, val centerX: Boolean, val centerY: Boolean, val angle: Boolean)

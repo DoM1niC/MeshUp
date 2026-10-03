@@ -167,6 +167,21 @@ class StoryLayersTest {
     }
 
     @Test
+    fun `Schritte hintereinander ergeben einen – auch über einen Fingerwechsel`() {
+        val o = layer(x = 0.3f, y = 0.4f, scale = 1.2f, rotation = 10f)
+        val first = LayerMotion(Offset(300f, 900f), Offset(320f, 890f), 1.1f, 5f, anchored = true)
+        // Zweiter Finger kommt dazu: der Schwerpunkt springt, der zweite Schritt beginnt woanders.
+        val second = LayerMotion(Offset(450f, 1000f), Offset(460f, 1030f), 1.3f, -12f, anchored = true)
+        fun apply(o: StoryOverlay, m: LayerMotion) = StoryLayers.transform(o, frame, m.from, m.to, m.zoom, m.rotation, m.anchored)
+        val stepwise = apply(apply(o, first), second)
+        val chained = apply(o, StoryLayers.chain(first, second))
+        assertNear(stepwise.x, chained.x)
+        assertNear(stepwise.y, chained.y)
+        assertNear(stepwise.scale, chained.scale)
+        assertNear(stepwise.rotation, chained.rotation)
+    }
+
+    @Test
     fun `die Mitte bleibt im Bild`() {
         val far = StoryLayers.transform(layer(), frame, Offset(500f, 1000f), Offset(3000f, -500f), 1f, 0f, anchored = true)
         assertNear(1f, far.x)

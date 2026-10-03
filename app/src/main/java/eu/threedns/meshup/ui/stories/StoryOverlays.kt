@@ -156,12 +156,6 @@ fun renderVideoOverlay(aspect: Float, overlays: List<StoryOverlay>, strokes: Lis
 }
 
 /**
- * Ein Schritt einer Ebenen-Geste: Schwerpunkt der Finger vorher ([from]) und jetzt ([to]), Abstand mal [zoom],
- * Winkel plus [rotation] Grad; [anchored]: ein Finger liegt auf der Ebene (siehe [StoryLayers.transform]).
- */
-data class LayerMotion(val from: Offset, val to: Offset, val zoom: Float, val rotation: Float, val anchored: Boolean)
-
-/**
  * Gesten für Text- und Emoji-Ebenen auf der ganzen Editorfläche, wie bei Instagram und WhatsApp: Der erste Finger
  * auf einer Ebene wählt sie ([onPress]), der zweite darf irgendwo liegen – zwei Finger verschieben, vergrößern und
  * drehen sie, einer zieht sie. Liegt der erste Finger daneben, macht erst ein zweiter daraus eine Geste: auf der
@@ -195,6 +189,9 @@ suspend fun PointerInputScope.detectLayerGestures(
         var zoom = 1f
         var rotation = 0f
         var pan = Offset.Zero
+        // Bewegung bis zur Berührungstoleranz, als ein Schritt gesammelt: Beim Überschreiten kommt sie auf einmal
+        // hinzu – so bleibt die Ebene genau unter dem Finger, statt um die Toleranz hinterherzuhinken.
+        var pending: LayerMotion? = null
         while (true) {
             val event = awaitPointerEvent(if (target != null) PointerEventPass.Initial else PointerEventPass.Main)
             fingers = maxOf(fingers, event.changes.count { it.pressed })
@@ -215,22 +212,24 @@ suspend fun PointerInputScope.detectLayerGestures(
             val stepZoom = event.calculateZoom()
             val stepRotation = event.calculateRotation()
             val stepPan = event.calculatePan()
+            val from = event.calculateCentroid(useCurrent = false)
+            val to = event.calculateCentroid(useCurrent = true)
+            val step = if (from.isSpecified && to.isSpecified) LayerMotion(from, to, stepZoom, stepRotation, anchored) else null
             if (!moved) {
                 // Erst ab der Berührungstoleranz – sonst wäre jedes Antippen schon ein kleines Verschieben.
                 zoom *= stepZoom
                 rotation += stepRotation
                 pan += stepPan
+                if (step != null) pending = pending?.let { StoryLayers.chain(it, step) } ?: step
                 val span = event.calculateCentroidSize(useCurrent = false)
                 val slop = viewConfiguration.touchSlop
                 if (abs(1 - zoom) * span > slop || abs(rotation * PI.toFloat() * span / 180f) > slop || pan.getDistance() > slop) {
                     moved = true
                     onStart(target)
+                    pending?.let { onGesture(it.copy(anchored = anchored)) }
                 }
-            }
-            if (moved && (stepZoom != 1f || stepRotation != 0f || stepPan != Offset.Zero)) {
-                val from = event.calculateCentroid(useCurrent = false)
-                val to = event.calculateCentroid(useCurrent = true)
-                if (from.isSpecified && to.isSpecified) onGesture(LayerMotion(from, to, stepZoom, stepRotation, anchored))
+            } else if (step != null && (stepZoom != 1f || stepRotation != 0f || stepPan != Offset.Zero)) {
+                onGesture(step)
             }
             event.changes.forEach { it.consume() }
             if (event.changes.none { it.pressed }) break
