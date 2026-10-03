@@ -8,7 +8,7 @@ import eu.threedns.meshup.MeshUpApp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Aktionen aus Benachrichtigungen: Antworten, Gelesen, Weggewischt, Anruf ablehnen/auflegen. */
+/** Aktionen aus Benachrichtigungen: Antworten, Gelesen, Weggewischt, Anruf ablehnen/auflegen, Vorbereiten abbrechen. */
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val container = (context.applicationContext as MeshUpApp).container
@@ -19,6 +19,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
             }
             ACTION_HANG_UP -> {
                 container.calls.hangUp()
+                return
+            }
+            // „Abbrechen“ beim Vorbereiten: Videos und Dateien bleiben als „nicht gesendet“ im Chat.
+            ACTION_CANCEL_PREPARATION -> {
+                container.mediaPrep.cancelAll()
                 return
             }
             ACTION_DISMISSED -> {
@@ -67,6 +72,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_DECLINE_CALL = "eu.threedns.meshup.DECLINE_CALL"
         const val ACTION_HANG_UP = "eu.threedns.meshup.HANG_UP"
         const val ACTION_DISMISSED = "eu.threedns.meshup.NOTIFICATION_DISMISSED"
+        const val ACTION_CANCEL_PREPARATION = "eu.threedns.meshup.CANCEL_PREPARATION"
     }
 }
 

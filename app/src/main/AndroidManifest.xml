@@ -35,8 +35,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <!-- Große Backups: Vordergrunddienst statt Hintergrund-Job mit ~10-Minuten-Grenze (BackupService). -->
+    <!-- Große Backups: Vordergrunddienst statt Hintergrund-Job mit ~10-Minuten-Grenze (BackupService);
+         bis Android 14 auch Videos umwandeln (MediaPreparationService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Videos umwandeln und große Dateien vorbereiten ab Android 15 (MediaPreparationService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- App-Sperre: Fingerabdruck/Gesicht über den System-Dialog -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -329,6 +332,13 @@
             android:name=".backup.BackupService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Videos umwandeln und große Dateien zum Senden vorbereiten, ohne dass Android die App beendet:
+             ab Android 15 „mediaProcessing“, davor „dataSync“ (beide ab Android 15 mit Zeitlimit). -->
+        <service
+            android:name=".files.MediaPreparationService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync" />
 
         <!-- Update in der App: Status der Installation und Nachlauf nach dem Update. -->
         <receiver

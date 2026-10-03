@@ -36,7 +36,9 @@ import eu.threedns.meshup.data.db.RequestState
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaExport
+import eu.threedns.meshup.files.MediaPreparation
 import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.GroupMember
@@ -47,6 +49,7 @@ import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PayloadBudget
 import eu.threedns.meshup.mesh.protocol.ProtocolException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.Flow
@@ -66,6 +69,8 @@ class ChatRepository(
     private val outbox: Outbox,
     private val compressor: MediaCompressor,
     private val export: MediaExport,
+    /** Videos umwandeln und Dateien vorbereiten unter einem Vordergrunddienst, mit Fortschritt und „Abbrechen“. */
+    val preparation: MediaPreparation,
     private val transfers: () -> FileTransfers,
 ) {
     val myKey: String = identities.mainKey
@@ -446,7 +451,8 @@ class ChatRepository(
 
     /**
      * Foto senden; [viewOnce] = „Einmal ansehen“ (ohne Bildunterschrift, nie im Album, ohne Kameradaten).
-     * Scheitert schon das Vorbereiten, bleibt es als fehlgeschlagene Nachricht stehen ([keepUnsent]).
+     * Scheitert schon das Vorbereiten oder wird es abgebrochen (Album abgebrochen), bleibt es als fehlgeschlagene
+     * Nachricht stehen ([keepUnsent]).
      */
     suspend fun sendImage(
         conversationId: String,
@@ -462,12 +468,12 @@ class ChatRepository(
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
             sendImageNow(conversationId, uri, caption, replyTo, quality, album, timestamp, viewOnce, id)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } catch (e: Exception) {
             val text = caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)?.takeIf { !viewOnce }
-            keepUnsent(id, conversationId, MessageKind.IMAGE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, null, e) { m ->
-                sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, viewOnce, m.id)
+            withContext(NonCancellable) {
+                keepUnsent(id, conversationId, MessageKind.IMAGE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, null, e) { m ->
+                    sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, viewOnce, m.id)
+                }
             }
             throw e
         }
@@ -648,7 +654,8 @@ class ChatRepository(
 
     /**
      * Große Datei (Dokument, Video, Original-Foto) P2P senden: verschlüsseln, in
-     * Blöcke teilen, nur das Manifest geht per Umschlag. [onProgress] 0..1.
+     * Blöcke teilen, nur das Manifest geht per Umschlag. [onProgress] 0..1. Das Vorbereiten läuft unter dem
+     * Vordergrunddienst ([MediaPreparation]); abgebrochen bleibt die Datei als „nicht gesendet“ stehen.
      */
     suspend fun sendFile(
         conversationId: String,
@@ -670,12 +677,17 @@ class ChatRepository(
         }
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
-            sendFileNow(conversationId, uri, caption, replyTo, nameOverride, mimeOverride, album, timestamp, viewOnce, id, onProgress)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
+            preparation.item(PreparationProgress.kindOf(mimeOverride ?: compressor.mimeOf(uri)), conversationId) { report ->
+                sendFileNow(conversationId, uri, caption, replyTo, nameOverride, mimeOverride, album, timestamp, viewOnce, id) {
+                    onProgress(it)
+                    report(it)
+                }
+            }
         } catch (e: Exception) {
-            keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, mimeOverride, e) { m ->
-                sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, viewOnce, m.id)
+            withContext(NonCancellable) {
+                keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, mimeOverride, e) { m ->
+                    sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, viewOnce, m.id)
+                }
             }
             throw e
         }
@@ -711,18 +723,25 @@ class ChatRepository(
             height = video?.height ?: thumb?.second?.second ?: 0,
             durationMs = video?.durationMs?.toInt() ?: 0,
         )
-        val thumbPath = thumb?.first?.takeIf { !viewOnce }?.let { media.saveThumbnail(id, it) }
-        return sendFileMessage(
-            conv,
-            id,
-            offer,
-            caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce },
-            thumbPath,
-            replyTo,
-            album = album.takeIf { !viewOnce },
-            timestamp = timestamp,
-            viewOnce = viewOnce,
-        )
+        try {
+            val thumbPath = thumb?.first?.takeIf { !viewOnce }?.let { media.saveThumbnail(id, it) }
+            return sendFileMessage(
+                conv,
+                id,
+                offer,
+                caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce },
+                thumbPath,
+                replyTo,
+                album = album.takeIf { !viewOnce },
+                timestamp = timestamp,
+                viewOnce = viewOnce,
+            )
+        } catch (e: Exception) {
+            // Nicht gesendet (auch abgebrochen): die eben verschlüsselte Datei nicht liegen lassen – hängt sie schon
+            // an der Nachricht, bleibt sie.
+            withContext(NonCancellable) { deleteUnreferencedFiles(listOf(offer.fileId.toHex())) }
+            throw e
+        }
     }
 
     /**
@@ -744,7 +763,11 @@ class ChatRepository(
         return "${prefix}_$stamp" + (ext?.let { ".$it" } ?: "")
     }
 
-    /** Video in der gewählten Stufe umkodieren (Bildrate bleibt) und P2P senden. */
+    /**
+     * Video in der gewählten Stufe umkodieren (Bildrate bleibt) und P2P senden – unter dem Vordergrunddienst
+     * ([MediaPreparation]), damit Android die App dabei nicht beendet. Scheitert es oder wird es abgebrochen
+     * (✕ im Chat, „Abbrechen“ in der Benachrichtigung), bleibt es als „nicht gesendet“ stehen ([keepUnsent]).
+     */
     suspend fun sendVideo(
         conversationId: String,
         uri: Uri,
@@ -772,17 +795,20 @@ class ChatRepository(
         }
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
-            sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, onProgress)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
+            preparation.item(PreparationProgress.Kind.VIDEO, conversationId) { report ->
+                sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, onProgress, report)
+            }
         } catch (e: Exception) {
-            keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e) { m ->
-                sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id)
+            withContext(NonCancellable) {
+                keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e) { m ->
+                    sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id)
+                }
             }
             throw e
         }
     }
 
+    /** [report]: Fortschritt des ganzen Videos für die Benachrichtigung – Umwandeln zählt fast alles, Verschlüsseln den Rest. */
     private suspend fun sendVideoNow(
         conversationId: String,
         uri: Uri,
@@ -794,35 +820,47 @@ class ChatRepository(
         viewOnce: Boolean,
         id: String,
         onProgress: (String, Float) -> Unit,
+        report: (Float) -> Unit,
     ): String? {
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) }
         val plan = info?.let { VideoPresets.plan(it, quality) }
         val preparing = Strings.get(R.string.data_progress_preparing)
         if (info == null || plan == null || !plan.transcode) {
-            return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id) { onProgress(preparing, it) }
+            return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id) {
+                onProgress(preparing, it)
+                report(it)
+            }
         }
         val compressing = Strings.get(R.string.data_progress_compressing_video)
+        val onCompress = { p: Float ->
+            onProgress(compressing, p)
+            report(p * TRANSCODE_SHARE)
+        }
         val compressed = try {
-            compressor.transcode(uri, info, plan) { onProgress(compressing, it) }
+            compressor.transcode(uri, info, plan, onProgress = onCompress)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w("ChatRepository", "Hardware-Decoder gescheitert, versuche Software-Decoder: ${e.message}")
             try {
-                compressor.transcode(uri, info, plan, softwareDecoder = true) { onProgress(compressing, it) }
+                compressor.transcode(uri, info, plan, softwareDecoder = true, onProgress = onCompress)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Das Gerät kann das Format weder per Hardware noch per Software umkodieren: Original senden.
                 android.util.Log.w("ChatRepository", "Komprimieren fehlgeschlagen, sende Original", e)
                 val original = Strings.get(R.string.data_progress_compress_failed)
-                return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id) { onProgress(original, it) }
+                return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id) {
+                    onProgress(original, it)
+                    report(it)
+                }
             }
         }
         try {
             val base = friendlyName(compressor.nameOf(uri), "video/mp4").substringBeforeLast('.')
             return sendFileNow(conversationId, Uri.fromFile(compressed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id) {
                 onProgress(preparing, it)
+                report(TRANSCODE_SHARE + it * (1 - TRANSCODE_SHARE))
             }
         } finally {
             compressed.delete()
@@ -963,10 +1001,46 @@ class ChatRepository(
     /** Platzhalter einer nicht vorbereiteten Nachricht mit dieser ID ([isUnsent]), der der echten Platz macht. */
     private suspend fun unsentRow(id: String): MessageEntity? = messages.get(id)?.takeIf { isUnsent(it) }
 
+    /** Lässt sich die nicht gesendete Nachricht [id] noch einmal vorbereiten (Quelle gemerkt)? Dann deren Datei behalten. */
+    fun canResend(id: String): Boolean = unsent[id]?.gone == false
+
+    /** Wie ein Teil eines abgebrochenen Albums gesendet würde ([keepUnsentPart]). */
+    enum class PartKind { IMAGE, VIDEO, FILE }
+
     /**
-     * Vorbereiten gescheitert: als fehlgeschlagene Nachricht stehen lassen – an ihrem Platz im Album, mit
-     * Vorschaubild, soweit es sich noch lesen lässt –, damit man sie wie jede andere erneut senden oder löschen
-     * kann. [again] sendet sie neu (gleiche ID und Zeit), die Empfänger haben davon nie etwas gesehen. Bei
+     * Album abgebrochen (✕ im Chat, „Abbrechen“ in der Benachrichtigung): Teile, die noch nicht dran waren, bleiben
+     * als „nicht gesendet“ an ihrem Platz – „Erneut senden“ vervollständigt das Album. Liefert die ID des Platzhalters.
+     */
+    suspend fun keepUnsentPart(
+        conversationId: String,
+        uri: Uri,
+        kind: PartKind,
+        quality: MediaQuality,
+        caption: String?,
+        replyTo: String?,
+        album: AlbumInfo?,
+        timestamp: Long?,
+        nameOverride: String? = null,
+        mimeOverride: String? = null,
+    ): String {
+        val id = UUID.randomUUID().toString()
+        val text = caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)
+        val messageKind = if (kind == PartKind.IMAGE) MessageKind.IMAGE else MessageKind.FILE
+        val mime = mimeOverride ?: if (kind == PartKind.VIDEO) "video/*" else null
+        keepUnsent(id, conversationId, messageKind, text, replyTo, album, timestamp, false, uri, mime, eu.threedns.meshup.files.PreparationCancelledException()) { m ->
+            when (kind) {
+                PartKind.IMAGE -> sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, false, m.id)
+                PartKind.VIDEO -> sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, false, m.id)
+                PartKind.FILE -> sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, false, m.id)
+            }
+        }
+        return id
+    }
+
+    /**
+     * Vorbereiten gescheitert oder abgebrochen: als fehlgeschlagene Nachricht stehen lassen – an ihrem Platz im
+     * Album, mit Vorschaubild, soweit es sich noch lesen lässt –, damit man sie wie jede andere erneut senden oder
+     * löschen kann. [again] sendet sie neu (gleiche ID und Zeit), die Empfänger haben davon nie etwas gesehen. Bei
      * Fehlern, die ein neuer Versuch nicht behebt (zu groß, als Pseudonym nicht erlaubt), gibt es keinen Platzhalter.
      */
     private suspend fun keepUnsent(
@@ -983,14 +1057,22 @@ class ChatRepository(
         error: Exception,
         again: suspend (MessageEntity) -> String?,
     ) {
-        if (error is IllegalStateException || error is eu.threedns.meshup.files.FileTooLargeException) return
+        // Abbrechen ist auch eine IllegalStateException (CancellationException) – das behebt ein neuer Versuch sehr wohl.
+        val cancelled = error is kotlinx.coroutines.CancellationException || error is eu.threedns.meshup.files.PreparationCancelledException
+        if (!cancelled && (error is IllegalStateException || error is eu.threedns.meshup.files.FileTooLargeException)) return
         val conv = conversations.get(conversationId) ?: return
-        android.util.Log.w("ChatRepository", "Vorbereiten von $id gescheitert – bleibt als „nicht gesendet“ stehen", error)
-        unsent[id] = Unsent(uri, again)
         val existing = messages.get(id)
+        // Erst nach dem Versiegeln abgebrochen: Die Nachricht ist schon unterwegs.
+        if (existing != null && !isUnsent(existing)) return
+        if (cancelled) {
+            android.util.Log.i("ChatRepository", "Vorbereiten von $id abgebrochen – bleibt als „nicht gesendet“ stehen")
+        } else {
+            android.util.Log.w("ChatRepository", "Vorbereiten von $id gescheitert – bleibt als „nicht gesendet“ stehen", error)
+        }
+        unsent[id] = Unsent(uri, again)
         if (existing != null) {
             // Auch der neue Versuch scheiterte: Der Platzhalter bleibt, wieder mit Ausrufezeichen statt Uhr.
-            if (isUnsent(existing)) messages.setStatus(id, MessageStatus.FAILED)
+            messages.setStatus(id, MessageStatus.FAILED)
             return
         }
         // „Einmal ansehen“ ohne Vorschaubild – auch hier nicht.
@@ -2483,6 +2565,12 @@ class ChatRepository(
 
         /** Live-Standort-Updates sind nach einer Stunde wertlos. */
         private const val LIVE_UPDATE_TTL_MS = 3600_000L
+
+        /**
+         * Anteil des Umwandelns am Vorbereiten eines Videos (für den Fortschritt in der Benachrichtigung): Ein 2-min-Video
+         * in 1080p braucht zum Umwandeln Minuten, zum Verschlüsseln des Ergebnisses (~35 MB) nur Sekunden.
+         */
+        private const val TRANSCODE_SHARE = 0.95f
 
         private val FORWARDABLE = setOf(
             MessageKind.TEXT,

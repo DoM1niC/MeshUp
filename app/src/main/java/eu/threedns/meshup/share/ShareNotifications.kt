@@ -8,7 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -17,34 +16,14 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.util.Strings
 
 /**
- * Fortschritt beim Teilen an mehrere Chats ([ShareSender]) im leisen Kanal „Senden im Hintergrund“: Die teilende
- * App ist dann schon wieder vorn, ein Toast am Anfang allein sagte nichts darüber, ob Komprimieren und Senden noch
- * laufen oder fertig sind. „Wird an 3 Chats gesendet … 2 von 6“, danach kurz „An 3 Chats gesendet“ – oder, was
- * nicht ging, bis man es antippt.
+ * Ergebnis beim Teilen an mehrere Chats ([ShareSender]) im leisen Kanal „Senden im Hintergrund“: Die teilende App
+ * ist dann schon wieder vorn, ein Toast allein sagte nichts darüber, ob alles angekommen ist. Kurz „An 3 Chats
+ * gesendet“ – oder, was nicht ging, bis man es antippt. Den Fortschritt davor („Wird an 3 Chats gesendet … 2 von 6“)
+ * zeigt die Benachrichtigung des Vorbereitens (eu.threedns.meshup.files.MediaPreparation) mit Vordergrunddienst –
+ * eine statt zwei.
  */
 internal class ShareNotifications(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
-
-    @Volatile
-    private var lastPost = 0L
-
-    /** [done] von [total] Schritten, [step] 0..1 im laufenden (Komprimieren, Verschlüsseln). */
-    fun progress(chats: Int, done: Int, total: Int, step: Float = 0f, force: Boolean = false) {
-        val now = SystemClock.elapsedRealtime()
-        if (!force && now - lastPost < THROTTLE_MS) return
-        lastPost = now
-        val permille = if (total > 0) (((done + step.coerceIn(0f, 1f)) / total) * 1000).toInt().coerceIn(0, 1000) else 0
-        post(
-            builder()
-                .setContentTitle(Strings.plural(R.plurals.share_sending_to_chats, chats, chats))
-                .setContentText(Strings.get(R.string.sharesend_progress, (done + 1).coerceAtMost(total), total))
-                .setProgress(1000, permille, total == 0)
-                .setOngoing(true)
-                // Endet der Prozess mittendrin, soll kein Fortschritt stehen bleiben.
-                .setTimeoutAfter(PROGRESS_TIMEOUT_MS)
-                .build(),
-        )
-    }
 
     /** Fertig: kurz bestätigen, oder sagen, was nicht ging ([failed] > 0, [message] wie im Toast bisher). */
     fun finished(chats: Int, failed: Int, message: String?) {
@@ -107,8 +86,6 @@ internal class ShareNotifications(private val context: Context) {
         private const val ID = 0x73686172 // „shar“
         private const val GROUP = "eu.threedns.meshup.SHARE"
         private const val BRAND_COLOR = 0xFF0078D4.toInt()
-        private const val THROTTLE_MS = 500L
-        private const val PROGRESS_TIMEOUT_MS = 30 * 60_000L
         private const val DONE_VISIBLE_MS = 4_000L
     }
 }

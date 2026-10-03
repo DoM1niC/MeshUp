@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -165,7 +166,8 @@ class FileTransfers(
 
     /**
      * Verschlüsselt und zerlegt eine Datei in den eigenen Speicher und liefert das Manifest.
-     * [size] darf grob sein (für die Blockgröße); gezählt wird beim Lesen.
+     * [size] darf grob sein (für die Blockgröße); gezählt wird beim Lesen. Abbrechbar (je Block geprüft) –
+     * abgebrochen bleibt nichts liegen.
      */
     suspend fun prepareOutgoing(
         input: InputStream,
@@ -189,6 +191,8 @@ class FileTransfers(
                 input.use { inp ->
                     val buffer = ByteArray(chunkSize)
                     while (true) {
+                        // „Abbrechen“ (Benachrichtigung, ✕ im Chat) wirkt sofort, nicht erst nach der ganzen Datei.
+                        ensureActive()
                         var read = 0
                         while (read < chunkSize) {
                             val n = inp.read(buffer, read, chunkSize - read)
@@ -217,26 +221,32 @@ class FileTransfers(
             throw IOException(Strings.get(R.string.files_error_empty))
         }
         val bits = BitSet(index).apply { set(0, index) }
-        dao.insert(
-            FileEntity(
-                fileId = idHex,
-                messageId = messageId,
-                name = name,
-                mime = mime,
-                size = total,
-                chunkSize = chunkSize,
-                chunkCount = index,
-                key = key,
-                hashes = hashes.toByteArray(),
-                have = bits.toByteArray(),
-                haveCount = index,
-                path = target.absolutePath,
-                complete = true,
-                wanted = false,
-                own = true,
-                createdAt = System.currentTimeMillis(),
-            ),
-        )
+        try {
+            dao.insert(
+                FileEntity(
+                    fileId = idHex,
+                    messageId = messageId,
+                    name = name,
+                    mime = mime,
+                    size = total,
+                    chunkSize = chunkSize,
+                    chunkCount = index,
+                    key = key,
+                    hashes = hashes.toByteArray(),
+                    have = bits.toByteArray(),
+                    haveCount = index,
+                    path = target.absolutePath,
+                    complete = true,
+                    wanted = false,
+                    own = true,
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+        } catch (e: Exception) {
+            // Auch abgebrochen: keine Datei ohne Eintrag liegen lassen.
+            target.delete()
+            throw e
+        }
         FileOffer(fileId, name, mime, total, chunkSize, key, hashes.toByteArray())
     }
 

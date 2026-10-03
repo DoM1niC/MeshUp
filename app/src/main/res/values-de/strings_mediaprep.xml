@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Videos umwandeln und große Dateien vorbereiten: Vordergrunddienst mit Fortschritt -->
+    <string name="mediaprep_channel">Medien vorbereiten</string>
+    <string name="mediaprep_channel_desc">Fortschritt, während Videos umgewandelt und große Dateien zum Senden vorbereitet werden – MeshUp läuft solange weiter</string>
+    <string name="mediaprep_video">Video wird vorbereitet …</string>
+    <string name="mediaprep_photo">Foto wird vorbereitet …</string>
+    <string name="mediaprep_file">Datei wird vorbereitet …</string>
+    <string name="mediaprep_status">Status wird vorbereitet …</string>
+    <string name="mediaprep_media">Medien werden vorbereitet …</string>
+    <plurals name="mediaprep_share">
+        <item quantity="one">Wird an %1$d Chat gesendet …</item>
+        <item quantity="other">Wird an %1$d Chats gesendet …</item>
+    </plurals>
+    <string name="mediaprep_title_percent">%1$s %2$d %%</string>
+    <string name="mediaprep_position">%1$d von %2$d</string>
+    <string name="mediaprep_cancel">Abbrechen</string>
+    <string name="mediaprep_cancelled">Abgebrochen</string>
+</resources>

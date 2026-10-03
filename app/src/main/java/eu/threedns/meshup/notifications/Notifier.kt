@@ -997,6 +997,8 @@ class Notifier(
 
         /** Bitte um den Live-Standort: „Auf dem Handy bestätigen“ (vom Computer) bzw. „nicht geteilt“ (LocationRequestShare). */
         const val ID_LOCATION_REQUEST = 21
+        /** Video umwandeln bzw. große Datei vorbereiten (Vordergrunddienst, eu.threedns.meshup.files.MediaPreparation). */
+        const val ID_MEDIA_PREPARATION = 11
 
         /** Eingehende Notrufe: je Notruf eine eigene Benachrichtigung ab hier (bis 204_095), ihre Zusammenfassungen ab 210_000. */
         const val ID_SOS_ALERT_BASE = 200_000

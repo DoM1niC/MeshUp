@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Teilen an mehrere Chats: Fortschritt im Hintergrund -->
+    <!-- Teilen an mehrere Chats: Ergebnis (den Fortschritt zeigt „Medien vorbereiten“) -->
     <string name="sharesend_channel">Sending in the background</string>
-    <string name="sharesend_channel_desc">Progress while shared content goes to several chats</string>
-    <string name="sharesend_progress">%1$d of %2$d</string>
+    <string name="sharesend_channel_desc">Result when shared content went to several chats</string>
     <plurals name="sharesend_done">
         <item quantity="one">Sent to %1$d chat</item>
         <item quantity="other">Sent to %1$d chats</item>

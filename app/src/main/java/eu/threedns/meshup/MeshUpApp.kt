@@ -41,6 +41,8 @@ class MeshUpApp : Application() {
                 container.controller.onAppForeground()
                 // Automatisches Backup, das im Hintergrund nicht fertig wurde: jetzt im Vordergrund nachholen.
                 container.backups.onAppForeground()
+                // Video wird ohne Vordergrunddienst vorbereitet (Start war verweigert): jetzt nachholen.
+                container.mediaPrep.onAppForeground()
             }
 
             override fun onStop(owner: LifecycleOwner) {

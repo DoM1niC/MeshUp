@@ -147,6 +147,7 @@ object VideoPresets {
 }
 
 class MediaCompressor(private val context: Context) {
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     fun sizeOf(uri: Uri): Long = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -326,8 +327,12 @@ class MediaCompressor(private val context: Context) {
                     }
                     cont.invokeOnCancellation {
                         progressJob?.cancel()
-                        transformer.cancel()
-                        out.delete()
+                        // Der Transformer will seinen eigenen Thread (Main); abgebrochen wird womöglich von woanders
+                        // („Abbrechen“ in der Benachrichtigung, ein abgebrochenes Album).
+                        mainHandler.post {
+                            transformer.cancel()
+                            out.delete()
+                        }
                     }
                 }
             }

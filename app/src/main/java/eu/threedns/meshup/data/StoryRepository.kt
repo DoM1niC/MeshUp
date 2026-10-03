@@ -11,7 +11,9 @@ import eu.threedns.meshup.data.db.StoryKind
 import eu.threedns.meshup.data.db.StoryViewEntity
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
+import eu.threedns.meshup.files.MediaPreparation
 import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.Payload
@@ -40,6 +42,8 @@ class StoryRepository(
     private val outbox: Outbox,
     private val media: MediaFiles,
     private val compressor: MediaCompressor,
+    /** Videostatus umwandeln unter dem Vordergrunddienst, mit Fortschritt und „Abbrechen“. */
+    private val prep: MediaPreparation,
     private val transfers: () -> FileTransfers,
 ) {
     private val stories = db.stories()
@@ -120,18 +124,26 @@ class StoryRepository(
 
     /**
      * Video: auf 720p umkodieren, auf [Stories.MAX_VIDEO_MS] kürzen und [overlay] einbrennen,
-     * dann P2P anbieten. [onProgress] 0..1 beim Umkodieren.
+     * dann P2P anbieten – unter dem Vordergrunddienst ([MediaPreparation]), damit Android die App
+     * dabei nicht beendet. [uploading] 0..1 beim Umkodieren.
      */
     suspend fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?): String? {
         _uploading.value = 0f
         try {
-            return prepareVideo(uri, overlay, caption) { _uploading.value = it }
+            return prep.item(PreparationProgress.Kind.STATUS, null) { report ->
+                prepareVideo(uri, overlay, caption, report) { _uploading.value = it }
+            }
         } finally {
             _uploading.value = null
         }
     }
 
-    private suspend fun prepareVideo(uri: Uri, overlay: Bitmap?, caption: String?, onProgress: (Float) -> Unit): String? {
+    /** [report]: Fortschritt für die Benachrichtigung – Umwandeln fast alles, Verschlüsseln den Rest. */
+    private suspend fun prepareVideo(uri: Uri, overlay: Bitmap?, caption: String?, report: (Float) -> Unit, uploading: (Float) -> Unit): String? {
+        val onProgress = { p: Float ->
+            uploading(p)
+            report(p * 0.95f)
+        }
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) } ?: return null
         val plan = VideoPresets.plan(info, MediaQuality.MEDIUM).copy(transcode = true)
         val clip = if (info.durationMs > Stories.MAX_VIDEO_MS) Stories.MAX_VIDEO_MS else 0L
@@ -149,7 +161,9 @@ class StoryRepository(
             val thumb = withContext(Dispatchers.IO) { compressor.thumbnail(fileUri, "video/mp4") }
             val probed = withContext(Dispatchers.IO) { compressor.probe(fileUri) }
             val input = withContext(Dispatchers.IO) { video.inputStream() }
-            val offer = transfers().prepareOutgoing(input, "Status_$id.mp4", "video/mp4", video.length(), Stories.envelopeTag(id)).copy(
+            val offer = transfers().prepareOutgoing(input, "Status_$id.mp4", "video/mp4", video.length(), Stories.envelopeTag(id)) {
+                report(0.95f + it * 0.05f)
+            }.copy(
                 thumbnail = thumb?.first,
                 width = probed?.width ?: plan.width,
                 height = probed?.height ?: plan.height,

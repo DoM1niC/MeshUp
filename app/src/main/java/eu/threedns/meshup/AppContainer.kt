@@ -123,10 +123,13 @@ class AppContainer(val app: Application) {
     val outbox = Outbox(db, local.device, settings, media, deviceLists) { engineRef }
     val compressor = MediaCompressor(app)
     val mediaExport = MediaExport(app)
+
+    /** Videos umwandeln und große Dateien vorbereiten: Vordergrunddienst mit Fortschritt und „Abbrechen“. */
+    val mediaPrep = eu.threedns.meshup.files.MediaPreparation(app, appScope, settings, db)
     private lateinit var transfersRef: FileTransfers
     private lateinit var radioRef: eu.threedns.meshup.radio.RadioManager
     private lateinit var sosRef: eu.threedns.meshup.sos.SosManager
-    val repository = ChatRepository(db, identities, settings, media, outbox, compressor, mediaExport) { transfersRef }
+    val repository = ChatRepository(db, identities, settings, media, outbox, compressor, mediaExport, mediaPrep) { transfersRef }
 
     /** Linkvorschauen, die beim Senden noch nicht fertig waren, hinterher nachreichen. */
     private val latePreviews = eu.threedns.meshup.data.LatePreviews(repository, settings, appScope)
@@ -134,7 +137,7 @@ class AppContainer(val app: Application) {
     /** App geöffnet? Daraus wird „online“ bei anderen. */
     val presence = AppPresence(settings, appScope)
     /** Status (Stories) von mir und meinen Kontakten. */
-    val stories = StoryRepository(db, settings, identities, outbox, media, compressor) { transfersRef }
+    val stories = StoryRepository(db, settings, identities, outbox, media, compressor, mediaPrep) { transfersRef }
     private val incoming = IncomingHandler(
         db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence, stories,
         radioHeard = { id -> ::radioRef.isInitialized && radioRef.heardLive(id) },
@@ -163,7 +166,7 @@ class AppContainer(val app: Application) {
     val shareInbox = eu.threedns.meshup.share.ShareInbox(app, appScope)
 
     /** Teilen an mehrere Chats auf einmal – läuft im Hintergrund weiter. */
-    val shareSender = eu.threedns.meshup.share.ShareSender(app, repository, settings, shareInbox, appScope)
+    val shareSender = eu.threedns.meshup.share.ShareSender(app, repository, settings, shareInbox, mediaPrep, appScope)
 
     /** Startbildschirm-Widgets: Daten als Flow, gedrosselt aktualisiert bei jeder Änderung. */
     val widgets = eu.threedns.meshup.widget.WidgetSource(app, db, stories, settings, appScope)
