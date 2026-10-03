@@ -30,7 +30,7 @@
     <string name="settings_connections">Connections</string>
     <string name="settings_connections_summary">Wi-Fi, Bluetooth, reachable in the background</string>
     <string name="settings_storage">Storage and data</string>
-    <string name="settings_storage_summary">Mesh relaying, storage for others</string>
+    <string name="settings_storage_summary">Mesh relay, storage for others</string>
     <string name="settings_help">Help</string>
     <string name="settings_help_summary">About MeshUp, version, updates, source code</string>
 
@@ -132,12 +132,13 @@
     <string name="settings_battery_summary">Prevents Android from cutting connections in the background</string>
 
     <!-- Speicher und Daten -->
-    <string name="settings_mesh_relay">Mesh relaying</string>
-    <string name="settings_relay">Relay messages for others</string>
-    <string name="settings_relay_summary">Temporarily store and pass on other people\'s encrypted envelopes — so messages also reach people out of range</string>
-    <string name="settings_relay_storage">Relay storage</string>
+    <string name="settings_mesh_relay">Mesh relay</string>
+    <string name="settings_relay">Pass on messages for others</string>
+    <string name="settings_relay_summary">Your phone keeps encrypted messages of other MeshUp users and passes them on until they arrive – so they also reach people out of range. Nobody can read them, not even you.</string>
+    <string name="settings_relay_storage">Mesh relay storage</string>
     <!-- %1$s = Größe, z. B. „64 MB“ -->
-    <string name="settings_relay_storage_value">Relay storage: %1$s</string>
+    <string name="settings_relay_storage_value">Mesh relay storage: %1$s</string>
+    <string name="settings_relay_storage_hint">The most space messages for others may take up; when it\'s full, the oldest are dropped. MeshUp deletes delivered and expired ones anyway.</string>
     <!-- %1$d = Anzahl Umschläge, %2$s = Größe -->
     <plurals name="settings_relay_usage">
         <item quantity="one">Used: %1$d envelope, %2$s</item>

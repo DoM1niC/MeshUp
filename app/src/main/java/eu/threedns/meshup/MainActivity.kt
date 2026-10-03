@@ -108,6 +108,9 @@ sealed interface AppEvent {
     /** Schnellknöpfe im Widget. */
     data object NewChat : AppEvent
     data object NewStatus : AppEvent
+
+    /** Dienst-Benachrichtigung mit „Nachrichten für andere“ angetippt: „In der Nähe“ mit dem Erklärblatt. */
+    data object RelayInfo : AppEvent
 }
 
 class MainActivity : ComponentActivity() {
@@ -219,6 +222,7 @@ class MainActivity : ComponentActivity() {
             ACTION_SOS -> events.trySend(AppEvent.OpenSos)
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shareKeyOf(intent)?.let { events.trySend(AppEvent.Share(it)) }
             ACTION_NEW_CHAT -> events.trySend(AppEvent.NewChat)
+            ACTION_RELAY_INFO -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.RelayInfo)
             ACTION_NEW_STATUS -> events.trySend(AppEvent.NewStatus)
             // „Aktualisieren“ aus der Update-Benachrichtigung (nicht beim Wiederöffnen aus „Zuletzt verwendet“).
             eu.threedns.meshup.update.AppUpdater.ACTION_START_UPDATE ->
@@ -251,6 +255,9 @@ class MainActivity : ComponentActivity() {
 
         /** Widget: neuer Status mit der Kamera. */
         const val ACTION_NEW_STATUS = "eu.threedns.meshup.NEW_STATUS"
+
+        /** Dienst-Benachrichtigung: „Mesh-Weiterleitung“ erklärt (In der Nähe). */
+        const val ACTION_RELAY_INFO = "eu.threedns.meshup.RELAY_INFO"
 
         /** Eintrag „Als Status teilen“ im Teilen-Menü (activity-alias im Manifest). */
         const val STATUS_ALIAS = "eu.threedns.meshup.ShareAsStatus"
@@ -290,6 +297,10 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     AppEvent.NewStatus -> {
                         navigator.resetTo(Home)
                         storyPicker.takePhoto()
+                    }
+                    AppEvent.RelayInfo -> {
+                        navigator.resetTo(Home)
+                        eu.threedns.meshup.ui.home.HomeRequests.relayInfo.value = true
                     }
                 }
             }

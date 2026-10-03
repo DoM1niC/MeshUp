@@ -860,7 +860,9 @@ class Notifier(
         val open = PendingIntent.getActivity(
             context,
             0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                // Mit „Nachrichten für andere“: Antippen erklärt in „In der Nähe“, was das heißt.
+                .apply { if (relayed > 0) action = MainActivity.ACTION_RELAY_INFO },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val text = buildString {

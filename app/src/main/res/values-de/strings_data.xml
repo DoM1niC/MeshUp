@@ -135,8 +135,8 @@
         <item quantity="other">%d Geräte verbunden</item>
     </plurals>
     <plurals name="notif_service_relaying">
-        <item quantity="one">%d Nachricht für andere unterwegs</item>
-        <item quantity="other">%d Nachrichten für andere unterwegs</item>
+        <item quantity="one">%d Nachricht für andere zum Weiterreichen</item>
+        <item quantity="other">%d Nachrichten für andere zum Weiterreichen</item>
     </plurals>
 
     <!-- Dateien und Medien -->

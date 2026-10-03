@@ -133,11 +133,12 @@
 
     <!-- Speicher und Daten -->
     <string name="settings_mesh_relay">Mesh-Weiterleitung</string>
-    <string name="settings_relay">Nachrichten für andere weiterleiten</string>
-    <string name="settings_relay_summary">Verschlüsselte Umschläge anderer zwischenspeichern und weitertragen — so erreichen Nachrichten auch Leute außer Reichweite</string>
-    <string name="settings_relay_storage">Speicher für Weiterleitung</string>
+    <string name="settings_relay">Nachrichten für andere weiterreichen</string>
+    <string name="settings_relay_summary">Dein Handy bewahrt verschlüsselte Nachrichten anderer MeshUp-Nutzer auf und reicht sie weiter, bis sie ankommen – so erreichen sie auch Leute außer Reichweite. Lesen kann sie niemand, auch du nicht.</string>
+    <string name="settings_relay_storage">Speicher für Mesh-Weiterleitung</string>
     <!-- %1$s = Größe, z. B. „64 MB“ -->
-    <string name="settings_relay_storage_value">Speicher für Weiterleitung: %1$s</string>
+    <string name="settings_relay_storage_value">Speicher für Mesh-Weiterleitung: %1$s</string>
+    <string name="settings_relay_storage_hint">So viel Platz dürfen Nachrichten für andere höchstens belegen; ist er voll, fallen die ältesten weg. Angekommene und abgelaufene löscht MeshUp ohnehin.</string>
     <!-- %1$d = Anzahl Umschläge, %2$s = Größe -->
     <plurals name="settings_relay_usage">
         <item quantity="one">Belegt: %1$d Umschlag, %2$s</item>

@@ -689,7 +689,11 @@ private fun StoragePage() {
             R.string.settings_relay_storage_value,
             if (settings.relayLimitMb >= 1024) "${settings.relayLimitMb / 1024} GB" else "${settings.relayLimitMb} MB",
         ),
-        relay?.let { pluralStringResource(R.plurals.settings_relay_usage, it.count, it.count, Format.bytes(it.bytes)) } ?: "",
+        // Ein Satz, wofür der Platz da ist, darunter der Stand.
+        listOfNotNull(
+            stringResource(R.string.settings_relay_storage_hint),
+            relay?.let { pluralStringResource(R.plurals.settings_relay_usage, it.count, it.count, Format.bytes(it.bytes)) },
+        ).joinToString("\n"),
     ) { relayDialog = true }
     if (relayDialog) {
         AlertDialog(

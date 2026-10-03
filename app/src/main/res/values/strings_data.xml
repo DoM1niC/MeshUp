@@ -135,8 +135,8 @@
         <item quantity="other">%d devices connected</item>
     </plurals>
     <plurals name="notif_service_relaying">
-        <item quantity="one">%d message for others on the way</item>
-        <item quantity="other">%d messages for others on the way</item>
+        <item quantity="one">%d message for others to pass on</item>
+        <item quantity="other">%d messages for others to pass on</item>
     </plurals>
 
     <!-- Dateien und Medien -->
