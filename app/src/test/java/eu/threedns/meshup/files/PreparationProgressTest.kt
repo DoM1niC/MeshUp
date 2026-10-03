@@ -79,14 +79,38 @@ class PreparationProgressTest {
     @Test
     fun shortJobsStayHidden() {
         val s = PreparationProgress.summarize(listOf(part(startedAt = 10_000)))!!
-        // Kurz nach dem Start noch verborgen, ab der Schwelle zu sehen.
+        // Kurz nach dem Start noch verborgen, ab der Schwelle zu sehen (ohne Fortschritt lässt sich nichts schätzen).
         assertTrue(PreparationProgress.hiddenFor(s, 10_000) > 0)
         assertEquals(1, PreparationProgress.hiddenFor(s, 10_000 + PreparationProgress.SHOW_AFTER_MS - 1))
         assertEquals(0, PreparationProgress.hiddenFor(s, 10_000 + PreparationProgress.SHOW_AFTER_MS))
-        assertTrue(PreparationProgress.hiddenFor(s, 60_000) < 0)
-        // Ein bis zwei Sekunden – kurze Clips blitzen nicht auf, und es liegt weit innerhalb der fünf Sekunden, in denen
-        // Android den Start eines Vordergrunddienstes nach dem Verlassen der App noch zulässt.
+        assertEquals(0, PreparationProgress.hiddenFor(s, 60_000))
+        // Ein bis zwei Sekunden – kurze Clips blitzen nicht auf; spätestens nach vier Sekunden, weit innerhalb der fünf
+        // Sekunden, in denen Android den Start eines Vordergrunddienstes nach dem Verlassen der App noch zulässt.
         assertTrue(PreparationProgress.SHOW_AFTER_MS in 1_000..2_000)
+        assertTrue(PreparationProgress.SHOW_LATEST_MS < 5_000)
+    }
+
+    @Test
+    fun almostDoneStaysHidden() {
+        // 4-s-Clip auf dem Emulator (2,7 s insgesamt): nach 2 s bei 60 %, nach 2,5 s bei 80 % – keine Benachrichtigung.
+        val clip = PreparationProgress.summarize(listOf(part(progress = 0.6f, startedAt = 0)))!!
+        assertTrue(PreparationProgress.hiddenFor(clip, 2_000) > 0)
+        val almost = PreparationProgress.summarize(listOf(part(progress = 0.8f, startedAt = 0)))!!
+        assertTrue(PreparationProgress.hiddenFor(almost, 2_500) > 0)
+        // Langes Video: nach 2 s bei 3 % – gleich zeigen.
+        val long = PreparationProgress.summarize(listOf(part(progress = 0.03f, startedAt = 0)))!!
+        assertEquals(0, PreparationProgress.hiddenFor(long, 2_000))
+        // Halb fertig nach 2,5 s: noch 2,5 s – zeigen.
+        val half = PreparationProgress.summarize(listOf(part(progress = 0.5f, startedAt = 0)))!!
+        assertEquals(0, PreparationProgress.hiddenFor(half, 2_500))
+        // Bleibt es bei 99 % hängen, kommt sie spätestens nach SHOW_LATEST_MS.
+        val stuck = PreparationProgress.summarize(listOf(part(progress = 0.99f, startedAt = 0)))!!
+        assertTrue(PreparationProgress.hiddenFor(stuck, 3_000) in 1..1_000)
+        assertEquals(0, PreparationProgress.hiddenFor(stuck, PreparationProgress.SHOW_LATEST_MS))
+        // Bei 100 % geht nur noch die Nachricht hinaus (im Emulator gesehen: 12 ms später fertig) – nicht mehr zeigen.
+        val done = PreparationProgress.summarize(listOf(part(progress = 1f, startedAt = 0)))!!
+        assertTrue(PreparationProgress.hiddenFor(done, 3_000) > 0)
+        assertEquals(0, PreparationProgress.hiddenFor(done, PreparationProgress.SHOW_LATEST_MS))
     }
 
     @Test

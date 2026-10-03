@@ -1000,6 +1000,9 @@ class Notifier(
         /** Video umwandeln bzw. große Datei vorbereiten (Vordergrunddienst, eu.threedns.meshup.files.MediaPreparation). */
         const val ID_MEDIA_PREPARATION = 11
 
+        /** Stille Zusammenfassung dazu – sonst bündelt Android 16 sie mit der Dienst-Benachrichtigung (siehe [postGroupSummary]). */
+        const val ID_MEDIA_PREPARATION_SUMMARY = 12
+
         /** Eingehende Notrufe: je Notruf eine eigene Benachrichtigung ab hier (bis 204_095), ihre Zusammenfassungen ab 210_000. */
         const val ID_SOS_ALERT_BASE = 200_000
         private const val ID_SOS_ALERT_SUMMARY_BASE = 210_000

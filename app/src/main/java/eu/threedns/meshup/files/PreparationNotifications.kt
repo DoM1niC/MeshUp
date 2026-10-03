@@ -72,7 +72,37 @@ internal class PreparationNotifications(private val context: Context) {
         runCatching { manager.notify(ID, notification) }
     }
 
-    fun cancel() = manager.cancel(ID)
+    /**
+     * Stille Zusammenfassung der eigenen Gruppe, vor der Benachrichtigung gepostet: Ab Android 16 fasst das System sonst
+     * zwei stille Benachrichtigungen ohne Zusammenfassung – diese und die des Verbindungsdienstes – zu
+     * „Aggregate_SilentSection“ zusammen, eingeklappt (im Emulator gesehen). Mit Zusammenfassung zeigt es nur das Kind.
+     * Ohne Chat-Namen; verfällt, wenn sie nicht aufgefrischt wird (Prozess beendet).
+     */
+    fun postSummary(notice: PreparationNotice) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        createChannel()
+        val summary = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(notice.title)
+            .setContentIntent(openIntent(notice.conversationId))
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setGroup(GROUP)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setTimeoutAfter(PLAIN_TIMEOUT_MS)
+            .build()
+        runCatching { manager.notify(SUMMARY_ID, summary) }
+    }
+
+    /** Benachrichtigung und Zusammenfassung weg (die des Dienstes entfernt der Dienst selbst). */
+    fun cancel() {
+        manager.cancel(ID)
+        manager.cancel(SUMMARY_ID)
+    }
 
     // Bei jedem Posten neu anlegen: so folgt der Kanalname auch einem Sprachwechsel.
     private fun createChannel() {
@@ -101,6 +131,7 @@ internal class PreparationNotifications(private val context: Context) {
     companion object {
         const val CHANNEL = "media_preparation"
         const val ID = Notifier.ID_MEDIA_PREPARATION
+        const val SUMMARY_ID = Notifier.ID_MEDIA_PREPARATION_SUMMARY
         const val GROUP = "eu.threedns.meshup.MEDIA_PREPARATION"
         private const val REQUEST_OPEN = 0x6d70 // „mp“
         private const val REQUEST_CANCEL = 0x6d71

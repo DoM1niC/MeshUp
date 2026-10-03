@@ -33,7 +33,9 @@ class MediaPreparationService : LifecycleService() {
         // Schon wieder fertig, bevor der Dienst lief: gleich wieder weg, ohne dass Android sie zeigt.
         val notification = prep.foregroundNotification(deferred = !prep.active.value)
         try {
-            ServiceCompat.startForeground(this, PreparationNotifications.ID, notification, TYPE)
+            // Direkt, nicht über ServiceCompat: Das maskiert die Typen auf die bis Android 14 bekannten – „mediaProcessing“
+            // käme als „kein Typ“ an, und Android verweigert den Dienst.
+            startForeground(PreparationNotifications.ID, notification, TYPE)
         } catch (e: Exception) {
             // Aus dem Hintergrund verweigert oder Zeitlimit aufgebraucht: Die Arbeit läuft ohne Dienst weiter.
             Log.w(TAG, "Vordergrunddienst nicht möglich: ${e.message}")
@@ -45,6 +47,8 @@ class MediaPreparationService : LifecycleService() {
             watching = lifecycleScope.launch {
                 prep.active.first { !it }
                 ServiceCompat.stopForeground(this@MediaPreparationService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                // Erst danach die Zusammenfassung – allein stünde die Benachrichtigung kurz in Androids Sammelgruppe.
+                prep.onServiceFinished()
                 stopSelf()
             }
         }

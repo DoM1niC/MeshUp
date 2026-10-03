@@ -124,21 +124,32 @@ class MediaPreparation(
         if (!_active.value) serviceRequested = false
     }
 
+    /** Der Dienst hat seine Benachrichtigung entfernt: jetzt auch die Zusammenfassung. */
+    internal fun onServiceFinished() {
+        if (!_active.value) notifications.cancel()
+    }
+
     /** Wertet aus, was läuft: WakeLock, ab wann sichtbar, Benachrichtigung (gedrosselt), Dienst starten und beenden. */
     private suspend fun loop() {
         var posted: PreparationNotice? = null
         var postedPlain = false
         var lastPost = 0L
+        var lastSummary = 0L
+        var since = 0L
         while (true) {
             try {
                 val summary = jobs.summary()
                 val now = SystemClock.elapsedRealtime()
                 if (summary == null) {
+                    if (since > 0) Log.i(TAG, "Vorbereiten fertig nach ${now - since} ms" + if (posted != null) " (mit Benachrichtigung)" else "")
+                    since = 0
                     if (posted != null || _active.value) {
-                        // Erst nach dem letzten Posten: Der Dienst entfernt seine Benachrichtigung, ohne Dienst tun wir es.
+                        // Erst nach dem letzten Posten. Mit Dienst entfernt der seine Benachrichtigung und danach die
+                        // Zusammenfassung (onServiceFinished), ohne Dienst tun wir es.
+                        val withService = serviceRequested
                         serviceRequested = false
                         _active.value = false
-                        notifications.cancel()
+                        if (!withService) notifications.cancel()
                         posted = null
                         notice = null
                         names.clear()
@@ -147,8 +158,10 @@ class MediaPreparation(
                     kick.receive()
                     continue
                 }
+                if (since == 0L) since = summary.startedAt
                 holdWakeLock(now)
-                val hidden = PreparationProgress.hiddenFor(summary, now)
+                // Einmal zu sehen, bleibt sie bis zum Ende.
+                val hidden = if (_active.value) 0 else PreparationProgress.hiddenFor(summary, now)
                 if (hidden > 0) {
                     withTimeoutOrNull(hidden) { kick.receive() }
                     continue
@@ -162,8 +175,14 @@ class MediaPreparation(
                         continue
                     }
                     notice = next
+                    // Zusammenfassung zuerst (sonst bündelt Android 16 für einen Moment selbst), ab und zu aufgefrischt.
+                    if (posted == null || now - lastSummary > SUMMARY_REFRESH_MS) {
+                        notifications.postSummary(next)
+                        lastSummary = now
+                    }
                     if (!_active.value) {
                         _active.value = true
+                        Log.i(TAG, "Benachrichtigung nach ${now - summary.startedAt} ms")
                         // Der Dienst postet sie mit startForeground(); verweigert, zeigen wir sie selbst.
                         if (!startService()) notifications.post(notifications.build(next, plain = true))
                     } else {
@@ -238,6 +257,9 @@ class MediaPreparation(
 
         /** Höchstens zweimal je Sekunde posten (Android verwirft sonst Aktualisierungen). */
         const val UPDATE_MS = 500L
+
+        /** Die Zusammenfassung verfällt nach zehn Minuten ohne Auffrischung (Prozess beendet) – so oft auffrischen. */
+        const val SUMMARY_REFRESH_MS = 60_000L
         const val WAKE_TIMEOUT_MS = 30 * 60_000L
         const val WAKE_REFRESH_MS = 5 * 60_000L
     }

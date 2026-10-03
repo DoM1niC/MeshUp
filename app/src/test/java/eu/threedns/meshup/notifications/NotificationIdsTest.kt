@@ -1,6 +1,8 @@
 package eu.threedns.meshup.notifications
 
 import eu.threedns.meshup.audio.VoiceMediaSession
+import eu.threedns.meshup.backup.BackupNotifications
+import eu.threedns.meshup.files.PreparationNotifications
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,5 +40,23 @@ class NotificationIdsTest {
     fun voicePlaybackHasItsOwnId() {
         assertEquals(Notifier.ID_VOICE_PLAYBACK, VoiceMediaSession.NOTIFICATION_ID)
         assertTrue(VoiceMediaSession.NOTIFICATION_ID != Notifier.ID_MESSAGES_SUMMARY)
+    }
+
+    @Test
+    fun mediaPreparationHasItsOwnIdsAndGroup() {
+        assertEquals(Notifier.ID_MEDIA_PREPARATION, PreparationNotifications.ID)
+        assertEquals(Notifier.ID_MEDIA_PREPARATION_SUMMARY, PreparationNotifications.SUMMARY_ID)
+        // Außerhalb des Notifier vergeben (Backup, Teilen, Update) – auch damit keine Überschneidung.
+        val outside = listOf(BackupNotifications.ID, 0x73686172, 0x75706474)
+        assertTrue(ids().values.none { it in outside })
+        // Eigene Gruppe – sonst bündelt Android den Fortschritt mit Chats oder der Dienst-Benachrichtigung.
+        val groups = listOf(
+            PreparationNotifications.GROUP,
+            Notifier.GROUP_MESSAGES,
+            Notifier.GROUP_RADIO,
+            Notifier.GROUP_SOS_ACTIVE,
+            Notifier.GROUP_SOS_RESPONSE,
+        )
+        assertEquals(groups.size, groups.toSet().size)
     }
 }

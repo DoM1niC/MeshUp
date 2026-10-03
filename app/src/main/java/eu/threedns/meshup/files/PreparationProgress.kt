@@ -14,10 +14,25 @@ object PreparationProgress {
      * Erst ab dieser Dauer erscheinen Benachrichtigung und Vordergrunddienst – kurze Clips und kleine Dateien
      * sind vorher fertig, die Benachrichtigung blitzte sonst nur auf. Statt vorherzusagen, was „groß“ ist (die
      * Dauer hängt am Encoder des Geräts, nicht an Länge oder Größe allein), zählt, wie lange es wirklich dauert.
-     * Zwei Sekunden liegen weit innerhalb der fünf Sekunden, in denen Android den Start eines Vordergrunddienstes
-     * nach dem Verlassen der App noch erlaubt.
      */
     const val SHOW_AFTER_MS = 2_000L
+
+    /**
+     * Sagt der Fortschritt nach [SHOW_AFTER_MS], dass es in weniger als dieser Zeit fertig ist, bleibt sie verborgen –
+     * so steht eine Benachrichtigung, wenn überhaupt, etwa zwei Sekunden da. Gemessen auf dem Emulator (Software-
+     * Encoder, Stufe „Mittel“): ein 4-s-Clip in 1080p braucht je nach Last 2,7–4,2 s, ein 40-s-Clip ~20 s, 2:30 min
+     * ~70 s; mit 1,5 s stand die Benachrichtigung beim 4-s-Clip noch 1,2–1,4 s da. Ein Handy mit Hardware-Encoder ist
+     * mit kurzen Clips meist vor der Schwelle fertig. Die Schätzung aus dem bisherigen Tempo fällt eher zu lang aus
+     * (Vorschaubild und Start des Encoders zählen mit, ohne Fortschritt) – daher großzügig.
+     */
+    const val ALMOST_DONE_MS = 2_000L
+
+    /**
+     * Spätestens dann erscheint sie, auch wenn der Fortschritt anderes verspricht (etwa bei 99 % hängen bleibt). Liegt
+     * innerhalb der fünf Sekunden, in denen Android den Start eines Vordergrunddienstes nach dem Verlassen der App
+     * noch erlaubt.
+     */
+    const val SHOW_LATEST_MS = 4_000L
 
     /** Was gerade vorbereitet wird – bestimmt den Titel. */
     enum class Kind { VIDEO, PHOTO, FILE, STATUS, MEDIA, SHARE }
@@ -85,8 +100,24 @@ object PreparationProgress {
         )
     }
 
-    /** So lange (ms) bleibt die Benachrichtigung noch verborgen; ≤ 0 = jetzt zeigen. */
-    fun hiddenFor(summary: Summary, now: Long): Long = summary.startedAt + SHOW_AFTER_MS - now
+    /**
+     * So lange (ms) bleibt die Benachrichtigung noch verborgen; ≤ 0 = jetzt zeigen. Erst nach [SHOW_AFTER_MS]; bis
+     * [SHOW_LATEST_MS] nicht, wenn es nach dem bisherigen Tempo in weniger als [ALMOST_DONE_MS] fertig ist (dann
+     * bald noch einmal nachsehen) – auch nicht bei 100 %, wenn nur noch die Nachricht hinausgeht. Ohne Fortschritt
+     * lässt sich nichts schätzen – dann zeigen.
+     */
+    fun hiddenFor(summary: Summary, now: Long): Long {
+        val elapsed = now - summary.startedAt
+        if (elapsed < SHOW_AFTER_MS) return SHOW_AFTER_MS - elapsed
+        if (elapsed >= SHOW_LATEST_MS) return 0
+        val f = summary.fraction
+        if (f <= 0f) return 0
+        val remaining = if (f >= 1f) 0L else (elapsed * (1 - f) / f).toLong()
+        return if (remaining < ALMOST_DONE_MS) minOf(RECHECK_MS, SHOW_LATEST_MS - elapsed) else 0
+    }
+
+    /** Fast fertig und doch noch nicht: so bald wieder nachsehen. */
+    private const val RECHECK_MS = 250L
 
     /** „Video wird vorbereitet … 45 %“. */
     fun title(s: Summary, texts: TextSource): String {
