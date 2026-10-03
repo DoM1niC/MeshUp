@@ -294,13 +294,16 @@ internal class MarkerOverlay(
         val angle = acos(r / (r + tail))
         val tx = r * sin(angle)
         val ty = r * cos(angle)
-        val body = Path().apply {
-            addCircle(cx, cy, r, Path.Direction.CW)
+        val body = Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }
+        val spike = Path().apply {
             moveTo(cx - tx, cy + ty)
             lineTo(cx, tipY)
             lineTo(cx + tx, cy + ty)
             close()
         }
+        // Vereinigen statt nur aneinanderhängen: Das Dreieck lief gegen den Kreis, und die Füllregel (WINDING)
+        // ließ ihre Überlappung leer – unten im Ring klaffte ein Spalt, die Nadel sah durchgeschnitten aus.
+        body.op(spike, Path.Op.UNION)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = if (m.faded) colors.faded else colors.accent
         paint.setShadowLayer(2.5f * d, 0f, 1.2f * d, colors.shadow)
@@ -415,7 +418,9 @@ internal class MarkerOverlay(
         private const val FRAME_MS = 32L
         const val PIN_RADIUS_DP = 21f
         const val PIN_TAIL_DP = 9f
-        private const val PIN_PAD_DP = 5f
+
+        /** Rand um die Nadel im Bild: Platz für den ganzen Schatten (Unschärfe gut 5 dp, dazu der Versatz nach unten). */
+        private const val PIN_PAD_DP = 7f
         private const val PIN_RING_DP = 3f
         private const val PIN_GAP_DP = 1.5f
         private const val SELF_OUTER_DP = 9.5f
