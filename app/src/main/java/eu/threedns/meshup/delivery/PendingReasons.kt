@@ -77,6 +77,19 @@ sealed interface PendingReason {
         /** Der aussichtsreichste von mehreren Gründen, etwa je Gerät eines Empfängers; null bei keinem. */
         fun best(reasons: Collection<PendingReason>): PendingReason? = reasons.minByOrNull { rank(it) }
 
+        /** Name für den Computer (DesktopApi, desktop/src/renderer/delivery.js). */
+        fun key(r: PendingReason): String = when (r) {
+            is Connected -> "connected"
+            is Woken -> "woken"
+            Waking -> "waking"
+            NodeConnecting -> "nodeConnecting"
+            NotWakeable -> "notWakeable"
+            NodeUnreachable -> "nodeUnreachable"
+            NodesOff -> "nodesOff"
+            NoInternet -> "noInternet"
+            Expired -> "expired"
+        }
+
         private fun rank(r: PendingReason): Int = when (r) {
             is Connected -> 0
             is Woken -> 1

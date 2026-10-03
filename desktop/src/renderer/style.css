@@ -6130,6 +6130,36 @@ body.has-call-bar #root {
   color: var(--tick-read);
 }
 
+/* Zustellweg und Grund (delivery.js): kleines Symbol vor dem Weg, Erklärung unter „Noch nicht zugestellt“. */
+.info-route {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.msginfo-card .info-route .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.info-details {
+  font-size: 12px;
+}
+
+.info-explain {
+  font-size: 12px;
+  padding-top: 4px;
+}
+
+/* Uhr an einer noch nicht zugestellten Nachricht: Klick zeigt den Grund. */
+.tick-hint {
+  display: inline-flex;
+  cursor: pointer;
+}
+
 .msginfo-card .vo-icon {
   flex: none;
   width: 20px;

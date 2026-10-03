@@ -1,0 +1,97 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const D = require('../src/renderer/delivery');
+
+/** Die echten Texte der Oberfläche (i18n.js) in einer Sprache – i18n.js läuft sonst nur im Fenster. */
+function i18n(language) {
+  const window = {};
+  const context = { navigator: { language }, document: { documentElement: {} }, window, Intl };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/renderer/i18n.js'), 'utf8'), context);
+  return window.MeshI18n.t;
+}
+
+const de = i18n('de-DE');
+const en = i18n('en-US');
+const MIN = 60000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+test('Gründe aus der App (PendingReason.key) auf Deutsch', () => {
+  const now = 100 * DAY;
+  const r = (p) => D.reasonText(p, 'Ben', now, de);
+  assert.equal(r({ reason: 'connected', via: 'wifi' }), 'Verbunden über WLAN – wird gerade zugestellt');
+  assert.equal(r({ reason: 'connected', via: 'bluetooth' }), 'Verbunden über Bluetooth – wird gerade zugestellt');
+  assert.equal(r({ reason: 'connected', via: 'node' }), 'Verbunden über Mesh-Node – wird gerade zugestellt');
+  assert.equal(r({ reason: 'woken', at: now - 3 * MIN - 5000 }), 'Ben wurde vor 3 Min. per Push geweckt – kommt an, sobald sich das Handy meldet');
+  assert.equal(r({ reason: 'woken', at: now - 20000 }), 'Ben wurde gerade eben per Push geweckt – kommt an, sobald sich das Handy meldet');
+  assert.equal(r({ reason: 'waking' }), 'Ben wird per Push geweckt – kommt an, sobald sich das Handy meldet');
+  assert.equal(r({ reason: 'notWakeable' }), 'Ben ist nicht per Push weckbar – kommt an, sobald Ben MeshUp öffnet oder ein anderes Gerät sie mitbringt');
+  assert.equal(r({ reason: 'noInternet' }), 'Kein Internet – wartet auf ein Gerät in der Nähe');
+  assert.equal(r({ reason: 'nodesOff' }), 'Mesh-Nodes ausgeschaltet – wartet auf ein Gerät in der Nähe');
+  assert.equal(r({ reason: 'nodeUnreachable' }), 'Mesh-Node nicht erreichbar – wartet auf ein Gerät in der Nähe');
+  assert.equal(r({ reason: 'nodeConnecting' }), 'Verbindet sich mit dem Mesh-Node – bis dahin nur über Geräte in der Nähe');
+  assert.equal(r({ reason: 'expired' }), 'Abgelaufen – nicht angekommen. Du kannst sie erneut senden.');
+});
+
+test('… auf Englisch, unbekannte Gründe mit dem Text des Handys', () => {
+  const now = 100 * DAY;
+  assert.equal(D.reasonText({ reason: 'woken', at: now - 2 * HOUR }, 'Ben', now, en), 'Ben was woken by push 2 h ago – arrives as soon as the phone responds');
+  assert.equal(D.reasonText({ reason: 'notWakeable' }, 'Ben', now, en), "Ben can't be woken by push – arrives as soon as Ben opens MeshUp or another device brings it along");
+  // Ein neueres Handy kennt einen Grund, den dieser Computer nicht kennt: dessen Text.
+  assert.equal(D.reasonText({ reason: 'zukunft', text: 'Text vom Handy' }, 'Ben', now, de), 'Text vom Handy');
+  // Ältere Handys schicken keinen Grund: null – die Oberfläche bleibt beim bisherigen Text.
+  assert.equal(D.reasonText(undefined, 'Ben', now, de), null);
+  // Alle Gründe der App sind übersetzt (sonst stünde der Schlüssel da).
+  for (const key of ['connected', 'woken', 'waking', 'nodeConnecting', 'notWakeable', 'nodeUnreachable', 'nodesOff', 'noInternet', 'expired']) {
+    assert.ok(Object.hasOwn(D.REASONS, key), key);
+    for (const t of [de, en]) assert.ok(!t(D.REASONS[key], { name: 'X', via: 'Y', ago: 'Z' }).startsWith('reason_'), key);
+  }
+});
+
+test('Zeitangaben: vergangen abgerundet, verbleibend aufgerundet', () => {
+  assert.deepEqual(D.elapsed(59999), { unit: 'now', n: 0 });
+  assert.deepEqual(D.elapsed(MIN), { unit: 'minutes', n: 1 });
+  assert.deepEqual(D.elapsed(DAY - 1), { unit: 'hours', n: 23 });
+  assert.deepEqual(D.elapsed(14 * DAY - 1), { unit: 'days', n: 13 });
+  assert.deepEqual(D.remaining(14 * DAY - 5 * MIN), { unit: 'days', n: 14 });
+  assert.deepEqual(D.remaining(23 * HOUR), { unit: 'hours', n: 23 });
+  assert.deepEqual(D.remaining(DAY - 1), { unit: 'days', n: 1 });
+  assert.deepEqual(D.remaining(59 * MIN + 30000), { unit: 'hours', n: 1 });
+  assert.deepEqual(D.remaining(0), { unit: 'minutes', n: 1 });
+  assert.equal(D.ago(3 * DAY, de), 'vor 3 Tagen');
+  assert.equal(D.ago(DAY, en), '1 day ago');
+  assert.equal(D.since(5 * MIN, de), 'seit 5 Min.');
+  assert.equal(D.since(1000, de), 'gerade gesendet');
+  assert.equal(D.expiresIn(14 * DAY - MIN, de), 'läuft in 14 Tagen ab');
+  assert.equal(D.expiresIn(-1, de), null);
+});
+
+test('Zweite Zeile: seit wann, mitgegeben, Ablauf', () => {
+  const now = 50 * DAY;
+  const p = { reason: 'notWakeable', since: now - 5 * MIN, expires: now + 14 * DAY - 5 * MIN, handedOn: false };
+  assert.equal(D.detailsText(p, now, de), 'seit 5 Min. · läuft in 14 Tagen ab');
+  assert.equal(D.detailsText({ ...p, handedOn: true }, now, de), 'seit 5 Min. · an andere Geräte mitgegeben · läuft in 14 Tagen ab');
+  assert.equal(D.detailsText({ ...p, handedOn: true }, now, en), 'for 5 min · handed to other devices · expires in 14 days');
+  assert.equal(D.detailsText({ reason: 'expired', since: null, expires: null }, now, de), '');
+  assert.equal(D.detailsText(undefined, now, de), '');
+});
+
+test('Zustellweg mit Symbol', () => {
+  assert.equal(D.routeText({ via: 'wifi' }, de), 'über WLAN');
+  assert.equal(D.routeText({ via: 'bluetooth' }, de), 'über Bluetooth');
+  assert.equal(D.routeText({ via: 'node' }, de), 'über Mesh-Node (Internet)');
+  assert.equal(D.routeText({ via: 'address' }, de), 'über feste Adresse');
+  assert.equal(D.routeText({ via: 'relayed' }, de), 'über andere Geräte weitergereicht');
+  assert.equal(D.routeText({ via: 'relayed', stations: 1 }, de), 'über andere Geräte weitergereicht (1 Station)');
+  assert.equal(D.routeText({ via: 'relayed', stations: 2, last: 'bluetooth' }, de), 'über andere Geräte weitergereicht (2 Stationen), zuletzt über Bluetooth');
+  assert.equal(D.routeText({ via: 'relayed', stations: 3, last: 'node' }, en), 'passed on via other devices (3 stops), last via mesh node (internet)');
+  assert.equal(D.routeText({ via: 'zukunft', text: 'vom Handy' }, de), 'vom Handy');
+  assert.equal(D.routeText(null, de), null, 'ältere Handys: nichts');
+  assert.deepEqual(['wifi', 'bluetooth', 'node', 'address', 'relayed'].map((via) => D.routeIcon({ via })), ['wifi', 'bluetooth', 'cloud', 'lan', 'devices']);
+  assert.equal(D.routeIcon({ via: 'zukunft' }), null);
+});

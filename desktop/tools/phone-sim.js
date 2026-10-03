@@ -634,7 +634,8 @@ function demoHandler(calls = null, sos = null, files = null) {
       case 'contacts':
         return { contacts: [...recipients, { key: 'd4'.repeat(32), name: 'Tom Kälkert', about: 'Zelt!', avatarId: null }].map((c) => ({ ...c, shortId: c.key.slice(0, 16), verified: false, blocked: false })) };
       case 'info': {
-        // Nachrichteninfo einer Rundnachricht: Stand je Empfänger.
+        // Nachrichteninfo einer Rundnachricht: Stand je Empfänger, wie neuere Apps mit Zustellweg („route“) bzw.
+        // Grund („pending“, Text in der Sprache des Handys für Computer, die den Grund nicht kennen).
         const t0 = now - 20 * min;
         return {
           time: t0,
@@ -643,9 +644,32 @@ function demoHandler(calls = null, sos = null, files = null) {
           // Mehrere Empfänger: wie in Gruppen nach Stand.
           group: true,
           receipts: [
-            { key: recipients[0].key, name: recipients[0].name, sent: t0, delivered: t0 + min, read: t0 + 5 * min, opened: null },
-            { key: recipients[2].key, name: recipients[2].name, sent: t0, delivered: t0 + 2 * min, read: null, opened: null },
-            { key: recipients[1].key, name: recipients[1].name, sent: t0, delivered: null, read: null, opened: null },
+            { key: recipients[0].key, name: recipients[0].name, sent: t0, delivered: t0 + min, read: t0 + 5 * min, opened: null, route: { via: 'wifi', text: 'über WLAN' } },
+            {
+              key: recipients[2].key,
+              name: recipients[2].name,
+              sent: t0,
+              delivered: t0 + 2 * min,
+              read: null,
+              opened: null,
+              route: { via: 'relayed', stations: 2, last: 'bluetooth', text: 'über andere Geräte weitergereicht (2 Stationen), zuletzt über Bluetooth' },
+            },
+            {
+              key: recipients[1].key,
+              name: recipients[1].name,
+              sent: t0,
+              delivered: null,
+              read: null,
+              opened: null,
+              pending: {
+                reason: 'woken',
+                at: Date.now() - 3 * min,
+                since: t0,
+                expires: t0 + 14 * 24 * 60 * min,
+                handedOn: true,
+                text: `${recipients[1].name} wurde vor 3 Min. per Push geweckt – kommt an, sobald sich das Handy meldet`,
+              },
+            },
           ],
         };
       }

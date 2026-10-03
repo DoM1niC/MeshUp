@@ -32,12 +32,20 @@ import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.PollEntity
 import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.optionList
 import eu.threedns.meshup.data.shortIdOf
+import eu.threedns.meshup.delivery.DeliveryPath
+import eu.threedns.meshup.delivery.DeliveryRoute
+import eu.threedns.meshup.delivery.DeliveryTexts
+import eu.threedns.meshup.delivery.PendingDeliveries
+import eu.threedns.meshup.delivery.PendingInfo
+import eu.threedns.meshup.delivery.PendingReason
+import eu.threedns.meshup.delivery.RouteTexts
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.PreparationJobs
 import eu.threedns.meshup.files.MediaQuality
@@ -101,6 +109,8 @@ internal class DesktopApi(
     private val scope: CoroutineScope,
     /** Am Computer gelesen: Benachrichtigung des Chats auf dem Handy weg. */
     private val notifier: eu.threedns.meshup.notifications.Notifier,
+    /** Warum eigene Nachrichten noch unterwegs sind (Nachrichteninfo). */
+    private val delivery: PendingDeliveries,
     /** Ereignis an alle verbundenen Computer. */
     private val broadcast: suspend (JsonObject) -> Unit,
 ) {
@@ -1127,7 +1137,8 @@ internal class DesktopApi(
 
     /**
      * Nachrichteninfo: je Empfänger, wann zugestellt, gelesen und – bei „Einmal ansehen“ geöffnet, bei
-     * Sprachnachrichten abgespielt („opened“). In Gruppen mit Profilbild, soweit es das Handy kennt.
+     * Sprachnachrichten abgespielt („opened“). In Gruppen mit Profilbild, soweit es das Handy kennt. Dazu – ältere
+     * Computer überlesen es – noch nicht zugestellt der wahrscheinliche Grund („pending“), zugestellt der Weg („route“).
      */
     private suspend fun messageInfo(session: Session, messageId: String): JsonObject {
         val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
@@ -1135,19 +1146,63 @@ internal class DesktopApi(
         val type = repo.getConversation(m.conversationId)?.type
         val group = type == ConversationType.GROUP || type == ConversationType.BROADCAST
         val members = if (group) repo.members(m.conversationId).associateBy { it.memberKey } else emptyMap()
+        val pending = delivery.pendingFor(messageId).first().associateBy { it.messageId to it.recipientKey }
+        val links = delivery.linkState()
         val receipts = repo.receipts(messageId).first().map { r ->
             val contact = repo.getContact(r.recipientKey)
+            val name = contact?.displayName() ?: members[r.recipientKey]?.name?.ifBlank { null } ?: repo.displayName(r.recipientKey)
+            val info = if (r.deliveredAt != null) {
+                null
+            } else {
+                pending[r.messageId to r.recipientKey]?.let { delivery.info(it, links) }
+                    ?: PendingInfo(PendingReason.Expired, 0, 0)
+                        .takeIf { m.status == MessageStatus.FAILED }
+            }
             obj(
                 "key" to r.recipientKey,
-                "name" to (contact?.displayName() ?: members[r.recipientKey]?.name?.ifBlank { null } ?: repo.displayName(r.recipientKey)),
+                "name" to name,
                 "avatarId" to contact?.avatarPath?.let(session::register),
                 "sent" to r.sentAt,
                 "delivered" to r.deliveredAt,
                 "read" to r.readAt,
                 "opened" to r.openedAt,
+                "pending" to info?.let { pendingJson(it, name, links.at) },
+                "route" to r.deliveredAt?.let { DeliveryRoute.of(r.sentPath, r.routeVia, r.routeStations) }?.let(::routeJson),
             )
         }
         return obj("time" to m.timestamp, "sentAt" to m.sentAt, "edited" to m.editedAt, "group" to group, "receipts" to JsonArray(receipts))
+    }
+
+    /**
+     * Grund, warum die Nachricht [name] noch nicht erreicht hat: „reason“ (siehe PendingReason.key) mit Weg („via“) bzw.
+     * Zeitpunkt des Weckrufs („at“), seit wann unterwegs, Ablauf, an andere Geräte mitgegeben – und der Text in der
+     * Sprache des Handys für Computer, die den Grund nicht kennen.
+     */
+    private fun pendingJson(info: PendingInfo, name: String, now: Long): JsonObject {
+        val reason = info.reason
+        return obj(
+            "reason" to PendingReason.key(reason),
+            "via" to (reason as? PendingReason.Connected)?.let { DeliveryPath.key(DeliveryPath.of(it.via)) },
+            "at" to (reason as? PendingReason.Woken)?.at,
+            "since" to info.since.takeIf { it > 0 },
+            "expires" to info.expiresAt.takeIf { it > 0 },
+            "handedOn" to info.handedOn,
+            "text" to DeliveryTexts.reason(reason, name, now),
+        )
+    }
+
+    /** Zustellweg: „via“ wifi, bluetooth, node, address oder relayed – weitergereicht mit „stations“ und „last“. */
+    private fun routeJson(route: DeliveryRoute): JsonObject = when (route) {
+        is DeliveryRoute.Direct -> obj(
+            "via" to DeliveryPath.key(route.path),
+            "text" to RouteTexts.route(route),
+        )
+        is DeliveryRoute.Relayed -> obj(
+            "via" to "relayed",
+            "stations" to route.stations,
+            "last" to DeliveryPath.key(route.lastPath),
+            "text" to RouteTexts.route(route),
+        )
     }
 
     /** „Abstimmungsdetails": je Antwort die Wählenden mit Profilbild und Zeitpunkt, neueste zuerst. */

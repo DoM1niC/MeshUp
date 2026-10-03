@@ -58,6 +58,19 @@ class PendingReasonsTest {
     }
 
     @Test
+    fun keysForTheComputer() {
+        // Dieselben Namen kennt desktop/src/renderer/delivery.js (REASONS); neue Gründe zeigt der Computer mit dem Text des Handys.
+        val all = listOf(
+            PendingReason.Connected(TransportKind.LAN), PendingReason.Woken(1), PendingReason.Waking, PendingReason.NodeConnecting,
+            PendingReason.NotWakeable, PendingReason.NodeUnreachable, PendingReason.NodesOff, PendingReason.NoInternet, PendingReason.Expired,
+        )
+        assertEquals(
+            listOf("connected", "woken", "waking", "nodeConnecting", "notWakeable", "nodeUnreachable", "nodesOff", "noInternet", "expired"),
+            all.map { PendingReason.key(it) },
+        )
+    }
+
+    @Test
     fun pendingIsGroupedByChat() {
         val rows = listOf(
             row("m1", "ben", "ben", created = 300, expires = 900),

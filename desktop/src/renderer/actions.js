@@ -2,7 +2,7 @@
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl, currentChat, avatarKind */
+   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -223,9 +223,28 @@ function infoTime(time) {
   return t('info_date_at', { date, time: clock });
 }
 
-/** Noch nicht zugestellt: unterwegs über andere Geräte oder wartend. */
+/** Noch nicht zugestellt: der Grund vom Handy (neuere Apps), sonst unterwegs über andere Geräte oder wartend. */
 function infoPending(x) {
-  return x.sent ? t('info_in_transit', { time: fmtTime.format(x.sent) }) : t('info_waiting');
+  return MeshDelivery.reasonText(x.pending, x.name, Date.now(), t) || (x.sent ? t('info_in_transit', { time: fmtTime.format(x.sent) }) : t('info_waiting'));
+}
+
+/** Darunter klein: seit wann unterwegs, an andere Geräte mitgegeben, Ablauf (nur mit Grund vom Handy). */
+function infoPendingDetails(x) {
+  const text = MeshDelivery.detailsText(x.pending, Date.now(), t);
+  return text ? h('div', { class: 'info-sub info-details' }, text) : null;
+}
+
+/** Zugestellt: wie die Nachricht ankam, mit kleinem Symbol (neuere Apps); sonst nichts. */
+function infoRoute(x) {
+  const text = MeshDelivery.routeText(x.route, t);
+  if (!text) return null;
+  const name = MeshDelivery.routeIcon(x.route);
+  return h('div', { class: 'info-sub info-route' }, name ? icon(name) : null, h('span', {}, text));
+}
+
+/** Unter „Noch nicht zugestellt“: wie Nachrichten ohne Server reisen (nur mit Grund vom Handy, sonst wie bisher). */
+function infoExplain() {
+  return h('div', { class: 'info-sub info-explain' }, t('delivery_explain'));
 }
 
 /** Die Nachricht als Blase wie im Chat, auf dem Chat-Hintergrund. */
@@ -257,19 +276,22 @@ function infoExtra(m) {
   return m.kind === KIND.VOICE ? 'played' : null;
 }
 
-/** Einzelchat: ein Eintrag je Stand mit Zeitpunkt bzw. „–“. */
+/** Einzelchat: ein Eintrag je Stand mit Zeitpunkt bzw. „–“; bei „Zugestellt“ der Weg bzw. der Grund. */
 function infoDirectEls(m, r) {
   const x = r.receipts[0] || {};
   const extra = infoExtra(m);
-  const row = (kind, label, time, note) =>
-    h('div', { class: 'msginfo-status' }, infoIcon(kind), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, label), h('div', { class: 'info-sub' }, infoTime(time)), note ? h('div', { class: 'info-sub' }, note) : null));
+  const pending = !x.delivered && r.receipts.length > 0;
+  const row = (kind, label, time, ...more) =>
+    h('div', { class: 'msginfo-status' }, infoIcon(kind), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, label), h('div', { class: 'info-sub' }, infoTime(time)), ...more));
   return [
     h(
       'div',
       { class: 'info-card msginfo-card' },
       extra ? row(extra, t(extra === 'played' ? 'info_played' : 'info_opened'), x.opened) : null,
       row('read', t('info_read'), x.read),
-      row('delivered', t('info_delivered'), x.delivered, x.delivered || !r.receipts.length ? null : infoPending(x)),
+      pending
+        ? row('delivered', t('info_delivered'), x.delivered, h('div', { class: 'info-sub' }, infoPending(x)), infoPendingDetails(x), x.pending ? infoExplain() : null)
+        : row('delivered', t('info_delivered'), x.delivered, x.delivered ? infoRoute(x) : null),
     ),
   ];
 }
@@ -292,7 +314,15 @@ function infoGroupEls(m, r) {
         'div',
         { class: 'info-card msginfo-card' },
         h('div', { class: 'msginfo-head' }, infoIcon(s.kind), h('span', {}, s.title)),
-        list.map((x) => h('div', { class: 'info-row' }, avatar(x.avatarId, 40, x.name, x.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, s.time(x))))),
+        list.map((x) =>
+          h(
+            'div',
+            { class: 'info-row' },
+            avatar(x.avatarId, 40, x.name, x.key),
+            h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, s.time(x)), s.kind === 'pending' ? infoPendingDetails(x) : infoRoute(x)),
+          ),
+        ),
+        s.kind === 'pending' && list.some((x) => x.pending) ? infoExplain() : null,
       );
     })
     .filter(Boolean);

@@ -1,7 +1,7 @@
 'use strict';
 /* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
-   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview */
+   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -90,6 +90,11 @@ const ICONS = {
   heart: 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z',
   heartOutline: 'M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z',
   eye: 'M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
+  // Zustellweg in der Nachrichteninfo (delivery.js)
+  bluetooth: 'M17.71 7.71 12 2h-1v7.59L6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 11 14.41V22h1l5.71-5.71-4.3-4.29 4.3-4.29zM13 5.83l1.88 1.88L13 9.59V5.83zm1.88 10.46L13 18.17v-3.76l1.88 1.88z',
+  cloud: 'M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z',
+  lan: 'M13 22h8v-7h-3v-4h-5V9h3V2H8v7h3v2H6v4H3v7h8v-7H8v-2h8v2h-3z',
+  devices: 'M4 6h18V4H4c-1.1 0-2 .9-2 2v11H0v3h14v-3H4V6zm19 2h-6c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h6c.55 0 1-.45 1-1V9c0-.55-.45-1-1-1zm-1 9h-4v-7h4v7z',
 };
 
 const LOGO =
@@ -839,6 +844,14 @@ function onMessagesClick(e) {
   if (a) {
     e.preventDefault();
     api.openExternal(a.dataset.url);
+    return;
+  }
+  // Uhr an einer noch nicht zugestellten Nachricht: warum (Nachrichteninfo rechts).
+  const pending = e.target.closest('[data-pending]');
+  const m = pending && S.msgs.find((x) => x.id === pending.closest('.msg')?.dataset.id);
+  if (m) {
+    e.stopPropagation();
+    openMessageInfo(m);
   }
 }
 
@@ -868,7 +881,13 @@ function broadcastMark(m) {
 function metaEl(m, onImage = false) {
   const edited = m.edited && !m.deleted ? `${t('edited')} ` : '';
   const star = m.starred && !m.deleted ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null;
-  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, star, broadcastMark(m), edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? tickIcon(m.status) : null);
+  return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, star, broadcastMark(m), edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? statusTick(m) : null);
+}
+
+/** Häkchen bzw. Uhr; die Uhr einer noch nicht zugestellten Nachricht erklärt beim Klick, warum (Nachrichteninfo). */
+function statusTick(m) {
+  if (m.status !== STATUS.PENDING) return tickIcon(m.status);
+  return h('span', { class: 'tick-hint', 'data-pending': '1', title: t('pending_hint') }, tickIcon(m.status));
 }
 
 /** Zitat; thumb (quoteThumb) zeigt rechts ein kleines Vorschaubild wie in der App. */
@@ -1478,7 +1497,7 @@ function bigEmojiEl(m, count, showSender) {
   const col = h('div', { class: 'emoji-col', style: { position: 'relative' } });
   if (showSender) col.append(senderEl(m));
   col.append(h('div', { class: `big-emoji n${count}` }, m.text.trim()));
-  col.append(h('span', { class: 'emoji-meta' }, m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null, broadcastMark(m), fmtTime.format(m.time), m.outgoing ? tickIcon(m.status) : null));
+  col.append(h('span', { class: 'emoji-meta' }, m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null, broadcastMark(m), fmtTime.format(m.time), m.outgoing ? statusTick(m) : null));
   const reactions = reactionsEl(m);
   if (reactions) col.append(reactions);
   return col;

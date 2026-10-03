@@ -1,0 +1,281 @@
+'use strict';
+
+/**
+ * Ende-zu-Ende-Test der Nachrichteninfo am Computer ohne echtes Handy: Grund für noch nicht zugestellte Nachrichten
+ * und Zustellweg. Startet MeshUp unsichtbar und koppelt ein simuliertes Handy (Beispieldaten aus phone-sim.js), das
+ * im Chat „Lucas Brandt“ eine noch nicht zugestellte Nachricht hat. Geprüft wird über das DevTools-Protokoll:
+ *
+ *  - die Uhr an der Blase hat einen Hinweis und öffnet beim Klick die Nachrichteninfo rechts,
+ *  - dort steht der Grund in der Sprache des Computers samt „seit … · läuft … ab“ und der Erklärung,
+ *  - zugestellte Nachrichten zeigen den Weg mit Symbol („über WLAN“, weitergereicht mit Stationen),
+ *  - eine Rundnachricht zeigt beides je Empfänger,
+ *  - ein älteres Handy (ohne „pending“ und „route“) bekommt die bisherige Anzeige, ohne Fehler,
+ *  - ein unbekannter Grund (neueres Handy) erscheint mit dem Text des Handys.
+ *
+ *   node tools/msginfo-e2e.js --dir <absoluter Datenordner> [--port 47546] [--debug-port 9404] [--keep] [--shots <Ordner>]
+ */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { KeyPair } = require('../src/main/noise');
+const { connectPhone, parsePairing, demoHandler } = require('./phone-sim');
+
+const ROOT = path.join(__dirname, '..');
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : fallback;
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const MIN = 60000;
+const DAY = 24 * 60 * MIN;
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? '✔' : '✘'} ${name}${detail ? ` – ${detail}` : ''}`);
+  return !!ok;
+}
+
+async function waitFor(what, fn, timeout = 8000, interval = 50) {
+  const until = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (e) {
+      last = e;
+    }
+    if (Date.now() > until) throw new Error(`Zeitüberschreitung: ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
+    await sleep(interval);
+  }
+}
+
+/** Seite der Oberfläche über das DevTools-Protokoll (wie in poll-e2e.js). */
+class Page {
+  static async open(port) {
+    const target = await waitFor(
+      'Seite der Oberfläche',
+      async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && /index\.html$/.test(t.url)),
+      30000,
+      250,
+    );
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+    return new Page(ws);
+  }
+
+  constructor(ws) {
+    this.ws = ws;
+    this.next = 1;
+    this.pending = new Map();
+    this.problems = [];
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning')) {
+        this.problems.push(`${m.params.type}: ${m.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
+      } else if (m.method === 'Runtime.exceptionThrown') {
+        this.problems.push(`exception: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
+      }
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message));
+      else p.resolve(m.result);
+    };
+  }
+
+  send(method, params = {}) {
+    const id = this.next++;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+
+  async eval(expression) {
+    const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  }
+
+  async shot(dir, name, dark = false) {
+    if (!dir) return;
+    await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
+    await sleep(dark ? 400 : 250);
+    const r = await this.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(dir, `${name}${dark ? '-dunkel' : ''}.png`), Buffer.from(r.data, 'base64'));
+    if (dark) await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+/**
+ * Das simulierte Handy um eine noch nicht zugestellte Nachricht im Chat „Lucas Brandt“ ergänzt; „info“ antwortet je
+ * Nachricht wie eine neuere App (mit „pending“ bzw. „route“) – oder mit legacy wie eine ältere (ohne beides).
+ */
+function handlerWith(demo, state) {
+  const now = Date.now();
+  const lucas = { key: 'a1'.repeat(32), name: 'Lucas Brandt' };
+  const waiting = { id: 'w1', outgoing: true, sender: 'Du', senderKey: '', kind: 0, text: 'Bist du schon unterwegs?', time: now - 5 * MIN, status: 0, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [] };
+  const receipt = (o) => ({ key: lucas.key, name: lucas.name, avatarId: null, sent: null, delivered: null, read: null, opened: null, ...o });
+  const strip = (r) => (state.legacy ? { ...r, receipts: r.receipts.map(({ pending, route, ...rest }) => rest) } : r);
+  return async (req) => {
+    state.rpcs.push(req);
+    if (req.t === 'open' && req.chat === 'aa11') {
+      const r = await demo(req);
+      return { ...r, messages: [...r.messages, waiting] };
+    }
+    if (req.t === 'info' && req.message === 'w1') {
+      const pending = state.unknownReason
+        ? { reason: 'kometenschweif', text: 'Text vom neueren Handy' }
+        : { reason: 'notWakeable', since: now - 5 * MIN, expires: now - 5 * MIN + 14 * DAY, handedOn: true, text: 'Lucas Brandt ist nicht per Push weckbar …' };
+      return strip({ time: waiting.time, sentAt: waiting.time, edited: 0, group: false, receipts: [receipt({ sent: now - 4 * MIN, pending })] });
+    }
+    if (req.t === 'info' && req.message === 'a3') {
+      const t0 = now - 42 * MIN;
+      return strip({ time: t0, sentAt: t0, edited: 0, group: false, receipts: [receipt({ sent: t0, delivered: t0 + MIN, read: t0 + 3 * MIN, route: { via: 'relayed', stations: 2, last: 'bluetooth', text: '…' } })] });
+    }
+    if (req.t === 'info' && req.message === 'a2') {
+      const t0 = now - 45 * MIN;
+      return strip({ time: t0, sentAt: t0, edited: 0, group: false, receipts: [receipt({ sent: t0, delivered: t0 + 1000, read: null, route: { via: 'wifi', text: 'über WLAN' } })] });
+    }
+    if (req.t === 'info') return strip(await demo(req));
+    return demo(req);
+  };
+}
+
+async function main() {
+  const dir = arg('dir', null) || fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-msginfo-e2e-'));
+  fs.mkdirSync(dir, { recursive: true });
+  const port = Number(arg('port', 47546));
+  const debugPort = Number(arg('debug-port', 9404));
+  const shots = arg('shots', null);
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const log = fs.createWriteStream(path.join(dir, 'electron.log'));
+  const env = { ...process.env, MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1', MESHUP_NO_UPDATE: '1', MESHUP_PRINT_PAIRING: '1', MESHUP_DATA_DIR: path.join(dir, 'data'), MESHUP_PORT: String(port) };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(require('electron'), [ROOT, `--remote-debugging-port=${debugPort}`, '--lang=de'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stderr.pipe(log);
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const pairing = new Promise((resolve, reject) => {
+    let text = '';
+    child.stdout.on('data', (d) => {
+      log.write(d);
+      text += d;
+      const m = /PAIRING (\S+)/.exec(text);
+      if (m) resolve(m[1]);
+    });
+    child.once('exit', (code) => reject(new Error(`Electron beendet (${code})`)));
+  });
+  let page = null;
+  let phone = null;
+  try {
+    const link = parsePairing(await pairing);
+    const state = { rpcs: [], legacy: false, unknownReason: false };
+    phone = await connectPhone({
+      address: `127.0.0.1:${port}`,
+      desktopKey: link.key,
+      identity: KeyPair.generate(),
+      secret: link.secret,
+      name: 'Simuliertes Handy',
+      handler: handlerWith(demoHandler(), state),
+      features: { calls: 1, api: 6, appVersion: '0.1.sim' },
+    });
+    page = await Page.open(debugPort);
+    await page.send('Runtime.enable');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
+    await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
+    await page.eval("openChat('aa11')");
+    await waitFor('wartende Nachricht im Chat', () => page.eval("!!document.querySelector('.msg[data-id=\"w1\"]')"));
+
+    // ------------------------------------------------------------ Uhr an der Blase
+    const hint = await page.eval("(() => { const el = document.querySelector('.msg[data-id=\"w1\"] .tick-hint'); return el ? el.title : null; })()");
+    check('Uhr an der wartenden Nachricht mit Hinweis', hint === 'Noch nicht zugestellt – klicken für den Grund', String(hint));
+    check('Zugestellte Nachrichten ohne Hinweis', await page.eval("!document.querySelector('.msg[data-id=\"a3\"] .tick-hint')"));
+    await page.shot(shots, 'computer-uhr');
+    await page.eval("document.querySelector('.msg[data-id=\"w1\"] .tick-hint').dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+    await waitFor('Nachrichteninfo offen', () => page.eval("S.panel === 'msginfo' && !!document.querySelector('.msginfo .info-explain')"));
+    check('Klick auf die Uhr öffnet die Nachrichteninfo dieser Nachricht', (await page.eval('S.infoMessage')) === 'w1');
+    const direct = await page.eval("document.querySelector('.panel-body.msginfo').innerText");
+    check(
+      'Grund in der Sprache des Computers',
+      direct.includes('Lucas Brandt ist nicht per Push weckbar – kommt an, sobald Lucas Brandt MeshUp öffnet oder ein anderes Gerät sie mitbringt'),
+      direct.replace(/\n/g, ' | ').slice(0, 300),
+    );
+    check('Darunter „seit … · an andere Geräte mitgegeben · läuft … ab“', direct.includes('seit 5 Min. · an andere Geräte mitgegeben · läuft in 14 Tagen ab'));
+    check('… und die Erklärung', direct.includes('Ohne Server reisen Nachrichten direkt'));
+    await page.shot(shots, 'computer-grund');
+    await page.shot(shots, 'computer-grund', true);
+
+    // ------------------------------------------------------------ Zustellweg
+    await page.eval("openMessageInfo(S.msgs.find((m) => m.id === 'a3'))");
+    await waitFor('Info zu a3', () => page.eval("S.infoMessage === 'a3' && !!document.querySelector('.msginfo .info-route')"));
+    const route = await page.eval("(() => { const r = document.querySelector('.msginfo .info-route'); return { text: r.innerText, icon: !!r.querySelector('svg.icon') }; })()");
+    check('Weitergereicht mit Stationen und letzter Strecke', route.text === 'über andere Geräte weitergereicht (2 Stationen), zuletzt über Bluetooth', route.text);
+    check('… mit Symbol', route.icon);
+    await page.shot(shots, 'computer-weg');
+    await page.eval("openMessageInfo(S.msgs.find((m) => m.id === 'a2'))");
+    await waitFor('Info zu a2', () => page.eval("S.infoMessage === 'a2' && document.querySelector('.msginfo .info-route')?.innerText === 'über WLAN'"));
+    check('Direkt übergeben: „über WLAN“', true);
+
+    // ------------------------------------------------------------ Rundnachricht: je Empfänger
+    await page.eval("openChat('bl11')");
+    await waitFor('Broadcast offen', () => page.eval("!!document.querySelector('.msg[data-id=\"bc2\"]')"));
+    await page.eval("openMessageInfo(S.msgs.find((m) => m.id === 'bc2'))");
+    await waitFor('Info zur Rundnachricht', () => page.eval("S.infoMessage === 'bc2' && document.querySelectorAll('.msginfo .info-route').length === 2"));
+    const group = await page.eval("document.querySelector('.panel-body.msginfo').innerText");
+    check('Rundnachricht: Weg je Empfänger', group.includes('über WLAN') && group.includes('(2 Stationen), zuletzt über Bluetooth'));
+    check('… und der Grund für den, der sie noch nicht hat', group.includes('wurde vor 3 Min. per Push geweckt – kommt an, sobald sich das Handy meldet'), group.replace(/\n/g, ' | ').slice(0, 400));
+    await page.shot(shots, 'computer-rundnachricht');
+    await page.shot(shots, 'computer-rundnachricht', true);
+
+    // ------------------------------------------------------------ Neueres Handy mit unbekanntem Grund
+    state.unknownReason = true;
+    await page.eval("openChat('aa11')");
+    await waitFor('Chat wieder offen', () => page.eval("!!document.querySelector('.msg[data-id=\"w1\"]')"));
+    await page.eval("openMessageInfo(S.msgs.find((m) => m.id === 'w1'))");
+    await waitFor('Info mit unbekanntem Grund', () => page.eval("S.infoMessage === 'w1' && document.querySelector('.panel-body.msginfo')?.innerText.includes('Text vom neueren Handy')"));
+    check('Unbekannter Grund: Text des Handys', true);
+
+    // ------------------------------------------------------------ Älteres Handy ohne „pending“ und „route“
+    state.unknownReason = false;
+    state.legacy = true;
+    await page.eval('closePanel()');
+    await page.eval("openMessageInfo(S.msgs.find((m) => m.id === 'w1'))");
+    await waitFor('Info ohne Grund', () => page.eval("S.infoMessage === 'w1' && !!document.querySelector('.msginfo .msginfo-status')"));
+    const legacy = await page.eval("document.querySelector('.panel-body.msginfo').innerText");
+    check('Älteres Handy: bisheriger Text „Unterwegs seit …“', /Unterwegs seit \d\d:\d\d/.test(legacy), legacy.replace(/\n/g, ' | ').slice(0, 200));
+    check('… ohne Erklärung, Details und Weg', await page.eval("!document.querySelector('.msginfo .info-explain, .msginfo .info-details, .msginfo .info-route')"));
+    await page.eval("openMessageInfo(S.msgs.find((m) => m.id === 'a3'))");
+    await waitFor('Info zu a3 (alt)', () => page.eval("S.infoMessage === 'a3' && !!document.querySelector('.msginfo .msginfo-status')"));
+    check('Älteres Handy: zugestellt ohne Weg', await page.eval("!document.querySelector('.msginfo .info-route')"));
+
+    const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
+    check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
+  } finally {
+    phone?.close();
+    page?.close();
+    child.kill('SIGTERM');
+    const done = await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]);
+    if (!done) child.kill('SIGKILL');
+    log.end();
+    if (!process.argv.includes('--keep') && !arg('dir', null)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} Prüfungen bestanden`);
+  return failed.length ? 1 : 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e) => {
+    console.error('Abbruch:', e.message);
+    process.exit(2);
+  },
+);
