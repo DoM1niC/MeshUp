@@ -110,7 +110,8 @@ private fun initialsColors(colorKey: String): Pair<ColorProvider, ColorProvider>
 @Composable
 fun WidgetAvatar(chat: WidgetChat, size: Dp, ring: StoryRing = StoryRing.NONE, modifier: GlanceModifier = GlanceModifier) {
     val context = LocalContext.current
-    val inner = if (ring == StoryRing.NONE) size else size - 7.dp
+    // Mit Ring etwas kleiner, damit wie in der App ein schmaler Spalt bleibt.
+    val inner = if (ring == StoryRing.NONE) size else size - 9.dp
     val px = (inner.value * context.resources.displayMetrics.density).toInt().coerceIn(48, 384)
     val photo = chat.avatarPath?.let { WidgetImages.circle(it, px) }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
