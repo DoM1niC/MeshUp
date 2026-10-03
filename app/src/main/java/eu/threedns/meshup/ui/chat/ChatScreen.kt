@@ -304,7 +304,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     LifecycleResumeEffect(conversationId) {
         vm.onVisible()
+        // Android verknüpft den offenen Chat mit seinem Shortcut und seinen Benachrichtigungen.
+        val activity = context as? android.app.Activity
+        activity?.setLocusContext(android.content.LocusId(eu.threedns.meshup.share.ConversationShortcuts.idFor(conversationId)), null)
         onPauseOrDispose {
+            activity?.setLocusContext(null, null)
             vm.onHidden()
             vm.saveDraft(field.text)
             if (vm.isRecording) {

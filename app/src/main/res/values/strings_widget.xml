@@ -42,7 +42,4 @@
     <string name="widget_sample_message_3">You: Thanks, sounds great!</string>
     <string name="widget_sample_message_4">🎤 Voice message</string>
     <string name="widget_sample_message_5">📍 Location</string>
-    <string name="widget_sample_time_1" translatable="false">14:32</string>
-    <string name="widget_sample_time_2" translatable="false">13:05</string>
-    <string name="widget_sample_time_3" translatable="false">11:20</string>
 </resources>

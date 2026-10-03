@@ -238,6 +238,10 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
     }
 
     BackHandler(enabled = !searching) { cancel() }
+    BackHandler(enabled = searching) {
+        searching = false
+        query = ""
+    }
 
     Scaffold(
         topBar = {
