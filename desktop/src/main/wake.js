@@ -1,0 +1,81 @@
+'use strict';
+
+/**
+ * Weckruf ans Handy über seine Push-Adresse (UnifiedPush, etwa ntfy mit
+ * push-gateway.messenger.3dns.eu). Im Modus „Push statt Dauer-Dienst“ schläft MeshUp auf dem Handy
+ * im Hintergrund; nach einem Weckruf startet es kurz und verbindet sich von selbst mit dem Computer
+ * (und bleibt wach, solange er verbunden ist). Format wie PushManager.post in der App: POST mit
+ * „wake“, ohne Inhalt, den der Push-Server lesen könnte. Die Adresse kommt verschlüsselt im Hello.
+ *
+ * Sparsam: Der erste Weckruf geht sofort raus, weitere mit wachsenden Abständen, bis sich das Handy
+ * wieder meldet (reset).
+ */
+const GAPS_MS = Object.freeze([0, 60000, 2 * 60000, 5 * 60000, 10 * 60000, 30 * 60000]);
+const TIMEOUT_MS = 10000;
+const WAKE_BODY = Buffer.from('wake');
+
+/** Nur https-Adressen mit richtigem Hostnamen – wie PushManager.validEndpoint in der App. */
+function validEndpoint(url) {
+  if (typeof url !== 'string' || url.length > 512) return null;
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  if (!host.includes('.') || host === 'localhost' || host.endsWith('.local')) return null;
+  if (/^[\d.]+$/.test(host) || host.includes(':') || host.startsWith('[')) return null;
+  return url;
+}
+
+class PhoneWaker {
+  /** @param {{fetch?: typeof fetch, now?: () => number, timeoutMs?: number}} [options] */
+  constructor({ fetch = globalThis.fetch, now = Date.now, timeoutMs = TIMEOUT_MS } = {}) {
+    this.fetch = fetch;
+    this.now = now;
+    this.timeoutMs = timeoutMs;
+    this.count = 0;
+    this.lastAt = 0;
+    /** Letzter Weckruf für die Oberfläche: {at, ok} oder null. */
+    this.last = null;
+  }
+
+  /** Darf jetzt wieder geweckt werden? */
+  due() {
+    const gap = GAPS_MS[Math.min(this.count, GAPS_MS.length - 1)];
+    return this.count === 0 || this.now() - this.lastAt >= gap;
+  }
+
+  /** Das Handy hat sich gemeldet: Abstände von vorn. */
+  reset() {
+    this.count = 0;
+    this.last = null;
+  }
+
+  /** Weckt, wenn es fällig ist. Liefert true/false (gesendet/fehlgeschlagen) oder null (nicht fällig, keine Adresse). */
+  async wake(endpoint) {
+    const url = validEndpoint(endpoint);
+    if (!url || !this.fetch || !this.due()) return null;
+    this.count++;
+    this.lastAt = this.now();
+    let ok = false;
+    try {
+      const response = await this.fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', TTL: '60', Urgency: 'high' },
+        body: WAKE_BODY,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      ok = response.status >= 200 && response.status < 300;
+    } catch {
+      ok = false;
+    }
+    this.last = { at: this.lastAt, ok };
+    return ok;
+  }
+}
+
+module.exports = { PhoneWaker, validEndpoint, GAPS_MS };
