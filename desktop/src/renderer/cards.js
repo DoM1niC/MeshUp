@@ -235,6 +235,21 @@ function webUrl(url) {
   return `https://${u}`;
 }
 
+/** Geburtstag wie in der App: „1985-04-12“ → „12. April 1985“, ohne Jahr „--04-12“ → „12. April“; sonst unverändert. */
+function birthdayText(raw, locale) {
+  const s = String(raw || '').trim();
+  const full = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  const noYear = /^--(\d{2})-(\d{2})$/.exec(s);
+  try {
+    if (full) return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(+full[1], +full[2] - 1, +full[3]));
+    // Schaltjahr als Platzhalter, damit auch der 29. Februar bleibt.
+    if (noYear) return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(2000, +noYear[1] - 1, +noYear[2]));
+  } catch {
+    // Unbekannte Sprache: wie geliefert.
+  }
+  return s.replace(/^--/, '');
+}
+
 function contactDetails(m) {
   const list = m.card?.contacts || [];
   const sections = list.map((c) =>
@@ -251,7 +266,7 @@ function contactDetails(m) {
       (c.emails || []).map((f) => cardField(f.label, f.value)),
       (c.addresses || []).map((a) => cardField(a.label, (a.lines || [a.value]).join('\n'), `https://www.openstreetmap.org/search?query=${encodeURIComponent(a.value)}`)),
       (c.urls || []).map((f) => cardField(f.label, f.value, webUrl(f.value))),
-      c.birthday ? cardField(t('card_birthday'), c.birthday.replace(/^--/, '')) : null,
+      c.birthday ? cardField(t('card_birthday'), birthdayText(c.birthday, LOCALE)) : null,
       c.note ? cardField(t('card_note'), c.note) : null,
     ),
   );
@@ -279,4 +294,4 @@ function eventDetails(m) {
   return overlay;
 }
 
-if (typeof module === 'object' && module.exports) module.exports = { eventDates, webUrl };
+if (typeof module === 'object' && module.exports) module.exports = { eventDates, webUrl, birthdayText };

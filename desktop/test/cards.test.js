@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { eventDates, webUrl } = require('../src/renderer/cards');
+const { eventDates, webUrl, birthdayText } = require('../src/renderer/cards');
 
 test('Karten: ganztägige Termine nach Datum (lokal, Ende ausschließlich), sonst nach Zeitpunkt', () => {
   const allDay = eventDates({ allDay: true, startDate: '2026-12-24', endDate: '2026-12-27', start: 0, end: 0 });
@@ -24,4 +24,12 @@ test('Karten: Webadressen nur http(s), ohne Schema mit https://, Port ist kein S
   assert.equal(webUrl('example.com:8080/x'), 'https://example.com:8080/x');
   assert.equal(webUrl('javascript:alert(1)'), null);
   assert.equal(webUrl('file:///etc/passwd'), null);
+});
+
+test('Karten: Geburtstag als Datum wie in der App, ohne Jahr nur Tag und Monat', () => {
+  assert.equal(birthdayText('1985-04-12', 'de-DE'), '12. April 1985');
+  assert.equal(birthdayText('--02-29', 'de-DE'), '29. Februar');
+  assert.equal(birthdayText('1985-04-12', 'en-US'), 'April 12, 1985');
+  // Unbekanntes Format bleibt, wie es kam.
+  assert.equal(birthdayText('irgendwann', 'de-DE'), 'irgendwann');
 });

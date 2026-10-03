@@ -308,7 +308,7 @@ async function main() {
     await page.click('.msg[data-id="c1"] .card-open');
     await waitFor('Details offen', () => page.eval("!!document.querySelector('.card-dialog')"));
     const fields = await page.eval("[...document.querySelectorAll('.card-dialog .card-field')].map((f) => f.querySelector('.card-field-value').textContent + ' | ' + (f.querySelector('.card-field-label')?.textContent ?? ''))");
-    check('Details: alle Felder mit Art', JSON.stringify(fields) === JSON.stringify(['+49 170 1234567 | Mobil', '+49 30 123 | Geschäftlich', 'erika@example.com | E-Mail', 'Musterstr. 1\n10115 Berlin | Privat', '1985-04-12 | Geburtstag']), JSON.stringify(fields));
+    check('Details: alle Felder mit Art', JSON.stringify(fields) === JSON.stringify(['+49 170 1234567 | Mobil', '+49 30 123 | Geschäftlich', 'erika@example.com | E-Mail', 'Musterstr. 1\n10115 Berlin | Privat', '12. April 1985 | Geburtstag']), JSON.stringify(fields));
     await page.shot(shots, 'karten-kontakt-details');
     await page.shot(shots, 'karten-kontakt-details', true);
     await page.escape();
