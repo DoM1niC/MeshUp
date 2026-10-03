@@ -25,6 +25,8 @@ data class ChatListRow(
     val lastFileMime: String?,
     /** Letzte Nachricht ist „Einmal ansehen“. */
     val lastViewOnce: Boolean? = null,
+    /** Letzte Nachricht ist ein Funkspruch (Sprachnachricht vom Funkgerät). */
+    val lastRadio: Boolean? = null,
 )
 
 data class MessageRow(
@@ -147,7 +149,7 @@ interface ConversationDao {
           m.deleted AS lastDeleted, m.senderKey AS lastSenderKey,
           COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS lastSenderName,
           p.name AS peerName, p.alias AS peerAlias, p.avatarPath AS peerAvatar, p.saved AS peerSaved,
-          f.name AS lastFileName, f.mime AS lastFileMime, m.viewOnce AS lastViewOnce
+          f.name AS lastFileName, f.mime AS lastFileMime, m.viewOnce AS lastViewOnce, m.radio AS lastRadio
         FROM conversations c
         LEFT JOIN messages m ON m.id = c.lastMessageId
         LEFT JOIN files f ON f.fileId = m.fileId

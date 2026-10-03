@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -388,6 +389,7 @@ private fun Preview(row: ChatListRow) {
     val icon = when {
         row.lastDeleted == true -> null
         row.lastKind == MessageKind.IMAGE -> Icons.Filled.Photo
+        row.lastKind == MessageKind.VOICE && row.lastRadio == true -> Icons.Outlined.SettingsInputAntenna
         row.lastKind == MessageKind.VOICE -> Icons.Filled.Mic
         row.lastKind == MessageKind.CALL -> Icons.Outlined.Call
         row.lastKind == MessageKind.FILE && row.lastFileMime?.startsWith("video/") == true -> Icons.Filled.Videocam
@@ -403,6 +405,7 @@ private fun Preview(row: ChatListRow) {
     val text = when {
         row.lastDeleted == true -> stringResource(if (row.lastOutgoing == true) R.string.home_you_deleted_message else R.string.home_message_deleted)
         row.lastKind == MessageKind.IMAGE -> row.lastText ?: stringResource(R.string.home_photo)
+        row.lastKind == MessageKind.VOICE && row.lastRadio == true -> stringResource(R.string.radio_badge)
         row.lastKind == MessageKind.VOICE -> stringResource(R.string.home_voice_message)
         row.lastKind == MessageKind.FILE -> row.lastText ?: row.lastFileName ?: stringResource(R.string.home_file)
         row.lastKind == MessageKind.LOCATION -> stringResource(R.string.home_location)

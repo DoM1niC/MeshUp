@@ -425,6 +425,7 @@ internal class DesktopApi(
                 else -> "📷 " + Strings.get(R.string.vo_preview_photo)
             }
             row.lastKind == MessageKind.IMAGE -> "📷 " + (row.lastText ?: Strings.get(R.string.data_photo))
+            row.lastKind == MessageKind.VOICE && row.lastRadio == true -> "📻 " + Strings.get(R.string.radio_badge)
             row.lastKind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
             row.lastKind == MessageKind.FILE -> "📎 " + (row.lastText ?: row.lastFileName ?: Strings.get(R.string.data_file))
             row.lastKind == MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
