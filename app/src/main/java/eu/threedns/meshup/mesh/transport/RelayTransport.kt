@@ -63,7 +63,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Verbindung über Mesh-Nodes (Standard: mesh-node1.3xd.eu): für Kontakte, die weder im selben
  * WLAN noch per Bluetooth erreichbar sind – etwa unterwegs im Mobilfunk. Der Node vermittelt nur
  * Tunnel zwischen zwei Geräten; darin läuft die normale Noise-Verbindung der Engine Ende-zu-Ende.
- * Er sieht nur Chiffretext und speichert nichts (siehe relay/README.md).
+ * Er sieht nur Chiffretext; gespeichert wird höchstens das freiwillige Verzeichnis (siehe relay/README.md).
  *
  * [watchKeys] = Kontakte, deren Erreichbarkeit uns interessiert (der Node meldet sie nur, wenn sie
  * uns ebenfalls beobachten). [wanted] = Schlüssel, für die etwas wartet (unzugestellte Nachrichten,

@@ -44,7 +44,7 @@
     <string name="settings_transfer_account">Konto übertragen</string>
     <string name="settings_transfer_account_summary">Auf ein neues Gerät umziehen: als verschlüsselte Datei exportieren oder wiederherstellen</string>
     <string name="settings_public_key">Öffentlicher Schlüssel</string>
-    <string name="settings_public_key_info">Deine Identität ist dieses Schlüsselpaar — es gibt kein Konto und keine Telefonnummer. Der private Schlüssel verlässt das Gerät nie.</string>
+    <string name="settings_public_key_info">Deine Identität ist dieses Schlüsselpaar — es gibt kein Konto, und eine Telefonnummer brauchst du nur, wenn Freunde dich darüber finden sollen. Der private Schlüssel verlässt das Gerät nie.</string>
 
     <!-- Chats -->
     <string name="settings_chats_input">Eingabe</string>
@@ -320,7 +320,7 @@
 
     <!-- Einrichtung -->
     <string name="onboarding_welcome_title">Willkommen bei MeshUp</string>
-    <string name="onboarding_welcome_text">Chatten, Sprachnachrichten und Anrufe — direkt von Gerät zu Gerät über WLAN und Bluetooth. Kein Server, keine Telefonnummer, kein Konto. Wenn jemand nicht in Reichweite ist, tragen andere MeshUp-Geräte deine verschlüsselte Nachricht weiter.</string>
+    <string name="onboarding_welcome_text">Chatten, Sprachnachrichten und Anrufe — direkt von Gerät zu Gerät über WLAN und Bluetooth. Kein Server, kein Konto, keine Telefonnummer nötig. Wenn jemand nicht in Reichweite ist, tragen andere MeshUp-Geräte deine verschlüsselte Nachricht weiter.</string>
     <string name="onboarding_encryption">Ende-zu-Ende-verschlüsselt mit dem Noise-Protokoll</string>
     <string name="onboarding_start">Los geht\'s</string>
     <string name="onboarding_restore">Konto von einem anderen Gerät wiederherstellen</string>
@@ -344,7 +344,7 @@
     <string name="settings_language_name">Deutsch</string>
     <string name="settings_language_device">%1$s (Gerätesprache)</string>
     <string name="settings_mesh_nodes">Mesh-Nodes</string>
-    <string name="settings_mesh_nodes_summary">Kontakte über das Internet erreichen, wenn WLAN und Bluetooth nicht reichen. Ein Node verbindet nur Geräte: Er sieht keine Inhalte und speichert nichts.</string>
+    <string name="settings_mesh_nodes_summary">Kontakte über das Internet erreichen, wenn WLAN und Bluetooth nicht reichen. Ein Node verbindet nur Geräte: Er sieht keine Inhalte und speichert nichts – außer Prüfsummen einer Nummer oder E-Mail-Adresse, die du selbst verknüpft hast.</string>
     <string name="settings_mesh_nodes_add">Node hinzufügen</string>
     <string name="settings_mesh_nodes_add_summary">Ein eigener oder ein anderer vertrauenswürdiger Node</string>
     <string name="settings_mesh_nodes_address">Adresse (host:port)</string>

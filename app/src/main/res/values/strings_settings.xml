@@ -44,7 +44,7 @@
     <string name="settings_transfer_account">Transfer account</string>
     <string name="settings_transfer_account_summary">Move to a new device: export as an encrypted file or restore</string>
     <string name="settings_public_key">Public key</string>
-    <string name="settings_public_key_info">Your identity is this key pair — there is no account and no phone number. The private key never leaves the device.</string>
+    <string name="settings_public_key_info">Your identity is this key pair — there is no account, and you only need a phone number if friends should find you by it. The private key never leaves the device.</string>
 
     <!-- Chats -->
     <string name="settings_chats_input">Input</string>
@@ -320,7 +320,7 @@
 
     <!-- Einrichtung -->
     <string name="onboarding_welcome_title">Welcome to MeshUp</string>
-    <string name="onboarding_welcome_text">Chat, voice messages and calls — directly from device to device over Wi-Fi and Bluetooth. No server, no phone number, no account. If someone is out of range, other MeshUp devices pass your encrypted message along.</string>
+    <string name="onboarding_welcome_text">Chat, voice messages and calls — directly from device to device over Wi-Fi and Bluetooth. No server, no account, no phone number needed. If someone is out of range, other MeshUp devices pass your encrypted message along.</string>
     <string name="onboarding_encryption">End-to-end encrypted with the Noise protocol</string>
     <string name="onboarding_start">Let\'s go</string>
     <string name="onboarding_restore">Restore account from another device</string>
@@ -344,7 +344,7 @@
     <string name="settings_language_name">English</string>
     <string name="settings_language_device">%1$s (device language)</string>
     <string name="settings_mesh_nodes">Mesh nodes</string>
-    <string name="settings_mesh_nodes_summary">Reach contacts over the internet when Wi-Fi and Bluetooth can\'t. A node only connects devices: it sees no content and stores nothing.</string>
+    <string name="settings_mesh_nodes_summary">Reach contacts over the internet when Wi-Fi and Bluetooth can\'t. A node only connects devices: it sees no content and stores nothing – except checksums of a phone number or email address you chose to link.</string>
     <string name="settings_mesh_nodes_add">Add node</string>
     <string name="settings_mesh_nodes_add_summary">Your own node or another one you trust</string>
     <string name="settings_mesh_nodes_address">Address (host:port)</string>
