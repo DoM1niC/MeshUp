@@ -234,6 +234,19 @@ Prüfsummen.
   Mitglieds wird der Einladungslink automatisch erneuert, damit es nicht mit neuem
   Pseudonym wiederkommt; Abgelehnte bekommen eine Rückmeldung
 
+**Broadcast-Listen**
+- „Neuer Broadcast“ im Menü der Chatliste: bis 256 Kontakte (Suche, Zähler), Name automatisch
+  „N Empfänger“, umbenennbar; Empfänger bearbeiten, Liste löschen – die Einzelchats bleiben
+- Jede Nachricht geht einzeln als gewöhnliche Direktnachricht an jeden Empfänger: Sie sehen
+  einander nicht, Antworten landen im Einzelchat, ältere Versionen merken nichts. Die Kopie steht
+  mit kleinem Megafon auch im eigenen Einzelchat; Fotos und Sprachnachrichten liegen trotzdem nur
+  einmal auf der Platte
+- Text, Fotos, Videos, Dateien, Sprachnachrichten, Standort und „Einmal ansehen“; die Haken zeigen
+  den Sammelstatus (den schwächsten), die Nachrichteninfo den Stand je Empfänger; Bearbeiten und
+  „Für alle löschen“ wirken auf alle Kopien
+- Wer dich nicht als Kontakt gespeichert hat, sieht die Nachricht wie eine von Unbekannten – mit
+  „Hinzufügen/Blockieren“
+
 **Datenschutz**
 - **Online und zuletzt online** wie bei WhatsApp (gegenseitig): „online" heißt App geöffnet
 - Wer Profilbild/Banner und Info sieht: Alle, Meine Kontakte, Niemand – Änderungen wirken
@@ -268,8 +281,9 @@ Prüfsummen.
   koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,
   weiterleiten; **Fotos, Videos und Dateien senden** (auswählen, hineinziehen oder **mit Strg+V
   aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
-  Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Nachrichteninfo (Leiste rechts,
-  wie in der App), Status ansehen, liken und posten,
+  Sprachnachrichten aufnehmen, Umfragen, Gruppen, Broadcast-Listen (anlegen, schreiben,
+  Empfänger verwalten), Suche, Chatinfo, Nachrichteninfo (Leiste rechts, wie in der App), Status
+  ansehen, liken und posten,
   Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
   Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
   Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; Nachrichten planen
