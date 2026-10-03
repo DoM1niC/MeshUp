@@ -38,8 +38,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
@@ -130,6 +134,21 @@ class DesktopBridge(
     /** Gerade verbundene Desktops: Schlüssel → Adresse. */
     val connected: StateFlow<Map<String, String>> = _connected
 
+    /** Was die Benachrichtigung des Vordergrunddienstes zum Computer sagt ([notice]). */
+    data class Notice(val connected: Boolean, val name: String)
+
+    /**
+     * Verbunden – oder mit wem gerade verbunden wird (ein verknüpfter Computer, der uns nicht abweist);
+     * null ohne verknüpften Computer. Für die Benachrichtigung von MeshService.
+     */
+    val notice: StateFlow<Notice?> = combine(store.devices, _connected) { devices, connected ->
+        val names = devices.associate { it.key to it.displayName }
+        when {
+            connected.isNotEmpty() -> Notice(true, connected.keys.firstNotNullOfOrNull { names[it] } ?: Strings.get(R.string.desktop_default_name))
+            else -> devices.firstOrNull { it.rejection == null }?.let { Notice(false, it.displayName) }
+        }
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, null)
+
     private class Pending(val link: DesktopLink, val address: String, val buffered: List<JsonObject>)
 
     fun start() {
@@ -170,12 +189,18 @@ class DesktopBridge(
     }
 
     /**
-     * Soll das Handy im Hintergrund wach bleiben (MeshController)? Solange ein Computer verbunden ist
-     * und noch [KEEP_AWAKE_MS] danach – kommt er kurz darauf wieder (Netzwechsel, Laptop kurz zu),
-     * ist die Verbindung gleich wieder da. Danach kann ein Computer das Handy per Push wecken.
+     * Soll das Handy im Hintergrund wach bleiben, mit Vordergrunddienst (MeshController)? Solange ein
+     * Computer verknüpft ist, der uns nicht abweist – so hält die Verbindung auch im Standby und wird
+     * neu aufgebaut, ohne dass man die Akku-Optimierung ändern muss. Hat der Nutzer „Im Hintergrund
+     * verbunden bleiben“ ausgeschaltet: nur, solange ein Computer verbunden ist, und
+     * [LinkKeepAwake.GRACE_MS] danach (Netzwechsel, Laptop kurz zu); später weckt ihn ein Computer per Push.
      */
-    fun keepAwake(): Boolean =
-        _connected.value.isNotEmpty() || (lastDisconnect != 0L && SystemClock.elapsedRealtime() - lastDisconnect < KEEP_AWAKE_MS)
+    fun keepAwake(): Boolean = LinkKeepAwake.needed(
+        connected = _connected.value.isNotEmpty(),
+        keepConnected = settings.settings.value.desktopKeepConnected,
+        devices = store.current(),
+        sinceDisconnectMs = lastDisconnect.takeIf { it != 0L }?.let { SystemClock.elapsedRealtime() - it },
+    )
 
     /**
      * Koppelt einen Desktop über den gescannten QR-Code. Erfolgreich ist es erst, wenn der
@@ -650,9 +675,6 @@ class DesktopBridge(
 
         /** So oft hintereinander sofort getrennt → abgewiesen (ältere Computer ohne Absage). */
         private const val QUICK_CLOSE_LIMIT = 3
-
-        /** So lange nach der letzten Verbindung zu einem Computer bleibt das Handy im Hintergrund wach. */
-        const val KEEP_AWAKE_MS = 5 * 60_000L
 
         private const val DISCOVERY_RESTART_MS = 15_000L
         private const val PONG_WAKE_MS = 2_000L

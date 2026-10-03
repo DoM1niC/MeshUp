@@ -277,8 +277,10 @@ Prüfsummen.
 - **Verbindung, die hält:** Lebenszeichen in beide Richtungen – schläft das Handy, zeigt der
   Computer das binnen 20 bis 45 s („Handy schläft – verbinde neu …“); App öffnen, Bildschirm an
   oder Netzwechsel verbinden in wenigen Sekunden neu (alle Adressen gleichzeitig). Solange ein
-  Computer verbunden ist, bleibt das Handy wach („Mit Computer verbunden“); im Push-Modus weckt
-  der Computer das schlafende Handy per Push
+  Computer verknüpft ist, hält ein Vordergrunddienst die Verbindung, auch im Standby und ohne
+  Änderung an der Akku-Optimierung („Mit Computer verbunden“ bzw. „Verbindet mit …“, abschaltbar);
+  sonst weckt der Computer das schlafende Handy per Push. Am Computer gelesene Chats
+  verschwinden aus den Benachrichtigungen des Handys
 - **Klare Hinweise:** veraltete App auf dem Handy (mit Link zur Nightly, gesperrte Knöpfe statt
   „Unbekannte Anfrage“); ein Computer, der inzwischen mit einem anderen Handy gekoppelt ist
   („Entfernen“, kein Dauerversuch mehr); am Computer „Ein anderes Handy versucht sich zu

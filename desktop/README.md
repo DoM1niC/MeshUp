@@ -50,7 +50,8 @@ Was geht:
   Chatkopf), Gruppenanrufe als Sprach- oder **Videoanruf** starten (Auswahl wie in der App) und
   laufenden **beitreten**, **Bildschirm teilen**, stumm, Kamera an/aus, **Gerät wechseln** –
   mitten im Anruf aufs Handy geben oder hierher holen (siehe Anrufe)
-- Tipp-Anzeige beim Gegenüber, Benachrichtigungen, Zähler am Symbol
+- Tipp-Anzeige beim Gegenüber, Benachrichtigungen, Zähler am Symbol; was man am Computer liest,
+  verschwindet auch aus den Benachrichtigungen des Handys
 - **Notrufe:** Empfängt das Handy einen Notruf (von einem Kontakt oder aus der Nähe), zeigt MeshUp
   ihn sofort – Hinweisfenster mit Name, Text, Herkunft und Standort (OpenStreetMap im Browser),
   „Gesehen“ und „Ich komme“ antworten über das Handy; dazu Systembenachrichtigung und Blinken, auch
@@ -339,10 +340,13 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   (Antwort binnen 4 s); die Wartezeit fängt dann wieder bei 2 s an, die mDNS-Suche startet neu.
   Alle bekannten Adressen werden gleichzeitig angewählt (leicht versetzt), der Handshake läuft nur
   über die erste, die antwortet.
-- **Im Standby verbunden** (Handy): Solange ein Computer verbunden ist und fünf Minuten danach
-  hält der Vordergrunddienst die App wach – auch im Push-Modus und ohne „Im Hintergrund
-  erreichbar“; die Benachrichtigung sagt „Mit Computer verbunden“. Unter „Verknüpfte Geräte“ gibt
-  es einen Hinweis samt Weg zur Ausnahme von der Akku-Optimierung, wenn sie fehlt.
+- **Im Standby verbunden** (Handy): Solange ein Computer verknüpft ist (der das Handy nicht
+  abweist), hält der Vordergrunddienst (`MeshService`, Typ connectedDevice) die App wach – auch im
+  Push-Modus und ohne „Im Hintergrund erreichbar“, nach dem Neustart des Handys ebenso. Ein
+  Vordergrunddienst darf auch im Doze ins Netz; eine Ausnahme von der Akku-Optimierung braucht es
+  nicht. Die dezente Benachrichtigung sagt „Mit Computer verbunden“ bzw. „Verbindet mit „Name“ …“.
+  Abschaltbar unter „Verknüpfte Geräte“ („Im Hintergrund verbunden bleiben“) – dann nur, solange
+  ein Computer verbunden ist, und fünf Minuten danach.
 - **Weckruf** (`src/main/wake.js`): Mit „Push statt Dauer-Dienst“ meldet das Handy im Hello seine
   Push-Adresse (`push`). Ist es nicht verbunden, schickt der Computer einen Weckruf wie die App an
   Kontakte – kurz nach dem Start und nach einem Verlust, nach dem Ruhezustand, beim Holen des

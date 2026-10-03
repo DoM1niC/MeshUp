@@ -179,3 +179,17 @@ internal object LinkRetry {
         return (rejectedAt + pause - now).takeIf { it > 0 && now >= rejectedAt }
     }
 }
+
+/** Ob das Handy wegen verknüpfter Computer im Hintergrund wach bleibt, mit Vordergrunddienst. */
+internal object LinkKeepAwake {
+    /** Nach der letzten Verbindung noch so lange, wenn „Im Hintergrund verbunden bleiben“ aus ist. */
+    const val GRACE_MS = 5 * 60_000L
+
+    /**
+     * [connected]: gerade ein Computer verbunden; [keepConnected]: „Im Hintergrund verbunden bleiben“;
+     * [sinceDisconnectMs]: seit der letzten Verbindung (null = noch keine). Computer, die uns abweisen,
+     * zählen nicht – für die läuft kein Dienst mit „Verbindet mit …“.
+     */
+    fun needed(connected: Boolean, keepConnected: Boolean, devices: List<LinkedDesktop>, sinceDisconnectMs: Long?): Boolean =
+        connected || (keepConnected && devices.any { it.rejection == null }) || (sinceDisconnectMs != null && sinceDisconnectMs < GRACE_MS)
+}

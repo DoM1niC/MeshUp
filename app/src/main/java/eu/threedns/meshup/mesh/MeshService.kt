@@ -16,7 +16,9 @@ import kotlinx.coroutines.launch
 
 /**
  * Hält die Mesh-Engine am Laufen, auch wenn die App im Hintergrund ist – und damit auch die
- * Verbindung zu verknüpften Computern (die Benachrichtigung sagt dann „Mit Computer verbunden“).
+ * Verbindung zu verknüpften Computern: Solange einer verknüpft ist, läuft der Dienst (MeshController),
+ * die Benachrichtigung sagt „Mit Computer verbunden“ bzw. „Verbindet mit …“. Ein Vordergrunddienst
+ * darf auch im Doze ins Netz – ohne Ausnahme von der Akku-Optimierung.
  * Typ connectedDevice: Voraussetzung (CHANGE_WIFI_MULTICAST_STATE bzw.
  * Bluetooth-Berechtigungen) ist immer erfüllt. Hört das Funkgerät im Hintergrund mit, kommt
  * mediaPlayback dazu (Funksprüche werden im Hintergrund abgespielt); bei jedem Start werden die
@@ -29,7 +31,7 @@ class MeshService : LifecycleService() {
         super.onStartCommand(intent, flags, startId)
         val container = (application as MeshUpApp).container
         val radioChats = container.settings.settings.value.let { if (it.radioEnabled) it.radioBackgroundChats.size else 0 }
-        val desktop = container.desktop.connected.value.isNotEmpty()
+        val desktop = container.desktop.notice.value
         val notification = container.notifier.serviceNotification(container.engine.peers.value.size, 0, radioChats, desktop)
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         if (radioChats > 0) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
@@ -50,9 +52,9 @@ class MeshService : LifecycleService() {
                     container.engine.peers,
                     container.db.envelopes().observeRelayStats(),
                     container.settings.settings,
-                    container.desktop.connected,
-                ) { peers, relay, settings, desktops ->
-                    Status(peers.size, relay.count, if (settings.radioEnabled) settings.radioBackgroundChats.size else 0, desktops.isNotEmpty())
+                    container.desktop.notice,
+                ) { peers, relay, settings, desktop ->
+                    Status(peers.size, relay.count, if (settings.radioEnabled) settings.radioBackgroundChats.size else 0, desktop)
                 }.distinctUntilChanged().collect { s ->
                     container.notifier.post(Notifier.ID_SERVICE, container.notifier.serviceNotification(s.peers, s.relayed, s.radio, s.desktop))
                 }
@@ -67,7 +69,7 @@ class MeshService : LifecycleService() {
     }
 
     /** Was die Dienst-Benachrichtigung zeigt. */
-    private data class Status(val peers: Int, val relayed: Int, val radio: Int, val desktop: Boolean)
+    private data class Status(val peers: Int, val relayed: Int, val radio: Int, val desktop: eu.threedns.meshup.desktop.DesktopBridge.Notice?)
 
     companion object {
         private const val TAG = "MeshService"

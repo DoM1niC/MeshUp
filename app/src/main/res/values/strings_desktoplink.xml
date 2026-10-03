@@ -10,9 +10,9 @@
     <string name="desktop_link_status_unlinked">Unlinked on the computer</string>
     <string name="desktop_link_status_refused">Connection refused</string>
     <string name="desktop_link_pairing_expired">The code has expired – show a new one on the computer</string>
-    <string name="desktop_link_battery_title">Stay connected while your phone sleeps</string>
-    <string name="desktop_link_battery_text">Android may cut the connection to your computer in standby. Exempt MeshUp from battery optimization to prevent that.</string>
-    <string name="desktop_link_battery_action">Exempt</string>
+    <string name="desktop_link_keep_title">Stay connected in the background</string>
+    <string name="desktop_link_keep_text">While a computer is linked, MeshUp stays active with a discreet notification – the connection holds even while your phone sleeps, no battery settings needed.</string>
     <string name="desktop_link_push_hint">Push is on: while MeshUp sleeps, your computer wakes your phone when it needs it.</string>
     <string name="desktop_link_notification">Connected to computer</string>
+    <string name="desktop_link_notification_connecting">Connecting to “%1$s” …</string>
 </resources>

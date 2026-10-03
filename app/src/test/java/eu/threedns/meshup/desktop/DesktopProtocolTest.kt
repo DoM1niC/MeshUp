@@ -176,6 +176,28 @@ class LinkTimingTest {
     }
 }
 
+/** Wann ein verknüpfter Computer das Handy wach hält (Vordergrunddienst statt Akku-Ausnahme). */
+class LinkKeepAwakeTest {
+    private val laptop = LinkedDesktop("ab", "Laptop", listOf("10.0.0.2:47475"), pairedAt = 1)
+
+    @Test
+    fun linkedComputerKeepsThePhoneAwakeUnlessSwitchedOff() {
+        assertTrue("verknüpft: Dienst läuft, auch ohne Verbindung", LinkKeepAwake.needed(false, true, listOf(laptop), null))
+        assertFalse("nichts verknüpft", LinkKeepAwake.needed(false, true, emptyList(), null))
+        assertFalse("ausgeschaltet und nicht verbunden", LinkKeepAwake.needed(false, false, listOf(laptop), null))
+        assertTrue("ausgeschaltet, aber gerade verbunden", LinkKeepAwake.needed(true, false, listOf(laptop), null))
+        assertTrue("ausgeschaltet, eben getrennt", LinkKeepAwake.needed(false, false, listOf(laptop), 60_000))
+        assertFalse("ausgeschaltet, lange getrennt", LinkKeepAwake.needed(false, false, listOf(laptop), LinkKeepAwake.GRACE_MS))
+    }
+
+    @Test
+    fun rejectingComputersDoNotKeepAServiceRunning() {
+        val other = laptop.copy(rejection = DesktopProtocol.REJECT_UNKNOWN_PHONE, rejectedAt = 5)
+        assertFalse(LinkKeepAwake.needed(false, true, listOf(other), null))
+        assertTrue("ein zweiter, der uns nimmt, reicht", LinkKeepAwake.needed(false, true, listOf(other, laptop.copy(key = "cd")), null))
+    }
+}
+
 /** strings_desktoplink.xml: Englisch und Deutsch mit denselben Schlüsseln und Platzhaltern. */
 class DesktopLinkStringsTest {
     private val en = load("values")
@@ -188,6 +210,7 @@ class DesktopLinkStringsTest {
         en.forEach { (name, text) -> assertEquals(name, placeholders(text), placeholders(de.getValue(name))) }
         assertEquals("Dieser Computer ist jetzt mit einem anderen Handy gekoppelt", de["desktop_link_rejected_other"])
         assertEquals("Mit Computer verbunden", de["desktop_link_notification"])
+        assertEquals("Verbindet mit „%1\$s“ …", de["desktop_link_notification_connecting"])
     }
 
     private fun placeholders(text: String) = Regex("""%(\d+\$)?[a-z]""").findAll(text).map { it.value }.sorted().toList()

@@ -163,6 +163,8 @@ data class AppSettings(
     val sosRelay: Boolean = true,
     /** Startbildschirm-Widgets zeigen den Anfang der letzten Nachricht (sonst nur „N neue Nachrichten“). */
     val widgetPreviews: Boolean = true,
+    /** Verknüpfte Computer im Hintergrund verbunden halten (Vordergrunddienst mit dezenter Benachrichtigung). */
+    val desktopKeepConnected: Boolean = true,
 ) {
     /** Push-Adresse, die Kontakte bekommen: nur wenn Push an ist und die App im Hintergrund erreichbar sein soll. */
     val advertisedPushEndpoint: String? get() = pushEndpoint?.takeIf { pushEnabled && runInBackground }
@@ -255,6 +257,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val sosReceiveNearby = booleanPreferencesKey("sos_receive_nearby")
         val sosRelay = booleanPreferencesKey("sos_relay")
         val widgetPreviews = booleanPreferencesKey("widget_previews")
+        val desktopKeepConnected = booleanPreferencesKey("desktop_keep_connected")
     }
 
     private fun Preferences.toProfile() = MyProfile(
@@ -324,6 +327,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         sosReceiveNearby = this[Keys.sosReceiveNearby] ?: true,
         sosRelay = this[Keys.sosRelay] ?: true,
         widgetPreviews = this[Keys.widgetPreviews] ?: true,
+        desktopKeepConnected = this[Keys.desktopKeepConnected] ?: true,
     )
 
     // Einmal synchron laden, damit Start-Entscheidungen (Onboarding, Theme) nicht flackern.
@@ -335,8 +339,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     val settings: StateFlow<AppSettings> =
         store.data.map { it.toSettings() }.stateIn(scope, SharingStarted.Eagerly, initial.toSettings())
 
-    /** Verknüpfte Desktops als JSON (siehe LinkedDesktopStore). */
-    val linkedDesktopsJson: kotlinx.coroutines.flow.Flow<String?> = store.data.map { it[Keys.linkedDesktops] }
+    /** Verknüpfte Desktops als JSON (siehe LinkedDesktopStore); sofort da, etwa für den Start nach dem Booten. */
+    val linkedDesktopsJson: StateFlow<String?> =
+        store.data.map { it[Keys.linkedDesktops] }.stateIn(scope, SharingStarted.Eagerly, initial[Keys.linkedDesktops])
 
     suspend fun updateLinkedDesktopsJson(transform: (String?) -> String) = edit { it[Keys.linkedDesktops] = transform(it[Keys.linkedDesktops]) }
 
@@ -407,6 +412,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setWallpaperPattern(v: Boolean) = edit { it[Keys.wallpaperPattern] = v }
     suspend fun setEnterToSend(v: Boolean) = edit { it[Keys.enterToSend] = v }
     suspend fun setMediaQuality(v: Int) = edit { it[Keys.mediaQuality] = v }
+    suspend fun setDesktopKeepConnected(v: Boolean) = edit { it[Keys.desktopKeepConnected] = v }
 
     // Sichtbarkeit ändert, was im Profil mitgeht: neue Version, damit Kontakte es neu bekommen.
     suspend fun setProfilePhotoVisibility(v: Int) = edit {

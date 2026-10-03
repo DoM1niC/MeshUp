@@ -322,7 +322,14 @@ class MeshController(private val c: AppContainer) {
 
     fun onBoot() {
         val s = c.settings.settings.value
-        if (s.onboarded && ((s.runInBackground && !c.push.active) || s.radioListening)) MeshService.start(c.app)
+        if (!s.onboarded) return
+        if ((s.runInBackground && !c.push.active) || s.radioListening) {
+            MeshService.start(c.app)
+        } else if (c.desktop.keepAwake()) {
+            // Verknüpfter Computer: auch im Push-Modus bzw. ohne Hintergrund verbunden bleiben.
+            if (!MeshService.start(c.app)) c.engine.start()
+            stayAwake(0)
+        }
     }
 
     /**

@@ -1,10 +1,7 @@
 package eu.threedns.meshup.ui.settings
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -30,11 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -80,7 +78,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.desktop.DesktopPairing
@@ -123,13 +120,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
         cameraGranted = it
         if (it) scanning = true
     }
-    // Im Standby verbunden bleiben: ohne Ausnahme von der Akku-Optimierung kappt Android gern die Verbindung.
-    val power = remember { context.getSystemService(PowerManager::class.java) }
-    var batteryExempt by remember { mutableStateOf(true) }
-    LifecycleResumeEffect(Unit) {
-        batteryExempt = power?.isIgnoringBatteryOptimizations(context.packageName) != false
-        onPauseOrDispose { }
-    }
+    val appSettings by container.settings.settings.collectAsStateWithLifecycle()
 
     fun startPairing(p: DesktopPairing) {
         scanning = false
@@ -264,14 +255,9 @@ fun LinkedDevicesScreen(pairUri: String?) {
                         RejectedCard(d, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) { scope.launch { bridge.unlink(d.key) } }
                     }
                 }
-                if (!batteryExempt) {
-                    HintRow(Icons.Outlined.BatteryAlert, stringResource(R.string.desktop_link_battery_title), stringResource(R.string.desktop_link_battery_text)) {
-                        TextButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }) {
-                            Text(stringResource(R.string.desktop_link_battery_action))
-                        }
-                    }
-                }
-                if (container.push.active) {
+                // Vordergrunddienst mit dezenter Benachrichtigung statt Ausnahme von der Akku-Optimierung.
+                KeepConnectedRow(appSettings.desktopKeepConnected) { on -> scope.launch { container.settings.setDesktopKeepConnected(on) } }
+                if (!appSettings.desktopKeepConnected && container.push.active) {
                     HintRow(Icons.Outlined.NotificationsActive, null, stringResource(R.string.desktop_link_push_hint))
                 }
             }
@@ -399,7 +385,28 @@ private fun RejectedCard(d: LinkedDesktop, modifier: Modifier = Modifier, onRemo
     }
 }
 
-/** Hinweis unter der Geräteliste (Akku-Optimierung, Push), optional mit Knopf. */
+/** „Im Hintergrund verbunden bleiben“: Vordergrunddienst, solange ein Computer verknüpft ist. */
+@Composable
+private fun KeepConnectedRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) }
+            .padding(start = 24.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Sync, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.desktop_link_keep_title), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.desktop_link_keep_text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** Hinweis unter der Geräteliste (Push), optional mit Knopf. */
 @Composable
 private fun HintRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String?, text: String, action: (@Composable () -> Unit)? = null) {
     Row(

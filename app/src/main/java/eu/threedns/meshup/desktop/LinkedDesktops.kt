@@ -71,6 +71,9 @@ class LinkedDesktopStore(private val settings: SettingsRepository) {
 
     suspend fun all(): List<LinkedDesktop> = devices.first()
 
+    /** Stand jetzt, ohne zu warten (für Entscheidungen im Hauptthread, etwa ob der Dienst laufen soll). */
+    fun current(): List<LinkedDesktop> = decode(settings.linkedDesktopsJson.value)
+
     suspend fun get(key: String): LinkedDesktop? = all().firstOrNull { it.key == key }
 
     suspend fun upsert(device: LinkedDesktop) = update { list -> list.filter { it.key != device.key } + device }

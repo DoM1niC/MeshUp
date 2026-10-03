@@ -766,9 +766,15 @@ class Notifier(
 
     /**
      * Benachrichtigung des Verbindungsdienstes; [radioChats] = Chats mit „Funkgerät im Hintergrund“
-     * (dann hört der Dienst mit), [desktop] = ein verknüpfter Computer ist verbunden.
+     * (dann hört der Dienst mit), [desktop] = verknüpfter Computer: verbunden oder mit wem gerade
+     * verbunden wird (dann steht das vorn).
      */
-    fun serviceNotification(peers: Int, relayed: Int, radioChats: Int = 0, desktop: Boolean = false): Notification {
+    fun serviceNotification(
+        peers: Int,
+        relayed: Int,
+        radioChats: Int = 0,
+        desktop: eu.threedns.meshup.desktop.DesktopBridge.Notice? = null,
+    ): Notification {
         val open = PendingIntent.getActivity(
             context,
             0,
@@ -776,9 +782,13 @@ class Notifier(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val text = buildString {
-            if (desktop) append(Strings.get(R.string.desktop_link_notification))
-            if (peers > 0 || !desktop) {
-                if (desktop) append(" · ")
+            when {
+                desktop == null -> Unit
+                desktop.connected -> append(Strings.get(R.string.desktop_link_notification))
+                else -> append(Strings.get(R.string.desktop_link_notification_connecting, desktop.name))
+            }
+            if (peers > 0 || desktop == null) {
+                if (desktop != null) append(" · ")
                 append(
                     if (peers == 0) {
                         Strings.get(R.string.notif_service_searching)
