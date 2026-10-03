@@ -299,19 +299,15 @@ fun ChatInputBar(
                     },
                 )
             }
+            // Die Geste misst ein fester Rahmen an der Stelle des Knopfs, sichtbar wandert nur der Knopf mit
+            // dem Finger. Säße die Erkennung auf dem wandernden Knopf, verschöbe sich ihr Bezugspunkt mit –
+            // dann zählte nur gut die Hälfte des Wegs, und zum Einrasten müsste man doppelt so weit ziehen.
             Box(
                 Modifier
-                    .offset { if (recordMode == RecordMode.HOLDING) IntOffset(drag.x.roundToInt().coerceAtMost(0), drag.y.roundToInt().coerceAtMost(0)) else IntOffset.Zero }
-                    .scale(if (recordMode == RecordMode.HOLDING) 1.2f else 1f)
                     .size(48.dp)
-                    .clip(CircleShape)
-                    .background(colors.sendButton)
                     .then(
                         if (showSend) {
-                            Modifier.combinedClickable(
-                                onLongClick = if (canSchedule) ({ sendMenu = true }) else null,
-                                onLongClickLabel = if (canSchedule) stringResource(R.string.sched_action) else null,
-                            ) { if (recordMode == RecordMode.LOCKED) record.onSend() else onSend() }
+                            Modifier
                         } else {
                             Modifier.pointerInput(Unit) {
                                 awaitEachGesture {
@@ -347,23 +343,42 @@ fun ChatInputBar(
                             }
                         },
                     ),
-                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    when {
-                        editing -> Icons.Filled.Check
-                        showSend -> Icons.AutoMirrored.Filled.Send
-                        else -> Icons.Filled.Mic
-                    },
-                    stringResource(
+                Box(
+                    Modifier
+                        .offset { if (recordMode == RecordMode.HOLDING) IntOffset(drag.x.roundToInt().coerceAtMost(0), drag.y.roundToInt().coerceAtMost(0)) else IntOffset.Zero }
+                        .scale(if (recordMode == RecordMode.HOLDING) 1.2f else 1f)
+                        .matchParentSize()
+                        .clip(CircleShape)
+                        .background(colors.sendButton)
+                        .then(
+                            if (showSend) {
+                                Modifier.combinedClickable(
+                                    onLongClick = if (canSchedule) ({ sendMenu = true }) else null,
+                                    onLongClickLabel = if (canSchedule) stringResource(R.string.sched_action) else null,
+                                ) { if (recordMode == RecordMode.LOCKED) record.onSend() else onSend() }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
                         when {
-                            editing -> R.string.chat_save_changes
-                            showSend -> R.string.chat_send
-                            else -> R.string.chat_hold_to_record_cd
+                            editing -> Icons.Filled.Check
+                            showSend -> Icons.AutoMirrored.Filled.Send
+                            else -> Icons.Filled.Mic
                         },
-                    ),
-                    tint = colors.onSendButton,
-                )
+                        stringResource(
+                            when {
+                                editing -> R.string.chat_save_changes
+                                showSend -> R.string.chat_send
+                                else -> R.string.chat_hold_to_record_cd
+                            },
+                        ),
+                        tint = colors.onSendButton,
+                    )
+                }
             }
         }
     }
