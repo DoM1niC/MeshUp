@@ -997,7 +997,11 @@ internal class DesktopApi(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Senden vom Computer fehlgeschlagen", e)
+                if (e is eu.threedns.meshup.files.PreparationCancelledException) {
+                    Log.i(TAG, "Senden vom Computer abgebrochen (Benachrichtigung)")
+                } else {
+                    Log.w(TAG, "Senden vom Computer fehlgeschlagen", e)
+                }
                 error = e.message ?: Strings.get(R.string.desktop_error_send_failed)
             } finally {
                 items.filter { it.file !in keep }.forEach { it.file.parentFile?.deleteRecursively() }
