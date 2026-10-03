@@ -44,6 +44,11 @@ object ChatFixtures {
         peerName = null, peerAlias = null, peerAvatar = null, peerSaved = null, lastFileName = null, lastFileMime = null,
     )
 
+    /** Broadcast-Liste: wie eine Gruppe, aber nur auf diesem Gerät. */
+    fun broadcast(id: String, activity: Long, title: String, members: Int = 3) = group(id, activity, title).let {
+        it.copy(conversation = it.conversation.copy(type = ConversationType.BROADCAST), memberCount = members)
+    }
+
     fun contact(c: Char, name: String, saved: Boolean = true, blocked: Boolean = false, about: String = "") =
         ContactEntity(key = key(c), name = name, saved = saved, blocked = blocked, about = about, createdAt = 0)
 

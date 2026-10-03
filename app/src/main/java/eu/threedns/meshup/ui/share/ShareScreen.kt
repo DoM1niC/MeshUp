@@ -198,9 +198,10 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
 
     val allowAnonymous = content?.allowsAnonymous ?: session.preview.allowsAnonymous
     val canStatus = content?.canPostStatus ?: session.preview.canPostStatus
-    val sections = ChatTargets.forShare(chats, contacts, query, allowAnonymous, groupLabel, { it.title() })
+    val broadcastLabel = stringResource(R.string.bc_list)
+    val sections = ChatTargets.forShare(chats, contacts, query, allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel)
     val all = remember(chats, contacts, allowAnonymous) {
-        ChatTargets.forShare(chats, contacts, "", allowAnonymous, groupLabel, { it.title() }).flatMap { it.targets }
+        ChatTargets.forShare(chats, contacts, "", allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel).flatMap { it.targets }
     }
     val chosen = selected.filter { id -> all.any { it.id == id } }
 

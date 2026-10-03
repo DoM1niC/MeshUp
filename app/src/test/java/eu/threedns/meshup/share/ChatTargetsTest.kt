@@ -64,4 +64,21 @@ class ChatTargetsTest {
         assertEquals(listOf("Ben", "Anna"), ids(result, TargetSection.RECENT))
         assertEquals(listOf("Dora"), ids(result, TargetSection.CONTACTS))
     }
+
+    @Test
+    fun broadcastListsAreTargetsWithTheirOwnLabel() {
+        val chats = listOf(fx.broadcast("bl", 300, "Nachbarn"), fx.direct('a', 200, "Anna"), fx.group("g", 100, "Familie"), fx.broadcast("old", 50, "Verein"))
+        val contacts = listOf(fx.contact('a', "Anna"))
+        val forward = ChatTargets.forForward(chats, contacts, "", "Gruppe", fx::title, "Broadcast-Liste").flatMap { it.targets }
+        assertEquals(listOf("Nachbarn", "Anna", "Familie", "Verein"), forward.map { it.title })
+        val list = forward.first()
+        assertTrue(list.broadcast)
+        assertEquals("Broadcast-Liste", list.subtitle)
+        assertEquals(false, list.group)
+        // Beim Teilen: zuletzt benutzte oben, ältere Listen nach den Gruppen.
+        val share = ChatTargets.forShare(chats, contacts, "", false, "Gruppe", fx::title, recentLimit = 2, broadcastLabel = "Broadcast-Liste")
+        assertEquals(listOf("Nachbarn", "Anna"), ids(share, TargetSection.RECENT))
+        assertEquals(listOf("Familie", "Verein"), ids(share, TargetSection.GROUPS))
+        assertTrue(share.flatMap { it.targets }.filter { it.title in setOf("Nachbarn", "Verein") }.all { it.broadcast && it.subtitle == "Broadcast-Liste" })
+    }
 }

@@ -46,8 +46,9 @@ fun ForwardScreen(messageIds: List<String>, from: String?) {
     val scope = rememberCoroutineScope()
     val groupLabel = stringResource(R.string.chat_group)
 
-    val sections = ChatTargets.forForward(chats, contacts, query, groupLabel) { it.title() }
-    val all = ChatTargets.forForward(chats, contacts, "", groupLabel) { it.title() }.flatMap { it.targets }
+    val broadcastLabel = stringResource(R.string.bc_list)
+    val sections = ChatTargets.forForward(chats, contacts, query, groupLabel, { it.title() }, broadcastLabel)
+    val all = ChatTargets.forForward(chats, contacts, "", groupLabel, { it.title() }, broadcastLabel).flatMap { it.targets }
 
     fun send() {
         if (selected.isEmpty() || sending) return

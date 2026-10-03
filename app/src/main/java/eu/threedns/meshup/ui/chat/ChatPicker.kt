@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -168,7 +169,7 @@ fun ChatTargetRow(t: ChatTarget, checked: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            Avatar(t.avatar, AvatarList, group = t.group, name = t.title, colorKey = t.id)
+            Avatar(t.avatar, AvatarList, group = t.group, name = t.title, colorKey = t.id, icon = Icons.Filled.Campaign.takeIf { t.broadcast })
             if (checked) {
                 Icon(
                     Icons.Filled.CheckCircle,
