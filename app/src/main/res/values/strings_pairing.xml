@@ -3,7 +3,7 @@
     <!-- Developer section (Help) -->
     <string name="developer_section">Developer</string>
     <string name="developer_multi_device">Multi-device (preview)</string>
-    <string name="developer_multi_device_summary">One account on several phones: “Link to existing account” during setup and adding phones under Linked devices. Messages appear on all devices; contacts, profile and settings don’t sync yet.</string>
+    <string name="developer_multi_device_summary">One account on several phones: “Link to existing account” during setup and adding phones under Linked devices. Messages and calls reach all devices; read state, contacts, profile and account settings sync.</string>
     <string name="developer_multi_device_on">Multi-device (preview) turned on</string>
     <string name="developer_multi_device_off">Multi-device (preview) turned off</string>
 
@@ -42,7 +42,7 @@
     <string name="link_failed">Linking failed: %1$s</string>
     <string name="link_retry">Try again</string>
     <string name="link_reset">Reset</string>
-    <string name="link_preview_note">Preview: messages and calls reach all devices, but contacts, profile and settings don’t sync yet.</string>
+    <string name="link_preview_note">Preview: messages and calls reach all devices, and contacts, profile and settings sync.</string>
 
     <!-- Primary device: add device -->
     <string name="pair_scan_hint">Scan the QR code on the new phone or in MeshUp Desktop on your computer.</string>
