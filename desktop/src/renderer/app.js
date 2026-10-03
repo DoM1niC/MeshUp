@@ -1,7 +1,7 @@
 'use strict';
 /* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
-   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat */
+   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -1881,6 +1881,8 @@ function onEvent(m) {
     renderMessages();
     applyChatExtras(m);
     markRead();
+    // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
+    pollMessages(m.messages);
     // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
     if (S.sideMode === 'starred') refreshStarred();
     if (S.panel === 'starred') renderPanel();

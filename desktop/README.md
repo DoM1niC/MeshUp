@@ -35,7 +35,8 @@ Was geht:
   rechnet `src/renderer/voicewave.js` genau wie die App; fehlt sie oder ist sie im alten Format
   (ältere App), wird sie hier aus der Tondatei nachgerechnet und gemerkt
 - **Umfragen** im Stil der App: abstimmen mit Auswahlkreisen, Profilbildern und Balken,
-  Abstimmungsdetails mit Zeitpunkt, erstellen mit umsortierbaren Optionen
+  Abstimmungsdetails mit Zeitpunkt (offen live: neue Stimmen erscheinen gleich), erstellen mit
+  umsortierbaren Optionen – eine angefangene fragt beim Schließen erst „Umfrage verwerfen?“
 - Kartenausschnitt bei Standorten (vom Handy, wenn dort erlaubt)
 - Chatinfo rechts (Kontakt, Gruppe mit Mitgliedern und Admin-Aktionen), Suche im Chat und über
   alle Chats, stummschalten, anheften, Favoriten, selbstlöschende Nachrichten, leeren, löschen,
@@ -239,6 +240,7 @@ node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Spr
 node tools/phone-sim.js '<Link>' --sos     # … das nach 2 s einen Notruf meldet (endet nach einer Minute)
 node tools/sos-e2e.js --shots /tmp/shots   # Notrufe Ende zu Ende (Ports 47515 und 9373)
 node tools/video-e2e.js --shots build-test/shots  # Videos im Chat Ende zu Ende (Videos aus ffmpeg)
+node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # Umfragen: verwerfen?, Details live (Ports 47545, 9403)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```

@@ -418,41 +418,120 @@ function voteTime(at, now = Date.now()) {
   return `${fmtShort.format(at)}, ${fmtTime.format(at)}`;
 }
 
-/** „Abstimmungsdetails“ wie in der App: die Frage, je Antwort die Anzahl (Stern bei den meisten) und wer wann gewählt hat. */
+/** Offene „Abstimmungsdetails“: Nachricht, zuletzt gesehener Stand der Umfrage und Neuladen. */
+let openVotes = null;
+
+/** Stand einer Umfrage aus der Nachricht – ändert er sich, sind neue Stimmen da. */
+const pollSignature = (m) => JSON.stringify(m?.poll ?? null);
+
+/**
+ * „Abstimmungsdetails“ wie in der App: die Frage, je Antwort die Anzahl (Stern bei den meisten) und wer
+ * wann gewählt hat. Bleibt offen live: Neue Stimmen (Ereignis „messages“, pollMessages) laden nach; nur
+ * geänderte Antworten werden ersetzt, die Bildlaufposition bleibt, Zeitangaben laufen weiter.
+ */
 async function votersDialog(m) {
+  let r;
   try {
-    const r = await api.rpc('votes', { message: m.id });
-    const most = Math.max(0, ...r.options.map((o) => o.voters.length));
-    const now = Date.now();
-    const overlay = simpleDialog(t('poll_details'), [
-      h('div', { class: 'votes-question' }, r.question || m.text || ''),
-      ...r.options.map((o) =>
-        h(
-          'div',
-          { class: 'votes-card' },
-          h(
-            'div',
-            { class: 'votes-head' },
-            h('b', {}, o.text),
-            most > 0 && o.voters.length === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
-            h('span', { class: 'votes-count' }, t('votes_n', { count: o.voters.length })),
-          ),
-          o.voters.map((v) =>
-            h(
-              'div',
-              { class: 'votes-row' },
-              avatar(v.avatarId, 36, v.name, v.key),
-              h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.mine ? t('you') : v.name)),
-              h('span', { class: 'info-sub' }, voteTime(v.at, now)),
-            ),
-          ),
-        ),
-      ),
-    ]);
-    overlay.querySelector('.dialog').classList.add('votes-dialog');
+    r = await api.rpc('votes', { message: m.id });
   } catch (e) {
     toast(errorText(e));
+    return;
   }
+  const question = h('div', { class: 'votes-question' });
+  const overlay = simpleDialog(t('poll_details'), [question]);
+  overlay.querySelector('.dialog').classList.add('votes-dialog');
+  const scroll = overlay.querySelector('.dialog-scroll');
+  let cards = [];
+  let shown = '';
+  const render = () => {
+    const now = Date.now();
+    const json = JSON.stringify(r);
+    if (json !== shown) {
+      shown = json;
+      question.textContent = r.question || m.text || '';
+      const most = Math.max(0, ...r.options.map((o) => o.voters.length));
+      const top = scroll.scrollTop;
+      // Je Antwort eine Karte; unveränderte bleiben stehen (kein Flackern der Profilbilder).
+      cards = r.options.map((o, i) => {
+        const key = JSON.stringify([o, most > 0 && o.voters.length === most]);
+        return cards[i]?.key === key ? cards[i] : { key, el: votesCard(o, most) };
+      });
+      scroll.replaceChildren(question, ...cards.map((c) => c.el));
+      scroll.scrollTop = top;
+    }
+    scroll.querySelectorAll('.votes-row').forEach((row) => {
+      const at = Number(row.dataset.at);
+      row.querySelector('.info-sub').textContent = voteTime(at, now);
+    });
+  };
+  render();
+  let busy = false;
+  let again = false;
+  const refresh = async () => {
+    if (busy) {
+      again = true;
+      return;
+    }
+    busy = true;
+    try {
+      do {
+        again = false;
+        r = await api.rpc('votes', { message: m.id });
+        if (overlay.isConnected) render();
+      } while (again && overlay.isConnected);
+    } catch {
+      // Nicht mehr da oder Handy weg: der zuletzt gezeigte Stand bleibt stehen.
+    } finally {
+      busy = false;
+    }
+  };
+  openVotes = { id: m.id, signature: pollSignature(S.msgs.find((x) => x.id === m.id) || m), overlay, refresh };
+  // „gerade eben“ und „vor N Min.“ laufen weiter, solange die Details offen sind (wie in der App).
+  const clock = setInterval(() => (overlay.isConnected ? render() : clearInterval(clock)), 20000);
+}
+
+function votesCard(o, most) {
+  return h(
+    'div',
+    { class: 'votes-card' },
+    h(
+      'div',
+      { class: 'votes-head' },
+      h('b', {}, o.text),
+      most > 0 && o.voters.length === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
+      h('span', { class: 'votes-count' }, t('votes_n', { count: o.voters.length })),
+    ),
+    o.voters.map((v) =>
+      h(
+        'div',
+        { class: 'votes-row', 'data-at': String(v.at) },
+        avatar(v.avatarId, 36, v.name, v.key),
+        h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.mine ? t('you') : v.name)),
+        h('span', { class: 'info-sub' }, voteTime(v.at)),
+      ),
+    ),
+  );
+}
+
+/**
+ * Neue Nachrichtenliste des offenen Chats: Hat sich die Umfrage der offenen Abstimmungsdetails geändert,
+ * neu laden. Liegt sie außerhalb der mitgeschickten neuesten Nachrichten, bei jedem Ereignis nachsehen –
+ * gezeichnet wird ohnehin nur, wenn sich etwas geändert hat.
+ */
+function pollMessages(messages) {
+  const open = openVotes;
+  if (!open) return;
+  if (!open.overlay.isConnected) {
+    openVotes = null;
+    return;
+  }
+  const m = messages.find((x) => x.id === open.id);
+  if (m) {
+    const signature = pollSignature(m);
+    if (signature === open.signature) return;
+    open.signature = signature;
+  }
+  open.refresh();
 }
 
 /**
