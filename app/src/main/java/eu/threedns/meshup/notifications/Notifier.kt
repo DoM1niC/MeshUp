@@ -15,7 +15,6 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
-import android.content.pm.ShortcutInfo
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
@@ -27,12 +26,11 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import androidx.core.content.LocusIdCompat
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import eu.threedns.meshup.data.db.MessageEntity
-import androidx.compose.ui.graphics.toArgb
 import eu.threedns.meshup.MainActivity
+import eu.threedns.meshup.share.ConversationShortcuts
+import eu.threedns.meshup.ui.components.AvatarBitmaps
 import eu.threedns.meshup.R
 import eu.threedns.meshup.call.CallActivity
 import eu.threedns.meshup.data.ChatRepository
@@ -47,6 +45,8 @@ class Notifier(
     private val context: Context,
     private val db: AppDatabase,
     private val settings: SettingsRepository,
+    /** Konversations-Shortcuts: Nachrichten-Benachrichtigungen erscheinen damit als Unterhaltung. */
+    private val shortcuts: ConversationShortcuts? = null,
 ) {
     private val manager = NotificationManagerCompat.from(context)
 
@@ -277,9 +277,13 @@ class Notifier(
             .setShowsUserInterface(false)
             .build()
 
-        // Bild der Unterhaltung: Profilbild des Kontakts bzw. Gruppenbild, sonst Initialen.
+        // Bild der Unterhaltung: Profilbild des Kontakts bzw. Gruppenbild, sonst Initialen (vor Android 11).
         val avatar = if (isGroup) personIcon(title, conv.id, conv.avatarPath) else persons[conv.peerKey]?.icon ?: person(conv.peerKey!!).icon
-        val shortcut = conversationShortcut(conv, title, avatar, persons.values.toList())
+        // Mit Shortcut-ID zeigt Android die Benachrichtigung als Unterhaltung (Profilbild groß links,
+        // Bereich „Unterhaltungen“, Prioritäten je Chat) und bündelt sie nie automatisch mit anderen.
+        // Die Shortcuts pflegt ConversationShortcuts (auch fürs Teilen); Pseudonym-Chats und
+        // Blockierte haben keinen.
+        val shortcutId = runCatching { shortcuts?.shortcutFor(conv) }.getOrNull()
         val builder = NotificationCompat.Builder(context, if (isGroup) CHANNEL_GROUPS else CHANNEL_DIRECT)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
@@ -298,8 +302,9 @@ class Notifier(
             .setNumber(unread.count { !it.outgoing })
             .addAction(replyAction)
             .addAction(readAction)
-        if (shortcut != null) {
-            builder.setShortcutInfo(shortcut)
+        if (shortcutId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.setShortcutId(shortcutId)
+            builder.setLocusId(LocusIdCompat(shortcutId))
         } else {
             // Vor Android 11 gibt es keine Unterhaltungen: Profilbild als großes Symbol.
             avatar?.let { (it.loadDrawable(context) as? android.graphics.drawable.BitmapDrawable)?.bitmap }?.let(builder::setLargeIcon)
@@ -336,40 +341,6 @@ class Notifier(
             .setGroup(GROUP_HIDDEN)
             .build()
         post(ID_HIDDEN_MESSAGES, notification)
-    }
-
-    /**
-     * Konversations-Shortcut (ab Android 11), langlebig und mit Personen: Damit zeigt Android die
-     * Benachrichtigung als Unterhaltung – rundes Profilbild groß links, im Bereich „Unterhaltungen“ –
-     * und bündelt sie nie automatisch mit anderen Benachrichtigungen. Antippen öffnet den Chat.
-     */
-    private suspend fun conversationShortcut(
-        conv: eu.threedns.meshup.data.db.ConversationEntity,
-        title: String,
-        icon: IconCompat?,
-        people: List<Person>,
-    ): ShortcutInfoCompat? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val builder = ShortcutInfoCompat.Builder(context, conv.id)
-            .setShortLabel(title)
-            .setLongLived(true)
-            .setIntent(openChatIntent(conv.id))
-            .setLocusId(LocusIdCompat(conv.id))
-            .setCategories(setOf(ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION))
-        if (people.isNotEmpty()) builder.setPersons(people.toTypedArray())
-        icon?.let(builder::setIcon)
-        val shortcut = builder.build()
-        return runCatching {
-            ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
-            pruneShortcuts()
-            shortcut
-        }.onFailure { android.util.Log.w(TAG, "Shortcut für ${conv.id} nicht gesetzt", it) }.getOrNull()
-    }
-
-    /** Shortcuts gelöschter Chats entfernen (sie stünden sonst noch im Menü des App-Symbols). */
-    private suspend fun pruneShortcuts() {
-        val stale = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.filter { db.conversations().get(it) == null }
-        if (stale.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, stale)
     }
 
     private fun openChatIntent(conversationId: String): Intent =
@@ -738,37 +709,10 @@ class Notifier(
     }
 
     /** Profilbild rund ausgeschnitten – oder Initialen auf der Farbe des Kontakts (wie in der App). */
-    private fun personIcon(name: String?, colorKey: String, avatarPath: String?): IconCompat? {
-        avatarPath?.let { loadCircle(it) }?.let { return IconCompat.createWithBitmap(it) }
-        val initials = eu.threedns.meshup.ui.components.initialsOf(name) ?: return null
-        val (bg, fg) = eu.threedns.meshup.ui.theme.InitialsLight[Math.floorMod(colorKey.hashCode(), eu.threedns.meshup.ui.theme.InitialsLight.size)]
-        val size = 128
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg.toArgb() }
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-        paint.color = fg.toArgb()
-        paint.textSize = if (initials.length > 1) size * 0.38f else size * 0.46f
-        paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-        paint.textAlign = Paint.Align.CENTER
-        val y = size / 2f - (paint.descent() + paint.ascent()) / 2
-        canvas.drawText(initials, size / 2f, y, paint)
-        return IconCompat.createWithBitmap(out)
-    }
+    private fun personIcon(name: String?, colorKey: String, avatarPath: String?): IconCompat? =
+        AvatarBitmaps.person(name, colorKey, avatarPath)?.let { IconCompat.createWithBitmap(it) }
 
-    private fun loadCircle(path: String): Bitmap? = runCatching {
-        val src = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 2 }) ?: return null
-        val size = minOf(src.width, src.height)
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-        val left = (src.width - size) / 2
-        val top = (src.height - size) / 2
-        canvas.drawBitmap(src, Rect(left, top, left + size, top + size), Rect(0, 0, size, size), paint)
-        out
-    }.getOrNull()
+    private fun loadCircle(path: String): Bitmap? = AvatarBitmaps.circle(path, 192)
 
     companion object {
         private const val LEGACY_CHANNEL_MESSAGES = "messages"

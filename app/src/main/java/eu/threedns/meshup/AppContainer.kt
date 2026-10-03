@@ -64,7 +64,10 @@ class AppContainer(val app: Application) {
         eu.threedns.meshup.lock.LockPrompt.deviceSecure(app)
     }
     val media = MediaFiles(app)
-    val notifier = Notifier(app, db, settings)
+
+    /** App-Shortcuts und Direct Share: die letzten Chats im Launcher und im Teilen-Menü. */
+    val shortcuts = eu.threedns.meshup.share.ConversationShortcuts(app, db, appScope)
+    val notifier = Notifier(app, db, settings, shortcuts)
 
     /** Update in der App aus dem Nightly-Release (prüft selbst beim Start und beim Öffnen). */
     val updater = eu.threedns.meshup.update.AppUpdater(app, settings, appScope)
@@ -201,6 +204,7 @@ class AppContainer(val app: Application) {
         // Geplante Nachrichten: nach dem Senden kurz verbinden; beim Start Verpasstes senden und den Wecker stellen.
         scheduler.onSent = { controller.onScheduledSend() }
         appScope.launch { runCatching { scheduler.sendDue() }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) } }
+        shortcuts.start()
         // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
         appScope.launch {
             while (true) {

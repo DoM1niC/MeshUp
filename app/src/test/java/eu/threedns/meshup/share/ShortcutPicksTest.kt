@@ -1,0 +1,50 @@
+package eu.threedns.meshup.share
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ShortcutPicksTest {
+    private val fx = ChatFixtures
+
+    @Test
+    fun latestChatsWithMessagesNewestFirst() {
+        val rows = listOf(
+            fx.direct('a', 100, "Anna"),
+            fx.direct('b', 600, "Ben", pinned = true),
+            fx.group("g", 500, "Familie"),
+            fx.direct('c', 400, "Carla"),
+            fx.direct('d', 300, "Dora"),
+            fx.direct('e', 200, "Emil"),
+            fx.direct('h', 900, "Neu", last = false),
+        )
+        val picked = ShortcutPicks.pick(rows, blocked = emptySet(), limit = ConversationShortcuts.LIMIT)
+        assertEquals(listOf("Ben", "Familie", "Carla", "Dora", "Emil"), picked.map { fx.title(it) })
+    }
+
+    @Test
+    fun neverPseudonymsBlockedOrLeftGroups() {
+        val rows = listOf(
+            fx.direct('a', 100, "Anna"),
+            fx.direct('b', 200, "Ben"),
+            fx.group("anon", 300, "Anonym", anonymous = true),
+            fx.group("old", 400, "Verlassen", active = false),
+        )
+        val blocked = setOf(fx.key('b'))
+        assertEquals(listOf("Anna"), ShortcutPicks.pick(rows, blocked, 5).map { fx.title(it) })
+        assertTrue(ShortcutPicks.eligible(rows[0], blocked))
+        assertFalse(ShortcutPicks.eligible(rows[1], blocked))
+        assertFalse(ShortcutPicks.eligible(rows[2], blocked))
+        assertFalse(ShortcutPicks.eligible(rows[3], blocked))
+    }
+
+    @Test
+    fun shortcutIdsRoundTrip() {
+        val id = ConversationShortcuts.idFor("abc")
+        assertEquals("abc", ConversationShortcuts.conversationOf(id))
+        assertNull(ConversationShortcuts.conversationOf("fremd"))
+        assertNull(ConversationShortcuts.conversationOf(ConversationShortcuts.idFor("")))
+    }
+}

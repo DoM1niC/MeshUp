@@ -2,4 +2,7 @@
 <resources>
     <!-- Teilen aus MeshUp heraus -->
     <string name="share_out_failed">Couldn’t share this</string>
+
+    <!-- App-Shortcuts und Direct Share -->
+    <string name="share_shortcut_chat_deleted">Chat deleted</string>
 </resources>
