@@ -143,6 +143,8 @@ data class AppSettings(
     val contactSync: Boolean = false,
     /** Letzter Abgleich mit dem Adressbuch. */
     val contactSyncAt: Long = 0,
+    /** Funkgerät (Push-to-Talk) verwenden: Knopf im Chat, Funksprüche live hören. Aus, bis man es einschaltet. */
+    val radioEnabled: Boolean = false,
     /** Funkgerät im Hintergrund: Chats (IDs), deren Funksprüche auch bei geschlossenem Chat zu hören sind. */
     val radioBackgroundChats: Set<String> = emptySet(),
     // Notruf (SOS)
@@ -167,6 +169,9 @@ data class AppSettings(
 
     /** Prüfsummen, die beim Node eingetragen sein sollen (leer = nichts eintragen bzw. austragen). */
     val discoveryIds: List<String> get() = if (discoverable) listOfNotNull(discoveryPhoneId, discoveryEmailId) else emptyList()
+
+    /** Funksprüche auch bei geschlossenem Chat hören – nur mit eingeschaltetem Funkgerät. */
+    val radioListening: Boolean get() = radioEnabled && radioBackgroundChats.isNotEmpty()
 
     /** Notrufe von Fremden aus der Nähe anzeigen – nur mit eingeschalteter Notruf-Funktion. */
     val sosNearbyActive: Boolean get() = sosEnabled && sosReceiveNearby
@@ -242,6 +247,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val discoveryNodes = stringSetPreferencesKey("discovery_nodes")
         val contactSync = booleanPreferencesKey("contact_sync")
         val contactSyncAt = longPreferencesKey("contact_sync_at")
+        val radioEnabled = booleanPreferencesKey("radio_enabled")
         val radioBackground = stringSetPreferencesKey("radio_background_chats")
         val sosEnabled = booleanPreferencesKey("sos_enabled")
         val emergencyContacts = stringSetPreferencesKey("sos_contacts")
@@ -310,6 +316,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         discoveryNodes = this[Keys.discoveryNodes] ?: emptySet(),
         contactSync = this[Keys.contactSync] ?: false,
         contactSyncAt = this[Keys.contactSyncAt] ?: 0,
+        radioEnabled = this[Keys.radioEnabled] ?: false,
         radioBackgroundChats = this[Keys.radioBackground] ?: emptySet(),
         emergencyContacts = this[Keys.emergencyContacts] ?: emptySet(),
         sosEnabled = this[Keys.sosEnabled] ?: false,
@@ -502,6 +509,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     }
 
     suspend fun setSosEnabled(v: Boolean) = edit { it[Keys.sosEnabled] = v }
+    suspend fun setRadioEnabled(v: Boolean) = edit { it[Keys.radioEnabled] = v }
     suspend fun setSosNearbyDefault(v: Boolean) = edit { it[Keys.sosNearbyDefault] = v }
     suspend fun setSosReceiveNearby(v: Boolean) = edit { it[Keys.sosReceiveNearby] = v }
     suspend fun setSosRelay(v: Boolean) = edit { it[Keys.sosRelay] = v }

@@ -138,7 +138,7 @@ class RadioManager(
     fun state(chatId: String): Flow<RadioChatState> = states.map { it[chatId] ?: RadioChatState() }.distinctUntilChanged()
 
     /** Funkgerät im Hintergrund für mindestens einen Chat: Die Engine muss im Hintergrund wach bleiben. */
-    val listensInBackground: Boolean get() = settings.settings.value.radioBackgroundChats.isNotEmpty()
+    val listensInBackground: Boolean get() = settings.settings.value.radioListening
 
     init {
         engine.radio = this
@@ -149,17 +149,24 @@ class RadioManager(
         }
         // „Im Hintergrund hören“ geändert: Vordergrunddienst mit passendem Typ neu anmelden.
         scope.launch {
-            settings.settings.map { it.radioBackgroundChats.isNotEmpty() }.distinctUntilChanged().drop(1).collect {
+            settings.settings.map { it.radioListening }.distinctUntilChanged().drop(1).collect {
                 withContext(Dispatchers.Main) { MeshService.start(context) }
             }
+        }
+        // Funkgerät ausgeschaltet: eigenes Senden beenden, Hören abbrechen.
+        scope.launch {
+            settings.settings.map { it.radioEnabled }.distinctUntilChanged().drop(1).collect { on -> if (!on) switchedOff() }
         }
     }
 
     // ---------------------------------------------------------------- Bedienung
 
-    /** Ist das Funkgerät in diesem Chat möglich? Nicht in anonym beigetretenen Gruppen (der Ton ginge mit der echten Identität). */
+    /**
+     * Ist das Funkgerät in diesem Chat möglich? Nur eingeschaltet (Einstellungen > Chats), nicht in
+     * anonym beigetretenen Gruppen (der Ton ginge mit der echten Identität).
+     */
     fun available(conv: ConversationEntity?): Boolean = when {
-        conv == null -> false
+        !settings.settings.value.radioEnabled || conv == null -> false
         conv.type == ConversationType.GROUP -> conv.active && conv.selfKey == null
         else -> conv.peerKey != null
     }
@@ -288,7 +295,8 @@ class RadioManager(
     }
 
     private suspend fun handleSignal(peerKey: String, signal: RadioSignal) {
-        if (!RadioPackets.isTxId(signal.txId)) return
+        // Ausgeschaltet: nicht live hören – die Aufnahme kommt danach als Sprachnachricht.
+        if (!settings.settings.value.radioEnabled || !RadioPackets.isTxId(signal.txId)) return
         val chatId = chatFor(peerKey, signal.groupId) ?: return
         when (signal.type) {
             RadioSignal.TALK -> onTalk(peerKey, chatId, signal)
@@ -389,6 +397,11 @@ class RadioManager(
     }
 
     /** Funkspruch [txId] endet ohne END (Verbindung weg, Zeit abgelaufen, überstimmt). */
+    private fun switchedOff() {
+        release()
+        synchronized(lock) { incoming.keys.toList() }.forEach { endIncoming(it, interrupt = true) }
+    }
+
     private fun endIncoming(txId: String, interrupt: Boolean) {
         val info = synchronized(lock) { incoming[txId] } ?: return
         if (info.playing) {

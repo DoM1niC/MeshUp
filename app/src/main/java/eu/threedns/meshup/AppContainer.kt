@@ -296,7 +296,7 @@ class MeshController(private val c: AppContainer) {
 
     fun onBoot() {
         val s = c.settings.settings.value
-        if (s.onboarded && ((s.runInBackground && !c.push.active) || s.radioBackgroundChats.isNotEmpty())) MeshService.start(c.app)
+        if (s.onboarded && ((s.runInBackground && !c.push.active) || s.radioListening)) MeshService.start(c.app)
     }
 
     /**

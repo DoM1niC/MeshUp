@@ -157,6 +157,8 @@ Prüfsummen.
 - Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
 
 **Funkgerät (Push-to-Talk)**
+- **Standardmäßig aus** – einschalten unter Einstellungen > Chats > Funkgerät. Ausgeschaltet
+  gibt es keinen Funk-Knopf; Funksprüche anderer kommen dann nur als Sprachnachricht an
 - In Einzel- und Gruppenchats: Antenne in der Chat-Leiste, dann **Knopf halten und sprechen** –
   alle erreichbaren Mitglieder hören dich sofort, oben im Chat steht „Anna spricht …“. Geht
   auch ganz ohne Internet über WLAN, Bluetooth oder einen Mesh-Node; Ton wie im Anruf (ADPCM,

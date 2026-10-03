@@ -27,7 +27,7 @@ class MeshService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         val container = (application as MeshUpApp).container
-        val radioChats = container.settings.settings.value.radioBackgroundChats.size
+        val radioChats = container.settings.settings.value.let { if (it.radioEnabled) it.radioBackgroundChats.size else 0 }
         val notification = container.notifier.serviceNotification(container.engine.peers.value.size, 0, radioChats)
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         if (radioChats > 0) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
@@ -49,7 +49,7 @@ class MeshService : LifecycleService() {
                     container.db.envelopes().observeRelayStats(),
                     container.settings.settings,
                 ) { peers, relay, settings ->
-                    Triple(peers.size, relay.count, settings.radioBackgroundChats.size)
+                    Triple(peers.size, relay.count, if (settings.radioEnabled) settings.radioBackgroundChats.size else 0)
                 }.distinctUntilChanged().collect { (peers, relayed, radio) ->
                     container.notifier.post(Notifier.ID_SERVICE, container.notifier.serviceNotification(peers, relayed, radio))
                 }
