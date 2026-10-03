@@ -969,49 +969,6 @@ button {
   color: var(--text-2);
 }
 
-.voice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 260px;
-  padding: 2px 2px 16px;
-}
-
-.voice .play {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: var(--text-2);
-}
-
-.voice .play:hover {
-  background: var(--hover);
-}
-
-.voice .bar {
-  flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--tick);
-  position: relative;
-  overflow: hidden;
-}
-
-.voice .bar i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 0;
-  background: var(--accent);
-}
-
-.voice .dur {
-  font-size: 12px;
-  color: var(--text-2);
-  min-width: 34px;
-}
-
 .location {
   display: grid;
   gap: 4px;
@@ -1845,46 +1802,169 @@ button {
   }
 }
 
-.rec-level-wrap {
+.rec-wave {
   flex: 1;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--accent-soft);
-  overflow: hidden;
-}
-
-#rec-level {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transform-origin: left center;
-  transform: scaleX(0.15);
-  transition: transform 0.1s;
-}
-
-/* Sprachnachricht mit Wellenform */
-.wave {
-  flex: 1;
+  min-width: 0;
   height: 28px;
+  color: var(--accent);
+}
+
+/*
+ * Sprachnachricht mit Wellenform wie in der App: runder Tonal-Knopf, schmale runde Balken, gespielter
+ * Teil in der Akzentfarbe (fließend über --p, je Bild gesetzt), Rest deckend zwischen Blase und Schrift.
+ */
+.voice {
+  --p: 0;
+  --wave-played: var(--accent);
+  --wave-rest: color-mix(in srgb, var(--text) 30%, var(--bubble-in));
   display: flex;
   align-items: center;
-  gap: 2px;
-  cursor: pointer;
+  gap: 10px;
+  min-width: 280px;
+  padding: 4px 2px 2px;
 }
 
-.wave i {
+.msg.out .voice {
+  --wave-rest: color-mix(in srgb, var(--text) 30%, var(--bubble-out));
+}
+
+.voice .play {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--wave-played);
+  background: color-mix(in srgb, var(--wave-played) 14%, transparent);
+  transition: background 0.15s, transform 0.15s;
+}
+
+.voice .play:hover {
+  background: color-mix(in srgb, var(--wave-played) 22%, transparent);
+}
+
+.voice .play:active {
+  transform: scale(0.94);
+}
+
+.voice .play .icon {
+  width: 26px;
+  height: 26px;
+}
+
+.voice .v-main {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+}
+
+.wave {
+  position: relative;
+  height: 30px;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: 6px;
+}
+
+.wave:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.wave-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.wave-bars i {
+  flex: 1 1 0;
+  max-width: 3px;
   min-width: 2px;
-  border-radius: 2px;
-  background: var(--tick);
+  min-height: 3px;
+  border-radius: 99px;
+  background: var(--wave-rest);
 }
 
-.wave i.on {
-  background: var(--accent);
+.wave-bars.fill {
+  clip-path: inset(0 calc((1 - var(--p)) * 100%) 0 0);
 }
 
-.voice.unplayed .play {
-  color: var(--accent);
+.wave-bars.fill i {
+  background: var(--wave-played);
+}
+
+.wave .knob {
+  position: absolute;
+  top: 50%;
+  left: clamp(6px, calc(var(--p) * 100%), calc(100% - 6px));
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--wave-played);
+  opacity: 0;
+  transform: scale(0.5);
+  transition: opacity 0.15s, transform 0.15s;
+  pointer-events: none;
+}
+
+.voice.active .wave .knob,
+.voice.dragging .wave .knob {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.voice.dragging .wave .knob {
+  transform: scale(1.3);
+}
+
+.voice .v-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+}
+
+.voice .dur {
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Noch nicht angehört: Punkt nach der Dauer wie bei Telegram (in der App färbt sich das Mikrofon). */
+.voice.unplayed:not(.active) .dur::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--wave-played);
+  vertical-align: 1px;
+}
+
+.voice .speed {
+  display: none;
+  padding: 0 7px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 17px;
+  color: var(--on-accent);
+  background: var(--wave-played);
+}
+
+.voice.active .speed {
+  display: inline-block;
 }
 
 /* Dateien und Videos */

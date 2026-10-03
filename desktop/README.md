@@ -13,7 +13,11 @@ Was geht:
   Dateien). Vorschau mit Bildunterschrift und Qualität wie in der App; mehrere werden ein Album
 - **Bild kopieren** und **Speichern unter …**; Dateien öffnen und speichern, Videos mit Spulen
   abspielen (das Handy liefert sie in Stücken), Vollbild zum Durchblättern
-- **Sprachnachrichten** aufnehmen (Opus; das Handy packt sie in Ogg um wie aus der App), Wellenform
+- **Sprachnachrichten** aufnehmen (Opus; das Handy packt sie in Ogg um wie aus der App) mit
+  mitlaufender Wellenform; abspielen mit fließendem Fortschritt, Spulen durch Klicken oder Ziehen und
+  Geschwindigkeit 1×/1,5×/2×. Die Wellenform rechnet `src/renderer/voicewave.js` genau wie die App;
+  fehlt sie oder ist sie im alten Format (ältere App), wird sie hier aus der Tondatei nachgerechnet
+  und gemerkt
 - **Umfragen** erstellen und abstimmen, Stimmen ansehen
 - Kartenausschnitt bei Standorten (vom Handy, wenn dort erlaubt)
 - Chatinfo rechts (Kontakt, Gruppe mit Mitgliedern und Admin-Aktionen), Suche im Chat und über
@@ -168,12 +172,13 @@ Ausprobieren: `npm start -- --lang=de` bzw. `--lang=en-US`.
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate gegen die App
+npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate und Wellenform gegen die App
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats
 node tools/phone-sim.js '<Link>' --incoming --video  # … das nach 3 s per Video anruft (Echo)
 node tools/phone-sim.js '<Link>' --incoming --video --group  # … Gruppen-Videoanruf (Echo je Teilnehmer)
 node tools/call-e2e.js --shots /tmp/shots  # Anrufe Ende zu Ende: unsichtbares MeshUp + simuliertes Handy
+node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Sprache als Mikrofon-Attrappe)
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```
 
@@ -188,6 +193,13 @@ der Bedienung folgt. Bildschirm teilen läuft dabei über Chromiums Testquelle s
 Bildschirms (`MESHUP_FAKE_SCREEN=1`) und ohne `--use-fake-ui-for-media-stream` – so gehen
 Kamera, Mikrofon und Bildschirm durch die echten Freigaben der App.
 `tools/call-vectors.js` braucht ein JDK und den Kotlin-Compiler aus dem Gradle-Cache.
+
+`tools/voice-e2e.js` (Ports 47535, 9393 und 9394) nimmt als Mikrofon eine Sprachaufnahme
+(`--audio`, sonst espeak-ng oder Töne aus ffmpeg) und zeigt Sprachnachrichten mit neuer, alter
+(48 Balken) und ohne Wellenform. Geprüft wird, dass alte und fehlende nach dem Laden der Tondatei
+genau so nachgerechnet werden wie unter Node, der Fortschritt je Bild läuft, Ziehen spult und die
+gesendete Wellenform zur gesendeten Aufnahme passt. Mit `--before --root <älterer Stand>` nimmt
+er dort nur auf und macht Bildschirmfotos (Vergleich vorher/nachher).
 
 Für Tests ohne sichtbares Fenster: `MESHUP_DATA_DIR` (eigener Datenordner),
 `MESHUP_SCREENSHOT=datei.png` (Bildschirmfoto, dann beenden), `MESHUP_PORT`,

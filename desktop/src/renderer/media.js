@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot */
+/* global api, S, h, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -9,7 +9,6 @@
 
 const QUALITIES = ['low', 'medium', 'high', 'original'];
 const MAX_ATTACH = 30;
-const VOICE_BARS = 48;
 const VOICE_MAX_MS = 5 * 60 * 1000;
 
 const isImage = (mime) => /^image\/(jpeg|png|gif|webp|bmp|avif|heic|heif)$/.test(mime || '');
@@ -437,27 +436,10 @@ function openViewer(messageId) {
 
 // ------------------------------------------------------------------ Sprachnachrichten aufnehmen
 
-/** Wie VoiceRecorder.kt: Pegel −50…0 dB auf 0…1, Spitzen je Balken auf 0…255. */
-function waveform(levels, bars = VOICE_BARS) {
-  const out = new Uint8Array(bars);
-  if (!levels.length) return out;
-  for (let i = 0; i < bars; i++) {
-    const from = Math.floor((i * levels.length) / bars);
-    const to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / bars));
-    let peak = 0;
-    for (let j = from; j < Math.min(to, levels.length); j++) peak = Math.max(peak, levels[j]);
-    out[i] = Math.max(0, Math.min(255, Math.round(peak * 255)));
-  }
-  return out;
-}
+/** So viele Live-Pegel hält die Anzeige vor (8 s; mehr passt nicht in die Leiste). */
+const LIVE_LEVELS = 160;
 
-function toBase64(bytesArray) {
-  let s = '';
-  for (const b of bytesArray) s += String.fromCharCode(b);
-  return btoa(s);
-}
-
-/** Aufnahme läuft: Leiste statt Eingabe mit Zeit, Abbrechen und Senden. */
+/** Aufnahme läuft: Leiste statt Eingabe mit Zeit, mitlaufender Wellenform, Abbrechen und Senden. */
 async function startRecording() {
   if (S.recording || !S.open) return;
   const chat = S.open;
@@ -469,15 +451,16 @@ async function startRecording() {
     return;
   }
   const ctx = new AudioContext();
+  ctx.resume().catch(() => {});
   const analyser = ctx.createAnalyser();
-  analyser.fftSize = 2048;
+  // Länger als ein Fenster von 50 ms (auch bei 96 kHz) – so entgeht der Spitze nichts.
+  analyser.fftSize = 8192;
   ctx.createMediaStreamSource(stream).connect(analyser);
   const samples = new Float32Array(analyser.fftSize);
   const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 24000 });
   const chunks = [];
-  const levels = [];
   const started = performance.now();
-  const rec = { chat, recorder, stream, ctx, started, levels, cancelled: false, replyTo: S.replyTo?.id || null };
+  const rec = { chat, recorder, stream, ctx, started, frames: [], live: [], liveAt: started, cancelled: false, replyTo: S.replyTo?.id || null };
   S.recording = rec;
   // Wie in der App: Die Gegenseite sieht „nimmt Sprachnachricht auf …“ (Signal läuft nach 6 s ab).
   const announce = () => api.rpc('typing', { chat, typing: true, recording: true }).catch(() => {});
@@ -487,6 +470,7 @@ async function startRecording() {
   recorder.onstop = async () => {
     clearInterval(rec.timer);
     clearInterval(rec.signal);
+    cancelAnimationFrame(rec.raf);
     api.rpc('typing', { chat, typing: false }).catch(() => {});
     stream.getTracks().forEach((tr) => tr.stop());
     ctx.close().catch(() => {});
@@ -502,7 +486,9 @@ async function startRecording() {
     const data = new Uint8Array(await blob.arrayBuffer());
     setSending(chat, { label: t('sending_voice'), progress: 0.5 });
     try {
-      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, VOICE_MAX_MS), waveform: toBase64(waveform(levels)), replyTo: rec.replyTo });
+      // Wellenform aus der fertigen Aufnahme (genau wie in der App), sonst aus den Live-Pegeln.
+      const wave = (await MeshVoiceWave.analyzeAudio(data.buffer.slice(0))) || MeshVoiceWave.fromFrames(rec.frames);
+      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, VOICE_MAX_MS), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo });
       if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
       renderComposer();
     } catch (err) {
@@ -511,20 +497,64 @@ async function startRecording() {
       setSending(chat, null);
     }
   };
+  const perFrame = Math.min(samples.length, Math.round((ctx.sampleRate * MeshVoiceWave.FRAME_MS) / 1000));
   rec.timer = setInterval(() => {
     analyser.getFloatTimeDomainData(samples);
+    // Spitze der letzten 50 ms.
     let peak = 0;
-    for (const v of samples) peak = Math.max(peak, Math.abs(v));
-    const db = peak > 0 ? 20 * Math.log10(peak) : -100;
-    levels.push(Math.max(0, Math.min(1, (db + 50) / 50)));
+    for (let i = samples.length - perFrame; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+    rec.frames.push(peak);
+    rec.live.push(MeshVoiceWave.liveLevel(peak));
+    if (rec.live.length > LIVE_LEVELS) rec.live.shift();
+    rec.liveAt = performance.now();
     const el = document.getElementById('rec-time');
     if (el) el.textContent = duration(performance.now() - started);
-    const bars = document.getElementById('rec-level');
-    if (bars) bars.style.transform = `scaleX(${0.15 + levels[levels.length - 1] * 0.85})`;
     if (performance.now() - started >= VOICE_MAX_MS) recorder.stop();
-  }, 100);
+  }, MeshVoiceWave.FRAME_MS);
+  const draw = () => {
+    drawLiveWave(rec);
+    rec.raf = requestAnimationFrame(draw);
+  };
+  rec.raf = requestAnimationFrame(draw);
   recorder.start(250);
   renderComposer();
+}
+
+/**
+ * Mitlaufende Wellenform wie in der App: neuester Pegel rechts, zwischen zwei Messungen gleitet alles
+ * weich nach links, ältere Balken blenden links aus.
+ */
+function drawLiveWave(rec) {
+  const canvas = document.getElementById('rec-wave');
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (!width || !height) return;
+  if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+  }
+  const g = canvas.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, width, height);
+  const color = getComputedStyle(canvas).color;
+  const bar = 3;
+  const slot = bar + 2;
+  const shift = Math.min(1, (performance.now() - rec.liveAt) / MeshVoiceWave.FRAME_MS);
+  const fade = width * 0.22;
+  g.fillStyle = color;
+  for (let k = 0; k < rec.live.length; k++) {
+    const x = width - bar - (k + shift) * slot;
+    if (x < -bar) break;
+    const grow = k === 0 ? 0.45 + 0.55 * Math.min(1, shift * 3) : 1;
+    const hgt = Math.max(bar, rec.live[rec.live.length - 1 - k] * height * grow);
+    g.globalAlpha = x < fade ? Math.max(0, x / fade) * 0.85 + 0.15 : 1;
+    g.beginPath();
+    g.roundRect(x, (height - hgt) / 2, bar, hgt, bar / 2);
+    g.fill();
+  }
+  g.globalAlpha = 1;
 }
 
 function stopRecording(cancel) {
@@ -539,7 +569,7 @@ function recordingBar() {
     'div',
     { class: 'compose-row recording' },
     h('button', { class: 'icon-btn', title: t('cancel'), onclick: () => stopRecording(true) }, icon('delete')),
-    h('div', { class: 'rec-box' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00'), h('div', { class: 'rec-level-wrap' }, h('i', { id: 'rec-level' }))),
+    h('div', { class: 'rec-box' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00'), h('canvas', { id: 'rec-wave', class: 'rec-wave' })),
     h('button', { class: 'send', title: t('send'), onclick: () => stopRecording(false) }, icon('send')),
   );
 }

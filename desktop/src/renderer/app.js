@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshLinks, MeshI18n, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall */
+/* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -85,6 +85,16 @@ const LOGO =
       '<g fill="#0078D4"><circle cx="7.5" cy="13.2" r="2"/><circle cx="12" cy="7.4" r="2"/><circle cx="16.5" cy="13.2" r="2"/></g></g></svg>',
   );
 
+/** Zuletzt gewählte Abspielgeschwindigkeit der Sprachnachrichten (1, 1,5 oder 2). */
+function storedVoiceSpeed() {
+  try {
+    const v = Number(localStorage.getItem('voiceSpeed'));
+    return [1, 1.5, 2].includes(v) ? v : 1;
+  } catch {
+    return 1;
+  }
+}
+
 /** Zustand der Oberfläche. Nachrichten des offenen Chats chronologisch in msgs. */
 const S = {
   app: null,
@@ -103,6 +113,9 @@ const S = {
   avatars: new Map(),
   media: new Map(),
   audio: null,
+  /** Hier aus der Tondatei nachgerechnete Wellenformen (Nachrichten-ID → Uint8Array). */
+  waves: new Map(),
+  voiceSpeed: storedVoiceSpeed(),
   layout: null,
   // Erweiterungen (media.js, actions.js, panels.js)
   editing: null,
@@ -715,71 +728,301 @@ function imageEl(m) {
   return box;
 }
 
-/** Wellenform wie in der App (48 Balken, 0–255); ohne Daten gleichmäßig. */
-function waveBars(b64) {
-  let levels = [];
+// ------------------------------------------------------------------ Sprachnachrichten
+
+const VW = MeshVoiceWave;
+const VOICE_BARS_SHOWN = 46;
+const VOICE_SPEEDS = [1, 1.5, 2];
+const WAVE_STORE = 'voicewave:';
+/** So lange auf eine Wellenform vom Handy warten, bevor wir selbst rechnen (neue Apps rechnen dort nach). */
+const WAVE_ANALYSIS_DELAY_MS = 1500;
+const fmtSpeed = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
+const waveJobs = { queue: [], running: 0, pending: new Set(), failed: new Set() };
+
+/** Hier aus der Tondatei nachgerechnete Wellenform (Speicher, dann localStorage) oder null. */
+function cachedWave(id) {
+  if (S.waves.has(id)) return S.waves.get(id);
+  let wave = null;
   try {
-    if (b64) levels = Array.from(atob(b64), (c) => c.charCodeAt(0));
+    wave = VW.fromBase64(localStorage.getItem(WAVE_STORE + id));
   } catch {
-    levels = [];
+    wave = null;
   }
-  if (!levels.length) levels = new Array(48).fill(60);
-  return h('div', { class: 'wave' }, levels.map((v) => h('i', { style: { height: `${Math.max(14, Math.round((v / 255) * 100))}%` } })));
+  if (wave && !VW.needsAnalysis(wave)) {
+    S.waves.set(id, wave);
+    return wave;
+  }
+  return null;
 }
 
+/**
+ * Wellenform einer Sprachnachricht: vom Handy, wenn brauchbar; sonst (ältere App, altes Format, fehlend)
+ * hier aus der Tondatei nachgerechnet und gemerkt – bis dahin die alte umgerechnet bzw. flach.
+ */
+function voiceWaveform(m) {
+  const fromPhone = VW.fromBase64(m.voice?.waveform);
+  if (!VW.needsAnalysis(fromPhone)) return fromPhone;
+  const known = cachedWave(m.id);
+  if (known) return known;
+  scheduleWaveAnalysis(m.id);
+  return fromPhone;
+}
+
+function scheduleWaveAnalysis(id) {
+  if (waveJobs.pending.has(id) || waveJobs.failed.has(id)) return;
+  waveJobs.pending.add(id);
+  setTimeout(() => {
+    // Hat das Handy inzwischen eine geliefert, ist nichts zu tun.
+    const m = S.msgs.find((x) => x.id === id);
+    if (!m || !VW.needsAnalysis(VW.fromBase64(m.voice?.waveform))) {
+      waveJobs.pending.delete(id);
+      return;
+    }
+    waveJobs.queue.push(id);
+    runWaveJobs();
+  }, WAVE_ANALYSIS_DELAY_MS);
+}
+
+async function runWaveJobs() {
+  while (waveJobs.running < 2 && waveJobs.queue.length) {
+    const id = waveJobs.queue.shift();
+    waveJobs.running++;
+    analyzeVoice(id)
+      .catch(() => waveJobs.failed.add(id))
+      .finally(() => {
+        waveJobs.running--;
+        waveJobs.pending.delete(id);
+        runWaveJobs();
+      });
+  }
+}
+
+async function analyzeVoice(id) {
+  await loadMedia(id, { message: id });
+  const blob = S.blobs.get(id);
+  const wave = blob ? await VW.analyzeAudio(await blob.arrayBuffer()) : null;
+  if (!wave) {
+    waveJobs.failed.add(id);
+    return;
+  }
+  S.waves.set(id, wave);
+  try {
+    localStorage.setItem(WAVE_STORE + id, VW.toBase64(wave));
+  } catch {
+    // voll oder gesperrt – dann nur für diese Sitzung
+  }
+  for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(id)}"]`)) {
+    const levels = VW.forDisplay(wave);
+    for (const bars of el.querySelectorAll('.wave-bars')) bars.replaceChildren(...waveBarEls(levels));
+  }
+}
+
+function waveBarEls(levels) {
+  return Array.from(VW.resample(levels, VOICE_BARS_SHOWN), (v) => h('i', { style: { height: `${Math.round(v * 1000) / 10}%` } }));
+}
+
+const speedLabel = (speed) => `${fmtSpeed.format(speed)}×`;
+
+/**
+ * Sprachnachricht wie in der App: runder Abspielknopf, Wellenform mit gespieltem Teil in der
+ * Akzentfarbe (fließend, je Bild), Klicken oder Ziehen spult, Geschwindigkeit während der Wiedergabe.
+ */
 function voiceEl(m) {
-  const wave = waveBars(m.voice?.waveform);
-  const bars = [...wave.children];
-  const dur = h('span', { class: 'dur' }, duration(m.voice?.ms));
+  const levels = VW.forDisplay(voiceWaveform(m));
+  const wave = h(
+    'div',
+    { class: 'wave', role: 'slider', tabindex: '0', 'aria-label': t('voice_seek'), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
+    h('div', { class: 'wave-bars' }, waveBarEls(levels)),
+    h('div', { class: 'wave-bars fill' }, waveBarEls(levels)),
+    h('span', { class: 'knob' }),
+  );
   const btn = h('button', { class: 'play', title: t('play') }, icon('play'));
-  const paint = (p) => {
-    const n = Math.round(p * bars.length);
-    bars.forEach((b, i) => b.classList.toggle('on', i < n));
-  };
-  const load = async () => {
-    if (S.audio?.id === m.id) return S.audio.el;
-    S.audio?.el.pause();
-    const url = await loadMedia(m.id, { message: m.id });
-    const a = new Audio(url);
-    S.audio = { id: m.id, el: a };
-    a.ontimeupdate = () => {
-      paint(a.currentTime / (a.duration || 1));
-      dur.textContent = duration(a.currentTime * 1000);
-    };
-    a.onplay = () => btn.replaceChildren(icon('pause'));
-    a.onpause = () => btn.replaceChildren(icon('play'));
-    a.onended = () => {
-      paint(0);
-      dur.textContent = duration(m.voice?.ms);
-    };
-    return a;
-  };
-  btn.onclick = async () => {
-    try {
-      const a = await load();
-      if (a.paused) a.play();
-      else a.pause();
-    } catch (e) {
-      toast(t('voice_failed', { error: errorText(e) }));
-    }
-  };
-  wave.onclick = async (e) => {
-    try {
-      const a = await load();
-      const r = wave.getBoundingClientRect();
-      const p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-      const seek = () => {
-        a.currentTime = p * (a.duration || 0);
-      };
-      if (a.readyState >= 1) seek();
-      else a.onloadedmetadata = seek;
-      if (a.paused) a.play();
-    } catch (err) {
-      toast(t('voice_failed', { error: errorText(err) }));
-    }
-  };
+  const speed = h('button', { class: 'speed', title: t('playback_speed') }, speedLabel(S.voiceSpeed));
   const unplayed = !m.outgoing && m.voice && m.voice.played === false;
-  return h('div', { class: `voice${unplayed ? ' unplayed' : ''}` }, btn, wave, dur);
+  const el = h(
+    'div',
+    { class: `voice${unplayed ? ' unplayed' : ''}`, 'data-voice-id': m.id, 'data-ms': String(m.voice?.ms || 0) },
+    btn,
+    h('div', { class: 'v-main' }, wave, h('div', { class: 'v-foot' }, h('span', { class: 'dur' }, duration(m.voice?.ms)), speed)),
+  );
+  btn.onclick = () => toggleVoice(m);
+  speed.onclick = (e) => {
+    e.stopPropagation();
+    cycleVoiceSpeed();
+  };
+  wireVoiceSeek(wave, m);
+  syncVoiceEl(el);
+  return el;
+}
+
+/** Audio-Element der Nachricht; es spielt immer nur eine. */
+async function voiceAudio(m) {
+  if (S.audio?.id === m.id) return S.audio.el;
+  S.audio?.el.pause();
+  const url = await loadMedia(m.id, { message: m.id });
+  const a = new Audio(url);
+  a.preservesPitch = true;
+  a.playbackRate = S.voiceSpeed;
+  S.audio = { id: m.id, el: a, ms: m.voice?.ms || 0 };
+  a.onplay = () => {
+    syncAllVoice();
+    startVoiceLoop();
+  };
+  a.onpause = () => syncAllVoice();
+  a.onended = () => {
+    if (S.audio?.el === a) S.audio = null;
+    syncAllVoice();
+  };
+  return a;
+}
+
+async function toggleVoice(m) {
+  try {
+    const a = await voiceAudio(m);
+    if (a.paused) await a.play();
+    else a.pause();
+  } catch (e) {
+    toast(t('voice_failed', { error: errorText(e) }));
+  }
+}
+
+/** Gesamtdauer in Sekunden – Chromium kennt sie bei manchen Dateien erst spät. */
+function voiceSeconds(a, ms) {
+  return Number.isFinite(a.duration) && a.duration > 0 ? a.duration : (ms || 0) / 1000;
+}
+
+async function seekVoice(m, p) {
+  try {
+    const a = await voiceAudio(m);
+    const apply = () => {
+      a.currentTime = p * voiceSeconds(a, m.voice?.ms);
+      paintVoiceProgress();
+    };
+    if (a.readyState >= 1) apply();
+    else a.addEventListener('loadedmetadata', apply, { once: true });
+    if (a.paused) await a.play();
+  } catch (e) {
+    toast(t('voice_failed', { error: errorText(e) }));
+  }
+}
+
+/** Klicken springt, Ziehen zeigt die Stelle sofort und spult beim Loslassen; Pfeiltasten ±5 s. */
+function wireVoiceSeek(wave, m) {
+  const fraction = (e) => {
+    const r = wave.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width || 1)));
+  };
+  wave.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const el = wave.closest('.voice');
+    wave.setPointerCapture(e.pointerId);
+    el.classList.add('dragging');
+    setVoiceProgress(el, fraction(e));
+    const move = (ev) => setVoiceProgress(el, fraction(ev));
+    const end = (ev) => {
+      wave.removeEventListener('pointermove', move);
+      wave.removeEventListener('pointerup', end);
+      wave.removeEventListener('pointercancel', end);
+      el.classList.remove('dragging');
+      if (ev.type === 'pointerup') seekVoice(m, fraction(ev));
+      else syncVoiceEl(el);
+    };
+    wave.addEventListener('pointermove', move);
+    wave.addEventListener('pointerup', end);
+    wave.addEventListener('pointercancel', end);
+  });
+  wave.addEventListener('keydown', (e) => {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      toggleVoice(m);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const a = S.audio?.id === m.id ? S.audio.el : null;
+      const total = a ? voiceSeconds(a, m.voice?.ms) : (m.voice?.ms || 0) / 1000;
+      const now = a ? a.currentTime : 0;
+      if (total > 0) seekVoice(m, Math.min(1, Math.max(0, (now + (e.key === 'ArrowLeft' ? -5 : 5)) / total)));
+    }
+  });
+}
+
+function setVoiceProgress(el, p) {
+  el.style.setProperty('--p', p.toFixed(4));
+  el.querySelector('.wave')?.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+}
+
+/** Zustand eines Elements aus S.audio: aktiv, spielt, Fortschritt, Zeit, Geschwindigkeit. */
+function syncVoiceEl(el) {
+  const s = S.audio;
+  const active = !!s && s.id === el.dataset.voiceId;
+  const playing = active && !s.el.paused;
+  el.classList.toggle('active', active);
+  el.classList.toggle('playing', playing);
+  const btn = el.querySelector('.play');
+  btn.replaceChildren(icon(playing ? 'pause' : 'play'));
+  btn.title = t(playing ? 'pause' : 'play');
+  el.querySelector('.speed').textContent = speedLabel(S.voiceSpeed);
+  if (el.classList.contains('dragging')) return;
+  const total = active ? voiceSeconds(s.el, s.ms) : 0;
+  setVoiceProgress(el, active && total > 0 ? Math.min(1, s.el.currentTime / total) : 0);
+  el.querySelector('.dur').textContent = duration(active && s.el.currentTime > 0 ? s.el.currentTime * 1000 : Number(el.dataset.ms));
+}
+
+function syncAllVoice() {
+  for (const el of document.querySelectorAll('.voice[data-voice-id]')) syncVoiceEl(el);
+}
+
+/**
+ * Wiedergabeposition für die Anzeige in Sekunden. Steht currentTime zwischen zwei Bildern still (die
+ * Uhr des Audios springt unter Last in Stücken), wird mit der Geschwindigkeit weitergerechnet –
+ * höchstens 0,25 s und nie zurück, außer beim Spulen.
+ */
+function voicePosition(s) {
+  const a = s.el;
+  const now = performance.now();
+  if (a.paused || a.currentTime !== s.clockTime) {
+    s.clockTime = a.currentTime;
+    s.clockAt = now;
+  }
+  let shown = a.paused ? a.currentTime : Math.min(a.currentTime + 0.25, a.currentTime + ((now - s.clockAt) / 1000) * a.playbackRate);
+  if (!a.paused && s.shown !== undefined && shown < s.shown && s.shown - shown < 0.3) shown = s.shown;
+  s.shown = shown;
+  return shown;
+}
+
+/** Fortschritt je Bild statt bei timeupdate (das kommt nur etwa viermal je Sekunde). */
+function paintVoiceProgress() {
+  const s = S.audio;
+  if (!s) return;
+  const position = voicePosition(s);
+  const total = voiceSeconds(s.el, s.ms);
+  for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(s.id)}"]`)) {
+    if (el.classList.contains('dragging')) continue;
+    setVoiceProgress(el, total > 0 ? Math.min(1, position / total) : 0);
+    el.querySelector('.dur').textContent = duration(position * 1000);
+  }
+}
+
+let voiceFrame = 0;
+function startVoiceLoop() {
+  if (voiceFrame) return;
+  const step = () => {
+    voiceFrame = 0;
+    paintVoiceProgress();
+    if (S.audio && !S.audio.el.paused) voiceFrame = requestAnimationFrame(step);
+  };
+  voiceFrame = requestAnimationFrame(step);
+}
+
+function cycleVoiceSpeed() {
+  S.voiceSpeed = VOICE_SPEEDS[(VOICE_SPEEDS.indexOf(S.voiceSpeed) + 1) % VOICE_SPEEDS.length];
+  if (S.audio) S.audio.el.playbackRate = S.voiceSpeed;
+  try {
+    localStorage.setItem('voiceSpeed', String(S.voiceSpeed));
+  } catch {
+    // nur für diese Sitzung
+  }
+  syncAllVoice();
 }
 
 const isVideoFile = (m) => /^video\//.test(m.file?.mime || '');

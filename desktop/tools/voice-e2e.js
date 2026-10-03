@@ -1,0 +1,416 @@
+'use strict';
+
+/**
+ * Ende-zu-Ende-Test der Sprachnachrichten am Computer ohne echtes Handy. Startet MeshUp unsichtbar,
+ * als Mikrofon dient eine Sprachaufnahme (Chromium-Attrappe), und koppelt ein simuliertes Handy
+ * (phone-sim.js) mit Sprachnachrichten in drei Formen: neue Wellenform, altes Format (48 Balken wie
+ * bis f9d1dd8) und ohne Wellenform. Geprüft wird über das DevTools-Protokoll und an der Leitung:
+ *
+ *  - Blase: neue Wellenform unverändert; alte und fehlende rechnet die Oberfläche nach dem Laden der
+ *    Tondatei selbst nach – das Ergebnis muss dem unter Node aus ffmpeg-PCM gerechneten entsprechen,
+ *  - Abspielen mit fließendem Fortschritt (je Bild), Geschwindigkeit, Spulen durch Ziehen,
+ *  - Aufnahme: mitlaufende Wellenform, und die gesendete Wellenform passt zur gesendeten Aufnahme.
+ *
+ *   node tools/voice-e2e.js [--audio <sprache.wav>] [--record-ms 4500] [--shots <Ordner>] [--dir <Datenordner>]
+ *        [--keep] [--port 47535] [--debug-port 9393] [--inspect-port 9394] [--root <desktop-Ordner>] [--before]
+ *
+ * Ohne --audio spricht espeak-ng (falls installiert) einen deutschen Satz, sonst gibt es Tonfolgen
+ * aus ffmpeg. --before prüft nichts, sondern nimmt nur auf und macht Bildschirmfotos – für den
+ * Vergleich mit einem älteren Stand der Oberfläche unter --root. Braucht ffmpeg.
+ */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, execFileSync } = require('node:child_process');
+const W = require('../src/renderer/voicewave');
+const { KeyPair } = require('../src/main/noise');
+const { connectPhone, parsePairing } = require('./phone-sim');
+
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : fallback;
+};
+const flag = (name) => process.argv.includes(`--${name}`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const PEER = 'a1'.repeat(32);
+const SHOWN = 46;
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? '✔' : '✘'} ${name}${detail ? ` – ${detail}` : ''}`);
+  return !!ok;
+}
+
+async function waitFor(what, fn, timeout = 8000, interval = 50) {
+  const until = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (e) {
+      last = e;
+    }
+    if (Date.now() > until) throw new Error(`Zeitüberschreitung: ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
+    await sleep(interval);
+  }
+}
+
+/** Seite der Oberfläche über das DevTools-Protokoll (wie in call-e2e.js). */
+class Page {
+  static async open(port) {
+    const target = await waitFor(
+      'Seite der Oberfläche',
+      async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && /index\.html$/.test(t.url)),
+      30000,
+      250,
+    );
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+    const page = new Page(ws);
+    await page.send('Runtime.enable');
+    return page;
+  }
+
+  constructor(ws) {
+    this.ws = ws;
+    this.next = 1;
+    this.pending = new Map();
+    this.problems = [];
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning')) {
+        this.problems.push(`${m.params.type}: ${m.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
+      } else if (m.method === 'Runtime.exceptionThrown') {
+        this.problems.push(`exception: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
+      }
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message));
+      else p.resolve(m.result);
+    };
+  }
+
+  send(method, params = {}) {
+    const id = this.next++;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+
+  async eval(expression) {
+    const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  }
+
+  click(selector) {
+    return this.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw new Error('nicht da: ${selector}'); el.click(); return true; })()`);
+  }
+
+  async mouse(type, x, y) {
+    await this.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  }
+
+  /** Bildschirmfoto nach dir/name.png (offscreen gezeichnet), hell oder dunkel. */
+  async shot(dir, name, dark = false) {
+    if (!dir) return;
+    await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
+    await sleep(dark ? 400 : 250);
+    const r = await this.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(dir, `${name}${dark ? '-dunkel' : ''}.png`), Buffer.from(r.data, 'base64'));
+    if (dark) await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  }
+}
+
+const ffmpeg = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { maxBuffer: 256 * 1024 * 1024 });
+
+/** Sprache für Mikrofon und Nachrichten: --audio, espeak-ng oder Tonfolgen. */
+function prepareAudio(dir) {
+  let source = arg('audio', null);
+  if (!source) {
+    source = path.join(dir, 'sprache.wav');
+    try {
+      execFileSync('espeak-ng', ['-v', 'de', '-s', '150', '-w', source, 'Hallo Anna, ich komme heute etwas später. Die Bahn hat wieder Verspätung. Bis gleich!']);
+    } catch {
+      // Silben als Tonfolge: an, aus, an … mit verschiedener Lautstärke.
+      ffmpeg(['-f', 'lavfi', '-i', "sine=frequency=180:sample_rate=48000,volume='if(lt(mod(t,0.9),0.5),0.6*(0.4+0.6*abs(sin(t*2))),0.003)':eval=frame", '-t', '6', source]);
+    }
+  }
+  const mic = path.join(dir, 'mikrofon.wav');
+  ffmpeg(['-i', source, '-af', 'aresample=48000,pan=mono|c0=c0,adelay=300|300,apad=pad_dur=1', '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le', mic]);
+  const ogg = path.join(dir, 'nachricht.ogg');
+  ffmpeg(['-i', source, '-af', 'aresample=48000,pan=mono|c0=c0', '-c:a', 'libopus', '-b:a', '16k', '-ac', '1', ogg]);
+  return { mic, ogg };
+}
+
+/** PCM (Float32, mono, 48 kHz) einer Datei über ffmpeg. */
+function decode(file) {
+  const raw = ffmpeg(['-i', file, '-f', 'f32le', '-ac', '1', '-ar', '48000', '-']);
+  return new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.length / 4));
+}
+
+/** So rechnete die App bis f9d1dd8: Spitze je 100 ms in dB (−50…0) auf 0…1, 48 Balken, Maximum je Balken. */
+function legacyWaveform(pcm) {
+  const levels = [0];
+  for (let i = 0; i + 4800 <= pcm.length; i += 4800) {
+    let peak = 0;
+    for (let k = i; k < i + 4800; k++) peak = Math.max(peak, Math.abs(pcm[k]));
+    levels.push(peak > 0 ? Math.min(1, Math.max(0, (20 * Math.log10(peak) + 50) / 50)) : 0);
+  }
+  return Uint8Array.from({ length: 48 }, (_, i) => {
+    const from = Math.floor((i * levels.length) / 48);
+    const to = Math.max(from + 1, Math.floor(((i + 1) * levels.length) / 48));
+    return Math.round(Math.max(...levels.slice(from, to)) * 255);
+  });
+}
+
+const waveOf = (file) => W.fromFrames(W.framesFromChannels([decode(file)], 48000));
+const shownHeights = (wave) => Array.from(W.resample(W.forDisplay(wave), SHOWN), (v) => Math.round(v * 1000) / 10);
+const maxDiff = (a, b) => (a.length === b.length ? Math.max(...a.map((v, i) => Math.abs(v - b[i]))) : Infinity);
+const stats = (wave) => {
+  const v = Array.from(wave, (x) => x / 255);
+  const mean = v.reduce((s, x) => s + x, 0) / v.length;
+  const std = Math.sqrt(v.reduce((s, x) => s + (x - mean) ** 2, 0) / v.length);
+  return `${wave.length} Balken, Mittel ${mean.toFixed(2)}, Streuung ${std.toFixed(2)}, ≥ ¾ hoch ${Math.round((v.filter((x) => x >= 0.75).length * 100) / v.length)} %`;
+};
+
+async function main() {
+  const root = path.resolve(arg('root', path.join(__dirname, '..')));
+  const dir = arg('dir', null) || fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-voice-e2e-'));
+  fs.mkdirSync(dir, { recursive: true });
+  // Jedes Mal frisch gekoppelt und ohne gemerkte Wellenformen.
+  fs.rmSync(path.join(dir, 'data'), { recursive: true, force: true });
+  const port = Number(arg('port', 47535));
+  const debugPort = Number(arg('debug-port', 9393));
+  const inspectPort = Number(arg('inspect-port', 9394));
+  const shots = arg('shots', null);
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const before = flag('before');
+
+  const audio = prepareAudio(dir);
+  const oggBytes = fs.readFileSync(audio.ogg);
+  const pcm = decode(audio.ogg);
+  const ms = Math.round((pcm.length / 48000) * 1000);
+  const fresh = waveOf(audio.ogg);
+  const legacy = legacyWaveform(pcm);
+  console.log(`Sprache: ${(ms / 1000).toFixed(1)} s · neu ${stats(fresh)} · bisher ${stats(legacy)}`);
+
+  const log = fs.createWriteStream(path.join(dir, 'electron.log'));
+  const env = {
+    ...process.env,
+    MESHUP_HIDDEN: '1',
+    MESHUP_NO_TRAY: '1',
+    MESHUP_NO_UPDATE: '1',
+    MESHUP_PRINT_PAIRING: '1',
+    MESHUP_DATA_DIR: path.join(dir, 'data'),
+    MESHUP_PORT: String(port),
+    MESHUP_EXTRA_ADDR: `10.0.2.2:${port}`,
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(
+    require(path.join(root, 'node_modules', 'electron')),
+    [root, `--remote-debugging-port=${debugPort}`, `--inspect=${inspectPort}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${audio.mic}`, '--lang=de'],
+    { env, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  child.stderr.pipe(log);
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const pairing = new Promise((resolve, reject) => {
+    let text = '';
+    child.stdout.on('data', (d) => {
+      log.write(d);
+      text += d;
+      const m = /PAIRING (\S+)/.exec(text);
+      if (m) resolve(m[1]);
+    });
+    child.once('exit', (code) => reject(new Error(`Electron beendet (${code})`)));
+  });
+
+  let page = null;
+  let phone = null;
+  try {
+    const link = parsePairing(await pairing);
+    const now = Date.now();
+    const base = { sender: 'Lucas Brandt', senderKey: PEER, kind: 3, text: null, status: 3, deleted: false, edited: false, forwarded: false, system: false, image: null, file: null, link: null, location: null, reply: null, reactions: [] };
+    const voice = (waveform, played) => ({ ms, waveform: waveform ? Buffer.from(waveform).toString('base64') : null, played });
+    const messages = [
+      { ...base, id: 'v-new', outgoing: false, time: now - 600000, voice: voice(fresh, false) },
+      { ...base, id: 'v-old', outgoing: false, time: now - 540000, voice: voice(legacy, true) },
+      { ...base, id: 'v-none', outgoing: false, time: now - 480000, voice: voice(null, true) },
+      { ...base, id: 'v-out', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 420000, voice: voice(fresh, true) },
+    ];
+    const media = [];
+    const uploads = new Map();
+    const sent = [];
+    const handler = (req) => {
+      switch (req.t) {
+        case 'profile':
+          return { name: 'Anna', about: '', key: 'ab'.repeat(32), shortId: 'abcd1234', avatarId: null };
+        case 'chats':
+          return { chats: [{ id: 'aa11', title: 'Lucas Brandt', group: false, peerKey: PEER, avatarId: null, lastText: '🎤 Sprachnachricht', lastKind: 3, lastOutgoing: true, lastStatus: 3, lastTime: now - 420000, unread: 0, muted: false, pinned: false, favorite: false, online: true, status: 'online', typing: false, active: true, admin: false }] };
+        case 'open':
+          return { chat: req.chat, messages };
+        case 'more':
+          return { chat: req.chat, messages: [] };
+        case 'media':
+          media.push(req.message);
+          return { mime: 'audio/ogg', data: oggBytes.toString('base64') };
+        case 'upload': {
+          const data = Buffer.from(req.data, 'base64');
+          const prev = uploads.get(req.upload) || Buffer.alloc(0);
+          uploads.set(req.upload, Buffer.concat([prev.subarray(0, req.offset), data]));
+          return { received: req.offset + data.length };
+        }
+        case 'sendVoice': {
+          const bytes = uploads.get(req.upload);
+          sent.push({ bytes, waveform: req.waveform, durationMs: req.durationMs, size: req.size });
+          messages.push({ ...base, id: `v-sent-${sent.length}`, outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: Date.now(), status: 1, voice: { ms: req.durationMs, waveform: req.waveform, played: true } });
+          setTimeout(() => phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages }), 100);
+          return { messageId: `v-sent-${sent.length}` };
+        }
+        case 'read':
+        case 'close':
+        case 'typing':
+          return {};
+        default:
+          throw new Error('Nur auf dem Handy');
+      }
+    };
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity: KeyPair.generate(), secret: link.secret, name: 'Simuliertes Handy', handler });
+    page = await Page.open(debugPort);
+    await waitFor('Chatliste', () => page.eval(`S.chats.length > 0 && !!document.querySelector('.chat-row')`), 20000, 200);
+    await page.eval(`openChat('aa11')`);
+    await waitFor('Sprachnachrichten', () => page.eval(`document.querySelectorAll('.voice').length >= 4`), 10000);
+    await sleep(500);
+
+    if (before) {
+      await page.shot(shots, 'vorher-chat');
+      await page.shot(shots, 'vorher-chat', true);
+      await recordAndSend(page, shots, 'vorher', sent);
+      const wave = W.fromBase64(sent[0].waveform);
+      console.log(`Bisherige Oberfläche schickt: ${stats(wave)}`);
+      console.log(`  Werte: ${Array.from(wave).join(' ')}`);
+      fs.writeFileSync(path.join(dir, 'vorher-gesendet.webm'), sent[0].bytes);
+      console.log(`  Aus derselben Aufnahme neu gerechnet: ${stats(waveOf(path.join(dir, 'vorher-gesendet.webm')))}`);
+      await page.shot(shots, 'vorher-gesendet');
+      return;
+    }
+
+    // ---------------------------------------------------------------- Blase
+    const heights = (id, fill = false) =>
+      page.eval(`Array.from(document.querySelectorAll('.voice[data-voice-id="${id}"] .wave-bars${fill ? '.fill' : ':not(.fill)'} i'), (i) => parseFloat(i.style.height))`);
+    check('Neue Wellenform unverändert (64 Balken → 46 angezeigt)', maxDiff(await heights('v-new'), shownHeights(fresh)) < 0.05);
+    check('Altes Format sofort umgerechnet angezeigt', maxDiff(await heights('v-old'), shownHeights(legacy)) < 0.05, 'bis die Tondatei da ist');
+    check('Ohne Wellenform zunächst flach', (await heights('v-none')).every((v) => v === 0));
+    await page.shot(shots, 'chat-vor-analyse');
+    await waitFor('Tondateien für die Analyse', () => media.includes('v-old') && media.includes('v-none'), 10000);
+    check('Neues Format lädt keine Tondatei zur Analyse', !media.includes('v-new') && !media.includes('v-out'), media.join(', '));
+    const analyzed = await waitFor('Nachgerechnete Wellenformen', async () => {
+      const [a, b] = [await heights('v-old'), await heights('v-none')];
+      return maxDiff(a, shownHeights(legacy)) > 1 && b.some((v) => v > 0) ? [a, b] : null;
+    }, 10000);
+    const expected = shownHeights(fresh);
+    check('Altes Format aus der Tondatei nachgerechnet = wie unter Node', maxDiff(analyzed[0], expected) <= 4, `größte Abweichung ${maxDiff(analyzed[0], expected).toFixed(1)} %`);
+    check('Fehlende aus der Tondatei nachgerechnet = wie unter Node', maxDiff(analyzed[1], expected) <= 4, `größte Abweichung ${maxDiff(analyzed[1], expected).toFixed(1)} %`);
+    const stored = await page.eval(`[localStorage.getItem('voicewave:v-old'), localStorage.getItem('voicewave:v-none'), localStorage.getItem('voicewave:v-new')]`);
+    check('Nachgerechnete lokal gemerkt (localStorage)', !!stored[0] && !!stored[1] && !stored[2]);
+    await page.shot(shots, 'chat');
+    await page.shot(shots, 'chat', true);
+
+    // ---------------------------------------------------------------- Abspielen
+    await page.click('.voice[data-voice-id="v-new"] .play');
+    await waitFor('spielt', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-new"].playing')`), 5000);
+    await sleep(800);
+    const frames = await page.eval(`new Promise((resolve) => {
+      const el = document.querySelector('.voice[data-voice-id="v-new"]');
+      const values = [];
+      const t0 = performance.now();
+      const step = () => {
+        values.push(parseFloat(el.style.getPropertyValue('--p')));
+        if (performance.now() - t0 < 800) requestAnimationFrame(step); else resolve(values);
+      };
+      requestAnimationFrame(step);
+    })`);
+    const distinct = new Set(frames).size;
+    const rising = frames.every((v, i) => i === 0 || v >= frames[i - 1]);
+    check('Fortschritt fließend je Bild', distinct >= frames.length * 0.8 && rising, `${distinct} verschiedene Werte in ${frames.length} Bildern (timeupdate gäbe ~3)`);
+    check('Knopf auf der Wellenform während der Wiedergabe', await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .knob')).opacity === '1'`));
+    await page.shot(shots, 'abspielen');
+    await page.shot(shots, 'abspielen', true);
+    const speeds = [];
+    for (let i = 0; i < 3; i++) {
+      await page.click('.voice[data-voice-id="v-new"] .speed');
+      speeds.push(await page.eval(`[document.querySelector('.voice[data-voice-id="v-new"] .speed').textContent, S.audio.el.playbackRate]`));
+    }
+    check('Geschwindigkeit 1,5× → 2× → 1×', JSON.stringify(speeds) === JSON.stringify([['1,5×', 1.5], ['2×', 2], ['1×', 1]]), JSON.stringify(speeds));
+
+    // Ziehen: von 20 % auf 65 %, beim Loslassen dorthin spulen.
+    const rect = await page.eval(`(() => { const r = document.querySelector('.voice[data-voice-id="v-new"] .wave').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+    const y = rect.y + rect.h / 2;
+    // Erst darüber fahren: Das unsichtbare Fenster verwirft sonst manchmal den ersten Druck.
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rect.x + rect.w * 0.2, y, button: 'none', buttons: 0 });
+    await sleep(150);
+    await page.mouse('mousePressed', rect.x + rect.w * 0.2, y);
+    for (let f = 0.25; f <= 0.65; f += 0.05) await page.mouse('mouseMoved', rect.x + rect.w * f, y);
+    const dragging = await page.eval(`[document.querySelector('.voice[data-voice-id="v-new"]').classList.contains('dragging'), parseFloat(document.querySelector('.voice[data-voice-id="v-new"]').style.getPropertyValue('--p'))]`);
+    await page.mouse('mouseReleased', rect.x + rect.w * 0.65, y);
+    await sleep(300);
+    const position = await page.eval(`S.audio.el.currentTime / (Number.isFinite(S.audio.el.duration) ? S.audio.el.duration : ${ms / 1000})`);
+    check('Ziehen zeigt die Stelle sofort', dragging[0] && Math.abs(dragging[1] - 0.65) < 0.03, `--p ${dragging[1].toFixed(3)}`);
+    check('Loslassen spult dorthin', Math.abs(position - 0.65) < 0.06, `Position ${(position * 100).toFixed(1)} %`);
+    await page.click('.voice[data-voice-id="v-new"] .play');
+    await waitFor('angehalten', () => page.eval(`!document.querySelector('.voice.playing')`), 3000);
+
+    // ---------------------------------------------------------------- Aufnahme
+    await recordAndSend(page, shots, 'aufnahme', sent);
+    const file = path.join(dir, 'gesendet.webm');
+    fs.writeFileSync(file, sent[0].bytes);
+    const wave = W.fromBase64(sent[0].waveform);
+    const reference = waveOf(file);
+    const diff = Array.from(wave).map((v, i) => Math.abs(v - reference[i]));
+    check('Gesendete Wellenform: 64 Balken, nicht flach', wave.length === 64 && Math.max(...wave) === 255 && Math.min(...wave) < 30, stats(wave));
+    check('… gleich der aus der gesendeten Aufnahme (ffmpeg + voicewave.js)', Math.max(...diff) <= 12, `größte Abweichung ${Math.max(...diff)}/255, Mittel ${(diff.reduce((a, b) => a + b, 0) / diff.length).toFixed(1)}`);
+    await waitFor('gesendete Blase', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-sent-1"]')`), 5000);
+    await page.shot(shots, 'gesendet');
+    await page.shot(shots, 'gesendet', true);
+    check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
+  } finally {
+    page?.ws.close();
+    phone?.close?.();
+    child.kill();
+    await Promise.race([exited, sleep(5000)]);
+    if (!flag('keep') && !arg('dir', null)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} bestanden`);
+  if (failed.length) process.exitCode = 1;
+}
+
+/** Aufnahme über die Oberfläche: starten, mitlaufende Wellenform prüfen, senden. */
+async function recordAndSend(page, shots, name, sent) {
+  await page.eval('startRecording()');
+  await waitFor('Aufnahmeleiste', () => page.eval(`!!document.querySelector('.compose-row.recording')`), 5000);
+  await sleep(Number(arg('record-ms', 4500)));
+  const drawn = await page.eval(`(() => {
+    const c = document.getElementById('rec-wave');
+    if (!c || !c.width) return null;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let filled = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) filled++;
+    return filled / (c.width * c.height);
+  })()`);
+  if (drawn !== null) check('Mitlaufende Wellenform gezeichnet', drawn > 0.05, `${Math.round(drawn * 100)} % der Fläche`);
+  await page.shot(shots, name);
+  await page.shot(shots, name, true);
+  await page.click('.compose-row.recording .send');
+  await waitFor('sendVoice am Handy', () => sent.length > 0, 15000);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

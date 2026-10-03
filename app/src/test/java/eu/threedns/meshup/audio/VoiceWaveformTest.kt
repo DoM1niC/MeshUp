@@ -293,8 +293,10 @@ class VoiceWaveformTest {
     fun liveLevelFollowsTheMicrophone() {
         assertEquals(0f, VoiceWaveform.liveLevel(0f), 0f)
         assertEquals(0f, VoiceWaveform.liveLevel(10.0.pow(-60.0 / 20).toFloat()), 0f)
-        assertEquals(1f, VoiceWaveform.liveLevel(10.0.pow(-6.0 / 20).toFloat()), 0f)
-        val steps = (-54..-8 step 2).map { VoiceWaveform.liveLevel(10.0.pow(it / 20.0).toFloat()) }
+        assertEquals(1f, VoiceWaveform.liveLevel(10.0.pow(-1.0 / 20).toFloat()), 0f)
+        val steps = (-56..-2 step 2).map { VoiceWaveform.liveLevel(10.0.pow(it / 20.0).toFloat()) }
         assertTrue(steps.zipWithNext().all { (a, b) -> b > a })
+        // Laute und sehr laute Silben bleiben unterscheidbar.
+        assertTrue(VoiceWaveform.liveLevel(10.0.pow(-12.0 / 20).toFloat()) < 0.8f)
     }
 }

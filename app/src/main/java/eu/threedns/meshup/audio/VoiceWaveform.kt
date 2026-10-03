@@ -124,7 +124,7 @@ object VoiceWaveform {
         }
     }
 
-    /** Pegel während der Aufnahme: Spitze 0..1 → Höhe 0..1 (−54..−8 dBFS, leicht gespreizt). */
+    /** Pegel während der Aufnahme: Spitze 0..1 → Höhe 0..1 (−56..−2 dBFS, gespreizt, damit laute Silben nicht alle anschlagen). */
     fun liveLevel(peak: Float): Float {
         if (peak <= 0f) return 0f
         val db = 20 * StrictMath.log10(peak.toDouble())
@@ -132,9 +132,9 @@ object VoiceWaveform {
         return StrictMath.pow(x, LIVE_CURVE).toFloat()
     }
 
-    private const val LIVE_FLOOR_DB = -54.0
-    private const val LIVE_TOP_DB = -8.0
-    private const val LIVE_CURVE = 1.3
+    private const val LIVE_FLOOR_DB = -56.0
+    private const val LIVE_TOP_DB = -2.0
+    private const val LIVE_CURVE = 1.6
 
     private fun toDb(a: Double): Double = if (a > 0) max(MIN_DB, 20 * StrictMath.log10(a)) else MIN_DB
 
