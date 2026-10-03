@@ -3,7 +3,7 @@
     <!-- Entwickler-Bereich (Hilfe) -->
     <string name="developer_section">Entwickler</string>
     <string name="developer_multi_device">Mehrgeräte (Vorschau)</string>
-    <string name="developer_multi_device_summary">Ein Konto auf mehreren Handys: Einrichtung „Mit bestehendem Konto verknüpfen“ und Handys unter Verknüpfte Geräte hinzufügen. Nachrichten erscheinen noch nicht auf allen Geräten.</string>
+    <string name="developer_multi_device_summary">Ein Konto auf mehreren Handys: Einrichtung „Mit bestehendem Konto verknüpfen“ und Handys unter Verknüpfte Geräte hinzufügen. Nachrichten erscheinen auf allen Geräten; Kontakte, Profil und Einstellungen gleichen sich noch nicht ab.</string>
     <string name="developer_multi_device_on">Mehrgeräte (Vorschau) eingeschaltet</string>
     <string name="developer_multi_device_off">Mehrgeräte (Vorschau) ausgeschaltet</string>
 
@@ -42,7 +42,7 @@
     <string name="link_failed">Verknüpfen fehlgeschlagen: %1$s</string>
     <string name="link_retry">Erneut versuchen</string>
     <string name="link_reset">Zurücksetzen</string>
-    <string name="link_preview_note">Vorschau: Nachrichten erscheinen noch nicht auf allen Geräten.</string>
+    <string name="link_preview_note">Vorschau: Nachrichten erscheinen auf allen Geräten, Kontakte, Profil und Einstellungen gleichen sich noch nicht ab.</string>
 
     <!-- Hauptgerät: Gerät hinzufügen -->
     <string name="pair_scan_hint">Scanne den QR-Code am neuen Handy oder in MeshUp Desktop auf deinem Computer.</string>
