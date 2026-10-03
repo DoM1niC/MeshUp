@@ -1,0 +1,88 @@
+'use strict';
+
+/*
+ * Wie alt ist MeshUp auf dem Handy? Das Handy meldet im Hello seine Funktionsstufe („api“) und seine
+ * Version („appVersion“). Ältere Apps ohne „api“ erkennt man an „calls“ (Stufe 3) – oder gar nicht
+ * (Stufe 1 oder 2; main/link.js fragt dann einmal mit einer Anfrage der Stufe 2 nach). Hier steht,
+ * welche Anfrage und welche Funktion der Oberfläche welche Stufe braucht:
+ *
+ *   1  Chats lesen und schreiben (erste Desktop-Version der App)
+ *   2  Fotos, Videos, Dateien, Sprachnachrichten, Umfragen, Nachrichten bearbeiten, löschen und
+ *      weiterleiten, Chats verwalten, Gruppen, Kontakte, Suche, Status
+ *   3  Anrufe über den Computer (Hello „calls“: 1)
+ *   4  Fehler mit Code, Absage verstehen, Weckruf-Adresse im Hello, Lebenszeichen
+ *
+ * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshPhoneCompat = api;
+})(globalThis, () => {
+  /** Stufe dieses Computers – geht im Handshake ans Handy. */
+  const API_LEVEL = 4;
+  /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
+  const NEEDED = 3;
+  /** Neueste App zum Herunterladen. */
+  const UPDATE_URL = 'https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly';
+
+  const LEVEL_2 =
+    'around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat ' +
+    'deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia ' +
+    'storySeen storyReply storyPost storyDelete storyViews';
+  const LEVEL_3 = 'callStart callAccept callDecline callHangUp callJoin callTake callTransfer callMute callCamera callSignal';
+
+  /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
+  const REQUEST_LEVEL = Object.freeze(
+    Object.fromEntries([...LEVEL_2.split(' ').map((t) => [t, 2]), ...LEVEL_3.split(' ').map((t) => [t, 3])]),
+  );
+
+  /** Funktionen der Oberfläche → nötige Stufe. */
+  const FEATURE_LEVEL = Object.freeze({
+    chats: 1,
+    media: 2,
+    files: 2,
+    voice: 2,
+    polls: 2,
+    manage: 2,
+    groups: 2,
+    contacts: 2,
+    search: 2,
+    status: 2,
+    calls: 3,
+  });
+
+  /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
+  function levelOf(hello) {
+    const api = Number(hello?.api);
+    if (Number.isInteger(api) && api >= 1) return Math.min(api, 1000);
+    if (Number(hello?.calls) >= 1) return 3;
+    return null;
+  }
+
+  function requiredLevel(t) {
+    return Object.hasOwn(REQUEST_LEVEL, t) ? REQUEST_LEVEL[t] : 1;
+  }
+
+  /** Kann die App auf dem Handy das? Unbekannte Stufe (null): ja – bis das Gegenteil feststeht. */
+  function supports(api, feature) {
+    const need = Object.hasOwn(FEATURE_LEVEL, feature) ? FEATURE_LEVEL[feature] : 1;
+    return api == null || api >= need;
+  }
+
+  function isOutdated(api) {
+    return api != null && api < NEEDED;
+  }
+
+  /**
+   * Kennt das Handy die Anfrage nicht? Ab Stufe 4 mit Code, ältere Apps schicken nur den Text –
+   * auf Deutsch oder Englisch, je nach Sprache des Handys.
+   */
+  function isUnknownRequest(code, message) {
+    if (code === 'UNKNOWN_REQUEST') return true;
+    if (code) return false;
+    return /^(unbekannte anfrage|unknown request)$/i.test(String(message ?? '').trim());
+  }
+
+  return Object.freeze({ API_LEVEL, NEEDED, UPDATE_URL, REQUEST_LEVEL, FEATURE_LEVEL, levelOf, requiredLevel, supports, isOutdated, isUnknownRequest });
+});

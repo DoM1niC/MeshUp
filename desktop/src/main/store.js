@@ -66,9 +66,10 @@ class Store {
     this.writeJson('phone.json', phone);
   }
 
-  touchPhone(name) {
+  /** Handy hat sich verbunden: Name, „zuletzt gesehen“ und was es im Hello meldet (push, appVersion). */
+  touchPhone(name, details = {}) {
     if (!this.phone) return;
-    this.setPhone({ ...this.phone, name: name || this.phone.name, lastSeen: Date.now() });
+    this.setPhone({ ...this.phone, ...details, name: name || this.phone.name, lastSeen: Date.now() });
   }
 
   /** Kleine Merker, z. B. „Hinweis zum Infobereich schon gezeigt“. */

@@ -1,0 +1,49 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const C = require('../src/renderer/phonecompat');
+
+test('Stufe aus dem Hello: api, sonst calls (Stufe 3), sonst unbekannt', () => {
+  assert.equal(C.levelOf({ api: 4, calls: 1 }), 4);
+  assert.equal(C.levelOf({ api: 7 }), 7);
+  assert.equal(C.levelOf({ calls: 1 }), 3, 'App mit Anrufen, aber ohne Stufe');
+  assert.equal(C.levelOf({ name: 'Alt', version: 1 }), null, 'ganz alte App: 1 oder 2');
+  assert.equal(C.levelOf({ api: 'x', calls: 0 }), null);
+  assert.equal(C.levelOf({ api: 0 }), null);
+  assert.equal(C.levelOf(null), null);
+});
+
+test('Nötige Stufe je Anfrage und Funktion', () => {
+  for (const t of ['profile', 'chats', 'open', 'send', 'react', 'read', 'media', 'avatar']) assert.equal(C.requiredLevel(t), 1, t);
+  for (const t of ['upload', 'sendMedia', 'fileChunk', 'stories', 'search', 'poll', 'edit', 'around']) assert.equal(C.requiredLevel(t), 2, t);
+  for (const t of ['callStart', 'callSignal', 'callJoin']) assert.equal(C.requiredLevel(t), 3, t);
+  assert.equal(C.requiredLevel('neuInZukunft'), 1, 'Unbekanntes nicht sperren');
+
+  assert.ok(C.supports(null, 'media'), 'unbekannte Stufe: erst einmal erlaubt');
+  assert.ok(!C.supports(1, 'media'));
+  assert.ok(C.supports(1, 'chats'));
+  assert.ok(C.supports(2, 'status'));
+  assert.ok(!C.supports(2, 'calls'));
+  assert.ok(C.supports(3, 'calls'));
+});
+
+test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
+  assert.equal(C.NEEDED, 3);
+  assert.ok(C.isOutdated(1));
+  assert.ok(C.isOutdated(2));
+  assert.ok(!C.isOutdated(3));
+  assert.ok(!C.isOutdated(4));
+  assert.ok(!C.isOutdated(null), 'unbekannt: kein Hinweis, bis es feststeht');
+  assert.match(C.UPDATE_URL, /^https:\/\/git\.3dns\.eu\/.*nightly$/);
+});
+
+test('„Unbekannte Anfrage“ mit Code oder – bei älteren Apps – am Text erkannt', () => {
+  assert.ok(C.isUnknownRequest('UNKNOWN_REQUEST', 'egal'));
+  assert.ok(C.isUnknownRequest(undefined, 'Unbekannte Anfrage'));
+  assert.ok(C.isUnknownRequest(null, 'Unknown request'));
+  assert.ok(C.isUnknownRequest(undefined, ' unknown request '));
+  assert.ok(!C.isUnknownRequest('CHAT_NOT_FOUND', 'Unbekannte Anfrage'), 'Code geht vor');
+  assert.ok(!C.isUnknownRequest(undefined, 'Chat nicht gefunden'));
+  assert.ok(!C.isUnknownRequest(undefined, undefined));
+});

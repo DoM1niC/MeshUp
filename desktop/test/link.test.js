@@ -85,6 +85,136 @@ test('Fremdes Handy ohne gültiges Geheimnis wird abgewiesen', async (t) => {
   assert.equal(server.session, null);
 });
 
+/** Verbindet ein Handy und sammelt alles, was es vom Computer bekommt. */
+async function connectAndCollect(options) {
+  const phone = await connectPhone(options);
+  const messages = [];
+  phone.onMessage((m) => messages.push(m));
+  return { phone, messages };
+}
+
+test('Absage mit Grund: anderes Handy gekoppelt, gar keins, Code abgelaufen', async (t) => {
+  const { server, store } = setup();
+  await server.start();
+  t.after(() => server.stop());
+  const pairing = parsePairing(server.pairing().uri);
+  const address = `127.0.0.1:${server.port}`;
+
+  // Noch kein Handy gekoppelt.
+  let rejected = once(server, 'rejected');
+  let stranger = await connectAndCollect({ address, desktopKey: pairing.key, identity: KeyPair.generate(), secret: null, name: 'Altes Handy' });
+  let e = await rejected;
+  assert.equal(e.code, 'REJECTED');
+  assert.equal(e.reason, 'not-paired');
+  assert.equal(e.phone.name, 'Altes Handy');
+  await stranger.phone.closed;
+  assert.deepEqual(stranger.messages, [{ t: 'rejected', reason: 'not-paired' }]);
+
+  // Ein anderes Handy koppelt sich; das alte bekommt danach „unknown-phone“.
+  const session = once(server, 'session');
+  const owner = await connectPhone({ address, desktopKey: pairing.key, identity: KeyPair.generate(), secret: pairing.secret, name: 'Neues Handy' });
+  await session;
+  assert.equal(store.phone.name, 'Neues Handy');
+  rejected = once(server, 'rejected');
+  stranger = await connectAndCollect({ address, desktopKey: pairing.key, identity: KeyPair.generate(), secret: null, name: 'Altes Handy' });
+  e = await rejected;
+  assert.equal(e.reason, 'unknown-phone');
+  await stranger.phone.closed;
+  assert.deepEqual(stranger.messages, [{ t: 'rejected', reason: 'unknown-phone' }]);
+  assert.ok(server.session, 'das gekoppelte Handy bleibt verbunden');
+
+  // Verbrauchter Code.
+  rejected = once(server, 'rejected');
+  const late = await connectAndCollect({ address, desktopKey: pairing.key, identity: KeyPair.generate(), secret: pairing.secret, name: 'Zu spät' });
+  e = await rejected;
+  assert.equal(e.reason, 'pairing-expired');
+  await late.phone.closed;
+  assert.deepEqual(late.messages, [{ t: 'rejected', reason: 'pairing-expired' }]);
+  owner.close();
+});
+
+test('Hello mit Stufe, App-Version und Push-Adresse; Info des Computers mit Stufe', async (t) => {
+  const { server, store } = setup();
+  await server.start();
+  t.after(() => server.stop());
+  const pairing = parsePairing(server.pairing().uri);
+  const sessionPromise = once(server, 'session');
+  const push = 'https://push.example.org/upAbc?up=1';
+  const { phone, messages } = await connectAndCollect({
+    address: `127.0.0.1:${server.port}`,
+    desktopKey: pairing.key,
+    identity: KeyPair.generate(),
+    secret: pairing.secret,
+    features: { calls: 1, api: 4, appVersion: '0.1.150', push },
+  });
+  const session = await sessionPromise;
+  assert.equal(phone.info.api, 4);
+  assert.equal(session.api, 4);
+  assert.equal(session.appVersion, '0.1.150');
+  assert.equal(session.push, push);
+  assert.equal(store.phone.push, push, 'für Weckrufe auch ohne Verbindung');
+  assert.equal(store.phone.appVersion, '0.1.150');
+  // Gleich nach dem Annehmen ein Ping – das Handy weiß damit, dass es drin ist.
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(messages[0]?.t, 'ping');
+  phone.close();
+});
+
+test('Ältere App: Stufe per Nachfrage, „Unbekannte Anfrage“ wird zu OUTDATED', async (t) => {
+  const { server } = setup();
+  await server.start();
+  t.after(() => server.stop());
+  const pairing = parsePairing(server.pairing().uri);
+  const address = `127.0.0.1:${server.port}`;
+  // Erste Desktop-Version der App: kennt nur Chats, Fehler nur als Text.
+  const stage1 = (req) => {
+    if (req.t === 'chats') return { chats: [] };
+    throw new Error('Unbekannte Anfrage');
+  };
+  const phoneKeys = KeyPair.generate();
+  let sessionPromise = once(server, 'session');
+  let phone = await connectPhone({ address, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, handler: stage1 });
+  let session = await sessionPromise;
+  assert.equal(session.api, null);
+  const levels = [];
+  session.on('api', (a) => levels.push(a));
+  assert.equal(await session.detectApi(), 1);
+  assert.deepEqual(levels, [1]);
+  // Bekannte Stufe: gar nicht erst fragen.
+  await assert.rejects(session.request('sendMedia', {}), (e) => e.code === 'OUTDATED');
+  assert.deepEqual(await session.request('chats'), { chats: [] });
+  phone.close();
+  await once(server, 'closed');
+
+  // Stufe 2: die Suche ohne Text klappt.
+  const stage2 = (req) => {
+    if (req.t === 'search') return { hits: [], ids: [] };
+    throw new Error('Unknown request');
+  };
+  sessionPromise = once(server, 'session');
+  phone = await connectPhone({ address, desktopKey: pairing.key, identity: phoneKeys, secret: null, handler: stage2 });
+  session = await sessionPromise;
+  assert.equal(await session.detectApi(), 2);
+  // Kennt das Handy etwas doch nicht (englischer Text), sinkt die Stufe.
+  await assert.rejects(session.request('upload', {}), (e) => e.code === 'OUTDATED');
+  assert.equal(session.api, 1);
+  phone.close();
+  await once(server, 'closed');
+
+  // Ab Stufe 4 mit Code; unbekannte Codes behalten den Text des Handys.
+  const stage4 = (req) => {
+    if (req.t === 'neu') throw Object.assign(new Error('Unbekannte Anfrage'), { code: 'UNKNOWN_REQUEST' });
+    throw Object.assign(new Error('Chat nicht gefunden'), { code: 'CHAT_NOT_FOUND' });
+  };
+  sessionPromise = once(server, 'session');
+  phone = await connectPhone({ address, desktopKey: pairing.key, identity: phoneKeys, secret: null, handler: stage4, features: { calls: 1, api: 4 } });
+  session = await sessionPromise;
+  await assert.rejects(session.request('neu', {}), (e) => e.code === 'OUTDATED');
+  assert.equal(session.api, 4, 'unbekannte Anfrage ohne Stufe ändert nichts');
+  await assert.rejects(session.request('open', { chat: 'x' }), (e) => e.code === 'CHAT_NOT_FOUND' && e.message === 'Chat nicht gefunden');
+  phone.close();
+});
+
 test('Abmelden vergisst das Handy und erneuert den QR-Code', async (t) => {
   const { server, store } = setup();
   await server.start();

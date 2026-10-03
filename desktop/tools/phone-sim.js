@@ -40,7 +40,9 @@ function parsePairing(uri) {
 
 /**
  * Verbindet sich als Handy. secret = null für eine bereits gekoppelte Verbindung; features geht
- * zusätzlich ins Hello (z. B. {calls: 1} für Anrufe über den Computer).
+ * zusätzlich ins Hello (z. B. {calls: 1} für Anrufe über den Computer, {api: 4, appVersion, push}).
+ * setSilent(true) lässt das Handy verstummen (keine Pongs, keine Antworten) – wie ein Handy, das
+ * eingeschlafen ist, während die Verbindung offen bleibt.
  */
 async function connectPhone({ address, desktopKey, identity, secret, name = 'Testhandy', handler = () => ({}), features = {} }) {
   const [host, port] = [address.slice(0, address.lastIndexOf(':')), Number(address.slice(address.lastIndexOf(':') + 1))];
@@ -74,6 +76,7 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
   };
 
   const listeners = new Set();
+  let silent = false;
   const closed = (async () => {
     try {
       for (;;) {
@@ -85,6 +88,7 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
         }
         const m = JSON.parse(Buffer.concat(parts).toString());
         listeners.forEach((l) => l(m));
+        if (silent) continue;
         if (m.t === 'ping') write({ t: 'pong' });
         else if (m.t !== 'pong' && typeof m.id === 'number') {
           // Wie DesktopBridge.kt: jede Anfrage für sich – ein langsames Dateistück hält die anderen nicht auf.
@@ -92,7 +96,8 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
             .then(() => handler(m))
             .then(
               (r) => write({ ...r, id: m.id, ok: true }),
-              (e) => write({ id: m.id, ok: false, error: e.message }),
+              // Ab Stufe 4 mit Code (z. B. UNKNOWN_REQUEST), ältere Apps nur mit Text.
+              (e) => write({ id: m.id, ok: false, error: e.message, ...(e.code ? { code: e.code } : {}) }),
             );
         }
       }
@@ -100,7 +105,17 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
       return e;
     }
   })();
-  return { info, send: write, onMessage: (l) => listeners.add(l), close: () => socket.destroy(), closed, socket };
+  return {
+    info,
+    send: write,
+    onMessage: (l) => listeners.add(l),
+    setSilent: (v) => {
+      silent = !!v;
+    },
+    close: () => socket.destroy(),
+    closed,
+    socket,
+  };
 }
 
 const VIDEO_PROFILE = { width: 640, height: 480, fps: 24, bitrate: 800000, maxPacket: 49152 };
@@ -491,10 +506,36 @@ function demoFiles(dir, onChange) {
 
 module.exports = { connectPhone, parsePairing, demoHandler, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor };
 
+/** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
+const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);
+
+function arg(name) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : null;
+}
+
+/** Schlüssel des simulierten Handys – mit --keys <datei> über Neustarts gleich (dann ohne Geheimnis verbinden). */
+function simIdentity() {
+  const file = arg('keys');
+  if (!file) return { identity: KeyPair.generate(), known: false };
+  const fs = require('node:fs');
+  try {
+    return { identity: KeyPair.fromPrivate(Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex')), known: true };
+  } catch {
+    const identity = KeyPair.generate();
+    fs.writeFileSync(file, identity.privateKey.toString('hex'));
+    return { identity, known: false };
+  }
+}
+
 if (require.main === module) {
+  // Weitere Schalter: --old (erste Desktop-Version der App: ohne Stufe, nur Chats), --silent-after <s>
+  // (verstummt nach s Sekunden wie ein eingeschlafenes Handy), --keys <datei>, --pair (mit Geheimnis
+  // koppeln, auch mit gespeichertem Schlüssel), --name <Name>.
   (async () => {
     const pairing = parsePairing(process.argv[2] || '');
-    const identity = KeyPair.generate();
+    const { identity, known } = simIdentity();
+    const old = process.argv.includes('--old');
     const { chats } = await demoHandler()({ t: 'chats' });
     const calls = new DemoCalls(chats);
     const sos = new DemoSos();
@@ -512,13 +553,26 @@ if (require.main === module) {
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,
       identity,
-      secret: pairing.secret,
-      name: 'Simuliertes Handy',
-      handler,
-      features: { calls: 1 },
+      secret: known && !process.argv.includes('--pair') ? null : pairing.secret,
+      name: arg('name') || 'Simuliertes Handy',
+      handler: old
+        ? (req) => {
+            if (!STAGE_1.has(req.t)) throw new Error('Unbekannte Anfrage');
+            return handler(req);
+          }
+        : handler,
+      features: old ? {} : { calls: 1, api: 4, appVersion: '0.1.sim' },
     });
     calls.attach(phone);
     sos.attach(phone);
+    phone.onMessage((m) => m.t === 'rejected' && console.log('Abgewiesen:', m.reason));
+    const silentAfter = Number(arg('silent-after'));
+    if (silentAfter > 0) {
+      setTimeout(() => {
+        console.log('Verstummt');
+        phone.setSilent(true);
+      }, silentAfter * 1000);
+    }
     console.log('Verbunden mit', phone.info);
     phone.send({ t: 'event', e: 'chats', chats });
     phone.send({ t: 'event', e: 'call', call: null });

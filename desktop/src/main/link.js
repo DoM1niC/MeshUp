@@ -5,16 +5,26 @@
  * Schlüssel aus dem QR-Code oder findet uns per mDNS). Ablauf wie in DesktopLink.kt:
  *
  *   „MSHD“ 0x01 · Noise_XX (Prolog „MeshUp-desktop/1“), jede Noise-Nachricht als u16-Länge + Bytes.
- *   Nachricht 2 trägt {name, app, version}, Nachricht 3 vom Handy {name, secret|null, version, calls?}.
+ *   Nachricht 2 trägt {name, app, version, api, appVersion}, Nachricht 3 vom Handy
+ *   {name, secret|null, version, calls?, api?, appVersion?, push?} (Felder siehe phonecompat.js).
  *   Danach JSON in Stücken: u16-Länge | Chiffretext, Klartext = Flag (Bit 0 = letztes) | ≤ 60000 Byte.
  *
- * Ein neues Handy wird nur mit dem aktuellen Kopplungsgeheimnis angenommen, danach reicht sein Schlüssel.
+ * Ein neues Handy wird nur mit dem aktuellen Kopplungsgeheimnis angenommen, danach reicht sein
+ * Schlüssel. Wer abgewiesen wird, bekommt vorher noch verschlüsselt {t: 'rejected', reason} mit
+ * reason 'unknown-phone' (hier ist ein anderes Handy gekoppelt), 'not-paired' (gar keins) oder
+ * 'pairing-expired' (Code abgelaufen). Ein Handy ab Stufe 4 versucht es dann nur noch selten;
+ * ältere übergehen die Nachricht.
+ *
+ * Lebenszeichen: Es zählt nur, was vom Handy ankommt (siehe Liveness) – Node rechnet beim
+ * Socket-Timeout auch das eigene Schreiben mit, die eigenen Pings hielten ein verstummtes Handy
+ * sonst ewig „verbunden“.
  */
 const crypto = require('node:crypto');
 const net = require('node:net');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { HandshakeState, EMPTY, sha256 } = require('./noise');
+const { API_LEVEL, levelOf, requiredLevel, isUnknownRequest } = require('../renderer/phonecompat');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x44, 0x01]); // „MSHD“ 1
 const PROLOGUE = Buffer.from('MeshUp-desktop/1');
@@ -22,10 +32,19 @@ const CHUNK = 60000;
 const MAX_MESSAGE = 16 * 1024 * 1024;
 const DEFAULT_PORT = 47475;
 const HANDSHAKE_TIMEOUT_MS = 10000;
-const IDLE_TIMEOUT_MS = 90000;
-const PING_INTERVAL_MS = 30000;
 const REQUEST_TIMEOUT_MS = 20000;
 const SECRET_LIFETIME_MS = 10 * 60 * 1000;
+/** Nach der Absage so lange auf das Schließen durch das Handy warten. */
+const REJECT_LINGER_MS = 2000;
+/** Rechnet mit mindestens so viel Durchsatz (Byte/s), wenn eigene große Sendungen unterwegs sind. */
+const MIN_RATE = 32 * 1024;
+
+/**
+ * Zeiten der Lebenszeichen in ms. Aktiv (Fenster im Vordergrund, Anruf, offene Anfragen): spätestens
+ * alle 10 s selbst etwas senden, nach 20 s ohne alles vom Handy gilt es als weg; sonst 25 s und 45 s.
+ * probe: nach dem Aufwachen oder bei Nutzung nach langer Stille – Antwort binnen 6 s.
+ */
+const TIMING = Object.freeze({ pingActive: 10000, pingIdle: 25000, deadActive: 20000, deadIdle: 45000, probe: 6000, tick: 1000 });
 
 /** Liest genau n Byte aus einem Socket (wartet, bis genug da ist). */
 class Reader {
@@ -35,9 +54,12 @@ class Reader {
     this.waiter = null;
     this.error = null;
     this.ended = false;
+    /** Wird bei jedem empfangenen Stück Daten aufgerufen (Lebenszeichen). */
+    this.onData = null;
     socket.on('data', (d) => {
       this.chunks.push(d);
       this.length += d.length;
+      this.onData?.(d.length);
       this.wake();
     });
     const end = () => {
@@ -90,7 +112,7 @@ function frame(bytes) {
 
 /**
  * Fehler einer Anfrage mit festem Code (NOT_CONNECTED, TOO_LARGE, NO_RESPONSE, PHONE_ERROR,
- * DISCONNECTED). main.js zeigt dafür einen Text in der Sprache des Systems an.
+ * DISCONNECTED, SILENT, OUTDATED). main.js zeigt dafür einen Text in der Sprache des Systems an.
  */
 function linkError(code, message) {
   return Object.assign(new Error(message), { code });
@@ -112,9 +134,64 @@ function localAddresses(port) {
   return out;
 }
 
+/**
+ * Lebenszeichen einer Verbindung, ohne Zeitgeber (die Uhr lässt sich für Tests ersetzen). Tot ist
+ * die Verbindung, wenn vom Handy zu lange nichts kam – nicht, wenn wir selbst nichts gesendet haben.
+ * Damit das Handy uns nicht für tot hält, senden wir spätestens nach pingMs selbst etwas (Ping; das
+ * Handy antwortet mit Pong, auch ältere Apps). Große eigene Sendungen (Dateien ans Handy) verlängern
+ * die Frist: Die Antwort steht dort in der Schlange hinter unseren Daten.
+ */
+class Liveness {
+  /** @param {{now?: () => number, minRate?: number}} [options] */
+  constructor({ now = Date.now, minRate = MIN_RATE } = {}) {
+    this.now = now;
+    this.minRate = minRate;
+    const t = now();
+    this.lastReceived = t;
+    this.lastSent = t;
+    this.sentSince = 0;
+    this.probeUntil = 0;
+  }
+
+  /** Etwas vom Handy angekommen. */
+  received() {
+    this.lastReceived = this.now();
+    this.sentSince = 0;
+    this.probeUntil = 0;
+  }
+
+  /** Selbst gesendet (Byte). */
+  sent(bytes) {
+    this.lastSent = this.now();
+    this.sentSince += bytes;
+  }
+
+  /** Jetzt eine Antwort verlangen: Kommt binnen ms nichts, gilt die Verbindung als tot. */
+  probe(ms) {
+    const until = this.now() + ms;
+    if (!this.probeUntil || until < this.probeUntil) this.probeUntil = until;
+  }
+
+  /**
+   * 'dead', 'ping' oder null. pingMs: spätestens dann selbst etwas senden; deadMs: so lange darf vom
+   * Handy nichts kommen.
+   */
+  check(pingMs, deadMs) {
+    const now = this.now();
+    const backlog = (this.sentSince / this.minRate) * 1000;
+    if (this.probeUntil && now >= this.probeUntil + backlog) return 'dead';
+    if (now - this.lastReceived >= deadMs + backlog) return 'dead';
+    if (now - this.lastSent >= pingMs) return 'ping';
+    return null;
+  }
+}
+
 /** Eine verschlüsselte Sitzung mit dem Handy: Anfragen mit Antwort und Ereignisse. */
 class Session extends EventEmitter {
-  constructor(socket, reader, ciphers, phoneKey, phoneName) {
+  /**
+   * @param {{timing?: typeof TIMING, now?: () => number}} [options] timing/now nur für Tests
+   */
+  constructor(socket, reader, ciphers, phoneKey, phoneName, { timing = TIMING, now = Date.now } = {}) {
     super();
     this.socket = socket;
     this.reader = reader;
@@ -124,13 +201,23 @@ class Session extends EventEmitter {
     this.phoneName = phoneName;
     /** Anrufe über den Computer: ab 1, wenn das Handy es im Hello meldet (ältere App: 0). */
     this.calls = 0;
+    /** Funktionsstufe der App auf dem Handy (phonecompat.js); null = ältere App ohne Angabe. */
+    this.api = null;
+    /** Version der App auf dem Handy, wenn sie sie meldet. */
+    this.appVersion = null;
+    /** Push-Adresse zum Wecken des Handys (wake.js), wenn es sie meldet. */
+    this.push = null;
     this.address = `${socket.remoteAddress}:${socket.remotePort}`;
     this.pending = new Map();
     this.nextId = 1;
     this.closed = false;
-    this.pinger = setInterval(() => this.trySend({ t: 'ping' }), PING_INTERVAL_MS);
-    socket.setTimeout(IDLE_TIMEOUT_MS);
-    socket.on('timeout', () => socket.destroy(new Error('Zeitüberschreitung')));
+    /** Wird der Computer gerade benutzt (Fenster vorn, Anruf)? Dann kurze Lebenszeichen. */
+    this.active = false;
+    this.timing = timing;
+    this.liveness = new Liveness({ now });
+    reader.onData = () => this.liveness.received();
+    this.ticker = setInterval(() => this.tick(), timing.tick);
+    this.ticker.unref?.();
     socket.on('close', () => this.close());
     this.loop().catch((e) => this.close(e));
   }
@@ -149,6 +236,7 @@ class Session extends EventEmitter {
       this.socket.write(frame(this.send_.encryptWithAd(EMPTY, plain)));
       offset += n;
     } while (offset < bytes.length);
+    this.liveness.sent(bytes.length);
   }
 
   trySend(message) {
@@ -159,15 +247,46 @@ class Session extends EventEmitter {
     }
   }
 
-  /** Anfrage an das Handy, z. B. request('chats'). Liefert die Antwort ohne id/ok. */
+  /** Fenster vorn oder Anruf: kurze Lebenszeichen, ein verschwundenes Handy fällt schneller auf. */
+  setActive(active) {
+    this.active = !!active;
+  }
+
+  /** Lebt die Verbindung noch? Ping senden; kommt binnen ms nichts zurück, wird getrennt. */
+  probe(ms = this.timing.probe) {
+    if (this.closed) return;
+    this.liveness.probe(ms);
+    this.trySend({ t: 'ping' });
+  }
+
+  /** So lange kam nichts mehr vom Handy (ms). */
+  silentFor() {
+    return this.liveness.now() - this.liveness.lastReceived;
+  }
+
+  tick() {
+    if (this.closed) return;
+    const busy = this.active || this.pending.size > 0;
+    const t = this.timing;
+    const state = this.liveness.check(busy ? t.pingActive : t.pingIdle, busy ? t.deadActive : t.deadIdle);
+    if (state === 'dead') this.close(linkError('SILENT', 'Das Handy antwortet nicht mehr'));
+    else if (state === 'ping') this.trySend({ t: 'ping' });
+  }
+
+  /**
+   * Anfrage an das Handy, z. B. request('chats'). Liefert die Antwort ohne id/ok. Kann die App auf
+   * dem Handy das nicht (zu alt), gibt es den Fehler OUTDATED – gar nicht erst gesendet, wenn die
+   * Stufe schon bekannt ist.
+   */
   request(t, params = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+    if (this.api != null && requiredLevel(t) > this.api) return Promise.reject(linkError('OUTDATED', 'MeshUp auf dem Handy ist zu alt'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(linkError('NO_RESPONSE', 'Das Handy antwortet nicht'));
       }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, t });
       try {
         this.send({ ...params, id, t });
       } catch (e) {
@@ -176,6 +295,34 @@ class Session extends EventEmitter {
         reject(e);
       }
     });
+  }
+
+  /**
+   * Ältere App ohne Stufe im Hello (1 oder 2): einmal mit einer Anfrage der Stufe 2 nachsehen –
+   * die Suche ohne Text kostet auf dem Handy nichts.
+   */
+  async detectApi() {
+    if (this.api != null) return this.api;
+    try {
+      await this.request('search', { query: '' }, 10000);
+      if (this.api == null) {
+        this.api = 2;
+        this.emit('api', this.api);
+      }
+    } catch {
+      // OUTDATED hat die Stufe schon gesetzt (markOutdated); sonst bleibt sie unbekannt.
+    }
+    return this.api;
+  }
+
+  /** Das Handy kennt die Anfrage t nicht: Seine Stufe liegt darunter. */
+  markOutdated(t) {
+    const below = requiredLevel(t) - 1;
+    if (below < 1) return;
+    const api = this.api == null ? below : Math.min(this.api, below);
+    if (api === this.api) return;
+    this.api = api;
+    this.emit('api', api);
   }
 
   async loop() {
@@ -203,9 +350,19 @@ class Session extends EventEmitter {
       const p = this.pending.get(m.id);
       this.pending.delete(m.id);
       clearTimeout(p.timer);
-      const { id, ok, error, ...result } = m;
-      if (ok) p.resolve(result);
-      else p.reject(error ? new Error(error) : linkError('PHONE_ERROR', 'Fehler auf dem Handy'));
+      const { id, ok, error, code, ...result } = m;
+      if (ok) {
+        p.resolve(result);
+      } else if (isUnknownRequest(code, error)) {
+        // Statt „Unbekannte Anfrage“: Die App auf dem Handy ist zu alt dafür.
+        this.markOutdated(p.t);
+        p.reject(linkError('OUTDATED', error || 'Unbekannte Anfrage'));
+      } else if (error) {
+        // Ab Stufe 4 mit Code; bekannte Codes übersetzt main.js, sonst bleibt der Text vom Handy.
+        p.reject(Object.assign(new Error(error), typeof code === 'string' ? { code } : {}));
+      } else {
+        p.reject(linkError('PHONE_ERROR', 'Fehler auf dem Handy'));
+      }
     }
     return undefined;
   }
@@ -213,7 +370,7 @@ class Session extends EventEmitter {
   close(error) {
     if (this.closed) return;
     this.closed = true;
-    clearInterval(this.pinger);
+    clearInterval(this.ticker);
     for (const p of this.pending.values()) {
       clearTimeout(p.timer);
       p.reject(linkError('DISCONNECTED', 'Verbindung zum Handy getrennt'));
@@ -224,22 +381,57 @@ class Session extends EventEmitter {
   }
 }
 
+/** Hello des Handys (dritte Handshake-Nachricht); kaputtes JSON gilt als leer. */
+function parseHello(bytes) {
+  try {
+    const hello = JSON.parse(bytes.toString('utf8') || '{}');
+    return hello && typeof hello === 'object' ? hello : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Absage verschlüsselt mitteilen und die Verbindung ordentlich beenden – das Handy liest sie, bevor
+ * es das Ende sieht. Wartet, bis es zugemacht hat (höchstens REJECT_LINGER_MS).
+ */
+function sendRejection(socket, cipher, reason) {
+  return new Promise((resolve) => {
+    const body = Buffer.from(JSON.stringify({ t: 'rejected', reason }), 'utf8');
+    const plain = Buffer.concat([Buffer.from([1]), body]);
+    const timer = setTimeout(() => {
+      socket.destroy();
+      resolve();
+    }, REJECT_LINGER_MS);
+    timer.unref?.();
+    socket.once('close', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    socket.end(frame(cipher.encryptWithAd(EMPTY, plain)));
+  });
+}
+
 /**
  * Lauscht auf Verbindungen vom Handy. Ereignisse: 'session' (neue Sitzung), 'paired'
- * (neues Handy gekoppelt), 'pairing' (neuer QR-Code), 'closed' (Sitzung beendet).
+ * (neues Handy gekoppelt), 'pairing' (neuer QR-Code), 'closed' (Sitzung beendet), 'rejected'
+ * (Verbindung abgewiesen; bei einem Handy mit gültigem Handshake mit code 'REJECTED', reason und
+ * phone {key, name}).
  */
 class DesktopServer extends EventEmitter {
   /**
    * @param {{identity: import('./noise').KeyPair, store: import('./store').Store, name: string,
-   *          port?: number, extraAddresses?: string[]}} options
+   *          port?: number, extraAddresses?: string[], appVersion?: string, timing?: typeof TIMING}} options
    */
-  constructor({ identity, store, name, port = DEFAULT_PORT, extraAddresses = [] }) {
+  constructor({ identity, store, name, port = DEFAULT_PORT, extraAddresses = [], appVersion = null, timing = TIMING }) {
     super();
     this.identity = identity;
     this.store = store;
     this.name = name;
     this.preferredPort = port;
     this.extraAddresses = extraAddresses;
+    this.appVersion = appVersion;
+    this.timing = timing;
     this.server = null;
     this.port = 0;
     this.session = null;
@@ -323,40 +515,54 @@ class DesktopServer extends EventEmitter {
     if (!magic.equals(MAGIC)) throw new Error('Kein MeshUp-Handy');
     const hs = new HandshakeState({ initiator: false, prologue: PROLOGUE, s: this.identity });
     hs.readMessage(await reader.readFrame());
-    const info = { name: this.name, app: 'MeshUp Desktop', version: 1 };
+    const info = { name: this.name, app: 'MeshUp Desktop', version: 1, api: API_LEVEL, appVersion: this.appVersion };
     socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify(info)))));
-    const hello = JSON.parse(hs.readMessage(await reader.readFrame()).toString('utf8') || '{}');
+    const hello = parseHello(hs.readMessage(await reader.readFrame()));
     const phoneKey = hs.remoteStaticKey.toString('hex');
     // Ohne Namen zeigt die Oberfläche „dein Handy“ bzw. „your phone“.
     const phoneName = String(hello.name || '').slice(0, 64);
 
     let paired = false;
+    let refusal = null;
     if (typeof hello.secret === 'string') {
       const given = Buffer.from(hello.secret, 'base64url');
       const valid = given.length === this.secret.length && crypto.timingSafeEqual(given, this.secret) && Date.now() < this.secretExpires;
-      if (!valid) throw new Error('Kopplungsgeheimnis ungültig oder abgelaufen');
-      paired = true;
+      if (valid) paired = true;
+      else refusal = { reason: 'pairing-expired', message: 'Kopplungsgeheimnis ungültig oder abgelaufen' };
     } else if (this.store.phone?.key !== phoneKey) {
-      throw new Error('Unbekanntes Handy');
+      refusal = { reason: this.store.phone ? 'unknown-phone' : 'not-paired', message: 'Unbekanntes Handy' };
     }
 
     socket.removeAllListeners('timeout');
-    const session = new Session(socket, reader, hs.split(), phoneKey, phoneName);
+    socket.setTimeout(0);
+    const ciphers = hs.split();
+    if (refusal) {
+      await sendRejection(socket, ciphers.send, refusal.reason);
+      throw Object.assign(new Error(refusal.message), { code: 'REJECTED', reason: refusal.reason, phone: { key: phoneKey, name: phoneName } });
+    }
+
+    const session = new Session(socket, reader, ciphers, phoneKey, phoneName, { timing: this.timing });
     session.calls = Math.max(0, Math.floor(Number(hello.calls) || 0));
+    session.api = levelOf(hello);
+    session.appVersion = typeof hello.appVersion === 'string' && hello.appVersion ? hello.appVersion.slice(0, 32) : null;
+    session.push = typeof hello.push === 'string' ? hello.push.slice(0, 512) : null;
+    const details = { push: session.push, appVersion: session.appVersion };
     if (paired) {
-      this.store.setPhone({ key: phoneKey, name: phoneName, pairedAt: Date.now(), lastSeen: Date.now() });
+      this.store.setPhone({ key: phoneKey, name: phoneName, pairedAt: Date.now(), lastSeen: Date.now(), ...details });
       this.rotateSecret(); // Ein QR-Code koppelt genau ein Handy.
       this.emit('paired', session);
     } else {
-      this.store.touchPhone(phoneName);
+      this.store.touchPhone(phoneName, details);
     }
     const previous = this.session;
     this.session = session;
     previous?.close();
-    session.on('close', () => {
+    session.on('close', (error) => {
       if (this.session === session) this.session = null;
-      this.emit('closed', session);
+      this.emit('closed', session, error);
     });
+    // Gleich ein Lebenszeichen: Das Handy weiß damit sofort, dass es angenommen ist.
+    session.trySend({ t: 'ping' });
     this.emit('session', session);
   }
 
@@ -368,4 +574,4 @@ class DesktopServer extends EventEmitter {
   }
 }
 
-module.exports = { DesktopServer, Session, Reader, frame, discoveryId, MAGIC, PROLOGUE, DEFAULT_PORT };
+module.exports = { DesktopServer, Session, Liveness, Reader, frame, discoveryId, linkError, MAGIC, PROLOGUE, DEFAULT_PORT, TIMING };
