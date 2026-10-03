@@ -174,6 +174,9 @@ class RadioManager(
         if (!available(conv) || conv == null) return@withContext TalkResult.UNAVAILABLE
         if (conv.type == ConversationType.DIRECT && repo.getContact(conv.peerKey!!)?.blocked == true) return@withContext TalkResult.UNAVAILABLE
         outgoing?.let { releaseNow(it, keep = true) }
+        // Empfänger vorher ermitteln: Zwischen Belegen und Senden darf nichts warten, sonst könnte ein
+        // fremdes TALK den Kanal übernehmen, bevor dieser Funkspruch als laufend gilt.
+        val targets = targetsOf(conv)
         val txId = RadioPackets.newTxId()
         val messageId = UUID.randomUUID().toString()
         val startedAt = System.currentTimeMillis()
@@ -186,7 +189,7 @@ class RadioManager(
         // Halbduplex fürs ganze Gerät: Was gerade läuft (anderer Chat), verstummt.
         stopPlayback(interrupt = true)
         val groupId = conv.id.takeIf { conv.type == ConversationType.GROUP }
-        val out = Outgoing(txId, chatId, messageId, groupId, SystemClock.elapsedRealtime(), LinkedHashSet(targetsOf(conv)))
+        val out = Outgoing(txId, chatId, messageId, groupId, SystemClock.elapsedRealtime(), LinkedHashSet(targets))
         outgoing = out
         val talk = RadioSignal(txId, RadioSignal.TALK, groupId, startedAt, messageId)
         targets(out).forEach { engine.sendRadioSignal(it, talk) }
