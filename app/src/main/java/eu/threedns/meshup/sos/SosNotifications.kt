@@ -19,8 +19,9 @@ import java.util.Locale
  * Benachrichtigungen zum Notruf: eingehende als Vollbild mit Alarmton (Kanal [Notifier.CHANNEL_SOS],
  * Ton wie ein Wecker, wiederholt bis zur Reaktion), „Gesehen“ und „Ich komme“ direkt aus der
  * Benachrichtigung; der eigene laufende Notruf und Antworten von Helfern über [Notifier.CHANNEL_SOS_STATUS].
- * Jeder eingehende Notruf hat eine eigene Gruppe mit stiller Zusammenfassung ([Notifier.sosAlertSummaryId]) –
- * sonst bündelt Android 16 ihn mit anderen hörbaren Benachrichtigungen zu einer eingeklappten Sammlung.
+ * Jeder eingehende Notruf hat eine eigene Gruppe mit stiller Zusammenfassung ([Notifier.sosAlertSummaryId]),
+ * ebenso die Antworten von Helfern – sonst bündelt Android 16 sie mit anderen hörbaren Benachrichtigungen zu einer
+ * eingeklappten Sammlung ([Notifier.postGroupSummary]).
  */
 class SosNotifications(private val context: Context, private val notifier: Notifier) {
 
@@ -119,40 +120,24 @@ class SosNotifications(private val context: Context, private val notifier: Notif
 
     /** Ein Helfer hat geantwortet. */
     fun response(name: String, kind: Int) {
+        val title = Strings.get(if (kind == Payload.SosReply.COMING) R.string.sos_response_coming else R.string.sos_response_seen, name)
+        val open = openSos()
         val n = NotificationCompat.Builder(context, Notifier.CHANNEL_SOS_STATUS)
             .setSmallIcon(R.drawable.ic_sos)
             .setColor(SOS_RED)
-            .setContentTitle(Strings.get(if (kind == Payload.SosReply.COMING) R.string.sos_response_coming else R.string.sos_response_seen, name))
-            .setContentIntent(openSos())
+            .setContentTitle(title)
+            .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setGroup(Notifier.GROUP_SOS_RESPONSE)
             .build()
+        notifier.postGroupSummary(Notifier.ID_SOS_RESPONSE_SUMMARY, Notifier.GROUP_SOS_RESPONSE, Notifier.CHANNEL_SOS_STATUS, R.drawable.ic_sos, SOS_RED, title, null, open)
         notifier.post(Notifier.ID_SOS_RESPONSE, n)
     }
 
-    /**
-     * Stille Zusammenfassung der Gruppe eines eingehenden Notrufs (nur ein Kind: das System zeigt das Kind).
-     * Mit Titel und Text des Kinds, falls sie doch einmal allein zu sehen ist; meldet sich nie selbst und geht
-     * mit dem letzten Kind weg (wegwischen oder antippen).
-     */
-    private fun postSummary(id: Int, channel: String, title: String, text: String?, open: PendingIntent) {
-        val n = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_sos)
-            .setColor(SOS_RED)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setContentIntent(open)
-            .setGroup(Notifier.sosAlertGroup(id))
-            .setGroupSummary(true)
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-            .setSilent(true)
-            .setOnlyAlertOnce(true)
-            .setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .build()
-        notifier.post(Notifier.sosAlertSummaryId(id), n)
-    }
+    /** Stille Zusammenfassung der Gruppe eines eingehenden Notrufs ([Notifier.postGroupSummary]), auf dem Sperrbildschirm lesbar. */
+    private fun postSummary(id: Int, channel: String, title: String, text: String?, open: PendingIntent) =
+        notifier.postGroupSummary(Notifier.sosAlertSummaryId(id), Notifier.sosAlertGroup(id), channel, R.drawable.ic_sos, SOS_RED, title, text, open, public = true)
 
     private fun openSos(): PendingIntent = PendingIntent.getActivity(
         context,

@@ -286,6 +286,8 @@ class CallManager(
         scope.launch { fillContact(peerKey) }
         voicePlayer.stop()
         CallService.start(context)
+        // Zurückgerufen: Der Hinweis auf den verpassten Anruf hat sich erledigt.
+        notifier.cancelMissedCall(peerKey)
         if (online) {
             offer(callId, peerKey)
         } else {
@@ -581,6 +583,7 @@ class CallManager(
         publishGroup()
         sendInvites()
         startGroupLoop()
+        notifier.cancelMissedCall(groupId)
         Log.i(TAG, "Gruppenanruf ${callId.take(8)} in ${groupId.take(8)} mit ${selected.size} Eingeladenen")
         return null
     }
@@ -625,6 +628,7 @@ class CallManager(
         startMedia()
         publishGroup()
         startGroupLoop()
+        notifier.cancelMissedCall(groupId)
         Log.i(TAG, "Gruppenanruf ${ongoing.callId.take(8)} beigetreten")
         return null
     }

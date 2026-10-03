@@ -38,4 +38,25 @@ class OwnGroupsTest {
         val taken = (1..9) + (100_000..165_535) + (200_000..204_095)
         assertTrue(summaries.none { it in taken })
     }
+
+    @Test
+    fun missedCallsAndResponsesHaveOwnGroupsAndSummaries() {
+        // Je verpasster Anruf eine eigene Gruppe mit Zusammenfassung (ab 300_000), wie bei den Notrufen.
+        val peers = listOf("a1".repeat(32), "b2".repeat(32), "gruppe-1", "")
+        val ids = peers.map { Notifier.missedCallId(it) }
+        assertTrue(ids.all { it in 100_000..165_535 })
+        // Derselbe Kontakt: dieselbe Benachrichtigung (ein neuer verpasster Anruf ersetzt den alten).
+        assertEquals(Notifier.missedCallId("a1".repeat(32)), ids[0])
+        val groups = ids.map { Notifier.missedCallGroup(it) }
+        assertEquals(groups.size, groups.toSet().size)
+        val summaries = ids.map { Notifier.missedCallSummaryId(it) }
+        assertTrue(summaries.all { it in 300_000..365_535 })
+        assertEquals(ids.toSet().size, summaries.toSet().size)
+        // Keine Kollision mit festen IDs, Notrufen, deren Zusammenfassungen und den verpassten Anrufen selbst.
+        val taken = (1..9) + (100_000..165_535) + (200_000..204_095) + (210_000..214_095)
+        assertTrue(summaries.none { it in taken })
+        assertTrue(Notifier.ID_SOS_RESPONSE_SUMMARY !in taken)
+        // Andere Gruppen als Chats, Funk, Notruf und Dienst.
+        assertTrue(groups.none { it in setOf(Notifier.GROUP_MESSAGES, Notifier.GROUP_RADIO, Notifier.GROUP_SOS_ACTIVE, Notifier.GROUP_SOS_RESPONSE) })
+    }
 }

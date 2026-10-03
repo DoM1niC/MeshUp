@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import androidx.annotation.DrawableRes
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
@@ -759,9 +760,15 @@ class Notifier(
         return builder.build()
     }
 
-    /** [peerKey] = Chat, der beim Antippen aufgeht (bei einem Gruppenanruf, [group], die Gruppe). */
+    /**
+     * [peerKey] = Chat, der beim Antippen aufgeht (bei einem Gruppenanruf, [group], die Gruppe). Jeder verpasste Anruf
+     * steht in einer eigenen Gruppe mit stiller Zusammenfassung ([postGroupSummary]) – ohne bündelte Android 16 ihn mit
+     * anderen hörbaren Benachrichtigungen (etwa einem zweiten verpassten Anruf) zu einer eingeklappten Sammlung.
+     */
     fun showMissedCall(peerKey: String, name: String, avatarPath: String?, time: Long, video: Boolean = false, group: Boolean = false) {
         if (!canPost()) return
+        val id = missedCallId(peerKey)
+        val title = Strings.get(if (group) R.string.data_group_call_missed else if (video) R.string.video_call_missed else R.string.data_call_missed)
         val open = PendingIntent.getActivity(
             context,
             peerKey.hashCode() + 7,
@@ -775,16 +782,60 @@ class Notifier(
             .setSmallIcon(R.drawable.ic_call_missed)
             .setColor(BRAND_COLOR)
             .setLargeIcon(avatarPath?.let { loadCircle(it) })
-            .setContentTitle(Strings.get(if (group) R.string.data_group_call_missed else if (video) R.string.video_call_missed else R.string.data_call_missed))
+            .setContentTitle(title)
             .setContentText(name)
             .setWhen(time)
             .setShowWhen(true)
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
-            .setGroup(GROUP_MISSED_CALLS)
+            .setGroup(missedCallGroup(id))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        post(ID_MISSED_BASE + (peerKey.hashCode() and 0xffff), n)
+        postGroupSummary(missedCallSummaryId(id), missedCallGroup(id), CHANNEL_MISSED, R.drawable.ic_call_missed, BRAND_COLOR, title, name, open)
+        post(id, n)
+    }
+
+    /** Zurückgerufen (bzw. den Gruppenanruf gestartet oder ihm beigetreten): verpasster Anruf samt Zusammenfassung weg. */
+    fun cancelMissedCall(peerKey: String) {
+        val id = missedCallId(peerKey)
+        manager.cancel(id)
+        manager.cancel(missedCallSummaryId(id))
+    }
+
+    /**
+     * Stille Zusammenfassung einer Gruppe mit nur einem Kind (eingehender Notruf, Antwort eines Helfers, verpasster
+     * Anruf): Ab Android 16 fasst das System Gruppen ohne Zusammenfassung zu „Aggregate_AlertingSection“ zusammen,
+     * sobald zwei hörbare offen sind – eingeklappt, ohne Aktionen (im Emulator gesehen). Mit Zusammenfassung zeigt es
+     * nur das Kind. Kommt vor dem Kind (sonst bündelt Android für einen Moment selbst), meldet sich nie selbst und
+     * trägt Titel und Text des Kinds, falls sie doch einmal allein zu sehen ist; Wegwischen oder Antippen des Kinds
+     * nimmt sie mit. [public] = auch auf dem Sperrbildschirm lesbar (Notrufe).
+     */
+    fun postGroupSummary(
+        id: Int,
+        group: String,
+        channel: String,
+        @DrawableRes icon: Int,
+        color: Int,
+        title: CharSequence,
+        text: CharSequence?,
+        open: PendingIntent,
+        public: Boolean = false,
+    ) {
+        val n = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(icon)
+            .setColor(color)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setGroup(group)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setVisibility(if (public) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+        post(id, n)
     }
 
     // ---------------------------------------------------------------- Dienst
@@ -872,6 +923,7 @@ class Notifier(
         const val GROUP_MESSAGES = "eu.threedns.meshup.MESSAGES"
         private const val GROUP_SERVICE = "eu.threedns.meshup.SERVICE"
         private const val GROUP_LIVE_LOCATION = "eu.threedns.meshup.LIVE_LOCATION"
+        /** Vorsilbe der Gruppen verpasster Anrufe – je Anruf eine eigene ([missedCallGroup]). */
         private const val GROUP_MISSED_CALLS = "eu.threedns.meshup.MISSED_CALLS"
         private const val GROUP_HIDDEN = "eu.threedns.meshup.HIDDEN"
 
@@ -881,8 +933,9 @@ class Notifier(
          * Sammelbenachrichtigung „MeshUp“, „Anna spricht …“ unter der Dienst-Benachrichtigung. Grenze: Ab Android 16
          * fasst das System auch Gruppen ohne Zusammenfassung je Bereich zusammen, sobald zwei offen sind (im Emulator
          * gesehen: Backup und Dienst als „Aggregate_SilentSection“); verhindern ließe sich das nur mit einer
-         * Zusammenfassung je Gruppe – Unterhaltungen (Chats) sind davon ausgenommen. Eingehende Notrufe haben
-         * deshalb je eine eigene Zusammenfassung ([sosAlertSummaryId]); Funk, eigener Notruf und Antworten nicht.
+         * Zusammenfassung je Gruppe – Unterhaltungen (Chats) sind davon ausgenommen. Eingehende Notrufe, Antworten
+         * von Helfern und verpasste Anrufe haben deshalb je eine eigene ([postGroupSummary]); der leise Funk und der
+         * eigene laufende Notruf nicht.
          */
         const val GROUP_RADIO = "eu.threedns.meshup.RADIO"
         const val GROUP_SOS_ACTIVE = "eu.threedns.meshup.SOS_ACTIVE"
@@ -898,6 +951,15 @@ class Notifier(
          * „Ich komme“ (im Emulator gesehen). Mit nur einem Kind zeigt das System nur das Kind.
          */
         fun sosAlertSummaryId(notificationId: Int) = ID_SOS_ALERT_SUMMARY_BASE + (notificationId - ID_SOS_ALERT_BASE)
+
+        /** Verpasster Anruf von [peerKey] (bzw. in der Gruppe): je Gegenüber eine Benachrichtigung, ein neuer ersetzt den alten. */
+        fun missedCallId(peerKey: String) = ID_MISSED_BASE + (peerKey.hashCode() and 0xffff)
+
+        /** Eigene Gruppe eines verpassten Anrufs ([notificationId] aus [missedCallId]). */
+        fun missedCallGroup(notificationId: Int) = "$GROUP_MISSED_CALLS.$notificationId"
+
+        /** Zusammenfassung dazu (siehe [postGroupSummary]). */
+        fun missedCallSummaryId(notificationId: Int) = ID_MISSED_SUMMARY_BASE + (notificationId - ID_MISSED_BASE)
         private const val MAX_SUMMARY_LINES = 6
         private const val SETTLE_MS = 3000L
 
@@ -919,14 +981,17 @@ class Notifier(
         /** Funkgerät im Hintergrund: „Anna spricht …“. */
         const val ID_RADIO = 7
 
-        /** Eigener laufender Notruf (Vordergrunddienst) und Antworten von Helfern. */
+        /** Eigener laufender Notruf (Vordergrunddienst) und Antworten von Helfern (mit Zusammenfassung). */
         const val ID_SOS_ACTIVE = 8
         const val ID_SOS_RESPONSE = 9
+        const val ID_SOS_RESPONSE_SUMMARY = 10
 
         /** Eingehende Notrufe: je Notruf eine eigene Benachrichtigung ab hier (bis 204_095), ihre Zusammenfassungen ab 210_000. */
         const val ID_SOS_ALERT_BASE = 200_000
         private const val ID_SOS_ALERT_SUMMARY_BASE = 210_000
+        /** Verpasste Anrufe ab hier (bis 165_535), ihre Zusammenfassungen ab 300_000. */
         private const val ID_MISSED_BASE = 100_000
+        private const val ID_MISSED_SUMMARY_BASE = 300_000
 
         private const val REQUEST_CALL_SCREEN = 10
         private const val REQUEST_CALL_ANSWER = 11
