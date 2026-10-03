@@ -1,13 +1,13 @@
 package eu.threedns.meshup.audio
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.util.Log
 import android.util.LruCache
 import eu.threedns.meshup.desktop.ChunkSource
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaSniffer
+import eu.threedns.meshup.files.OrientedImages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -22,8 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 /** Was in den Tags einer Tondatei steht. [cover]: eingebettetes Bild, verkleinert auf höchstens [AudioTags.COVER_SIZE]. */
 class AudioTags(
@@ -61,27 +59,8 @@ class AudioTags(
             )
         }
 
-        /** Eingebettetes Bild verkleinert dekodieren (große Cover nicht erst in voller Größe in den Speicher). */
-        fun decodeCover(bytes: ByteArray): Bitmap? = runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= COVER_SIZE) sample *= 2
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-                ?: return null
-            val scale = COVER_SIZE.toFloat() / max(decoded.width, decoded.height)
-            if (scale >= 1f) {
-                decoded
-            } else {
-                Bitmap.createScaledBitmap(
-                    decoded,
-                    (decoded.width * scale).roundToInt().coerceAtLeast(1),
-                    (decoded.height * scale).roundToInt().coerceAtLeast(1),
-                    true,
-                )
-            }
-        }.getOrNull()
+        /** Eingebettetes Bild verkleinert dekodieren – über den zentralen Dekodierer (richtig gedreht, Software-Bitmap). */
+        fun decodeCover(bytes: ByteArray): Bitmap? = runCatching { OrientedImages.decode(bytes, maxSide = COVER_SIZE) }.getOrNull()
     }
 }
 
