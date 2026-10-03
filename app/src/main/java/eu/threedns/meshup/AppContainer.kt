@@ -304,6 +304,9 @@ class AppContainer(val app: Application) {
         appScope.launch { runCatching { scheduler.sendDue() }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) } }
         // Umfragen mit Laufzeit: Endstand nach dem Schicken gleich zustellen; Verpasstes beim Start nachholen.
         pollEnds.onClosed = { controller.onScheduledSend() }
+        // Video im Hintergrund fertig vorbereitet: kurz verbinden, damit es gleich rausgeht – im Push-Modus schläft die
+        // Engine nach dem Verlassen der App sonst womöglich schon. Der Vordergrunddienst des Vorbereitens läuft da noch.
+        mediaPrep.onFinished = { controller.onScheduledSend() }
         pollEnds.start()
         appScope.launch { runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) } }
         shortcuts.start()

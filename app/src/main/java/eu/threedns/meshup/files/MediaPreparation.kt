@@ -61,6 +61,12 @@ class MediaPreparation(
     /** Läuft gerade etwas – auch, wenn die Benachrichtigung (noch) nicht zu sehen ist. */
     val busy: Boolean get() = jobs.busy
 
+    /**
+     * Alles fertig (auch abgebrochen): Die Nachrichten liegen versiegelt im Postausgang. Kommt, solange der
+     * Vordergrunddienst noch läuft – wer jetzt die Verbindungen weckt, darf das auch aus dem Hintergrund.
+     */
+    @Volatile var onFinished: (() -> Unit)? = null
+
     @Volatile private var notice: PreparationNotice? = null
 
     /** Dienst angefordert bzw. im Vordergrund – dann gehört die Benachrichtigung ihm. */
@@ -141,7 +147,10 @@ class MediaPreparation(
                 val summary = jobs.summary()
                 val now = SystemClock.elapsedRealtime()
                 if (summary == null) {
-                    if (since > 0) Log.i(TAG, "Vorbereiten fertig nach ${now - since} ms" + if (posted != null) " (mit Benachrichtigung)" else "")
+                    if (since > 0) {
+                        Log.i(TAG, "Vorbereiten fertig nach ${now - since} ms" + if (posted != null) " (mit Benachrichtigung)" else "")
+                        runCatching { onFinished?.invoke() }.onFailure { Log.w(TAG, "Nach dem Vorbereiten", it) }
+                    }
                     since = 0
                     if (posted != null || _active.value) {
                         // Erst nach dem letzten Posten. Mit Dienst entfernt der seine Benachrichtigung und danach die
