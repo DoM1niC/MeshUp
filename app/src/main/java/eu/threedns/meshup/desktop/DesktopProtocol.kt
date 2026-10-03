@@ -62,10 +62,10 @@ internal class DesktopRejected(val reason: String) : java.io.IOException("Abgewi
 
 /**
  * Lebenszeichen einer Verbindung zum Computer – reine Logik, Zeiten in ms. Tot ist die Verbindung,
- * wenn vom Computer zu lange nichts kam ([deadAfterMs]); selbst senden wir spätestens nach
- * [pingAfterMs] etwas (Ping – der Computer antwortet mit Pong, auch ältere). Große eigene Sendungen
- * verlängern die Frist: Die Antwort steht dort hinter unseren Daten (gerechnet mit [minRate] Byte/s).
- * [probe] verlangt eine schnelle Antwort, etwa wenn die App in den Vordergrund kommt.
+ * wenn vom Computer zu lange nichts kam ([deadAfterMs]). Ein Ping (der Computer antwortet mit Pong,
+ * auch ältere) geht raus, wenn wir [pingAfterMs] lang nichts gesendet oder nichts bekommen haben.
+ * Große eigene Sendungen verlängern die Frist: Die Antwort steht dort hinter unseren Daten (gerechnet
+ * mit [minRate] Byte/s). [probe] verlangt eine schnelle Antwort, etwa wenn die App in den Vordergrund kommt.
  */
 internal class LinkLiveness(
     private val pingAfterMs: Long,
@@ -77,6 +77,7 @@ internal class LinkLiveness(
 
     private var lastReceived = now
     private var lastSent = now
+    private var lastPing = now
     private var sentSince = 0L
     private var probeUntil = 0L
 
@@ -93,6 +94,12 @@ internal class LinkLiveness(
         sentSince += bytes
     }
 
+    /** Ein Ping ist raus. */
+    @Synchronized
+    fun pinged(now: Long) {
+        lastPing = now
+    }
+
     /** Antwort binnen [timeoutMs] verlangen, sonst gilt die Verbindung als tot. */
     @Synchronized
     fun probe(now: Long, timeoutMs: Long) {
@@ -107,6 +114,7 @@ internal class LinkLiveness(
             probeUntil != 0L && now >= probeUntil + backlog -> Action.DEAD
             now - lastReceived >= deadAfterMs + backlog -> Action.DEAD
             now - lastSent >= pingAfterMs -> Action.PING
+            now - lastReceived >= pingAfterMs && now - lastPing >= pingAfterMs -> Action.PING
             else -> Action.NONE
         }
     }
@@ -115,14 +123,10 @@ internal class LinkLiveness(
     @Synchronized
     fun nextCheckIn(now: Long): Long {
         val backlog = backlogMs()
-        var next = minOf(lastReceived + deadAfterMs + backlog, lastSent + pingAfterMs)
+        var next = minOf(lastReceived + deadAfterMs + backlog, lastSent + pingAfterMs, maxOf(lastReceived, lastPing) + pingAfterMs)
         if (probeUntil != 0L) next = minOf(next, probeUntil + backlog)
         return (next - now).coerceAtLeast(0)
     }
-
-    /** So lange vom Computer nichts mehr (ms). */
-    @Synchronized
-    fun silentFor(now: Long): Long = now - lastReceived
 
     private fun backlogMs(): Long = sentSince * 1000 / minRate
 

@@ -16,7 +16,6 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.net.InetSocketAddress
 import java.net.ProtocolException
 import java.net.Socket
 
@@ -106,30 +105,19 @@ class DesktopLink private constructor(
 
         /**
          * Socket-Zeitlimit beim Lesen – nur ein Notnagel, die Lebenszeichen ([liveness]) trennen vorher.
-         * Etwas länger als [DEAD_AFTER_MS], damit große eigene Sendungen die Frist verlängern können.
+         * Der Computer pingt spätestens alle 30 s, auch während er große Daten von uns bekommt.
          */
-        private const val READ_TIMEOUT_MS = 10 * 60_000
+        private const val READ_TIMEOUT_MS = 3 * 60_000
 
         /** Uhr der Lebenszeichen: zählt auch, während das Handy tief schläft. */
         fun now(): Long = SystemClock.elapsedRealtime()
 
         /**
-         * Verbindet sich mit dem Desktop und prüft dessen Schlüssel gegen [expectedKey]
-         * (aus dem QR-Code). [hello] geht verschlüsselt in der dritten Handshake-Nachricht
-         * mit — beim ersten Mal mit dem Kopplungsgeheimnis.
+         * Handshake über einen schon verbundenen [socket] (DesktopBridge wählt alle Adressen gleichzeitig
+         * an) und prüft den Schlüssel des Desktops gegen [expectedKey] (aus dem QR-Code). [hello] geht
+         * verschlüsselt in der dritten Handshake-Nachricht mit — beim ersten Mal mit dem
+         * Kopplungsgeheimnis. Bei Fehlern wird der Socket geschlossen.
          */
-        fun connect(address: InetSocketAddress, identity: KeyPair, expectedKey: ByteArray, hello: JsonObject): DesktopLink {
-            val socket = Socket()
-            try {
-                socket.connect(address, CONNECT_TIMEOUT_MS)
-            } catch (e: Exception) {
-                runCatching { socket.close() }
-                throw e
-            }
-            return handshake(socket, identity, expectedKey, hello)
-        }
-
-        /** Handshake über einen schon verbundenen [socket]; bei Fehlern wird er geschlossen. */
         fun handshake(socket: Socket, identity: KeyPair, expectedKey: ByteArray, hello: JsonObject): DesktopLink {
             try {
                 socket.soTimeout = HANDSHAKE_TIMEOUT_MS

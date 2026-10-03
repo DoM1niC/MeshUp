@@ -67,6 +67,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 /**
@@ -113,6 +114,9 @@ class DesktopBridge(
     private val wakeLock: PowerManager.WakeLock? = context.getSystemService(PowerManager::class.java)
         ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MeshUp:desktop")
         ?.apply { setReferenceCounted(false) }
+
+    /** Pongs, die noch raus müssen – erst wenn keiner mehr wartet, darf die CPU wieder schlafen. */
+    private val pongsInFlight = AtomicInteger()
 
     /** Zählt die Anstöße ([nudge]); wartende Verbindungsversuche starten dann sofort. */
     private val wakeups = MutableStateFlow(0L)
@@ -230,7 +234,11 @@ class DesktopBridge(
         Result.failure(error ?: IOException(Strings.get(R.string.settings_linked_unreachable)))
     }
 
+    /** Abmelden; ist der Computer gerade verbunden, erfährt er es (ab Stufe 4 vergisst er das Handy dann). */
     suspend fun unlink(key: String) {
+        sessions.filter { it.remoteKeyHex == key }.forEach { session ->
+            withTimeoutOrNull(UNLINK_NOTICE_MS) { runCatching { session.send(obj("t" to "unlinked")) } }
+        }
         store.remove(key)
     }
 
@@ -239,21 +247,24 @@ class DesktopBridge(
         val quickCloses = QuickCloses(QUICK_CLOSE_LIMIT)
         var seen = wakeups.value
         while (currentCoroutineContext().isActive) {
-            val device = store.get(key) ?: return
+            var device = store.get(key) ?: return
             if (!pending.containsKey(key)) {
                 val wait = LinkRetry.waitAfterRejection(device.rejection, device.rejectedAt, System.currentTimeMillis())
                 if (wait != null) {
                     // Abgewiesen: nur noch selten. Sofort erst nach neuer Kopplung; ohne ausdrückliche
-                    // Absage (ältere Computer) auch auf einen Anstoß hin.
+                    // Absage (ältere Computer) auch auf einen Anstoß hin. Danach ein Versuch.
                     val onNudge = device.rejection == DesktopProtocol.REFUSED
                     seen = waitForWakeup(wait, seen) { onNudge || pending.containsKey(key) }
-                    continue
+                    device = store.get(key) ?: return
                 }
             }
             if (discovery == null) startDiscovery()
             val p = pending.remove(key) ?: connectAny(device)
             if (p == null) {
+                val before = seen
                 seen = waitForWakeup(backoff.next(), seen)
+                // Anstoß (Bildschirm an, Netz da …): wieder mit kurzen Abständen anfangen.
+                if (seen != before) backoff.reset()
                 continue
             }
             val session = DesktopSession(p.link) { accepted(key, device.name, p.address, backoff) }
@@ -282,7 +293,9 @@ class DesktopBridge(
                 store.setRejection(key, DesktopProtocol.REFUSED)
                 quickCloses.reset()
             }
+            val before = seen
             seen = waitForWakeup(if (session.accepted) RECONNECT_DELAY_MS else backoff.next(), seen)
+            if (seen != before) backoff.reset()
         }
     }
 
@@ -495,6 +508,9 @@ class DesktopBridge(
         /** Weckt die Lebenszeichen-Schleife nach [probe]. */
         private val kick = Channel<Unit>(Channel.CONFLATED)
 
+        /** Ein Ping ist unterwegs (nicht doppelt anstellen, wenn das Senden gerade hängt). */
+        private val pinging = AtomicBoolean(false)
+
         /** Bild-ID aus dem Dateinamen — der enthält den Hash und ändert sich mit dem Bild. */
         override fun register(path: String): String = File(path).name.also { avatars[it] = path }
 
@@ -505,8 +521,26 @@ class DesktopBridge(
         /** Lebt die Verbindung noch? Ping senden; kommt binnen [PROBE_MS] nichts zurück, wird neu verbunden. */
         fun probe() {
             link.liveness.probe(DesktopLink.now(), PROBE_MS)
-            scope.launch { runCatching { send(obj("t" to "ping")) } }
+            ping()
             kick.trySend(Unit)
+        }
+
+        /**
+         * Ping im Hintergrund senden: Hängt das Senden (große Nachricht, Computer weg), darf die
+         * Lebenszeichen-Schleife nicht mithängen – sonst fiele die tote Verbindung nie auf.
+         */
+        private fun ping() {
+            link.liveness.pinged(DesktopLink.now())
+            if (!pinging.compareAndSet(false, true)) return
+            scope.launch {
+                try {
+                    send(obj("t" to "ping"))
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                } finally {
+                    pinging.set(false)
+                }
+            }
         }
 
         private fun accept() {
@@ -548,7 +582,7 @@ class DesktopBridge(
                         link.close()
                         throw IOException("Computer antwortet nicht mehr")
                     }
-                    LinkLiveness.Action.PING -> send(obj("t" to "ping"))
+                    LinkLiveness.Action.PING -> ping()
                     LinkLiveness.Action.NONE -> Unit
                 }
                 val wait = link.liveness.nextCheckIn(DesktopLink.now()).coerceIn(MIN_CHECK_MS, MAX_CHECK_MS)
@@ -562,12 +596,13 @@ class DesktopBridge(
             when (message.str("t")) {
                 "ping" -> {
                     // Im Standby weckt das Paket die CPU nur kurz – wach halten, bis die Antwort raus ist.
+                    pongsInFlight.incrementAndGet()
                     wakeLock?.acquire(PONG_WAKE_MS)
                     scope.launch {
                         try {
                             send(obj("t" to "pong"))
                         } finally {
-                            runCatching { wakeLock?.release() }
+                            if (pongsInFlight.decrementAndGet() == 0) runCatching { wakeLock?.release() }
                         }
                     }
                 }
@@ -620,6 +655,7 @@ class DesktopBridge(
 
         private const val DISCOVERY_RESTART_MS = 15_000L
         private const val PONG_WAKE_MS = 2_000L
+        private const val UNLINK_NOTICE_MS = 2_000L
         private const val MIN_CHECK_MS = 250L
         private const val MAX_CHECK_MS = 30_000L
 

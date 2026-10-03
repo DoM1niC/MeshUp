@@ -96,15 +96,34 @@ class LinkTimingTest {
         val l = LinkLiveness(pingAfterMs = 25_000, deadAfterMs = 60_000, now = 0, minRate = 1000)
         assertEquals(LinkLiveness.Action.NONE, l.check(1_000))
         assertEquals(LinkLiveness.Action.PING, l.check(25_000))
+        l.pinged(25_000)
         l.sent(25_000, 20)
         assertEquals(LinkLiveness.Action.NONE, l.check(25_001))
         // Eigene Pings halten die Verbindung nicht am Leben: 60 s ohne alles vom Computer (+20 ms für 20 Byte).
+        l.pinged(50_000)
         l.sent(50_000, 20)
         assertEquals(LinkLiveness.Action.NONE, l.check(60_039))
         assertEquals(LinkLiveness.Action.DEAD, l.check(60_040))
         l.received(60_050)
         assertEquals(LinkLiveness.Action.NONE, l.check(60_051))
-        assertEquals(10_000, l.silentFor(70_050))
+    }
+
+    @Test
+    fun pingAlsoWhenOnlyWeSend() {
+        // Etwa im Anruf: Wir schicken laufend Ton, vom Computer kommt nichts – nachfragen, nicht abwarten.
+        val l = LinkLiveness(pingAfterMs = 25_000, deadAfterMs = 60_000, now = 0)
+        var now = 0L
+        while (now < 25_000) {
+            l.sent(now, 200)
+            now += 20
+        }
+        assertEquals(LinkLiveness.Action.PING, l.check(now))
+        l.pinged(now)
+        l.sent(now, 200)
+        assertEquals("nicht bei jeder Prüfung", LinkLiveness.Action.NONE, l.check(now + 20))
+        assertEquals("nächste Nachfrage nach 25 s", 25_000L, l.nextCheckIn(now))
+        l.received(now + 100)
+        assertEquals(LinkLiveness.Action.NONE, l.check(now + 24_000))
     }
 
     @Test
