@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 18
+const val DB_VERSION = 19
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -105,6 +105,27 @@ val MIGRATION_DELIVERY_ROUTE = Migration(17, 18) { connection ->
     connection.execSQL("ALTER TABLE `receipt_envelopes` ADD COLUMN `startHops` INTEGER NOT NULL DEFAULT -1")
 }
 
+/**
+ * 18 → 19: Mehrgeräte Phase 3 – Gerät eigener Umschläge (envelopes.deviceKey, für Weckruf und Tunnel je Gerät), bekannte
+ * Fähigkeiten der Kontakte (contacts.features), Push-Adressen einzelner Geräte (push_endpoints) und Umschläge über das
+ * Hauptgerät zu älteren Gegenübern (own_relays). Von Hand wie 13 → 14: neue Spalten mit Standardwert und neue, leere
+ * Tabellen; bestehende Daten bleiben unberührt (DeviceSyncMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_DEVICE_SYNC = Migration(18, 19) { connection ->
+    connection.execSQL("ALTER TABLE `envelopes` ADD COLUMN `deviceKey` TEXT")
+    connection.execSQL("ALTER TABLE `contacts` ADD COLUMN `features` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `push_endpoints` (`deviceKey` TEXT NOT NULL, `accountKey` TEXT NOT NULL, `endpoint` TEXT NOT NULL, " +
+            "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`deviceKey`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_push_endpoints_accountKey` ON `push_endpoints` (`accountKey`)")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `own_relays` (`envelopeId` TEXT NOT NULL, `recipientKey` TEXT NOT NULL, `messageId` TEXT, " +
+            "`origin` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`envelopeId`, `recipientKey`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_own_relays_messageId` ON `own_relays` (`messageId`)")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -132,6 +153,8 @@ val MIGRATION_DELIVERY_ROUTE = Migration(17, 18) { connection ->
         RevokedDeviceEntity::class,
         DeviceListShareEntity::class,
         ReceiptEnvelopeEntity::class,
+        PushEndpointEntity::class,
+        OwnRelayEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -155,6 +178,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun scheduled(): ScheduledDao
     abstract fun sos(): SosDao
     abstract fun deviceLists(): DeviceListDao
+    abstract fun pushEndpoints(): PushEndpointDao
+    abstract fun ownRelays(): OwnRelayDao
 
     companion object {
         fun create(context: Context): AppDatabase =
@@ -162,7 +187,7 @@ abstract class AppDatabase : RoomDatabase() {
                 .setDriver(AndroidSQLiteDriver())
                 .addMigrations(
                     MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
-                    MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE,
+                    MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC,
                 )
                 .build()
     }

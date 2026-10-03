@@ -110,8 +110,24 @@ interface ContactDao {
     @Query("UPDATE contacts SET pushEndpoint = :endpoint WHERE `key` = :key")
     suspend fun setPushEndpoint(key: String, endpoint: String?)
 
-    /** Push-Adressen bekannter, nicht blockierter Kontakte (zum Wecken). */
-    @Query("SELECT `key`, pushEndpoint FROM contacts WHERE pushEndpoint IS NOT NULL AND blocked = 0")
+    /** Mehrgeräte: bekannte Fähigkeiten eines Kontos (siehe [ContactEntity.features]). */
+    @Query("UPDATE contacts SET features = :features WHERE `key` = :key")
+    suspend fun setFeatures(key: String, features: Int)
+
+    /**
+     * Weckbare Geräte (zum Wecken per Push), je Geräteschlüssel: die Hauptgeräte bekannter, nicht blockierter Kontakte
+     * (D0 = Konto, Adresse aus ihrem Profil) und – Mehrgeräte – einzelne Geräte, solange sie in der geprüften Liste ihres
+     * Kontos stehen (Zweitgeräte der Kontakte, die eigenen Geräte). Ohne Mehrgeräte genau die Kontakte wie bisher.
+     */
+    @Query(
+        """
+        SELECT `key`, pushEndpoint FROM contacts WHERE pushEndpoint IS NOT NULL AND blocked = 0
+        UNION ALL
+        SELECT p.deviceKey AS `key`, p.endpoint AS pushEndpoint FROM push_endpoints p
+            INNER JOIN devices d ON d.deviceKey = p.deviceKey AND d.accountKey = p.accountKey
+            WHERE p.accountKey NOT IN (SELECT `key` FROM contacts WHERE blocked = 1)
+        """,
+    )
     fun observePushEndpoints(): Flow<List<PushTarget>>
 
     /** Für Mesh-Nodes: gespeicherte Kontakte und Einzelchats, ohne Blockierte. */
@@ -198,6 +214,10 @@ interface ConversationDao {
 
     @Query("UPDATE conversations SET unreadCount = 0 WHERE id = :id")
     suspend fun clearUnread(id: String)
+
+    /** Zahl der Ungelesenen neu aus den Nachrichten (Mehrgeräte: auf einem anderen eigenen Gerät gelesen). */
+    @Query("UPDATE conversations SET unreadCount = (SELECT COUNT(*) FROM messages WHERE conversationId = :id AND outgoing = 0 AND read = 0) WHERE id = :id")
+    suspend fun recountUnread(id: String)
 
     @Query("UPDATE conversations SET pinned = :pinned WHERE id = :id")
     suspend fun setPinned(id: String, pinned: Boolean)
@@ -353,6 +373,10 @@ interface MessageDao {
 
     @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
     suspend fun markRead(conversationId: String)
+
+    /** Mehrgeräte: diese eingegangenen Nachrichten wurden auf einem anderen eigenen Gerät gelesen. Liefert die Anzahl. */
+    @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND id IN (:ids) AND outgoing = 0 AND read = 0")
+    suspend fun markReadIds(conversationId: String, ids: List<String>): Int
 
     @Query("UPDATE messages SET status = :status WHERE id = :id")
     suspend fun setStatus(id: String, status: Int)
@@ -943,6 +967,66 @@ interface ReceiptDao {
         """,
     )
     suspend fun deliveredUnreadBefore(conversationId: String, recipientKey: String, before: Long): List<String>
+
+    /** Mehrgeräte: Stand eines Empfängers ohne eigenen Umschlag (über das Hauptgerät bzw. von einem anderen eigenen Gerät). */
+    @Query("UPDATE receipts SET sentAt = COALESCE(sentAt, :time) WHERE messageId = :messageId AND recipientKey = :recipientKey")
+    suspend fun markSentFor(messageId: String, recipientKey: String, time: Long): Int
+
+    @Query(
+        "UPDATE receipts SET sentAt = COALESCE(sentAt, :time), deliveredAt = COALESCE(deliveredAt, :time) " +
+            "WHERE messageId = :messageId AND recipientKey = :recipientKey",
+    )
+    suspend fun markDeliveredFor(messageId: String, recipientKey: String, time: Long): Int
+
+    /** Mehrgeräte: Das Hauptgerät stellt im Auftrag eines Zweitgeräts zu – ab jetzt gilt sein Umschlag. */
+    @Query("UPDATE receipts SET envelopeId = :envelopeId WHERE messageId = :messageId AND recipientKey = :recipientKey")
+    suspend fun setEnvelope(messageId: String, recipientKey: String, envelopeId: String)
+}
+
+/** Mehrgeräte Phase 3: Push-Adressen einzelner Geräte (Zweitgeräte der Kontakte, eigene Geräte). */
+@Dao
+interface PushEndpointDao {
+    @Query("SELECT * FROM push_endpoints WHERE deviceKey = :deviceKey")
+    suspend fun get(deviceKey: String): PushEndpointEntity?
+
+    @Upsert
+    suspend fun upsert(endpoint: PushEndpointEntity)
+
+    @Query("DELETE FROM push_endpoints WHERE deviceKey = :deviceKey")
+    suspend fun delete(deviceKey: String)
+
+    @Query("SELECT * FROM push_endpoints WHERE accountKey = :accountKey")
+    suspend fun forAccount(accountKey: String): List<PushEndpointEntity>
+}
+
+/** Mehrgeräte Phase 3: Umschläge über das Hauptgerät zu älteren Gegenübern (siehe [OwnRelayEntity]). */
+@Dao
+interface OwnRelayDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(rows: List<OwnRelayEntity>)
+
+    @Query("SELECT * FROM own_relays WHERE envelopeId = :envelopeId")
+    suspend fun forEnvelope(envelopeId: String): List<OwnRelayEntity>
+
+    @Query("DELETE FROM own_relays WHERE envelopeId = :envelopeId")
+    suspend fun deleteForEnvelope(envelopeId: String)
+
+    @Query("DELETE FROM own_relays WHERE envelopeId IN (:envelopeIds)")
+    suspend fun deleteForEnvelopes(envelopeIds: List<String>)
+
+    @Query("DELETE FROM own_relays WHERE messageId IN (:messageIds)")
+    suspend fun deleteForMessages(messageIds: List<String>)
+
+    /** Auf dem Hauptgerät: an [recipientKey] für [messageId] zugestellt – die übrigen Umschläge dorthin zählen nicht mehr. */
+    @Query("DELETE FROM own_relays WHERE messageId = :messageId AND recipientKey = :recipientKey AND origin IS NOT NULL")
+    suspend fun deleteDelivered(messageId: String, recipientKey: String)
+
+    /** Zweitgerät: Empfänger dieser Nachricht, für die das Hauptgerät den Umschlag noch nicht abgeholt hat. */
+    @Query("SELECT DISTINCT recipientKey FROM own_relays WHERE messageId = :messageId AND origin IS NULL")
+    fun observeWaiting(messageId: String): Flow<List<String>>
+
+    @Query("SELECT DISTINCT recipientKey FROM own_relays WHERE messageId = :messageId AND origin IS NULL")
+    suspend fun waiting(messageId: String): List<String>
 }
 
 @Dao
@@ -987,10 +1071,14 @@ interface EnvelopeDao {
     fun observeOutboxCount(): Flow<Int>
 
     /**
-     * Empfänger eigener, noch nicht zugestellter Umschläge – ohne Status: für Status weckt niemand
-     * per Push, und es wird kein Tunnel über einen Mesh-Node angefragt.
+     * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status: für Status weckt niemand
+     * per Push, und es wird kein Tunnel über einen Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
+     * Angabe das Konto selbst (D0 = A, ältere Umschläge).
      */
-    @Query("SELECT DISTINCT recipientKey FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL AND (messageId IS NULL OR messageId NOT LIKE 'story:%')")
+    @Query(
+        "SELECT DISTINCT COALESCE(deviceKey, recipientKey) FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
+            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%')",
+    )
     fun observeWakeRecipients(): Flow<List<String>>
 
     @Query("SELECT id FROM envelopes WHERE own = 0 ORDER BY storedAt LIMIT :limit")
@@ -1198,6 +1286,17 @@ interface DeviceListDao {
     /** Geräte eines Kontos – leer, solange keine geprüfte Liste vorliegt. */
     @Query("SELECT * FROM devices WHERE accountKey = :account")
     fun observeDevices(account: String): Flow<List<DeviceEntity>>
+
+    /** Alle wirksamen Geräte – für die Beobachtung am Mesh-Node (Mehrgeräte). */
+    @Query("SELECT * FROM devices")
+    fun observeAllDevices(): Flow<List<DeviceEntity>>
+
+    /**
+     * Zweitgerät: Eigene Push-Adresse geändert – Liste und Adresse gehen wieder in der Absender-Hülle mit, bis jeder
+     * Kontakt sie bestätigt hat.
+     */
+    @Query("UPDATE device_list_shares SET ackedVersion = 0")
+    suspend fun resetAcks()
 
     /** Widerrufe eines Kontos, die neuesten zuerst (die eigene Liste führt nur die letzten 32). */
     @Query("SELECT deviceKey FROM revoked_devices WHERE accountKey = :account ORDER BY revokedAt DESC")

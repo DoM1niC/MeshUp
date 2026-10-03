@@ -32,6 +32,12 @@ data class ContactEntity(
     val profileSentVersion: Long = 0,
     /** UnifiedPush-Adresse zum Wecken (nur von Kontakten, über ihr Profil). */
     val pushEndpoint: String? = null,
+    /**
+     * Mehrgeräte: Fähigkeiten der Geräte dieses Kontos (Hello.features), soweit bekannt – aus dem Hello, aus den
+     * Mehrgeräte-Hüllen und vom eigenen Hauptgerät. 0 = unbekannt bzw. ältere Version. Ein Zweitgerät schickt nur an
+     * Konten mit Hello.FEATURE_MULTI_DEVICE direkt, sonst über das Hauptgerät.
+     */
+    @ColumnInfo(defaultValue = "0") val features: Int = 0,
 )
 
 object ConversationType {
@@ -321,6 +327,11 @@ data class EnvelopeEntity(
     val receivedFrom: String? = null,
     val storedAt: Long,
     val transmitted: Boolean = false,
+    /**
+     * Eigene Umschläge, Mehrgeräte: das Gerät, an das er versiegelt ist ([recipientKey] ist das Konto; auf dessen
+     * Hauptgerät derselbe Schlüssel). Danach richten sich Weckruf und Tunnel am Mesh-Node; null = [recipientKey].
+     */
+    val deviceKey: String? = null,
 )
 
 /** Umschlag-Kopf ohne Daten — für Inventar-Abfragen. */
@@ -405,7 +416,10 @@ data class FileStatus(
     val own: Boolean,
 )
 
-/** Kontakt mit Push-Adresse (siehe ContactDao.observePushEndpoints). */
+/**
+ * Weckbares Gerät (siehe ContactDao.observePushEndpoints): [key] = Geräteschlüssel – beim Hauptgerät eines Kontakts sein
+ * Konto (D0 = A), sonst der Schlüssel eines Zweitgeräts bzw. eigenen Geräts.
+ */
 data class PushTarget(val key: String, val pushEndpoint: String)
 
 /** Umfrage zu einer Nachricht (die Frage ist der Nachrichtentext). */
@@ -608,4 +622,35 @@ data class ReceiptEnvelopeEntity(
     val recipientKey: String,
     /** Startwert der Weiterreichungen in diesem Umschlag (für den Zustellweg, siehe [ReceiptEntity.startHops]); -1 = unbekannt. */
     @ColumnInfo(defaultValue = "-1") val startHops: Int = -1,
+)
+
+/**
+ * Mehrgeräte Phase 3: Push-Adresse eines einzelnen Geräts – von Zweitgeräten der Kontakte und von den eigenen Geräten.
+ * Die Adresse des Hauptgeräts eines Kontakts (D0 = Konto) steht wie bisher in [ContactEntity.pushEndpoint]. Geweckt
+ * wird nur, solange das Gerät in der geprüften Liste seines Kontos steht.
+ */
+@Entity(tableName = "push_endpoints", indices = [Index("accountKey")])
+data class PushEndpointEntity(
+    @PrimaryKey val deviceKey: String,
+    val accountKey: String,
+    val endpoint: String,
+    /** Wann die Adresse hier ankam (eigene Uhr). */
+    val updatedAt: Long,
+)
+
+/**
+ * Mehrgeräte Phase 3, Brücke zu älteren Gegenübern: Umschläge, die über das Hauptgerät laufen.
+ *
+ * Auf dem Zweitgerät ([origin] = null): Umschlag [envelopeId] ans Hauptgerät soll [recipientKey] erreichen – solange er
+ * nicht quittiert ist, „wartet auf das Hauptgerät“. Auf dem Hauptgerät ([origin] = Zweitgerät): Umschlag [envelopeId] an
+ * [recipientKey] hat es im Auftrag von [origin] versiegelt; die Zustellung meldet es den eigenen Geräten
+ * (Payload.OwnReceipt). [messageId] = Nachricht bzw. Kennung des Umschlags.
+ */
+@Entity(tableName = "own_relays", primaryKeys = ["envelopeId", "recipientKey"], indices = [Index("messageId")])
+data class OwnRelayEntity(
+    val envelopeId: String,
+    val recipientKey: String,
+    val messageId: String?,
+    val origin: String?,
+    val createdAt: Long,
 )
