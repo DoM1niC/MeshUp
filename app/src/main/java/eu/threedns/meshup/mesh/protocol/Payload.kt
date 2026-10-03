@@ -362,7 +362,23 @@ sealed class Payload {
     @Serializable
     @SerialName("devices-leave")
     data class DeviceLeave(val at: Long) : Payload()
+
+    /**
+     * Zustellweg an den Absender: wie Umschläge ankamen, die nicht direkt von seinem Gerät kamen (über andere Geräte
+     * weitergereicht) – für seine Nachrichteninfo. Kam ein Umschlag direkt, weiß er das selbst; dann geht nichts
+     * zurück. Ältere Versionen kennen den Typ nicht und verwerfen ihn still (die Quittung kommt trotzdem).
+     */
+    @Serializable
+    @SerialName("route")
+    data class Route(val entries: List<RouteInfo>) : Payload()
 }
+
+/**
+ * Ein Umschlag ([envelope], die 16 Byte seiner ID) kam über [via] (letzte Strecke, delivery.DeliveryPath) mit [hops]
+ * Weiterreichungen im Kopf – samt dem zufälligen Startwert, den nur der Absender kennt; -1 = unbekannt.
+ */
+@Serializable
+data class RouteInfo(@ByteString val envelope: ByteArray, val via: Int = 0, val hops: Int = -1)
 
 /** Medium einer „Einmal ansehen“-Nachricht: genau eins von Foto, Sprachnachricht oder Video (Manifest ohne Vorschaubild). */
 @Serializable

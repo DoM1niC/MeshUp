@@ -102,4 +102,17 @@
     <!-- %1$d = Tage (14) -->
     <string name="delivery_explain">Without a server, messages travel directly, via devices nearby or via a mesh node – for up to %1$d days.</string>
     <string name="delivery_explain_more">More about mesh relay</string>
+
+    <!-- Zustellweg in der Nachrichteninfo (delivery.DeliveryRoute) -->
+    <string name="delivery_route_wifi">via Wi-Fi</string>
+    <string name="delivery_route_bluetooth">via Bluetooth</string>
+    <string name="delivery_route_node">via mesh node (internet)</string>
+    <string name="delivery_route_address">via fixed address</string>
+    <string name="delivery_route_relayed">passed on via other devices</string>
+    <plurals name="delivery_route_relayed_stations">
+        <item quantity="one">passed on via other devices (%d stop)</item>
+        <item quantity="other">passed on via other devices (%d stops)</item>
+    </plurals>
+    <!-- %1$s = „über andere Geräte weitergereicht (2 Stationen)“, %2$s = „über Bluetooth“ -->
+    <string name="delivery_route_last">%1$s, last %2$s</string>
 </resources>

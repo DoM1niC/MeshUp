@@ -18,7 +18,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.HorizontalDivider
@@ -43,11 +48,14 @@ import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.RelayStats
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.delivery.DeliveryPath
+import eu.threedns.meshup.delivery.DeliveryRoute
 import eu.threedns.meshup.delivery.DeliveryTexts
 import eu.threedns.meshup.delivery.LinkState
 import eu.threedns.meshup.delivery.PendingChat
 import eu.threedns.meshup.delivery.PendingInfo
 import eu.threedns.meshup.delivery.PendingReasons
+import eu.threedns.meshup.delivery.RouteTexts
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
@@ -311,6 +319,25 @@ fun PendingMessageSheet(conversationId: String, messageId: String, onMessageInfo
                 Text(stringResource(R.string.delivery_pending_message_info))
             }
         }
+    }
+}
+
+/** Zustellweg in der Nachrichteninfo: kleines Symbol (WLAN, Bluetooth, Mesh-Node, feste Adresse, andere Geräte) und Text. */
+@Composable
+fun RouteLine(route: DeliveryRoute, modifier: Modifier = Modifier) {
+    val icon = when (route) {
+        is DeliveryRoute.Relayed -> Icons.Filled.Devices
+        is DeliveryRoute.Direct -> when (route.path) {
+            DeliveryPath.WIFI -> Icons.Filled.Wifi
+            DeliveryPath.BLUETOOTH -> Icons.Filled.Bluetooth
+            DeliveryPath.MESH_NODE -> Icons.Filled.Hub
+            else -> Icons.Filled.Lan
+        }
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(6.dp))
+        Text(RouteTexts.route(route), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

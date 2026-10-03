@@ -16,7 +16,12 @@ Prüfsummen.
 - **Nachrichteninfo** wie bei WhatsApp: die Nachricht als Blase auf dem Chat-Hintergrund, darunter
   „Gelesen“ und „Zugestellt“ mit Zeitpunkt („vor 53 Minuten“), bei Sprachnachrichten „Abgespielt“,
   bei „Einmal ansehen“ „Geöffnet“; in Gruppen je Mitglied („Gelesen von“, „Zugestellt an“, „Noch
-  nicht zugestellt“). „Abgespielt“ meldet der Empfänger nur mit Lesebestätigungen
+  nicht zugestellt“). „Abgespielt“ meldet der Empfänger nur mit Lesebestätigungen. Dazu der
+  **Zustellweg** je Empfänger mit Symbol: „über WLAN“, „über Bluetooth“, „über Mesh-Node
+  (Internet)“, „über feste Adresse“ oder „über andere Geräte weitergereicht (2 Stationen), zuletzt
+  über Bluetooth“ – wem das Handy den Umschlag direkt übergeben hat, weiß es selbst; kam er
+  weitergereicht an, meldet der Empfänger Weg und Stationen verschlüsselt zurück (ältere Versionen
+  nicht – dann gilt die eigene Angabe, ohne beides steht nichts da)
 - Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
@@ -417,7 +422,7 @@ und muss vorher deinstalliert werden.
 | Verbindung | Noise_XX_25519_ChaChaPoly_SHA256 über jeden Bytestrom; beide Seiten authentifiziert |
 | Nachrichten | Umschläge mit Noise_X an den Empfängerschlüssel; Weiterleitende sehen nur ID, Empfänger-Tag, Quittungs-Hash, Ablaufzeit; Inhalt auf 128 Byte aufgefüllt |
 | Zustellung | Quittungsgeheimnis (aus dem DH des Umschlags) beweist Zustellung; Weiterleitende verwerfen den Umschlag erst nach gültiger Quittung |
-| Mesh | Inventar-Abgleich (INV/WANT/ENV), Quittungen (DONE) laufen durchs Netz zurück; Umschläge 14 Tage gültig, max. 12 Sprünge, Weiterleitungs-Speicher begrenzt |
+| Mesh | Inventar-Abgleich (INV/WANT/ENV), Quittungen (DONE) laufen durchs Netz zurück; Umschläge 14 Tage gültig, max. 12 Sprünge, Weiterleitungs-Speicher begrenzt; kam ein Umschlag weitergereicht an, meldet der Empfänger den Weg (Inhalt `route`: Umschlag-ID, letzte Strecke, Sprünge im Kopf) – der Absender zieht den zufälligen Startwert ab |
 | WLAN | mDNS/DNS-SD `_meshup._tcp` + TCP (Port 47474) |
 | Bluetooth | BLE-Advertising (Service-UUID + Kurz-ID + PSM) und unsichere L2CAP-Kanäle (ab Android 10) |
 | Dateien | ChaCha20-Poly1305 je Block, SHA-256 je verschlüsseltem Block im Manifest; Manifest geht per Umschlag |

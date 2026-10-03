@@ -901,6 +901,39 @@ interface ReceiptDao {
     @Query("DELETE FROM receipt_envelopes WHERE messageId IN (:ids)")
     suspend fun deleteDeviceEnvelopes(ids: List<String>)
 
+    /**
+     * Zustellweg (Absenderseite): Umschlag [envelopeId] ging über [path] direkt an ein Gerät des Empfängers ([direct])
+     * bzw. an ein anderes Gerät zum Weiterreichen. Direkt schlägt weitergereicht; dazu der Startwert seiner Weiterreichungen.
+     */
+    @Query(
+        """
+        UPDATE receipts SET sentPath = CASE WHEN :direct THEN :path WHEN sentPath = 0 THEN ${eu.threedns.meshup.delivery.DeliveryPath.RELAYED} ELSE sentPath END,
+          startHops = CASE WHEN startHops < 0 THEN :hops ELSE startHops END
+        WHERE envelopeId = :envelopeId AND deliveredAt IS NULL
+        """,
+    )
+    suspend fun markSentPath(envelopeId: String, path: Int, direct: Boolean, hops: Int)
+
+    /** Wie [markSentPath] für einen weiteren Umschlag an ein anderes Gerät desselben Empfängers (Mehrgeräte). */
+    @Query(
+        """
+        UPDATE receipts SET sentPath = CASE WHEN :direct THEN :path WHEN sentPath = 0 THEN ${eu.threedns.meshup.delivery.DeliveryPath.RELAYED} ELSE sentPath END
+        WHERE messageId = (SELECT messageId FROM receipt_envelopes WHERE envelopeId = :envelopeId)
+          AND recipientKey = (SELECT recipientKey FROM receipt_envelopes WHERE envelopeId = :envelopeId) AND deliveredAt IS NULL
+        """,
+    )
+    suspend fun markSentPathByDevice(envelopeId: String, path: Int, direct: Boolean)
+
+    @Query("UPDATE receipt_envelopes SET startHops = :hops WHERE envelopeId = :envelopeId AND startHops < 0")
+    suspend fun setDeviceStartHops(envelopeId: String, hops: Int)
+
+    @Query("SELECT * FROM receipt_envelopes WHERE envelopeId = :envelopeId")
+    suspend fun deviceEnvelope(envelopeId: String): ReceiptEnvelopeEntity?
+
+    /** Meldung des Empfängers (Payload.Route): Weg der letzten Strecke und Stationen dazwischen. */
+    @Query("UPDATE receipts SET routeVia = :via, routeStations = :stations WHERE messageId = :messageId AND recipientKey = :recipientKey")
+    suspend fun setRoute(messageId: String, recipientKey: String, via: Int, stations: Int)
+
     /** Ältere, zugestellte, aber noch nicht gelesene eigene Nachrichten an [recipientKey] in einem Chat. */
     @Query(
         """

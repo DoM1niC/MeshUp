@@ -73,10 +73,16 @@ interface MeshCallbacks {
 
     /**
      * [senderDevice] = Geräteschlüssel des Absenders (auf dessen Hauptgerät zugleich sein Konto),
-     * [recipient] = welche eigene Identität angeschrieben wurde (dieses Gerät oder ein Pseudonym).
+     * [recipient] = welche eigene Identität angeschrieben wurde (dieses Gerät oder ein Pseudonym),
+     * [arrival] = wie der Umschlag hier ankam (Zustellweg für den Absender).
      */
-    suspend fun onEnvelopeOpened(senderDevice: String, payload: ByteArray, recipient: String)
-    suspend fun onEnvelopeSent(envelopeId: String)
+    suspend fun onEnvelopeOpened(senderDevice: String, payload: ByteArray, recipient: String, arrival: EnvelopeArrival)
+
+    /**
+     * Eigener Umschlag ist über [via] hinaus: [direct] = an das Gerät, an das er adressiert ist, sonst an ein anderes
+     * zum Weiterreichen; [hops] = sein Startwert (siehe Outbox).
+     */
+    suspend fun onEnvelopeSent(envelopeId: String, via: TransportKind, direct: Boolean, hops: Int)
     suspend fun onEnvelopeDelivered(envelopeId: String)
     suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>)
 }
@@ -91,6 +97,12 @@ data class ConnectedPeer(
     val since: Long,
     val relay: Boolean,
 )
+
+/**
+ * Wie ein Umschlag ankam: über [via] von einem Gerät, das der Absender selbst ist ([fromSender]) oder ihn
+ * weitergereicht hat; [hops] = Weiterreichungen im Kopf (samt zufälligem Startwert des Absenders).
+ */
+data class EnvelopeArrival(val envelopeId: String, val via: TransportKind, val fromSender: Boolean, val hops: Int)
 
 /** Tippt gerade; [recording] = nimmt stattdessen eine Sprachnachricht auf. */
 data class TypingState(val groupId: String?, val until: Long, val recording: Boolean = false)
@@ -827,7 +839,8 @@ class MeshEngine(
             val entity = loaded ?: return@sendLazy
             if (entity.own) {
                 if (!entity.transmitted) envelopes.markTransmitted(id)
-                callbacks.onEnvelopeSent(id)
+                // Zustellweg: direkt an das Gerät des Empfängers (sein Tag) oder an ein anderes zum Weiterreichen.
+                callbacks.onEnvelopeSent(id, s.kind, s.tag == entity.tag, entity.hops)
             }
         }
     }
@@ -887,8 +900,10 @@ class MeshEngine(
                 }
                 // Erst verarbeiten, dann quittieren: scheitert die Verarbeitung (z. B. Speicher voll),
                 // bleibt der Umschlag unterwegs und kommt später erneut.
+                val senderDevice = opened.senderKey.toHex()
+                val arrival = EnvelopeArrival(id, s.kind, fromSender = s.key == senderDevice, hops = envelope.hops)
                 val processed = runCatching {
-                    callbacks.onEnvelopeOpened(opened.senderKey.toHex(), opened.payload, owner.publicKey.toHex())
+                    callbacks.onEnvelopeOpened(senderDevice, opened.payload, owner.publicKey.toHex(), arrival)
                 }
                 if (processed.isFailure) {
                     Log.e(TAG, "Verarbeitung von $id fehlgeschlagen — keine Quittung", processed.exceptionOrNull())

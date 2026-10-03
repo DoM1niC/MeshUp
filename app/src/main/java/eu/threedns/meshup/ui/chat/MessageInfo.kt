@@ -51,10 +51,12 @@ import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.delivery.DeliveryRoute
 import eu.threedns.meshup.delivery.DeliveryTexts
 import eu.threedns.meshup.delivery.PendingInfo
 import eu.threedns.meshup.delivery.PendingReason
 import eu.threedns.meshup.ui.delivery.RelayInfoSheet
+import eu.threedns.meshup.ui.delivery.RouteLine
 import eu.threedns.meshup.ui.delivery.TTL_DAYS
 import eu.threedns.meshup.ui.delivery.rememberPendingInfos
 import eu.threedns.meshup.ui.components.Avatar
@@ -292,6 +294,7 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                                 icon = { StatusTicks(MessageStatus.DELIVERED, size = 20.dp) },
                                 label = stringResource(R.string.msginfo_delivered),
                                 value = infoTimeText(r?.deliveredAt, now),
+                                route = r?.takeIf { it.deliveredAt != null }?.let { routeOf(it) },
                                 note = when {
                                     r?.deliveredAt != null -> null
                                     reason != null -> listOfNotNull(reason.first, reason.second).joinToString("\n")
@@ -338,6 +341,7 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                                 },
                                 note = reason?.second,
                                 valueLines = if (reason != null) 4 else 1,
+                                route = if (stage != InfoStage.PENDING) routeOf(r) else null,
                             )
                         }
                         if (stage == InfoStage.PENDING) item(key = "explain") { ExplainLine { relayInfo = true } }
@@ -365,9 +369,12 @@ private fun ExplainLine(onMore: () -> Unit) {
     }
 }
 
-/** Ein Stand im Einzelchat: Symbol, darunter der Zeitpunkt bzw. „–“ (wie bei WhatsApp). */
+/** Wie die Nachricht bei [r] ankam (Angabe des Empfängers vor der eigenen); null = nicht bekannt. */
+private fun routeOf(r: ReceiptEntity): DeliveryRoute? = DeliveryRoute.of(r.sentPath, r.routeVia, r.routeStations)
+
+/** Ein Stand im Einzelchat: Symbol, darunter der Zeitpunkt bzw. „–“ (wie bei WhatsApp), bei „Zugestellt“ der Weg. */
 @Composable
-private fun StatusLine(icon: @Composable () -> Unit, label: String, value: String, note: String? = null) {
+private fun StatusLine(icon: @Composable () -> Unit, label: String, value: String, note: String? = null, route: DeliveryRoute? = null) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -380,6 +387,7 @@ private fun StatusLine(icon: @Composable () -> Unit, label: String, value: Strin
             Text(label, style = MaterialTheme.typography.bodyLarge)
             Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (route != null) RouteLine(route, Modifier.padding(top = 2.dp))
         }
     }
 }
@@ -419,7 +427,15 @@ private fun SectionHead(stage: InfoStage, viewOnce: Boolean) {
 
 /** Ein Mitglied: Profilbild, Name und Zeitpunkt (bzw. Grund); [note] darunter klein. */
 @Composable
-private fun MemberLine(avatar: String?, name: String, colorKey: String, value: String, note: String? = null, valueLines: Int = 1) {
+private fun MemberLine(
+    avatar: String?,
+    name: String,
+    colorKey: String,
+    value: String,
+    note: String? = null,
+    valueLines: Int = 1,
+    route: DeliveryRoute? = null,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -432,6 +448,7 @@ private fun MemberLine(avatar: String?, name: String, colorKey: String, value: S
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = valueLines, overflow = TextOverflow.Ellipsis)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (route != null) RouteLine(route, Modifier.padding(top = 1.dp))
         }
     }
 }

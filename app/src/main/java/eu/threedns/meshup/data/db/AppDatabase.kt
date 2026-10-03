@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 17
+const val DB_VERSION = 18
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -92,6 +92,19 @@ val MIGRATION_LOCATION_REQUESTS = Migration(16, 17) { connection ->
     connection.execSQL("ALTER TABLE `messages` ADD COLUMN `requestUntil` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 17 → 18: Zustellweg für die Nachrichteninfo (receipts.sentPath, startHops, routeVia, routeStations und
+ * receipt_envelopes.startHops). Von Hand wie 11 → 12: nur neue Spalten mit Standardwert, in sich geschlossen
+ * (DeliveryRouteMigrationTest vergleicht sie mit den Schema-Dateien); vorhandene Nachrichten zeigen keinen Weg.
+ */
+val MIGRATION_DELIVERY_ROUTE = Migration(17, 18) { connection ->
+    connection.execSQL("ALTER TABLE `receipts` ADD COLUMN `sentPath` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `receipts` ADD COLUMN `startHops` INTEGER NOT NULL DEFAULT -1")
+    connection.execSQL("ALTER TABLE `receipts` ADD COLUMN `routeVia` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `receipts` ADD COLUMN `routeStations` INTEGER NOT NULL DEFAULT -1")
+    connection.execSQL("ALTER TABLE `receipt_envelopes` ADD COLUMN `startHops` INTEGER NOT NULL DEFAULT -1")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -147,7 +160,10 @@ abstract class AppDatabase : RoomDatabase() {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
                 .setDriver(AndroidSQLiteDriver())
-                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE, MIGRATION_LOCATION_REQUESTS)
+                .addMigrations(
+                    MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
+                    MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE,
+                )
                 .build()
     }
 }

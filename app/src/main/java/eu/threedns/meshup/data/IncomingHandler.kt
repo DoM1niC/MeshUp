@@ -25,7 +25,12 @@ import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.devices.DeviceEnvelopes
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.delivery.DeliveryPath
+import eu.threedns.meshup.delivery.DeliveryRoute
+import eu.threedns.meshup.delivery.RouteReports
+import eu.threedns.meshup.mesh.EnvelopeArrival
 import eu.threedns.meshup.mesh.MeshCallbacks
+import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
@@ -62,6 +67,9 @@ class IncomingHandler(
     private val messages = db.messages()
     private val receipts = db.receipts()
     private val myKey get() = repo.myKey
+
+    /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
+    private val routes = RouteReports.via(outbox)
 
     /** Geräteschlüssel → Konto; unbekannte Schlüssel und Hauptgeräte (D0 = A) bleiben, wie sie sind. */
     private fun accountOf(deviceKey: String): String = devices.accountOf(deviceKey)
@@ -211,10 +219,15 @@ class IncomingHandler(
     // Quittungen gelten je Umschlag. Mit mehreren Geräten beim Empfänger hat jedes seinen eigenen (receipt_envelopes):
     // ✓ = an irgendein Gerät übergeben, ✓✓ = ein Gerät hat geöffnet, blau = auf einem Gerät gelesen.
 
-    override suspend fun onEnvelopeSent(envelopeId: String) {
+    override suspend fun onEnvelopeSent(envelopeId: String, via: TransportKind, direct: Boolean, hops: Int) {
         val now = System.currentTimeMillis()
         receipts.markSent(envelopeId, now)
         receipts.markSentByDevice(envelopeId, now)
+        // Zustellweg für die Nachrichteninfo: direkt an ein Gerät des Empfängers oder anderen zum Weiterreichen mitgegeben.
+        val path = DeliveryPath.of(via)
+        receipts.markSentPath(envelopeId, path, direct, hops)
+        receipts.markSentPathByDevice(envelopeId, path, direct)
+        receipts.setDeviceStartHops(envelopeId, hops)
         (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.let { repo.refreshStatus(it.messageId) }
     }
 
@@ -233,7 +246,7 @@ class IncomingHandler(
 
     // ---------------------------------------------------------------- Inhalte
 
-    override suspend fun onEnvelopeOpened(senderDevice: String, payload: ByteArray, recipient: String) {
+    override suspend fun onEnvelopeOpened(senderDevice: String, payload: ByteArray, recipient: String, arrival: EnvelopeArrival) {
         val decoded = runCatching { Codec.decodePayload(payload) }.getOrElse {
             Log.w(TAG, "Unbekannter Inhalt von ${senderDevice.take(8)}: ${it.message}")
             return
@@ -270,7 +283,11 @@ class IncomingHandler(
         val sender = contacts.get(senderKey)
         if (sender?.blocked == true) return
         when (content) {
-            is Payload.Message -> if (!pseudonym || content.groupId != null) onMessage(senderKey, content, recipientKey)
+            is Payload.Message -> if (!pseudonym || content.groupId != null) {
+                onMessage(senderKey, content, recipientKey)
+                // Weitergereicht angekommen: dem Absender sagen, wie (Nachrichteninfo) – nicht unter Pseudonym, nicht an Fremde.
+                if (!pseudonym && (content.groupId != null || sender?.saved == true)) routes.report(senderKey, arrival)
+            }
             is Payload.ReadReceipt -> onReadReceipt(senderKey, content)
             is Payload.Profile -> if (!pseudonym) onProfile(senderKey, content, fromPrimary = senderDevice == senderKey)
             is Payload.GroupUpdate -> onGroupUpdate(senderKey, content, recipientKey)
@@ -299,6 +316,25 @@ class IncomingHandler(
             is Payload.DeviceList -> if (!pseudonym) devices.receive(senderDevice, content.signed())
             // Hüllen sind ausgepackt; abmelden kann sich nur ein eigenes Gerät (oben).
             is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave -> Unit
+            is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
+        }
+    }
+
+    /**
+     * Zustellweg vom Empfänger [senderKey]: je eigenem Umschlag, der weitergereicht bei ihm ankam, der Weg der letzten
+     * Strecke und – mit dem Startwert unseres Umschlags – die Zahl der Stationen. Nur für Umschläge, die an ihn gingen.
+     */
+    private suspend fun onRoute(senderKey: String, r: Payload.Route) {
+        for (entry in r.entries.take(MAX_ROUTE_ENTRIES)) {
+            if (entry.envelope.size != 16 || !DeliveryPath.isTransport(entry.via)) continue
+            val id = entry.envelope.toHex()
+            val main = receipts.forEnvelope(id)
+            val device = if (main == null) receipts.deviceEnvelope(id) else null
+            val messageId = main?.messageId ?: device?.messageId ?: continue
+            val recipient = main?.recipientKey ?: device?.recipientKey ?: continue
+            if (recipient != senderKey) continue
+            val start = main?.startHops ?: device?.startHops ?: -1
+            receipts.setRoute(messageId, recipient, entry.via, DeliveryRoute.stations(entry.hops.coerceAtMost(255), start))
         }
     }
 
@@ -991,6 +1027,9 @@ class IncomingHandler(
         private val MESSAGE_ID = Regex("^[A-Za-z0-9-]{1,64}$")
         /** Höchstens so viele Teile je Album (wie die Auswahl beim Senden). */
         private const val MAX_ALBUM = 100
+
+        /** Höchstens so viele Einträge je Zustellweg-Meldung (RouteReports schickt bis zu 200). */
+        private const val MAX_ROUTE_ENTRIES = 500
 
         /** Bis zu dieser Größe laden Dateien automatisch; größere auf Antippen (Videos streamen). */
         const val AUTO_DOWNLOAD_BYTES = 50L * 1024 * 1024

@@ -291,6 +291,17 @@ data class ReceiptEntity(
      * Mal abgespielt hat (beides nur mit Lesebestätigungen).
      */
     val openedAt: Long? = null,
+    /**
+     * Zustellweg, wie ihn der Absender kennt (delivery.DeliveryPath): direkt an ein Gerät des Empfängers übergeben
+     * (WLAN, Bluetooth, Mesh-Node, feste Adresse) oder nur an andere Geräte zum Weiterreichen; 0 = nichts bekannt.
+     */
+    @ColumnInfo(defaultValue = "0") val sentPath: Int = 0,
+    /** Startwert der Weiterreichungen im Umschlag [envelopeId] (zufällig 0–3); -1 = unbekannt. */
+    @ColumnInfo(defaultValue = "-1") val startHops: Int = -1,
+    /** Meldung des Empfängers (Payload.Route): Weg der letzten Strecke, wenn der Umschlag weitergereicht ankam; 0 = keine. */
+    @ColumnInfo(defaultValue = "0") val routeVia: Int = 0,
+    /** Dazu die Zahl der Stationen dazwischen; -1 = unbekannt. */
+    @ColumnInfo(defaultValue = "-1") val routeStations: Int = -1,
 )
 
 /** Ein Umschlag im lokalen Speicher — eigene (Ausgang) und für andere zwischengespeicherte. */
@@ -595,4 +606,6 @@ data class ReceiptEnvelopeEntity(
     @PrimaryKey val envelopeId: String,
     val messageId: String,
     val recipientKey: String,
+    /** Startwert der Weiterreichungen in diesem Umschlag (für den Zustellweg, siehe [ReceiptEntity.startHops]); -1 = unbekannt. */
+    @ColumnInfo(defaultValue = "-1") val startHops: Int = -1,
 )
