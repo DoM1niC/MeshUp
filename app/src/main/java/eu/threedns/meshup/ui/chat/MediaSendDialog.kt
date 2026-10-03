@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -82,6 +83,8 @@ import eu.threedns.meshup.R
  * Vorschau vor dem Senden von einem oder mehreren Fotos/Videos (wie bei WhatsApp): seitlich durch die
  * Auswahl wischen, je Teil eine Bildunterschrift, unten die Miniaturen mit „+" zum Ergänzen, eine
  * Qualität für alle. Für Videos wird je Stufe Zielauflösung, Bitrate und Größe vorab berechnet.
+ * Ein einzelnes Foto oder Video lässt sich über die Eins als „Einmal ansehen“ senden ([onSend] mit
+ * viewOnce = true) – dann ohne Bildunterschrift, Fotos nie im Original.
  */
 @Composable
 fun MediaSendDialog(
@@ -91,15 +94,20 @@ fun MediaSendDialog(
     onItemsChange: (List<PendingMedia>) -> Unit,
     onAddMore: () -> Unit,
     onDismiss: () -> Unit,
-    onSend: (List<PendingMedia>, MediaQuality) -> Unit,
+    onSend: (items: List<PendingMedia>, quality: MediaQuality, viewOnce: Boolean) -> Unit,
 ) {
     var quality by remember { mutableStateOf(initialQuality) }
+    var viewOnceChosen by remember { mutableStateOf(false) }
+    val viewOnce = viewOnceChosen && items.size == 1
     val pager = rememberPagerState { items.size }
     val scope = rememberCoroutineScope()
     val page = pager.currentPage.coerceIn(0, (items.size - 1).coerceAtLeast(0))
     val current = items.getOrNull(page) ?: return
     var info by remember(current.uri) { mutableStateOf<VideoInfo?>(null) }
     var originalSize by remember(current.uri) { mutableLongStateOf(-1L) }
+    // „Einmal ansehen“-Fotos gehen als Bild in der Nachricht, nie als Originaldatei.
+    val originalBlocked = viewOnce && !current.video
+    LaunchedEffect(originalBlocked) { if (originalBlocked && quality == MediaQuality.ORIGINAL) quality = MediaQuality.HIGH }
 
     LaunchedEffect(current.uri) {
         originalSize = vm.sizeOf(current.uri)
@@ -157,6 +165,7 @@ fun MediaSendDialog(
                                 else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                             },
                             modifier = Modifier.weight(1f),
+                            enabled = !(originalBlocked && q == MediaQuality.ORIGINAL),
                         ) { quality = q }
                     }
                 }
@@ -177,23 +186,62 @@ fun MediaSendDialog(
                     onAdd = onAddMore,
                 )
                 Spacer(Modifier.height(8.dp))
+                if (viewOnce) {
+                    Text(
+                        stringResource(R.string.vo_send_hint),
+                        color = Color(0xFFD1D7DB),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
+                    Row(
                         Modifier
                             .weight(1f)
                             .background(Color(0xFF1F2C34), RoundedCornerShape(24.dp))
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val caption = current.caption.orEmpty()
-                        if (caption.isEmpty()) Text(stringResource(R.string.chat_caption_hint), color = Color(0xFF8696A0))
-                        BasicTextField(
-                            value = caption,
-                            onValueChange = { text -> onItemsChange(items.map { if (it.uri == current.uri) it.copy(caption = text) else it }) },
-                            textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                            cursorBrush = SolidColor(MeshTheme.accent.a300),
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .padding(vertical = 12.dp),
+                        ) {
+                            val caption = current.caption.orEmpty()
+                            if (viewOnce) {
+                                Text(stringResource(R.string.vo_caption_off), color = Color(0xFF8696A0))
+                            } else {
+                                if (caption.isEmpty()) Text(stringResource(R.string.chat_caption_hint), color = Color(0xFF8696A0))
+                                BasicTextField(
+                                    value = caption,
+                                    onValueChange = { text -> onItemsChange(items.map { if (it.uri == current.uri) it.copy(caption = text) else it }) },
+                                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                                    cursorBrush = SolidColor(MeshTheme.accent.a300),
+                                    maxLines = 4,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        // „Einmal ansehen“ nur für ein einzelnes Foto oder Video (wie bei WhatsApp).
+                        if (items.size == 1) {
+                            val description = stringResource(if (viewOnce) R.string.vo_toggle_on else R.string.vo_toggle_off)
+                            IconButton(
+                                onClick = { viewOnceChosen = !viewOnceChosen },
+                                modifier = Modifier.semantics { contentDescription = description },
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .background(if (viewOnce) MeshTheme.accent.a500 else Color.Transparent, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ViewOnceIcon(opened = false, size = 26.dp, tint = Color.White)
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.width(8.dp))
                     Box {
@@ -202,7 +250,10 @@ fun MediaSendDialog(
                                 .size(52.dp)
                                 .clip(CircleShape)
                                 .background(MeshTheme.accent.a500)
-                                .clickable { onSend(items.map { it.copy(caption = it.caption?.ifBlank { null }) }, quality) },
+                                .clickable {
+                                    val clean = items.map { it.copy(caption = it.caption?.ifBlank { null }?.takeIf { !viewOnce }) }
+                                    onSend(clean, quality, viewOnce)
+                                },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Color.White) }
                         if (items.size > 1) {
@@ -285,10 +336,19 @@ const val MAX_ALBUM_ITEMS = 30
 
 /** Eine Stufe in der Qualitätswahl: Name und geschätzte Größe; die gewählte wird zur Pille. */
 @Composable
-private fun QualityButton(label: String, detail: String, selected: Boolean, shapes: ToggleButtonShapes, modifier: Modifier, onClick: () -> Unit) {
+private fun QualityButton(
+    label: String,
+    detail: String,
+    selected: Boolean,
+    shapes: ToggleButtonShapes,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     ToggleButton(
         checked = selected,
         onCheckedChange = { onClick() },
+        enabled = enabled,
         shapes = shapes,
         colors = ToggleButtonDefaults.colors(
             containerColor = Color(0xFF1F2629),

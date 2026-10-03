@@ -35,4 +35,35 @@
     <string name="pin_policy_sys_all_you">Du hast festgelegt, dass alle Mitglieder Nachrichten anpinnen dürfen.</string>
     <string name="pin_policy_sys_admins_other">%1$s hat festgelegt, dass nur Admins Nachrichten anpinnen dürfen.</string>
     <string name="pin_policy_sys_all_other">%1$s hat festgelegt, dass alle Mitglieder Nachrichten anpinnen dürfen.</string>
+
+    <!-- „Einmal ansehen“ (Foto, Video, Sprachnachricht) -->
+    <string name="vo_label">Einmal ansehen</string>
+    <string name="vo_photo">Foto</string>
+    <string name="vo_video">Video</string>
+    <string name="vo_voice">Sprachnachricht</string>
+    <string name="vo_opened">Geöffnet</string>
+    <string name="vo_tap_to_view">Zum Ansehen antippen</string>
+    <string name="vo_tap_to_listen">Zum Anhören antippen</string>
+    <string name="vo_tap_to_load">Zum Laden antippen · %1$s</string>
+    <string name="vo_loading">Lädt … %1$d %%</string>
+    <string name="vo_toggle_on">„Einmal ansehen“ ist an</string>
+    <string name="vo_toggle_off">Als „Einmal ansehen“ senden</string>
+    <string name="vo_send_hint">Der Empfänger kann es nur einmal öffnen – ohne Bildschirmfoto, Speichern oder Weiterleiten.</string>
+    <string name="vo_caption_off">Bei „Einmal ansehen“ ohne Bildunterschrift</string>
+    <string name="vo_own">„Einmal ansehen“-Medien lassen sich nach dem Senden nicht mehr öffnen.</string>
+    <string name="vo_already_opened">Das wurde schon geöffnet.</string>
+    <string name="vo_gone">Das ist nicht mehr verfügbar.</string>
+    <string name="vo_viewer_photo">Nach dem Schließen ist das Foto weg.</string>
+    <string name="vo_viewer_video">Nach dem Schließen ist das Video weg.</string>
+    <string name="vo_viewer_voice">Nach dem Schließen ist die Sprachnachricht weg.</string>
+    <string name="vo_close">Schließen</string>
+    <string name="vo_preview_photo">Foto zum einmaligen Ansehen</string>
+    <string name="vo_preview_video">Video zum einmaligen Ansehen</string>
+    <string name="vo_preview_voice">Sprachnachricht zum einmaligen Anhören</string>
+    <string name="vo_desktop_phone_only">„Einmal ansehen“-Medien lassen sich nur auf dem Handy öffnen.</string>
+    <string name="vo_info_opened">Geöffnet %1$s</string>
+    <!-- Nur für ältere Versionen, die „Einmal ansehen“ nicht kennen (steht dort als Text). -->
+    <string name="vo_fallback_photo">📷 Foto zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.</string>
+    <string name="vo_fallback_video">🎬 Video zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.</string>
+    <string name="vo_fallback_voice">🎤 Sprachnachricht zum einmaligen Anhören – zum Öffnen MeshUp aktualisieren.</string>
 </resources>

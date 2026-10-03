@@ -229,6 +229,24 @@ class IncomingHandler(
             is Payload.StoryView -> if (!pseudonym) stories.receiveView(senderKey, decoded)
             is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, decoded)
             is Payload.Pin -> onPin(senderKey, decoded, recipientKey)
+            is Payload.Opened -> onOpened(senderKey, decoded)
+        }
+    }
+
+    /**
+     * Ein Empfänger hat „Einmal ansehen“ geöffnet. Wie bei Lesebestätigungen: Wer selbst keine
+     * sendet, sieht auch keine. Haben alle geöffnet, steht „Geöffnet“ an der Nachricht.
+     */
+    private suspend fun onOpened(senderKey: String, o: Payload.Opened) {
+        if (!settings.settings.value.readReceipts) return
+        val now = System.currentTimeMillis()
+        for (id in o.ids.take(100)) {
+            val m = messages.get(id) ?: continue
+            if (!m.outgoing || !ChatRepository.isViewOnce(m)) continue
+            // Nur wer die Nachricht bekommen hat, kann sie geöffnet haben.
+            if (receipts.markOpened(id, senderKey, minOf(now, maxOf(o.at, m.timestamp))) == 0) continue
+            repo.refreshStatus(id)
+            repo.refreshOpened(id)
         }
     }
 
@@ -263,7 +281,10 @@ class IncomingHandler(
         return conv
     }
 
-    private suspend fun onMessage(senderKey: String, m: Payload.Message, self: String) {
+    private suspend fun onMessage(senderKey: String, raw: Payload.Message, self: String) {
+        // „Einmal ansehen“: Medium aus seinem eigenen Feld holen; steckt nicht genau eins drin, verwerfen.
+        val m = ViewOnce.unwrap(raw) ?: return
+        val viewOnce = raw.viewOnce != null
         if (!MESSAGE_ID.matches(m.id)) return
         if (m.groupId != null && !GroupInvite.isValidGroupId(m.groupId)) return
         val conv: ConversationEntity = if (m.groupId != null) {
@@ -357,6 +378,7 @@ class IncomingHandler(
             storyId = m.storyId?.takeIf { m.groupId == null && MESSAGE_ID.matches(it) },
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
+            viewOnce = viewOnce,
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return
         var stored = entity
@@ -773,6 +795,8 @@ class IncomingHandler(
             if (m.senderKey != senderKey || m.outgoing) continue
             media.delete(m.mediaPath)
             messages.markDeleted(id)
+            // „Einmal ansehen“-Video: auch die Blöcke, sonst bliebe das Medium auf dem Gerät.
+            if (ChatRepository.isViewOnce(m)) m.fileId?.let { if (messages.fileRefs(it) == 0) transfers().delete(it) }
         }
         d.ids.mapNotNull { messages.get(it)?.conversationId }.distinct().forEach { notifier.notifyConversation(it) }
     }

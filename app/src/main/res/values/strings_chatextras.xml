@@ -35,4 +35,35 @@
     <string name="pin_policy_sys_all_you">You changed this group\'s settings to allow all members to pin messages.</string>
     <string name="pin_policy_sys_admins_other">%1$s changed this group\'s settings to allow only admins to pin messages.</string>
     <string name="pin_policy_sys_all_other">%1$s changed this group\'s settings to allow all members to pin messages.</string>
+
+    <!-- „Einmal ansehen“ (Foto, Video, Sprachnachricht) -->
+    <string name="vo_label">View once</string>
+    <string name="vo_photo">Photo</string>
+    <string name="vo_video">Video</string>
+    <string name="vo_voice">Voice message</string>
+    <string name="vo_opened">Opened</string>
+    <string name="vo_tap_to_view">Tap to view</string>
+    <string name="vo_tap_to_listen">Tap to listen</string>
+    <string name="vo_tap_to_load">Tap to load · %1$s</string>
+    <string name="vo_loading">Loading … %1$d %%</string>
+    <string name="vo_toggle_on">View once is on</string>
+    <string name="vo_toggle_off">Send as view once</string>
+    <string name="vo_send_hint">The recipient can open it only once – no screenshots, no saving, no forwarding.</string>
+    <string name="vo_caption_off">No caption with view once</string>
+    <string name="vo_own">You can\'t open view once media after sending it.</string>
+    <string name="vo_already_opened">This has already been opened.</string>
+    <string name="vo_gone">This is no longer available.</string>
+    <string name="vo_viewer_photo">The photo is gone once you close it.</string>
+    <string name="vo_viewer_video">The video is gone once you close it.</string>
+    <string name="vo_viewer_voice">The voice message is gone once you close it.</string>
+    <string name="vo_close">Close</string>
+    <string name="vo_preview_photo">View once photo</string>
+    <string name="vo_preview_video">View once video</string>
+    <string name="vo_preview_voice">View once voice message</string>
+    <string name="vo_desktop_phone_only">View once media can only be opened on the phone.</string>
+    <string name="vo_info_opened">Opened %1$s</string>
+    <!-- Nur für ältere Versionen, die „Einmal ansehen“ nicht kennen (steht dort als Text). -->
+    <string name="vo_fallback_photo">📷 View once photo – update MeshUp to open it.</string>
+    <string name="vo_fallback_video">🎬 View once video – update MeshUp to open it.</string>
+    <string name="vo_fallback_voice">🎤 View once voice message – update MeshUp to open it.</string>
 </resources>

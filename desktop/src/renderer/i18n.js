@@ -338,6 +338,15 @@
     pin_24h: '24 hours',
     pin_7d: '7 days',
     pin_30d: '30 days',
+
+    // Einmal ansehen
+    view_once: 'View once',
+    vo_photo: 'Photo',
+    vo_video: 'Video',
+    vo_voice: 'Voice message',
+    vo_opened: 'Opened',
+    vo_open_on_phone: 'Open on your phone',
+    opened_at: 'Opened {time}',
   };
 
   const de = {
@@ -666,6 +675,15 @@
     pin_24h: '24 Stunden',
     pin_7d: '7 Tage',
     pin_30d: '30 Tage',
+
+    // Einmal ansehen
+    view_once: 'Einmal ansehen',
+    vo_photo: 'Foto',
+    vo_video: 'Video',
+    vo_voice: 'Sprachnachricht',
+    vo_opened: 'Geöffnet',
+    vo_open_on_phone: 'Auf dem Handy öffnen',
+    opened_at: 'Geöffnet {time}',
   };
 
   const system = String(navigator.language || 'en');

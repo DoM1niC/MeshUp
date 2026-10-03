@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "5772c46b4a7e779fc436a42f24151bed",
+    "identityHash": "95ce7c106cfec51780292e0c3fc84243",
     "entities": [
       {
         "tableName": "contacts",
@@ -299,7 +299,7 @@
       },
       {
         "tableName": "messages",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `senderKey` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, `mediaWidth` INTEGER NOT NULL, `mediaHeight` INTEGER NOT NULL, `mediaDuration` INTEGER NOT NULL, `waveform` BLOB, `played` INTEGER NOT NULL, `fileId` TEXT, `replyToId` TEXT, `timestamp` INTEGER NOT NULL, `sentAt` INTEGER NOT NULL, `status` INTEGER NOT NULL, `read` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `forwarded` INTEGER NOT NULL DEFAULT 0, `linkUrl` TEXT, `linkTitle` TEXT, `linkDescription` TEXT, `linkImagePath` TEXT, `latitude` REAL, `longitude` REAL, `accuracy` REAL NOT NULL DEFAULT 0, `liveUntil` INTEGER NOT NULL DEFAULT 0, `locationUpdatedAt` INTEGER NOT NULL DEFAULT 0, `expiresAt` INTEGER NOT NULL DEFAULT 0, `editedAt` INTEGER NOT NULL DEFAULT 0, `storyId` TEXT, `albumId` TEXT, `albumIndex` INTEGER NOT NULL DEFAULT 0, `starredAt` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `senderKey` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, `mediaWidth` INTEGER NOT NULL, `mediaHeight` INTEGER NOT NULL, `mediaDuration` INTEGER NOT NULL, `waveform` BLOB, `played` INTEGER NOT NULL, `fileId` TEXT, `replyToId` TEXT, `timestamp` INTEGER NOT NULL, `sentAt` INTEGER NOT NULL, `status` INTEGER NOT NULL, `read` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `forwarded` INTEGER NOT NULL DEFAULT 0, `linkUrl` TEXT, `linkTitle` TEXT, `linkDescription` TEXT, `linkImagePath` TEXT, `latitude` REAL, `longitude` REAL, `accuracy` REAL NOT NULL DEFAULT 0, `liveUntil` INTEGER NOT NULL DEFAULT 0, `locationUpdatedAt` INTEGER NOT NULL DEFAULT 0, `expiresAt` INTEGER NOT NULL DEFAULT 0, `editedAt` INTEGER NOT NULL DEFAULT 0, `storyId` TEXT, `albumId` TEXT, `albumIndex` INTEGER NOT NULL DEFAULT 0, `starredAt` INTEGER NOT NULL DEFAULT 0, `viewOnce` INTEGER NOT NULL DEFAULT 0, `viewedAt` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -505,6 +505,20 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
+          },
+          {
+            "fieldPath": "viewOnce",
+            "columnName": "viewOnce",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "viewedAt",
+            "columnName": "viewedAt",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -537,7 +551,7 @@
       },
       {
         "tableName": "receipts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`messageId` TEXT NOT NULL, `recipientKey` TEXT NOT NULL, `envelopeId` TEXT, `sentAt` INTEGER, `deliveredAt` INTEGER, `readAt` INTEGER, PRIMARY KEY(`messageId`, `recipientKey`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`messageId` TEXT NOT NULL, `recipientKey` TEXT NOT NULL, `envelopeId` TEXT, `sentAt` INTEGER, `deliveredAt` INTEGER, `readAt` INTEGER, `openedAt` INTEGER, PRIMARY KEY(`messageId`, `recipientKey`))",
         "fields": [
           {
             "fieldPath": "messageId",
@@ -569,6 +583,11 @@
           {
             "fieldPath": "readAt",
             "columnName": "readAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "openedAt",
+            "columnName": "openedAt",
             "affinity": "INTEGER"
           }
         ],
@@ -1345,7 +1364,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5772c46b4a7e779fc436a42f24151bed')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '95ce7c106cfec51780292e0c3fc84243')"
     ]
   }
 }

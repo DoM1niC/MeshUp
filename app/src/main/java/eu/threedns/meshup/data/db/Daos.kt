@@ -23,6 +23,8 @@ data class ChatListRow(
     val peerSaved: Boolean?,
     val lastFileName: String?,
     val lastFileMime: String?,
+    /** Letzte Nachricht ist „Einmal ansehen“. */
+    val lastViewOnce: Boolean? = null,
 )
 
 data class MessageRow(
@@ -35,6 +37,8 @@ data class MessageRow(
     val replyDeleted: Boolean?,
     val replyMediaPath: String?,
     val replySenderName: String?,
+    /** Zitierte Nachricht ist „Einmal ansehen“ – dann ohne Vorschaubild. */
+    val replyViewOnce: Boolean? = null,
 )
 
 /** Standort für die Karte: Nachricht mit Namen und Profilbild des Absenders. */
@@ -143,7 +147,7 @@ interface ConversationDao {
           m.deleted AS lastDeleted, m.senderKey AS lastSenderKey,
           COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS lastSenderName,
           p.name AS peerName, p.alias AS peerAlias, p.avatarPath AS peerAvatar, p.saved AS peerSaved,
-          f.name AS lastFileName, f.mime AS lastFileMime
+          f.name AS lastFileName, f.mime AS lastFileMime, m.viewOnce AS lastViewOnce
         FROM conversations c
         LEFT JOIN messages m ON m.id = c.lastMessageId
         LEFT JOIN files f ON f.fileId = m.fileId
@@ -263,7 +267,7 @@ interface MessageDao {
           COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName,
           r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
           r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
-          COALESCE(rc.alias, NULLIF(rc.name, ''), rgm.name) AS replySenderName
+          COALESCE(rc.alias, NULLIF(rc.name, ''), rgm.name) AS replySenderName, r.viewOnce AS replyViewOnce
         FROM messages m
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
         LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
@@ -368,12 +372,28 @@ interface MessageDao {
     @Query("SELECT id FROM messages WHERE conversationId = :conversationId ORDER BY timestamp DESC LIMIT 1")
     suspend fun latestId(conversationId: String): String?
 
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 1 AND deleted = 0 AND mediaPath IS NOT NULL ORDER BY timestamp DESC")
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind = 1 AND deleted = 0 AND viewOnce = 0 AND mediaPath IS NOT NULL ORDER BY timestamp DESC")
     fun observeMedia(conversationId: String): Flow<List<MessageEntity>>
 
-    /** Fotos, Videos und Dokumente eines Chats (für „Medien, Links und Doks"). */
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND (kind = 1 OR kind = 5 OR linkUrl IS NOT NULL) ORDER BY timestamp DESC")
+    /** Fotos, Videos und Dokumente eines Chats (für „Medien, Links und Doks"); nie „Einmal ansehen“. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 AND (kind = 1 OR kind = 5 OR linkUrl IS NOT NULL) ORDER BY timestamp DESC")
     fun observeMediaLinksDocs(conversationId: String): Flow<List<MessageEntity>>
+
+    /** „Einmal ansehen“ geöffnet (eingehend: von mir, ausgehend: von allen); nur beim ersten Mal. */
+    @Query("UPDATE messages SET viewedAt = :at WHERE id = :id AND viewOnce = 1 AND viewedAt = 0")
+    suspend fun markViewed(id: String, at: Long): Int
+
+    /** Medium einer „Einmal ansehen“-Nachricht vergessen (die Dateien löscht der Aufrufer). */
+    @Query("UPDATE messages SET mediaPath = NULL, waveform = NULL, fileId = NULL WHERE id = :id AND viewOnce = 1")
+    suspend fun clearViewOnceMedia(id: String)
+
+    /** Eingehende „Einmal ansehen“, die geöffnet wurden, deren Medium aber noch da ist (App beim Ansehen beendet). */
+    @Query("SELECT * FROM messages WHERE viewOnce = 1 AND outgoing = 0 AND viewedAt > 0 AND (mediaPath IS NOT NULL OR fileId IS NOT NULL)")
+    suspend fun openedViewOnceWithMedia(): List<MessageEntity>
+
+    /** Eigene „Einmal ansehen“ vor [before], deren Medium noch da ist (zum Zustellen nicht mehr nötig). */
+    @Query("SELECT * FROM messages WHERE viewOnce = 1 AND outgoing = 1 AND timestamp < :before AND (mediaPath IS NOT NULL OR fileId IS NOT NULL)")
+    suspend fun staleOwnViewOnce(before: Long): List<MessageEntity>
 
     @Query("SELECT * FROM messages WHERE id = :id")
     fun observe(id: String): Flow<MessageEntity?>
@@ -382,7 +402,7 @@ interface MessageDao {
     @Query(
         """
         SELECT m.*, f.mime AS fileMime FROM messages m LEFT JOIN files f ON f.fileId = m.fileId
-        WHERE m.conversationId = :conversationId AND m.deleted = 0
+        WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0
           AND ((m.kind = 1 AND m.mediaPath IS NOT NULL) OR (m.kind = 5 AND f.mime LIKE 'video/%'))
         ORDER BY m.timestamp ASC
         """,
@@ -626,6 +646,16 @@ interface ReceiptDao {
         """,
     )
     suspend fun markRead(messageId: String, recipientKey: String, time: Long)
+
+    /** „Einmal ansehen“ geöffnet – damit auch gelesen. */
+    @Query(
+        """
+        UPDATE receipts SET sentAt = COALESCE(sentAt, :time), deliveredAt = COALESCE(deliveredAt, :time),
+          readAt = COALESCE(readAt, :time), openedAt = COALESCE(openedAt, :time)
+        WHERE messageId = :messageId AND recipientKey = :recipientKey
+        """,
+    )
+    suspend fun markOpened(messageId: String, recipientKey: String, time: Long): Int
 
     @Query("DELETE FROM receipts WHERE messageId IN (:ids)")
     suspend fun deleteForMessages(ids: List<String>)

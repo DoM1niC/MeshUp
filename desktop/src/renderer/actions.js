@@ -23,7 +23,8 @@ function openMessageMenu(m, anchor, point) {
   if (!m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE)) {
     items.push(menuButton(t('copy_text'), 'copy', () => api.copyText(m.text).then(() => toast(t('text_copied')))));
   }
-  if (!m.deleted && m.kind === KIND.IMAGE) {
+  // „Einmal ansehen“ lässt sich weder kopieren noch speichern.
+  if (!m.deleted && m.kind === KIND.IMAGE && !m.viewOnce) {
     items.push(menuButton(t('copy_image'), 'image', () => copyImageMessage(m)));
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m)));
   }
@@ -170,7 +171,17 @@ async function infoDialog(m) {
       'div',
       { class: 'info-row' },
       avatar(null, 36, x.name, x.key),
-      h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, x.read ? t('read_at', { time: when(x.read) }) : x.delivered ? t('delivered_at', { time: when(x.delivered) }) : x.sent ? t('sent_at', { time: when(x.sent) }) : t('waiting'))),
+      h(
+        'div',
+        { class: 'info-body' },
+        h('div', { class: 'info-name' }, x.name),
+        h(
+          'div',
+          { class: 'info-sub' },
+          // „Einmal ansehen“: geöffnet heißt auch gelesen.
+          x.opened ? t('opened_at', { time: when(x.opened) }) : x.read ? t('read_at', { time: when(x.read) }) : x.delivered ? t('delivered_at', { time: when(x.delivered) }) : x.sent ? t('sent_at', { time: when(x.sent) }) : t('waiting'),
+        ),
+      ),
     ),
   );
   simpleDialog(t('message_info'), [h('div', { class: 'info-quote' }, quoteEl({ sender: t('you'), text: replyText(m) })), ...(rows.length ? rows : [h('p', {}, t('no_receipts'))])]);

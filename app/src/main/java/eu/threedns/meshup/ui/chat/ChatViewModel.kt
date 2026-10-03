@@ -327,25 +327,42 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         _linkPreview.value = null
     }
 
-    fun sendImage(uri: Uri, caption: String?, replyTo: String?, quality: MediaQuality, onError: (String) -> Unit) {
+    fun sendImage(uri: Uri, caption: String?, replyTo: String?, quality: MediaQuality, onError: (String) -> Unit, viewOnce: Boolean = false) {
         viewModelScope.launch {
-            runCatching { repo.sendImage(conversationId, uri, caption, replyTo, quality) }
+            runCatching { repo.sendImage(conversationId, uri, caption, replyTo, quality, viewOnce = viewOnce) }
                 .onFailure { onError(Strings.get(R.string.chat_send_image_failed)) }
         }
     }
 
-    /** Foto oder Video in der gewählten Qualität senden. */
-    fun sendMedia(uri: Uri, video: Boolean, quality: MediaQuality, caption: String?, replyTo: String?, onError: (String) -> Unit) {
-        if (!video && quality != MediaQuality.ORIGINAL) {
-            sendImage(uri, caption, replyTo, quality, onError)
+    /**
+     * Foto oder Video in der gewählten Qualität senden. [viewOnce] = „Einmal ansehen“: Fotos gehen dann
+     * immer als Bild in der Nachricht (Original würde zur Datei, die man öffnen und speichern könnte).
+     */
+    fun sendMedia(uri: Uri, video: Boolean, quality: MediaQuality, caption: String?, replyTo: String?, onError: (String) -> Unit, viewOnce: Boolean = false) {
+        if (!video && (quality != MediaQuality.ORIGINAL || viewOnce)) {
+            sendImage(uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, onError, viewOnce)
             return
         }
         runPreparing(onError) {
             if (video) {
-                repo.sendVideo(conversationId, uri, quality, caption, replyTo) { label, p -> _preparing.value = Preparing(label, p) }
+                repo.sendVideo(conversationId, uri, quality, caption, replyTo, viewOnce = viewOnce) { label, p -> _preparing.value = Preparing(label, p) }
             } else {
                 repo.sendFile(conversationId, uri, caption, replyTo) { _preparing.value = Preparing(Strings.get(R.string.chat_preparing), it) }
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- Einmal ansehen
+
+    /** Eingehendes „Einmal ansehen“ öffnen; false = schon geöffnet oder nicht mehr da. */
+    suspend fun openViewOnce(messageId: String): Boolean = repo.openViewOnce(messageId)
+
+    /** Nach dem Ansehen: Medium löschen – auch wenn man den Chat gleich verlässt. */
+    fun closeViewOnce(messageId: String) {
+        c.appScope.launch {
+            // Erst den Player freigeben lassen, dann die Datei löschen.
+            delay(VIEW_ONCE_RELEASE_MS)
+            repo.purgeViewOnce(messageId)
         }
     }
 
@@ -353,10 +370,11 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
      * Mehrere Fotos/Videos als Album: nacheinander in fester Reihenfolge (Zeitstempel Start + Index),
      * damit sie bei allen als ein Raster erscheinen. Läuft weiter, auch wenn man den Chat verlässt.
      */
-    fun sendAlbum(items: List<PendingMedia>, quality: MediaQuality, replyTo: String?, onError: (String) -> Unit) {
+    fun sendAlbum(items: List<PendingMedia>, quality: MediaQuality, replyTo: String?, onError: (String) -> Unit, viewOnce: Boolean = false) {
         if (items.isEmpty()) return
         if (items.size == 1) {
-            items[0].let { sendMedia(it.uri, it.video, quality, it.caption, replyTo, onError) }
+            // „Einmal ansehen“ gibt es nur für ein einzelnes Foto bzw. Video, ohne Bildunterschrift.
+            items[0].let { sendMedia(it.uri, it.video, quality, it.caption.takeIf { !viewOnce }, replyTo, onError, viewOnce) }
             return
         }
         if (prepareJob?.isActive == true) {
@@ -491,8 +509,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         c.engine.sendTyping(recipients(), groupId(), false)
     }
 
-    /** send = false verwirft die Aufnahme. */
-    fun stopRecording(send: Boolean, replyTo: String?) {
+    /** send = false verwirft die Aufnahme; [viewOnce] = „Einmal anhören“. */
+    fun stopRecording(send: Boolean, replyTo: String?, viewOnce: Boolean = false) {
         endRecordingSignal()
         if (!send) {
             c.voiceRecorder.cancel()
@@ -506,7 +524,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             } else {
                 rec.waveform
             }
-            repo.sendVoice(conversationId, rec.file, rec.durationMs, waveform, replyTo)
+            repo.sendVoice(conversationId, rec.file, rec.durationMs, waveform, replyTo, viewOnce)
         }
     }
 
@@ -533,7 +551,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         val index = list.indexOfFirst { it.message.id == messageId }
         if (index <= 0) return
         val next = list[index - 1].message
-        if (next.kind == MessageKind.VOICE && !next.played && !next.outgoing && next.mediaPath != null) {
+        // „Einmal anhören“ nie automatisch – das öffnet nur, wer es antippt.
+        if (next.kind == MessageKind.VOICE && !next.viewOnce && !next.played && !next.outgoing && next.mediaPath != null) {
             c.voicePlayer.toggle(next.id, next.mediaPath, next.mediaDuration)
         }
     }
@@ -656,6 +675,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         private const val PAGE = 150
         private const val RECORDING_SIGNAL_MS = 3_000L
         private const val PIN_CLOCK_MS = 30_000L
+        private const val VIEW_ONCE_RELEASE_MS = 500L
     }
 }
 

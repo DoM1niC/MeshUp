@@ -30,6 +30,13 @@ Prüfsummen.
   hin und zeigt danach die nächste, Lösen über ⋮ bzw. das Menü; Hinweis im Verlauf. In Gruppen
   dürfen Admins immer anpinnen, die anderen je nach Einstellung in der Gruppeninfo (Standard: alle).
   Ältere Versionen ignorieren angepinnte Nachrichten einfach
+- **Einmal ansehen** für Fotos, Videos und Sprachnachrichten: Schalter mit der Eins im Sendedialog
+  bzw. bei der eingerasteten Aufnahme. Der Empfänger sieht nur „Foto“, „Video“ oder
+  „Sprachnachricht“ mit der Eins, öffnet es genau einmal (Bildschirmfotos gesperrt), danach ist das
+  Medium bei ihm gelöscht; der Absender sieht „Geöffnet“ (wie bei WhatsApp nur mit
+  Lesebestätigungen) und kann es selbst nicht mehr öffnen. Weiterleiten, Speichern, Kopieren,
+  Markieren und Anpinnen gehen nicht, in Galerie, Chatliste und Benachrichtigung erscheint nur die
+  Art. Ältere Versionen bekommen statt des Mediums nur den Hinweis, MeshUp zu aktualisieren
 - **Linkvorschau:** der Absender lädt Titel, Beschreibung und Bild der Seite und schickt
   sie mit — Empfänger rufen die Seite nie selbst ab
 - **Selbstlöschende Nachrichten** (24 Stunden, 7 oder 90 Tage) je Chat, Standard für neue Chats
@@ -180,7 +187,8 @@ Prüfsummen.
   aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
   Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Status ansehen und posten,
   Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
-  Nachrichten anpinnen und lösen (Leiste oben im Chat)
+  Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
+  Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht
 - **Anrufe am Computer:** Sprach- und Videoanrufe annehmen und selbst anrufen, Gruppenanrufe
   als Sprach- oder Videoanruf starten (Auswahl, wer angerufen wird) und laufenden beitreten –
   im Gruppen-Video ein Raster mit Kachel je Teilnehmer –, den **Bildschirm teilen** (ganzer

@@ -26,9 +26,12 @@ object Pins {
     /** Längste Dauer, die ein Empfänger annimmt (30 Tage und etwas Spielraum). */
     const val MAX_DURATION_MS = 30 * DAY_MS + HOUR_MS
 
-    /** Was sich anpinnen lässt: was jemand geschrieben oder geschickt hat – keine Hinweise, keine Anrufe, nichts Gelöschtes. */
+    /**
+     * Was sich anpinnen lässt: was jemand geschrieben oder geschickt hat – keine Hinweise, keine
+     * Anrufe, nichts Gelöschtes und keine „Einmal ansehen“-Medien.
+     */
     fun canPin(m: MessageEntity): Boolean =
-        !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL
+        !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL && !ChatRepository.isViewOnce(m)
 
     /**
      * Darf jemand anpinnen bzw. lösen? Im Einzelchat beide; in Gruppen die Mitglieder – ist die

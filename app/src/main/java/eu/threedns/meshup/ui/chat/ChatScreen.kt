@@ -277,6 +277,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var recordMode by remember { mutableStateOf(RecordMode.IDLE) }
+    // Eingerastete Aufnahme als „Einmal anhören“ senden.
+    var voiceViewOnce by remember { mutableStateOf(false) }
+    // Gerade geöffnetes „Einmal ansehen“ (Stand vor dem Öffnen, mit Medium).
+    var viewOnceOpen by remember { mutableStateOf<eu.threedns.meshup.data.db.MessageEntity?>(null) }
     // Ausgewählte Fotos/Videos vor dem Senden (mehrere = Album); null = Dialog zu.
     var pendingMedia by remember { mutableStateOf<List<PendingMedia>?>(null) }
     var deleteDialog by remember { mutableStateOf(false) }
@@ -562,7 +566,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         IconButton(onClick = { deleteDialog = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.chat_delete)) }
                         val savable = selected.filter { r ->
                             val m = r.message
-                            !m.deleted && when (m.kind) {
+                            !m.deleted && !eu.threedns.meshup.data.ChatRepository.isViewOnce(m) && when (m.kind) {
                                 MessageKind.IMAGE, MessageKind.VOICE -> m.mediaPath != null
                                 MessageKind.FILE -> m.fileId?.let { fileStates[it] }?.let { it.complete || it.own } == true
                                 else -> false
@@ -898,6 +902,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 ?.let { member -> { nav.open(ContactInfo(member.memberKey)) } },
                                             onVote = { choices -> if (selection.isEmpty()) vm.vote(m.id, choices) },
                                             onPollDetails = { if (selection.isEmpty()) pollDetailsFor = m.id },
+                                            onViewOnce = {
+                                                when {
+                                                    selection.isNotEmpty() -> toggle()
+                                                    m.outgoing -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.vo_own)) }
+                                                    else -> scope.launch {
+                                                        if (vm.openViewOnce(m.id)) {
+                                                            viewOnceOpen = m
+                                                        } else {
+                                                            snackbar.showSnackbar(Strings.get(R.string.vo_already_opened))
+                                                        }
+                                                    }
+                                                }
+                                            },
                                         ),
                                     )
                                 }
@@ -1000,14 +1017,18 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         onInputTap = { emojiPanel = false },
                         editing = editing != null,
                         focusRequester = inputFocus,
+                        voiceViewOnce = voiceViewOnce,
+                        onVoiceViewOnce = { voiceViewOnce = it },
                         record = RecordCallbacks(
                             onStart = {
+                                voiceViewOnce = false
                                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                                     false
                                 } else if (vm.startRecording(onLimit = {
-                                        vm.stopRecording(send = true, replyTo = replyTo?.message?.id)
+                                        vm.stopRecording(send = true, replyTo = replyTo?.message?.id, viewOnce = voiceViewOnce)
                                         recordMode = RecordMode.IDLE
+                                        voiceViewOnce = false
                                         replyTo = null
                                     })
                                 ) {
@@ -1021,11 +1042,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             onCancel = {
                                 vm.stopRecording(send = false, replyTo = null)
                                 recordMode = RecordMode.IDLE
+                                voiceViewOnce = false
                             },
                             onSend = {
                                 val tooShort = recElapsed < 700
-                                vm.stopRecording(send = true, replyTo = replyTo?.message?.id)
+                                vm.stopRecording(send = true, replyTo = replyTo?.message?.id, viewOnce = voiceViewOnce && recordMode == RecordMode.LOCKED)
                                 recordMode = RecordMode.IDLE
+                                voiceViewOnce = false
                                 if (tooShort) {
                                     scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_hold_to_record)) }
                                 } else {
@@ -1127,14 +1150,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 )
             },
             onDismiss = { pendingMedia = null },
-            onSend = { items, quality ->
+            onSend = { items, quality, viewOnce ->
                 when {
                     anonymousName != null && items.any { it.video } ->
                         scope.launch { snackbar.showSnackbar(Strings.get(R.string.album_anonymous_videos)) }
-                    anonymousName != null && quality == MediaQuality.ORIGINAL ->
+                    anonymousName != null && quality == MediaQuality.ORIGINAL && !viewOnce ->
                         scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
                     else -> {
-                        vm.sendAlbum(items, quality, replyTo?.message?.id) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+                        vm.sendAlbum(items, quality, replyTo?.message?.id, { msg -> scope.launch { snackbar.showSnackbar(msg) } }, viewOnce)
                         replyTo = null
                     }
                 }
@@ -1273,6 +1296,22 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
 
     infoFor?.let { row -> MessageInfoDialog(vm, row) { infoFor = null } }
+
+    viewOnceOpen?.let { msg ->
+        ViewOnceViewer(
+            message = msg,
+            title = if (isGroup) messages.firstOrNull { it.message.id == msg.id }?.senderName ?: header.title else header.title,
+            file = msg.fileId?.let { fileStates[it] },
+            onClose = {
+                viewOnceOpen = null
+                vm.closeViewOnce(msg.id)
+            },
+        )
+    }
+    // Chat verlassen, während „Einmal ansehen“ offen ist: trotzdem löschen.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { viewOnceOpen?.let { vm.closeViewOnce(it.id) } }
+    }
 
     pinDialogFor?.let { id ->
         PinDurationDialog(
@@ -1438,6 +1477,8 @@ private fun MessageInfoDialog(vm: ChatViewModel, row: MessageRow, onDismiss: () 
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 when {
+                                    // „Einmal ansehen“: geöffnet heißt auch gelesen.
+                                    r.openedAt != null -> stringResource(R.string.vo_info_opened, Format.fullDateTime(r.openedAt))
                                     r.readAt != null -> stringResource(R.string.chat_info_read, Format.fullDateTime(r.readAt))
                                     r.deliveredAt != null -> stringResource(R.string.chat_info_delivered, Format.fullDateTime(r.deliveredAt))
                                     r.sentAt != null -> stringResource(R.string.chat_info_in_transit, Format.fullDateTime(r.sentAt))

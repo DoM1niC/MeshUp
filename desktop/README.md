@@ -27,6 +27,8 @@ Was geht:
   das Menü ⋮, die eines Chats in der Chatinfo – ein Klick springt zur Nachricht
 - **Angepinnte Nachrichten:** Leiste oben im Chat (Klick springt hin, × löst), anpinnen für
   24 Stunden, 7 oder 30 Tage und lösen im Nachrichtenmenü – erlaubt ist, was das Handy erlaubt
+- **Einmal ansehen:** nur ein Platzhalter („Foto“ mit der Eins, „Auf dem Handy öffnen“ bzw.
+  „Geöffnet“); das Handy liefert solche Medien gar nicht erst an den Computer aus
 - Neuer Chat mit Kontakten, **neue Gruppe**
 - **Status:** ansehen und beantworten, eigene Text- und Fotostatus posten, Aufrufe sehen
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im

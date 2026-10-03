@@ -16,6 +16,7 @@ import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.SettingsRepository
+import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.choiceSet
 import eu.threedns.meshup.data.db.AppDatabase
@@ -352,6 +353,11 @@ internal class DesktopApi(
         val text = when {
             row.lastKind == null -> return null
             row.lastDeleted == true -> Strings.get(if (row.lastOutgoing == true) R.string.desktop_deleted_own else R.string.desktop_deleted)
+            row.lastViewOnce == true -> when (row.lastKind) {
+                MessageKind.VOICE -> "🎤 " + Strings.get(R.string.vo_preview_voice)
+                MessageKind.FILE -> "🎬 " + Strings.get(R.string.vo_preview_video)
+                else -> "📷 " + Strings.get(R.string.vo_preview_photo)
+            }
             row.lastKind == MessageKind.IMAGE -> "📷 " + (row.lastText ?: Strings.get(R.string.data_photo))
             row.lastKind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.data_voice_message)
             row.lastKind == MessageKind.FILE -> "📎 " + (row.lastText ?: row.lastFileName ?: Strings.get(R.string.data_file))
@@ -478,7 +484,9 @@ internal class DesktopApi(
             group -> row.senderName ?: ChatRepository.fallbackName(m.senderKey)
             else -> peerName ?: row.senderName ?: ChatRepository.fallbackName(m.senderKey)
         }
-        val file = m.fileId?.let { files[it] }
+        // „Einmal ansehen“: Der Computer bekommt nie das Medium, nur Art und Zustand („Auf dem Handy öffnen“).
+        val viewOnce = ViewOnce.kindOf(m)
+        val file = m.fileId?.let { files[it] }?.takeIf { viewOnce == null }
         return obj(
             "id" to m.id,
             "outgoing" to m.outgoing,
@@ -492,8 +500,9 @@ internal class DesktopApi(
             "edited" to (m.editedAt > 0),
             "forwarded" to m.forwarded,
             "system" to (m.kind == MessageKind.SYSTEM),
-            "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
-            "voice" to if (m.kind == MessageKind.VOICE) {
+            "viewOnce" to viewOnce?.let { obj("kind" to it.name.lowercase(Locale.ROOT), "opened" to (m.viewedAt > 0), "ms" to m.mediaDuration) },
+            "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null && viewOnce == null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
+            "voice" to if (m.kind == MessageKind.VOICE && viewOnce == null) {
                 obj("ms" to m.mediaDuration, "waveform" to m.waveform?.let(::b64), "played" to m.played)
             } else {
                 null
@@ -547,7 +556,7 @@ internal class DesktopApi(
             "canPin" to pins.canPin,
             "canEdit" to ChatRepository.canEdit(m, now),
             "canRevoke" to (m.outgoing && !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL),
-            "forwardable" to (!m.deleted && m.kind in FORWARDABLE),
+            "forwardable" to ChatRepository.isForwardable(m),
             "reactions" to JsonArray(
                 reactions.groupBy { it.emoji }.map { (emoji, list) ->
                     obj("emoji" to emoji, "count" to list.size, "mine" to list.any { repo.identities.isMine(it.reactorKey) })
@@ -624,6 +633,7 @@ internal class DesktopApi(
 
     private suspend fun messageMedia(request: JsonObject): JsonObject {
         val m = repo.getMessage(messageOf(request)) ?: fail(R.string.desktop_error_message_not_found)
+        if (ChatRepository.isViewOnce(m)) fail(R.string.vo_desktop_phone_only)
         return when {
             request.bool("link") == true -> media(m.linkImagePath, "image/jpeg")
             request.bool("map") == true -> mapPreview(m, request.int("w"), request.int("h"))
@@ -801,6 +811,7 @@ internal class DesktopApi(
                 "sent" to r.sentAt,
                 "delivered" to r.deliveredAt,
                 "read" to r.readAt,
+                "opened" to r.openedAt,
             )
         }
         return obj("time" to m.timestamp, "sentAt" to m.sentAt, "edited" to m.editedAt, "receipts" to JsonArray(receipts))
@@ -957,7 +968,11 @@ internal class DesktopApi(
     // ---------------------------------------------------------------- Dateien
 
     private suspend fun fileOf(request: JsonObject): String {
-        request.str("message")?.let { id -> return repo.getMessage(id)?.fileId ?: fail(R.string.desktop_error_file_missing) }
+        request.str("message")?.let { id ->
+            val m = repo.getMessage(id) ?: fail(R.string.desktop_error_file_missing)
+            if (ChatRepository.isViewOnce(m)) fail(R.string.vo_desktop_phone_only)
+            return m.fileId ?: fail(R.string.desktop_error_file_missing)
+        }
         request.str("story")?.let { id -> return stories.get(id)?.fileId ?: fail(R.string.desktop_error_file_missing) }
         fail(R.string.desktop_error_message_missing)
     }
@@ -1101,7 +1116,6 @@ internal class DesktopApi(
         private const val STORY_MAX_SIDE = 2048
         private val KEY = Regex("^[0-9a-f]{64}$")
         private val UPLOAD_ID = Regex("^[0-9A-Za-z-]{8,64}$")
-        private val FORWARDABLE = setOf(MessageKind.TEXT, MessageKind.IMAGE, MessageKind.VOICE, MessageKind.FILE, MessageKind.LOCATION)
 
         /** Fehler für den Computer; dessen Oberfläche zeigt den Text an. */
         fun fail(@StringRes message: Int): Nothing = throw IllegalStateException(Strings.get(message))

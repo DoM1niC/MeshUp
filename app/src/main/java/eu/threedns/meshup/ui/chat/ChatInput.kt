@@ -84,6 +84,8 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import eu.threedns.meshup.R
 
 enum class RecordMode { IDLE, HOLDING, LOCKED }
@@ -121,9 +123,14 @@ fun ChatInputBar(
     /** Eine eigene Nachricht wird bearbeitet: Häkchen statt Senden, keine Anhänge, keine Aufnahme. */
     editing: Boolean = false,
     focusRequester: FocusRequester? = null,
+    /** Eingerastete Aufnahme als „Einmal anhören“ senden (Schalter mit der Eins). */
+    voiceViewOnce: Boolean = false,
+    onVoiceViewOnce: ((Boolean) -> Unit)? = null,
 ) {
     val colors = MeshTheme.chat
     val text = field.text
+    val toggleOn = stringResource(R.string.vo_toggle_on)
+    val toggleOff = stringResource(R.string.vo_toggle_off)
     val interaction = remember { MutableInteractionSource() }
     val currentOnInputTap by rememberUpdatedState(onInputTap)
     LaunchedEffect(interaction) {
@@ -223,7 +230,28 @@ fun ChatInputBar(
                                 .weight(1f)
                                 .height(28.dp),
                         )
-                        Spacer(Modifier.width(16.dp))
+                        if (onVoiceViewOnce != null) {
+                            // „Einmal anhören“: an = gefüllte Eins in der Akzentfarbe.
+                            IconButton(onClick = { onVoiceViewOnce(!voiceViewOnce) }) {
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .background(if (voiceViewOnce) colors.unreadBadge else Color.Transparent, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ViewOnceIcon(
+                                        opened = false,
+                                        size = 26.dp,
+                                        tint = if (voiceViewOnce) colors.onUnreadBadge else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.semantics {
+                                            contentDescription = if (voiceViewOnce) toggleOn else toggleOff
+                                        },
+                                    )
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.width(16.dp))
+                        }
                     }
                 }
             }

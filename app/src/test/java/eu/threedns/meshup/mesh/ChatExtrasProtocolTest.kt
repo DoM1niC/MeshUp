@@ -2,21 +2,24 @@
 
 package eu.threedns.meshup.mesh
 
+import eu.threedns.meshup.data.ResourceTexts
+import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.GroupMember
 import eu.threedns.meshup.mesh.protocol.Payload
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.Cbor
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * So sah das Protokoll vor den Chat-Extras aus (Auszug, gleiche Namen auf dem Draht): ohne „pin“,
- * Gruppenstand ohne pinAdminsOnly. Damit lässt sich prüfen, wie ältere Versionen die neuen
- * Umschläge lesen – und wie neue die der älteren.
+ * So sah das Protokoll vor den Chat-Extras aus (Auszug, gleiche Namen auf dem Draht): ohne „pin“
+ * und „opened“, Nachricht ohne viewOnce, Gruppenstand ohne pinAdminsOnly. Damit lässt sich prüfen,
+ * wie ältere Versionen die neuen Umschläge lesen – und wie neue die der älteren.
  */
 @Serializable
 private sealed class OldPayload {
@@ -65,6 +68,27 @@ class ChatExtrasProtocolTest {
         // Nachrichten danach lesen sie wie immer.
         val message = decodeAsOld(Codec.encodePayload(Payload.Message(id = "m2", sentAt = 2, text = "Hallo")))
         assertEquals("Hallo", (message as OldPayload.Message).text)
+    }
+
+    @Test
+    fun olderVersionsSeeOnlyTheNoticeOfAViewOnceMessage() {
+        val plain = Payload.Message(id = "m3", sentAt = 3, image = byteArrayOf(1, 2, 3), imageWidth = 10, imageHeight = 10)
+        val wire = ViewOnce.wrap(plain, ViewOnce.Kind.PHOTO, ResourceTexts.GERMAN)
+        val old = decodeAsOld(Codec.encodePayload(wire)) as OldPayload.Message
+        // Die Nachricht kommt an (wird nicht verschluckt) – als Hinweis, das Foto selbst sehen sie nie.
+        assertEquals(wire.text, old.text)
+        assertNull(old.image)
+        assertNull(old.audio)
+        // Neue Versionen lesen das Medium.
+        val decoded = Codec.decodePayload(Codec.encodePayload(wire)) as Payload.Message
+        assertArrayEquals(byteArrayOf(1, 2, 3), ViewOnce.unwrap(decoded)!!.image)
+    }
+
+    @Test
+    fun openedRoundTripAndOlderVersionsRejectIt() {
+        val opened = Payload.Opened(ids = listOf("m3"), at = 9)
+        assertEquals(opened, Codec.decodePayload(Codec.encodePayload(opened)))
+        assertTrue(runCatching { decodeAsOld(Codec.encodePayload(opened)) }.isFailure)
     }
 
     @Test

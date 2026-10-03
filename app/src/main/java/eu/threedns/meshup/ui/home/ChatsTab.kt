@@ -373,6 +373,18 @@ private fun Preview(row: ChatListRow) {
     if (isGroup && row.lastOutgoing == false && row.lastKind != MessageKind.SYSTEM && row.lastSenderName != null) {
         Text("${row.lastSenderName}: ", color = variant, style = style, maxLines = 1)
     }
+    // „Einmal ansehen“: Eins-Symbol und nur die Art – nie Bildunterschrift oder Dateiname.
+    if (row.lastViewOnce == true && row.lastDeleted != true) {
+        val kind = when (row.lastKind) {
+            MessageKind.VOICE -> eu.threedns.meshup.data.ViewOnce.Kind.VOICE
+            MessageKind.FILE -> eu.threedns.meshup.data.ViewOnce.Kind.VIDEO
+            else -> eu.threedns.meshup.data.ViewOnce.Kind.PHOTO
+        }
+        eu.threedns.meshup.ui.chat.ViewOnceIcon(opened = false, size = 16.dp, tint = variant)
+        Spacer(Modifier.width(4.dp))
+        Text(eu.threedns.meshup.ui.chat.viewOnceLabel(kind), color = variant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        return
+    }
     val icon = when {
         row.lastDeleted == true -> null
         row.lastKind == MessageKind.IMAGE -> Icons.Filled.Photo

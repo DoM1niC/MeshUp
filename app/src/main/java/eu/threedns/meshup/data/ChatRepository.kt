@@ -278,6 +278,7 @@ class ChatRepository(
         )
     }
 
+    /** Foto senden; [viewOnce] = „Einmal ansehen“ (ohne Bildunterschrift, nie im Album, ohne Kameradaten). */
     suspend fun sendImage(
         conversationId: String,
         uri: Uri,
@@ -286,10 +287,12 @@ class ChatRepository(
         quality: MediaQuality = MediaQuality.MEDIUM,
         album: AlbumInfo? = null,
         timestamp: Long? = null,
+        viewOnce: Boolean = false,
     ): String? {
-        // Als Pseudonym keine Kameradaten mitschicken — sie könnten das Gerät verraten.
+        // Als Pseudonym keine Kameradaten mitschicken — sie könnten das Gerät verraten. Bei „Einmal
+        // ansehen“ auch nicht: Ort und Gerät sollen nicht länger leben als das Foto selbst.
         val anonymous = conversations.get(conversationId)?.selfKey != null
-        val image = withContext(Dispatchers.IO) { media.encodeForMessage(uri, quality, keepExif = !anonymous) }
+        val image = withContext(Dispatchers.IO) { media.encodeForMessage(uri, quality, keepExif = !anonymous && !viewOnce) }
         val attachment = Attachment(
             kind = MessageKind.IMAGE,
             bytes = image.bytes,
@@ -299,24 +302,32 @@ class ChatRepository(
         return sendMessage(
             conversationId,
             MessageKind.IMAGE,
-            caption?.trim()?.ifBlank { null }?.take(MAX_TEXT),
+            caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)?.takeIf { !viewOnce },
             attachment,
             replyTo,
-            Extras(album = album, timestamp = timestamp),
+            Extras(album = album.takeIf { !viewOnce }, timestamp = timestamp, viewOnce = viewOnce),
         )
     }
 
-    /** Sprachnachricht aus einer fertigen Aufnahme; die Datei wird übernommen. */
-    suspend fun sendVoice(conversationId: String, recording: File, durationMs: Int, waveform: ByteArray, replyTo: String? = null): String? {
+    /** Sprachnachricht aus einer fertigen Aufnahme; die Datei wird übernommen. [viewOnce] = „Einmal anhören“. */
+    suspend fun sendVoice(
+        conversationId: String,
+        recording: File,
+        durationMs: Int,
+        waveform: ByteArray,
+        replyTo: String? = null,
+        viewOnce: Boolean = false,
+    ): String? {
         val bytes = withContext(Dispatchers.IO) { recording.readBytes().also { recording.delete() } }
         if (bytes.isEmpty() || bytes.size > MediaFiles.MAX_VOICE_BYTES) return null
         val attachment = Attachment(
             kind = MessageKind.VOICE,
             bytes = bytes,
             durationMs = durationMs,
-            waveform = waveform,
+            // Ohne Wellenform: Sie verriete vorab etwas über den Inhalt und bliebe stehen.
+            waveform = waveform.takeIf { !viewOnce },
         )
-        return sendMessage(conversationId, MessageKind.VOICE, null, attachment, replyTo)
+        return sendMessage(conversationId, MessageKind.VOICE, null, attachment, replyTo, Extras(viewOnce = viewOnce))
     }
 
     /**
@@ -332,6 +343,7 @@ class ChatRepository(
         mimeOverride: String? = null,
         album: AlbumInfo? = null,
         timestamp: Long? = null,
+        viewOnce: Boolean = false,
         onProgress: (Float) -> Unit = {},
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
@@ -344,13 +356,24 @@ class ChatRepository(
         val video = if (mime.startsWith("video/")) withContext(Dispatchers.IO) { compressor.probe(uri) } else null
         val input = withContext(Dispatchers.IO) { compressor.open(uri) } ?: return null
         val offer = transfers().prepareOutgoing(input, name, mime, size, id, onProgress).copy(
-            thumbnail = thumb?.first,
+            // „Einmal ansehen“: kein Vorschaubild – weder beim Empfänger noch hier.
+            thumbnail = thumb?.first?.takeIf { !viewOnce },
             width = video?.width ?: thumb?.second?.first ?: 0,
             height = video?.height ?: thumb?.second?.second ?: 0,
             durationMs = video?.durationMs?.toInt() ?: 0,
         )
-        val thumbPath = thumb?.first?.let { media.saveThumbnail(id, it) }
-        return sendFileMessage(conv, id, offer, caption?.trim()?.ifBlank { null }, thumbPath, replyTo, album = album, timestamp = timestamp)
+        val thumbPath = thumb?.first?.takeIf { !viewOnce }?.let { media.saveThumbnail(id, it) }
+        return sendFileMessage(
+            conv,
+            id,
+            offer,
+            caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce },
+            thumbPath,
+            replyTo,
+            album = album.takeIf { !viewOnce },
+            timestamp = timestamp,
+            viewOnce = viewOnce,
+        )
     }
 
     /**
@@ -381,13 +404,14 @@ class ChatRepository(
         replyTo: String? = null,
         album: AlbumInfo? = null,
         timestamp: Long? = null,
+        viewOnce: Boolean = false,
         onProgress: (String, Float) -> Unit = { _, _ -> },
     ): String? {
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) }
         val plan = info?.let { VideoPresets.plan(it, quality) }
         val preparing = Strings.get(R.string.data_progress_preparing)
         if (info == null || plan == null || !plan.transcode) {
-            return sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp) { onProgress(preparing, it) }
+            return sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp, viewOnce = viewOnce) { onProgress(preparing, it) }
         }
         val compressing = Strings.get(R.string.data_progress_compressing_video)
         val compressed = try {
@@ -404,7 +428,7 @@ class ChatRepository(
                 // Das Gerät kann das Format weder per Hardware noch per Software umkodieren: Original senden.
                 android.util.Log.w("ChatRepository", "Komprimieren fehlgeschlagen, sende Original", e)
                 val original = Strings.get(R.string.data_progress_compress_failed)
-                return sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp) { onProgress(original, it) }
+                return sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp, viewOnce = viewOnce) { onProgress(original, it) }
             }
         }
         try {
@@ -418,6 +442,7 @@ class ChatRepository(
                 mimeOverride = "video/mp4",
                 album = album,
                 timestamp = timestamp,
+                viewOnce = viewOnce,
             ) { onProgress(preparing, it) }
         } finally {
             compressed.delete()
@@ -434,6 +459,7 @@ class ChatRepository(
         forwarded: Boolean = false,
         album: AlbumInfo? = null,
         timestamp: Long? = null,
+        viewOnce: Boolean = false,
     ): String {
         val now = System.currentTimeMillis()
         val recipients = recipientsOf(conv)
@@ -458,12 +484,13 @@ class ChatRepository(
             expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
+            viewOnce = viewOnce,
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
             conversations.setLast(conv.id, id, now)
         }
-        val payload = Payload.Message(
+        val plain = Payload.Message(
             id = id,
             sentAt = now,
             groupId = conv.id.takeIf { conv.type == ConversationType.GROUP },
@@ -474,6 +501,7 @@ class ChatRepository(
             expiresInMs = conv.disappearingMs,
             album = album,
         )
+        val payload = if (viewOnce) ViewOnce.wrap(plain, ViewOnce.Kind.VIDEO) else plain
         val sender = senderOf(conv) ?: return id
         val all = mutableListOf<String>()
         val rows = recipients.map { r ->
@@ -506,6 +534,8 @@ class ChatRepository(
         val album: AlbumInfo? = null,
         /** Feste Zeit (Album-Reihenfolge); null = jetzt. */
         val timestamp: Long? = null,
+        /** „Einmal ansehen“ (Foto oder Sprachnachricht). */
+        val viewOnce: Boolean = false,
     )
 
     private suspend fun sendMessage(
@@ -558,6 +588,7 @@ class ChatRepository(
             storyId = extras.storyId,
             albumId = extras.album?.id,
             albumIndex = extras.album?.index ?: 0,
+            viewOnce = extras.viewOnce && (kind == MessageKind.IMAGE || kind == MessageKind.VOICE),
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -580,6 +611,12 @@ class ChatRepository(
     }
 
     private fun payloadFor(m: MessageEntity, conv: ConversationEntity, bytes: ByteArray?, poll: PollInfo? = null): Payload.Message {
+        val plain = plainPayloadFor(m, conv, bytes, poll)
+        // „Einmal ansehen“: das Medium in ein eigenes Feld, für ältere Versionen nur ein Hinweis.
+        return ViewOnce.kindOf(m)?.let { ViewOnce.wrap(plain, it) } ?: plain
+    }
+
+    private fun plainPayloadFor(m: MessageEntity, conv: ConversationEntity, bytes: ByteArray?, poll: PollInfo?): Payload.Message {
         val voice = m.kind == MessageKind.VOICE
         return Payload.Message(
             id = m.id,
@@ -749,7 +786,7 @@ class ChatRepository(
 
     /** Medium einer Nachricht in der Galerie, unter „Recordings" oder in „Download" ablegen. Liefert den Ordner. */
     suspend fun saveMedia(messageId: String): String? = withContext(Dispatchers.IO) {
-        val m = messages.get(messageId) ?: return@withContext null
+        val m = messages.get(messageId)?.takeIf { !isViewOnce(it) } ?: return@withContext null
         val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date(m.timestamp))
         when (m.kind) {
             MessageKind.IMAGE -> m.mediaPath?.let { path ->
@@ -805,6 +842,56 @@ class ChatRepository(
     suspend fun setStarred(ids: Collection<String>, starred: Boolean) {
         val targets = messages.getMany(ids.distinct()).filter { !starred || canStar(it) }.map { it.id }
         if (targets.isNotEmpty()) messages.setStarred(targets, if (starred) System.currentTimeMillis() else 0)
+    }
+
+    // ---------------------------------------------------------------- Einmal ansehen
+
+    /**
+     * Eingehendes „Einmal ansehen“ öffnen: gilt ab jetzt als geöffnet, und der Absender erfährt es
+     * (nur mit Lesebestätigungen, wie bei WhatsApp). false = schon geöffnet, eigenes oder nicht mehr
+     * da – dann wird nichts gezeigt. Das Medium löscht [purgeViewOnce] nach dem Schließen.
+     */
+    suspend fun openViewOnce(messageId: String): Boolean {
+        val m = messages.get(messageId) ?: return false
+        if (!isViewOnce(m) || m.outgoing || m.deleted || m.viewedAt > 0 || (m.mediaPath == null && m.fileId == null)) return false
+        val now = System.currentTimeMillis()
+        if (messages.markViewed(m.id, now) == 0) return false
+        if (!settings.settings.value.readReceipts || m.senderKey.isEmpty() || contacts.get(m.senderKey)?.blocked == true) return true
+        val conv = conversations.get(m.conversationId) ?: return true
+        val me = senderOf(conv) ?: return true
+        // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — der Absender kennt nur die ID.
+        val id = outbox.seal(m.senderKey, Payload.Opened(listOf(m.id.substringBefore('~')), now), sender = me)
+        outbox.announce(listOf(id))
+        return true
+    }
+
+    /** Medium einer „Einmal ansehen“-Nachricht löschen: nach dem Ansehen bzw. wenn es niemand mehr braucht. */
+    suspend fun purgeViewOnce(messageId: String) {
+        val m = messages.get(messageId)?.takeIf { isViewOnce(it) } ?: return
+        media.delete(m.mediaPath)
+        messages.clearViewOnceMedia(m.id)
+        // Erst jetzt zeigt keine Nachricht mehr auf die Datei – dann verschwinden auch ihre Blöcke.
+        m.fileId?.let { deleteUnreferencedFiles(listOf(it)) }
+    }
+
+    /** Beim Start: Was beim Ansehen liegen geblieben ist (App währenddessen beendet), jetzt löschen. */
+    suspend fun purgeOpenedViewOnce() {
+        messages.openedViewOnceWithMedia().forEach { purgeViewOnce(it.id) }
+    }
+
+    /** Regelmäßig: eigene „Einmal ansehen“ nach [ViewOnce.KEEP_OWN_MS] auch beim Absender löschen. */
+    suspend fun sweepViewOnce(now: Long = System.currentTimeMillis()) {
+        messages.staleOwnViewOnce(now - ViewOnce.KEEP_OWN_MS).forEach { purgeViewOnce(it.id) }
+    }
+
+    /** Ausgehend: Haben es alle Empfänger geöffnet, steht „Geöffnet“ dran – und das Medium ist auch hier weg. */
+    suspend fun refreshOpened(messageId: String) {
+        val m = messages.get(messageId)?.takeIf { isViewOnce(it) && it.outgoing } ?: return
+        val rows = receipts.forMessage(m.id)
+        val opened = rows.mapNotNull { it.openedAt }
+        if (rows.isEmpty() || opened.size < rows.size) return
+        messages.markViewed(m.id, opened.max())
+        purgeViewOnce(m.id)
     }
 
     // ---------------------------------------------------------------- Angepinnte Nachrichten
@@ -1053,6 +1140,8 @@ class ChatRepository(
     suspend fun retry(messageId: String) {
         val m = messages.get(messageId) ?: return
         if (!m.outgoing || m.deleted || m.kind == MessageKind.CALL || m.kind == MessageKind.SYSTEM || m.kind == MessageKind.FILE) return
+        // „Einmal ansehen“, dessen Medium schon gelöscht ist, lässt sich nicht mehr senden.
+        if (isViewOnce(m) && m.mediaPath == null) return
         val conv = conversations.get(m.conversationId) ?: return
         val payload = payloadFor(m, conv, media.read(m.mediaPath), polls.get(m.id)?.toInfo())
         envelopes.deleteOwnForMessages(listOf(m.id))
@@ -1490,16 +1579,23 @@ class ChatRepository(
 
         private val FORWARDABLE = setOf(MessageKind.TEXT, MessageKind.IMAGE, MessageKind.VOICE, MessageKind.FILE, MessageKind.LOCATION)
 
-        fun isForwardable(m: MessageEntity) = !m.deleted && m.kind in FORWARDABLE
+        /**
+         * „Einmal ansehen“ (siehe [ViewOnce]): Solche Nachrichten verlassen die App nie – kein
+         * Weiterleiten, Speichern, Kopieren oder Teilen, und auch sonst nichts, was das Medium
+         * außerhalb des einmaligen Ansehens zeigt. Wer Nachrichten aus MeshUp hinausgibt, prüft das hier.
+         */
+        fun isViewOnce(m: MessageEntity): Boolean = m.viewOnce
 
-        /** Markieren geht bei allem, was jemand geschrieben oder geschickt hat – nicht bei Hinweisen und Anrufen. */
-        fun canStar(m: MessageEntity) = !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL
+        fun isForwardable(m: MessageEntity) = !m.deleted && m.kind in FORWARDABLE && !isViewOnce(m)
+
+        /** Markieren geht bei allem, was jemand geschrieben oder geschickt hat – nicht bei Hinweisen, Anrufen und „Einmal ansehen“. */
+        fun canStar(m: MessageEntity) = !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL && !isViewOnce(m)
 
         /** Wie bei WhatsApp: eigene Texte und Bildunterschriften, bis 15 Minuten nach dem Senden. */
         const val EDIT_WINDOW_MS = 15 * 60_000L
 
         fun canEdit(m: MessageEntity, now: Long = System.currentTimeMillis()) =
-            m.outgoing && !m.deleted && (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE) &&
+            m.outgoing && !m.deleted && !isViewOnce(m) && (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE) &&
                 now - m.timestamp in 0..EDIT_WINDOW_MS
 
         fun fallbackName(key: String) = "~" + key.take(8)

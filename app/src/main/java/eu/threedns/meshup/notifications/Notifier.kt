@@ -192,15 +192,20 @@ class Notifier(
             style.addMessage(lastText, lastTime, person(conv.peerKey ?: conv.id))
         }
         for (m in unread) {
-            val text = when (m.kind) {
-                MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
-                MessageKind.VOICE -> "🎤 " + Strings.get(R.string.notif_voice_message_duration, formatDuration(m.mediaDuration / 1000))
-                MessageKind.FILE -> {
+            val viewOnce = eu.threedns.meshup.data.ViewOnce.kindOf(m)
+            val text = when {
+                // „Einmal ansehen“: nur die Art, kein Dateiname.
+                viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.PHOTO -> "📷 " + Strings.get(R.string.vo_preview_photo)
+                viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VIDEO -> "🎬 " + Strings.get(R.string.vo_preview_video)
+                viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VOICE -> "🎤 " + Strings.get(R.string.vo_preview_voice)
+                m.kind == MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
+                m.kind == MessageKind.VOICE -> "🎤 " + Strings.get(R.string.notif_voice_message_duration, formatDuration(m.mediaDuration / 1000))
+                m.kind == MessageKind.FILE -> {
                     val f = m.fileId?.let { db.files().get(it) }
                     (if (f?.mime?.startsWith("video/") == true) "🎬 " else "📎 ") + (m.text ?: f?.name ?: Strings.get(R.string.data_file))
                 }
-                MessageKind.LOCATION -> "📍 " + Strings.get(if (m.liveUntil > 0) R.string.data_live_location else R.string.data_location)
-                MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
+                m.kind == MessageKind.LOCATION -> "📍 " + Strings.get(if (m.liveUntil > 0) R.string.data_live_location else R.string.data_location)
+                m.kind == MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
                 else -> m.text ?: ""
             }
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).

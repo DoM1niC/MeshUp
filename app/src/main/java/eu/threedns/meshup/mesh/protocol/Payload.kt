@@ -39,6 +39,12 @@ sealed class Payload {
         val storyId: String? = null,
         /** Teil eines Albums (mehrere Fotos/Videos auf einmal). */
         val album: AlbumInfo? = null,
+        /**
+         * „Einmal ansehen“: Foto, Video oder Sprachnachricht stecken hier statt in [image], [file]
+         * bzw. [audio]. Ältere Versionen kennen das Feld nicht und zeigen nur den Hinweis aus [text] –
+         * das Medium selbst bekommen sie nie zu sehen (sonst bliebe es bei ihnen dauerhaft).
+         */
+        val viewOnce: ViewOnceMedia? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -200,7 +206,29 @@ sealed class Payload {
     @Serializable
     @SerialName("pin")
     data class Pin(val messageId: String, val durationMs: Long, val groupId: String? = null, val at: Long) : Payload()
+
+    /**
+     * „Einmal ansehen“ geöffnet – an den Absender, nur mit Lesebestätigungen (wie bei WhatsApp).
+     * Ältere Versionen kennen den Typ nicht und verwerfen ihn.
+     */
+    @Serializable
+    @SerialName("opened")
+    data class Opened(val ids: List<String>, val at: Long) : Payload()
 }
+
+/** Medium einer „Einmal ansehen“-Nachricht: genau eins von Foto, Sprachnachricht oder Video (Manifest ohne Vorschaubild). */
+@Serializable
+data class ViewOnceMedia(
+    /** Foto (JPEG). */
+    val image: ByteArray? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+    /** Sprachnachricht (Opus in Ogg). */
+    val audio: ByteArray? = null,
+    val audioDurationMs: Int = 0,
+    /** Video: nur das Manifest, die Blöcke kommen P2P. */
+    val file: FileOffer? = null,
+)
 
 @Serializable
 data class LinkPreviewInfo(

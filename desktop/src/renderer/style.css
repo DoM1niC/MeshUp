@@ -4582,3 +4582,54 @@ body.has-call-bar #root {
   height: 18px;
   margin: 0;
 }
+
+/* ------------------------------------------------------------ Chat-Extras: Einmal ansehen */
+
+.view-once {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 220px;
+  padding: 4px 4px 2px 2px;
+}
+
+.view-once .vo-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2.5px solid var(--text-2);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.view-once.fresh .vo-icon {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.view-once.opened .vo-icon {
+  border-style: dashed;
+}
+
+.view-once .vo-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.view-once .vo-label {
+  font-weight: 500;
+}
+
+.view-once .vo-sub {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.view-once.fresh .vo-sub {
+  color: var(--accent);
+}

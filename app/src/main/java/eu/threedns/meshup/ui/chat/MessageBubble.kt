@@ -290,6 +290,8 @@ data class BubbleActions(
     val onPollDetails: () -> Unit = {},
     /** Album: eine Kachel angetippt (ID des Teils). */
     val onAlbumItem: (String) -> Unit = {},
+    /** „Einmal ansehen“ antippen (eingehend, noch nicht geöffnet). */
+    val onViewOnce: () -> Unit = {},
 )
 
 @Composable
@@ -467,7 +469,7 @@ private val AvatarGutter = 36.dp
 /** Fotos und fertige Videos bekommen wie bei WhatsApp einen Weiterleiten-Knopf neben der Blase. */
 private fun forwardShortcut(row: MessageRow, file: FileStatus?): Boolean {
     val m = row.message
-    if (m.deleted) return false
+    if (m.deleted || ChatRepository.isViewOnce(m)) return false
     return when (m.kind) {
         MessageKind.IMAGE -> m.mediaPath != null
         MessageKind.FILE -> file != null && file.mime.startsWith("video/") && (file.complete || file.own)
@@ -618,6 +620,7 @@ private fun Bubble(
                         modifier = Modifier.alpha(0.9f),
                     )
                 }
+                ChatRepository.isViewOnce(m) -> ViewOnceContent(row, file, transfer, actions.onViewOnce, actions.onFileToggle)
                 extras.album != null -> AlbumContent(extras.album, row, actions.onAlbumItem)
                 m.kind == MessageKind.IMAGE -> {
                     ImageContent(row, isImageOnly, actions.onImage)
@@ -912,9 +915,18 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
     val replyFromMe = row.replyOutgoing == true || row.replySenderKey == myKey
     val accent = if (replyFromMe) colors.unreadBadge else row.replySenderKey?.let { senderColor(it, colors.senderNames) } ?: colors.metaIn
     val name = if (replyFromMe) stringResource(R.string.chat_you) else row.replySenderName ?: row.replySenderKey?.let { "~" + it.take(8) } ?: ""
+    val replyViewOnce = row.replyViewOnce == true
     val preview = when {
         row.replyKind == null -> stringResource(R.string.chat_quote_unavailable)
         row.replyDeleted == true -> stringResource(R.string.chat_quote_deleted)
+        // „Einmal ansehen“: nur die Art, nie ein Vorschaubild.
+        replyViewOnce -> viewOncePreview(
+            when (row.replyKind) {
+                MessageKind.VOICE -> eu.threedns.meshup.data.ViewOnce.Kind.VOICE
+                MessageKind.FILE -> eu.threedns.meshup.data.ViewOnce.Kind.VIDEO
+                else -> eu.threedns.meshup.data.ViewOnce.Kind.PHOTO
+            },
+        )
         row.replyKind == MessageKind.IMAGE -> "📷 " + (row.replyText ?: stringResource(R.string.chat_photo))
         row.replyKind == MessageKind.VOICE -> "🎤 " + stringResource(R.string.chat_voice_message)
         row.replyKind == MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
@@ -944,7 +956,7 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
             Text(name, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(preview, color = colors.metaIn, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (row.replyKind == MessageKind.IMAGE && row.replyMediaPath != null) {
+        if (row.replyKind == MessageKind.IMAGE && row.replyMediaPath != null && !replyViewOnce) {
             val thumb = rememberLocalImage(row.replyMediaPath, 160)
             if (thumb != null) {
                 Image(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp))

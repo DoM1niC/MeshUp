@@ -1,9 +1,10 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull */
+/* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration */
 
 /*
- * Chat-Extras am Computer: markierte Nachrichten (Stern) und angepinnte Nachrichten. Was erlaubt
- * ist, rechnet das Handy aus (canStar, canPin); hier wird nur angezeigt und weitergegeben.
+ * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten und „Einmal
+ * ansehen“ (nur als Platzhalter). Was erlaubt ist, rechnet das Handy aus (canStar, canPin); hier
+ * wird nur angezeigt und weitergegeben.
  */
 
 // ------------------------------------------------------------------ Markierte Nachrichten
@@ -72,6 +73,26 @@ function starredRows(list, withChat) {
       h('div', { class: 'starred-head' }, h('span', { class: 'starred-who' }, withChat ? starredRoute(m) : m.sender), h('span', { class: 'starred-time' }, chatTime(m.time))),
       h('div', { class: 'starred-bubble' }, h('span', { class: 'starred-text' }, m.text || ''), h('span', { class: 'starred-meta' }, icon('star'), fmtTime.format(m.time))),
     ),
+  );
+}
+
+// ------------------------------------------------------------------ Einmal ansehen
+
+/**
+ * „Einmal ansehen“: Der Computer bekommt das Medium nie (das Handy liefert es auch nicht aus) –
+ * die Blase zeigt nur die Eins, die Art und den Zustand, geöffnet wird auf dem Handy.
+ */
+function viewOnceEl(m) {
+  const vo = m.viewOnce;
+  const label = vo.kind === 'voice' ? t('vo_voice') : vo.kind === 'video' ? t('vo_video') : t('vo_photo');
+  const sub = vo.opened ? t('vo_opened') : m.outgoing ? t('view_once') : t('vo_open_on_phone');
+  const fresh = !m.outgoing && !vo.opened;
+  return h(
+    'div',
+    { class: `view-once${vo.opened ? ' opened' : ''}${fresh ? ' fresh' : ''}`, title: fresh ? t('vo_open_on_phone') : t('view_once') },
+    h('span', { class: 'vo-icon' }, '1'),
+    h('div', { class: 'vo-main' }, h('div', { class: 'vo-label' }, vo.kind === 'voice' && vo.ms ? `${label} · ${duration(vo.ms)}` : label), h('div', { class: 'vo-sub' }, sub)),
+    h('span', { class: 'meta-space' }),
   );
 }
 

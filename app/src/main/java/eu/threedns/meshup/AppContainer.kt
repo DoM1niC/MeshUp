@@ -175,11 +175,14 @@ class AppContainer(val app: Application) {
                 .collect { runCatching { repository.onProfilePrivacyChanged() }.onFailure { Log.w("MeshUp", "Profil nach Datenschutz-Änderung", it) } }
         }
         appScope.launch { stories.shareWithNewContacts() }
+        // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), gleich löschen.
+        appScope.launch { runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) } }
         // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
         appScope.launch {
             while (true) {
                 runCatching { repository.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Nachrichten", it) }
                 runCatching { stories.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Status", it) }
+                runCatching { repository.sweepViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen eigener „Einmal ansehen“", it) }
                 delay(30_000)
             }
         }

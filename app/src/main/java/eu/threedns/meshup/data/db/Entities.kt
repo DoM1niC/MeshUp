@@ -181,6 +181,16 @@ data class MessageEntity(
     @ColumnInfo(defaultValue = "0") val albumIndex: Int = 0,
     /** Markiert (Stern, nur auf diesem Gerät): seit wann; 0 = nicht markiert. */
     @ColumnInfo(defaultValue = "0") val starredAt: Long = 0,
+    /**
+     * „Einmal ansehen“ (Foto, Video oder Sprachnachricht): lässt sich nur einmal öffnen und nie
+     * weiterleiten, speichern, kopieren oder teilen – prüfen über [eu.threedns.meshup.data.ChatRepository.isViewOnce].
+     */
+    @ColumnInfo(defaultValue = "0") val viewOnce: Boolean = false,
+    /**
+     * „Einmal ansehen“ geöffnet: eingehend von mir (das Medium ist danach gelöscht), ausgehend von
+     * allen Empfängern. 0 = noch nicht.
+     */
+    @ColumnInfo(defaultValue = "0") val viewedAt: Long = 0,
 )
 
 /**
@@ -220,6 +230,8 @@ data class ReceiptEntity(
     val sentAt: Long? = null,
     val deliveredAt: Long? = null,
     val readAt: Long? = null,
+    /** „Einmal ansehen“: wann dieser Empfänger es geöffnet hat (nur mit Lesebestätigungen). */
+    val openedAt: Long? = null,
 )
 
 /** Ein Umschlag im lokalen Speicher — eigene (Ausgang) und für andere zwischengespeicherte. */

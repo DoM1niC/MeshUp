@@ -1,6 +1,6 @@
 'use strict';
 /* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall,
-   showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar */
+   showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -1214,6 +1214,9 @@ function bubbleEl(m, showSender) {
   const caption = (text) => h('div', { class: 'text' }, textWithLinks(text), h('span', { class: 'meta-space' }));
   if (m.deleted) {
     bubble.append(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), h('span', { class: 'meta-space' })), metaEl(m));
+  } else if (m.viewOnce) {
+    // „Einmal ansehen“ (extras.js): nur ein Platzhalter, geöffnet wird auf dem Handy.
+    bubble.append(viewOnceEl(m), metaEl(m));
   } else if (m.kind === KIND.IMAGE) {
     bubble.append(imageEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
