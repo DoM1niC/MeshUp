@@ -13,13 +13,18 @@ ihre Kontakte aus dem Adressbuch finden. Wer das als Betreiber nicht möchte, st
 
 Standard-Node der App: `mesh-node1.3xd.eu:47480`.
 
+Optional nimmt der Node außerdem [Weckrufe per Firebase Cloud Messaging](#fcm-weckrufe) an – für
+Handys ohne UnifiedPush-Verteiler (ntfy). Dafür braucht er den Dienstkonto-Schlüssel eines eigenen
+Firebase-Projekts; ohne ihn antwortet dieser Endpunkt 503, alles andere läuft wie gehabt.
+
 ## Betrieb
 
 ```bash
 node src/index.js --port 47480 --host :: --name mesh-node1 --data ./data --status-port 47481
 node src/index.js … --directory off   # ohne Verzeichnis
+node src/index.js … --fcm-port 47482  # FCM-Weckrufe auf 127.0.0.1:47482 (siehe unten)
 ./deploy/install.sh router            # nach /opt/meshup_relay, systemd-Dienst meshup-relay
-curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"directory":…}
+curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"directory":…,"fcm":{…}}
 ```
 
 Keine Abhängigkeiten, Node.js ≥ 22. Tests: `npm test` (der Abgleich der Argon2id-Vektoren mit
@@ -125,3 +130,66 @@ Laden weg. Anfragen und Treffer protokolliert der Node nicht.
 - Gefunden wird nur, wer beim selben Node eingetragen ist. Beim Abschalten trägt die App bei
   verbundenen Nodes sofort aus, bei den übrigen eingetragenen beim nächsten Verbinden; aus der
   Liste entfernte Nodes vergessen den Eintrag spätestens nach 30 Tagen.
+
+## FCM-Weckrufe
+
+Im Hintergrund schläft MeshUp und lässt sich per Push wecken. Erste Wahl ist UnifiedPush (z. B. ntfy);
+wer keinen Verteiler installiert hat, kann in der App Firebase Cloud Messaging (FCM) einschalten. Die
+App meldet dann als Push-Adresse
+
+```
+https://mesh-node1.3xd.eu/fcm/<FCM-Token>
+```
+
+– die Adresse geht wie jede Push-Adresse nur im verschlüsselten Profil an Kontakte. Wer weckt, POSTet
+wie bei UnifiedPush an die Adresse (Inhalt egal, `TTL`- und `Urgency`-Kopfzeile wie bei Web Push). Caddy
+reicht `/fcm/*` an den Node weiter (HTTP nur auf `127.0.0.1`, `--fcm-port`), der schickt über
+[FCM HTTP v1](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send) eine reine
+Daten-Nachricht `{t: "wake"}` mit `android.priority` HIGH (bei `Urgency: high` oder ohne Angabe, sonst
+NORMAL), `ttl` = `TTL` (höchstens 1 h) und `collapse_key` „wake“ – ohne notification-Teil. Google sieht
+das Token und dass geweckt wird, keine Inhalte und keine Absender. Der Node speichert nichts.
+
+**Anmeldung bei Google:** JWT (RS256, `node:crypto`) mit dem Dienstkonto-Schlüssel, Token-Endpunkt aus
+der JSON (`token_uri`), Bereich `firebase.messaging`; das Zugriffstoken (1 h) wird bis 5 Minuten vor
+Ablauf wiederverwendet. Keine npm-Abhängigkeiten.
+
+| Antwort | Bedeutung |
+|---|---|
+| 200 | an FCM übergeben (bzw. ging an dasselbe Token eben erst einer raus – binnen 3 s nicht doppelt) |
+| 202 | Google antwortet nicht binnen 4 s; der Weckruf läuft weiter |
+| 404 | Token ungültig (Zeichen/Länge, `INVALID_ARGUMENT`, `SENDER_ID_MISMATCH`) – der Absender vergisst die Adresse |
+| 410 | Token abgemeldet (`UNREGISTERED`) – ebenso; der Node merkt sich das eine Stunde |
+| 429 | zu viele Weckrufe oder FCM-Kontingent erschöpft, mit `Retry-After` |
+| 502 | anderer Fehler bei Google |
+| 503 | kein Dienstkonto hinterlegt |
+
+**Begrenzungen** (`limits` in `src/fcm.js`, nur im Speicher): 12 Weckrufe je Token und Minute,
+120 Anfragen je Absenderadresse und Minute (IPv6 je /64; hinter Caddy aus `X-Real-IP`), 1200 je Minute
+insgesamt. Tokens: `[A-Za-z0-9_:.-]`, 20–1024 Zeichen.
+
+**Dienstkonto** – der Node sucht in dieser Reihenfolge:
+
+1. `--fcm-credentials <datei>` bzw. `MESHUP_RELAY_FCM_CREDENTIALS`
+2. `$CREDENTIALS_DIRECTORY/meshup-fcm.json` (systemd, `ImportCredential=meshup-fcm.json` in
+   [deploy/meshup-relay.service](deploy/meshup-relay.service))
+3. `<data>/firebase-service-account.json`
+
+Fehlt die Datei, meldet das Log das einmal, der Endpunkt antwortet 503, der Node läuft normal weiter;
+eine nachträglich abgelegte Datei nutzt er spätestens nach einer Minute (mit systemd: Dienst neu starten).
+
+### Einrichten auf dem Router
+
+1. Firebase-Konsole → Projekteinstellungen → Dienstkonten → „Neuen privaten Schlüssel generieren“.
+2. Die JSON als systemd-Zugangsdatum ablegen – der Dienst läuft mit flüchtigem Benutzer
+   (`DynamicUser`) und könnte eine Datei unter `/opt` sonst nicht lesen:
+   ```bash
+   install -m 600 -o root -g root firebase-service-account.json /etc/credstore/meshup-fcm.json
+   ```
+3. Node aktualisieren (`./deploy/install.sh router` – die Unit startet mit `--fcm-port 47482` und
+   `ImportCredential=meshup-fcm.json`); im Log steht dann „FCM: Dienstkonto für Projekt … geladen“.
+4. Caddy: [deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy) nach
+   `/etc/caddy/conf.d/services/messenger/` kopieren (Zertifikat: Wildcard `*.3xd.eu`), dann
+   `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
+5. Prüfen: `curl -si -X POST https://mesh-node1.3xd.eu/fcm/ungueltig` → 404;
+   `curl -s http://127.0.0.1:47481` zeigt `"fcm":{"ready":true,…}`.
+
