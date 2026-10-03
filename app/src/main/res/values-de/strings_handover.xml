@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mehrgeräte Phase 8: Hauptgerät übertragen (am Hauptgerät) -->
+    <string name="handover_role_secondary">Zweitgerät</string>
+    <string name="handover_make_primary">Zum Hauptgerät machen</string>
+    <string name="handover_confirm_title">%1$s zum Hauptgerät machen?</string>
+    <string name="handover_confirm_text">Der Kontoschlüssel geht direkt über WLAN oder Bluetooth an %1$s – nie über das Internet. Danach hat nur noch %1$s ihn; dieses Handy bleibt als Zweitgerät verknüpft. Beide Geräte starten dabei neu. Halte %1$s bereit, dort musst du bestätigen.</string>
+    <string name="handover_confirm_ok">Übertragen</string>
+    <string name="handover_lock_title">Hauptgerät übertragen</string>
+    <string name="handover_connecting">Verbinde mit %1$s über WLAN oder Bluetooth …</string>
+    <string name="handover_offering">Bestätige auf %1$s, dass es Hauptgerät werden soll.</string>
+    <string name="handover_transferring">Übertrage den Kontoschlüssel …</string>
+    <string name="handover_done">%1$s ist jetzt Hauptgerät. Dieses Handy startet neu und bleibt als Zweitgerät verknüpft.</string>
+    <string name="handover_failed">Hauptgerät nicht übertragen: %1$s</string>
+    <string name="handover_unresolved">Die Verbindung zu %1$s ist abgerissen, als der Kontoschlüssel unterwegs war. Bis das geklärt ist, bleibt dieses Gerät Hauptgerät – sobald %1$s wieder in der Nähe ist, geht es von selbst weiter.</string>
+    <string name="handover_abort">Übertragung abbrechen</string>
+    <string name="handover_reason_direct">Die Geräte sind nicht direkt verbunden. Bring sie ins selbe WLAN oder schalte Bluetooth ein – der Kontoschlüssel geht nicht über den Mesh-Node.</string>
+    <string name="handover_pending_out_title">Übertragung an %1$s nicht abgeschlossen</string>
+    <string name="handover_pending_out_text">Dieses Gerät bleibt Hauptgerät, bis %1$s wieder verbunden ist und antwortet. „Abbrechen“ sorgt dafür, dass %1$s seine Kopie des Kontoschlüssels verwirft.</string>
+    <string name="handover_pending_aborted">Abgebrochen – %1$s verwirft seine Kopie, sobald es verbunden ist.</string>
+
+    <!-- Hauptgerät werden (am Zweitgerät) -->
+    <string name="handover_offer_title">Hauptgerät werden?</string>
+    <string name="handover_offer_text">%1$s möchte dieses Gerät zum Hauptgerät deines Kontos machen. Der Kontoschlüssel kommt direkt über WLAN oder Bluetooth; %1$s bleibt als Zweitgerät verknüpft. Danach startet MeshUp neu.</string>
+    <string name="handover_offer_ok">Hauptgerät werden</string>
+    <string name="handover_offer_decline">Ablehnen</string>
+    <string name="handover_receiving">Übernehme den Kontoschlüssel …</string>
+    <string name="handover_staged">Kontoschlüssel sicher abgelegt – warte auf die Bestätigung von %1$s …</string>
+    <string name="handover_offer_done">Dieses Gerät ist jetzt Hauptgerät. MeshUp startet neu.</string>
+    <string name="handover_offer_failed">Nicht übernommen: %1$s</string>
+    <string name="handover_offer_unresolved">Die Bestätigung von %1$s fehlt noch. Sobald es wieder verbunden ist, wird die Übernahme abgeschlossen.</string>
+    <string name="handover_pending_in_title">Wartet auf die Bestätigung von %1$s</string>
+    <string name="handover_pending_in_text">Dieses Gerät hält eine Kopie des Kontoschlüssels bereit. Ist %1$s weg oder kaputt, kannst du die Übernahme auch ohne Bestätigung abschließen.</string>
+    <string name="handover_force">Ohne Bestätigung übernehmen</string>
+    <string name="handover_force_title">Ohne Bestätigung übernehmen?</string>
+    <string name="handover_force_text">Nur, wenn %1$s nicht mehr verfügbar ist. Ist es doch noch Hauptgerät, erkennt es an der neuen Geräteliste, dass es ersetzt wurde.</string>
+
+    <!-- Neustart und Hinweise danach -->
+    <string name="handover_restarting">Die Rolle dieses Geräts hat gewechselt – MeshUp startet neu …</string>
+    <string name="handover_notice_title">Hauptgerät gewechselt</string>
+    <string name="handover_notice_primary">Dieses Gerät ist jetzt Hauptgerät deines Kontos.</string>
+    <string name="handover_notice_secondary">Ein anderes Gerät ist jetzt Hauptgerät deines Kontos. Dieses Gerät bleibt als Zweitgerät verknüpft.</string>
+    <string name="handover_notice_took_over">Dieses Gerät ist jetzt Hauptgerät. Das bisherige ist aus der Geräteliste gefallen – taucht es wieder auf, erkennt es, dass es ersetzt wurde.</string>
+    <string name="handover_notice_reissued">Wiederhergestellt: Dieses Gerät ist Hauptgerät deines Kontos. Ein früheres Hauptgerät erkennt an der neuen Geräteliste, dass es ersetzt wurde.</string>
+
+    <!-- Ersetzt -->
+    <string name="handover_replaced_title">Nicht mehr Hauptgerät</string>
+    <string name="handover_replaced_text">Ein anderes Gerät ist jetzt Hauptgerät deines Kontos – es hat übernommen oder ein Backup wiederhergestellt. Damit sich beide nicht gegenseitig stören, verbindet sich dieses Gerät nicht mehr. Lösche hier die Daten und verknüpfe das Gerät danach neu. Warst du das nicht, ist dein Kontoschlüssel womöglich in fremden Händen: Leg dann ein neues Konto an.</string>
+    <string name="handover_replaced_reset">Daten löschen</string>
+    <string name="handover_replaced_later">Später</string>
+    <string name="handover_replaced_banner">Nicht mehr Hauptgerät – dieses Gerät verbindet sich nicht mehr.</string>
+    <string name="handover_lost">%1$s hat die Übertragung verloren. Übernimm das Hauptgerät auf einem Gerät mit einem Backup des Hauptgeräts.</string>
+
+    <!-- Hauptgerät übernehmen (Zweitgerät, Hauptgerät kaputt oder verloren) -->
+    <string name="handover_takeover">Hauptgerät übernehmen</string>
+    <string name="handover_takeover_summary">Wenn das Hauptgerät kaputt oder verloren ist</string>
+    <string name="handover_takeover_title">Hauptgerät übernehmen?</string>
+    <string name="handover_takeover_text">Ist dein Hauptgerät kaputt oder verloren, kann dieses Gerät übernehmen. Dafür braucht es nur den Kontoschlüssel aus einem Backup des Hauptgeräts und dessen Passwort – Chats und Kontakte auf diesem Gerät bleiben. Das alte Hauptgerät fällt aus der Geräteliste; taucht es wieder auf, erkennt es, dass es ersetzt wurde.</string>
+    <string name="handover_takeover_stolen">Gestohlen? Dann hat womöglich jemand anderes deinen Kontoschlüssel. Übernehmen hilft dagegen nicht – sicherer ist ein neues Konto.</string>
+    <string name="handover_takeover_choose">Backup wählen</string>
+    <string name="handover_takeover_password">Passwort des Backups vom Hauptgerät. Gelesen wird nur der Kontoschlüssel.</string>
+    <string name="handover_takeover_ready_title">Bereit zur Übernahme</string>
+    <string name="handover_takeover_ready_text">Kontoschlüssel aus dem Backup vom %1$s geprüft. MeshUp startet neu; danach ist dieses Gerät Hauptgerät.</string>
+    <string name="handover_takeover_restart">Neu starten</string>
+    <string name="handover_backup_secondary">Dieses Backup stammt nicht vom Hauptgerät und enthält den Kontoschlüssel nicht. Nimm ein Backup des Hauptgeräts.</string>
+    <string name="handover_backup_other_account">Dieses Backup gehört zu einem anderen Konto.</string>
+
+    <!-- Backup des Hauptgeräts (Risiko R5) -->
+    <string name="handover_backup_advice_title">Backup des Hauptgeräts fehlt</string>
+    <string name="handover_backup_advice_text">Ohne Backup lässt sich die Geräteliste nicht mehr ändern, wenn dieses Hauptgerät verloren geht – dann kann kein anderes Gerät übernehmen.</string>
+    <string name="handover_backup_advice_action">Backup einrichten</string>
+    <string name="handover_backup_started">Ein Backup des Hauptgeräts läuft – damit kann ein anderes Gerät übernehmen, falls dieses verloren geht.</string>
+</resources>

@@ -112,17 +112,33 @@ enum class BackupFrequency(val days: Int) {
 
 /**
  * Dateinamen der automatischen Backups und welche beim Aufräumen gehen. Der Name trägt eine
- * kurze Kennung des Kontos – aus dem Schlüssel abgeleitet, aber nicht dieselbe wie die Kurz-ID –,
- * damit sich zwei Geräte im selben Ordner nicht gegenseitig ihre Backups löschen.
+ * kurze Kennung des Geräts – nicht die Kurz-ID –, damit sich zwei Geräte im selben Ordner nicht
+ * gegenseitig ihre Backups löschen: auch zwei Geräte desselben Kontos (Mehrgeräte, Entscheidung 12)
+ * und ein Gerät, auf dem ein Backup des Hauptgeräts wiederhergestellt wurde, während das alte noch
+ * sichert (Risiko R8). Aufgeräumt wird nur, was die eigene Kennung trägt.
  */
 object BackupNames {
     const val EXTENSION = "meshup"
     private const val PREFIX = "MeshUp-Backup-"
     private const val PART = ".part"
     private const val STALE_PART_MS = 24 * 3600_000L
+    private val TAG = Regex("^[0-9a-f]{8}$")
 
-    /** Acht Hex-Zeichen, stabil je Konto. */
+    /** Acht Hex-Zeichen aus einem Schlüssel. */
     fun tag(publicKey: ByteArray): String = Crypto.sha256("MeshUp-Backup-Name".toByteArray(), publicKey).copyOf(4).toHex()
+
+    /**
+     * Kennung dieses Geräts, wenn es noch keine hat (sie gilt dann für immer – auch wenn sich mit der Rolle der
+     * Geräteschlüssel ändert): wie bisher aus dem Geräteschlüssel [deviceKey], damit ein Gerät nach dem Update seine
+     * alten Backups weiter aufräumt. Direkt nach dem Wiederherstellen ([restored]) zufällig – dann hat dieses Gerät
+     * denselben Schlüssel wie das, von dem das Backup stammt, und dieselbe Kennung ließe beide die Backups des
+     * anderen löschen.
+     */
+    fun initialTag(deviceKey: ByteArray, restored: Boolean, random: () -> ByteArray = { Crypto.randomBytes(4) }): String =
+        if (restored) random().copyOf(4).toHex() else tag(deviceKey)
+
+    /** Gespeicherte Kennung brauchbar? */
+    fun validTag(tag: String?): Boolean = tag != null && TAG.matches(tag)
 
     /** „MeshUp-Backup-1a2b3c4d-20261003-143005.meshup“ – sortiert sich nach dem Zeitpunkt. */
     fun automatic(tag: String, time: Long): String =

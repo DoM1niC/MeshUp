@@ -210,8 +210,8 @@ object AccountBackup {
                 videos = options.media && options.videos,
                 bytes = total,
                 appVersion = BuildConfig.VERSION_NAME,
-                secondary = !container.local.isPrimary,
-                device = if (container.local.isPrimary) "" else container.local.deviceId,
+                secondary = BackupKeys.secondary(container.local),
+                device = BackupKeys.device(container.local),
             )
             var done = 0L
             var reported = 0L
@@ -227,7 +227,7 @@ object AccountBackup {
                 zip.setLevel(Deflater.BEST_SPEED)
                 zip.putEntry("manifest.json", json.encodeToString(Manifest.serializer(), manifest).toByteArray())
                 // Den Kontoschlüssel hat nur das Hauptgerät; ein Zweitgerät sichert ohne ihn (Entscheidung 12).
-                container.identity?.let { zip.putEntry("keys/identity.key", it.privateKey) }
+                BackupKeys.accountKey(container.local)?.let { zip.putEntry(BackupKeys.ENTRY, it) }
                 zip.putEntry("keys/pseudonyms.json", json.encodeToString(ListSerializer(Pseudonym.serializer()), pseudonyms).toByteArray())
                 if (datastore.exists()) zip.putFile(DATASTORE, datastore, count)
                 dbFiles.forEach { (name, file) -> zip.putFile(name, file, count) }
@@ -383,7 +383,7 @@ object AccountBackup {
                                 checkManifest(context, it)
                                 onManifest(it)
                             }
-                            name == "keys/identity.key" -> identity = zip.readBytes()
+                            name == BackupKeys.ENTRY -> identity = zip.readBytes()
                             name == "keys/pseudonyms.json" ->
                                 pseudonyms = json.decodeFromString(ListSerializer(Pseudonym.serializer()), zip.readBytes().decodeToString())
                             name == DATASTORE -> zip.extract(target(staged, "files/$DATASTORE")) { read += it; onProgress(read) }
@@ -412,6 +412,11 @@ object AccountBackup {
                 key.fill(0)
                 prepareDatabase(context, db, m, pseudonyms.map { it.key to container.identityStore.encrypt(it.privateKey.hexToBytes()) }, File(staged, "files"))
                 File(base, "manifest.json").writeText(json.encodeToString(Manifest.serializer(), m))
+                // Mehrgeräte (Risiko R8): Dieses Gerät wird Hauptgerät des Kontos und signiert beim ersten Start eine neue Liste
+                // über alles Bekannte hinaus – ein altes Hauptgerät erkennt daran, dass es ersetzt ist. War dieses Handy bisher
+                // Zweitgerät desselben Kontos, fällt sein Geräteschlüssel dabei weg.
+                val previous = container.local.takeIf { !it.isPrimary && it.accountId == m.publicKey }?.deviceId
+                File(base, eu.threedns.meshup.devices.HandoverStore.REISSUE_FILE).writeText(json.encodeToString(eu.threedns.meshup.devices.HandoverStore.Reissue.serializer(), eu.threedns.meshup.devices.HandoverStore.Reissue(previous)))
                 FileOutputStream(File(base, "READY")).use {
                     it.write(1)
                     it.fd.sync()
@@ -425,6 +430,41 @@ object AccountBackup {
                 throw e
             }
         }
+
+    /**
+     * Mehrgeräte Phase 8, „Hauptgerät übernehmen“: aus einem Backup nur Manifest und privaten Kontoschlüssel lesen – sie
+     * stehen ganz vorn; der Rest bleibt ungelesen (jedes Stück des Containers ist für sich geprüft). Es muss ein Backup des
+     * Hauptgeräts von Konto [account] sein, der Schlüssel muss dazu passen.
+     */
+    suspend fun readAccountKey(input: InputStream, password: CharArray, account: String): Pair<Manifest, ByteArray> = withContext(Dispatchers.IO) {
+        var manifest: Manifest? = null
+        var key: ByteArray? = null
+        try {
+            val plain = BackupFormat.open(BufferedInputStream(input, IO_BUFFER)).decrypt(password)
+            ZipInputStream(plain).use { zip ->
+                while (manifest == null || key == null) {
+                    val entry = zip.nextEntry ?: break
+                    val name = entry.name
+                    when {
+                        name == "manifest.json" -> manifest = json.decodeFromString(Manifest.serializer(), zip.readBytes().decodeToString())
+                        name == BackupKeys.ENTRY -> key = zip.readBytes()
+                        // Danach kommen nur noch Einstellungen, Datenbank und Dateien – ohne Schlüssel bis hier ist keiner drin.
+                        name == DATASTORE || name.startsWith("db/") || name.startsWith("files/") -> break
+                    }
+                }
+            }
+        } catch (e: BackupException) {
+            throw localized(e)
+        }
+        val m = manifest ?: throw incomplete(R.string.data_backup_no_manifest)
+        if (m.format > FORMAT) throw BackupException(BackupException.Reason.NEWER_VERSION, Strings.get(R.string.data_backup_newer_version))
+        if (m.publicKey != account) throw BackupException(BackupException.Reason.KEY_MISMATCH, Strings.get(R.string.handover_backup_other_account))
+        val k = key?.takeIf { !m.secondary } ?: throw incomplete(R.string.handover_backup_secondary)
+        if (KeyPair.fromPrivate(k).publicKey.toHex() != m.publicKey) {
+            throw BackupException(BackupException.Reason.KEY_MISMATCH, Strings.get(R.string.data_backup_key_mismatch))
+        }
+        m to k
+    }
 
     internal fun checkManifest(context: Context, m: Manifest) {
         if (m.format > FORMAT) throw BackupException(BackupException.Reason.NEWER_VERSION, Strings.get(R.string.data_backup_newer_version))
@@ -574,6 +614,14 @@ object AccountBackup {
             // Das neue Gerät hat noch keine Berechtigungen (Bluetooth, WLAN, Benachrichtigungen):
             // nach dem Start den letzten Schritt der Einrichtung zeigen.
             File(context.filesDir, RESTORED_FLAG).writeText("1")
+            // Mehrgeräte: Übertragungen und „ersetzt“ des bisherigen Kontos gelten nicht mehr; nach einem Backup des
+            // Hauptgeräts ist eine neue Liste fällig (siehe stageImport).
+            val handover = File(context.noBackupFilesDir, eu.threedns.meshup.devices.HandoverStore.DIR)
+            handover.deleteRecursively()
+            File(base, eu.threedns.meshup.devices.HandoverStore.REISSUE_FILE).takeIf { it.exists() }?.let { source ->
+                handover.mkdirs()
+                source.copyTo(File(handover, eu.threedns.meshup.devices.HandoverStore.REISSUE_FILE), overwrite = true)
+            }
             ready.delete()
         } catch (e: Exception) {
             // Sollte beim bloßen Umbenennen nicht vorkommen: lieber das alte Konto zurück als ein halbes.
@@ -643,4 +691,20 @@ object AccountBackup {
         if (e.message != e.reason.name) return e
         return BackupException(e.reason, Strings.get(text), e.cause)
     }
+}
+
+/**
+ * Was ein Backup über Konto und Gerät enthält (Mehrgeräte, Entscheidung 12): den privaten Kontoschlüssel nur vom Hauptgerät.
+ * Ein Zweitgerät sichert ohne ihn und nennt im Manifest seinen Geräteschlüssel – auch das frühere Hauptgerät nach einer
+ * Übertragung (Phase 8), das A danach nicht mehr hat.
+ */
+object BackupKeys {
+    /** ZIP-Eintrag mit dem privaten Kontoschlüssel (32 Byte). */
+    const val ENTRY = "keys/identity.key"
+
+    fun accountKey(local: eu.threedns.meshup.data.LocalIdentity): ByteArray? = local.account?.privateKey
+
+    fun secondary(local: eu.threedns.meshup.data.LocalIdentity): Boolean = !local.isPrimary
+
+    fun device(local: eu.threedns.meshup.data.LocalIdentity): String = if (local.isPrimary) "" else local.deviceId
 }

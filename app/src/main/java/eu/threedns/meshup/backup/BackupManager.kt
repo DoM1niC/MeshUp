@@ -94,11 +94,23 @@ class BackupManager(private val container: AppContainer) {
     private var percent = 0
 
     /**
-     * Kennung in den Dateinamen automatischer Backups (nicht die Kurz-ID): je Gerät – auf dem Hauptgerät D0 = A wie
-     * bisher, auf einem Zweitgerät sein Geräteschlüssel. Zwei Geräte eines Kontos im selben Ordner räumen so nie die
-     * Backups des anderen weg (Entscheidung 12).
+     * Kennung in den Dateinamen automatischer Backups (nicht die Kurz-ID): je Gerät, einmal festgelegt und nur hier
+     * gespeichert (no_backup, nicht im Backup). Zwei Geräte eines Kontos im selben Ordner räumen so nie die Backups des
+     * anderen weg (Entscheidung 12) – auch nicht, wenn ein Gerät mit dem Hauptgerät die Rolle tauscht (Phase 8) oder ein
+     * Backup des Hauptgeräts auf einem anderen Handy wiederhergestellt wurde (Risiko R8). Siehe [BackupNames.initialTag].
      */
-    private val tag = BackupNames.tag(container.local.device.publicKey)
+    private val tag: String = deviceTag()
+
+    private fun deviceTag(): String {
+        val file = java.io.File(context.noBackupFilesDir, TAG_FILE)
+        runCatching { file.readText().trim() }.getOrNull()?.takeIf { BackupNames.validTag(it) }?.let { return it }
+        val tag = BackupNames.initialTag(container.local.device.publicKey, restored = AccountBackup.needsPermissions(context))
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(tag)
+        }.onFailure { Log.w(TAG, "Kennung für Backup-Namen nicht gespeichert", it) }
+        return tag
+    }
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -487,6 +499,7 @@ class BackupManager(private val container: AppContainer) {
     private companion object {
         const val TAG = "Backup"
         const val JOB_ID = 0x62616b75 // „baku“
+        const val TAG_FILE = "backup.tag"
         const val MIME = "application/octet-stream"
         const val PERMISSIONS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }

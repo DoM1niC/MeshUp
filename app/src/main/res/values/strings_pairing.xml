@@ -8,7 +8,7 @@
     <string name="developer_multi_device_off">Multi-device (preview) turned off</string>
 
     <!-- Backups auf Zweitgeräten -->
-    <string name="pair_backup_secondary">This backup comes from a secondary device and doesn’t contain the account key. Link the device to your primary device again instead.</string>
+    <string name="pair_backup_secondary">This backup comes from a secondary device and doesn’t contain the account key – an account can only be restored from a backup of the primary device. Set up this phone with “Link to existing account”; chats and contacts then come from the primary device.</string>
 
     <!-- Setup: link to an existing account (new device) -->
     <string name="onboarding_link_account">Link to existing account</string>

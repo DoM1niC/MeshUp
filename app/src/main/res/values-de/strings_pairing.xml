@@ -8,7 +8,7 @@
     <string name="developer_multi_device_off">Mehrgeräte (Vorschau) ausgeschaltet</string>
 
     <!-- Backups auf Zweitgeräten -->
-    <string name="pair_backup_secondary">Dieses Backup stammt von einem Zweitgerät und enthält den Kontoschlüssel nicht. Verknüpfe das Gerät stattdessen wieder mit deinem Hauptgerät.</string>
+    <string name="pair_backup_secondary">Dieses Backup stammt von einem Zweitgerät und enthält den Kontoschlüssel nicht – ein Konto lässt sich nur aus einem Backup des Hauptgeräts wiederherstellen. Richte dieses Handy mit „Mit bestehendem Konto verknüpfen“ ein; Chats und Kontakte kommen dann vom Hauptgerät.</string>
 
     <!-- Einrichtung: mit bestehendem Konto verknüpfen (neues Gerät) -->
     <string name="onboarding_link_account">Mit bestehendem Konto verknüpfen</string>

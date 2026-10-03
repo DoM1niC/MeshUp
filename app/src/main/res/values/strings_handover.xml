@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Multi-device phase 8: hand over the primary device (on the primary) -->
+    <string name="handover_role_secondary">Secondary device</string>
+    <string name="handover_make_primary">Make primary device</string>
+    <string name="handover_confirm_title">Make %1$s the primary device?</string>
+    <string name="handover_confirm_text">The account key goes straight to %1$s over Wi‑Fi or Bluetooth – never over the internet. Afterwards only %1$s holds it; this phone stays linked as a secondary device. Both devices restart. Keep %1$s at hand, you’ll confirm there.</string>
+    <string name="handover_confirm_ok">Hand over</string>
+    <string name="handover_lock_title">Hand over primary device</string>
+    <string name="handover_connecting">Connecting to %1$s over Wi‑Fi or Bluetooth …</string>
+    <string name="handover_offering">Confirm on %1$s that it should become the primary device.</string>
+    <string name="handover_transferring">Handing over the account key …</string>
+    <string name="handover_done">%1$s is now the primary device. This phone restarts and stays linked as a secondary device.</string>
+    <string name="handover_failed">Primary device not handed over: %1$s</string>
+    <string name="handover_unresolved">The connection to %1$s dropped while the account key was on its way. Until that’s settled this device stays primary – as soon as %1$s is nearby again, it continues by itself.</string>
+    <string name="handover_abort">Cancel handover</string>
+    <string name="handover_reason_direct">The devices aren’t connected directly. Put them on the same Wi‑Fi or turn on Bluetooth – the account key never goes through a mesh node.</string>
+    <string name="handover_pending_out_title">Handover to %1$s not finished</string>
+    <string name="handover_pending_out_text">This device stays primary until %1$s is connected again and answers. “Cancel” makes %1$s discard its copy of the account key.</string>
+    <string name="handover_pending_aborted">Cancelled – %1$s discards its copy as soon as it’s connected.</string>
+
+    <!-- Become the primary device (on the secondary) -->
+    <string name="handover_offer_title">Become the primary device?</string>
+    <string name="handover_offer_text">%1$s wants to make this device the primary device of your account. The account key comes straight over Wi‑Fi or Bluetooth; %1$s stays linked as a secondary device. MeshUp restarts afterwards.</string>
+    <string name="handover_offer_ok">Become primary</string>
+    <string name="handover_offer_decline">Decline</string>
+    <string name="handover_receiving">Taking over the account key …</string>
+    <string name="handover_staged">Account key stored safely – waiting for %1$s to confirm …</string>
+    <string name="handover_offer_done">This device is now the primary device. MeshUp restarts.</string>
+    <string name="handover_offer_failed">Not taken over: %1$s</string>
+    <string name="handover_offer_unresolved">The confirmation from %1$s is still missing. As soon as it’s connected again, the takeover finishes.</string>
+    <string name="handover_pending_in_title">Waiting for %1$s to confirm</string>
+    <string name="handover_pending_in_text">This device holds a copy of the account key. If %1$s is gone or broken, you can finish the takeover without its confirmation.</string>
+    <string name="handover_force">Take over without confirmation</string>
+    <string name="handover_force_title">Take over without confirmation?</string>
+    <string name="handover_force_text">Only if %1$s isn’t available anymore. If it’s still the primary device after all, the new device list tells it that it was replaced.</string>
+
+    <!-- Restart and notices afterwards -->
+    <string name="handover_restarting">This device’s role changed – MeshUp is restarting …</string>
+    <string name="handover_notice_title">Primary device changed</string>
+    <string name="handover_notice_primary">This device is now the primary device of your account.</string>
+    <string name="handover_notice_secondary">Another device is now the primary device of your account. This device stays linked as a secondary device.</string>
+    <string name="handover_notice_took_over">This device is now the primary device. The previous one dropped out of the device list – if it shows up again, it learns that it was replaced.</string>
+    <string name="handover_notice_reissued">Restored: this device is the primary device of your account. A former primary device learns from the new device list that it was replaced.</string>
+
+    <!-- Replaced -->
+    <string name="handover_replaced_title">No longer the primary device</string>
+    <string name="handover_replaced_text">Another device is now the primary device of your account – it took over or restored a backup. So the two don’t get in each other’s way, this device doesn’t connect anymore. Delete the data here and link the device again afterwards. If that wasn’t you, your account key may be in someone else’s hands: create a new account then.</string>
+    <string name="handover_replaced_reset">Delete data</string>
+    <string name="handover_replaced_later">Later</string>
+    <string name="handover_replaced_banner">No longer the primary device – this device doesn’t connect anymore.</string>
+    <string name="handover_lost">%1$s lost the handover. Take over the primary device on a device with a backup of the primary.</string>
+
+    <!-- Take over the primary device (secondary, primary broken or lost) -->
+    <string name="handover_takeover">Take over primary device</string>
+    <string name="handover_takeover_summary">If the primary device is broken or lost</string>
+    <string name="handover_takeover_title">Take over the primary device?</string>
+    <string name="handover_takeover_text">If your primary device is broken or lost, this device can take over. All it needs is the account key from a backup of the primary device and that backup’s password – chats and contacts on this device stay. The old primary device drops out of the device list; if it shows up again, it learns that it was replaced.</string>
+    <string name="handover_takeover_stolen">Stolen? Then someone else may have your account key. Taking over doesn’t help against that – a new account is safer.</string>
+    <string name="handover_takeover_choose">Choose backup</string>
+    <string name="handover_takeover_password">Password of the primary device’s backup. Only the account key is read.</string>
+    <string name="handover_takeover_ready_title">Ready to take over</string>
+    <string name="handover_takeover_ready_text">Account key from the backup of %1$s checked. MeshUp restarts; afterwards this device is the primary device.</string>
+    <string name="handover_takeover_restart">Restart</string>
+    <string name="handover_backup_secondary">This backup doesn’t come from the primary device and doesn’t contain the account key. Pick a backup of the primary device.</string>
+    <string name="handover_backup_other_account">This backup belongs to another account.</string>
+
+    <!-- Backup of the primary device (risk R5) -->
+    <string name="handover_backup_advice_title">No backup of the primary device</string>
+    <string name="handover_backup_advice_text">Without a backup the device list can’t be changed anymore if this primary device gets lost – then no other device can take over.</string>
+    <string name="handover_backup_advice_action">Set up backup</string>
+    <string name="handover_backup_started">A backup of the primary device is running – with it, another device can take over if this one gets lost.</string>
+</resources>
