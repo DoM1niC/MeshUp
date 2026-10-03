@@ -59,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,8 +131,14 @@ fun LinkedDevicesScreen(pairUri: String?) {
         startPhonePairing(container, code) { scope.launch { snackbar.showSnackbar(notPrimary) } }
     }
 
+    // Nur einmal – kehrt man auf die Seite zurück, startet derselbe (inzwischen veraltete) Code nicht noch einmal.
+    var phoneUriHandled by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(pairUri) {
-        if (pairUri != null && appSettings.multiDevicePreview) PairCode.parse(pairUri)?.let { startPhone(it) }
+        if (phoneUriHandled || pairUri == null || !appSettings.multiDevicePreview) return@LaunchedEffect
+        PairCode.parse(pairUri)?.let {
+            phoneUriHandled = true
+            startPhone(it)
+        }
     }
 
     fun startPairing(p: DesktopPairing) {
