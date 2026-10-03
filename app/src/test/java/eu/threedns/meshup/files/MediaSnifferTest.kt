@@ -88,6 +88,75 @@ class MediaSnifferTest {
         assertNull(MediaSniffer.sniff(bytes(0xFF, 0xD8)))
     }
 
+    /** Ogg-Seite mit einem Segment, dahinter das erste Paket (Opus, Vorbis, Theora …). */
+    private fun ogg(packet: ByteArray) = ascii("OggS") + bytes(0, 2) + ByteArray(20) + bytes(1, packet.size) + packet
+
+    @Test
+    fun audioBySignature() {
+        assertEquals("audio/mpeg", MediaSniffer.audioMime(ascii("ID3") + bytes(4, 0, 0, 0, 0, 0x21) + ByteArray(20)))
+        // MP3 ohne ID3: MPEG-1 Layer III, 128 kbit/s, 44,1 kHz.
+        assertEquals("audio/mpeg", MediaSniffer.audioMime(bytes(0xFF, 0xFB, 0x90, 0x64) + ByteArray(20)))
+        // AAC im ADTS-Rahmen (MPEG-4, 44,1 kHz).
+        assertEquals("audio/aac", MediaSniffer.audioMime(bytes(0xFF, 0xF1, 0x50, 0x80, 0x2E, 0x7F, 0xFC)))
+        assertEquals("audio/x-wav", MediaSniffer.audioMime(ascii("RIFF") + bytes(0x24, 0, 0, 0) + ascii("WAVEfmt ")))
+        assertEquals("audio/flac", MediaSniffer.audioMime(ascii("fLaC") + bytes(0, 0, 0, 0x22)))
+        assertEquals("audio/ogg", MediaSniffer.audioMime(ogg(ascii("OpusHead") + bytes(1, 2))))
+        assertEquals("audio/ogg", MediaSniffer.audioMime(ogg(bytes(1) + ascii("vorbis") + ByteArray(4))))
+        assertEquals("audio/amr", MediaSniffer.audioMime(ascii("#!AMR\n") + ByteArray(8)))
+        assertEquals("audio/amr-wb", MediaSniffer.audioMime(ascii("#!AMR-WB\n") + ByteArray(8)))
+        assertEquals("audio/mp4", MediaSniffer.audioMime(ftyp("M4A ", "M4A ", "mp42", "isom")))
+        listOf(
+            ascii("ID3") + ByteArray(10),
+            ascii("fLaC") + ByteArray(10),
+            ftyp("M4A ", "M4A ", "isom"),
+            ftyp("M4B ", "M4B ", "isom"),
+            ogg(ascii("OpusHead")),
+        ).forEach { assertEquals(Kind.AUDIO, MediaSniffer.sniff(it)) }
+    }
+
+    @Test
+    fun audioIsNotTakenForSomethingElse() {
+        // Ogg mit Theora ist ein Video, kein Ton.
+        val theora = ogg(bytes(0x80) + ascii("theora") + ByteArray(4))
+        assertNull(MediaSniffer.audioMime(theora))
+        assertEquals(Kind.VIDEO, MediaSniffer.sniff(theora))
+        // Rauschen, das wie ein Rahmen beginnt, aber reservierte Werte trägt.
+        assertNull(MediaSniffer.audioMime(bytes(0xFF, 0xFF, 0xFF, 0xFF)))
+        assertNull(MediaSniffer.audioMime(bytes(0xFF, 0xFB, 0xF0, 0x00)))
+        // Bild und Video gehen vor: WebP und AVI sind auch RIFF, JPEG beginnt mit 0xFF.
+        assertEquals(Kind.IMAGE, MediaSniffer.sniff(ascii("RIFF") + bytes(0x24, 0, 0, 0) + ascii("WEBPVP8 ")))
+        assertEquals(Kind.VIDEO, MediaSniffer.sniff(ascii("RIFF") + bytes(0x24, 0, 0, 0) + ascii("AVI LIST")))
+        assertEquals(Kind.IMAGE, MediaSniffer.sniff(jpeg))
+        assertNull(MediaSniffer.audioMime(ftyp("isom", "isom", "mp41")))
+    }
+
+    @Test
+    fun audioTypeFromContent() {
+        val mp3 = ascii("ID3") + bytes(4, 0, 0, 0, 0, 0x21) + ByteArray(20)
+        // Ohne brauchbaren Typ oder als Bild/Video gemeldet: der Kopf entscheidet.
+        assertEquals("audio/mpeg", MediaSniffer.contentMime("application/octet-stream", mp3))
+        assertEquals("audio/mpeg", MediaSniffer.contentMime("audio/*", mp3))
+        assertEquals("audio/mpeg", MediaSniffer.contentMime("video/mp4", mp3))
+        assertEquals(Kind.AUDIO, MediaSniffer.resolve("application/octet-stream", mp3))
+        // Als Ton gemeldet: bleibt, wie gemeldet – auch ein genauerer Typ.
+        assertEquals("audio/mp3", MediaSniffer.contentMime("audio/mp3", mp3))
+        // Bild vor Video vor Ton: ein JPEG bleibt ein Bild, ein AVI ein Video, auch wenn der Anbieter „audio/…“ meldet.
+        assertEquals("image/jpeg", MediaSniffer.contentMime("audio/mpeg", jpeg))
+        assertEquals("video/x-msvideo", MediaSniffer.contentMime("audio/mpeg", ascii("RIFF") + bytes(0x24, 0, 0, 0) + ascii("AVI LIST")))
+        // M4A mit allgemeiner MP4-Marke (isom, mp42) und WebM/Matroska tragen auch nur Ton: Als Ton gemeldet, bleibt es Ton.
+        val m4a = ftyp("isom", "isom", "iso2", "mp41")
+        assertEquals("audio/mp4", MediaSniffer.contentMime("audio/mp4", m4a))
+        assertEquals(Kind.AUDIO, MediaSniffer.resolve("audio/mp4", m4a))
+        assertEquals(Kind.AUDIO, MediaSniffer.resolve("audio/webm", bytes(0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81)))
+        // Ohne Angabe bleibt so eine Datei ein Video (das kennt der Kopf allein nicht anders).
+        assertEquals("video/mp4", MediaSniffer.contentMime("application/octet-stream", m4a))
+        assertEquals(Kind.VIDEO, MediaSniffer.resolve("video/mp4", m4a))
+        // Mit Tonmarke ist es Ton, auch als Video gemeldet.
+        assertEquals("audio/mp4", MediaSniffer.contentMime("video/mp4", ftyp("M4A ", "M4A ", "mp42", "isom")))
+        // Unbekannter Kopf: der gemeldete Typ.
+        assertEquals(Kind.AUDIO, MediaSniffer.resolve("audio/flac", ascii("%PDF-1.7") + ByteArray(20)))
+    }
+
     @Test
     fun readsOnlyTheHead() {
         val big = ByteArray(10_000) { (it % 251).toByte() }
