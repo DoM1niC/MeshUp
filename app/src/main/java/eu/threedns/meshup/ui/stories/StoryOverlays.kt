@@ -33,8 +33,10 @@ import kotlin.math.abs
 
 /**
  * Text oder Emoji auf einem Status. Position ist die Mitte relativ zum Bild (0..1), damit Vorschau
- * und fertiges Bild bzw. Video dieselbe Lage haben – egal in welcher Auflösung. Gesetzt wird bei
- * Maßstab 1, [scale] und [rotation] (Grad, im Uhrzeigersinn) kommen als Transformation darüber.
+ * und fertiges Bild bzw. Video dieselbe Lage haben – egal in welcher Auflösung. Gesetzt wird in der
+ * Schriftgröße [size] (Regler beim Schreiben, nur Text: ändert die Zeilenumbrüche bei gleicher
+ * Zeilenbreite); [scale] (Pinch) und [rotation] (Grad, im Uhrzeigersinn) kommen als Transformation
+ * darüber – sie vergrößern bzw. drehen die fertige Ebene als Ganzes.
  */
 data class StoryOverlay(
     val id: Int,
@@ -45,6 +47,7 @@ data class StoryOverlay(
     val y: Float = 0.45f,
     val scale: Float = 1f,
     val rotation: Float = 0f,
+    val size: Float = 1f,
 )
 
 /** Pinselstrich in Bildkoordinaten (0..1); [width] relativ zur Bildbreite. */
@@ -63,8 +66,8 @@ object StoryOverlayStyle {
         0xFF43A047, 0xFF1E88E5, 0xFF8E24AA, 0xFFEC407A,
     ).map { it.toInt() }
 
-    /** Schriftgröße in Pixeln bei Maßstab 1 für ein Bild der Breite [width]. */
-    fun fontPx(emoji: Boolean, width: Int): Float = (if (emoji) EMOJI_SIZE else TEXT_SIZE) * width
+    /** Schriftgröße in Pixeln bei Maßstab 1 für ein Bild der Breite [width]; [size] vom Regler (nur Text). */
+    fun fontPx(emoji: Boolean, width: Int, size: Float = 1f): Float = if (emoji) EMOJI_SIZE * width else TEXT_SIZE * width * size
 
     /** Zeilenbreite in Pixeln bei Maßstab 1 – in Vorschau und Einbrennen dieselbe Rundung. */
     fun wrapPx(width: Int): Int = (TEXT_WIDTH * width).toInt().coerceAtLeast(1)
@@ -88,8 +91,9 @@ object StoryOverlayStyle {
 /**
  * Zeichnet Striche, Texte und Emojis in [canvas] der Größe [width]×[height] – für das fertige
  * Foto bzw. das durchsichtige Overlay über einem Video. Jede Ebene wird wie in der Vorschau bei
- * Maßstab 1 gesetzt (Zeilen bis [StoryOverlayStyle.TEXT_WIDTH]) und dann um ihre Mitte gedreht
- * und vergrößert – so bricht ein großer Text an denselben Stellen um wie im Editor.
+ * Maßstab 1 gesetzt (Zeilen bis [StoryOverlayStyle.TEXT_WIDTH], Schrift nach [StoryOverlay.size])
+ * und dann um ihre Mitte gedreht und vergrößert – so bricht ein großer Text an denselben Stellen
+ * um wie im Editor.
  */
 fun drawStoryOverlays(canvas: Canvas, width: Int, height: Int, overlays: List<StoryOverlay>, strokes: List<StoryStroke>) {
     val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -109,7 +113,7 @@ fun drawStoryOverlays(canvas: Canvas, width: Int, height: Int, overlays: List<St
     for (o in overlays) {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = o.color
-            textSize = StoryOverlayStyle.fontPx(o.emoji, width)
+            textSize = StoryOverlayStyle.fontPx(o.emoji, width, o.size)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             // Leichter Schatten, damit weißer Text auch auf hellem Bild lesbar bleibt.
             if (!o.emoji) setShadowLayer(textSize * 0.08f, 0f, textSize * 0.04f, 0x66000000)

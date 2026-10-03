@@ -454,15 +454,15 @@ fun StoryEditorScreen(
             TextInputLayer(
                 initial = editing?.text.orEmpty(),
                 initialColor = editing?.color ?: StoryOverlayStyle.COLORS[0],
-                initialScale = editing?.scale ?: 1f,
+                initialSize = editing?.size ?: 1f,
                 mediaWidth = mediaSize.width,
-                onDone = { text, color, scale ->
+                onDone = { text, color, size ->
                     val trimmed = text.trim()
                     when {
                         editing != null && trimmed.isEmpty() -> removeLayer(editing.id)
-                        editing != null -> replaceLayer(editing.copy(text = trimmed, color = color, scale = scale))
+                        editing != null -> replaceLayer(editing.copy(text = trimmed, color = color, size = size))
                         trimmed.isNotEmpty() -> {
-                            overlays.add(StoryOverlay(nextId, trimmed, color, emoji = false, scale = scale))
+                            overlays.add(StoryOverlay(nextId, trimmed, color, emoji = false, size = size))
                             selectedId = nextId++
                         }
                     }
@@ -529,7 +529,7 @@ private val SNAP_DISTANCE = 8.dp
 @Composable
 private fun OverlayItem(overlay: StoryOverlay, mediaSize: IntSize, faded: Boolean, onMeasured: (IntSize) -> Unit) {
     val density = LocalDensity.current
-    val fontPx = StoryOverlayStyle.fontPx(overlay.emoji, mediaSize.width)
+    val fontPx = StoryOverlayStyle.fontPx(overlay.emoji, mediaSize.width, overlay.size)
     val wrap = StoryOverlayStyle.wrapPx(mediaSize.width)
     BasicText(
         overlay.text,
@@ -577,21 +577,22 @@ private fun SnapGuides(vertical: Boolean, horizontal: Boolean) {
 }
 
 /**
- * Text eingeben: abgedunkelt, Schrift wie später auf dem Bild – gleiche Größe, gleiche Zeilenumbrüche (bei Maßstab 1
- * gesetzt, dann vergrößert). Links der Regler für die Textgröße wie bei Instagram, unten die Farben.
+ * Text eingeben: abgedunkelt, Schrift wie auf dem Bild bei Maßstab 1 – gleiche Zeilenbreite, gleiche Umbrüche. Links
+ * der Regler für die Schriftgröße wie bei Instagram: größer heißt weniger Wörter je Zeile, der Text bleibt auf dem
+ * Bildschirm. Was per Pinch vergrößert oder gedreht wurde, behält die Ebene danach; unten die Farben.
  */
 @Composable
-private fun TextInputLayer(initial: String, initialColor: Int, initialScale: Float, mediaWidth: Int, onDone: (String, Int, Float) -> Unit) {
+private fun TextInputLayer(initial: String, initialColor: Int, initialSize: Float, mediaWidth: Int, onDone: (String, Int, Float) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     var color by remember { mutableIntStateOf(initialColor) }
-    var scale by remember { mutableFloatStateOf(initialScale) }
+    var size by remember { mutableFloatStateOf(initialSize) }
     val focus = remember { FocusRequester() }
     val density = LocalDensity.current
     val width = mediaWidth.takeIf { it > 0 } ?: LocalWindowInfo.current.containerSize.width
-    val fontPx = StoryOverlayStyle.fontPx(false, width)
+    val fontPx = StoryOverlayStyle.fontPx(false, width, size)
     val wrap = StoryOverlayStyle.wrapPx(width)
     LaunchedEffect(Unit) { focus.requestFocus() }
-    BackHandler { onDone(text, color, scale) }
+    BackHandler { onDone(text, color, size) }
     Box(
         Modifier
             .fillMaxSize()
@@ -599,7 +600,7 @@ private fun TextInputLayer(initial: String, initialColor: Int, initialScale: Flo
             .imePadding(),
     ) {
         TextButton(
-            onClick = { onDone(text, color, scale) },
+            onClick = { onDone(text, color, size) },
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
@@ -615,18 +616,13 @@ private fun TextInputLayer(initial: String, initialColor: Int, initialScale: Flo
                 .align(Alignment.Center)
                 .layout { measurable, _ ->
                     val placeable = measurable.measure(Constraints.fixedWidth(wrap))
-                    layout(placeable.width, placeable.height) {
-                        placeable.placeWithLayer(0, 0) {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                    }
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                 }
                 .focusRequester(focus),
         )
         TextSizeSlider(
-            scale = scale,
-            onChange = { scale = it },
+            textSize = size,
+            onChange = { size = it },
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .padding(start = 6.dp),
@@ -636,25 +632,25 @@ private fun TextInputLayer(initial: String, initialColor: Int, initialScale: Flo
 }
 
 /**
- * Senkrechter Regler für die Textgröße wie bei Instagram: oben groß, unten klein, als Keil gezeichnet; logarithmisch
- * zwischen [StoryLayers.SLIDER_MIN] und [StoryLayers.SLIDER_MAX]. Mit Bedienungshilfen per Fortschritt einstellbar.
+ * Senkrechter Regler für die Schriftgröße wie bei Instagram: oben groß, unten klein, als Keil gezeichnet; logarithmisch
+ * zwischen [StoryLayers.SIZE_MIN] und [StoryLayers.SIZE_MAX]. Mit Bedienungshilfen per Fortschritt einstellbar.
  */
 @Composable
-private fun TextSizeSlider(scale: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+private fun TextSizeSlider(textSize: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.story_text_size)
     val change by rememberUpdatedState(onChange)
-    val fraction = StoryLayers.sliderFraction(scale)
+    val fraction = StoryLayers.sliderFraction(textSize)
     Box(
         modifier
             .size(width = 44.dp, height = 240.dp)
             .semantics {
                 contentDescription = label
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                setProgress { change(StoryLayers.sliderScale(it)); true }
+                setProgress { change(StoryLayers.sliderSize(it)); true }
             }
             .pointerInput(Unit) {
                 val inset = SLIDER_INSET.toPx()
-                fun set(y: Float) = change(StoryLayers.sliderScale(1f - (y - inset) / (size.height - 2 * inset)))
+                fun set(y: Float) = change(StoryLayers.sliderSize(1f - (y - inset) / (size.height - 2 * inset)))
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     set(down.position.y)

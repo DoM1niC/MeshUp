@@ -217,15 +217,15 @@ class StoryLayersTest {
     }
 
     @Test
-    fun `Regler für die Textgröße ist logarithmisch`() {
-        assertNear(StoryLayers.SLIDER_MIN, StoryLayers.sliderScale(0f))
-        assertNear(StoryLayers.SLIDER_MAX, StoryLayers.sliderScale(1f))
+    fun `Regler für die Schriftgröße ist logarithmisch`() {
+        assertNear(StoryLayers.SIZE_MIN, StoryLayers.sliderSize(0f))
+        assertNear(StoryLayers.SIZE_MAX, StoryLayers.sliderSize(1f))
         // Gleiche Wege, gleiche Faktoren: die Mitte ist das geometrische Mittel.
-        assertNear(kotlin.math.sqrt(StoryLayers.SLIDER_MIN * StoryLayers.SLIDER_MAX), StoryLayers.sliderScale(0.5f))
-        for (scale in listOf(0.5f, 0.8f, 1f, 2f, 3f)) assertNear(scale, StoryLayers.sliderScale(StoryLayers.sliderFraction(scale)))
-        // Außerhalb (per Pinch größer oder kleiner gezogen): am Rand.
+        assertNear(kotlin.math.sqrt(StoryLayers.SIZE_MIN * StoryLayers.SIZE_MAX), StoryLayers.sliderSize(0.5f))
+        for (size in listOf(0.5f, 0.8f, 1f, 2f, 3f)) assertNear(size, StoryLayers.sliderSize(StoryLayers.sliderFraction(size)))
+        // Außerhalb des Bereichs am Rand, Stellungen darüber hinaus begrenzt.
         assertNear(1f, StoryLayers.sliderFraction(6f))
         assertNear(0f, StoryLayers.sliderFraction(0.3f))
-        assertNear(StoryLayers.SLIDER_MAX, StoryLayers.sliderScale(1.5f))
+        assertNear(StoryLayers.SIZE_MAX, StoryLayers.sliderSize(1.5f))
     }
 }

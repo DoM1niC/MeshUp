@@ -27,9 +27,9 @@ object StoryLayers {
     /** Winkel rastet bei Vielfachen von 90° ein, bis so viel Grad daneben. */
     const val SNAP_DEGREES = 5f
 
-    /** Schieberegler für die Textgröße beim Bearbeiten: kleinster und größter Maßstab (logarithmisch dazwischen). */
-    const val SLIDER_MIN = 0.5f
-    const val SLIDER_MAX = 3f
+    /** Schriftgröße vom Regler beim Schreiben ([StoryOverlay.size]): kleinste und größte, logarithmisch dazwischen. */
+    const val SIZE_MIN = 0.5f
+    const val SIZE_MAX = 3f
 
     /** Wo das Bild auf der Editorfläche liegt (Pixel). */
     data class Frame(val left: Float, val top: Float, val width: Float, val height: Float) {
@@ -102,10 +102,10 @@ object StoryLayers {
     /** Mitte der Ebene über dem Papierkorb (unten in der Mitte des Bildes)? Dort losgelassen, ist sie weg. */
     fun overTrash(o: StoryOverlay): Boolean = o.y > 0.86f && abs(o.x - 0.5f) < 0.18f
 
-    /** Schieberegler (0 unten … 1 oben) → Maßstab, logarithmisch: gleiche Wege, gleiche Faktoren. */
-    fun sliderScale(fraction: Float): Float = SLIDER_MIN * (SLIDER_MAX / SLIDER_MIN).pow(fraction.coerceIn(0f, 1f))
+    /** Stellung des Reglers (0 unten … 1 oben) → Schriftgröße, logarithmisch: gleiche Wege, gleiche Faktoren. */
+    fun sliderSize(fraction: Float): Float = SIZE_MIN * (SIZE_MAX / SIZE_MIN).pow(fraction.coerceIn(0f, 1f))
 
-    /** Maßstab → Stellung des Schiebereglers; außerhalb seines Bereichs am Rand. */
-    fun sliderFraction(scale: Float): Float =
-        if (scale <= SLIDER_MIN) 0f else (ln(scale / SLIDER_MIN) / ln(SLIDER_MAX / SLIDER_MIN)).coerceIn(0f, 1f)
+    /** Schriftgröße → Stellung des Reglers; außerhalb seines Bereichs am Rand. */
+    fun sliderFraction(size: Float): Float =
+        if (size <= SIZE_MIN) 0f else (ln(size / SIZE_MIN) / ln(SIZE_MAX / SIZE_MIN)).coerceIn(0f, 1f)
 }
