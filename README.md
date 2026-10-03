@@ -328,7 +328,8 @@ Prüfsummen.
   weiterleiten; **Fotos, Videos und Dateien senden** (auswählen, hineinziehen oder **mit Strg+V
   aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
   Sprachnachrichten aufnehmen, Umfragen, Gruppen, Broadcast-Listen (anlegen, schreiben,
-  Empfänger verwalten), Suche, Chatinfo, Nachrichteninfo (Leiste rechts, wie in der App), Status
+  Empfänger verwalten), Suche, Chatinfo, Nachrichteninfo (Leiste rechts, wie in der App, mit
+  Zustellweg und dem Grund, warum eine Nachricht noch unterwegs ist – die Uhr an der Blase führt hin), Status
   ansehen, liken und posten,
   Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
   Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
@@ -366,7 +367,22 @@ Prüfsummen.
 - Nightly als AppImage (Linux) und Installer (Windows), die sich selbst aktualisieren
 
 **Netz**
-- Tab „In der Nähe": verbundene Geräte, Transportstatus, Weiterleitungs-Speicher
+- Tab „In der Nähe": verbundene Geräte, Transportstatus und **Mesh-Weiterleitung** – Antippen
+  erklärt, warum das Handy verschlüsselte Nachrichten anderer aufbewahrt und weiterreicht (lesen
+  kann sie niemand, gelöscht werden sie, sobald sie angekommen oder abgelaufen sind), wie viel
+  Platz sie belegen dürfen (mit Weg in die Einstellungen) und welche **eigenen Nachrichten noch
+  unterwegs** sind: je Chat Anzahl, seit wann, Ablauf (Umschläge gelten 14 Tage) und der
+  wahrscheinliche Grund. „Mesh-Weiterleitung“ und „weiterreichen“ heißt es für das Mesh,
+  „Weiterleiten“ bleibt das Weiterleiten an einen anderen Chat
+- **Warum noch nicht zugestellt?** Die Uhr an einer eigenen Nachricht antippen (langes Drücken
+  wählt weiter aus): Ein Blatt nennt den Grund, den die App aus dem ableitet, was sie weiß –
+  „Verbunden über WLAN – wird gerade zugestellt“, „Ben wurde vor 3 Min. per Push geweckt – kommt
+  an, sobald sich das Handy meldet“, „Ben ist nicht per Push weckbar – kommt an, sobald Ben
+  MeshUp öffnet oder ein anderes Gerät sie mitbringt“, „Kein Internet – wartet auf ein Gerät in
+  der Nähe“, Mesh-Node aus bzw. nicht erreichbar. Der Mesh-Node bewahrt nichts auf, er vermittelt
+  nur Tunnel zwischen Geräten, die gerade online sind. Dieselben Gründe stehen je Empfänger in der
+  Nachrichteninfo (auch am Computer); die Dienst-Benachrichtigung führt bei „Nachrichten für
+  andere“ zur Erklärung
 - **Mesh-Nodes** (Standard `mesh-node1.3xd.eu`): Kontakte über das Internet erreichen, wenn
   WLAN und Bluetooth nicht reichen. Der Node vermittelt nur Tunnel zwischen zwei Geräten,
   darin läuft die normale Noise-Verbindung; er sieht keine Inhalte. Gespeichert wird nur das

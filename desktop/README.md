@@ -7,7 +7,9 @@ in der App.
 
 Was geht:
 - Chats lesen und schreiben, antworten (Klick aufs Zitat springt hin), reagieren, **bearbeiten**
-  (auch ↑ im leeren Feld), **löschen** für mich/alle, **weiterleiten**, Nachrichteninfo; nicht
+  (auch ↑ im leeren Feld), **löschen** für mich/alle, **weiterleiten**, Nachrichteninfo (mit Zustellweg
+  und dem Grund, warum eine Nachricht noch unterwegs ist; ein Klick auf die Uhr an der Blase öffnet sie –
+  ältere Apps liefern beides nicht, dann bleibt es beim bisherigen Text); nicht
   gesendete Nachrichten tragen wie bei WhatsApp ein rotes Ausrufezeichen – ein Klick darauf sendet
   sie über das Handy **erneut** (beim Album alle nicht gesendeten Teile) oder löscht sie
 - **Fotos, Videos und Dateien senden** – auswählen, hineinziehen oder mit **Strg+V aus der
