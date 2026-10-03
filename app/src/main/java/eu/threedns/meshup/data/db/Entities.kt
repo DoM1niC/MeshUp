@@ -491,3 +491,64 @@ data class SosResponseEntity(
     val kind: Int,
     val at: Long,
 )
+
+/**
+ * Mehrgeräte: die zuletzt geprüfte Geräteliste eines Kontos (auch die eigene) – Body und Signatur genau wie
+ * empfangen bzw. signiert, damit sie sich jederzeit neu prüfen und weitergeben lässt.
+ */
+@Entity(tableName = "device_lists")
+data class DeviceListEntity(
+    @PrimaryKey val accountKey: String,
+    val version: Long,
+    /** Ausgestellt laut Liste (Uhr des Hauptgeräts). */
+    val issuedAt: Long,
+    val body: ByteArray,
+    val signature: ByteArray,
+    /** Wann die Liste hier geprüft und übernommen wurde (eigene Uhr). */
+    val verifiedAt: Long,
+)
+
+/** Wirksame Geräte aus den geprüften Listen. Ein Geräteschlüssel gehört höchstens zu einem Konto (Primärschlüssel). */
+@Entity(tableName = "devices", indices = [Index("accountKey")])
+data class DeviceEntity(
+    @PrimaryKey val deviceKey: String,
+    val accountKey: String,
+    /** mesh.protocol.DeviceKind. */
+    val kind: Int,
+    val flags: Int,
+    val addedAt: Long,
+)
+
+/** Widerrufene Geräteschlüssel je Konto – bleiben dauerhaft gesperrt, auch wenn sie aus den letzten 32 der Liste fallen. */
+@Entity(tableName = "revoked_devices", primaryKeys = ["accountKey", "deviceKey"], indices = [Index("deviceKey")])
+data class RevokedDeviceEntity(
+    val accountKey: String,
+    val deviceKey: String,
+    /** Wann der Widerruf hier ankam (eigene Uhr). */
+    val revokedAt: Long,
+)
+
+/**
+ * Welche Version der eigenen Geräteliste ein Kontakt hat: Sie geht in Umschlägen mit, bis die Zustellquittung
+ * sie bestätigt ([ackedVersion]); über eine direkte Verbindung holt er sie sich selbst.
+ */
+@Entity(tableName = "device_list_shares")
+data class DeviceListShareEntity(
+    @PrimaryKey val accountKey: String,
+    /** Zuletzt in einem Umschlag verschickte Version und dessen ID (bis zur Quittung). */
+    val sentVersion: Long = 0,
+    val envelopeId: String? = null,
+    /** Bestätigt: per Zustellquittung oder über eine direkte Verbindung ausgeliefert. */
+    val ackedVersion: Long = 0,
+)
+
+/**
+ * Mehrgeräte: weitere Umschläge einer Nachricht an Geräte desselben Empfängers. Der erste steht wie bisher in
+ * [ReceiptEntity.envelopeId]; Quittungen gelten je Umschlag, das Häkchen zeigt das weiteste Gerät.
+ */
+@Entity(tableName = "receipt_envelopes", indices = [Index("messageId")])
+data class ReceiptEnvelopeEntity(
+    @PrimaryKey val envelopeId: String,
+    val messageId: String,
+    val recipientKey: String,
+)

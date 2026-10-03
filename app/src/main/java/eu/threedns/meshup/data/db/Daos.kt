@@ -767,6 +767,39 @@ interface ReceiptDao {
     @Query("DELETE FROM receipts WHERE messageId = :messageId AND deliveredAt IS NULL")
     suspend fun deleteUndelivered(messageId: String)
 
+    /** Mehrgeräte: weitere Umschläge derselben Nachricht an Geräte eines Empfängers. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDeviceEnvelopes(rows: List<ReceiptEnvelopeEntity>)
+
+    @Query(
+        """
+        UPDATE receipts SET sentAt = COALESCE(sentAt, :time)
+        WHERE messageId = (SELECT messageId FROM receipt_envelopes WHERE envelopeId = :envelopeId)
+          AND recipientKey = (SELECT recipientKey FROM receipt_envelopes WHERE envelopeId = :envelopeId)
+        """,
+    )
+    suspend fun markSentByDevice(envelopeId: String, time: Long)
+
+    @Query(
+        """
+        UPDATE receipts SET sentAt = COALESCE(sentAt, :time), deliveredAt = COALESCE(deliveredAt, :time)
+        WHERE messageId = (SELECT messageId FROM receipt_envelopes WHERE envelopeId = :envelopeId)
+          AND recipientKey = (SELECT recipientKey FROM receipt_envelopes WHERE envelopeId = :envelopeId)
+        """,
+    )
+    suspend fun markDeliveredByDevice(envelopeId: String, time: Long)
+
+    @Query(
+        """
+        SELECT r.* FROM receipts r INNER JOIN receipt_envelopes x ON x.messageId = r.messageId AND x.recipientKey = r.recipientKey
+        WHERE x.envelopeId = :envelopeId
+        """,
+    )
+    suspend fun forDeviceEnvelope(envelopeId: String): ReceiptEntity?
+
+    @Query("DELETE FROM receipt_envelopes WHERE messageId IN (:ids)")
+    suspend fun deleteDeviceEnvelopes(ids: List<String>)
+
     /** Ältere, zugestellte, aber noch nicht gelesene eigene Nachrichten an [recipientKey] in einem Chat. */
     @Query(
         """
@@ -961,4 +994,57 @@ interface SosDao {
 
     @Query("DELETE FROM sos_responses WHERE sosId NOT IN (SELECT id FROM sos_alerts)")
     suspend fun deleteOrphanResponses()
+}
+
+/** Mehrgeräte: geprüfte Gerätelisten, ihre Geräte und Widerrufe, und wer die eigene Liste schon hat. */
+@Dao
+interface DeviceListDao {
+    @Query("SELECT * FROM device_lists WHERE accountKey = :account")
+    suspend fun list(account: String): DeviceListEntity?
+
+    @Query("SELECT * FROM device_lists")
+    suspend fun allLists(): List<DeviceListEntity>
+
+    @Query("SELECT * FROM devices")
+    suspend fun allDevices(): List<DeviceEntity>
+
+    @Query("SELECT * FROM devices WHERE accountKey = :account")
+    suspend fun devicesOf(account: String): List<DeviceEntity>
+
+    /** Geräte eines Kontos – leer, solange keine geprüfte Liste vorliegt. */
+    @Query("SELECT * FROM devices WHERE accountKey = :account")
+    fun observeDevices(account: String): Flow<List<DeviceEntity>>
+
+    @Query("SELECT deviceKey FROM revoked_devices WHERE accountKey = :account")
+    suspend fun revokedOf(account: String): List<String>
+
+    @Query("SELECT deviceKey FROM revoked_devices")
+    suspend fun allRevoked(): List<String>
+
+    /** Wem ein Schlüssel schon gehört – als Gerät oder Widerruf einer Liste. */
+    @Query("SELECT accountKey FROM devices WHERE deviceKey = :key UNION SELECT accountKey FROM revoked_devices WHERE deviceKey = :key LIMIT 1")
+    suspend fun ownerOf(key: String): String?
+
+    @Upsert
+    suspend fun upsertList(list: DeviceListEntity)
+
+    @Query("DELETE FROM devices WHERE accountKey = :account")
+    suspend fun deleteDevices(account: String)
+
+    /** IGNORE: Ein Geräteschlüssel, der schon einem anderen Konto gehört, bleibt dort. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDevices(devices: List<DeviceEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertRevoked(revoked: List<RevokedDeviceEntity>)
+
+    @Query("SELECT * FROM device_list_shares WHERE accountKey = :account")
+    suspend fun share(account: String): DeviceListShareEntity?
+
+    @Upsert
+    suspend fun upsertShare(share: DeviceListShareEntity)
+
+    /** Zustellquittung für den Umschlag mit der eigenen Liste: diese Version hat der Kontakt jetzt. */
+    @Query("UPDATE device_list_shares SET ackedVersion = MAX(ackedVersion, sentVersion), envelopeId = NULL WHERE envelopeId = :envelopeId")
+    suspend fun confirmEnvelope(envelopeId: String): Int
 }

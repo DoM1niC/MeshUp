@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 13
+const val DB_VERSION = 14
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -28,6 +28,39 @@ val MIGRATION_STORY_LIKES = Migration(11, 12) { connection ->
 val MIGRATION_BROADCASTS = Migration(12, 13) { connection ->
     connection.execSQL("ALTER TABLE `messages` ADD COLUMN `broadcastId` TEXT")
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_broadcastId` ON `messages` (`broadcastId`)")
+}
+
+/**
+ * 13 → 14: Mehrgeräte – geprüfte Gerätelisten (device_lists), ihre Geräte (devices) und Widerrufe
+ * (revoked_devices), wer die eigene Liste schon hat (device_list_shares) und weitere Umschläge einer Nachricht
+ * an Geräte desselben Empfängers (receipt_envelopes). Von Hand wie 11 → 12: nur neue, leere Tabellen; bestehende
+ * Daten bleiben unberührt. Die Anweisungen entsprechen genau dem, was Room für das Schema 14 anlegt
+ * (DeviceListsMigrationTest vergleicht sie mit 14.json).
+ */
+val MIGRATION_DEVICE_LISTS = Migration(13, 14) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `device_lists` (`accountKey` TEXT NOT NULL, `version` INTEGER NOT NULL, `issuedAt` INTEGER NOT NULL, " +
+            "`body` BLOB NOT NULL, `signature` BLOB NOT NULL, `verifiedAt` INTEGER NOT NULL, PRIMARY KEY(`accountKey`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `devices` (`deviceKey` TEXT NOT NULL, `accountKey` TEXT NOT NULL, `kind` INTEGER NOT NULL, " +
+            "`flags` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`deviceKey`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_devices_accountKey` ON `devices` (`accountKey`)")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `revoked_devices` (`accountKey` TEXT NOT NULL, `deviceKey` TEXT NOT NULL, `revokedAt` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`accountKey`, `deviceKey`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_revoked_devices_deviceKey` ON `revoked_devices` (`deviceKey`)")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `device_list_shares` (`accountKey` TEXT NOT NULL, `sentVersion` INTEGER NOT NULL, `envelopeId` TEXT, " +
+            "`ackedVersion` INTEGER NOT NULL, PRIMARY KEY(`accountKey`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `receipt_envelopes` (`envelopeId` TEXT NOT NULL, `messageId` TEXT NOT NULL, `recipientKey` TEXT NOT NULL, " +
+            "PRIMARY KEY(`envelopeId`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_receipt_envelopes_messageId` ON `receipt_envelopes` (`messageId`)")
 }
 
 @Database(
@@ -52,6 +85,11 @@ val MIGRATION_BROADCASTS = Migration(12, 13) { connection ->
         ScheduledMessageEntity::class,
         SosAlertEntity::class,
         SosResponseEntity::class,
+        DeviceListEntity::class,
+        DeviceEntity::class,
+        RevokedDeviceEntity::class,
+        DeviceListShareEntity::class,
+        ReceiptEnvelopeEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -74,12 +112,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pins(): PinDao
     abstract fun scheduled(): ScheduledDao
     abstract fun sos(): SosDao
+    abstract fun deviceLists(): DeviceListDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
                 .setDriver(AndroidSQLiteDriver())
-                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS)
+                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS)
                 .build()
     }
 }
