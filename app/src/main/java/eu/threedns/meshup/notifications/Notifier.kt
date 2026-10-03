@@ -333,6 +333,8 @@ class Notifier(
                 m.kind == MessageKind.LOCATION -> "📍 " + Strings.get(if (m.liveUntil > 0) R.string.data_live_location else R.string.data_location)
                 m.kind == MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
                 m.kind == MessageKind.LOCATION_REQUEST -> eu.threedns.meshup.data.LocationRequests.preview(m.outgoing)
+                m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT ->
+                    eu.threedns.meshup.cards.Cards.preview(m.kind, m.text, eu.threedns.meshup.data.AppTexts).orEmpty()
                 else -> m.text ?: ""
             }
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).

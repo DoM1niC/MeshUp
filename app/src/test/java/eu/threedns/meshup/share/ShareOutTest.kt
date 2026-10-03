@@ -38,6 +38,10 @@ class ShareOutTest {
         assertTrue(canShare(message(MessageKind.FILE, fileId = "f1"), file("f1", complete = true)))
         // Eigene Dateien liegen vollständig vor, auch wenn der Stand noch nicht „complete“ meldet.
         assertTrue(canShare(message(MessageKind.FILE, fileId = "f1"), file("f1", complete = false, own = true)))
+        // Kontakte und Termine als .vcf bzw. .ics – solange die Datei da ist.
+        assertTrue(canShare(message(MessageKind.CONTACT, media = "/data/cards/a.vcf")))
+        assertTrue(canShare(message(MessageKind.EVENT, media = "/data/cards/a.ics")))
+        assertFalse(canShare(message(MessageKind.EVENT)))
     }
 
     @Test

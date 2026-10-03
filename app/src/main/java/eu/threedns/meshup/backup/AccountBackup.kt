@@ -68,8 +68,8 @@ object AccountBackup {
     /** Puffer zur Backup-Datei: wenige große Zugriffe – über SAF/FUSE kostet jeder einzelne. */
     internal const val IO_BUFFER = 1024 * 1024
 
-    /** Immer dabei (klein): Profilbilder, Banner und Chat-Hintergrund. */
-    private val PROFILE_DIRS = listOf("avatars", "banners", "wallpaper")
+    /** Immer dabei (klein): Profilbilder, Banner, Chat-Hintergrund und geteilte Kontakte und Termine (Karten). */
+    private val PROFILE_DIRS = listOf("avatars", "banners", "wallpaper", "cards")
 
     /** Mit Medien: Fotos, Sprachnachrichten, große Dateien und Videos. */
     private val MEDIA_DIRS = listOf("media", "voice", "files")

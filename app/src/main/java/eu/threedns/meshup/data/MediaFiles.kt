@@ -21,6 +21,9 @@ class MediaFiles(private val context: Context) {
     private val bannerDir = File(context.filesDir, "banners").apply { mkdirs() }
     private val voiceDir = File(context.filesDir, "voice").apply { mkdirs() }
 
+    /** Geteilte Kontakte und Termine (vCard bzw. iCalendar) – klein, gehen deshalb in jedes Backup mit. */
+    private val cardDir = File(context.filesDir, "cards").apply { mkdirs() }
+
     // Eindeutige Namen: eine fremde Nachricht mit gleicher ID kann so keine Datei überschreiben.
     private fun unique(messageId: String) = "${safe(messageId)}-${Crypto.randomBytes(6).toHex()}"
 
@@ -84,6 +87,13 @@ class MediaFiles(private val context: Context) {
     fun saveVoice(messageId: String, bytes: ByteArray): String {
         val file = File(voiceDir, "${unique(messageId)}.ogg")
         file.writeBytes(bytes)
+        return file.absolutePath
+    }
+
+    /** vCard ([contact]) bzw. iCalendar einer Karten-Nachricht (siehe cards.Cards) als Datei; liefert den Pfad. */
+    fun saveCard(messageId: String, text: String, contact: Boolean): String {
+        val file = File(cardDir, "${unique(messageId)}.${if (contact) "vcf" else "ics"}")
+        file.writeText(text, Charsets.UTF_8)
         return file.absolutePath
     }
 

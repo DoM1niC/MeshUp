@@ -6,6 +6,8 @@ import eu.threedns.meshup.data.db.PollEntity
 import android.util.Log
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.VoiceLimits
+import eu.threedns.meshup.cards.CardPhotos
+import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.hexToBytes
@@ -395,10 +397,18 @@ class IncomingHandler(
             ?.let { Polls.cleanOptions(it.options) }
         // Bitte um den Live-Standort: nur im Einzelchat und als reine Textnachricht – sonst bleibt es der Text (wie bei Älteren).
         val locationRequest = m.locationRequest?.takeIf { m.groupId == null && fileId == null && !voice && m.image == null && location == null && pollOptions == null }
+        // Geteilte Kontakte bzw. ein Termin: nur als reine Nachricht und nur, wenn die Karte taugt – sonst bleibt der
+        // lesbare Text, wie ihn ältere Versionen zeigen.
+        val card = if (fileId == null && !voice && m.image == null && location == null && pollOptions == null && (m.vcard != null || m.ics != null)) {
+            Cards.receive(m.vcard, m.ics, CardPhotos::windowsZone)
+        } else {
+            null
+        }
         val mediaPath = when {
             voice -> media.saveVoice(m.id, m.audio!!)
             m.image != null -> media.saveMessageImage(m.id, m.image)
             m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 && !voiceFile -> media.saveThumbnail(m.id, m.file.thumbnail)
+            card != null -> media.saveCard(m.id, card.data, contact = card.kind == MessageKind.CONTACT)
             else -> null
         }
         // Album: Teile, die später kommen (Videos werden erst umkodiert), reihen sich hinter die
@@ -420,9 +430,11 @@ class IncomingHandler(
                 location != null -> MessageKind.LOCATION
                 pollOptions != null -> MessageKind.POLL
                 locationRequest != null -> MessageKind.LOCATION_REQUEST
+                card != null -> card.kind
                 else -> MessageKind.TEXT
             },
-            text = (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
+            // Karte: Namen bzw. Titel (für Suche und Vorschau) statt des Rückfalltextes für ältere Versionen.
+            text = card?.summary ?: (m.text ?: locationRequest?.let { LocationRequests.fallbackText() })?.take(if (pollOptions != null) Polls.MAX_QUESTION else ChatRepository.MAX_TEXT),
             mediaPath = mediaPath,
             mediaWidth = if (fileId != null && !voiceFile) m.file!!.width else m.imageWidth,
             mediaHeight = if (fileId != null && !voiceFile) m.file!!.height else m.imageHeight,
@@ -584,6 +596,7 @@ class IncomingHandler(
                 MessageKind.VOICE -> Strings.get(R.string.data_voice_message)
                 MessageKind.LOCATION -> Strings.get(R.string.data_location)
                 MessageKind.FILE -> m.text ?: Strings.get(R.string.data_file)
+                MessageKind.CONTACT, MessageKind.EVENT -> Cards.preview(m.kind, m.text, AppTexts).orEmpty()
                 else -> m.text ?: ""
             }
             notifier.notifyReaction(conv.id, senderKey, r.emoji, preview, m.id)

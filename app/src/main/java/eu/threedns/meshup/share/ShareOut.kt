@@ -22,7 +22,7 @@ import java.util.Locale
  * Darf diese Nachricht über das Android-Teilen-Menü an andere Apps gehen?
  *
  * Heute erlaubt: Text, Fotos, Sprachnachrichten, Dateien und Videos, die vollständig auf dem
- * Gerät liegen, sowie Standorte (als Kartenlink). Ausgeschlossen: Gelöschtes, „Einmal ansehen“,
+ * Gerät liegen, Standorte (als Kartenlink) sowie Kontakte und Termine (als .vcf bzw. .ics). Ausgeschlossen: Gelöschtes, „Einmal ansehen“,
  * Anrufe, Systemhinweise, Umfragen und Dateien, die noch nicht fertig geladen sind ([file] fehlt
  * oder ist unvollständig). Alle Teilen-Knöpfe – Nachrichtenmenü, Lightbox und „Medien, Links und
  * Doks“ – fragen nur diese Funktion.
@@ -34,6 +34,8 @@ fun canShare(message: MessageEntity, file: FileStatus? = null): Boolean {
         MessageKind.IMAGE, MessageKind.VOICE -> message.mediaPath != null
         MessageKind.FILE -> message.fileId != null && file != null && file.fileId == message.fileId && (file.complete || file.own)
         MessageKind.LOCATION -> message.latitude != null && message.longitude != null
+        // Kontakte und Termine als .vcf- bzw. .ics-Datei.
+        MessageKind.CONTACT, MessageKind.EVENT -> message.mediaPath != null
         else -> false
     }
 }
@@ -129,6 +131,11 @@ class ShareOut(private val context: Context, private val db: AppDatabase, privat
                 val fileId = m.fileId ?: return null
                 val uri = runCatching { transfers().shareableUri(fileId) }.getOrNull() ?: return null
                 Part(caption, uri, file?.mime ?: transfers().mime(fileId))
+            }
+            MessageKind.CONTACT, MessageKind.EVENT -> {
+                val name = eu.threedns.meshup.cards.CardFiles.exportName(m.kind, m.text, eu.threedns.meshup.data.AppTexts)
+                val copy = m.mediaPath?.let { eu.threedns.meshup.cards.CardFiles.copyForSharing(context, it, name) } ?: return null
+                fileUri(copy.path)?.let { Part(null, it, eu.threedns.meshup.cards.CardFiles.mime(m.kind)) }
             }
             else -> null
         }

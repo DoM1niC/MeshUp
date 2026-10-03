@@ -64,6 +64,8 @@ object ViewOnce {
         poll = null,
         storyId = null,
         album = null,
+        vcard = null,
+        ics = null,
         viewOnce = ViewOnceMedia(
             image = m.image,
             width = m.imageWidth,
@@ -99,6 +101,8 @@ object ViewOnce {
             poll = null,
             storyId = null,
             album = null,
+            vcard = null,
+            ics = null,
             viewOnce = null,
         )
     }

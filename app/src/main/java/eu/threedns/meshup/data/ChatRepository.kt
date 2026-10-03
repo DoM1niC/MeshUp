@@ -10,6 +10,8 @@ import androidx.annotation.PluralsRes
 import androidx.room3.withWriteTransaction
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.VoiceLimits
+import eu.threedns.meshup.cards.CardPhotos
+import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.KeyPair
@@ -269,6 +271,35 @@ class ChatRepository(
         val clean = Polls.cleanOptions(options) ?: return null
         if (endsAt != null && !Polls.validEnd(endsAt, System.currentTimeMillis())) return null
         return sendMessage(conversationId, MessageKind.POLL, q, null, null, Extras(poll = PollInfo(clean, multiple, endsAt)))
+    }
+
+    /**
+     * Kontakte bzw. einen Termin als Karte senden (vorbereitet mit [Cards.prepareContacts], [Cards.prepareEvent] oder
+     * [Cards.fromFile]). Die vCard bzw. das iCalendar liegt danach als Datei bei der Nachricht; ältere Versionen
+     * bekommen den lesbaren Text ([Cards.fallback]). [messageId]: Platzhalter einer nicht vorbereiteten Datei ersetzen.
+     */
+    suspend fun sendCard(conversationId: String, card: Cards.Prepared, replyTo: String? = null, timestamp: Long? = null, messageId: String? = null): String? {
+        if (card.kind != MessageKind.CONTACT && card.kind != MessageKind.EVENT) return null
+        val attachment = Attachment(card.kind, card.data.toByteArray(Charsets.UTF_8))
+        return sendMessage(conversationId, card.kind, card.summary, attachment, replyTo, Extras(timestamp = timestamp, id = messageId))
+    }
+
+    /** Lesbarer Text einer Karte für ältere Versionen – in der Sprache und Zeitzone dieses Geräts. */
+    private fun cardFallback(kind: Int, data: String, summary: String?): String =
+        Cards.fallback(Cards.Prepared(kind, data, summary.orEmpty()), AppTexts, Strings.locale.value, java.time.ZoneId.systemDefault(), CardPhotos::windowsZone)
+
+    /**
+     * Kleine .vcf- bzw. .ics-Datei als Karte (siehe [Cards.fromFile]) – null, wenn es keine ist; dann geht sie als
+     * gewöhnliche Datei. Gelesen wird nur, was nach Name bzw. MIME-Typ eine sein kann.
+     */
+    private suspend fun cardFromFile(uri: Uri, nameOverride: String?, mimeOverride: String?): Cards.Prepared? = withContext(Dispatchers.IO) {
+        val name = nameOverride ?: compressor.nameOf(uri)
+        val mime = mimeOverride ?: compressor.mimeOf(uri)
+        if (Cards.kindOfFile(name, mime) == null) return@withContext null
+        val size = compressor.sizeOf(uri)
+        if (size > Cards.MAX_FILE_BYTES) return@withContext null
+        val bytes = runCatching { compressor.open(uri)?.use { it.readNBytes(Cards.MAX_FILE_BYTES + 1) } }.getOrNull() ?: return@withContext null
+        Cards.fromFile(bytes, name, mime, CardPhotos::shrink, CardPhotos::windowsZone)
     }
 
     /** Eigene Stimme setzen (vollständige Auswahl; leer = zurückziehen) und an alle im Chat schicken – nur bis zum Ende. */
@@ -632,6 +663,11 @@ class ChatRepository(
         messageId: String? = null,
         onProgress: (Float) -> Unit = {},
     ): String? {
+        // Kleine .vcf- bzw. .ics-Datei ohne Bildunterschrift (vom Computer, aus „Dokument“, an MeshUp geteilt): als Karte –
+        // ältere Empfänger lesen dann den Text statt einer Datei, die erst P2P kommen muss. Sonst wie jede Datei.
+        if (caption.isNullOrBlank() && album == null && !viewOnce) {
+            cardFromFile(uri, nameOverride, mimeOverride)?.let { card -> return sendCard(conversationId, card, replyTo, timestamp, messageId) }
+        }
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
             sendFileNow(conversationId, uri, caption, replyTo, nameOverride, mimeOverride, album, timestamp, viewOnce, id, onProgress)
@@ -1070,7 +1106,11 @@ class ChatRepository(
         val id = extras.id ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val mediaPath = attachment?.let {
-            if (it.kind == MessageKind.VOICE) media.saveVoice(id, it.bytes) else media.saveMessageImage(id, it.bytes)
+            when (it.kind) {
+                MessageKind.VOICE -> media.saveVoice(id, it.bytes)
+                MessageKind.CONTACT, MessageKind.EVENT -> media.saveCard(id, it.bytes.toString(Charsets.UTF_8), contact = it.kind == MessageKind.CONTACT)
+                else -> media.saveMessageImage(id, it.bytes)
+            }
         }
         val link = extras.link
         val location = extras.location
@@ -1118,7 +1158,10 @@ class ChatRepository(
             messages.insertIgnore(entity)
             extras.poll?.let { polls.insert(PollEntity(id, Polls.encodeOptions(it.options), it.multiple, endsAt = it.endsAt ?: 0)) }
             conversations.setLast(conv.id, id, now)
-            if (kind != MessageKind.LOCATION && !extras.keepDraft && replaced == null) conversations.setDraft(conv.id, null)
+            // Standort und Karten kommen nicht aus dem Eingabefeld – dessen Entwurf bleibt.
+            if (kind != MessageKind.LOCATION && kind != MessageKind.CONTACT && kind != MessageKind.EVENT && !extras.keepDraft && replaced == null) {
+                conversations.setDraft(conv.id, null)
+            }
         }
         replaced?.mediaPath?.takeIf { it != mediaPath }?.let { media.delete(it) }
         val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll).let { p ->
@@ -1141,11 +1184,13 @@ class ChatRepository(
 
     private fun plainPayloadFor(m: MessageEntity, conv: ConversationEntity, bytes: ByteArray?, poll: PollInfo?, file: FileOffer?): Payload.Message {
         val voice = m.kind == MessageKind.VOICE
+        // Karte: vCard bzw. iCalendar ins eigene Feld, im Text die lesbare Fassung für ältere Versionen.
+        val card = if (m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT) bytes?.toString(Charsets.UTF_8) else null
         return Payload.Message(
             id = m.id,
             sentAt = m.sentAt,
             groupId = conv.id.takeIf { conv.type == ConversationType.GROUP },
-            text = m.text,
+            text = if (card != null) cardFallback(m.kind, card, m.text) else m.text,
             image = bytes.takeIf { m.kind == MessageKind.IMAGE },
             imageWidth = m.mediaWidth,
             imageHeight = m.mediaHeight,
@@ -1169,6 +1214,8 @@ class ChatRepository(
             album = m.albumId?.let { AlbumInfo(it, m.albumIndex) },
             radio = m.radio && voice,
             locationRequest = if (m.kind == MessageKind.LOCATION_REQUEST) LocationRequestInfo(m.requestUntil) else null,
+            vcard = card.takeIf { m.kind == MessageKind.CONTACT },
+            ics = card.takeIf { m.kind == MessageKind.EVENT },
         )
     }
 
@@ -1283,6 +1330,10 @@ class ChatRepository(
                 sendMessage(conv.id, MessageKind.LOCATION, null, null, null, Extras(forwarded = true, location = LocationInfo(lat, lon, m.accuracy)))
             }
             MessageKind.FILE -> forwardFile(m, conv)
+            MessageKind.CONTACT, MessageKind.EVENT -> {
+                val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.card_unavailable))
+                sendMessage(conv.id, m.kind, m.text, Attachment(m.kind, bytes), null, forwarded)
+            }
             else -> null
         }
     }
@@ -1293,8 +1344,14 @@ class ChatRepository(
      * P2P-Manifest mit; nichts wird neu komprimiert oder verschlüsselt.
      */
     suspend fun sendFileCopy(messageId: String, conversationId: String, album: AlbumInfo? = null, timestamp: Long? = null): String? {
-        val m = messages.get(messageId)?.takeIf { it.kind == MessageKind.FILE && !it.deleted } ?: return null
+        val m = messages.get(messageId)?.takeIf { !it.deleted } ?: return null
         val conv = conversations.get(conversationId) ?: return null
+        // Wurde die Datei zur Karte (.vcf/.ics, siehe sendFile), bekommt auch der nächste Chat die Karte.
+        if (m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT) {
+            val bytes = media.read(m.mediaPath) ?: return null
+            return sendMessage(conv.id, m.kind, m.text, Attachment(m.kind, bytes), null, Extras(timestamp = timestamp))
+        }
+        if (m.kind != MessageKind.FILE) return null
         return forwardFile(m, conv, forwarded = false, album = album, timestamp = timestamp)
     }
 
@@ -1827,7 +1884,7 @@ class ChatRepository(
 
     /** Inhalt zum erneuten Senden; null, wenn das Medium nicht mehr da ist (z. B. „Einmal ansehen“ schon gelöscht). */
     private suspend fun retryPayload(m: MessageEntity, conv: ConversationEntity): Payload.Message? = when (m.kind) {
-        MessageKind.IMAGE -> media.read(m.mediaPath)?.let { payloadFor(m, conv, it) }
+        MessageKind.IMAGE, MessageKind.CONTACT, MessageKind.EVENT -> media.read(m.mediaPath)?.let { payloadFor(m, conv, it) }
         MessageKind.VOICE -> voiceRetryPayload(m, conv)
         MessageKind.FILE -> fileOfferFor(m)?.let { payloadFor(m, conv, null, file = it) }
         else -> payloadFor(m, conv, null, polls.get(m.id)?.toInfo())
@@ -2427,7 +2484,15 @@ class ChatRepository(
         /** Live-Standort-Updates sind nach einer Stunde wertlos. */
         private const val LIVE_UPDATE_TTL_MS = 3600_000L
 
-        private val FORWARDABLE = setOf(MessageKind.TEXT, MessageKind.IMAGE, MessageKind.VOICE, MessageKind.FILE, MessageKind.LOCATION)
+        private val FORWARDABLE = setOf(
+            MessageKind.TEXT,
+            MessageKind.IMAGE,
+            MessageKind.VOICE,
+            MessageKind.FILE,
+            MessageKind.LOCATION,
+            MessageKind.CONTACT,
+            MessageKind.EVENT,
+        )
 
         /**
          * „Einmal ansehen“ (siehe [ViewOnce]): Solche Nachrichten verlassen die App nie – kein

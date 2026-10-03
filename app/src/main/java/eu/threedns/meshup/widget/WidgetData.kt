@@ -124,6 +124,7 @@ object WidgetTexts {
             MessageKind.POLL -> texts.get(R.string.poll_preview, row.lastText.orEmpty())
             MessageKind.LOCATION_REQUEST -> eu.threedns.meshup.data.LocationRequests.preview(row.lastOutgoing == true, texts)
             MessageKind.CALL -> "📞 " + row.lastText.orEmpty()
+            MessageKind.CONTACT, MessageKind.EVENT -> eu.threedns.meshup.cards.Cards.preview(kind, row.lastText, texts).orEmpty()
             else -> row.lastText.orEmpty()
         }.oneLine()
         val isGroup = row.conversation.type == ConversationType.GROUP
