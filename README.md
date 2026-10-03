@@ -22,8 +22,11 @@ Prüfsummen.
   Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
   direkt über der Nachricht bzw. dem Album –, mit Übersicht, wer wie reagiert hat
-- **Umfragen:** Frage mit 2–12 Antworten, eine oder mehrere wählbar; Balken und Profilbilder
-  zeigen, wer was gewählt hat, „Stimmen ansehen" mit Zeitpunkt; Stimmen lassen sich ändern
+- **Umfragen** wie bei WhatsApp: „Abstimmung erstellen" mit 2–12 Optionen (per Ziehgriff
+  umsortieren), eine oder mehrere wählbar; in der Blase Auswahlkreise, Profilbilder der Wählenden
+  und dicke Balken (eigene Wahl in der Akzentfarbe); „Stimmen ansehen" öffnet die
+  Abstimmungsdetails mit Stern bei den meisten Stimmen und Zeitpunkt („vor 5 Min."); Stimmen
+  lassen sich ändern
 - **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten und großen Dateien an
   mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
 - **Suche** im Chat (mit Treffer-Navigation) und über alle Chats

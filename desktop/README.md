@@ -34,7 +34,8 @@ Was geht:
   Geschwindigkeit 1×/1,5×/2×. Hier abgespielt gilt sie auch auf dem Handy als gehört. Die Wellenform
   rechnet `src/renderer/voicewave.js` genau wie die App; fehlt sie oder ist sie im alten Format
   (ältere App), wird sie hier aus der Tondatei nachgerechnet und gemerkt
-- **Umfragen** erstellen und abstimmen, Stimmen ansehen
+- **Umfragen** im Stil der App: abstimmen mit Auswahlkreisen, Profilbildern und Balken,
+  Abstimmungsdetails mit Zeitpunkt, erstellen mit umsortierbaren Optionen
 - Kartenausschnitt bei Standorten (vom Handy, wenn dort erlaubt)
 - Chatinfo rechts (Kontakt, Gruppe mit Mitgliedern und Admin-Aktionen), Suche im Chat und über
   alle Chats, stummschalten, anheften, Favoriten, selbstlöschende Nachrichten, leeren, löschen,
@@ -226,7 +227,7 @@ Ausprobieren: `npm start -- --lang=de` bzw. `--lang=en-US`.
 ```bash
 npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
-node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats
+node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats und Umfragen
 node tools/phone-sim.js '<Link>' --incoming --video  # … das nach 3 s per Video anruft (Echo)
 node tools/phone-sim.js '<Link>' --incoming --video --group  # … Gruppen-Videoanruf (Echo je Teilnehmer)
 node tools/phone-sim.js '<Link>' --old      # … mit der ersten Desktop-Version der App (Stufe 1)
