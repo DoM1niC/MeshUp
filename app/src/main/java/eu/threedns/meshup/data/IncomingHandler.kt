@@ -479,8 +479,12 @@ class IncomingHandler(
             // Ende in der Uhr des Erstellers; liegt es schon zurück, ist die Umfrage hier gleich zu Ende.
             db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple, endsAt = m.poll.endsAt?.takeIf { it > 0 } ?: 0))
         }
-        // Eine neue Anfrage löst die offenen älteren desselben Kontakts ab – je Chat ist höchstens eine offen.
-        if (locationRequest != null) messages.replaceIncomingRequests(conv.id, exceptId = stored.id)
+        if (locationRequest != null) {
+            // Eine neue Anfrage löst die offenen älteren desselben Kontakts ab – je Chat ist höchstens eine offen.
+            messages.replaceIncomingRequests(conv.id, exceptId = stored.id)
+            // Teile ich hier schon (die Anfrage hat meinen Live-Standort unterwegs gekreuzt): damit beantwortet.
+            if (messages.ownLiveIn(conv.id, now) > 0) messages.answerRequest(stored.id, eu.threedns.meshup.data.db.RequestState.SHARED)
+        }
         // Live-Standort des Gegenübers: Die eigene offene Anfrage in diesem Chat ist damit erledigt („geteilt“).
         if (stored.liveUntil > 0 && conv.type == ConversationType.DIRECT) messages.markOutgoingRequestsShared(conv.id, now, m.location?.requestId)
         // Ohne brauchbare Wellenform (ältere Version, altes Format): aus der Tondatei nachrechnen.

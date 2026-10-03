@@ -538,6 +538,10 @@ interface MessageDao {
     )
     suspend fun openOutgoingRequest(conversationId: String, now: Long): MessageEntity?
 
+    /** Eigene laufende Live-Standorte in diesem Chat (teile ich schon?). */
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND outgoing = 1 AND kind = 6 AND deleted = 0 AND liveUntil > :now")
+    suspend fun ownLiveIn(conversationId: String, now: Long): Int
+
     /** Laufende Live-Standorte von [senderKey] in diesem Chat (teilt er schon mit mir?). */
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND senderKey = :senderKey AND outgoing = 0 AND kind = 6 AND deleted = 0 AND liveUntil > :now")
     suspend fun liveFrom(conversationId: String, senderKey: String, now: Long): Int
