@@ -255,8 +255,11 @@ class MediaPreparation(
     private companion object {
         const val TAG = "MediaPreparation"
 
-        /** Höchstens zweimal je Sekunde posten (Android verwirft sonst Aktualisierungen). */
-        const val UPDATE_MS = 500L
+        /**
+         * Höchstens einmal je Sekunde posten: Android verwirft zu häufige Aktualisierungen, und jede kann einen Tipp auf
+         * „Abbrechen“ verschlucken, der gerade in sie fällt (im Emulator gesehen, bei zweimal je Sekunde).
+         */
+        const val UPDATE_MS = 1_000L
 
         /** Die Zusammenfassung verfällt nach zehn Minuten ohne Auffrischung (Prozess beendet) – so oft auffrischen. */
         const val SUMMARY_REFRESH_MS = 60_000L
