@@ -605,6 +605,33 @@ interface PinDao {
     suspend fun deleteForConversation(conversationId: String)
 }
 
+@Dao
+interface ScheduledDao {
+    @Upsert
+    suspend fun upsert(message: ScheduledMessageEntity)
+
+    @Query("SELECT * FROM scheduled_messages WHERE id = :id")
+    suspend fun get(id: String): ScheduledMessageEntity?
+
+    /** Geplante Nachrichten eines Chats, die nächste zuerst. */
+    @Query("SELECT * FROM scheduled_messages WHERE conversationId = :conversationId ORDER BY sendAt")
+    fun observe(conversationId: String): Flow<List<ScheduledMessageEntity>>
+
+    @Query("SELECT * FROM scheduled_messages WHERE sendAt <= :now ORDER BY sendAt")
+    suspend fun due(now: Long): List<ScheduledMessageEntity>
+
+    /** Zeitpunkt der nächsten (für den Wecker); null = keine geplant. */
+    @Query("SELECT MIN(sendAt) FROM scheduled_messages")
+    suspend fun next(): Long?
+
+    /** Liefert 1, wenn sie noch da war – so verschickt sie nur, wer sie zuerst entfernt. */
+    @Query("DELETE FROM scheduled_messages WHERE id = :id")
+    suspend fun delete(id: String): Int
+
+    @Query("DELETE FROM scheduled_messages WHERE conversationId = :conversationId")
+    suspend fun deleteForConversation(conversationId: String)
+}
+
 /** Treffer der Textsuche über alle Chats. */
 data class SearchHit(
     val id: String,

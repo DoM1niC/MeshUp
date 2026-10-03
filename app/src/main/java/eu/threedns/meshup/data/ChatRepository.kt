@@ -218,12 +218,20 @@ class ChatRepository(
     /**
      * Textnachricht senden. Ohne fertige Vorschau [link] reicht [latePreview] sie für den ersten Link
      * hinterher nach ([addLinkPreview]) – auch beim Senden vom Computer oder aus der Benachrichtigung.
+     * [keepDraft] = Entwurf im Chat stehen lassen (geplante Nachrichten).
      */
-    suspend fun sendText(conversationId: String, text: String, replyTo: String? = null, link: LinkPreviewInfo? = null, latePreview: Boolean = true): String? {
+    suspend fun sendText(
+        conversationId: String,
+        text: String,
+        replyTo: String? = null,
+        link: LinkPreviewInfo? = null,
+        latePreview: Boolean = true,
+        keepDraft: Boolean = false,
+    ): String? {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
         val preview = link?.takeIf { trimmed.contains(it.url.removePrefix("https://").removePrefix("http://").take(40)) }
-        val id = sendMessage(conversationId, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, replyTo, Extras(link = preview))
+        val id = sendMessage(conversationId, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, replyTo, Extras(link = preview, keepDraft = keepDraft))
         if (id != null && preview == null && latePreview) firstUrl(trimmed)?.let { url -> onSentWithoutPreview?.invoke(id, url) }
         return id
     }
@@ -536,6 +544,8 @@ class ChatRepository(
         val timestamp: Long? = null,
         /** „Einmal ansehen“ (Foto oder Sprachnachricht). */
         val viewOnce: Boolean = false,
+        /** Entwurf im Chat nicht löschen – die Nachricht kam nicht aus dem Eingabefeld (geplant). */
+        val keepDraft: Boolean = false,
     )
 
     private suspend fun sendMessage(
@@ -594,7 +604,7 @@ class ChatRepository(
             messages.insertIgnore(entity)
             extras.poll?.let { polls.insert(PollEntity(id, Polls.encodeOptions(it.options), it.multiple)) }
             conversations.setLast(conv.id, id, now)
-            if (kind != MessageKind.LOCATION) conversations.setDraft(conv.id, null)
+            if (kind != MessageKind.LOCATION && !extras.keepDraft) conversations.setDraft(conv.id, null)
         }
         val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll)
         val sender = senderOf(conv) ?: return id
@@ -1099,6 +1109,8 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return
         if (conv.type == ConversationType.GROUP && conv.active) leaveGroup(conversationId)
         clearChat(conversationId)
+        // Geplante Nachrichten gehen mit dem Chat (der Wecker findet dann nichts mehr und stellt sich neu).
+        db.scheduled().deleteForConversation(conversationId)
         if (conv.type == ConversationType.GROUP) groups.deleteAll(conversationId)
         conversations.delete(conversationId)
     }

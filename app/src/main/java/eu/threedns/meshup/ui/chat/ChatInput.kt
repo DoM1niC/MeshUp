@@ -9,6 +9,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.DropdownMenuItem
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -126,6 +130,8 @@ fun ChatInputBar(
     /** Eingerastete Aufnahme als „Einmal anhören“ senden (Schalter mit der Eins). */
     voiceViewOnce: Boolean = false,
     onVoiceViewOnce: ((Boolean) -> Unit)? = null,
+    /** Langer Druck auf Senden (mit Text): Menü mit „Senden planen“. */
+    onSchedule: (() -> Unit)? = null,
 ) {
     val colors = MeshTheme.chat
     val text = field.text
@@ -280,6 +286,19 @@ fun ChatInputBar(
             }
 
             val showSend = text.isNotBlank() || recordMode == RecordMode.LOCKED || editing
+            // Planen nur für Text aus dem Eingabefeld – nicht beim Bearbeiten und nicht für Aufnahmen.
+            val canSchedule = onSchedule != null && text.isNotBlank() && !editing && recordMode == RecordMode.IDLE
+            var sendMenu by remember { mutableStateOf(false) }
+            MeshDropdownMenu(expanded = sendMenu, onDismissRequest = { sendMenu = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.sched_action)) },
+                    leadingIcon = { Icon(Icons.Outlined.Schedule, null) },
+                    onClick = {
+                        sendMenu = false
+                        onSchedule?.invoke()
+                    },
+                )
+            }
             Box(
                 Modifier
                     .offset { if (recordMode == RecordMode.HOLDING) IntOffset(drag.x.roundToInt().coerceAtMost(0), drag.y.roundToInt().coerceAtMost(0)) else IntOffset.Zero }
@@ -289,7 +308,10 @@ fun ChatInputBar(
                     .background(colors.sendButton)
                     .then(
                         if (showSend) {
-                            Modifier.clickable { if (recordMode == RecordMode.LOCKED) record.onSend() else onSend() }
+                            Modifier.combinedClickable(
+                                onLongClick = if (canSchedule) ({ sendMenu = true }) else null,
+                                onLongClickLabel = if (canSchedule) stringResource(R.string.sched_action) else null,
+                            ) { if (recordMode == RecordMode.LOCKED) record.onSend() else onSend() }
                         } else {
                             Modifier.pointerInput(Unit) {
                                 awaitEachGesture {

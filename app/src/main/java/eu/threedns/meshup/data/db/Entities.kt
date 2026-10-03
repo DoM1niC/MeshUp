@@ -212,6 +212,22 @@ data class PinEntity(
     val changedAt: Long,
 )
 
+/**
+ * Geplante Nachricht: liegt nur auf diesem Gerät und wird zum Zeitpunkt [sendAt] wie eine
+ * gewöhnliche Textnachricht verschickt – ohne Verbindung geht sie dann wie jede andere in den
+ * Postausgang. Die anderen erfahren vorher nichts davon.
+ */
+@Entity(tableName = "scheduled_messages", indices = [Index("conversationId"), Index("sendAt")])
+data class ScheduledMessageEntity(
+    @PrimaryKey val id: String,
+    val conversationId: String,
+    val text: String,
+    /** Antwort auf diese Nachricht (Zitat), falls es sie beim Senden noch gibt. */
+    val replyToId: String? = null,
+    val sendAt: Long,
+    val createdAt: Long,
+)
+
 /** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */
 @Entity(tableName = "reactions", primaryKeys = ["messageId", "reactorKey"], indices = [Index("messageId")])
 data class ReactionEntity(

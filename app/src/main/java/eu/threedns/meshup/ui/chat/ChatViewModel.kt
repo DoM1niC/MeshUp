@@ -285,6 +285,30 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link, latePreview = late) }
     }
 
+    // ---------------------------------------------------------------- Geplante Nachrichten
+
+    /** Geplante Nachrichten dieses Chats, die nächste zuerst. */
+    val scheduled: StateFlow<List<eu.threedns.meshup.data.db.ScheduledMessageEntity>> = c.scheduler.observe(conversationId).state(emptyList())
+
+    /** Text aus dem Eingabefeld für [at] planen; [onResult] false = Zeitpunkt ungültig. */
+    fun schedule(text: String, replyTo: String?, at: Long, onResult: (Boolean) -> Unit) {
+        stopTyping()
+        previewJob?.cancel()
+        _linkPreview.value = null
+        dismissedUrl = null
+        viewModelScope.launch { onResult(c.scheduler.schedule(conversationId, text, replyTo, at) != null) }
+    }
+
+    fun updateScheduled(id: String, text: String, at: Long, onResult: (Boolean) -> Unit) =
+        viewModelScope.launch { onResult(c.scheduler.update(id, text, at)) }
+
+    fun deleteScheduled(id: String) = viewModelScope.launch { c.scheduler.delete(id) }
+
+    fun sendScheduledNow(id: String) = viewModelScope.launch { c.scheduler.sendNow(id) }
+
+    /** Exakte Wecker erlaubt? Sonst gehen geplante Nachrichten bis zu 10 Minuten später raus. */
+    fun canScheduleExact(): Boolean = c.scheduler.canScheduleExact()
+
     // ---------------------------------------------------------------- Linkvorschau
 
     /** Vorschau zum Link im Eingabefeld; [preview] null = lädt noch oder nichts gefunden. */

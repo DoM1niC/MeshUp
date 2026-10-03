@@ -66,4 +66,33 @@
     <string name="vo_fallback_photo">📷 View once photo – update MeshUp to open it.</string>
     <string name="vo_fallback_video">🎬 View once video – update MeshUp to open it.</string>
     <string name="vo_fallback_voice">🎤 View once voice message – update MeshUp to open it.</string>
+
+    <!-- Geplante Nachrichten -->
+    <string name="sched_action">Schedule message</string>
+    <string name="sched_title">Scheduled messages</string>
+    <plurals name="sched_count">
+        <item quantity="one">%d scheduled message</item>
+        <item quantity="other">%d scheduled messages</item>
+    </plurals>
+    <string name="sched_pick_date">Send on which day?</string>
+    <string name="sched_pick_time">Send at what time?</string>
+    <string name="sched_next">Next</string>
+    <string name="sched_back">Back</string>
+    <string name="sched_confirm">Schedule</string>
+    <string name="sched_save">Save</string>
+    <string name="sched_change_time">Change time</string>
+    <string name="sched_error_time">Choose a time in the future (at most a year ahead).</string>
+    <string name="sched_done">Scheduled: %1$s</string>
+    <string name="sched_at">Will be sent %1$s</string>
+    <string name="sched_today">today, %1$s</string>
+    <string name="sched_tomorrow">tomorrow, %1$s</string>
+    <string name="sched_date_time">%1$s, %2$s</string>
+    <string name="sched_send_now">Send now</string>
+    <string name="sched_edit">Edit</string>
+    <string name="sched_delete">Delete</string>
+    <string name="sched_edit_title">Edit scheduled message</string>
+    <string name="sched_more">More options</string>
+    <string name="sched_offline_hint">If no one can be reached then, it waits in the outbox like any other message.</string>
+    <string name="sched_exact_hint">For punctual sending, allow “Alarms &amp; reminders” for MeshUp. Without it, a message may go out up to 10 minutes late.</string>
+    <string name="sched_exact_allow">Allow</string>
 </resources>

@@ -40,6 +40,10 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Geplante Nachrichten pünktlich senden. Ab Android 12 „Wecker und Erinnerungen“: Die App fragt
+         beim Planen danach; ohne Erlaubnis gibt es einen ungenauen Wecker (bis zu 10 Minuten später).
+         Nicht USE_EXACT_ALARM – das ist Weckern und Kalendern vorbehalten. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- Anrufe und Sprachnachrichten -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -207,6 +211,15 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Geplante Nachrichten: Wecker (nur von der App selbst) und erteilte Erlaubnis für exakte Wecker (vom System). -->
+        <receiver
+            android:name=".notifications.ScheduledSendReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 

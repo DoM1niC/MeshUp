@@ -37,6 +37,12 @@ Prüfsummen.
   Lesebestätigungen) und kann es selbst nicht mehr öffnen. Weiterleiten, Speichern, Kopieren,
   Markieren und Anpinnen gehen nicht, in Galerie, Chatliste und Benachrichtigung erscheint nur die
   Art. Ältere Versionen bekommen statt des Mediums nur den Hinweis, MeshUp zu aktualisieren
+- **Geplante Nachrichten:** langer Druck auf Senden → „Senden planen“, Tag und Uhrzeit im
+  Material-3-Wähler; über dem Eingabefeld die geplanten des Chats (bearbeiten, löschen, sofort
+  senden). Zum Zeitpunkt geht die Nachricht ganz normal raus – ist niemand erreichbar, wartet sie
+  im Postausgang. Gesendet wird per AlarmManager, auch nach einem Neustart des Geräts: pünktlich mit
+  „Wecker und Erinnerungen“ (SCHEDULE_EXACT_ALARM, die App fragt danach), sonst mit einem
+  10-Minuten-Fenster; bei geöffneter App höchstens 30 Sekunden später
 - **Linkvorschau:** der Absender lädt Titel, Beschreibung und Bild der Seite und schickt
   sie mit — Empfänger rufen die Seite nie selbst ab
 - **Selbstlöschende Nachrichten** (24 Stunden, 7 oder 90 Tage) je Chat, Standard für neue Chats
@@ -188,7 +194,8 @@ Prüfsummen.
   Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Status ansehen und posten,
   Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
   Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
-  Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht
+  Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; Nachrichten planen
+  (Rechtsklick auf Senden) und die geplanten bearbeiten, löschen oder sofort senden
 - **Anrufe am Computer:** Sprach- und Videoanrufe annehmen und selbst anrufen, Gruppenanrufe
   als Sprach- oder Videoanruf starten (Auswahl, wer angerufen wird) und laufenden beitreten –
   im Gruppen-Video ein Raster mit Kachel je Teilnehmer –, den **Bildschirm teilen** (ganzer

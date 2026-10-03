@@ -347,6 +347,23 @@
     vo_opened: 'Opened',
     vo_open_on_phone: 'Open on your phone',
     opened_at: 'Opened {time}',
+
+    // Geplante Nachrichten
+    schedule_send: 'Schedule message',
+    scheduled_messages: 'Scheduled messages',
+    scheduled_count: 'Scheduled: {count}',
+    sched_when: 'Send on',
+    sched_confirm: 'Schedule',
+    sched_edit: 'Edit scheduled message',
+    sched_past: 'Choose a time in the future.',
+    sched_done: 'Scheduled for {time}',
+    sched_at: 'Will be sent {time}',
+    sched_today: 'today, {time}',
+    sched_tomorrow: 'tomorrow, {time}',
+    sched_offline: 'The phone sends it at that time. If no one can be reached then, it waits in the outbox like any other message.',
+    sched_exact_hint: '“Alarms & reminders” isn’t allowed on the phone – a message may go out up to 10 minutes late.',
+    send_now: 'Send now',
+    no_scheduled: 'No scheduled messages',
   };
 
   const de = {
@@ -684,6 +701,23 @@
     vo_opened: 'Geöffnet',
     vo_open_on_phone: 'Auf dem Handy öffnen',
     opened_at: 'Geöffnet {time}',
+
+    // Geplante Nachrichten
+    schedule_send: 'Senden planen',
+    scheduled_messages: 'Geplante Nachrichten',
+    scheduled_count: 'Geplant: {count}',
+    sched_when: 'Senden am',
+    sched_confirm: 'Planen',
+    sched_edit: 'Geplante Nachricht bearbeiten',
+    sched_past: 'Bitte einen Zeitpunkt in der Zukunft wählen.',
+    sched_done: 'Geplant für {time}',
+    sched_at: 'Wird gesendet: {time}',
+    sched_today: 'heute, {time}',
+    sched_tomorrow: 'morgen, {time}',
+    sched_offline: 'Das Handy sendet sie zum Zeitpunkt. Ist dann niemand erreichbar, wartet sie wie jede andere Nachricht im Postausgang.',
+    sched_exact_hint: '„Wecker und Erinnerungen“ ist auf dem Handy nicht erlaubt – eine Nachricht kann bis zu 10 Minuten später rausgehen.',
+    send_now: 'Jetzt senden',
+    no_scheduled: 'Keine geplanten Nachrichten',
   };
 
   const system = String(navigator.language || 'en');

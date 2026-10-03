@@ -131,7 +131,10 @@ class AppContainer(val app: Application) {
     val voiceSession = VoiceMediaSession(app, voicePlayer, repository, settings)
     val voiceRecorder = VoiceRecorder(app, media)
     val calls = CallManager(app, engine, repository, settings, notifier, voicePlayer, push)
-    val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId, transfers, stories, calls)
+
+    /** Geplante Nachrichten (Senden zum Zeitpunkt per AlarmManager). */
+    val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository)
+    val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler)
     val controller = MeshController(this)
 
     init {
@@ -177,12 +180,17 @@ class AppContainer(val app: Application) {
         appScope.launch { stories.shareWithNewContacts() }
         // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), gleich löschen.
         appScope.launch { runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) } }
+        // Geplante Nachrichten: nach dem Senden kurz verbinden; beim Start Verpasstes senden und den Wecker stellen.
+        scheduler.onSent = { controller.onScheduledSend() }
+        appScope.launch { runCatching { scheduler.sendDue() }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) } }
         // Selbstlöschende Nachrichten: solange der Prozess lebt (Vordergrunddienst), regelmäßig aufräumen.
         appScope.launch {
             while (true) {
                 runCatching { repository.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Nachrichten", it) }
                 runCatching { stories.deleteExpired() }.onFailure { Log.w("MeshUp", "Aufräumen abgelaufener Status", it) }
                 runCatching { repository.sweepViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen eigener „Einmal ansehen“", it) }
+                // Solange die App läuft, auch ohne Wecker pünktlich (auf 30 Sekunden).
+                runCatching { scheduler.sendDue(rearm = false) }.onFailure { Log.w("MeshUp", "Geplante Nachrichten", it) }
                 delay(30_000)
             }
         }
@@ -252,6 +260,18 @@ class MeshController(private val c: AppContainer) {
     fun onBoot() {
         val s = c.settings.settings.value
         if (s.onboarded && s.runInBackground && !c.push.active) MeshService.start(c.app)
+    }
+
+    /**
+     * Eine geplante Nachricht ist verschickt (Wecker): wie bei einem Weckruf kurz verbinden, damit sie
+     * gleich zugestellt wird. „Im Hintergrund erreichbar“ aus: Sie wartet im Postausgang, bis die App
+     * wieder offen ist. Nach einem exakten Wecker erlaubt Android den Start des Dienstes.
+     */
+    fun onScheduledSend() {
+        val s = c.settings.settings.value
+        if (!s.onboarded || foreground || !s.runInBackground) return
+        if (!MeshService.start(c.app)) c.engine.start()
+        if (pushMode) stayAwake(WAKE_MS)
     }
 
     private fun stayAwake(ms: Long) {

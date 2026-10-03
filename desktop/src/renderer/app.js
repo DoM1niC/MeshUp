@@ -1,6 +1,6 @@
 'use strict';
 /* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall,
-   showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl */
+   showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar, openSendMenu */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -77,6 +77,7 @@ const ICONS = {
   text: 'M2.5 4v3h5v12h3V7h5V4h-13zm19 5h-9v3h3v7h3v-7h3V9z',
   star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
+  schedule: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
 };
 
 const LOGO =
@@ -135,10 +136,12 @@ const S = {
   quality: 'medium',
   recording: null,
   lastTyping: 0,
-  // Chat-Extras (extras.js): angepinnte Nachrichten des offenen Chats.
+  // Chat-Extras (extras.js): angepinnte und geplante Nachrichten des offenen Chats.
   pins: [],
   pinIndex: 0,
   canPin: false,
+  scheduled: [],
+  exactAlarms: true,
 };
 
 // ------------------------------------------------------------------ Hilfsfunktionen
@@ -639,8 +642,11 @@ function renderConversation() {
   const pinBar = h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
   const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
-  conv.replaceChildren(head, join, pinBar, messages, toBottom, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), composer());
+  // Geplante Nachrichten (extras.js): Hinweis über dem Eingabefeld.
+  const schedBar = h('div', { class: 'sched-bar', id: 'sched-bar', hidden: true });
+  conv.replaceChildren(head, join, pinBar, messages, toBottom, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), schedBar, composer());
   renderPinBar();
+  renderScheduledBar();
   if (!conv.dataset.drop) {
     conv.dataset.drop = '1';
     wireDrop(conv);
@@ -1389,6 +1395,7 @@ async function openChat(id) {
     S.pins = [];
     S.pinIndex = 0;
     S.canPin = false;
+    S.scheduled = [];
     renderChatList();
     renderConversation();
   }
@@ -1517,6 +1524,8 @@ function renderComposer() {
     action.title = mic ? t('record_voice') : S.editing ? t('save') : t('send');
     action.onclick = mic ? () => startRecording() : () => (S.editing ? saveEdit(input.value) : send());
   };
+  // Rechtsklick auf Senden (wie langer Druck in der App): „Senden planen“ (extras.js).
+  action.oncontextmenu = (e) => openSendMenu(action, e);
   input.addEventListener('input', update);
   update();
   const row = h('div', { class: 'compose-row' }, h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);

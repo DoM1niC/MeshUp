@@ -68,11 +68,12 @@ class DesktopBridge(
     transfers: FileTransfers,
     stories: StoryRepository,
     calls: eu.threedns.meshup.call.CallManager,
+    scheduler: eu.threedns.meshup.data.ScheduledMessages,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
-    private val api = DesktopApi(context, identity, myShortId, settings, repo, db, engine, transfers, stories, calls, scope) { message ->
+    private val api = DesktopApi(context, identity, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, scope) { message ->
         sessions.forEach { runCatching { it.send(message) } }
     }
     private val jobs = ConcurrentHashMap<String, Job>()

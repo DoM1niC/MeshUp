@@ -81,6 +81,8 @@ internal class DesktopApi(
     private val transfers: FileTransfers,
     private val stories: StoryRepository,
     callManager: eu.threedns.meshup.call.CallManager,
+    /** Geplante Nachrichten – der Computer plant, gesendet wird vom Handy. */
+    private val scheduler: eu.threedns.meshup.data.ScheduledMessages,
     /** Läuft weiter, auch wenn der Computer die Verbindung verliert (z. B. Video umkodieren und senden). */
     private val scope: CoroutineScope,
     /** Ereignis an alle verbundenen Computer. */
@@ -142,6 +144,26 @@ internal class DesktopApi(
         }
         "unpin" -> {
             if (!repo.setPinned(messageOf(request), 0)) fail(R.string.desktop_error_not_allowed)
+            obj()
+        }
+        "schedule" -> {
+            val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
+            val at = request.long("at") ?: fail(R.string.sched_error_time)
+            val id = scheduler.schedule(chatOf(request), text, request.str("replyTo"), at) ?: fail(R.string.sched_error_time)
+            obj("id" to id)
+        }
+        "scheduledEdit" -> {
+            val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
+            val at = request.long("at") ?: fail(R.string.sched_error_time)
+            if (!scheduler.update(scheduledOf(request), text, at)) fail(R.string.sched_error_time)
+            obj()
+        }
+        "scheduledDelete" -> {
+            scheduler.delete(scheduledOf(request))
+            obj()
+        }
+        "scheduledSend" -> {
+            if (!scheduler.sendNow(scheduledOf(request))) fail(R.string.desktop_error_send_failed)
             obj()
         }
         "read" -> {
@@ -392,6 +414,7 @@ internal class DesktopApi(
                     repo.pollVotes(conv.id),
                     repo.pinned(conv.id),
                     repo.conversation(conv.id),
+                    scheduler.observe(conv.id),
                 ),
             ) { Unit }
                 .drop(1)
@@ -404,11 +427,17 @@ internal class DesktopApi(
         return JsonObject(obj("chat" to conv.id, "messages" to initial) + chatExtrasJson(conv.id))
     }
 
-    /** Was zum offenen Chat außer den Nachrichten gehört: angepinnte Nachrichten und ob man anpinnen darf. */
+    /**
+     * Was zum offenen Chat außer den Nachrichten gehört: angepinnte Nachrichten, ob man anpinnen darf,
+     * und die geplanten Nachrichten (die nächste zuerst).
+     */
     private suspend fun chatExtrasJson(chat: String): JsonObject {
         val now = System.currentTimeMillis()
         val pins = repo.pinned(chat).first().filter { it.pinUntil > now }
+        val scheduled = scheduler.observe(chat).first()
         return obj(
+            "scheduled" to JsonArray(scheduled.map { s -> obj("id" to s.id, "text" to s.text, "at" to s.sendAt, "replyTo" to s.replyToId) }),
+            "exactAlarms" to scheduler.canScheduleExact(),
             "canPin" to repo.mayPin(chat),
             "pins" to JsonArray(
                 pins.map { p ->
@@ -1087,6 +1116,8 @@ internal class DesktopApi(
     private fun chatOf(request: JsonObject): String = request.str("chat") ?: fail(R.string.desktop_error_chat_missing)
 
     private fun messageOf(request: JsonObject): String = request.str("message") ?: fail(R.string.desktop_error_message_missing)
+
+    private fun scheduledOf(request: JsonObject): String = request.str("id") ?: fail(R.string.desktop_error_message_missing)
 
     private fun keyOf(request: JsonObject): String =
         request.str("key")?.takeIf { KEY.matches(it) } ?: fail(R.string.desktop_error_contact_missing)

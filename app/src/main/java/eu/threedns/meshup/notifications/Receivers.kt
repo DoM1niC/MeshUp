@@ -70,10 +70,47 @@ class NotificationActionReceiver : BroadcastReceiver() {
     }
 }
 
-/** Nach dem Neustart wieder erreichbar sein (wenn im Hintergrund erlaubt). */
+/**
+ * Nach dem Neustart wieder erreichbar sein (wenn im Hintergrund erlaubt). Wecker überleben einen
+ * Neustart des Geräts nicht: geplante Nachrichten neu einplanen, Verpasstes gleich senden.
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        (context.applicationContext as MeshUpApp).container.controller.onBoot()
+        val container = (context.applicationContext as MeshUpApp).container
+        container.controller.onBoot()
+        val pending = goAsync()
+        container.appScope.launch {
+            try {
+                container.scheduler.sendDue()
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/**
+ * Wecker für geplante Nachrichten: alles Fällige senden (und kurz verbinden). Außerdem, wenn man
+ * „Wecker und Erinnerungen“ erlaubt: den Wecker neu stellen – dann pünktlich (exakt).
+ */
+class ScheduledSendReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val container = (context.applicationContext as MeshUpApp).container
+        val pending = goAsync()
+        container.appScope.launch {
+            try {
+                when (intent.action) {
+                    ACTION_SEND_DUE -> container.scheduler.sendDue()
+                    android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> container.scheduler.arm()
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_SEND_DUE = "eu.threedns.meshup.SEND_SCHEDULED"
     }
 }

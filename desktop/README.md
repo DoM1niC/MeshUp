@@ -29,6 +29,9 @@ Was geht:
   24 Stunden, 7 oder 30 Tage und lösen im Nachrichtenmenü – erlaubt ist, was das Handy erlaubt
 - **Einmal ansehen:** nur ein Platzhalter („Foto“ mit der Eins, „Auf dem Handy öffnen“ bzw.
   „Geöffnet“); das Handy liefert solche Medien gar nicht erst an den Computer aus
+- **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
+  Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
+  wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
 - Neuer Chat mit Kontakten, **neue Gruppe**
 - **Status:** ansehen und beantworten, eigene Text- und Fotostatus posten, Aufrufe sehen
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im

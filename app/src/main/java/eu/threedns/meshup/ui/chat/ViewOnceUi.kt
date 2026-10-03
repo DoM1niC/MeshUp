@@ -135,7 +135,7 @@ fun ViewOnceContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?,
     val available = m.mediaPath != null || m.fileId != null
     val canOpen = incoming && !opened && available
     val incomplete = kind == ViewOnce.Kind.VIDEO && file != null && !file.complete && !file.own
-    val downloading = incomplete && file?.wanted == true
+    val downloading = incomplete && file.wanted
     val fraction = if (file != null) file.haveCount.toFloat() / file.chunkCount.coerceAtLeast(1) else 0f
     val accent = if (canOpen) colors.unreadBadge else colors.metaIn
     val label = viewOnceLabel(kind) + if (kind == ViewOnce.Kind.VOICE && m.mediaDuration > 0) " · " + Format.duration(m.mediaDuration) else ""
@@ -144,7 +144,7 @@ fun ViewOnceContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?,
         !incoming -> stringResource(R.string.vo_label)
         !available -> stringResource(R.string.vo_gone)
         downloading -> stringResource(R.string.vo_loading, (fraction * 100).toInt())
-        incomplete -> stringResource(R.string.vo_tap_to_load, Format.bytes(file?.size ?: 0))
+        incomplete -> stringResource(R.string.vo_tap_to_load, Format.bytes(file.size))
         kind == ViewOnce.Kind.VOICE -> stringResource(R.string.vo_tap_to_listen)
         else -> stringResource(R.string.vo_tap_to_view)
     }

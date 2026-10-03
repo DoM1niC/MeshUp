@@ -248,6 +248,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val pollVotes by vm.pollVotes.collectAsStateWithLifecycle()
     val stories by vm.stories.collectAsStateWithLifecycle()
     val pins by vm.pins.collectAsStateWithLifecycle()
+    val scheduled by vm.scheduled.collectAsStateWithLifecycle()
+    // Geplante Nachrichten: Text (und Antwort) beim langen Druck auf Senden, Liste, Bearbeiten.
+    var scheduleDraft by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var scheduledSheet by remember { mutableStateOf(false) }
+    var scheduledEdit by remember { mutableStateOf<eu.threedns.meshup.data.db.ScheduledMessageEntity?>(null) }
+    val exactAlarms = rememberExactAlarms { vm.canScheduleExact() }
     // Welche angepinnte Nachricht die Leiste gerade zeigt; Antippen springt hin und rückt weiter.
     var pinIndex by rememberSaveable { mutableStateOf(0) }
     var pinDialogFor by remember { mutableStateOf<String?>(null) }
@@ -938,6 +944,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         PreparingCard(p, onCancel = { vm.cancelPreparing() })
                     }
                 }
+                if (scheduled.isNotEmpty()) ScheduledChip(scheduled) { scheduledSheet = true }
                 when {
                     !isGroup && peer?.blocked == true -> BottomNotice(stringResource(R.string.chat_blocked_notice)) { vm.setBlocked(false) }
                     isGroup && conversation?.active == false && conversation?.groupVersion == -1L ->
@@ -1019,6 +1026,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         focusRequester = inputFocus,
                         voiceViewOnce = voiceViewOnce,
                         onVoiceViewOnce = { voiceViewOnce = it },
+                        onSchedule = { scheduleDraft = field.text to replyTo?.message?.id },
                         record = RecordCallbacks(
                             onStart = {
                                 voiceViewOnce = false
@@ -1311,6 +1319,59 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Chat verlassen, während „Einmal ansehen“ offen ist: trotzdem löschen.
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewOnceOpen?.let { vm.closeViewOnce(it.id) } }
+    }
+
+    scheduleDraft?.let { (text, reply) ->
+        ScheduleTimePicker(
+            initial = null,
+            confirmLabel = stringResource(R.string.sched_confirm),
+            onPick = { at ->
+                scheduleDraft = null
+                vm.schedule(text, reply, at) { ok ->
+                    if (!ok) {
+                        scope.launch { snackbar.showSnackbar(Strings.get(R.string.sched_error_time)) }
+                        return@schedule
+                    }
+                    // Nur leeren, was geplant wurde – hat man inzwischen weitergetippt, bleibt es stehen.
+                    if (field.text == text) setText("")
+                    if (replyTo?.message?.id == reply) replyTo = null
+                    scope.launch {
+                        // Ohne exakte Wecker gleich anbieten, sie zu erlauben.
+                        val result = snackbar.showSnackbar(
+                            Strings.get(R.string.sched_done, Format.fullDateTime(at)),
+                            actionLabel = if (exactAlarms) null else Strings.get(R.string.sched_exact_allow),
+                            withDismissAction = true,
+                        )
+                        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) openExactAlarmSettings(context)
+                    }
+                }
+            },
+            onDismiss = { scheduleDraft = null },
+        )
+    }
+
+    // Letzte geplante Nachricht gesendet oder gelöscht: Liste schließen.
+    LaunchedEffect(scheduled.isEmpty()) { if (scheduled.isEmpty()) scheduledSheet = false }
+    if (scheduledSheet && scheduled.isNotEmpty()) {
+        ScheduledSheet(
+            scheduled = scheduled,
+            exactAllowed = exactAlarms,
+            onSendNow = { vm.sendScheduledNow(it.id) },
+            onEdit = { scheduledEdit = it },
+            onDelete = { vm.deleteScheduled(it.id) },
+            onDismiss = { scheduledSheet = false },
+        )
+    }
+
+    scheduledEdit?.let { item ->
+        ScheduledEditDialog(
+            item = item,
+            onSave = { text, at ->
+                scheduledEdit = null
+                vm.updateScheduled(item.id, text, at) { ok -> if (!ok) scope.launch { snackbar.showSnackbar(Strings.get(R.string.sched_error_time)) } }
+            },
+            onDismiss = { scheduledEdit = null },
+        )
     }
 
     pinDialogFor?.let { id ->

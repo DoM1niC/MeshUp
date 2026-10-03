@@ -1,10 +1,11 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration */
+/* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
+   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort */
 
 /*
- * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten und „Einmal
- * ansehen“ (nur als Platzhalter). Was erlaubt ist, rechnet das Handy aus (canStar, canPin); hier
- * wird nur angezeigt und weitergegeben.
+ * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
+ * (nur als Platzhalter) und geplante Nachrichten. Was erlaubt ist, rechnet das Handy aus (canStar,
+ * canPin); hier wird nur angezeigt und weitergegeben. Geplantes senden das Handy zum Zeitpunkt.
  */
 
 // ------------------------------------------------------------------ Markierte Nachrichten
@@ -110,7 +111,11 @@ function applyChatExtras(r) {
   S.pins = Array.isArray(r.pins) ? r.pins : [];
   S.canPin = !!r.canPin;
   if (!S.pins.length) S.pinIndex = 0;
+  S.scheduled = Array.isArray(r.scheduled) ? r.scheduled : [];
+  S.exactAlarms = r.exactAlarms !== false;
   renderPinBar();
+  renderScheduledBar();
+  if (S.panel === 'scheduled') renderPanel();
 }
 
 /**
@@ -196,4 +201,176 @@ function setPinned(m, pin) {
     ),
   );
   overlayRoot().append(overlay);
+}
+
+// ------------------------------------------------------------------ Geplante Nachrichten
+
+/** Zeitpunkt für <input type="datetime-local"> (lokale Zeit, ohne Sekunden). */
+function toLocalInput(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Vorschlag wie in der App: die übernächste volle Stunde (mindestens eine halbe Stunde Luft). */
+function suggestedTime() {
+  const d = new Date();
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 1);
+  if (d.getTime() - Date.now() < 30 * 60000) d.setHours(d.getHours() + 1);
+  return d.getTime();
+}
+
+/** „heute, 18:30“, „morgen, 08:00“ oder das Datum mit Uhrzeit. */
+function scheduledLabel(ms) {
+  const day = new Date(ms).toDateString();
+  const time = fmtTime.format(ms);
+  if (day === new Date().toDateString()) return t('sched_today', { time });
+  if (day === new Date(Date.now() + 86400000).toDateString()) return t('sched_tomorrow', { time });
+  return `${fmtShort.format(ms)}, ${time}`;
+}
+
+/**
+ * Zeitpunkt (und beim Bearbeiten den Text) wählen. Planen ist erlaubt, wenn der Zeitpunkt in der
+ * Zukunft liegt; das Handy prüft es noch einmal.
+ */
+function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
+  const when = h('input', { type: 'datetime-local', value: toLocalInput(at || suggestedTime()), min: toLocalInput(Date.now()) });
+  const area = editText ? h('textarea', { class: 'sched-text', rows: 4, value: text || '' }) : null;
+  if (area) area.value = text || '';
+  const error = h('p', { class: 'sched-error', hidden: true }, t('sched_past'));
+  const hint = S.exactAlarms ? null : h('p', { class: 'sched-hint' }, t('sched_exact_hint'));
+  const go = () => {
+    const ms = new Date(when.value).getTime();
+    const body = area ? area.value.trim() : text;
+    if (!Number.isFinite(ms) || ms <= Date.now() || !body) {
+      error.hidden = false;
+      return;
+    }
+    overlay.remove();
+    onConfirm(ms, body);
+  };
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog', role: 'dialog' },
+      h('h3', {}, title),
+      area || (text ? h('p', { class: 'sched-preview' }, text) : null),
+      h('label', { class: 'sched-when' }, h('span', {}, t('sched_when')), when),
+      error,
+      hint,
+      h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel')), h('button', { onclick: go }, confirm)),
+    ),
+  );
+  overlayRoot().append(overlay);
+  (area || when).focus();
+}
+
+/** Text aus dem Eingabefeld planen (Rechtsklick auf Senden). */
+function scheduleFromComposer() {
+  const input = document.getElementById('input');
+  const text = input?.value.trim();
+  if (!text || !S.open) return;
+  const chat = S.open;
+  const replyTo = S.replyTo?.id || null;
+  scheduleDialog({
+    title: t('schedule_send'),
+    text,
+    confirm: t('sched_confirm'),
+    onConfirm: async (at) => {
+      try {
+        await api.rpc('schedule', { chat, text, at, replyTo });
+        toast(t('sched_done', { time: scheduledLabel(at) }));
+        if (S.open === chat) {
+          const box = document.getElementById('input');
+          if (box && box.value.trim() === text) {
+            box.value = '';
+            S.drafts.delete(chat);
+          }
+          if (S.replyTo?.id === replyTo) S.replyTo = null;
+          stopTyping();
+          renderComposer();
+        }
+      } catch (e) {
+        toast(errorText(e));
+      }
+    },
+  });
+}
+
+/** Menü am Senden-Knopf (Rechtsklick): „Senden planen“. */
+function openSendMenu(anchor, e) {
+  const input = document.getElementById('input');
+  if (!input?.value.trim() || S.editing) return;
+  e.preventDefault();
+  closeFloating();
+  const menu = h(
+    'div',
+    { class: 'menu with-icons' },
+    h('button', { onclick: () => { closeFloating(); scheduleFromComposer(); } }, icon('schedule'), h('span', {}, t('schedule_send'))),
+  );
+  placeNear(menu, anchor, true);
+}
+
+/** Über dem Eingabefeld, solange im Chat etwas geplant ist; ein Klick öffnet die Liste rechts. */
+function renderScheduledBar() {
+  const bar = document.getElementById('sched-bar');
+  if (!bar) return;
+  const list = S.scheduled || [];
+  if (!list.length) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    return;
+  }
+  bar.hidden = false;
+  bar.replaceChildren(
+    h(
+      'button',
+      { class: 'sched-chip', onclick: () => openPanel('scheduled') },
+      icon('schedule'),
+      h('span', {}, `${t('scheduled_count', { count: list.length })} · ${scheduledLabel(list[0].at)}`),
+    ),
+  );
+}
+
+/** Geplante Nachrichten des offenen Chats in der Leiste rechts: jetzt senden, bearbeiten, löschen. */
+function renderScheduledPanel(panel) {
+  const list = S.scheduled || [];
+  const run = (method, params) => api.rpc(method, params).catch((e) => toast(errorText(e)));
+  const rows = list.map((s) =>
+    h(
+      'div',
+      { class: 'sched-row' },
+      h('div', { class: 'sched-when-label' }, t('sched_at', { time: scheduledLabel(s.at) })),
+      h('div', { class: 'sched-row-text' }, s.text),
+      h(
+        'div',
+        { class: 'sched-actions' },
+        h('button', { class: 'link-btn', onclick: () => run('scheduledSend', { id: s.id }) }, t('send_now')),
+        h(
+          'button',
+          {
+            class: 'link-btn',
+            onclick: () =>
+              scheduleDialog({
+                title: t('sched_edit'),
+                text: s.text,
+                at: s.at,
+                editText: true,
+                confirm: t('save'),
+                onConfirm: (at, text) => run('scheduledEdit', { id: s.id, text, at }),
+              }),
+          },
+          t('edit'),
+        ),
+        h('button', { class: 'link-btn danger', onclick: () => run('scheduledDelete', { id: s.id }) }, t('delete')),
+      ),
+    ),
+  );
+  const body = list.length
+    ? [S.exactAlarms ? null : h('p', { class: 'sched-hint' }, t('sched_exact_hint')), h('p', { class: 'sched-offline' }, t('sched_offline')), ...rows].filter(Boolean)
+    : [h('div', { class: 'empty-list' }, t('no_scheduled'))];
+  panel.replaceChildren(panelHead(t('scheduled_messages')), h('div', { class: 'panel-body sched-list' }, body));
 }

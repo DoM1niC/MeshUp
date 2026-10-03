@@ -66,4 +66,33 @@
     <string name="vo_fallback_photo">📷 Foto zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.</string>
     <string name="vo_fallback_video">🎬 Video zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.</string>
     <string name="vo_fallback_voice">🎤 Sprachnachricht zum einmaligen Anhören – zum Öffnen MeshUp aktualisieren.</string>
+
+    <!-- Geplante Nachrichten -->
+    <string name="sched_action">Senden planen</string>
+    <string name="sched_title">Geplante Nachrichten</string>
+    <plurals name="sched_count">
+        <item quantity="one">%d geplante Nachricht</item>
+        <item quantity="other">%d geplante Nachrichten</item>
+    </plurals>
+    <string name="sched_pick_date">An welchem Tag senden?</string>
+    <string name="sched_pick_time">Um wie viel Uhr senden?</string>
+    <string name="sched_next">Weiter</string>
+    <string name="sched_back">Zurück</string>
+    <string name="sched_confirm">Planen</string>
+    <string name="sched_save">Speichern</string>
+    <string name="sched_change_time">Zeitpunkt ändern</string>
+    <string name="sched_error_time">Bitte einen Zeitpunkt in der Zukunft wählen (höchstens ein Jahr voraus).</string>
+    <string name="sched_done">Geplant: %1$s</string>
+    <string name="sched_at">Wird gesendet: %1$s</string>
+    <string name="sched_today">heute, %1$s</string>
+    <string name="sched_tomorrow">morgen, %1$s</string>
+    <string name="sched_date_time">%1$s, %2$s</string>
+    <string name="sched_send_now">Jetzt senden</string>
+    <string name="sched_edit">Bearbeiten</string>
+    <string name="sched_delete">Löschen</string>
+    <string name="sched_edit_title">Geplante Nachricht bearbeiten</string>
+    <string name="sched_more">Weitere Optionen</string>
+    <string name="sched_offline_hint">Ist dann niemand erreichbar, wartet sie wie jede andere Nachricht im Postausgang.</string>
+    <string name="sched_exact_hint">Für pünktliches Senden „Wecker und Erinnerungen“ für MeshUp erlauben. Ohne diese Erlaubnis kann eine Nachricht bis zu 10 Minuten später rausgehen.</string>
+    <string name="sched_exact_allow">Erlauben</string>
 </resources>
