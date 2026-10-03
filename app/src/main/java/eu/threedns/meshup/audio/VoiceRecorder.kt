@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
+import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.data.MediaFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -87,10 +88,18 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
         _elapsed.value = 0
         // Der erste Aufruf schaltet die Messung erst ein und liefert immer 0.
         runCatching { r.maxAmplitude }
+        // Nur Debug-Builds: Testpegel statt Mikrofon (im Emulator ist es stumm), an mit
+        // `adb shell touch /data/data/<paket>/files/voice_test_level` – so lässt sich die Live-Wellenform prüfen.
+        val testLevel = BuildConfig.DEBUG && File(context.filesDir, TEST_LEVEL_FILE).exists()
+        if (testLevel) Log.i(TAG, "Testpegel statt Mikrofon")
         sampler = scope.launch {
             while (isActive) {
                 delay(VoiceWaveform.FRAME_MS.toLong())
-                val peak = runCatching { r.maxAmplitude }.getOrDefault(0) / 32767f
+                val peak = if (testLevel) {
+                    VoiceWaveform.testPeak(System.currentTimeMillis() - startedAt)
+                } else {
+                    runCatching { r.maxAmplitude }.getOrDefault(0) / 32767f
+                }
                 frames += peak
                 _levels.value = (_levels.value + VoiceWaveform.liveLevel(peak)).takeLast(LIVE_LEVELS).toFloatArray()
                 _elapsed.value = System.currentTimeMillis() - startedAt
@@ -131,6 +140,9 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
     companion object {
         private const val TAG = "VoiceRecorder"
         private const val MIN_DURATION_MS = 700
+
+        /** Debug-Builds: Gibt es diese Datei im App-Ordner, nimmt die Aufnahme einen Testpegel statt des Mikrofons. */
+        private const val TEST_LEVEL_FILE = "voice_test_level"
 
         /** So viele Live-Pegel hält die Anzeige vor (6 s, mehr passt nicht in die Leiste). */
         private const val LIVE_LEVELS = 120

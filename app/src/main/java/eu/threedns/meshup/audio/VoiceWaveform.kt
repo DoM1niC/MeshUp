@@ -124,6 +124,20 @@ object VoiceWaveform {
         }
     }
 
+    /**
+     * Testpegel für Debug-Builds ([VoiceRecorder], Emulator-Mikrofon ist stumm): Spitze (0..1) [ms] nach Beginn wie
+     * bei Sprache – Silben von gut 200 ms mit wechselnder Lautstärke, alle anderthalb Sekunden eine Atempause.
+     * Fest vorgegeben, damit Live-Anzeige und gesendete Wellenform sich vergleichen lassen.
+     */
+    fun testPeak(ms: Long): Float {
+        val inPhrase = ms % 1_500
+        if (inPhrase >= 1_200) return 0.0005f
+        val syllable = (ms / 220).toInt()
+        val loudness = 0.08f + 0.6f * ((syllable * 7919 % 13) / 12f)
+        val phase = (inPhrase % 220) / 220.0
+        return (loudness * kotlin.math.sin(phase * Math.PI)).toFloat().coerceIn(0.0005f, 1f)
+    }
+
     /** Pegel während der Aufnahme: Spitze 0..1 → Höhe 0..1 (−56..−2 dBFS, gespreizt, damit laute Silben nicht alle anschlagen). */
     fun liveLevel(peak: Float): Float {
         if (peak <= 0f) return 0f
