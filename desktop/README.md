@@ -46,6 +46,12 @@ Was geht:
   Uhr des Computers); anfragen im Anhang-Menü (Einzelchats), ablehnen und teilen mit Dauer wie in der App.
   Den Standort erlaubt Android dem Handy nur bei offener App – sonst steht „Auf dem Handy bestätigen“ da,
   und das Handy zeigt eine Benachrichtigung mit „Teilen“
+- **Kontakte und Termine** als Karten wie in der App (vom Handy fertig gelesen, Feld `card`):
+  Visitenkarte mit Foto bzw. Initialen, Firma und erster Nummer, mehrere gestapelt; Termin als
+  Kalenderblatt mit Zeit in der eigenen Zone (und der Zeit dort, wenn seine Zone abweicht). Details
+  mit allen Feldern (Klick kopiert), „Kontakt speichern (.vcf)“ und „Zum Kalender (.ics)“ (öffnet
+  die Standard-App); empfangene .vcf-/.ics-Dateien ebenso. Vom Computer geschickte .vcf- und
+  .ics-Dateien macht das Handy zu Karten
 - Chatinfo rechts (Kontakt, Gruppe mit Mitgliedern und Admin-Aktionen), Suche im Chat und über
   alle Chats, stummschalten, anheften, Favoriten, selbstlöschende Nachrichten, leeren, löschen,
   blockieren, Gruppe verlassen
@@ -255,6 +261,7 @@ node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # 
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # Live-Standort anfragen: teilen, auf dem Handy bestätigen, ablehnen, Ablauf, ältere App (Ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
+node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```
@@ -304,7 +311,9 @@ ausgeben), `MESHUP_OPEN_CHAT=<id>` (Chat nach dem Verbinden öffnen), `MESHUP_HI
 (Fenster nie zeigen, gezeichnet wird offscreen – zum Steuern über `--remote-debugging-port`),
 `MESHUP_NO_TRAY=1` (kein Symbol im Infobereich), `MESHUP_NOTIFY_LOG=datei.jsonl` (Benachrichtigungen
 nicht zeigen, sondern als JSON-Zeilen in die Datei schreiben, das Profilbild als PNG daneben – ohne
-diese Variable zeigt ein unsichtbarer Lauf keine), `MESHUP_FAKE_SCREEN=1` (Bildschirm teilen mit
+diese Variable zeigt ein unsichtbarer Lauf keine), `MESHUP_OPEN_LOG=datei.jsonl` (Dateien nicht mit
+der Standard-App öffnen, sondern ihren Pfad als JSON-Zeile schreiben), `MESHUP_SAVE_DIR=<Ordner>`
+(„Speichern unter“ ohne Dialog in diesen Ordner), `MESHUP_FAKE_SCREEN=1` (Bildschirm teilen mit
 Testbild statt echtem Bildschirm, ohne Auswahl des Systems) sowie `MESHUP_NO_UPDATE=1` und
 `MESHUP_UPDATE_URL` (siehe Automatische Updates). Den Kopplungs-Link nimmt das Handy auch
 als Deep Link an (`adb shell am start -a android.intent.action.VIEW -d '<Link>'`).
@@ -328,7 +337,8 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
   ab Stufe 4, z. B. `UNKNOWN_REQUEST`; ältere Apps schicken nur den Text).
   Methoden (Handy: `desktop/DesktopApi.kt`):
   - Lesen: `profile`, `chats`, `avatar`, `open`, `close`, `more`, `around`, `media` (Bild,
-    Sprachnachricht, Link-, Vorschau- und Kartenbild), `search`, `chatInfo`, `contacts`, `info`,
+    Sprachnachricht, Link-, Vorschau- und Kartenbild; mit `card: true` die vCard bzw. ICS einer
+    Karten-Nachricht samt Dateiname), `search`, `chatInfo`, `contacts`, `info`,
     `votes`, `reactors`, `fileInfo`, `fileChunk` (mit `wait`: ein Stück, das das Handy selbst noch
     lädt, vorziehen und kurz darauf warten – zum Streamen; ältere Apps antworten sofort mit Fehler,
     dann fragt der Computer nach einer Sekunde wieder)

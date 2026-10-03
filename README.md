@@ -31,7 +31,18 @@ Prüfsummen.
   mehr ab (jedes nach seiner Uhr, „Beendet“), zum Ende schickt das Gerät des Erstellers von selbst den
   Endstand – die anderen übernehmen ihn verbindlich („Endergebnis“), auch wenn unterwegs Stimmen
   fehlten. Ältere Versionen zeigen die Umfrage wie bisher und verwerfen den Endstand still
-- **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten und großen Dateien an
+- **Kontakte und Termine teilen** wie bei WhatsApp: „Kontakt“ im Anhänge-Blatt wählt einen oder
+  mehrere Kontakte aus dem Adressbuch (gefragt wird erst beim Antippen; abgelehnt führt ein Knopf in
+  die Einstellungen, ein einzelner Kontakt geht auch ohne Erlaubnis über die Kontakte-App), in der
+  Vorschau lassen sich Nummern, E-Mail, Adresse, Foto … abwählen; „Termin“ zeigt die kommenden
+  Termine des Kalenders mit Suche, wiederkehrende wahlweise mit Wiederholung. Im Chat eine
+  Visitenkarte (Foto bzw. Initialen, Firma, erste Nummer, „+2 weitere“) bzw. ein Kalenderblatt mit
+  der Zeit in der eigenen Zeitzone (Hinweis, wenn die des Termins abweicht); Details mit Anrufen,
+  SMS, E-Mail, Karte, „Zu Kontakten hinzufügen“ und „Zum Kalender hinzufügen“ (ohne Berechtigung)
+  sowie „Als .vcf/.ics speichern“; steht eine Nummer im Verzeichnis der Mesh-Nodes, auch „In MeshUp
+  schreiben“. Empfangene .vcf-/.ics-Dateien werden ebenfalls zur Karte, kleine selbst geschickte
+  auch. Ältere Versionen bekommen den Kontakt bzw. Termin als lesbaren Text
+- **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten, Kontakten, Terminen und großen Dateien an
   mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
 - **Suche** im Chat (mit Treffer-Navigation) und über alle Chats
 - **Markierte Nachrichten** (Stern, nur auf dem eigenen Gerät): im Nachrichtenmenü markieren
@@ -94,8 +105,8 @@ Prüfsummen.
 - **Direct Share:** die letzten Chats stehen direkt im Teilen-Menü von Android, die Auswahl
   führt gleich in den Chat; eigener Eintrag **„Als Status teilen“** für Fotos, Videos und Text
   (mehrere nacheinander im Status-Editor)
-- **Aus MeshUp teilen:** Texte, Fotos, Sprachnachrichten, fertig geladene Dateien und Videos
-  sowie Standorte (als OpenStreetMap-Link) über das Teilen-Menü von Android – im
+- **Aus MeshUp teilen:** Texte, Fotos, Sprachnachrichten, fertig geladene Dateien und Videos,
+  Kontakte und Termine (als .vcf bzw. .ics) sowie Standorte (als OpenStreetMap-Link) über das Teilen-Menü von Android – im
   Nachrichtenmenü, in der Lightbox und unter „Medien, Links und Doks“
 - **App-Shortcuts:** langes Drücken aufs App-Symbol zeigt die letzten Chats mit rundem
   Profilbild; Nachrichten-Benachrichtigungen erscheinen als Unterhaltung
