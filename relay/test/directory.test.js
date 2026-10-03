@@ -98,12 +98,19 @@ test('Verzeichnis: eine Eintragung ersetzt die bisherigen Kennungen, Erneuern ve
   assert.deepEqual(dir.register(KEY_A, ['xyz', PHONE.toUpperCase(), ...many]).accepted, many.slice(0, 4));
 });
 
-test('Verzeichnis: begrenzte Größe', () => {
+test('Verzeichnis: begrenzte Größe, riesige Listen kosten kaum Zeit', () => {
   const dir = directory({ maxEntries: 2 });
   dir.register(KEY_A, [PHONE, MAIL]);
   const r = dir.register(KEY_B, [id('tel:+4917011111111')]);
   assert.equal(r.full, true);
   assert.deepEqual(r.accepted, []);
+  // Eine Nachricht kann bis 1 MiB groß sein (~15 000 Kennungen): nur die ersten zählen.
+  const huge = Array.from({ length: 15000 }, (_, i) => id(`x${i}`));
+  const started = process.hrtime.bigint();
+  assert.equal(dir.remove(KEY_A, huge), 0);
+  // Ersetzt Annas zwei Einträge; mehr als zwei passen nicht hinein.
+  assert.deepEqual(dir.register(KEY_A, huge), { accepted: huge.slice(0, 2), taken: [], expires: dir.expiryFor(), full: true });
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 200);
 });
 
 test('Verzeichnis: atomar gespeichert, ohne Kennungen oder Schlüssel im Klartext, nach Neustart wieder da', (t) => {

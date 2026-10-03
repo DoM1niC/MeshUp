@@ -32,15 +32,15 @@ function directorySecret(privateKey) {
   return crypto.createHmac('sha256', privateKey).update('MeshUp-directory/1').digest();
 }
 
-/** Gültige Kennungen bzw. Schlüssel (64 Hex-Zeichen, klein), ohne Doppelte. */
+/** Gültige Kennungen bzw. Schlüssel (64 Hex-Zeichen, klein), ohne Doppelte, höchstens [max]. */
 function validIds(list, max = Infinity) {
   if (!Array.isArray(list)) return [];
-  const out = [];
+  const out = new Set();
   for (const id of list) {
-    if (out.length >= max) break;
-    if (typeof id === 'string' && HEX64.test(id) && !out.includes(id)) out.push(id);
+    if (out.size >= max) break;
+    if (typeof id === 'string' && HEX64.test(id)) out.add(id);
   }
-  return out;
+  return [...out];
 }
 
 class Directory {
@@ -152,12 +152,12 @@ class Directory {
     const owner = this.ownerOf(key);
     const mine = this.byOwner.get(owner);
     if (!mine) return 0;
-    const slots = ids === undefined ? [...mine] : validIds(ids).map((id) => this.slotOf(id)).filter((s) => mine.has(s));
+    const slots = ids === undefined ? [...mine] : validIds(ids, this.maxIdsPerKey).map((id) => this.slotOf(id)).filter((s) => mine.has(s));
     slots.forEach((slot) => this.drop(slot));
     return slots.length;
   }
 
-  /** Schlägt Kennungen nach; nur gültige Einträge, je Treffer {id, key}. */
+  /** Schlägt Kennungen nach (die Menge begrenzt der Aufrufer); nur gültige Einträge, je Treffer {id, key}. */
   lookup(ids) {
     const now = this.now();
     const matches = [];
