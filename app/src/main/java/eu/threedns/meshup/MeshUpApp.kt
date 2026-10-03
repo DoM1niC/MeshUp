@@ -28,8 +28,15 @@ class MeshUpApp : Application() {
             container.appScope.launch { container.settings.rewriteProfilePaths(movedFrom, filesDir.absolutePath) }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = container.controller.onAppForeground()
-            override fun onStop(owner: LifecycleOwner) = container.controller.onAppBackground()
+            override fun onStart(owner: LifecycleOwner) {
+                container.appLock.onForeground()
+                container.controller.onAppForeground()
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                container.appLock.onBackground()
+                container.controller.onAppBackground()
+            }
         })
     }
 

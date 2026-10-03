@@ -108,7 +108,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.data.displayName
@@ -298,8 +300,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             vm.draft()?.let { if (field.text.isEmpty()) setText(it) }
         }
     }
-    // Neue Nachrichten, während der Chat offen ist, gelten sofort als gelesen.
-    LaunchedEffect(messages.firstOrNull()?.message?.id) { vm.onVisible() }
+    // Neue Nachrichten, während der Chat offen ist, gelten sofort als gelesen – nicht aber unter der App-Sperre.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(messages.firstOrNull()?.message?.id) {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) vm.onVisible()
+    }
 
     val isGroup = conversation?.type == ConversationType.GROUP
     val complete = loaded && !vm.canLoadMore

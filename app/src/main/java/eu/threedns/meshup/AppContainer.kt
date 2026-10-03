@@ -58,6 +58,11 @@ class AppContainer(val app: Application) {
 
     val db: AppDatabase = AppDatabase.create(app)
     val settings = SettingsRepository(app, appScope)
+
+    /** App-Sperre (Sperrbildschirm in MainActivity). */
+    val appLock = eu.threedns.meshup.lock.AppLock(settings.settings, appScope, android.os.SystemClock::elapsedRealtime) {
+        eu.threedns.meshup.lock.LockPrompt.deviceSecure(app)
+    }
     val media = MediaFiles(app)
     val notifier = Notifier(app, db, settings)
 

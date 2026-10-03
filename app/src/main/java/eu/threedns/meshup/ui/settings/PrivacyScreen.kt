@@ -1,5 +1,8 @@
 package eu.threedns.meshup.ui.settings
 
+import android.content.Intent
+import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +46,8 @@ import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.OnlineVisibility
 import eu.threedns.meshup.data.Visibility
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.lock.AppLock
+import eu.threedns.meshup.lock.LockPrompt
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.home.title
@@ -63,7 +68,16 @@ private fun visibilityLabel(v: Int) = stringResource(
 private fun onlineLabel(v: Int) =
     stringResource(if (v == OnlineVisibility.EVERYONE) R.string.settings_privacy_everyone else R.string.settings_privacy_same_as_last_seen)
 
-private enum class PrivacyDialog { LAST_SEEN, PHOTO, ABOUT, TIMER, GROUPS, LIVE, BLOCKED }
+@Composable
+private fun lockAfterLabel(ms: Long) = stringResource(
+    when (ms) {
+        0L -> R.string.applock_after_immediately
+        60_000L -> R.string.applock_after_1min
+        else -> R.string.applock_after_30min
+    },
+)
+
+private enum class PrivacyDialog { LAST_SEEN, PHOTO, ABOUT, TIMER, GROUPS, LIVE, BLOCKED, LOCK_AFTER, NO_DEVICE_LOCK }
 
 /** Datenschutz wie bei WhatsApp — angepasst an ein Netz ohne Server. */
 @Composable
@@ -80,6 +94,19 @@ fun PrivacyScreen() {
     val scope = rememberCoroutineScope()
     val s = container.settings
     var dialog by remember { mutableStateOf<PrivacyDialog?>(null) }
+    val activity = LocalActivity.current
+    val confirmTitle = stringResource(R.string.applock_confirm_title)
+
+    // Einschalten erst, wenn man sich einmal ausgewiesen hat – sonst sperrt man sich womöglich selbst aus.
+    fun enableLock() {
+        val lock = container.appLock
+        if (!lock.deviceSecure()) {
+            dialog = PrivacyDialog.NO_DEVICE_LOCK
+            return
+        }
+        activity ?: return
+        LockPrompt.show(activity, lock, confirmTitle) { ok, _ -> if (ok) scope.launch { s.setAppLock(true) } }
+    }
 
     Scaffold(
         topBar = {
@@ -152,6 +179,22 @@ fun PrivacyScreen() {
             ) { dialog = PrivacyDialog.BLOCKED }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
+            SectionHeader(stringResource(R.string.applock_section))
+            PrivacySwitch(
+                stringResource(R.string.applock_title),
+                stringResource(R.string.applock_summary),
+                settings.appLock,
+            ) { on -> if (on) enableLock() else scope.launch { s.setAppLock(false) } }
+            if (settings.appLock) {
+                PrivacyRow(stringResource(R.string.applock_after), lockAfterLabel(settings.appLockAfterMs)) { dialog = PrivacyDialog.LOCK_AFTER }
+                PrivacySwitch(
+                    stringResource(R.string.applock_notification_content),
+                    stringResource(R.string.applock_notification_content_summary),
+                    settings.appLockNotificationContent,
+                ) { scope.launch { s.setAppLockNotificationContent(it) } }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
             SectionHeader(stringResource(R.string.settings_privacy_advanced))
             PrivacySwitch(
                 stringResource(R.string.settings_privacy_link_previews),
@@ -208,6 +251,25 @@ fun PrivacyScreen() {
             note = stringResource(R.string.settings_privacy_groups_note),
             onSelect = { scope.launch { s.setGroupsAddPolicy(it.toInt()) } },
             onDismiss = { dialog = null },
+        )
+        PrivacyDialog.LOCK_AFTER -> ChoiceDialog(
+            stringResource(R.string.applock_after),
+            AppLock.AFTER_OPTIONS.map { it to lockAfterLabel(it) },
+            settings.appLockAfterMs,
+            onSelect = { scope.launch { s.setAppLockAfterMs(it) } },
+            onDismiss = { dialog = null },
+        )
+        PrivacyDialog.NO_DEVICE_LOCK -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(stringResource(R.string.applock_no_device_lock_title)) },
+            text = { Text(stringResource(R.string.applock_no_device_lock)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    dialog = null
+                    runCatching { activity?.startActivity(Intent(AndroidSettings.ACTION_SECURITY_SETTINGS)) }
+                }) { Text(stringResource(R.string.applock_open_settings)) }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )
         PrivacyDialog.LIVE -> AlertDialog(
             onDismissRequest = { dialog = null },

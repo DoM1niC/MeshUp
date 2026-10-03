@@ -136,6 +136,10 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE id = :id")
     fun observe(id: String): Flow<ConversationEntity?>
 
+    /** Alle ungelesenen Nachrichten in nicht stummgeschalteten Chats (Benachrichtigung ohne Inhalt). */
+    @Query("SELECT COALESCE(SUM(unreadCount), 0) FROM conversations WHERE muted = 0")
+    suspend fun unreadTotal(): Int
+
     @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0")
     fun observeUnreadChats(): Flow<Int>
 

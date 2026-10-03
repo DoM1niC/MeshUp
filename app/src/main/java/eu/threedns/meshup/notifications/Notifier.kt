@@ -108,6 +108,12 @@ class Notifier(
         if (!settings.settings.value.notifications || !canPost()) return
         val conv = db.conversations().get(conversationId) ?: return
         if (conv.muted) return
+        // App-Sperre mit verborgenem Inhalt: eine gemeinsame Benachrichtigung ohne Namen und Text.
+        if (settings.settings.value.hideNotificationContent) {
+            manager.cancel(conversationId.hashCode())
+            postHidden(force)
+            return
+        }
         val unread = db.messages().unreadForNotification(conversationId, 8).reversed()
         if (unread.isEmpty() && !force) {
             cancelConversation(conversationId)
@@ -121,7 +127,7 @@ class Notifier(
      * Antwort (mit eigenem Profilbild) im Verlauf zeigen – ohne erneut zu klingeln.
      */
     suspend fun notifyReplied(conversationId: String) {
-        if (!settings.settings.value.notifications || !canPost()) return
+        if (!settings.settings.value.notifications || !canPost() || settings.settings.value.hideNotificationContent) return
         val conv = db.conversations().get(conversationId) ?: return
         val recent = db.messages().latestForNotification(conversationId, 6).reversed()
         if (recent.isEmpty()) return cancelConversation(conversationId)
@@ -225,7 +231,40 @@ class Notifier(
         post(notificationId, notification)
     }
 
-    fun cancelConversation(conversationId: String) = manager.cancel(conversationId.hashCode())
+    fun cancelConversation(conversationId: String) {
+        manager.cancel(conversationId.hashCode())
+        // Die gemeinsame Benachrichtigung ohne Inhalt verrät keinen Chat – wer liest, braucht sie nicht mehr.
+        if (settings.settings.value.hideNotificationContent) manager.cancel(ID_HIDDEN_MESSAGES)
+    }
+
+    /** App-Sperre mit verborgenem Inhalt: eine Benachrichtigung für alle Chats – ohne Namen, Text und Antworten. */
+    private suspend fun postHidden(force: Boolean) {
+        val count = db.conversations().unreadTotal()
+        if (count == 0 && !force) {
+            manager.cancel(ID_HIDDEN_MESSAGES)
+            return
+        }
+        val open = PendingIntent.getActivity(
+            context,
+            ID_HIDDEN_MESSAGES,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_DIRECT)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(Strings.get(R.string.app_name))
+            .setContentText(
+                if (count == 0) Strings.get(R.string.notif_new_activity) else Strings.plural(R.plurals.applock_notification_messages, count, count),
+            )
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setNumber(count)
+            .build()
+        post(ID_HIDDEN_MESSAGES, notification)
+    }
 
     /** Dauerhafte Benachrichtigung, solange der Live-Standort geteilt wird — mit „Beenden". */
     fun liveLocationNotification(chats: Int, until: Long, stop: PendingIntent): Notification {
@@ -260,7 +299,8 @@ class Notifier(
     /** „Laura hat mit ❤️ auf deine Nachricht reagiert" — nur für eigene Nachrichten. */
     suspend fun notifyReaction(conversationId: String, reactorKey: String, emoji: String, preview: String) {
         val s = settings.settings.value
-        if (!s.notifications || !canPost()) return
+        // Ohne Inhalt in Benachrichtigungen verriete schon die Reaktion zu viel.
+        if (!s.notifications || !canPost() || s.hideNotificationContent) return
         val conv = db.conversations().get(conversationId) ?: return
         val isGroup = conv.type == ConversationType.GROUP
         if (conv.muted || (isGroup && !s.reactionNotificationsGroup) || (!isGroup && !s.reactionNotificationsDirect)) return
@@ -485,6 +525,7 @@ class Notifier(
         const val ID_INCOMING_CALL = 2
         const val ID_ONGOING_CALL = 3
         const val ID_LIVE_LOCATION = 4
+        private const val ID_HIDDEN_MESSAGES = 5
         private const val ID_MISSED_BASE = 100_000
 
         private const val REQUEST_CALL_SCREEN = 10

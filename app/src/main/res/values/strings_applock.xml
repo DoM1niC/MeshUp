@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App-Sperre (Einstellungen → Datenschutz) -->
+    <string name="applock_section">App lock</string>
+    <string name="applock_title">Unlock with fingerprint or PIN</string>
+    <string name="applock_summary">MeshUp asks for your fingerprint, face or screen lock when you open it. You can still answer calls.</string>
+    <string name="applock_after">Lock automatically</string>
+    <string name="applock_after_immediately">Immediately</string>
+    <string name="applock_after_1min">After 1 minute</string>
+    <string name="applock_after_30min">After 30 minutes</string>
+    <string name="applock_notification_content">Show content in notifications</string>
+    <string name="applock_notification_content_summary">When off, notifications only say how many new messages there are – no names, no text</string>
+    <string name="applock_no_device_lock_title">No screen lock</string>
+    <string name="applock_no_device_lock">Set up a screen lock (PIN, pattern, password or fingerprint) in the Android settings first.</string>
+    <string name="applock_open_settings">Open settings</string>
+    <string name="applock_confirm_title">Turn on app lock</string>
+
+    <!-- Sperrbildschirm -->
+    <string name="applock_prompt_title">Unlock MeshUp</string>
+    <string name="applock_locked_title">MeshUp is locked</string>
+    <string name="applock_locked_text">Use your fingerprint, face or screen lock to open your chats.</string>
+    <string name="applock_unlock">Unlock</string>
+
+    <!-- Benachrichtigung ohne Inhalt -->
+    <plurals name="applock_notification_messages">
+        <item quantity="one">%d new message</item>
+        <item quantity="other">%d new messages</item>
+    </plurals>
+</resources>

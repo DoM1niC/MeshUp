@@ -116,6 +116,12 @@ data class AppSettings(
     val linkPreviews: Boolean = true,
     /** Kartenausschnitte für Standorte von OpenStreetMap laden. */
     val mapPreviews: Boolean = true,
+    /** App-Sperre: beim Öffnen mit Fingerabdruck, Gesicht oder Displaysperre entsperren. */
+    val appLock: Boolean = false,
+    /** So lange darf die App im Hintergrund sein, bevor sie sperrt; 0 = sofort. */
+    val appLockAfterMs: Long = 0,
+    /** Bei aktiver App-Sperre Absender und Text in Benachrichtigungen zeigen. */
+    val appLockNotificationContent: Boolean = true,
     // Benachrichtigungen bei Reaktionen auf eigene Nachrichten
     val reactionNotificationsDirect: Boolean = true,
     val reactionNotificationsGroup: Boolean = true,
@@ -143,6 +149,9 @@ data class AppSettings(
 
     /** Prüfsummen, die beim Node eingetragen sein sollen (leer = nichts eintragen bzw. austragen). */
     val discoveryIds: List<String> get() = if (discoverable) listOfNotNull(discoveryPhoneId, discoveryEmailId) else emptyList()
+
+    /** Benachrichtigungen ohne Namen und Text (App-Sperre mit verborgenem Inhalt). */
+    val hideNotificationContent: Boolean get() = appLock && !appLockNotificationContent
 }
 
 class SettingsRepository(context: Context, scope: CoroutineScope) {
@@ -191,6 +200,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val defaultTimer = longPreferencesKey("privacy_default_timer")
         val linkPreviews = booleanPreferencesKey("privacy_link_previews")
         val mapPreviews = booleanPreferencesKey("privacy_map_previews")
+        val appLock = booleanPreferencesKey("privacy_app_lock")
+        val appLockAfter = longPreferencesKey("privacy_app_lock_after")
+        val appLockContent = booleanPreferencesKey("privacy_app_lock_content")
         val reactionsDirect = booleanPreferencesKey("notify_reactions_direct")
         val reactionsGroup = booleanPreferencesKey("notify_reactions_group")
         val linkedDesktops = stringPreferencesKey("linked_desktops")
@@ -250,6 +262,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         defaultDisappearingMs = this[Keys.defaultTimer] ?: 0,
         linkPreviews = this[Keys.linkPreviews] ?: true,
         mapPreviews = this[Keys.mapPreviews] ?: true,
+        appLock = this[Keys.appLock] ?: false,
+        appLockAfterMs = this[Keys.appLockAfter] ?: 0,
+        appLockNotificationContent = this[Keys.appLockContent] ?: true,
         reactionNotificationsDirect = this[Keys.reactionsDirect] ?: true,
         reactionNotificationsGroup = this[Keys.reactionsGroup] ?: true,
         discoveryPhone = this[Keys.discoveryPhone],
@@ -386,6 +401,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setDefaultDisappearingMs(v: Long) = edit { it[Keys.defaultTimer] = v }
     suspend fun setLinkPreviews(v: Boolean) = edit { it[Keys.linkPreviews] = v }
     suspend fun setMapPreviews(v: Boolean) = edit { it[Keys.mapPreviews] = v }
+    suspend fun setAppLock(v: Boolean) = edit { it[Keys.appLock] = v }
+    suspend fun setAppLockAfterMs(v: Long) = edit { it[Keys.appLockAfter] = v }
+    suspend fun setAppLockNotificationContent(v: Boolean) = edit { it[Keys.appLockContent] = v }
     suspend fun setReactionNotificationsDirect(v: Boolean) = edit { it[Keys.reactionsDirect] = v }
     suspend fun setReactionNotificationsGroup(v: Boolean) = edit { it[Keys.reactionsGroup] = v }
 

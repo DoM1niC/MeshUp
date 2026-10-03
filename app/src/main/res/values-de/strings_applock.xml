@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App-Sperre (Einstellungen → Datenschutz) -->
+    <string name="applock_section">App-Sperre</string>
+    <string name="applock_title">Mit Fingerabdruck oder PIN entsperren</string>
+    <string name="applock_summary">Beim Öffnen fragt MeshUp nach Fingerabdruck, Gesicht oder Displaysperre. Anrufe kannst du trotzdem annehmen.</string>
+    <string name="applock_after">Automatisch sperren</string>
+    <string name="applock_after_immediately">Sofort</string>
+    <string name="applock_after_1min">Nach 1 Minute</string>
+    <string name="applock_after_30min">Nach 30 Minuten</string>
+    <string name="applock_notification_content">Inhalt in Benachrichtigungen anzeigen</string>
+    <string name="applock_notification_content_summary">Aus: Benachrichtigungen sagen nur, wie viele neue Nachrichten da sind – ohne Namen und Text</string>
+    <string name="applock_no_device_lock_title">Keine Displaysperre</string>
+    <string name="applock_no_device_lock">Richte zuerst in den Android-Einstellungen eine Displaysperre ein (PIN, Muster, Passwort oder Fingerabdruck).</string>
+    <string name="applock_open_settings">Einstellungen öffnen</string>
+    <string name="applock_confirm_title">App-Sperre einschalten</string>
+
+    <!-- Sperrbildschirm -->
+    <string name="applock_prompt_title">MeshUp entsperren</string>
+    <string name="applock_locked_title">MeshUp ist gesperrt</string>
+    <string name="applock_locked_text">Mit Fingerabdruck, Gesicht oder Displaysperre kommst du zu deinen Chats.</string>
+    <string name="applock_unlock">Entsperren</string>
+
+    <!-- Benachrichtigung ohne Inhalt -->
+    <plurals name="applock_notification_messages">
+        <item quantity="one">%d neue Nachricht</item>
+        <item quantity="other">%d neue Nachrichten</item>
+    </plurals>
+</resources>

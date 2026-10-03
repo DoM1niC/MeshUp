@@ -2,7 +2,9 @@ package eu.threedns.meshup
 
 import android.content.Intent
 import android.nfc.NfcAdapter
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -62,7 +65,12 @@ import eu.threedns.meshup.ui.settings.PrivacyScreen
 import eu.threedns.meshup.ui.settings.SettingsScreen
 import eu.threedns.meshup.ui.theme.MeshUpTheme
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import eu.threedns.meshup.ui.lock.LockScreen
+import eu.threedns.meshup.ui.lock.LockableContent
 import eu.threedns.meshup.ui.location.LocationViewScreen
 import eu.threedns.meshup.ui.location.SendLocationScreen
 import eu.threedns.meshup.ui.nav.LocationView
@@ -86,22 +94,57 @@ sealed interface AppEvent {
 
 class MainActivity : ComponentActivity() {
     private val events = Channel<AppEvent>(Channel.BUFFERED)
+    private val container: AppContainer get() = (application as MeshUpApp).container
+
+    /** App-Sperre an: Inhalt nicht in „Zuletzt verwendet“ zeigen. */
+    private var hideInRecents = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val container = (application as MeshUpApp).container
+        val container = container
         if (savedInstanceState == null) handle(intent)
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
+            val locked by container.appLock.locked.collectAsStateWithLifecycle()
             MeshUpTheme(settings.theme, accent = settings.accentColor, dynamic = settings.dynamicColor) {
                 CompositionLocalProvider(LocalContainer provides container) {
                     // Nach dem Wiederherstellen eines Kontos fehlen die Berechtigungen auf diesem Gerät.
                     val restored = remember { eu.threedns.meshup.backup.AccountBackup.needsPermissions(this@MainActivity) }
-                    AppRoot(startOnboarding = !settings.onboarded || restored, events = events, onboardingStep = if (restored) 2 else 0)
+                    LockableContent(locked) {
+                        AppRoot(startOnboarding = !settings.onboarded || restored, events = events, onboardingStep = if (restored) 2 else 0)
+                    }
+                    if (locked) LockScreen(container.appLock)
                 }
             }
         }
+        lifecycleScope.launch {
+            container.settings.settings.map { it.appLock }.distinctUntilChanged().collect { on ->
+                hideInRecents = on
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!on)
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Vor Android 13 entsteht das Vorschaubild für „Zuletzt verwendet“ beim Verlassen – dann geschützt.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && hideInRecents) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    /**
+     * Jeder Start einer Activity von hier aus (auch startActivity und Activity-Result-Launcher) läuft hier
+     * durch: Galerie, Kamera oder Teilen sind ein Abstecher, nach dem die App-Sperre nicht gleich greift.
+     */
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        if (intent.component?.packageName != packageName) container.appLock.onExternalLaunch()
+        super.startActivityForResult(intent, requestCode, options)
     }
 
     override fun onNewIntent(intent: Intent) {
