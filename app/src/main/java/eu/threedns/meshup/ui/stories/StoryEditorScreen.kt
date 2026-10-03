@@ -48,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,6 +80,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -120,6 +122,7 @@ import eu.threedns.meshup.ui.chat.EmojiPickerSheet
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.StoryPrivacySettings
+import eu.threedns.meshup.ui.theme.LightSystemBarIcons
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -141,6 +144,8 @@ fun StoryEditorScreen(
     queue: List<eu.threedns.meshup.ui.nav.StoryQueueItem> = emptyList(),
     initialCaption: String = "",
 ) {
+    // Schwarzer Bildschirm: helle Symbole in den Systemleisten, auch im hellen Design.
+    LightSystemBarIcons()
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val vm: StoriesViewModel = viewModel { StoriesViewModel(container) }
@@ -474,6 +479,8 @@ fun StoryEditorScreen(
     }
 
     if (emojiPicker) {
+        // Eigenes Fenster: Oben liegt nur der Schleier über dem schwarzen Editor (helle Symbole), unten das Blatt.
+        val lightSheet = MaterialTheme.colorScheme.surface.luminance() > 0.5f
         EmojiPickerSheet(
             onPick = { emoji ->
                 overlays.add(StoryOverlay(nextId, emoji, android.graphics.Color.WHITE, emoji = true, y = 0.4f))
@@ -481,6 +488,7 @@ fun StoryEditorScreen(
                 emojiPicker = false
             },
             onDismiss = { emojiPicker = false },
+            properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = false, isAppearanceLightNavigationBars = lightSheet),
         )
     }
 }

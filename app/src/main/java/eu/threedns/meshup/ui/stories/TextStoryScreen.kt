@@ -61,6 +61,7 @@ import eu.threedns.meshup.data.Stories
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.StoryPrivacySettings
+import eu.threedns.meshup.ui.theme.LightSystemBarIcons
 
 /**
  * Textstatus wie bei WhatsApp: großer Text auf Farbe, Schrift und Farbe per Knopf wechseln, Größe mit zwei Fingern
@@ -68,6 +69,8 @@ import eu.threedns.meshup.ui.nav.StoryPrivacySettings
  */
 @Composable
 fun TextStoryScreen(initialText: String = "") {
+    // Weiße Schrift auf kräftiger Farbe: helle Symbole in den Systemleisten, auch im hellen Design.
+    LightSystemBarIcons()
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val vm: StoriesViewModel = viewModel { StoriesViewModel(container) }

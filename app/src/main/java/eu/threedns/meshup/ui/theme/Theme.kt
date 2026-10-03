@@ -19,6 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -344,12 +349,15 @@ fun MeshUpTheme(
     val dark = forceDark || isDarkTheme(mode)
     val view = LocalView.current
     val context = LocalContext.current
+    val barIcons = remember { SystemBarIcons() }
+    // Dunkle Symbole nur im hellen Design und solange kein schwarzer Bildschirm helle braucht ([LightSystemBarIcons]).
+    val lightBars = !dark && barIcons.lightIconRequests == 0
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !dark
-            controller.isAppearanceLightNavigationBars = !dark
+            controller.isAppearanceLightStatusBars = lightBars
+            controller.isAppearanceLightNavigationBars = lightBars
         }
     }
     val useDynamic = dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -371,8 +379,35 @@ fun MeshUpTheme(
         dark -> darkChatColors(palette)
         else -> lightChatColors(palette)
     }
-    CompositionLocalProvider(LocalChatColors provides chat, LocalAccent provides palette) {
+    CompositionLocalProvider(LocalChatColors provides chat, LocalAccent provides palette, LocalSystemBarIcons provides barIcons) {
         // M3 Expressive: federnde Bewegungen; Farben bleiben die eigenen.
         MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), content = content)
+    }
+}
+
+/**
+ * Wer im Fenster gerade helle Symbole in den Systemleisten braucht – je Theme (also je Fenster) gezählt. Das Theme
+ * färbt die Symbole selbst und setzt sie bei jeder Zusammensetzung neu; ein Bildschirm, der sie nur selbst umstellte,
+ * würde dabei wieder überschrieben.
+ */
+@Stable
+class SystemBarIcons internal constructor() {
+    internal var lightIconRequests by mutableIntStateOf(0)
+}
+
+val LocalSystemBarIcons = staticCompositionLocalOf<SystemBarIcons?> { null }
+
+/**
+ * Helle Symbole in Status- und Navigationsleiste, solange der aufrufende Bildschirm zu sehen ist – für schwarze
+ * Bildschirme wie Status-Editor, Textstatus und Status-Betrachter, auch im hellen Design. Danach wieder wie vom
+ * Theme vorgesehen. Gezählt statt gemerkt: Beim Wechsel zwischen zwei solchen Bildschirmen sind beide kurz zugleich
+ * da (Übergang), die Symbole bleiben dabei hell.
+ */
+@Composable
+fun LightSystemBarIcons() {
+    val icons = LocalSystemBarIcons.current ?: return
+    DisposableEffect(icons) {
+        icons.lightIconRequests++
+        onDispose { icons.lightIconRequests-- }
     }
 }

@@ -121,6 +121,7 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.theme.LightSystemBarIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -137,6 +138,8 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null) {
+    // Schwarzer Bildschirm: helle Symbole in den Systemleisten, auch im hellen Design.
+    LightSystemBarIcons()
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current

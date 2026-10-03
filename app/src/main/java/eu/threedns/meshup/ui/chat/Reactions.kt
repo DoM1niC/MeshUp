@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -184,8 +185,8 @@ fun ReactionBar(current: String?, onPick: (String) -> Unit, onMore: () -> Unit, 
 
 /** Alle Emojis zur Auswahl. */
 @Composable
-fun EmojiPickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+fun EmojiPickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit, properties: ModalBottomSheetProperties = ModalBottomSheetProperties()) {
+    ModalBottomSheet(onDismissRequest = onDismiss, properties = properties) {
         EmojiPanel(onEmoji = onPick, onBackspace = null, height = 420.dp, modifier = Modifier.navigationBarsPadding())
     }
 }
