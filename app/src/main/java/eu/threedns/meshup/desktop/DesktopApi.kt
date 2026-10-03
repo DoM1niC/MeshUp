@@ -7,6 +7,8 @@ import android.util.Base64
 import android.util.Log
 import androidx.annotation.StringRes
 import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.AudioFiles
+import eu.threedns.meshup.audio.AudioTagReader
 import eu.threedns.meshup.audio.VoiceAnalyzer
 import eu.threedns.meshup.audio.VoiceWaveform
 import eu.threedns.meshup.cards.CardFiles
@@ -133,6 +135,9 @@ internal class DesktopApi(
     private val ongoingGroupCalls = callManager.ongoingGroupCalls
     private val staticMap by lazy { StaticMap(context) }
     private val videoAudio = VideoAudio(transfers, scope)
+
+    /** Titel, Interpret, Dauer und Cover von Tondateien (`file.music`) – auf dem Handy gelesen, nur im Speicher. */
+    private val musicTags = AudioTagReader(transfers)
     private val lastProgress = ConcurrentHashMap<String, Long>()
 
     /** Reste abgebrochener Übertragungen aufräumen. */
@@ -563,6 +568,8 @@ internal class DesktopApi(
                     scheduler.observe(conv.id),
                     // Neu gelesen, ob ein Video Ton hat (file.audio).
                     videoAudio.changes,
+                    // Neu gelesene Tags einer Tondatei (file.music).
+                    musicTags.changes,
                 ),
             ) { Unit }
                 .drop(1)
@@ -730,6 +737,8 @@ internal class DesktopApi(
                     "ms" to m.mediaDuration,
                     // Video mit Ton? Unbekannt (null), bis die Datei ganz auf dem Handy ist.
                     "audio" to videoAudio.of(it),
+                    // Tondatei: Angaben aus den Tags für die Audio-Blase; ältere Computer überlesen das.
+                    "music" to musicJson(it, m),
                 )
             },
             "link" to m.linkUrl?.let { obj("url" to it, "title" to m.linkTitle, "description" to m.linkDescription, "hasImage" to (m.linkImagePath != null)) },
@@ -904,6 +913,7 @@ internal class DesktopApi(
             request.bool("card") == true && (m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT) ->
                 JsonObject(media(m.mediaPath, CardFiles.mime(m.kind)) + obj("name" to CardFiles.exportName(m.kind, m.text, AppTexts)))
             request.bool("thumb") == true -> media(m.mediaPath, "image/jpeg")
+            request.bool("cover") == true -> coverMedia(m)
             m.kind == MessageKind.IMAGE -> media(m.mediaPath, "image/jpeg")
             m.kind == MessageKind.VOICE && m.mediaPath == null && m.fileId != null -> {
                 // Lange Sprachnachricht, noch nicht auf dem Handy: dort laden, der Computer fragt später erneut.
@@ -913,6 +923,33 @@ internal class DesktopApi(
             m.kind == MessageKind.VOICE -> media(m.mediaPath, "audio/ogg")
             else -> fail(R.string.desktop_error_phone_only)
         }
+    }
+
+    /**
+     * Tondatei im Nachrichten-JSON: Titel und Interpret aus den Tags (null, wenn keine drinstehen – der Computer nimmt dann
+     * den Dateinamen), Dauer, kurzer Typ und ob es ein Cover gibt (Anfrage „media“ mit „cover“). Die Tags liest das Handy,
+     * sobald die Datei ganz da ist; bis dahin gibt es Dauer und Cover nur, wenn der Absender sie mitschickte.
+     */
+    private fun musicJson(file: FileStatus, m: MessageEntity): JsonObject? {
+        if (!AudioFiles.isAudio(file.mime, file.name)) return null
+        val tags = if (file.complete || file.own) musicTags.peek(file.fileId) else null
+        return obj(
+            "title" to tags?.title?.trim()?.takeIf { it.isNotEmpty() },
+            "artist" to AudioFiles.artist(tags?.artist, tags?.albumArtist),
+            "album" to tags?.album?.trim()?.takeIf { it.isNotEmpty() },
+            "ms" to (tags?.durationMs?.takeIf { it > 0 } ?: m.mediaDuration),
+            "label" to AudioFiles.typeLabel(file.name, file.mime),
+            "cover" to (tags?.cover != null || m.mediaPath != null),
+        )
+    }
+
+    /** Cover einer Tondatei: aus den Tags der fertigen Datei, sonst das mitgeschickte Vorschaubild. */
+    private suspend fun coverMedia(m: MessageEntity): JsonObject {
+        val fileId = m.fileId
+        val file = fileId?.let { db.files().get(it) }
+        val jpeg = if (file != null && (file.complete || file.own)) musicTags.read(file.fileId)?.coverJpeg() else null
+        if (jpeg != null) return obj("mime" to "image/jpeg", "data" to b64(jpeg))
+        return media(m.mediaPath, "image/jpeg")
     }
 
     /** Kartenausschnitt wie in der Blase (ohne Nadel – die zeichnet der Computer). */

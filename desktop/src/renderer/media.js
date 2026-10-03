@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
-   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat */
+   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -115,7 +115,16 @@ function previewEl(item, big = false) {
     return v;
   }
   const ext = (item.name.split('.').pop() || '').slice(0, 4).toUpperCase();
-  return h('div', { class: 'doc-preview' }, h('div', { class: 'file-icon big' }, ext || t('file')), big ? h('div', { class: 'a-name' }, item.name) : null, big ? h('div', { class: 'a-sub' }, bytes(item.size || 0)) : null);
+  // Tondatei: gleich anhören, die Dauer zeigt der Spieler.
+  const audio = big && item.url && MeshMusicInfo.isAudio(item.mime, item.name) ? h('audio', { class: 'sd-audio', src: item.url, controls: true, preload: 'metadata' }) : null;
+  return h(
+    'div',
+    { class: 'doc-preview' },
+    h('div', { class: 'file-icon big' }, ext || t('file')),
+    big ? h('div', { class: 'a-name' }, item.name) : null,
+    big ? h('div', { class: 'a-sub' }, bytes(item.size || 0)) : null,
+    audio,
+  );
 }
 
 /**

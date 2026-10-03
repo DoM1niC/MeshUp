@@ -1,7 +1,8 @@
 'use strict';
 /* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
-   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo */
+   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
+   musicEl, isAudioFile, pauseMusic, musicPreview */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -45,6 +46,7 @@ const ICONS = {
   error: 'M11 15h2v2h-2zm0-8h2v6h-2zm.99-5C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z',
   alert: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z',
   play: 'M8 5v14l11-7z',
+  music: 'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z',
   pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
   place: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z',
   forward: 'M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z',
@@ -1091,8 +1093,9 @@ async function voiceAudio(m) {
   a.playbackRate = S.voiceSpeed;
   S.audio = { id: m.id, el: a, ms: m.voice?.ms || 0 };
   a.onplay = () => {
-    // Nie zwei Tonquellen zugleich: Videos mit Ton halten an (video.js).
+    // Nie zwei Tonquellen zugleich: Videos mit Ton und Musik halten an (video.js, music.js).
     pauseVideos();
+    pauseMusic();
     markVoicePlayed(m.id);
     syncAllVoice();
     startVoiceLoop();
@@ -1469,6 +1472,11 @@ function bubbleEl(m, showSender) {
     bubble.append(videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));
+  } else if (m.kind === KIND.FILE && isAudioFile(m)) {
+    // Musik und andere Tondateien: eigene Blase mit Spieler (music.js).
+    bubble.append(musicEl(m));
+    if (m.text) bubble.append(caption(m.text));
+    bubble.append(metaEl(m));
   } else if (m.kind === KIND.FILE) {
     bubble.append(fileEl(m));
     if (m.text) bubble.append(caption(m.text));
@@ -1827,6 +1835,7 @@ function replyText(m) {
   if (m.kind === KIND.LOCATION) return `📍 ${t('location')}`;
   if (m.kind === KIND.LOCATION_REQUEST && m.locationRequest) return m.outgoing ? t('locreq_preview_out') : t('locreq_preview_in');
   if (m.kind === KIND.FILE && isVideoFile(m)) return `🎥 ${m.text || t('video')}`;
+  if (m.kind === KIND.FILE && isAudioFile(m)) return m.text ? `🎵 ${m.text}` : musicPreview(m);
   if (m.kind === KIND.FILE) return `📎 ${m.file?.name || t('file')}`;
   return m.text || '';
 }

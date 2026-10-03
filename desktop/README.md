@@ -31,6 +31,12 @@ Was geht:
   mit demselben Spieler, Antworten zeigen ein zitiertes Video mit Vorschaubild. Tastatur, wenn das
   Video den Fokus hat: Leertaste oder K spielt bzw. hält an, ←/→ spulen 5 s, M schaltet den Ton, F
   Vollbild; Escape verlässt das Vollbild
+- **Musik und andere Audiodateien** im Chat wie in der App: Cover, Titel und Interpret (das Handy
+  liest die Tags und schickt sie als `file.music` mit, das Cover über `media` mit `cover`; ältere
+  Apps nicht – dann zählen MIME und Dateiname), Spulen per Klick, Ziehen oder ←/→, Zeit und
+  1×/1,5×/2×; „Öffnen“ und „Speichern unter …“. Abgespielt wird über dieselbe Stück-Übertragung wie
+  Videos, also schon während des Ladens; nur eine Tonquelle zugleich (Musik, Sprachnachrichten und
+  Videos halten sich gegenseitig an). Im Sendedialog lässt sich eine Tondatei vorab anhören
 - **Sprachnachrichten** aufnehmen (Opus; das Handy packt sie in Ogg um wie aus der App) mit
   mitlaufender Wellenform – wie in der App bis 30 Minuten, in anonymen Gruppen (keine Dateien) 3 Minuten
   mit festen 16 kbit/s, 15 s vorher ein Hinweis, am Ende wird gesendet (`src/renderer/voicelimits.js`); abspielen mit fließendem Fortschritt, Spulen durch Klicken oder Ziehen und
@@ -259,6 +265,7 @@ node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Spr
 node tools/phone-sim.js '<Link>' --sos     # … das nach 2 s einen Notruf meldet (endet nach einer Minute)
 node tools/sos-e2e.js --shots /tmp/shots   # Notrufe Ende zu Ende (Ports 47515 und 9373)
 node tools/video-e2e.js --shots build-test/shots  # Videos im Chat Ende zu Ende (Videos aus ffmpeg)
+node tools/music-e2e.js --dir "$PWD/build-test/music" --shots build-test/shots  # Musik im Chat: Formate, Spulen, eine Tonquelle, Speichern (Ports 47556, 9414)
 node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # Umfragen: verwerfen?, Details live, Laufzeit, beenden (Ports 47545, 9403)
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # Live-Standort anfragen: teilen, auf dem Handy bestätigen, ablehnen, Ablauf, ältere App (Ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild (Ports 47525, 9383)
@@ -306,6 +313,13 @@ Bearbeiten-Leiste, Sendekarte, geplante Nachrichten, Pin-Leiste).
 Echtes Vollbild wird nur angefragt – das unsichtbare Fenster bleibt unsichtbar. Videos und
 Datenordner liegen unter `build-test/` (nicht unter `/tmp`, das im Arbeitsspeicher liegt) und werden
 danach gelöscht, außer mit `--keep` oder eigenem `--dir`.
+
+`tools/music-e2e.js` (Ports 47556 und 9414) erzeugt mit ffmpeg Tondateien – MP3 mit Tags und Cover,
+WAV mit 16 und 24 Bit, FLAC, Ogg Opus und Vorbis, M4A, WMA – und prüft die Audio-Blase: Tags bzw.
+Dateiname, Cover (`cover` und `thumb`), Abspielen jedes Formats, Spulen per Maus und Tastatur,
+Geschwindigkeit, Hinweis bei WMA, Laden über das Handy, nur eine Tonquelle (Sprachnachricht, Video),
+„Speichern unter …“ und „Öffnen“ ohne Dialog (`MESHUP_SAVE_DIR`, `MESHUP_OPEN_LOG`) und den Spieler im
+Sendedialog.
 
 Für Tests ohne sichtbares Fenster: `MESHUP_DATA_DIR` (eigener Datenordner),
 `MESHUP_SCREENSHOT=datei.png` (Bildschirmfoto, dann beenden), `MESHUP_PORT`,

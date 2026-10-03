@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, openViewer, openMessageFile, phoneProgress, MeshVideoState */
+/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic */
 
 /*
  * Videos im Chat wie bei Telegram am Computer: Vorschaubild mit Play-Knopf, Dauer und Größe; ein Klick
@@ -359,6 +359,7 @@ function playVideo(p) {
   if (!p.gif) {
     pauseVideos(p);
     if (S.audio && !S.audio.el.paused) S.audio.el.pause();
+    pauseMusic();
   }
   p.wantPlay = true;
   p.video.play()?.catch((e) => {
