@@ -60,7 +60,9 @@ Was geht:
   laufenden **beitreten**, **Bildschirm teilen**, stumm, Kamera an/aus, **Gerät wechseln** –
   mitten im Anruf aufs Handy geben oder hierher holen (siehe Anrufe)
 - Tipp-Anzeige beim Gegenüber, Benachrichtigungen, Zähler am Symbol; was man am Computer liest,
-  verschwindet auch aus den Benachrichtigungen des Handys
+  verschwindet auch aus den Benachrichtigungen des Handys. Benachrichtigungen zu Nachrichten,
+  Anrufen und Notrufen zeigen unter Windows und Linux das **Profilbild** des Absenders bzw. der
+  Gruppe, rund ausgeschnitten (ohne Profilbild das Symbol von MeshUp)
 - **Notrufe:** Empfängt das Handy einen Notruf (von einem Kontakt oder aus der Nähe), zeigt MeshUp
   ihn sofort – Hinweisfenster mit Name, Text, Herkunft und Standort (OpenStreetMap im Browser),
   „Gesehen“ und „Ich komme“ antworten über das Handy; dazu Systembenachrichtigung und Blinken, auch
@@ -242,6 +244,7 @@ node tools/phone-sim.js '<Link>' --sos     # … das nach 2 s einen Notruf melde
 node tools/sos-e2e.js --shots /tmp/shots   # Notrufe Ende zu Ende (Ports 47515 und 9373)
 node tools/video-e2e.js --shots build-test/shots  # Videos im Chat Ende zu Ende (Videos aus ffmpeg)
 node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # Umfragen: verwerfen?, Details live (Ports 47545, 9403)
+node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild (Ports 47525, 9383)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```
@@ -289,7 +292,9 @@ Für Tests ohne sichtbares Fenster: `MESHUP_DATA_DIR` (eigener Datenordner),
 `MESHUP_EXTRA_ADDR` (zusätzliche Adresse im QR-Code), `MESHUP_PRINT_PAIRING=1` (Link
 ausgeben), `MESHUP_OPEN_CHAT=<id>` (Chat nach dem Verbinden öffnen), `MESHUP_HIDDEN=1`
 (Fenster nie zeigen, gezeichnet wird offscreen – zum Steuern über `--remote-debugging-port`),
-`MESHUP_NO_TRAY=1` (kein Symbol im Infobereich), `MESHUP_FAKE_SCREEN=1` (Bildschirm teilen mit
+`MESHUP_NO_TRAY=1` (kein Symbol im Infobereich), `MESHUP_NOTIFY_LOG=datei.jsonl` (Benachrichtigungen
+nicht zeigen, sondern als JSON-Zeilen in die Datei schreiben, das Profilbild als PNG daneben – ohne
+diese Variable zeigt ein unsichtbarer Lauf keine), `MESHUP_FAKE_SCREEN=1` (Bildschirm teilen mit
 Testbild statt echtem Bildschirm, ohne Auswahl des Systems) sowie `MESHUP_NO_UPDATE=1` und
 `MESHUP_UPDATE_URL` (siehe Automatische Updates). Den Kopplungs-Link nimmt das Handy auch
 als Deep Link an (`adb shell am start -a android.intent.action.VIEW -d '<Link>'`).

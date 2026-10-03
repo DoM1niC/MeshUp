@@ -139,3 +139,20 @@ test('Hauptprozess: im Testlauf (quiet) weder Fenster noch Benachrichtigung', ()
   assert.equal(f.notes.length, 0);
   assert.equal(f.win.flashes.length, 0);
 });
+
+test('Hauptprozess: Notruf-Benachrichtigung mit dem Profilbild des Kontakts', async () => {
+  const f = fakes();
+  const asked = [];
+  const iconFor = async (id) => (asked.push(id), id ? `rund:${id}` : 'x.png');
+  const bridge = new SosBridge({ window: () => f.win, show: f.show, texts: () => f.texts, icon: 'x.png', iconFor, quiet: false, Notification: f.Notification });
+  bridge.onEvent({ e: 'sos', alerts: [alert({ avatarId: 'anna.jpg' }), alert({ id: 'e5'.repeat(16), name: 'Fremd', avatarId: null })] });
+  // Fenster und Blinken sofort, die Benachrichtigung, sobald das Bild da ist.
+  assert.equal(f.win.shownInactive, 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(asked, ['anna.jpg', null]);
+  assert.deepEqual(
+    f.notes.map((n) => n.options.icon),
+    ['rund:anna.jpg', 'x.png'],
+  );
+  assert.equal(f.notes[0].options.title, '🆘 Notruf von Anna');
+});

@@ -14,7 +14,7 @@ const TEXTS = {
   CALL_GROUP_VIDEO_FROM: 'Gruppen-Videoanruf von {name}',
 };
 
-function setup({ backlog = 0, visible = true, focused = true, quiet = false } = {}) {
+function setup({ backlog = 0, visible = true, focused = true, quiet = false, iconFor = null } = {}) {
   const sent = [];
   const ui = [];
   const notes = [];
@@ -80,7 +80,7 @@ function setup({ backlog = 0, visible = true, focused = true, quiet = false } = 
     },
     isStarted: () => true,
   };
-  const bridge = new CallBridge({ window: () => win, session: () => session, show: () => {}, texts: () => TEXTS, icon: 'icon.png', quiet, throttle: true, Notification: FakeNotification, powerSaveBlocker });
+  const bridge = new CallBridge({ window: () => win, session: () => session, show: () => {}, texts: () => TEXTS, icon: 'icon.png', iconFor, quiet, throttle: true, Notification: FakeNotification, powerSaveBlocker });
   return { bridge, win, sent, ui, notes, power };
 }
 
@@ -292,4 +292,34 @@ test('Testlauf (quiet): weder Fenster noch Benachrichtigung', () => {
   assert.equal(notes.length, 0);
   bridge.reset();
   assert.deepEqual(win.webContents.throttling, [false, true]);
+});
+
+test('Eingehender Anruf: Benachrichtigung mit dem Profilbild – nicht mehr, wenn er inzwischen angenommen ist', async () => {
+  const asked = [];
+  let release;
+  const iconFor = (id) => {
+    asked.push(id);
+    return new Promise((resolve) => {
+      release = () => resolve(id ? `rund:${id}` : 'icon.png');
+    });
+  };
+  const { bridge, notes } = setup({ visible: false, focused: false, iconFor });
+  const call = { id: 'c7', phase: 'incoming', name: 'Mia', avatar: 'mia.jpg', video: true, group: false, here: false };
+  bridge.onEvent({ t: 'event', e: 'call', call });
+  assert.equal(notes.length, 0, 'wartet kurz aufs Bild');
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(asked, ['mia.jpg']);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].options.icon, 'rund:mia.jpg');
+  assert.equal(notes[0].options.title, 'Mia');
+
+  // Ein zweiter Anruf wird angenommen, bevor das Bild da ist: keine verspätete Klingel-Benachrichtigung.
+  bridge.onEvent({ t: 'event', e: 'call', call: { ...call, phase: 'ended' } });
+  bridge.onEvent({ t: 'event', e: 'call', call: { ...call, id: 'c8', avatar: null } });
+  bridge.onEvent({ t: 'event', e: 'call', call: { ...call, id: 'c8', avatar: null, phase: 'connected' } });
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(asked, ['mia.jpg', null]);
+  assert.equal(notes.length, 1);
 });

@@ -12,14 +12,17 @@ const electron = require('electron');
 class SosBridge {
   /**
    * @param {{window: () => import('electron').BrowserWindow | null, show: () => void,
-   *          texts: () => Record<string, any>, icon: string, quiet: boolean}} options
+   *          texts: () => Record<string, any>, icon: string,
+   *          iconFor?: (avatarId: string | null) => Promise<any>, quiet: boolean}} options
+   *   iconFor = rundes Profilbild für die Benachrichtigung (notifyicon.js), sonst icon;
    *   quiet = weder Fenster noch Benachrichtigung (Testläufe). Notification nur für Tests ersetzbar.
    */
-  constructor({ window, show, texts, icon, quiet, Notification = electron.Notification }) {
+  constructor({ window, show, texts, icon, iconFor = null, quiet, Notification = electron.Notification }) {
     this.window = window;
     this.show = show;
     this.texts = texts;
     this.icon = icon;
+    this.iconFor = iconFor;
     this.quiet = quiet;
     this.Notification = Notification;
     /** Schon gemeldete Notrufe (IDs); bleibt über Verbindungsabbrüche hinweg. */
@@ -51,18 +54,24 @@ class SosBridge {
     }
     if (typeof this.Notification.isSupported === 'function' && !this.Notification.isSupported()) return;
     const texts = this.texts();
-    const note = new this.Notification({
-      title: String(texts.SOS_TITLE).replace('{name}', a.name || '?'),
-      body: a.text || texts.SOS_BODY,
-      icon: this.icon,
-      urgency: 'critical',
-      timeoutType: 'never',
-    });
-    note.on('click', () => this.show());
-    note.show();
-    // Festhalten, sonst räumt der Garbage Collector die Benachrichtigung samt Klick weg.
-    this.notes.push(note);
-    if (this.notes.length > 10) this.notes.shift();
+    const show = (icon) => {
+      const note = new this.Notification({
+        title: String(texts.SOS_TITLE).replace('{name}', a.name || '?'),
+        body: a.text || texts.SOS_BODY,
+        icon: icon || this.icon,
+        urgency: 'critical',
+        timeoutType: 'never',
+      });
+      note.on('click', () => this.show());
+      note.show();
+      // Festhalten, sonst räumt der Garbage Collector die Benachrichtigung samt Klick weg.
+      this.notes.push(note);
+      if (this.notes.length > 10) this.notes.shift();
+    };
+    // Mit dem Profilbild des Kontakts (bei Notrufen aus der Nähe meist keins); wartet höchstens kurz.
+    const pending = this.iconFor?.(a.avatarId || null);
+    if (pending) pending.then(show, () => show(this.icon));
+    else show(this.icon);
   }
 }
 

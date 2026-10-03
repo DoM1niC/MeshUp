@@ -28,12 +28,15 @@ const PICK_TIMEOUT_MS = 5 * 60 * 1000;
 class CallBridge {
   /**
    * @param {{window: () => import('electron').BrowserWindow | null, session: () => import('./link').Session | null,
-   *          show: () => void, texts: () => Record<string, any>, icon: string, quiet: boolean, throttle: boolean}} options
+   *          show: () => void, texts: () => Record<string, any>, icon: string,
+   *          iconFor?: (avatarId: string | null) => Promise<any>, quiet: boolean, throttle: boolean}} options
+   *   iconFor = rundes Profilbild für die Benachrichtigung (notifyicon.js), sonst icon;
    *   quiet = weder Fenster noch Benachrichtigung zeigen (Testläufe); throttle = Drosselung im
    *   Hintergrund außerhalb von Anrufen. Notification/powerSaveBlocker nur für Tests ersetzbar.
    */
-  constructor({ window, session, show, texts, icon, quiet, throttle, Notification = electron.Notification, powerSaveBlocker = electron.powerSaveBlocker }) {
+  constructor({ window, session, show, texts, icon, iconFor = null, quiet, throttle, Notification = electron.Notification, powerSaveBlocker = electron.powerSaveBlocker }) {
     this.Notification = Notification;
+    this.iconFor = iconFor;
     this.power = powerSaveBlocker;
     this.window = window;
     this.session = session;
@@ -137,10 +140,18 @@ class CallBridge {
     let body = call.video ? texts.CALL_VIDEO : texts.CALL_VOICE;
     if (call.group && call.caller) body = (call.video ? texts.CALL_GROUP_VIDEO_FROM : texts.CALL_GROUP_FROM).replace('{name}', call.caller);
     else if (call.group) body = call.video ? texts.CALL_GROUP_VIDEO : texts.CALL_GROUP;
-    const note = new this.Notification({ title: String(call.name || 'MeshUp'), body, icon: this.icon, silent: true, urgency: 'critical', timeoutType: 'never' });
-    note.on('click', () => this.show());
-    note.show();
-    this.note = note;
+    const show = (icon) => {
+      // Inzwischen angenommen, abgelehnt oder vorbei: nicht mehr klingeln lassen.
+      if (this.ringing !== call.id) return;
+      const note = new this.Notification({ title: String(call.name || 'MeshUp'), body, icon: icon || this.icon, silent: true, urgency: 'critical', timeoutType: 'never' });
+      note.on('click', () => this.show());
+      note.show();
+      this.note = note;
+    };
+    // Mit dem Profilbild des Anrufers bzw. der Gruppe; das Laden wartet höchstens kurz.
+    const pending = this.iconFor?.(call.avatar || null);
+    if (pending) pending.then(show, () => show(this.icon));
+    else show(this.icon);
   }
 
   calm() {

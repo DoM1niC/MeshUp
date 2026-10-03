@@ -1847,7 +1847,7 @@ function onChats(chats) {
     for (const c of chats) {
       const prev = before.get(c.id) ?? 0;
       const visible = S.open === c.id && S.focused;
-      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: c.lastText || t('new_message'), chat: c.id });
+      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: c.lastText || t('new_message'), chat: c.id, avatarId: c.avatarId || null });
     }
   }
   api.badge(chats.filter((c) => !c.muted).reduce((n, c) => n + c.unread, 0));

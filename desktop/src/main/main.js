@@ -9,7 +9,7 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
-const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, Notification, powerMonitor, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, protocol, safeStorage, session: electronSession, shell, nativeTheme } = require('electron');
 const QRCode = require('qrcode');
 const { Store } = require('./store');
 const { DesktopServer } = require('./link');
@@ -19,6 +19,7 @@ const { AppTray } = require('./tray');
 const { startUpdater } = require('./updater');
 const { CallBridge, ScreenPicker, isWayland } = require('./call');
 const { SosBridge } = require('./sos');
+const { NotificationIcons } = require('./notifyicon');
 const { PhoneWaker, validEndpoint } = require('./wake');
 const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 
@@ -30,6 +31,8 @@ const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
 const SHOT = process.env.MESHUP_SCREENSHOT || null;
 // Für automatische Tests: Fenster nie zeigen (Steuerung über --remote-debugging-port).
 const HIDDEN = !!process.env.MESHUP_HIDDEN;
+// Für Tests: Benachrichtigungen nicht zeigen, sondern als JSON-Zeilen in diese Datei schreiben (Bild als PNG daneben).
+const NOTIFY_LOG = process.env.MESHUP_NOTIFY_LOG || null;
 if (process.env.MESHUP_DATA_DIR) app.setPath('userData', process.env.MESHUP_DATA_DIR);
 // Für Tests: Bildschirm teilen ohne echten Bildschirm und ohne Auswahl des Systems – Chromiums
 // Testquelle (DesktopMediaID::kFakeId = -3) liefert ein bewegtes Testbild.
@@ -53,6 +56,11 @@ let quitting = false;
 let calls = null;
 let screens = null;
 let sos = null;
+/** Runde Profilbilder für Benachrichtigungen (notifyicon.js). */
+let icons = null;
+/** Zuletzt gezeigte Benachrichtigungen – festhalten, sonst räumt der Garbage Collector sie samt Klick weg. */
+let notes = [];
+let notesLogged = 0;
 /**
  * Verbindung zum Handy für die Oberfläche: 'connected', 'sleeping' (Handy verstummt – schläft
  * vermutlich), 'lost' (Verbindung getrennt) oder 'waiting'. since = seit wann.
@@ -263,6 +271,28 @@ function showWindow() {
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+}
+
+/**
+ * Systembenachrichtigung zu einer Nachricht. Unsichtbare Testläufe (MESHUP_HIDDEN) zeigen keine; mit
+ * MESHUP_NOTIFY_LOG=<datei> schreiben sie stattdessen je eine JSON-Zeile, das Profilbild als PNG daneben.
+ */
+function showNotification(options, chat, onClick) {
+  if (NOTIFY_LOG) {
+    const entry = { title: options.title, body: options.body, chat, icon: 'app' };
+    if (options.icon && options.icon !== ICON && typeof options.icon.toPNG === 'function') {
+      const file = `${NOTIFY_LOG}.${++notesLogged}.png`;
+      fs.writeFileSync(file, options.icon.toPNG());
+      entry.icon = { file, ...options.icon.getSize() };
+    }
+    fs.appendFileSync(NOTIFY_LOG, `${JSON.stringify(entry)}\n`);
+    return;
+  }
+  if (HIDDEN || SHOT || !Notification.isSupported()) return;
+  const note = new Notification(options);
+  note.on('click', onClick);
+  note.show();
+  notes = [...notes.slice(-9), note];
 }
 
 function plural(text, count) {
@@ -551,22 +581,27 @@ async function start() {
   const identity = store.identity();
   const extra = (process.env.MESHUP_EXTRA_ADDR || '').split(',').map((s) => s.trim()).filter(Boolean);
   server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion() });
+  // Profilbilder in Benachrichtigungen: rund ausgeschnitten vom Handy, sonst das Symbol von MeshUp.
+  icons = new NotificationIcons({ nativeImage, request: (avatarId) => server.session?.request('avatar', { avatarId }), fallback: ICON });
+  const iconFor = (avatarId) => icons.get(avatarId);
   calls = new CallBridge({
     window: () => win,
     session: () => server.session,
     show: showWindow,
     texts: () => texts,
     icon: ICON,
+    iconFor,
     quiet: HIDDEN || !!SHOT,
     throttle: !HIDDEN,
   });
-  sos = new SosBridge({ window: () => win, show: showWindow, texts: () => texts, icon: ICON, quiet: HIDDEN || !!SHOT });
+  sos = new SosBridge({ window: () => win, show: showWindow, texts: () => texts, icon: ICON, iconFor, quiet: HIDDEN || !!SHOT });
   server.on('pairing', (p) => {
     if (process.env.MESHUP_PRINT_PAIRING) console.log(`PAIRING ${p.uri}`);
     pushState();
   });
   server.on('session', (session) => {
     link = { state: 'connected', since: Date.now() };
+    icons.clear();
     // Das Handy, das es eben noch vergeblich versucht hat, ist jetzt gekoppelt – kein Hinweis mehr.
     if (otherPhone?.key === session.phoneKey) otherPhone = null;
     console.log(`Verbunden mit ${session.phoneName || 'Handy'} über ${session.address} (Stufe ${session.api ?? 'unbekannt'}${session.appVersion ? `, ${session.appVersion}` : ''})`);
@@ -636,14 +671,15 @@ async function start() {
     return state();
   });
   ipcMain.on('open-external', (_e, url) => openExternal(String(url)));
-  ipcMain.on('notify', (_e, n) => {
-    if (!Notification.isSupported() || !n) return;
-    const note = new Notification({ title: String(n.title || 'MeshUp'), body: String(n.body || ''), icon: ICON, silent: !!n.silent });
-    note.on('click', () => {
+  ipcMain.on('notify', async (_e, n) => {
+    if (!n) return;
+    // Mit dem Profilbild des Absenders bzw. der Gruppe (Windows und Linux), sonst dem Symbol von MeshUp.
+    const icon = await icons.get(n.avatarId);
+    const chat = n.chat ? String(n.chat) : null;
+    showNotification({ title: String(n.title || 'MeshUp'), body: String(n.body || ''), icon, silent: !!n.silent }, chat, () => {
       showWindow();
-      if (n.chat) win.webContents.send('open-chat', String(n.chat));
+      if (chat) win.webContents.send('open-chat', chat);
     });
-    note.show();
   });
   ipcMain.on('badge', (_e, count) => {
     const n = Math.max(0, Number(count) || 0);
