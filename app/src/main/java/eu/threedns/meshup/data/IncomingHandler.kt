@@ -413,7 +413,7 @@ class IncomingHandler(
         }
         // Album: Teile, die später kommen (Videos werden erst umkodiert), reihen sich hinter die
         // schon empfangenen ein – so bleibt das Raster beisammen.
-        val album = m.album?.takeIf { MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && (mediaPath != null || fileId != null) && !voice && !voiceFile }
+        val album = m.album?.takeIf { MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null }
         val timestamp = album?.let { a ->
             messages.albumMember(conv.id, a.id, senderKey)?.let { it.timestamp - it.albumIndex + a.index }
         } ?: now
@@ -426,11 +426,12 @@ class IncomingHandler(
                 voiceFile -> MessageKind.VOICE
                 fileId != null -> MessageKind.FILE
                 voice -> MessageKind.VOICE
+                // Vor dem Foto: Auch die Karte liegt als Datei in mediaPath.
+                card != null -> card.kind
                 mediaPath != null -> MessageKind.IMAGE
                 location != null -> MessageKind.LOCATION
                 pollOptions != null -> MessageKind.POLL
                 locationRequest != null -> MessageKind.LOCATION_REQUEST
-                card != null -> card.kind
                 else -> MessageKind.TEXT
             },
             // Karte: Namen bzw. Titel (für Suche und Vorschau) statt des Rückfalltextes für ältere Versionen.
