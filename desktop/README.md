@@ -11,8 +11,20 @@ Was geht:
 - **Fotos, Videos und Dateien senden** – auswählen, hineinziehen oder mit **Strg+V aus der
   Zwischenablage einfügen** (Bildschirmfotos, Bilder aus dem Browser, im Dateimanager kopierte
   Dateien). Vorschau mit Bildunterschrift und Qualität wie in der App; mehrere werden ein Album
-- **Bild kopieren** und **Speichern unter …**; Dateien öffnen und speichern, Videos mit Spulen
-  abspielen (das Handy liefert sie in Stücken), Vollbild zum Durchblättern
+- **Bild kopieren** und **Speichern unter …**; Dateien öffnen und speichern, Vollbild zum Durchblättern
+- **Videos direkt im Chat** wie bei Telegram am Computer: Vorschaubild mit Dauer und Größe, ein Klick
+  spielt in der Blase ab (das Seitenverhältnis bleibt) mit eigener schlanker Leiste – Play/Pause,
+  Spulen per Klick oder Ziehen, Zeit, Ton an/aus und Vollbild: Das übergibt an die Vollbildansicht,
+  dort läuft das Video an derselben Stelle weiter (und auf Wunsch im echten Vollbild); beim Schließen
+  geht es in der Blase weiter. Noch nicht geladene Videos streamen: Der Ladekreis zeigt den
+  Fortschritt, abgespielt wird, sobald die ersten Stücke vom Handy da sind, Spulen holt die Stelle vor,
+  ✕ bricht ab. Hat das Handy das Video selbst noch nicht, lädt es es, und der Computer wartet darauf.
+  Danach liegt es im Zwischenspeicher und spielt auch ohne Handy. Es läuft immer nur ein Video mit Ton
+  (auch Sprachnachrichten, Status und Anrufe halten es an), Wegscrollen hält an; kurze Videos ohne Ton
+  laufen wie GIFs stumm in Schleife und beim nächsten Mal von selbst. Alben öffnen die Vollbildansicht
+  mit demselben Spieler, Antworten zeigen ein zitiertes Video mit Vorschaubild. Tastatur, wenn das
+  Video den Fokus hat: Leertaste oder K spielt bzw. hält an, ←/→ spulen 5 s, M schaltet den Ton, F
+  Vollbild; Escape verlässt das Vollbild
 - **Sprachnachrichten** aufnehmen (Opus; das Handy packt sie in Ogg um wie aus der App) mit
   mitlaufender Wellenform; abspielen mit fließendem Fortschritt, Spulen durch Klicken oder Ziehen und
   Geschwindigkeit 1×/1,5×/2×. Die Wellenform rechnet `src/renderer/voicewave.js` genau wie die App;
@@ -199,7 +211,7 @@ Ausprobieren: `npm start -- --lang=de` bzw. `--lang=en-US`.
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate und Wellenform gegen die App, Notrufe
+npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats
 node tools/phone-sim.js '<Link>' --incoming --video  # … das nach 3 s per Video anruft (Echo)
@@ -208,6 +220,8 @@ node tools/call-e2e.js --shots /tmp/shots  # Anrufe Ende zu Ende: unsichtbares M
 node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Sprache als Mikrofon-Attrappe)
 node tools/phone-sim.js '<Link>' --sos     # … das nach 2 s einen Notruf meldet (endet nach einer Minute)
 node tools/sos-e2e.js --shots /tmp/shots   # Notrufe Ende zu Ende (Ports 47515 und 9373)
+node tools/video-e2e.js --shots build-test/shots  # Videos im Chat Ende zu Ende (Videos aus ffmpeg)
+node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```
 
@@ -229,6 +243,19 @@ Kamera, Mikrofon und Bildschirm durch die echten Freigaben der App.
 genau so nachgerechnet werden wie unter Node, der Fortschritt je Bild läuft, Ziehen spult und die
 gesendete Wellenform zur gesendeten Aufnahme passt. Mit `--before --root <älterer Stand>` nimmt
 er dort nur auf und macht Bildschirmfotos (Vergleich vorher/nachher).
+
+`tools/video-e2e.js` (Ports 47555 und 9413) erzeugt mit ffmpeg kurze Videos (H.264 + AAC, ein
+hohes, eins ohne Ton, ein langes mit fester Bitrate) samt Vorschaubild und gibt sie über das
+simulierte Handy in Stücken wie `DesktopApi.kt` heraus – manche langsam, eins erst, nachdem das Handy
+es „geladen“ hat. Geprüft wird über das DevTools-Protokoll und an der Leitung: Abspielen in der Blase
+(`currentTime` steigt, Größe bleibt), Spulen per Maus und Tastatur, Leertaste, Ton, nur ein Video
+zugleich, Weiterlaufen beim Neuzeichnen der Liste, Anhalten beim Wegscrollen, Übergabe an die
+Vollbildansicht (dasselbe Element, gleiche Stelle) und Escape, Streaming (spielt nach wenigen von
+vielen Stücken, Fortschritt, Spulen ans Ende während des Ladens, danach im Zwischenspeicher, jedes
+Stück nur einmal), Abbrechen (keine weiteren Stücke, halbe Datei weg), GIF-artige, Album und Zitat.
+Echtes Vollbild wird nur angefragt – das unsichtbare Fenster bleibt unsichtbar. Videos und
+Datenordner liegen unter `build-test/` (nicht unter `/tmp`, das im Arbeitsspeicher liegt) und werden
+danach gelöscht, außer mit `--keep` oder eigenem `--dir`.
 
 Für Tests ohne sichtbares Fenster: `MESHUP_DATA_DIR` (eigener Datenordner),
 `MESHUP_SCREENSHOT=datei.png` (Bildschirmfoto, dann beenden), `MESHUP_PORT`,
@@ -257,7 +284,9 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
   Methoden (Handy: `desktop/DesktopApi.kt`):
   - Lesen: `profile`, `chats`, `avatar`, `open`, `close`, `more`, `around`, `media` (Bild,
     Sprachnachricht, Link-, Vorschau- und Kartenbild), `search`, `chatInfo`, `contacts`, `info`,
-    `votes`, `reactors`, `fileInfo`, `fileChunk`
+    `votes`, `reactors`, `fileInfo`, `fileChunk` (mit `wait`: ein Stück, das das Handy selbst noch
+    lädt, vorziehen und kurz darauf warten – zum Streamen; ältere Apps antworten sofort mit Fehler,
+    dann fragt der Computer nach einer Sekunde wieder)
   - Schreiben: `send`, `react`, `read`, `typing`, `edit`, `delete`, `forward`, `retry`, `poll`,
     `vote`, `chatSet` (anheften, stumm, Favorit, Selbstlöschen), `clearChat`, `deleteChat`,
     `block`, `startChat`, `createGroup`, `group` (umbenennen, hinzufügen, entfernen, Admin,

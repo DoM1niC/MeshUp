@@ -256,6 +256,12 @@ Prüfsummen.
   Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
   Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; Nachrichten planen
   (Rechtsklick auf Senden) und die geplanten bearbeiten, löschen oder sofort senden
+- **Videos direkt im Chat** wie bei Telegram am Computer: Klick aufs Vorschaubild spielt in der
+  Blase ab, mit eigener Leiste (Play/Pause, Spulen, Zeit, Ton, Vollbild – läuft in der
+  Vollbildansicht an derselben Stelle weiter). Noch nicht geladene Videos streamen vom Handy:
+  Ladekreis mit Fortschritt, Wiedergabe sobald die ersten Stücke da sind, Spulen holt die Stelle
+  vor, abbrechen jederzeit. Immer nur ein Video mit Ton, Wegscrollen hält an, kurze Videos ohne Ton
+  laufen wie GIFs stumm in Schleife; Leertaste spielt bzw. hält an, Escape verlässt das Vollbild
 - **Anrufe am Computer:** Sprach- und Videoanrufe annehmen und selbst anrufen, Gruppenanrufe
   als Sprach- oder Videoanruf starten (Auswahl, wer angerufen wird) und laufenden beitreten –
   im Gruppen-Video ein Raster mit Kachel je Teilnehmer –, den **Bildschirm teilen** (ganzer
