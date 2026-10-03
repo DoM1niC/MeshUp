@@ -3,6 +3,7 @@ package eu.threedns.meshup.devices
 import eu.threedns.meshup.backup.AccountBackup
 import eu.threedns.meshup.backup.BackupException
 import eu.threedns.meshup.backup.BackupFormat
+import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.data.AccountSettings
 import eu.threedns.meshup.data.db.MessageKind
@@ -62,11 +63,27 @@ class PairingArchiveTest {
     fun theArchiveIsForTheNewDeviceOnlyAndHasNoAccountKey() {
         val db = temp("db", ByteArray(5000) { it.toByte() })
         val avatar = temp("jpg", byteArrayOf(1, 2, 3))
-        val bytes = archive(listOf("db/meshup.db" to db, "files/avatars/x.jpg" to avatar))
+        // Mit Fotos und Sprachnachrichten in voller Größe (Phase 5a) kommen mehr Ordner mit – Schlüssel nie.
+        val photo = temp("jpg", Crypto.randomBytes(4000))
+        val voice = temp("ogg", Crypto.randomBytes(3000))
+        val original = temp("bin", Crypto.randomBytes(6000))
+        val bytes = archive(
+            listOf(
+                "db/meshup.db" to db,
+                "files/avatars/x.jpg" to avatar,
+                "files/media/m1.jpg" to photo,
+                "files/voice/v1.ogg" to voice,
+                "files/files/f1.bin" to original,
+            ),
+        )
         val map = entries(bytes)
-        assertEquals(listOf("manifest.json", "account/settings.json", "db/meshup.db", "files/avatars/x.jpg"), map.keys.toList())
-        assertTrue(map.keys.none { it.startsWith("keys/") })
+        assertEquals(
+            listOf("manifest.json", "account/settings.json", "db/meshup.db", "files/avatars/x.jpg", "files/media/m1.jpg", "files/voice/v1.ogg", "files/files/f1.bin"),
+            map.keys.toList(),
+        )
+        assertTrue(map.keys.none { it.startsWith("keys/") || it.endsWith("identity.bin") || it.endsWith("device.bin") })
         assertTrue(map.getValue("db/meshup.db").contentEquals(db.readBytes()))
+        assertTrue(map.getValue("files/voice/v1.ogg").contentEquals(voice.readBytes()))
         val m = AccountBackup.json.decodeFromString(AccountBackup.Manifest.serializer(), map.getValue("manifest.json").decodeToString())
         assertEquals(AccountBackup.MODE_PAIR, m.mode)
         val pending = AccountBackup.json.decodeFromString(PairingArchive.PendingSettings.serializer(), map.getValue("account/settings.json").decodeToString())
@@ -83,12 +100,71 @@ class PairingArchiveTest {
 
     @Test
     fun keysNeverGoIntoTheArchive() {
-        try {
-            archive(listOf("keys/identity.key" to temp("key", ByteArray(32))))
-            fail("Kontoschlüssel in der Kopplungsdatei")
-        } catch (e: IllegalArgumentException) {
-            // erwartet
+        // Kontoschlüssel (Backup-Format), versiegelte Schlüssel dieses Geräts, Einstellungen, Ausbrüche aus den Ordnern.
+        val forbidden = listOf(
+            "keys/identity.key",
+            "keys/pseudonyms.json",
+            "files/identity.bin",
+            "files/device.bin",
+            "datastore/settings.preferences_pb",
+            "files/datastore/settings.preferences_pb",
+            "files/media/../identity.bin",
+            "files/wallpaper/w.jpg",
+            "identity.key",
+        )
+        for (name in forbidden) {
+            assertFalse(name, PairingArchive.allowedEntry(name))
+            try {
+                archive(listOf(name to temp("key", ByteArray(32))))
+                fail("$name in der Kopplungsdatei")
+            } catch (e: IllegalArgumentException) {
+                // erwartet
+            }
         }
+        for (name in listOf("db/meshup.db", "files/avatars/a.jpg", "files/media/m_preview.jpg", "files/voice/v.ogg", "files/files/f.bin")) {
+            assertTrue(name, PairingArchive.allowedEntry(name))
+        }
+    }
+
+    @Test
+    fun fullSizeBringsPhotosAndVoiceButNeverVideosOrFiles() {
+        val full = PairContent.FULL
+        assertEquals(PairingArchive.MediaCopy.AS_IS, PairingArchive.mediaCopy("media/m1-abc.jpg", MessageKind.IMAGE, full))
+        assertEquals(PairingArchive.MediaCopy.AS_IS, PairingArchive.mediaCopy("voice/m4.ogg", MessageKind.VOICE, full))
+        // Als Original gesendete Fotos (P2P-Datei) ja, Videos und andere Dateien nie – die lädt das neue Gerät per P2P.
+        assertEquals(PairingArchive.MediaCopy.AS_IS, PairingArchive.mediaCopy("files/abc.bin", null, full, "image/jpeg"))
+        assertEquals(PairingArchive.MediaCopy.SKIP, PairingArchive.mediaCopy("files/abc.bin", null, full, "video/mp4"))
+        assertEquals(PairingArchive.MediaCopy.SKIP, PairingArchive.mediaCopy("files/abc.bin", null, full, "application/pdf"))
+        assertEquals(PairingArchive.MediaCopy.SKIP, PairingArchive.mediaCopy("files/abc.bin", null, PairContent.PREVIEWS, "image/jpeg"))
+        assertEquals(PairingArchive.MediaCopy.AS_IS, PairingArchive.mediaCopy("media/m2_thumb.jpg", MessageKind.FILE, full))
+        assertEquals(PairingArchive.MediaCopy.SKIP, PairingArchive.mediaCopy("voice/sub/x.ogg", MessageKind.VOICE, full))
+        assertEquals(PairingArchive.MediaCopy.SKIP, PairingArchive.mediaCopy("voice/m4.ogg", MessageKind.TEXT, full))
+        assertEquals(PairingArchive.MediaCopy.SKIP, PairingArchive.mediaCopy("wallpaper/w.jpg", null, full))
+    }
+
+    @Test
+    fun theSizeOfEachChoiceIsKnownBeforehand() {
+        val items = listOf(
+            PairingArchive.SizeItem("media/p1.jpg", MessageKind.IMAGE, 2_000_000),
+            // Kleines Foto: Die Vorschau ist nicht größer als das Foto selbst.
+            PairingArchive.SizeItem("media/p2.jpg", MessageKind.IMAGE, 30_000),
+            PairingArchive.SizeItem("media/v_thumb.jpg", MessageKind.FILE, 50_000),
+            PairingArchive.SizeItem("media/l_link.jpg", null, 20_000),
+            PairingArchive.SizeItem("voice/s1.ogg", MessageKind.VOICE, 300_000),
+            PairingArchive.SizeItem("files/o1.bin", null, 6_000_000, "image/jpeg"),
+            PairingArchive.SizeItem("files/vid.bin", null, 50_000_000, "video/mp4"),
+            PairingArchive.SizeItem("files/doc.bin", null, 9_000_000, "application/pdf"),
+        )
+        val sizes = PairingArchive.sizes(items, profileBytes = 100_000, profileFiles = 2, dbBytes = 1_000_000, dbRatio = 0.5)
+        // Texte und Vorschaubilder: Datenbank gepackt, Profilbilder, Vorschau (geschätzt), Video- und Linkbild.
+        val previews = 500_000 + 100_000 + PairingArchive.PREVIEW_ESTIMATE + 30_000 + 50_000 + 20_000
+        assertTrue("${sizes.previews}", sizes.previews in previews..previews + 20_000)
+        // Voller Größe: dazu das Foto statt seiner Vorschau, die Sprachnachricht und das Original-Foto – nie Video oder Datei.
+        val extra = 2_000_000 - PairingArchive.PREVIEW_ESTIMATE + 300_000 + 6_000_000
+        assertTrue("${sizes.full - sizes.previews}", sizes.full - sizes.previews in extra..extra + 5_000)
+        assertTrue(sizes.full < 10_000_000)
+        assertEquals(sizes.full, sizes.of(PairContent.FULL))
+        assertEquals(sizes.previews, sizes.of(PairContent.PREVIEWS))
     }
 
     @Test
@@ -116,6 +192,9 @@ class PairingArchiveTest {
         assertTrue(sql.contains("SET draft = NULL"))
         assertTrue(sql.contains("SET starredAt = 0"))
         assertTrue(sql.contains("viewOnce = 1"))
+        // „Einmal ansehen“ auch nicht als P2P-Datei nachladbar.
+        assertTrue(sql.contains("DELETE FROM files WHERE messageId IN (SELECT id FROM messages WHERE viewOnce = 1)"))
+        assertTrue(sql.contains("fileId = NULL WHERE viewOnce = 1"))
         // Kontakte (Alias, Blockierungen), Gruppen, Verlauf und Gerätelisten bleiben – Mitglieder nur anonymer Gruppen nicht.
         for (kept in listOf("contacts", "device_lists", "devices", "calls", "messages", "group_members")) {
             val deletes = PairingArchive.CLEANUP.filter { it.startsWith("DELETE FROM $kept ") || it == "DELETE FROM $kept" }

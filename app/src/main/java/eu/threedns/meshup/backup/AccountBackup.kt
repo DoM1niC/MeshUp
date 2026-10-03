@@ -325,8 +325,8 @@ object AccountBackup {
     /**
      * Was beim Wiederherstellen ersetzt wird: Pfad im Bereitstellungsordner → Ziel. Was nicht bereitgestellt ist, fällt
      * weg – ein wiederhergestelltes Konto hat so nie den Geräteschlüssel eines früheren Zweitgeräts. Beim Koppeln
-     * ([pair]) nur Datenbank, Bilder und die Dateien des Zweitgeräts: Einstellungen, Hintergrund und Medien bleiben,
-     * identity.bin fällt weg (das Gerät läuft danach mit device.bin).
+     * ([pair]) nur Datenbank, Bilder, Dateien der Nachrichten ([PAIR_DIRS]) und die des Zweitgeräts: Einstellungen und
+     * Hintergrund bleiben, identity.bin fällt weg (das Gerät läuft danach mit device.bin).
      */
     private fun items(context: Context, pair: Boolean = false): List<Pair<String, File>> {
         val db = context.getDatabasePath(DB_NAME)
@@ -337,8 +337,11 @@ object AccountBackup {
         return dbFiles + keys + ("files/$DATASTORE" to File(files, DATASTORE)) + (PROFILE_DIRS + MEDIA_DIRS).map { "files/$it" to File(files, it) }
     }
 
-    /** Beim Koppeln ersetzt: Profil- und Gruppenbilder sowie Vorschaubilder der Nachrichten. */
-    private val PAIR_DIRS = listOf("avatars", "banners", "media")
+    /**
+     * Beim Koppeln ersetzt: Profil- und Gruppenbilder, Vorschaubilder der Nachrichten und – mit Fotos und
+     * Sprachnachrichten in voller Größe (Phase 5a) – diese samt als Original gesendeter Fotos.
+     */
+    private val PAIR_DIRS = listOf("avatars", "banners", "media", "voice", "files")
 
     /** Zweitgerät, bis zum ersten Start nach dem Koppeln: die neue Liste mit diesem Gerät (siehe devices.PairingArchive). */
     const val PAIR_LIST_FILE = "device_list.pending"

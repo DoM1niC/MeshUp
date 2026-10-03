@@ -5,6 +5,7 @@ package eu.threedns.meshup.devices
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.mesh.protocol.SignedDeviceList
 import kotlinx.serialization.Serializable
+import org.bouncycastle.crypto.digests.SHA256Digest
 import kotlinx.serialization.cbor.ByteString
 import kotlinx.serialization.cbor.Cbor
 import java.nio.ByteBuffer
@@ -19,12 +20,15 @@ import java.nio.ByteBuffer
  * ```
  * H → N  HELLO   mac = HMAC(s, „MeshUp-pair/1“ ‖ A ‖ H ‖ N), Kontoname, aktuelle Geräteliste
  *        N prüft: Liste von A signiert, H ist ihr Hauptgerät, mac passt (nur wer den Code hat, kennt s)
- * N → H  INFO    Gerätename, Art, proof = XEdDSA(N privat, „MeshUp-device/1“ ‖ A)
- *        H prüft proof und ob das Gerät hinein darf (Obergrenze, nie widerrufen); fragt „Gerät … hinzufügen?“
- *        (mit App-Sperre erst Fingerabdruck/PIN) und baut die Kopplungsdatei (verschlüsselt an N, ohne Kontoschlüssel)
- * H → N  OFFER   Größe der Datei – N fragt „Mit Konto … verknüpfen?“
- * N → H  ACCEPT
- * H → N  PAIR_DATA …   N → H  ACK (empfangen bis; bei Lücke ab dort neu)
+ * N → H  INFO    Gerätename, Art, proof = XEdDSA(N privat, „MeshUp-device/1“ ‖ A); dazu der Teilstand eines
+ *                abgebrochenen Versuchs mit diesem Konto und Hauptgerät: Schnappschuss sid, size = schon da
+ *        H prüft proof und ob das Gerät hinein darf (Obergrenze, nie widerrufen); fragt „Gerät … hinzufügen?“ samt
+ *        Auswahl, was mitkommt (mit App-Sperre erst Fingerabdruck/PIN), und baut die Kopplungsdatei (verschlüsselt an N,
+ *        ohne Kontoschlüssel) – oder nimmt die des abgebrochenen Versuchs, wenn N davon schon einen Teil hat
+ * H → N  OFFER   Größe, Schnappschuss sid und Zeitpunkt at, SHA-256 je Block (hashes), Inhalt (media) –
+ *                N fragt „Mit Konto … verknüpfen?“
+ * N → H  ACCEPT  size = ab hier senden (0 oder das Ende der geprüften Blöcke eines Teilstands derselben sid)
+ * H → N  PAIR_DATA …   N → H  ACK (empfangen bis; bei Lücke oder falschem Block ab dort neu)
  * N → H  STAGED  Datei entschlüsselt und vorbereitet (noch nichts ersetzt)
  *        H signiert die neue Liste mit N und dessen proof (steht N schon darin: dieselbe Liste)
  * H → N  LIST    N prüft: von A signiert, nennt N; bereitet den Wechsel zum Zweitgerät vor
@@ -34,6 +38,19 @@ import java.nio.ByteBuffer
  * vorher verbraucht den Schlüssel nicht – der nächste Versuch geht mit demselben Code. Das Geheimnis wandert nie
  * selbst über die Leitung; der mac bindet es an beide Schlüssel der Verbindung, ein Dritter dazwischen könnte ihn nicht
  * weiterverwenden (er müsste sich gegenüber H als N ausweisen).
+ *
+ * **Was mitkommt** (Phase 5a, Entscheidung 8): Texte und Vorschaubilder, auf Wunsch auch Fotos und Sprachnachrichten in
+ * voller Größe – das nur über WLAN oder Bluetooth: Über einen Tunnel des Mesh-Nodes kommen nur Texte und Vorschauen,
+ * und eine Datei mit Fotos geht dort nicht weiter ([Reason.RELAY_ONLY]). Videos und Dateien kommen nie mit; das neue
+ * Gerät lädt sie wie jede P2P-Datei von einem direkt verbundenen Gerät, das sie hat (files.FileTransfers).
+ *
+ * **Fortsetzen nach Abbruch** (Phase 5a): Bricht die Übertragung ab (Verbindung weg, App beendet, nur noch Mesh-Node,
+ * [Reason.resumable]), behält H die Datei und N den empfangenen Teil – nur vollständige Blöcke, deren SHA-256 zu OFFER
+ * passt ([PairBlocks]). Der nächste Versuch nennt in INFO den Schnappschuss; hat H ihn noch, setzt ACCEPT hinter dem
+ * letzten geprüften Block fort, mit demselben Schnappschuss. Was am Hauptgerät seit dem Schnappschuss dazukam, holt
+ * später der Abgleich ab dem Zeitpunkt at (Phase 5b). Neu begonnen wird, wenn der Schnappschuss älter als
+ * [RESUME_MAX_AGE_MS] ist, der Nutzer etwas anderes mitnehmen will oder eine Seite ihren Teil nicht mehr hat; ein
+ * gewolltes Abbrechen ([Reason.CANCELLED]) löscht beide Seiten.
  */
 object PairProtocol {
     private val MAC_LABEL = "MeshUp-pair/1".toByteArray(Charsets.UTF_8)
@@ -49,6 +66,26 @@ object PairProtocol {
 
     /** Größte Kopplungsdatei, die N annimmt. */
     const val MAX_SIZE = 4L * 1024 * 1024 * 1024
+
+    /** Prüfsummen: Blöcke von mindestens 1 MiB, große Dateien größere – höchstens [MAX_BLOCKS] (OFFER bleibt klein). */
+    const val MIN_BLOCK = 1024 * 1024
+    const val MAX_BLOCKS = 512
+
+    /** Kennung eines Schnappschusses (OFFER.sid). */
+    const val SNAPSHOT_SIZE = 16
+
+    /**
+     * So lange setzt ein neuer Versuch einen abgebrochenen fort; danach beginnt er mit frischem Schnappschuss (sonst
+     * fehlte auf dem neuen Gerät zu lange, was seither am Hauptgerät geschah, und die Datei belegte Platz).
+     */
+    const val RESUME_MAX_AGE_MS = 48L * 60 * 60 * 1000
+
+    /** Blockgröße für eine Datei von [size] Byte: ein Vielfaches von [DATA_CHUNK], mindestens [MIN_BLOCK]. */
+    fun blockSize(size: Long): Int {
+        val perBlock = (size + MAX_BLOCKS - 1) / MAX_BLOCKS
+        val rounded = (perBlock + DATA_CHUNK - 1) / DATA_CHUNK * DATA_CHUNK
+        return maxOf(MIN_BLOCK.toLong(), rounded).toInt()
+    }
 
     object Type {
         const val HELLO = 1
@@ -92,11 +129,20 @@ object PairProtocol {
         /** Die neue Liste nennt das Gerät nicht oder ist nicht vom Konto signiert. */
         const val BAD_LIST = 12
 
-        /** Abgebrochen (Seite verlassen, Abbrechen gedrückt). */
+        /** Abgebrochen (Abbrechen gedrückt): Beide Seiten löschen ihren Teil, ein neuer Versuch beginnt von vorn. */
         const val CANCELLED = 13
 
-        /** ACK: Lücke im Datenstrom, bitte ab hier neu senden. */
+        /** Nur noch über den Mesh-Node verbunden: Fotos in voller Größe gehen nur über WLAN oder Bluetooth. */
+        const val RELAY_ONLY = 14
+
+        /** Unterbrochen (Seite verlassen): Beide Seiten behalten ihren Teil für einen neuen Versuch. */
+        const val PAUSED = 15
+
+        /** ACK: Lücke im Datenstrom oder falscher Block, bitte ab hier neu senden. */
         const val GAP = 100
+
+        /** Nach diesen Gründen setzt ein neuer Versuch fort, statt neu zu beginnen (beide Seiten behalten ihren Teil). */
+        fun resumable(reason: Int): Boolean = reason == DISCONNECTED || reason == TIMEOUT || reason == RELAY_ONLY || reason == PAUSED
     }
 
     val cbor = Cbor { ignoreUnknownKeys = true }
@@ -142,17 +188,112 @@ data class PairMessage(
     /** HELLO: aktuelle Geräteliste des Kontos. LIST: die neue mit dem Gerät. */
     @ByteString val listBody: ByteArray? = null,
     @ByteString val listSig: ByteArray? = null,
-    /** OFFER: Größe der Datei. ACK: empfangen bis hierher. */
+    /**
+     * OFFER: Größe der Datei. ACK: empfangen bis hierher. INFO: so viel hat das neue Gerät von Schnappschuss [sid] schon
+     * (ungefähr, zur Anzeige). ACCEPT: ab hier senden (Ende der geprüften Blöcke).
+     */
     val size: Long = 0,
     /** CANCEL: [PairProtocol.Reason]. ACK: [PairProtocol.Reason.GAP] bei einer Lücke. */
     val reason: Int = 0,
     /** HELLO/INFO: App-Version (nur zur Anzeige und Fehlersuche). */
     val app: String? = null,
+    /** OFFER: Kennung des Schnappschusses ([PairProtocol.SNAPSHOT_SIZE] Byte). INFO: die des Teilstands. */
+    @ByteString val sid: ByteArray? = null,
+    /** OFFER: Zeitpunkt des Schnappschusses (ms) – was danach kam, holt der Abgleich (Phase 5b). */
+    val at: Long = 0,
+    /** OFFER: Blockgröße der Prüfsummen. */
+    val block: Int = 0,
+    /** OFFER: SHA-256 je Block, aneinandergehängt ([PairBlocks]). */
+    @ByteString val hashes: ByteArray? = null,
+    /** OFFER: was mitkommt ([PairContent.wire]). */
+    val media: Int = 0,
 ) {
     /** Die mitgeschickte Geräteliste, falls vorhanden. */
     fun list(): SignedDeviceList? = if (listBody != null && listSig != null) SignedDeviceList(listBody, listSig) else null
 
     companion object {
         fun cancel(reason: Int) = PairMessage(PairProtocol.Type.CANCEL, reason = reason)
+    }
+}
+
+/**
+ * Prüfsummen einer Kopplungsdatei je Block (Phase 5a): SHA-256 über jeden Block von [blockSize] Byte, der letzte kürzer.
+ * Das neue Gerät prüft jeden Block, sobald er vollständig ist, und zählt nur geprüfte: So übersteht der Teilstand
+ * Abbrüche und Neustarts, und ein falscher Block wird ab seinem Anfang neu geholt.
+ */
+class PairBlocks private constructor(val size: Long, val blockSize: Int, val hashes: ByteArray) {
+    val count: Int = blockCount(size, blockSize)
+
+    fun start(index: Int): Long = index.toLong() * blockSize
+
+    fun end(index: Int): Long = minOf(size, start(index) + blockSize)
+
+    fun indexOf(offset: Long): Int = (offset / blockSize).toInt()
+
+    fun matches(index: Int, digest: ByteArray): Boolean =
+        index in 0 until count && Crypto.constantTimeEquals(hashes.copyOfRange(index * HASH, index * HASH + HASH), digest)
+
+    /** Kennzeichen genau dieser Datei – ein Teilstand gehört nur zu derselben. */
+    fun fingerprint(): ByteArray = Crypto.sha256(hashes)
+
+    /**
+     * Wie viel von einem Teilstand ([length] Byte, gelesen über [read]) taugt: die Blöcke von vorn bis vor den ersten
+     * unvollständigen oder falschen.
+     */
+    fun verifiedPrefix(length: Long, read: (offset: Long, buffer: ByteArray, count: Int) -> Int): Long {
+        val buffer = ByteArray(BUFFER)
+        val digest = SHA256Digest()
+        val out = ByteArray(HASH)
+        var index = 0
+        while (index < count && end(index) <= length) {
+            var pos = start(index)
+            while (pos < end(index)) {
+                val n = read(pos, buffer, minOf(buffer.size.toLong(), end(index) - pos).toInt())
+                if (n <= 0) return start(index)
+                digest.update(buffer, 0, n)
+                pos += n
+            }
+            digest.doFinal(out, 0)
+            if (!matches(index, out)) return start(index)
+            index++
+        }
+        return if (index == count) size else start(index)
+    }
+
+    companion object {
+        const val HASH = 32
+        private const val BUFFER = 64 * 1024
+        private const val MAX_BLOCK = 64 * 1024 * 1024
+
+        fun blockCount(size: Long, blockSize: Int): Int = ((size + blockSize - 1) / blockSize).toInt()
+
+        /** Prüfsummen einer Datei von [size] Byte, gelesen über [read]. */
+        fun of(size: Long, blockSize: Int = PairProtocol.blockSize(size), read: (offset: Long, buffer: ByteArray, count: Int) -> Int): PairBlocks {
+            require(size > 0 && blockSize > 0)
+            val count = blockCount(size, blockSize)
+            val hashes = ByteArray(count * HASH)
+            val buffer = ByteArray(BUFFER)
+            val digest = SHA256Digest()
+            for (index in 0 until count) {
+                var pos = index.toLong() * blockSize
+                val end = minOf(size, pos + blockSize)
+                while (pos < end) {
+                    val n = read(pos, buffer, minOf(buffer.size.toLong(), end - pos).toInt())
+                    check(n > 0) { "Datei kürzer als $size Byte" }
+                    digest.update(buffer, 0, n)
+                    pos += n
+                }
+                digest.doFinal(hashes, index * HASH)
+            }
+            return PairBlocks(size, blockSize, hashes)
+        }
+
+        /** Aus OFFER – null, wenn die Angaben nicht zusammenpassen. */
+        fun parse(size: Long, blockSize: Int, hashes: ByteArray?): PairBlocks? {
+            if (hashes == null || size <= 0 || blockSize < PairProtocol.DATA_CHUNK || blockSize > MAX_BLOCK) return null
+            val count = blockCount(size, blockSize)
+            if (count > PairProtocol.MAX_BLOCKS || hashes.size != count * HASH) return null
+            return PairBlocks(size, blockSize, hashes.copyOf())
+        }
     }
 }

@@ -12,6 +12,7 @@ import eu.threedns.meshup.backup.AccountBackup.putEntry
 import eu.threedns.meshup.backup.AccountBackup.putFile
 import eu.threedns.meshup.backup.BackupException
 import eu.threedns.meshup.backup.BackupFormat
+import eu.threedns.meshup.backup.BackupSize
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.data.AccountSettings
 import eu.threedns.meshup.data.db.DB_VERSION
@@ -46,10 +47,15 @@ import kotlin.coroutines.coroutineContext
  * db/meshup.db               Schnappschuss der Datenbank, bereinigt ([CLEANUP])
  * files/avatars/…            Profil- und Gruppenbilder
  * files/banners/…
- * files/media/…              Vorschaubilder: Fotos verkleinert (…_preview.jpg), Video- und Linkbilder wie sie sind
+ * files/media/…              Vorschaubilder: Fotos verkleinert (…_preview.jpg), Video- und Linkbilder wie sie sind;
+ *                            mit „voller Größe“ die Fotos selbst
+ * files/voice/…              nur mit „voller Größe“: Sprachnachrichten
+ * files/files/…              nur mit „voller Größe“: als Original gesendete Fotos (P2P-Datei, verschlüsselte Blöcke)
  * ```
- * Medien in voller Größe (Fotos, Sprachnachrichten, Videos, Dateien) kommen nicht mit – das neue Gerät zeigt sie als
- * nicht verfügbar; holen kann es sie später per P2P (Phase 5).
+ * Was mitkommt, wählt der Nutzer am Hauptgerät ([PairContent], Phase 5a). Videos und andere Dateien kommen nie mit:
+ * Das neue Gerät zeigt sie wie jede noch nicht geladene P2P-Datei und lädt sie bei Bedarf von einem direkt verbundenen
+ * Gerät, das sie hat (dem Hauptgerät oder dem Absender) – Manifest und Schlüssel stehen im Schnappschuss. Fotos nur als
+ * Vorschau erkennt man am Namen ([PREVIEW_SUFFIX]), Sprachnachrichten ohne Datei an `mediaPath IS NULL`.
  *
  * Auf dem neuen Gerät: [stage] entschlüsselt in den Bereitstellungsordner der Wiederherstellung und bereitet die
  * Datenbank vor (Pfade, Fehlendes), [finalize] legt Geräteschlüssel (device.bin) und neue Liste dazu und gibt frei
@@ -67,6 +73,9 @@ object PairingArchive {
 
     /** Verzeichnisse, die ganz mitkommen. */
     private val IMAGE_DIRS = listOf("avatars", "banners")
+
+    /** Verzeichnisse mit Dateien von Nachrichten – was davon mitkommt, entscheidet [mediaCopy]. */
+    private val MEDIA_DIRS = listOf("media", "voice", "files")
 
     /**
      * Bereinigung des Schnappschusses vor dem Senden. Was nur zu diesem Gerät gehört oder sich nicht übertragen lässt,
@@ -92,8 +101,9 @@ object PairingArchive {
         "UPDATE conversations SET draft = NULL",
         "UPDATE messages SET starredAt = 0",
         "UPDATE messages SET liveUntil = ? WHERE outgoing = 1 AND liveUntil > ?",
-        // „Einmal ansehen“ ließe sich sonst auf jedem Gerät einmal öffnen.
-        "UPDATE messages SET mediaPath = NULL WHERE viewOnce = 1",
+        // „Einmal ansehen“ ließe sich sonst auf jedem Gerät einmal öffnen – auch nicht als P2P-Datei nachladen.
+        "DELETE FROM files WHERE messageId IN (SELECT id FROM messages WHERE viewOnce = 1)",
+        "UPDATE messages SET mediaPath = NULL, fileId = NULL WHERE viewOnce = 1",
         "DELETE FROM reactions WHERE messageId NOT IN (SELECT id FROM messages)",
         "DELETE FROM polls WHERE messageId NOT IN (SELECT id FROM messages)",
         "DELETE FROM poll_votes WHERE messageId NOT IN (SELECT id FROM messages)",
@@ -112,19 +122,62 @@ object PairingArchive {
         val names: Map<String, String> = emptyMap(),
     )
 
-    /** Welche Datei eines Nachrichtenbilds wie mitkommt. */
+    /** Welche Datei einer Nachricht wie mitkommt. */
     enum class MediaCopy { AS_IS, PREVIEW, SKIP }
 
     /**
-     * Fotos werden verkleinert, Vorschaubilder von Videos und Dateien sowie Linkbilder kommen wie sie sind, alles andere
-     * (Sprachnachrichten, Dateien in voller Größe) bleibt hier. [relative] = Pfad unterhalb des App-Ordners.
+     * Was mit einer Datei einer Nachricht geschieht ([relative] = Pfad unterhalb des App-Ordners, [kind] = MessageKind,
+     * [mime] = Typ einer P2P-Datei aus files/): Vorschaubilder von Videos und Dateien sowie Linkbilder kommen immer wie
+     * sie sind, Fotos als Vorschau. Mit [PairContent.FULL] kommen Fotos – auch als Original gesendete – und
+     * Sprachnachrichten in voller Größe. Videos und andere Dateien bleiben hier (das neue Gerät lädt sie per P2P).
      */
-    fun mediaCopy(relative: String, kind: Int?): MediaCopy = when {
-        !relative.startsWith("media/") || relative.count { it == '/' } != 1 -> MediaCopy.SKIP
-        relative.endsWith("_thumb.jpg") || relative.endsWith("_link.jpg") || relative.endsWith(PREVIEW_SUFFIX) -> MediaCopy.AS_IS
-        kind == MessageKind.IMAGE -> MediaCopy.PREVIEW
-        else -> MediaCopy.SKIP
+    fun mediaCopy(relative: String, kind: Int?, content: PairContent = PairContent.PREVIEWS, mime: String? = null): MediaCopy {
+        if (relative.count { it == '/' } != 1) return MediaCopy.SKIP
+        val full = content == PairContent.FULL
+        return when (relative.substringBefore('/')) {
+            "media" -> when {
+                relative.endsWith("_thumb.jpg") || relative.endsWith("_link.jpg") || relative.endsWith(PREVIEW_SUFFIX) -> MediaCopy.AS_IS
+                kind == MessageKind.IMAGE -> if (full) MediaCopy.AS_IS else MediaCopy.PREVIEW
+                else -> MediaCopy.SKIP
+            }
+            "voice" -> if (full && kind == MessageKind.VOICE) MediaCopy.AS_IS else MediaCopy.SKIP
+            "files" -> if (full && mime?.startsWith("image/") == true) MediaCopy.AS_IS else MediaCopy.SKIP
+            else -> MediaCopy.SKIP
+        }
     }
+
+    /** Eine Datei einer Nachricht für die Größenschätzung: wie bei [mediaCopy], dazu die Größe in Byte. */
+    data class SizeItem(val relative: String, val kind: Int?, val bytes: Long, val mime: String? = null)
+
+    /** Schätzung einer Vorschau (480 px, JPEG 70) – höchstens so groß wie das Foto selbst. */
+    const val PREVIEW_ESTIMATE = 40L * 1024
+
+    /**
+     * Ungefähre Größe der Kopplungsdatei je Auswahl: [items] = Dateien der Nachrichten, [profileBytes]/[profileFiles] =
+     * Profil- und Gruppenbilder, [dbBytes] = Inhalt der Datenbank ohne Umschläge, [dbRatio] = wie gut sie sich packt.
+     */
+    fun sizes(items: List<SizeItem>, profileBytes: Long, profileFiles: Int, dbBytes: Long, dbRatio: Double): PairSizes {
+        fun total(content: PairContent): Long {
+            var bytes = profileBytes
+            var count = profileFiles
+            var names = profileFiles * 40L
+            for (item in items) {
+                val copied = when (mediaCopy(item.relative, item.kind, content, item.mime)) {
+                    MediaCopy.AS_IS -> item.bytes
+                    MediaCopy.PREVIEW -> minOf(item.bytes, PREVIEW_ESTIMATE)
+                    MediaCopy.SKIP -> continue
+                }
+                bytes += copied
+                count++
+                names += "files/".length + item.relative.length
+            }
+            return BackupSize.estimate(bytes, count, names, dbBytes, dbRatio, SETTINGS_ESTIMATE)
+        }
+        return PairSizes(total(PairContent.PREVIEWS), total(PairContent.FULL))
+    }
+
+    /** Manifest und Konto-Einstellungen. */
+    private const val SETTINGS_ESTIMATE = 8L * 1024
 
     /** Name der Vorschau zu einem Foto – am Namen erkennt Phase 5 später, was noch in voller Größe fehlt. */
     fun previewName(relative: String): String = relative.removeSuffix(".jpg") + PREVIEW_SUFFIX
@@ -134,10 +187,48 @@ object PairingArchive {
     // ---------------------------------------------------------------- Hauptgerät
 
     /**
-     * Baut die Kopplungsdatei für Gerät [device] (öffentlicher Schlüssel) nach [target]. [names] = Namen der eigenen
-     * Geräte. Liefert die Größe. Bei Fehler oder Abbruch bleibt nichts liegen.
+     * Ungefähre Größe der Kopplungsdatei je Auswahl ([PairContent]) – aus der laufenden Datenbank, ohne etwas zu bauen.
+     * Wie beim Bereinigen ([CLEANUP]) zählen anonyme Gruppen, Umschläge und „Einmal ansehen“ nicht.
      */
-    suspend fun export(container: AppContainer, device: ByteArray, target: File, names: Map<String, String>): Long = withContext(Dispatchers.IO) {
+    suspend fun estimate(container: AppContainer): PairSizes = withContext(Dispatchers.IO) {
+        val context = container.app
+        val filesDir = context.filesDir.absolutePath
+        val dbFile = context.getDatabasePath(AccountBackup.DB_NAME)
+        val own = "conversationId NOT IN (SELECT id FROM conversations WHERE selfKey IS NOT NULL) AND viewOnce = 0"
+        // Mit WAL öffnen wie Room – sonst versucht Android, den Journal-Modus umzustellen.
+        val (paths, dbBytes) = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING).use { sql ->
+            fun long(query: String): Long = sql.rawQuery(query, null).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
+            val rows = sql.rawQuery(
+                "SELECT mediaPath, kind, NULL FROM messages WHERE mediaPath IS NOT NULL AND $own " +
+                    "UNION ALL SELECT linkImagePath, NULL, NULL FROM messages WHERE linkImagePath IS NOT NULL AND $own " +
+                    "UNION ALL SELECT path, NULL, mime FROM files WHERE complete = 1 AND mime LIKE 'image/%' AND messageId IN (SELECT id FROM messages WHERE $own)",
+                null,
+            ).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), if (c.isNull(1)) null else c.getInt(1), c.getString(2))) } }
+            // Umschläge (auch die für andere weitergeleiteten) bleiben hier – oft der Großteil der Datenbank.
+            val used = (long("PRAGMA page_count") - long("PRAGMA freelist_count")) * long("PRAGMA page_size")
+            rows to (used - long("SELECT COALESCE(SUM(size), 0) FROM envelopes")).coerceAtLeast(64L * 1024)
+        }
+        val items = paths.distinctBy { it.first }.mapNotNull { (path, kind, mime) ->
+            if (!path.startsWith("$filesDir/")) return@mapNotNull null
+            val file = File(path)
+            if (!file.isFile) null else SizeItem(path.removePrefix("$filesDir/"), kind, file.length(), mime)
+        }
+        val profile = IMAGE_DIRS.flatMap { dir -> File(context.filesDir, dir).walkTopDown().filter { it.isFile }.toList() }
+        val ratio = runCatching { BackupSize.compressionRatio(BackupSize.samplesOf(dbFile)) }.getOrDefault(BackupSize.DEFAULT_DB_RATIO)
+        sizes(items, profile.sumOf { it.length() }, profile.size, dbBytes, ratio)
+    }
+
+    /**
+     * Baut die Kopplungsdatei für Gerät [device] (öffentlicher Schlüssel) mit [content] nach [target]. [names] = Namen der
+     * eigenen Geräte. Liefert die Größe. Bei Fehler oder Abbruch bleibt nichts liegen.
+     */
+    suspend fun export(
+        container: AppContainer,
+        device: ByteArray,
+        target: File,
+        names: Map<String, String>,
+        content: PairContent = PairContent.PREVIEWS,
+    ): Long = withContext(Dispatchers.IO) {
         val context = container.app
         val work = File(context.cacheDir, "pair-export").apply {
             deleteRecursively()
@@ -145,7 +236,7 @@ object PairingArchive {
         }
         try {
             AccountBackup.snapshotDatabase(context, work)
-            val media = cleanSnapshot(context, File(work, AccountBackup.DB_NAME), File(work, "media"))
+            val media = cleanSnapshot(context, File(work, AccountBackup.DB_NAME), File(work, "media"), content)
             // Nach dem Bereinigen (VACUUM) – ein WAL der Kopie (Android 10) ist dann meist eingearbeitet.
             val dbFiles = listOf(AccountBackup.DB_NAME, "${AccountBackup.DB_NAME}-wal").map { File(work, it) }
                 .filter { it.isFile && it.length() > 0 }.map { "db/${it.name}" to it }
@@ -161,7 +252,7 @@ object PairingArchive {
                 publicKey = container.myKey,
                 name = container.settings.profile.value.name,
                 filesDir = context.filesDir.absolutePath,
-                media = false,
+                media = content == PairContent.FULL,
                 dbVersion = DB_VERSION,
                 videos = false,
                 bytes = (files + dbFiles).sumOf { it.second.length() },
@@ -180,8 +271,18 @@ object PairingArchive {
     }
 
     /**
-     * Schreibt die Einträge verschlüsselt an [device] nach [out] und schließt [out]. Ohne Kontoschlüssel: Einträge
-     * unter keys/ gibt es hier nicht.
+     * Was außer Manifest und Konto-Einstellungen in die Kopplungsdatei darf: die Datenbank und Dateien unter den
+     * bekannten Ordnern. Nie Schlüssel (keys/, identity.bin, device.bin) oder Einstellungen dieses Geräts.
+     */
+    fun allowedEntry(name: String): Boolean {
+        if (name == "db/${AccountBackup.DB_NAME}" || name == "db/${AccountBackup.DB_NAME}-wal") return true
+        val parts = name.split('/')
+        return parts.size >= 3 && parts[0] == "files" && parts[1] in IMAGE_DIRS + MEDIA_DIRS && parts.none { it.isEmpty() || it == "." || it == ".." }
+    }
+
+    /**
+     * Schreibt die Einträge verschlüsselt an [device] nach [out] und schließt [out]. Ohne Kontoschlüssel: Was nicht
+     * [allowedEntry] ist (etwa keys/), lehnt es ab.
      */
     suspend fun write(out: OutputStream, device: ByteArray, manifest: AccountBackup.Manifest, pending: PendingSettings, files: List<Pair<String, File>>) {
         val json = AccountBackup.json
@@ -192,7 +293,7 @@ object PairingArchive {
             zip.putEntry(SETTINGS, json.encodeToString(PendingSettings.serializer(), pending).toByteArray())
             for ((name, file) in files) {
                 coroutineContext.ensureActive()
-                require(!name.startsWith("keys/")) { "Schlüssel gehören nicht in die Kopplungsdatei" }
+                require(allowedEntry(name)) { "$name gehört nicht in die Kopplungsdatei (Schlüssel bleiben auf dem Hauptgerät)" }
                 // Bilder sind schon komprimiert, die Datenbank nicht.
                 zip.setLevel(if (name.startsWith("db/")) Deflater.BEST_SPEED else Deflater.NO_COMPRESSION)
                 zip.putFile(name, file) {}
@@ -203,10 +304,11 @@ object PairingArchive {
     }
 
     /**
-     * Bereinigt den Schnappschuss ([CLEANUP]) und sammelt die Bilder der verbliebenen Nachrichten: Fotos als Vorschau
-     * nach [previews] (der Schnappschuss zeigt dann auf …_preview.jpg), Video- und Linkbilder wie sie sind.
+     * Bereinigt den Schnappschuss ([CLEANUP]) und sammelt die Dateien der verbliebenen Nachrichten nach [mediaCopy]:
+     * Fotos als Vorschau nach [previews] (der Schnappschuss zeigt dann auf …_preview.jpg), Video- und Linkbilder wie
+     * sie sind; mit [PairContent.FULL] Fotos und Sprachnachrichten selbst.
      */
-    private fun cleanSnapshot(context: Context, db: File, previews: File): List<Pair<String, File>> {
+    private fun cleanSnapshot(context: Context, db: File, previews: File, content: PairContent): List<Pair<String, File>> {
         val filesDir = context.filesDir.absolutePath
         val out = LinkedHashMap<String, File>()
         val sql = SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READWRITE)
@@ -218,15 +320,17 @@ object PairingArchive {
                     if (statement.contains('?')) sql.execSQL(statement, arrayOf<Any>(now, now)) else sql.execSQL(statement)
                 }
                 val rows = sql.rawQuery(
-                    "SELECT mediaPath, kind FROM messages WHERE mediaPath IS NOT NULL UNION ALL SELECT linkImagePath, NULL FROM messages WHERE linkImagePath IS NOT NULL",
+                    "SELECT mediaPath, kind, NULL FROM messages WHERE mediaPath IS NOT NULL " +
+                        "UNION ALL SELECT linkImagePath, NULL, NULL FROM messages WHERE linkImagePath IS NOT NULL " +
+                        "UNION ALL SELECT path, NULL, mime FROM files WHERE complete = 1 AND messageId IN (SELECT id FROM messages)",
                     null,
-                ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to (if (c.isNull(1)) null else c.getInt(1))) } }
-                for ((path, kind) in rows.distinctBy { it.first }) {
+                ).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), if (c.isNull(1)) null else c.getInt(1), c.getString(2))) } }
+                for ((path, kind, mime) in rows.distinctBy { it.first }) {
                     if (!path.startsWith("$filesDir/")) continue
                     val relative = path.removePrefix("$filesDir/")
                     val source = File(path)
                     if (!source.isFile) continue
-                    when (mediaCopy(relative, kind)) {
+                    when (mediaCopy(relative, kind, content, mime)) {
                         MediaCopy.AS_IS -> out["files/$relative"] = source
                         MediaCopy.PREVIEW -> {
                             val name = previewName(relative)
@@ -288,7 +392,7 @@ object PairingArchive {
                         name == SETTINGS -> pending = json.decodeFromString(PendingSettings.serializer(), zip.readBytes().decodeToString())
                         name == "db/${AccountBackup.DB_NAME}" || name == "db/${AccountBackup.DB_NAME}-wal" ->
                             zip.extract(AccountBackup.target(staged, "databases/" + name.removePrefix("db/"))) {}
-                        name.startsWith("files/") && name.removePrefix("files/").substringBefore('/') in IMAGE_DIRS + "media" ->
+                        name.startsWith("files/") && name.removePrefix("files/").substringBefore('/') in IMAGE_DIRS + MEDIA_DIRS ->
                             zip.extract(AccountBackup.target(staged, name)) {}
                         // Alles andere (auch Schlüssel – die gehören nie hierher) bleibt liegen.
                     }
