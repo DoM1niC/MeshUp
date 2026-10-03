@@ -10,6 +10,7 @@ import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.RestartActivity
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.desktop.DesktopBridge
+import eu.threedns.meshup.mesh.MeshService
 import eu.threedns.meshup.mesh.PairingHandler
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.link.FrameType
@@ -289,8 +290,17 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
 
     /** Fertig gekoppelt: neu starten – der nächste Start übernimmt Konto und Geräteschlüssel. */
     fun restart() {
-        c.engine.stop()
+        stopForRestart()
         RestartActivity.restart(c.app)
+    }
+
+    /**
+     * Engine und Vordergrunddienst anhalten, bevor der Prozess endet: Der Dienst ist „sticky“ – Android startete ihn sonst
+     * im neuen Prozess gleich wieder, mit Engine, noch vor der Einrichtung.
+     */
+    private fun stopForRestart() {
+        MeshService.stop(c.app)
+        c.engine.stop()
     }
 
     /** Port des eigenen TCP-Servers, sobald er läuft (höchstens ein paar Sekunden). */
@@ -342,7 +352,7 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
 
     /** Alle Kontodaten dieses Geräts löschen und neu einrichten (abgemeldet oder entfernt). */
     fun resetAndRestart() {
-        c.engine.stop()
+        stopForRestart()
         runCatching { c.app.getSystemService(NotificationManager::class.java)?.cancelAll() }
         AccountReset.schedule(c.app)
         RestartActivity.restart(c.app)
