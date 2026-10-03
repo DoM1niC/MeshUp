@@ -386,6 +386,14 @@ interface MessageDao {
     @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
     suspend fun markRead(conversationId: String)
 
+    /** Mehrgeräte Phase 4: Nachrichten eines Chats bis einschließlich [cutoff] (lokale Zeit) – Leeren auf einem anderen eigenen Gerät. */
+    @Query("SELECT id FROM messages WHERE conversationId = :conversationId AND timestamp <= :cutoff")
+    suspend fun idsUpTo(conversationId: String, cutoff: Long): List<String>
+
+    /** Neueste Nachricht eines Chats, die auch die anderen eigenen Geräte haben (keine Hinweise, die jedes Gerät selbst schreibt). */
+    @Query("SELECT id FROM messages WHERE conversationId = :conversationId AND kind != 2 ORDER BY timestamp DESC LIMIT 1")
+    suspend fun latestSharedId(conversationId: String): String?
+
     /** Mehrgeräte: diese eingegangenen Nachrichten wurden auf einem anderen eigenen Gerät gelesen. Liefert die Anzahl. */
     @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND id IN (:ids) AND outgoing = 0 AND read = 0")
     suspend fun markReadIds(conversationId: String, ids: List<String>): Int
@@ -552,7 +560,8 @@ interface MessageDao {
     suspend fun updateLocation(id: String, lat: Double, lon: Double, accuracy: Float, at: Long, liveUntil: Long)
 
     /** Eigene Live-Standorte, die noch laufen. */
-    @Query("SELECT * FROM messages WHERE outgoing = 1 AND kind = 6 AND deleted = 0 AND liveUntil > :now ORDER BY timestamp DESC")
+    /** Eigene laufende Live-Standorte, die dieses Gerät teilt (nicht die eines anderen eigenen Geräts, siehe liveDevice). */
+    @Query("SELECT * FROM messages WHERE outgoing = 1 AND kind = 6 AND deleted = 0 AND liveUntil > :now AND liveDevice IS NULL ORDER BY timestamp DESC")
     suspend fun ownLive(now: Long): List<MessageEntity>
 
     @Query("SELECT * FROM messages WHERE outgoing = 1 AND kind = 6 AND deleted = 0 AND liveUntil > 0 ORDER BY timestamp DESC")
@@ -917,7 +926,7 @@ interface ReceiptDao {
         WHERE messageId = :messageId AND recipientKey = :recipientKey
         """,
     )
-    suspend fun markRead(messageId: String, recipientKey: String, time: Long)
+    suspend fun markRead(messageId: String, recipientKey: String, time: Long): Int
 
     /** „Einmal ansehen“ geöffnet bzw. Sprachnachricht abgespielt – damit auch gelesen. */
     @Query(
@@ -1376,4 +1385,29 @@ interface DeviceListDao {
     /** Zustellquittung für den Umschlag mit der eigenen Liste: diese Version hat der Kontakt jetzt. */
     @Query("UPDATE device_list_shares SET ackedVersion = MAX(ackedVersion, sentVersion), envelopeId = NULL WHERE envelopeId = :envelopeId")
     suspend fun confirmEnvelope(envelopeId: String): Int
+}
+
+/** Mehrgeräte Phase 4: logische Uhren der abgeglichenen Werte und Abgleich-Zustand noch fehlender Nachrichten. */
+@Dao
+interface OwnStateDao {
+    @Query("SELECT at FROM own_clocks WHERE item = :item")
+    suspend fun clock(item: String): Long?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun setClocks(clocks: List<OwnClockEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addPending(rows: List<OwnPendingEntity>)
+
+    @Query("SELECT * FROM own_pending WHERE messageId = :messageId")
+    suspend fun pending(messageId: String): List<OwnPendingEntity>
+
+    @Query("DELETE FROM own_pending WHERE messageId = :messageId")
+    suspend fun deletePending(messageId: String)
+
+    @Query("DELETE FROM own_pending WHERE createdAt < :before")
+    suspend fun deleteOldPending(before: Long)
+
+    @Query("SELECT COUNT(*) FROM own_pending")
+    suspend fun pendingCount(): Int
 }

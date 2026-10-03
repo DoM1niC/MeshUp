@@ -237,6 +237,12 @@ data class MessageEntity(
     /** Bitte um den Live-Standort ([MessageKind.LOCATION_REQUEST]): Stand ([RequestState]) und Ablauf (lokale Zeit). */
     @ColumnInfo(defaultValue = "0") val requestState: Int = RequestState.OPEN,
     @ColumnInfo(defaultValue = "0") val requestUntil: Long = 0,
+    /**
+     * Mehrgeräte Phase 4: eigener Live-Standort, den ein anderes eigenes Gerät teilt – dessen Geräteschlüssel. Hier läuft
+     * dann kein Standortdienst; Positionen und Ende kommen im Abgleich, „Beenden“ geht an das teilende Gerät. null = dieses
+     * Gerät (bzw. kein Live-Standort).
+     */
+    val liveDevice: String? = null,
 )
 
 /**
@@ -652,5 +658,33 @@ data class OwnRelayEntity(
     val recipientKey: String,
     val messageId: String?,
     val origin: String?,
+    val createdAt: Long,
+)
+
+/**
+ * Mehrgeräte Phase 4: logische Uhr je abgeglichenem Wert ([item], etwa „contact:<Schlüssel>:alias“, „chat:<ID>:muted“,
+ * „setting:readReceipts“, „profile“) – der Zeitstempel der letzten bekannten Änderung, eigener wie von einem anderen
+ * eigenen Gerät. Eine ältere Änderung überholt nie eine neuere (devices.LogicalClock). Nur mit mehreren eigenen Geräten.
+ */
+@Entity(tableName = "own_clocks")
+data class OwnClockEntity(
+    @PrimaryKey val item: String,
+    val at: Long,
+)
+
+/**
+ * Mehrgeräte Phase 4: Abgleich-Zustand einer Nachricht, die hier noch fehlt ([kind], siehe devices.OwnPending) – „gelesen“,
+ * „abgespielt“ bzw. „geöffnet“ oder „für mich gelöscht“ auf einem anderen eigenen Gerät, oder ein Zustellstand einer eigenen
+ * Nachricht bei [recipient] (sonst ""), deren Abgleich noch unterwegs ist. Kommt die Nachricht, gilt er sofort; nach
+ * devices.OwnPending.TTL_MS verfällt er.
+ */
+@Entity(tableName = "own_pending", primaryKeys = ["messageId", "kind", "recipient"], indices = [Index("createdAt")])
+data class OwnPendingEntity(
+    val messageId: String,
+    val kind: Int,
+    val recipient: String,
+    /** Zeitpunkt laut meldendem Gerät (bzw. Empfänger). */
+    val at: Long,
+    /** Wann er hier ankam (eigene Uhr). */
     val createdAt: Long,
 )

@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 19
+const val DB_VERSION = 20
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -126,6 +126,22 @@ val MIGRATION_DEVICE_SYNC = Migration(18, 19) { connection ->
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_own_relays_messageId` ON `own_relays` (`messageId`)")
 }
 
+/**
+ * 19 → 20: Mehrgeräte Phase 4 – logische Uhren der abgeglichenen Werte (own_clocks), Abgleich-Zustand noch fehlender
+ * Nachrichten (own_pending) und das Gerät, das einen eigenen Live-Standort teilt (messages.liveDevice). Von Hand wie
+ * 18 → 19: eine neue Spalte ohne Wert und neue, leere Tabellen (OwnStateMigrationTest vergleicht mit den Schema-Dateien).
+ * In sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_OWN_STATE = Migration(19, 20) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `liveDevice` TEXT")
+    connection.execSQL("CREATE TABLE IF NOT EXISTS `own_clocks` (`item` TEXT NOT NULL, `at` INTEGER NOT NULL, PRIMARY KEY(`item`))")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `own_pending` (`messageId` TEXT NOT NULL, `kind` INTEGER NOT NULL, `recipient` TEXT NOT NULL, " +
+            "`at` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`messageId`, `kind`, `recipient`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_own_pending_createdAt` ON `own_pending` (`createdAt`)")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -155,6 +171,8 @@ val MIGRATION_DEVICE_SYNC = Migration(18, 19) { connection ->
         ReceiptEnvelopeEntity::class,
         PushEndpointEntity::class,
         OwnRelayEntity::class,
+        OwnClockEntity::class,
+        OwnPendingEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -180,6 +198,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun deviceLists(): DeviceListDao
     abstract fun pushEndpoints(): PushEndpointDao
     abstract fun ownRelays(): OwnRelayDao
+    abstract fun ownState(): OwnStateDao
 
     companion object {
         fun create(context: Context): AppDatabase =
@@ -187,7 +206,7 @@ abstract class AppDatabase : RoomDatabase() {
                 .setDriver(AndroidSQLiteDriver())
                 .addMigrations(
                     MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
-                    MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC,
+                    MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
                 )
                 .build()
     }
