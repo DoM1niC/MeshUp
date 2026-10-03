@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
@@ -46,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.RelayStats
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.delivery.DeliveryPath
@@ -262,6 +264,9 @@ fun PendingMessageSheet(conversationId: String, messageId: String, onMessageInfo
     val contacts by remember(keys) { if (keys.isEmpty()) flowOf(emptyList()) else container.repository.contacts(keys) }
         .collectAsStateWithLifecycle(emptyList())
     val members by remember(conversationId) { container.repository.groupMembers(conversationId) }.collectAsStateWithLifecycle(emptyList())
+    // Kommt sie an, während das Blatt offen ist: das sagen, statt „wird vorbereitet“.
+    val message by remember(messageId) { container.repository.messageRow(messageId) }.collectAsStateWithLifecycle(null)
+    val arrived = infos.isEmpty() && message?.message?.status.let { it == MessageStatus.DELIVERED || it == MessageStatus.READ }
     val single = conversation?.type == ConversationType.DIRECT
     fun nameOf(key: String): String = contacts.firstOrNull { it.key == key }?.displayName()
         ?: members.firstOrNull { it.memberKey == key }?.name?.ifBlank { null }
@@ -270,12 +275,12 @@ fun PendingMessageSheet(conversationId: String, messageId: String, onMessageInfo
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Schedule, null, tint = MaterialTheme.colorScheme.primary)
+                Icon(if (arrived) Icons.Filled.DoneAll else Icons.Outlined.Schedule, null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
-                Text(stringResource(R.string.delivery_pending_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(if (arrived) R.string.msginfo_delivered else R.string.delivery_pending_title), style = MaterialTheme.typography.titleLarge)
             }
             if (infos.isEmpty()) {
-                Paragraph(stringResource(R.string.delivery_pending_preparing))
+                Paragraph(stringResource(if (arrived) R.string.delivery_pending_arrived else R.string.delivery_pending_preparing))
             }
             val entries = infos.entries.sortedBy { it.value.since }
             entries.take(MAX_SHEET).forEach { (key, info) ->

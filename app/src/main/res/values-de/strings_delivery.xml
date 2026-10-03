@@ -98,6 +98,7 @@
     <string name="delivery_pending_why">Warum noch nicht zugestellt?</string>
     <string name="delivery_pending_title">Noch nicht zugestellt</string>
     <string name="delivery_pending_preparing">Wird noch vorbereitet oder gerade verschickt.</string>
+    <string name="delivery_pending_arrived">Inzwischen angekommen – mehr in der Nachrichteninfo.</string>
     <string name="delivery_pending_message_info">Nachrichteninfo</string>
     <!-- %1$d = Tage (14) -->
     <string name="delivery_explain">Ohne Server reisen Nachrichten direkt, über Geräte in der Nähe oder über einen Mesh-Node – bis zu %1$d Tage lang.</string>
