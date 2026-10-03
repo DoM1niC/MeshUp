@@ -501,6 +501,8 @@ class RadioManager(
             .setSilent(true)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
+            // Eigene Gruppe, sonst bündelt Android „spricht …“ mit der Dienst- oder einer Chat-Benachrichtigung.
+            .setGroup(Notifier.GROUP_RADIO)
             .build()
         notifier.post(Notifier.ID_RADIO, notification)
     }

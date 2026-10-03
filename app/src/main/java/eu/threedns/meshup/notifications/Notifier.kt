@@ -874,6 +874,18 @@ class Notifier(
         private const val GROUP_LIVE_LOCATION = "eu.threedns.meshup.LIVE_LOCATION"
         private const val GROUP_MISSED_CALLS = "eu.threedns.meshup.MISSED_CALLS"
         private const val GROUP_HIDDEN = "eu.threedns.meshup.HIDDEN"
+
+        /**
+         * Funk und Notruf je in einer eigenen Gruppe (wie die Chats, siehe NotificationGroups): Ohne Gruppe bündelt
+         * Android sie ab zwei Benachrichtigungen der App automatisch mit anderen – ein Notruf verschwände so in einer
+         * Sammelbenachrichtigung „MeshUp“, „Anna spricht …“ unter der Dienst-Benachrichtigung.
+         */
+        const val GROUP_RADIO = "eu.threedns.meshup.RADIO"
+        const val GROUP_SOS_ACTIVE = "eu.threedns.meshup.SOS_ACTIVE"
+        const val GROUP_SOS_RESPONSE = "eu.threedns.meshup.SOS_RESPONSE"
+
+        /** Jeder eingehende Notruf für sich – zwei in einer Gruppe ohne Zusammenfassung bündelt Android 16 ebenso. */
+        fun sosAlertGroup(notificationId: Int) = "eu.threedns.meshup.SOS_ALERT.$notificationId"
         private const val MAX_SUMMARY_LINES = 6
         private const val SETTLE_MS = 3000L
 

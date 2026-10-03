@@ -51,6 +51,7 @@ class SosNotifications(private val context: Context, private val notifier: Notif
             .setFullScreenIntent(screen, true)
             .setContentIntent(screen)
             .setOnlyAlertOnce(update)
+            .setGroup(Notifier.sosAlertGroup(id))
             .setWhen(alert.receivedAt)
             .setShowWhen(true)
             .addAction(R.drawable.ic_done_all, Strings.get(R.string.sos_action_seen), action(alert.id, SosActionReceiver.ACTION_SEEN))
@@ -79,6 +80,7 @@ class SosNotifications(private val context: Context, private val notifier: Notif
             .setContentIntent(open)
             .setAutoCancel(true)
             .setSilent(true)
+            .setGroup(Notifier.sosAlertGroup(id))
             .build()
         notifier.post(id, n)
     }
@@ -96,6 +98,7 @@ class SosNotifications(private val context: Context, private val notifier: Notif
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_LOCATION_SHARING)
+            .setGroup(Notifier.GROUP_SOS_ACTIVE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
@@ -111,6 +114,7 @@ class SosNotifications(private val context: Context, private val notifier: Notif
             .setContentIntent(openSos())
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setGroup(Notifier.GROUP_SOS_RESPONSE)
             .build()
         notifier.post(Notifier.ID_SOS_RESPONSE, n)
     }
