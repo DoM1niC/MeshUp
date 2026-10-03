@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.util.LruCache
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -53,8 +56,9 @@ fun WidgetTheme(content: @Composable () -> Unit) {
     val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         GlanceTheme.colors
     } else {
-        val accent = runCatching { (context.applicationContext as eu.threedns.meshup.MeshUpApp).container.settings.settings.value.accentColor }.getOrDefault(0)
-        val palette = if (accent != 0) accentPalette(Color(accent)) else AzurePalette
+        val settings = remember { (context.applicationContext as eu.threedns.meshup.MeshUpApp).container.settings.settings }
+        val accent by settings.collectAsState()
+        val palette = if (accent.accentColor != 0) accentPalette(Color(accent.accentColor)) else AzurePalette
         ColorProviders(light = lightScheme(palette), dark = darkScheme(palette))
     }
     GlanceTheme(colors = colors, content = content)

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Vorschau des runden Widgets in der Widget-Auswahl (Android 12+; ab 15 erzeugt Glance sie selbst). -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="HardcodedText,UselessParent"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 

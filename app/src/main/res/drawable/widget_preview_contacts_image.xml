@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Vorschaubild der Kontakt-Reihe für die Widget-Auswahl vor Android 12 (stilisiert). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="280dp"
-    android:height="80dp"
+    android:width="200dp"
+    android:height="57dp"
     android:viewportWidth="280"
     android:viewportHeight="80">
     <path
