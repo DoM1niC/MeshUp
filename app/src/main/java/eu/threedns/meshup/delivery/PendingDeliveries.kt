@@ -1,9 +1,5 @@
 package eu.threedns.meshup.delivery
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import eu.threedns.meshup.data.AppSettings
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.AppDatabase
@@ -13,12 +9,11 @@ import eu.threedns.meshup.mesh.ConnectedPeer
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.TransportState
+import eu.threedns.meshup.mesh.transport.InternetState
 import eu.threedns.meshup.mesh.transport.RelayTransport
 import eu.threedns.meshup.push.PushManager
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -29,12 +24,12 @@ data class LinkState(val own: OwnLink, val connected: Map<String, TransportKind>
 
 /**
  * Warum eigene Nachrichten noch unterwegs sind: sammelt, was die App gerade weiß – verbundene Geräte (MeshEngine),
- * Push-Adressen und Weckrufe (PushManager, nur lesend), den Mesh-Node (RelayTransport) und ob das Handy Internet hat –
- * und leitet daraus je Empfänger den Grund ab ([PendingReasons]). Empfänger ist das Konto; Geräte ordnet
- * [DeviceLists] zu.
+ * Push-Adressen und Weckrufe (PushManager, nur lesend), den Mesh-Node (RelayTransport) und ob das Handy Internet hat
+ * (InternetState) – und leitet daraus je Empfänger den Grund ab ([PendingReasons]). Empfänger ist das Konto; Geräte
+ * ordnet [DeviceLists] zu.
  */
 class PendingDeliveries(
-    private val context: Context,
+    private val internet: InternetState,
     private val db: AppDatabase,
     private val engine: MeshEngine,
     private val devices: DeviceLists,
@@ -55,7 +50,7 @@ class PendingDeliveries(
 
     /** Lage jetzt. */
     fun linkState(now: Long = System.currentTimeMillis()): LinkState =
-        LinkState(OwnLink(hasInternet(), nodeState(relay.state.value, settings.settings.value)), connected(engine.peers.value), now)
+        LinkState(OwnLink(internet.online.value, nodeState(relay.state.value, settings.settings.value)), connected(engine.peers.value), now)
 
     /**
      * Lage bei jeder Änderung und alle paar Sekunden neu – Weckrufe melden sich nicht von selbst, und „vor 3 Min.“
@@ -65,7 +60,7 @@ class PendingDeliveries(
         engine.peers,
         relay.state,
         settings.settings.map { it.meshNodesEnabled to it.meshNodes.isNotEmpty() }.distinctUntilChanged(),
-        internet(),
+        internet.online,
         ticker(),
     ) { peers, relayState, _, internet, now ->
         LinkState(OwnLink(internet, nodeState(relayState, settings.settings.value)), connected(peers), now)
@@ -108,35 +103,6 @@ class PendingDeliveries(
         // Starting – oder Off, solange die Engine (gleich wieder) startet.
         else -> NodeState.CONNECTING
     }
-
-    private val connectivity: ConnectivityManager? get() = context.getSystemService(ConnectivityManager::class.java)
-
-    /** Internet auf dem Standardnetz, von Android geprüft (kein Funkloch, kein Hotspot ohne Uplink). */
-    private fun hasInternet(): Boolean = runCatching {
-        val cm = connectivity ?: return false
-        cm.getNetworkCapabilities(cm.activeNetwork)?.validated() == true
-    }.getOrDefault(false)
-
-    private fun NetworkCapabilities.validated(): Boolean =
-        hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-
-    /** [hasInternet] als Flow – angemeldet nur, solange jemand zusieht. */
-    private fun internet(): Flow<Boolean> = callbackFlow {
-        val cm = connectivity
-        trySend(hasInternet())
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                trySend(capabilities.validated())
-            }
-
-            override fun onLost(network: Network) {
-                // Kein Standardnetz mehr; ein neues meldet sich gleich mit onCapabilitiesChanged.
-                trySend(false)
-            }
-        }
-        val registered = cm != null && runCatching { cm.registerDefaultNetworkCallback(callback) }.isSuccess
-        awaitClose { if (registered && cm != null) runCatching { cm.unregisterNetworkCallback(callback) } }
-    }.distinctUntilChanged()
 
     private fun ticker(): Flow<Long> = flow {
         while (true) {
