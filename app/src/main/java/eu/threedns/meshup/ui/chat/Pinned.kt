@@ -161,6 +161,7 @@ fun pinPreview(row: PinnedRow): String {
         MessageKind.VOICE -> "🎤 " + stringResource(R.string.chat_voice_message_duration, Format.duration(m.mediaDuration))
         MessageKind.LOCATION -> "📍 " + stringResource(if (m.liveUntil > 0) R.string.chat_live_location else R.string.chat_location)
         MessageKind.POLL -> stringResource(R.string.poll_preview, m.text ?: "")
+        MessageKind.LOCATION_REQUEST -> stringResource(if (m.outgoing) R.string.locreq_preview_out else R.string.locreq_preview_in)
         MessageKind.FILE -> (if (row.fileMime?.startsWith("video/") == true) "🎬 " else "📎 ") +
             (m.text ?: row.fileName ?: stringResource(R.string.chat_file))
         else -> m.text.orEmpty()

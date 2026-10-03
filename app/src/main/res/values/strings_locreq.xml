@@ -34,6 +34,7 @@
     <string name="locreq_action_share">Share · %1$s</string>
     <string name="locreq_notif_confirm_title">Share your live location with %1$s?</string>
     <string name="locreq_notif_confirm_text">Chosen on your computer: for %1$s. Tap “Share” to start.</string>
+    <string name="locreq_notif_confirm_text_open">Chosen on your computer: for %1$s. Tap to share in the chat.</string>
     <string name="locreq_notif_failed_title">Live location not shared</string>
     <string name="locreq_notif_failed_no_fix">Your location couldn\'t be determined. Tap to try again in the chat.</string>
     <string name="locreq_notif_failed_denied">Android doesn\'t allow this from the background right now. Tap to share in the chat.</string>

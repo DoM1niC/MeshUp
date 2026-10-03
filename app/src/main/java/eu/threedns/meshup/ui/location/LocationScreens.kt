@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.LocationSearching
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.PersonPinCircle
 import androidx.compose.material.icons.outlined.ShareLocation
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.AlertDialog
@@ -107,6 +108,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.MapLocationRow
+import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.location.FixFilter
 import eu.threedns.meshup.location.LiveLocationService
 import eu.threedns.meshup.location.LocationProvider
@@ -128,8 +130,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Dauer, für die ein Live-Standort geteilt werden kann. */
-private val LIVE_DURATIONS = listOf(15 * 60_000L, 3600_000L, 8 * 3600_000L)
+/** Dauer, für die ein Live-Standort geteilt werden kann (dieselbe beim Antworten auf eine Anfrage). */
+private val LIVE_DURATIONS = eu.threedns.meshup.data.LocationRequests.DURATIONS
 
 /** So lange wartet „Standort senden“ auf die erste Messung, bevor es einen Hinweis zeigt. */
 private const val FIRST_FIX_TIMEOUT_MS = 20_000L
@@ -175,6 +177,13 @@ fun SendLocationScreen(conversationId: String) {
     // Broadcast-Listen: nur der aktuelle Standort – ein Live-Standort liefe sonst in jedem Einzelchat einzeln.
     val conversation by container.repository.conversation(conversationId).collectAsStateWithLifecycle(null)
     val liveAllowed = conversation?.type != eu.threedns.meshup.data.db.ConversationType.BROADCAST
+    // Bitte um den Live-Standort: nur im Einzelchat mit einem nicht blockierten Kontakt.
+    val peer by remember(conversation?.peerKey) {
+        conversation?.peerKey?.let { container.repository.contact(it) } ?: flowOf(null)
+    }.collectAsStateWithLifecycle(null)
+    val canRequest = conversation?.type == eu.threedns.meshup.data.db.ConversationType.DIRECT && peer?.blocked == false
+    var requesting by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
     val mapState = rememberOsmMapState(followId = MapPeople.ME)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permitted = provider.hasPermission()
@@ -201,6 +210,23 @@ fun SendLocationScreen(conversationId: String) {
         searching = false
     }
 
+    fun requestLive() {
+        if (requesting) return
+        requesting = true
+        scope.launch {
+            val result = container.repository.requestLiveLocation(conversationId)
+            requesting = false
+            val name = peer?.displayName()
+            when (result.check) {
+                eu.threedns.meshup.data.LocationRequests.Check.OK -> nav.back()
+                eu.threedns.meshup.data.LocationRequests.Check.ALREADY_OPEN -> snackbar.showSnackbar(context.getString(R.string.locreq_already_open))
+                eu.threedns.meshup.data.LocationRequests.Check.ALREADY_SHARING ->
+                    snackbar.showSnackbar(context.getString(R.string.locreq_already_sharing, name.orEmpty()))
+                else -> snackbar.showSnackbar(context.getString(R.string.locreq_failed))
+            }
+        }
+    }
+
     fun send(liveForMs: Long) {
         val loc = location ?: return
         if (sending) return
@@ -222,6 +248,7 @@ fun SendLocationScreen(conversationId: String) {
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
         // Randlos bis unten: das Blatt rückt seinen Inhalt selbst über die Navigationsleiste.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
@@ -275,47 +302,65 @@ fun SendLocationScreen(conversationId: String) {
                         ?: stringResource(R.string.loc_locating),
                     enabled = location != null && !sending,
                 ) { send(0) }
+                // Den Standort des anderen anfragen – dafür braucht es weder Berechtigung noch eigene Messung.
+                if (canRequest) {
+                    HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    SendRow(
+                        Icons.Outlined.PersonPinCircle,
+                        MaterialShapes.Pill.toShape(),
+                        stringResource(R.string.locreq_request),
+                        stringResource(R.string.locreq_request_subtitle, peer?.displayName().orEmpty()),
+                        enabled = !requesting && !sending,
+                    ) { requestLive() }
+                }
                 Spacer(Modifier.height(8.dp))
             },
         )
     }
 
     if (liveDialog) {
-        var choice by remember { mutableLongStateOf(LIVE_DURATIONS[1]) }
-        AlertDialog(
-            onDismissRequest = { liveDialog = false },
-            title = { Text(stringResource(R.string.loc_share_live)) },
-            text = {
-                Column {
-                    Text(
-                        stringResource(R.string.loc_live_dialog_text),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    LIVE_DURATIONS.forEach { ms ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { choice = ms },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = choice == ms, onClick = { choice = ms })
-                            Text(liveDurationLabel(ms))
-                        }
-                    }
-                }
+        LiveDurationDialog(
+            onShare = { ms ->
+                liveDialog = false
+                send(ms)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    liveDialog = false
-                    send(choice)
-                }) { Text(stringResource(R.string.loc_share)) }
-            },
-            dismissButton = { TextButton(onClick = { liveDialog = false }) { Text(stringResource(R.string.loc_cancel)) } },
+            onDismiss = { liveDialog = false },
         )
     }
+}
+
+/** „Live-Standort teilen“: 15 Minuten, 1 Stunde (vorgewählt) oder 8 Stunden – auch beim Antworten auf eine Anfrage im Chat. */
+@Composable
+internal fun LiveDurationDialog(onShare: (Long) -> Unit, onDismiss: () -> Unit) {
+    var choice by remember { mutableLongStateOf(LIVE_DURATIONS[1]) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.loc_share_live)) },
+        text = {
+            Column {
+                Text(
+                    stringResource(R.string.loc_live_dialog_text),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.size(8.dp))
+                LIVE_DURATIONS.forEach { ms ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { choice = ms },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choice == ms, onClick = { choice = ms })
+                        Text(liveDurationLabel(ms))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onShare(choice) }) { Text(stringResource(R.string.loc_share)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.loc_cancel)) } },
+    )
 }
 
 /** Was die Karte anzeigt: die geöffnete Standort-Nachricht und alle Live-Standorte. */

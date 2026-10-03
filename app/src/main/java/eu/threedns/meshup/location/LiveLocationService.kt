@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import eu.threedns.meshup.MeshUpApp
+import eu.threedns.meshup.data.LocationRequests
 import eu.threedns.meshup.notifications.Notifier
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -24,9 +25,17 @@ import kotlinx.coroutines.launch
  * entscheidet [LiveTracker]: höchstens alle 15 s bei Bewegung, sonst alle zwei Minuten
  * als Lebenszeichen; im Stillstand ruht das GPS. Sind alle Freigaben abgelaufen oder
  * beendet, stoppt der Dienst sich selbst.
+ *
+ * Antwort auf eine Bitte um den Live-Standort aus der Benachrichtigung bzw. vom Computer
+ * ([ACTION_SHARE_FOR_REQUEST]): Der Dienst startet zuerst, misst dann selbst und teilt
+ * ([LocationRequestShare]) – Android erlaubt den Standort im Vordergrunddienst, wenn er durch
+ * Antippen einer Benachrichtigung (oder aus der offenen App) startet.
  */
 class LiveLocationService : LifecycleService() {
     private var tracking: Job? = null
+
+    /** Anfragen, für die gerade die erste Messung läuft – so lange bleibt der Dienst, auch ohne laufende Freigabe. */
+    private val pendingRequests = mutableSetOf<String>()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -38,6 +47,7 @@ class LiveLocationService : LifecycleService() {
             }
             return START_NOT_STICKY
         }
+        val request = intent?.takeIf { it.action == ACTION_SHARE_FOR_REQUEST }?.getStringExtra(EXTRA_REQUEST)
         try {
             ServiceCompat.startForeground(
                 this,
@@ -48,13 +58,54 @@ class LiveLocationService : LifecycleService() {
         } catch (e: Exception) {
             // Ohne Standortberechtigung oder aus dem Hintergrund verweigert Android den Start.
             Log.w(TAG, "Live-Standort nicht möglich", e)
-            stopSelf()
+            // Antwort auf eine Anfrage: in der App geht es – die Benachrichtigung führt in den Chat.
+            if (request != null) {
+                container.appScope.launch {
+                    val chat = container.repository.getMessage(request)?.conversationId
+                    LocationRequestShare.failed(this@LiveLocationService, container.notifier, chat, LocationRequestShare.Result.NO_PERMISSION)
+                }
+            }
+            if (!running) stopSelf()
             return START_NOT_STICKY
+        }
+        if (request != null && pendingRequests.add(request)) {
+            val duration = intent.getLongExtra(EXTRA_DURATION, LocationRequests.DEFAULT_DURATION)
+            lifecycleScope.launch {
+                try {
+                    shareForRequest(request, duration)
+                } finally {
+                    pendingRequests.remove(request)
+                }
+            }
         }
         if (tracking?.isActive != true) tracking = lifecycleScope.launch { track() }
         // Nach einem Neustart des Prozesses nicht aus dem Hintergrund neu starten — das
         // erlaubt Android ohne Hintergrund-Standort nicht; die App startet ihn beim Öffnen neu.
         return START_NOT_STICKY
+    }
+
+    /**
+     * Aus der Benachrichtigung bzw. vom Computer: messen und teilen. Geteilt ist die Chat-Benachrichtigung erledigt (wie
+     * nach einer Antwort gelesen); sonst sagt eine Benachrichtigung, warum nicht.
+     */
+    private suspend fun shareForRequest(requestId: String, durationMs: Long) {
+        val container = (application as MeshUpApp).container
+        val repo = container.repository
+        val chat = repo.getMessage(requestId)?.conversationId
+        val result = LocationRequestShare.share(this, repo, requestId, durationMs)
+        Log.i(TAG, "Live-Standort für Anfrage ${requestId.take(8)}: $result")
+        if (result != LocationRequestShare.Result.SHARED) {
+            LocationRequestShare.failed(this, container.notifier, chat, result)
+            return
+        }
+        container.notifier.cancel(Notifier.ID_LOCATION_REQUEST)
+        if (chat != null) {
+            repo.markRead(chat)
+            container.notifier.cancelConversation(chat)
+        }
+        // Die App ist zu: kurz verbinden wie bei einer geplanten Nachricht (im Push-Modus schläft die Engine sonst) –
+        // solange der Live-Standort läuft, bleibt sie danach wach (MeshController.busy).
+        container.controller.onScheduledSend()
     }
 
     private suspend fun track() {
@@ -79,9 +130,9 @@ class LiveLocationService : LifecycleService() {
         try {
             while (true) {
                 val active = repo.ownLiveLocations()
-                if (active.isEmpty()) break
-                // Benachrichtigung nur neu setzen, wenn sich etwas geändert hat.
-                val state = active.size to active.maxOf { it.liveUntil }
+                if (active.isEmpty() && pendingRequests.isEmpty()) break
+                // Benachrichtigung nur neu setzen, wenn sich etwas geändert hat (beim Messen für eine Anfrage: ein Chat).
+                val state = maxOf(active.size, 1) to (active.maxOfOrNull { it.liveUntil } ?: 0L)
                 if (state != shown) {
                     container.notifier.post(
                         Notifier.ID_LIVE_LOCATION,
@@ -126,6 +177,26 @@ class LiveLocationService : LifecycleService() {
         /** Startet die Übertragung; nur aus dem Vordergrund aufrufen (Android-Vorgabe). */
         fun start(context: Context): Boolean = runCatching {
             ContextCompat.startForegroundService(context, Intent(context, LiveLocationService::class.java))
+        }.onFailure { Log.w(TAG, "Start verweigert: ${it.message}") }.isSuccess
+
+        /** Antwort auf eine Bitte um den Live-Standort: Der Dienst misst und teilt selbst ([ACTION_SHARE_FOR_REQUEST]). */
+        const val ACTION_SHARE_FOR_REQUEST = "eu.threedns.meshup.SHARE_LIVE_FOR_REQUEST"
+        private const val EXTRA_REQUEST = "request"
+        private const val EXTRA_DURATION = "duration"
+
+        /** Intent dafür (siehe [shareForRequest]). */
+        private fun shareIntent(context: Context, requestId: String, durationMs: Long): Intent =
+            Intent(context, LiveLocationService::class.java)
+                .setAction(ACTION_SHARE_FOR_REQUEST)
+                .putExtra(EXTRA_REQUEST, requestId)
+                .putExtra(EXTRA_DURATION, durationMs)
+
+        /**
+         * Eine Anfrage beantworten: aus der offenen App (vom Computer angestoßen) oder gleich nach dem Antippen von „Teilen“
+         * in der Benachrichtigung (LocationRequestShareReceiver). false, wenn Android den Start verweigert.
+         */
+        fun shareForRequest(context: Context, requestId: String, durationMs: Long): Boolean = runCatching {
+            ContextCompat.startForegroundService(context, shareIntent(context, requestId, durationMs))
         }.onFailure { Log.w(TAG, "Start verweigert: ${it.message}") }.isSuccess
     }
 }

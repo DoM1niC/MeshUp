@@ -340,6 +340,8 @@ private fun StarredContent(row: StarredRow) {
         MessageKind.VOICE -> Icons.Filled.Mic to stringResource(R.string.chat_voice_message_duration, Format.duration(m.mediaDuration))
         MessageKind.LOCATION -> Icons.Filled.LocationOn to stringResource(if (m.liveUntil > 0) R.string.chat_live_location else R.string.chat_location)
         MessageKind.POLL -> Icons.Filled.Poll to (m.text ?: "")
+        MessageKind.LOCATION_REQUEST -> Icons.Filled.LocationOn to
+            stringResource(if (m.outgoing) R.string.locreq_preview_out else R.string.locreq_preview_in).removePrefix("📍 ").replaceFirstChar { it.titlecase() }
         MessageKind.FILE -> Icons.Filled.Description to (row.fileName ?: stringResource(R.string.chat_file))
         else -> null to (m.text ?: "")
     }

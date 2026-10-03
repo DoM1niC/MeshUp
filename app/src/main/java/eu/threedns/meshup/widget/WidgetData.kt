@@ -122,6 +122,7 @@ object WidgetTexts {
                 (if (row.lastFileMime?.startsWith("video/") == true) "🎬 " else "📎 ") + (row.lastText ?: row.lastFileName ?: texts.get(R.string.home_file))
             MessageKind.LOCATION -> "📍 " + texts.get(R.string.home_location)
             MessageKind.POLL -> texts.get(R.string.poll_preview, row.lastText.orEmpty())
+            MessageKind.LOCATION_REQUEST -> eu.threedns.meshup.data.LocationRequests.preview(row.lastOutgoing == true, texts)
             MessageKind.CALL -> "📞 " + row.lastText.orEmpty()
             else -> row.lastText.orEmpty()
         }.oneLine()

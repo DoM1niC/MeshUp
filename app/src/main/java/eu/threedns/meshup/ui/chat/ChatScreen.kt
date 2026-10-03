@@ -278,6 +278,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var pollDetailsFor by remember { mutableStateOf<String?>(null) }
     // „Umfrage beenden?“ für diese Nachricht (aus den Details oder dem Menü).
     var closePollFor by remember { mutableStateOf<String?>(null) }
+    // Bitte um den Live-Standort: „Teilen“ angetippt (Dauer wählen); fehlt die Berechtigung, wartet die Wahl auf sie.
+    var shareRequestFor by remember { mutableStateOf<String?>(null) }
+    var pendingShare by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    val locatingRequest by vm.locatingRequest.collectAsStateWithLifecycle()
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val searchIndex by vm.searchIndex.collectAsStateWithLifecycle()
@@ -583,6 +587,61 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         if (granted) joinGroupCall() else scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_mic_needed)) }
     }
 
+    /** Ergebnis von „Teilen“ auf einer Anfrage: ein Hinweis, wenn es nicht geklappt hat. */
+    fun onShareResult(result: eu.threedns.meshup.location.LocationRequestShare.Result) {
+        val text = when (result) {
+            eu.threedns.meshup.location.LocationRequestShare.Result.SHARED -> return
+            eu.threedns.meshup.location.LocationRequestShare.Result.NO_PERMISSION -> R.string.loc_permission_hint
+            eu.threedns.meshup.location.LocationRequestShare.Result.LOCATION_OFF -> R.string.loc_services_off
+            eu.threedns.meshup.location.LocationRequestShare.Result.NO_FIX -> R.string.loc_not_found
+            eu.threedns.meshup.location.LocationRequestShare.Result.NOT_OPEN -> R.string.locreq_not_open
+        }
+        scope.launch { snackbar.showSnackbar(Strings.get(text)) }
+    }
+
+    // Nach der Antwort auf die Berechtigungsfrage weiter mit der gewählten Dauer (ohne Berechtigung: Hinweis).
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val pending = pendingShare ?: return@rememberLauncherForActivityResult
+        pendingShare = null
+        vm.shareLocationForRequest(pending.first, pending.second) { onShareResult(it) }
+    }
+
+    /** Um den Live-Standort bitten; läuft schon eine Anfrage, dorthin springen. */
+    fun requestLiveLocation() {
+        vm.requestLiveLocation { result ->
+            scope.launch {
+                when (result.check) {
+                    eu.threedns.meshup.data.LocationRequests.Check.OK -> Unit
+                    eu.threedns.meshup.data.LocationRequests.Check.ALREADY_OPEN -> {
+                        result.messageId?.let { launch { scrollTo(it, flash = true) } }
+                        snackbar.showSnackbar(Strings.get(R.string.locreq_already_open))
+                    }
+                    eu.threedns.meshup.data.LocationRequests.Check.ALREADY_SHARING ->
+                        snackbar.showSnackbar(Strings.get(R.string.locreq_already_sharing, header.title))
+                    else -> snackbar.showSnackbar(Strings.get(R.string.locreq_failed))
+                }
+            }
+        }
+    }
+
+    /** Anfrage mit dem eigenen Live-Standort beantworten – vorher Berechtigung und Standortdienste. */
+    fun shareForRequest(requestId: String, durationMs: Long) {
+        val provider = eu.threedns.meshup.location.LocationProvider(context)
+        when {
+            !provider.hasPermission() -> {
+                pendingShare = requestId to durationMs
+                locationPermission.launch(provider.requiredPermissions)
+            }
+            !provider.isEnabled() -> scope.launch {
+                val action = snackbar.showSnackbar(Strings.get(R.string.loc_services_off), Strings.get(R.string.loc_turn_on))
+                if (action == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                }
+            }
+            else -> vm.shareLocationForRequest(requestId, durationMs) { onShareResult(it) }
+        }
+    }
+
     fun openFile(fileId: String, f: eu.threedns.meshup.data.db.FileStatus?, messageId: String) {
         f ?: return
         val complete = f.complete || f.own
@@ -655,7 +714,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 selection = emptySet()
                             }) { StarIcon(off = allStarred, contentDescription = stringResource(if (allStarred) R.string.star_unmark else R.string.star_mark)) }
                         }
-                        val texts = selected.mapNotNull { it.message.text?.takeIf { _ -> !it.message.deleted } }
+                        val texts = selected.mapNotNull { it.message.text?.takeIf { _ -> !it.message.deleted && it.message.kind != MessageKind.LOCATION_REQUEST } }
                         if (texts.isNotEmpty()) {
                             IconButton(onClick = {
                                 scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(Strings.get(R.string.chat_clip_label), texts.joinToString("\n")))) }
@@ -886,6 +945,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     text = { Text(stringResource(R.string.chat_menu_media)) },
                                     onClick = { menu = false; nav.open(MediaGallery(conversationId, header.title)) },
                                 )
+                                // Bitte um den Live-Standort: nur im Einzelchat, nicht bei Blockierten.
+                                if (!isGroup && !isBroadcast && peer != null && peer?.blocked == false) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.locreq_request)) },
+                                        onClick = { menu = false; requestLiveLocation() },
+                                    )
+                                }
                                 // Broadcast-Listen: Es gilt die Nachrichtendauer jedes Einzelchats, und es kommt nichts herein.
                                 if (!isBroadcast) {
                                     DropdownMenuItem(
@@ -1020,6 +1086,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             StoryQuotes.target(it, m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis()) is StoryQuoteTarget.Open
                                         },
                                         onBounds = if (item.key == barKey) { bounds -> reportBubble(item.key, bounds) } else null,
+                                        locating = locatingRequest == m.id,
                                         actions = BubbleActions(
                                             onClick = { if (selection.isNotEmpty()) toggle() },
                                             onLongClick = {
@@ -1129,6 +1196,17 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                     else -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.story_unavailable)) }
                                                 }
                                             },
+                                            // Bitte um den Live-Standort: nicht während der Auswahl und nicht bei Blockierten.
+                                            onShareLocation = if (selection.isEmpty() && peer?.blocked != true) {
+                                                { shareRequestFor = m.id }
+                                            } else {
+                                                null
+                                            },
+                                            onDeclineLocation = if (selection.isEmpty() && peer?.blocked != true) {
+                                                { vm.declineLocationRequest(m.id) }
+                                            } else {
+                                                null
+                                            },
                                         ),
                                     )
                                 }
@@ -1191,6 +1269,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             "🎤 " + stringResource(R.string.chat_voice_message_duration, Format.duration(r.message.mediaDuration))
                                         MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
                                         MessageKind.POLL -> stringResource(R.string.poll_preview, r.message.text ?: "")
+                                        MessageKind.LOCATION_REQUEST ->
+                                            stringResource(if (r.message.outgoing) R.string.locreq_preview_out else R.string.locreq_preview_in)
                                         else -> r.message.text ?: ""
                                     },
                                     accent = if (r.message.outgoing) colors.unreadBadge else senderColor(r.message.senderKey, colors.senderNames),
@@ -1460,6 +1540,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 scope.launch { pendingMedia = picked.map { PendingMedia(it.uri, it.video && vm.isVideo(it.uri)) } }
             },
             onDismiss = { attachSheet = false },
+        )
+    }
+
+    shareRequestFor?.let { id ->
+        eu.threedns.meshup.ui.location.LiveDurationDialog(
+            onShare = { ms ->
+                shareRequestFor = null
+                shareForRequest(id, ms)
+            },
+            onDismiss = { shareRequestFor = null },
         )
     }
 

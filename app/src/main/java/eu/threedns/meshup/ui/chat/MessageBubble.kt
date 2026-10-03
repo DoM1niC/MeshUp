@@ -308,6 +308,9 @@ data class BubbleActions(
     val onViewOnce: () -> Unit = {},
     /** Status-Zitat einer Antwort antippen: den Status öffnen bzw. „nicht mehr verfügbar“. */
     val onStoryQuote: () -> Unit = {},
+    /** Bitte um den Live-Standort: „Teilen“ bzw. „Ablehnen“; null = hier nicht beantwortbar. */
+    val onShareLocation: (() -> Unit)? = null,
+    val onDeclineLocation: (() -> Unit)? = null,
 )
 
 @Composable
@@ -342,6 +345,8 @@ fun MessageItem(
     albumFiles: Map<String, FileStatus> = emptyMap(),
     /** Kurz aufleuchten – nach dem Springen zur Nachricht (Markierte, Angepinnte, Suche). */
     flash: Boolean = false,
+    /** Bitte um den Live-Standort: Nach „Teilen“ wird gerade gemessen. */
+    locating: Boolean = false,
     /**
      * Lage der Blase samt Reaktionen im Fenster (ungeschnitten, auch wenn sie halb aus der Liste
      * ragt) – für die Reaktionsleiste an der ausgewählten Nachricht; null = nicht melden.
@@ -352,7 +357,9 @@ fun MessageItem(
     val colors = MeshTheme.chat
     val flashColor by animateColorAsState(if (flash) colors.selection else Color.Transparent, tween(if (flash) 200 else 900), label = "flash")
     val haptics = LocalHapticFeedback.current
-    val extras = remember(poll, pollVotes, pollPerson, story, album, albumFiles) { BubbleExtras(poll, pollVotes, pollPerson, story, album, albumFiles) }
+    val extras = remember(poll, pollVotes, pollPerson, story, album, albumFiles, locating) {
+        BubbleExtras(poll, pollVotes, pollPerson, story, album, albumFiles, locating)
+    }
     val scope = rememberCoroutineScope()
     // Die Aktionen sind bei jeder Neuzusammensetzung neue Lambdas. Als Schlüssel von pointerInput
     // würden sie die Gestenerkennung mitten im langen Druck neu starten (die Auswahl ändert sich
@@ -588,6 +595,7 @@ private class BubbleExtras(
     val story: eu.threedns.meshup.data.db.StoryEntity?,
     val album: List<MessageRow>?,
     val albumFiles: Map<String, FileStatus> = emptyMap(),
+    val locating: Boolean = false,
 )
 
 @Composable
@@ -708,6 +716,7 @@ private fun Bubble(
                     // Wie bei WhatsApp so breit wie möglich (die Innenabstände der Blase ziehen das noch ab).
                     width = maxWidth,
                 )
+                m.kind == MessageKind.LOCATION_REQUEST -> LocationRequestContent(row, extras.locating, actions.onShareLocation, actions.onDeclineLocation)
                 else -> {
                     if (m.linkUrl != null) LinkCard(row, actions.onLink)
                     TextWithMeta(
@@ -980,6 +989,7 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
         row.replyKind == MessageKind.VOICE -> "🎤 " + stringResource(R.string.chat_voice_message)
         row.replyKind == MessageKind.LOCATION -> "📍 " + stringResource(R.string.chat_location)
         row.replyKind == MessageKind.POLL -> stringResource(R.string.poll_preview, row.replyText ?: "")
+        row.replyKind == MessageKind.LOCATION_REQUEST -> stringResource(if (replyFromMe) R.string.locreq_preview_out else R.string.locreq_preview_in)
         else -> row.replyText ?: ""
     }
     Row(

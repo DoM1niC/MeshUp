@@ -219,6 +219,11 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- „Teilen“ in der Benachrichtigung einer Bitte um den Live-Standort: startet LiveLocationService. -->
+        <receiver
+            android:name=".location.LocationRequestShareReceiver"
+            android:exported="false" />
+
         <!-- Notruf: eigener Notruf mit Standort-Updates, solange er läuft. -->
         <service
             android:name=".sos.SosService"

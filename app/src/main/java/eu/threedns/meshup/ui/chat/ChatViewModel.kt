@@ -763,6 +763,34 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun stopLive(messageId: String) = viewModelScope.launch { repo.stopLiveLocation(messageId) }
 
+    // ---------------------------------------------------------------- Bitte um den Live-Standort
+
+    /** Um den Live-Standort des Gegenübers bitten (siehe ChatRepository.requestLiveLocation). */
+    fun requestLiveLocation(onResult: (ChatRepository.LocationRequestResult) -> Unit) =
+        viewModelScope.launch { onResult(repo.requestLiveLocation(conversationId)) }
+
+    fun declineLocationRequest(messageId: String) = viewModelScope.launch { repo.declineLocationRequest(messageId) }
+
+    private val _locatingRequest = MutableStateFlow<String?>(null)
+
+    /** Anfrage, für die nach „Teilen“ gerade gemessen wird – die Blase zeigt „Standort wird bestimmt …“. */
+    val locatingRequest: StateFlow<String?> = _locatingRequest
+
+    /** Anfrage mit dem eigenen Live-Standort beantworten: messen, teilen, Vordergrunddienst an (die App ist ja offen). */
+    fun shareLocationForRequest(messageId: String, durationMs: Long, onResult: (eu.threedns.meshup.location.LocationRequestShare.Result) -> Unit) {
+        if (_locatingRequest.value != null) return
+        _locatingRequest.value = messageId
+        viewModelScope.launch {
+            try {
+                val result = eu.threedns.meshup.location.LocationRequestShare.share(c.app, repo, messageId, durationMs)
+                if (result == eu.threedns.meshup.location.LocationRequestShare.Result.SHARED) eu.threedns.meshup.location.LiveLocationService.start(c.app)
+                onResult(result)
+            } finally {
+                _locatingRequest.value = null
+            }
+        }
+    }
+
     /** Selbstlöschende Nachrichten: im Direktchat immer, in Gruppen nur als Admin. */
     val canChangeTimer: Boolean
         get() {

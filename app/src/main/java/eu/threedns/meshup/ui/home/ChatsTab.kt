@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
+import androidx.compose.material.icons.outlined.ShareLocation
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -402,6 +403,7 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.FILE -> Icons.Filled.AttachFile
         row.lastKind == MessageKind.LOCATION -> Icons.Filled.LocationOn
         row.lastKind == MessageKind.POLL -> Icons.Filled.Poll
+        row.lastKind == MessageKind.LOCATION_REQUEST -> Icons.Outlined.ShareLocation
         else -> null
     }
     if (icon != null) {
@@ -415,6 +417,10 @@ private fun Preview(row: ChatListRow) {
         row.lastKind == MessageKind.VOICE -> stringResource(R.string.home_voice_message)
         row.lastKind == MessageKind.FILE -> row.lastText ?: row.lastFileName ?: stringResource(R.string.home_file)
         row.lastKind == MessageKind.LOCATION -> stringResource(R.string.home_location)
+        // Bitte um den Live-Standort: ohne das 📍 (das Symbol steht davor) und ohne den Hinweis für ältere Versionen.
+        row.lastKind == MessageKind.LOCATION_REQUEST ->
+            stringResource(if (row.lastOutgoing == true) R.string.locreq_preview_out else R.string.locreq_preview_in)
+                .removePrefix("📍 ").replaceFirstChar { it.titlecase() }
         else -> row.lastText ?: ""
     }
     Text(text, color = variant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -332,6 +332,7 @@ class Notifier(
                 }
                 m.kind == MessageKind.LOCATION -> "📍 " + Strings.get(if (m.liveUntil > 0) R.string.data_live_location else R.string.data_location)
                 m.kind == MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
+                m.kind == MessageKind.LOCATION_REQUEST -> eu.threedns.meshup.data.LocationRequests.preview(m.outgoing)
                 else -> m.text ?: ""
             }
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).
@@ -398,6 +399,9 @@ class Notifier(
             .setNumber(unread.count { !it.outgoing })
             .addAction(replyAction)
             .addAction(readAction)
+        // Offene Bitte um den Live-Standort: „Teilen · 1 Stunde“ gleich hier, wenn Android es aus der Benachrichtigung erlaubt.
+        unread.lastOrNull { it.kind == MessageKind.LOCATION_REQUEST && !it.outgoing }?.let { eu.threedns.meshup.location.LocationRequestShare.shareAction(context, it, System.currentTimeMillis()) }
+            ?.let(builder::addAction)
         if (shortcutId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setShortcutId(shortcutId)
             builder.setLocusId(LocusIdCompat(shortcutId))
@@ -988,6 +992,9 @@ class Notifier(
 
         /** Wiedergabe von Sprachnachrichten: Medien-Benachrichtigung von VoiceMediaSession bzw. VoicePlaybackService. */
         const val ID_VOICE_PLAYBACK = 20
+
+        /** Bitte um den Live-Standort: „Auf dem Handy bestätigen“ (vom Computer) bzw. „nicht geteilt“ (LocationRequestShare). */
+        const val ID_LOCATION_REQUEST = 21
 
         /** Eingehende Notrufe: je Notruf eine eigene Benachrichtigung ab hier (bis 204_095), ihre Zusammenfassungen ab 210_000. */
         const val ID_SOS_ALERT_BASE = 200_000

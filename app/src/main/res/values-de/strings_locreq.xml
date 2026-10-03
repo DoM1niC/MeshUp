@@ -34,6 +34,7 @@
     <string name="locreq_action_share">Teilen · %1$s</string>
     <string name="locreq_notif_confirm_title">Live-Standort mit %1$s teilen?</string>
     <string name="locreq_notif_confirm_text">Am Computer gewählt: für %1$s. Tippe auf „Teilen“, um zu starten.</string>
+    <string name="locreq_notif_confirm_text_open">Am Computer gewählt: für %1$s. Tippe, um im Chat zu teilen.</string>
     <string name="locreq_notif_failed_title">Live-Standort nicht geteilt</string>
     <string name="locreq_notif_failed_no_fix">Dein Standort ließ sich nicht bestimmen. Tippe, um es im Chat erneut zu versuchen.</string>
     <string name="locreq_notif_failed_denied">Android erlaubt das gerade nicht aus dem Hintergrund. Tippe, um im Chat zu teilen.</string>
