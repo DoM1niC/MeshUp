@@ -131,11 +131,14 @@ class HandoverManager(private val c: AppContainer) {
         val local = c.local
         val lists = c.deviceLists
         var changed = false
-        // Dieses Gerät ist (wieder) Hauptgerät geworden: ein altes „ersetzt“ gilt nicht mehr.
-        if (local.isPrimary && (store.reissue() != null || store.takeover()?.switched == true || store.incoming()?.switched == true) && store.replaced() != null) {
-            store.dropReplaced()
-            _replaced.value = false
-            c.engine.blocked = false
+        // Dieses Gerät ist (wieder) Hauptgerät geworden: Eine frühere Übertragung von hier und ein altes „ersetzt“ gelten nicht mehr.
+        if (local.isPrimary && (store.reissue() != null || store.takeover()?.switched == true || store.incoming()?.switched == true)) {
+            store.dropOutgoing()
+            if (store.replaced() != null) {
+                store.dropReplaced()
+                _replaced.value = false
+                c.engine.blocked = false
+            }
         }
         // Nach dem Wiederherstellen eines Backups des Hauptgeräts: neue Liste über alles Bekannte hinaus (Risiko R8).
         store.reissue()?.let { r ->
@@ -275,8 +278,13 @@ class HandoverManager(private val c: AppContainer) {
         }
     }
 
-    /** Neu verbunden: einen offenen Stand mit dem anderen Gerät klären. */
-    private suspend fun onPeers(peers: Set<String>) = mutex.withLock {
+    /** Zuletzt verbundene Geräte – geklärt wird nur, wenn das andere Gerät neu dazukommt. */
+    private var connected = emptySet<String>()
+
+    /** Neu verbunden: einen offenen Stand mit dem anderen Gerät klären ([all] = alle Verbundenen, auch schon bekannte). */
+    private suspend fun onPeers(all: Set<String>, force: Boolean = false) = mutex.withLock {
+        val peers = if (force) all else all - connected
+        connected = all
         val local = c.local
         store.outgoing()?.takeIf { it.account == local.accountId }?.let { o ->
             val id = o.id.hexToBytes()
@@ -311,7 +319,7 @@ class HandoverManager(private val c: AppContainer) {
         if (local.isPrimary) {
             val mine = store.outgoing()?.takeIf { it.account == local.accountId }
             // Schon übertragen, Neustart steht bevor: Die neue Liste gehört dazu.
-            if (mine?.phase == Handover.OldPhase.COMMITTED) return true
+            if (mine?.phase == Handover.OldPhase.COMMITTED && !mine.switched) return true
             val o = mine
             if (o != null && Handover.confirmsTransfer(list, o.newKey, o.target)) {
                 Log.i(TAG, "Liste Version ${list.version} bestätigt die Übertragung an ${o.target.take(8)}")
@@ -480,6 +488,8 @@ class HandoverManager(private val c: AppContainer) {
         sender = null
         _transfer.value = Transfer(targetKey, name, result)
         refreshPending()
+        // Ungeklärt, aber noch verbunden: gleich nachfragen statt bis zum nächsten Verbinden zu warten.
+        if (result is HandoverPrimary.State.Unresolved) onPeers(c.engine.connectedKeys().toSet(), force = true)
         if (result is HandoverPrimary.State.Done) {
             Log.i(TAG, "Hauptgerät an $name übertragen – dieses Gerät startet als Zweitgerät neu")
             // DONE kurz Zeit lassen, bevor die Verbindung endet.
@@ -595,6 +605,7 @@ class HandoverManager(private val c: AppContainer) {
             states.cancelAndJoin()
             _offer.value = Offer(peer, name, result)
             refreshPending()
+            if (result is HandoverTarget.State.Unresolved) onPeers(c.engine.connectedKeys().toSet(), force = true)
             if (result is HandoverTarget.State.Failed && result.reason == PairProtocol.Reason.DECLINED) _offer.value = null
         }
     }
