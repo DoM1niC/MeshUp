@@ -251,6 +251,8 @@ class IncomingHandler(
             is Payload.Opened -> onOpened(senderKey, decoded)
             is Payload.Sos -> if (!pseudonym) sos()?.onContactSos(senderKey, decoded)
             is Payload.SosReply -> if (!pseudonym) sos()?.onReply(senderKey, decoded)
+            // Gerätelisten und Mehrgeräte-Hülle: werden mit Phase 1 angeschlossen.
+            is Payload.DeviceList, is Payload.MultiDevice -> Unit
         }
     }
 

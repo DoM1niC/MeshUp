@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mehrgeräte: Geräte eines Kontakts laut seiner geprüften Geräteliste (Kontaktinfo) -->
+    <string name="devices_title">Geräte</string>
+    <plurals name="devices_phones">
+        <item quantity="one">%d Handy</item>
+        <item quantity="other">%d Handys</item>
+    </plurals>
+    <plurals name="devices_tablets">
+        <item quantity="one">%d Tablet</item>
+        <item quantity="other">%d Tablets</item>
+    </plurals>
+    <plurals name="devices_computers">
+        <item quantity="one">%d Computer</item>
+        <item quantity="other">%d Computer</item>
+    </plurals>
+</resources>

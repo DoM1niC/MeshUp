@@ -263,6 +263,32 @@ sealed class Payload {
             const val COMING = 2
         }
     }
+
+    /**
+     * Mehrgeräte: die signierte Geräteliste des Absender-Kontos ([SignedDeviceList]). Geht an Kontakte und
+     * Gruppenmitglieder mit, bis die Zustellquittung die aktuelle Version bestätigt. Ältere Versionen kennen
+     * den Typ nicht und verwerfen ihn still (die Quittung kommt trotzdem).
+     */
+    @Serializable
+    @SerialName("devices")
+    data class DeviceList(@ByteString val body: ByteArray, @ByteString val sig: ByteArray) : Payload() {
+        fun signed(): SignedDeviceList = SignedDeviceList(body, sig)
+
+        companion object {
+            fun of(signed: SignedDeviceList) = DeviceList(signed.body, signed.sig)
+        }
+    }
+
+    /**
+     * Mehrgeräte-Hülle: Der Absender kennt die geprüfte Geräteliste des Empfängers in Version [listVersion] und
+     * hat für jedes Gerät einen eigenen Umschlag versiegelt (jeder mit eigener Zustellquittung); [inner] ist der
+     * eigentliche Inhalt, ein kodierter Payload. Kommt etwas ohne Hülle (ältere Absender, veraltete Liste), hat
+     * es nur ein Gerät bekommen – das Hauptgerät reicht es dann weiter (Phase 3). Hüllen gehen nur an Konten mit
+     * mehreren Geräten, die Gerätelisten verstehen; ältere Versionen sehen sie nie.
+     */
+    @Serializable
+    @SerialName("md")
+    data class MultiDevice(val listVersion: Long, @ByteString val inner: ByteArray) : Payload()
 }
 
 /** Medium einer „Einmal ansehen“-Nachricht: genau eins von Foto, Sprachnachricht oder Video (Manifest ohne Vorschaubild). */
@@ -356,7 +382,7 @@ data class Hello(
 
         /**
          * Gerätelisten (Mehrgeräte Phase 1): versteht FrameType.DEVICES_REQUEST/DEVICES, [Payload.DeviceList]
-         * und die Mehrgeräte-Hülle [Payload.Devices].
+         * und die Mehrgeräte-Hülle [Payload.MultiDevice].
          */
         const val FEATURE_DEVICE_LISTS = 1
     }
