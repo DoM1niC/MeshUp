@@ -799,7 +799,22 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
      */
     fun retry(ids: List<String>, onResult: (failed: Int, gone: Int) -> Unit) {
         c.appScope.launch {
-            val results = ids.map { repo.retry(it) }
+            val results = try {
+                if (ids.size > 1) {
+                    // Album: ein Vorgang („2 von 3“) – der Vordergrunddienst läuft durch, statt zwischen den Teilen zu enden.
+                    c.mediaPrep.batch(PreparationProgress.Kind.MEDIA, conversationId, ids.size) { batch ->
+                        ids.mapIndexed { index, id ->
+                            batch.at(index)
+                            repo.retry(id)
+                        }
+                    }
+                } else {
+                    ids.map { repo.retry(it) }
+                }
+            } catch (e: eu.threedns.meshup.files.PreparationCancelledException) {
+                // Über die Benachrichtigung abgebrochen: Was noch fehlt, steht wieder als „nicht gesendet“ da.
+                return@launch
+            }
             val failed = results.count { it == eu.threedns.meshup.data.ChatRepository.Resend.FAILED }
             val gone = results.count { it == eu.threedns.meshup.data.ChatRepository.Resend.GONE }
             if (failed > 0 || gone > 0) withContext(Dispatchers.Main) { onResult(failed, gone) }
