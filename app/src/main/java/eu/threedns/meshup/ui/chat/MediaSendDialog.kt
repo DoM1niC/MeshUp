@@ -101,10 +101,12 @@ fun MediaSendDialog(
     onAddMore: (() -> Unit)?,
     onDismiss: () -> Unit,
     onSend: (items: List<PendingMedia>, quality: MediaQuality, viewOnce: Boolean) -> Unit,
+    /** „Einmal ansehen“ anbieten (nicht beim Teilen an mehrere Chats). */
+    allowViewOnce: Boolean = true,
 ) {
     var quality by remember { mutableStateOf(initialQuality) }
     var viewOnceChosen by remember { mutableStateOf(false) }
-    val viewOnce = viewOnceChosen && items.size == 1
+    val viewOnce = viewOnceChosen && items.size == 1 && allowViewOnce
     val pager = rememberPagerState { items.size }
     val scope = rememberCoroutineScope()
     val page = pager.currentPage.coerceIn(0, (items.size - 1).coerceAtLeast(0))
@@ -232,7 +234,7 @@ fun MediaSendDialog(
                             }
                         }
                         // „Einmal ansehen“ nur für ein einzelnes Foto oder Video (wie bei WhatsApp).
-                        if (items.size == 1) {
+                        if (items.size == 1 && allowViewOnce) {
                             val description = stringResource(if (viewOnce) R.string.vo_toggle_on else R.string.vo_toggle_off)
                             IconButton(
                                 onClick = { viewOnceChosen = !viewOnceChosen },

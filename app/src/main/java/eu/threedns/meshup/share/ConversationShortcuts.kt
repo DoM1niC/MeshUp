@@ -2,6 +2,7 @@ package eu.threedns.meshup.share
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.core.app.Person
@@ -135,16 +136,24 @@ class ConversationShortcuts(private val context: Context, private val db: AppDat
             ShortcutManagerCompat.removeLongLivedShortcuts(context, hidden)
             hidden.forEach { published.remove(it) }
         }
+        // Aus einer Zwischenversion: Unterhaltungs-Shortcuts der Benachrichtigungen mit der Chat-ID ohne
+        // Präfix – sonst stünde ein Chat doppelt im Teilen-Menü und am App-Symbol.
+        val legacy = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED)
+            .filter { !it.id.startsWith(PREFIX) && ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION in it.categories.orEmpty() }
+            .map { it.id }
+        if (legacy.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, legacy)
         val signatures = snapshot.picks.mapIndexed { rank, spec -> spec.id to signature(spec, rank) }
         if (signatures.toMap() == published) return@withContext
         val infos = snapshot.picks.mapIndexed { rank, spec -> build(spec, rank) }
+        // Andere dynamische Shortcuts (etwa „Notruf“) bleiben stehen – ersetzt werden nur die Chats.
+        val others = ShortcutManagerCompat.getDynamicShortcuts(context).filter { !it.id.startsWith(PREFIX) && it.id !in legacy }
         // Ein früher deaktivierter (angehefteter) Shortcut gehört wieder zu einem neuen Chat derselben Person.
         ShortcutManagerCompat.enableShortcuts(context, infos)
-        if (!ShortcutManagerCompat.setDynamicShortcuts(context, infos)) {
-            // Im Hintergrund gedrosselt: einzeln nachschieben (nicht gedrosselt), überzählige entfernen.
+        if (!ShortcutManagerCompat.setDynamicShortcuts(context, others + infos)) {
+            // Im Hintergrund gedrosselt: einzeln nachschieben (nicht gedrosselt), überzählige Chats entfernen.
             infos.forEach { ShortcutManagerCompat.pushDynamicShortcut(context, it) }
             val keep = infos.mapTo(HashSet()) { it.id }
-            val stale = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.filter { it !in keep }
+            val stale = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }.filter { it.startsWith(PREFIX) && it !in keep }
             if (stale.isNotEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(context, stale)
         }
         published.clear()

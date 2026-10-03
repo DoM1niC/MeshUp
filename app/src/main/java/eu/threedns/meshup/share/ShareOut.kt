@@ -22,17 +22,13 @@ import java.util.Locale
  * Darf diese Nachricht über das Android-Teilen-Menü an andere Apps gehen?
  *
  * Heute erlaubt: Text, Fotos, Sprachnachrichten, Dateien und Videos, die vollständig auf dem
- * Gerät liegen, sowie Standorte (als Kartenlink). Ausgeschlossen: Gelöschtes, Anrufe,
- * Systemhinweise, Umfragen und Dateien, die noch nicht fertig geladen sind ([file] fehlt oder
- * ist unvollständig).
- *
- * **Einmal ansehen:** Beim Zusammenführen mit dem Zweig „Einmal ansehen“ genau hier die
- * Bedingung ergänzen, dass solche Nachrichten nie geteilt werden (etwa
- * `if (message.viewOnce) return false`). Alle Teilen-Knöpfe – Nachrichtenmenü, Lightbox und
- * „Medien, Links und Doks“ – fragen nur diese Funktion.
+ * Gerät liegen, sowie Standorte (als Kartenlink). Ausgeschlossen: Gelöschtes, „Einmal ansehen“,
+ * Anrufe, Systemhinweise, Umfragen und Dateien, die noch nicht fertig geladen sind ([file] fehlt
+ * oder ist unvollständig). Alle Teilen-Knöpfe – Nachrichtenmenü, Lightbox und „Medien, Links und
+ * Doks“ – fragen nur diese Funktion.
  */
 fun canShare(message: MessageEntity, file: FileStatus? = null): Boolean {
-    if (message.deleted) return false
+    if (message.deleted || eu.threedns.meshup.data.ChatRepository.isViewOnce(message)) return false
     return when (message.kind) {
         MessageKind.TEXT -> !message.text.isNullOrBlank()
         MessageKind.IMAGE, MessageKind.VOICE -> message.mediaPath != null

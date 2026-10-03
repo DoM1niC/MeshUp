@@ -304,7 +304,8 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
             onItemsChange = { pendingMedia = it },
             onAddMore = null,
             onDismiss = { pendingMedia = null },
-            onSend = { list, quality ->
+            allowViewOnce = false,
+            onSend = { list, quality, _ ->
                 if (anonymous && quality == MediaQuality.ORIGINAL) {
                     scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
                 } else {
