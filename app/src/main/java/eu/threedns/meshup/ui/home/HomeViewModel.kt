@@ -53,7 +53,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         emptyMap(),
     )
     val relayStats = stateOf(c.db.envelopes().observeRelayStats(), RelayStats(0, 0))
-    val outbox = stateOf(c.db.envelopes().observeOutboxCount(), 0)
+    /** Eigene Nachrichten, die noch nicht überall angekommen sind (Zeile „Mesh-Weiterleitung“ in „In der Nähe“). */
+    val pendingMessages = stateOf(c.delivery.pending().map { eu.threedns.meshup.delivery.PendingReasons.messageCount(it) }, 0)
     val tcpState: StateFlow<TransportState> = c.tcp.state
     val bleState: StateFlow<TransportState> = c.ble.state
     val meshNodeState: StateFlow<TransportState> = c.relay.state

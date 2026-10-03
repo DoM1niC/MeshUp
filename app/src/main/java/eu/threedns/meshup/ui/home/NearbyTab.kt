@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -49,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -77,7 +79,7 @@ import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
 @Composable
-fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
+fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit, onRelayInfo: () -> Unit) {
     val nav = LocalNavigator.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -87,7 +89,7 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
     val ble by vm.bleState.collectAsStateWithLifecycle()
     val meshNode by vm.meshNodeState.collectAsStateWithLifecycle()
     val relay by vm.relayStats.collectAsStateWithLifecycle()
-    val outbox by vm.outbox.collectAsStateWithLifecycle()
+    val outbox by vm.pendingMessages.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var connectDialog by remember { mutableStateOf(false) }
 
@@ -127,16 +129,33 @@ fun NearbyTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                 })
                 TransportRow(Icons.Filled.Hub, stringResource(R.string.mesh_transport_relay), meshNode, onFix = null)
                 val ownUnderway = pluralStringResource(R.plurals.home_relay_outbox, outbox, outbox)
-                StatusLine(
-                    Icons.Filled.Inventory2,
-                    stringResource(R.string.home_relay),
-                    if (settings.relayEnabled) {
-                        pluralStringResource(R.plurals.home_relay_messages, relay.count, relay.count, Format.bytes(relay.bytes)) + " · " + ownUnderway
-                    } else {
-                        stringResource(R.string.home_off) + " · " + ownUnderway
-                    },
-                    MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // Antippen erklärt, was „Mesh-Weiterleitung“ heißt, und zeigt, was von einem selbst noch unterwegs ist.
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClickLabel = stringResource(R.string.delivery_info_open), onClick = onRelayInfo),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        StatusLine(
+                            Icons.Filled.Inventory2,
+                            stringResource(R.string.home_relay),
+                            if (settings.relayEnabled) {
+                                pluralStringResource(R.plurals.home_relay_messages, relay.count, relay.count, Format.bytes(relay.bytes)) + " · " + ownUnderway
+                            } else {
+                                stringResource(R.string.home_off) + " · " + ownUnderway
+                            },
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        Icons.Outlined.Info,
+                        stringResource(R.string.delivery_info_open),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp).size(22.dp),
+                    )
+                }
             }
         }
         item {

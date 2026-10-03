@@ -346,6 +346,9 @@ class PushManager(
     /** Kann [key] per Push geweckt werden? */
     fun canWake(key: String): Boolean = endpoints.value.containsKey(key)
 
+    /** Letzter Weckruf an [key] seit dem Start der App, null = keiner – für „Warum noch unterwegs?“ (delivery.PendingReasons). */
+    fun lastWakeAt(key: String): Long? = lastWake[key]
+
     /** Sofort wecken, etwa für einen Anruf (höchstens alle paar Sekunden). */
     suspend fun wakeNow(key: String): Boolean {
         val url = endpoints.value[key] ?: return false

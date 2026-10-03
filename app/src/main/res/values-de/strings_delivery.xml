@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Mesh-Weiterleitung und ausstehende Nachrichten: warum eine eigene Nachricht noch unterwegs ist
+      (delivery.PendingReasons). „Weiterleiten“ heißt in der App das Weiterleiten an einen anderen Chat –
+      für das Mesh deshalb „Mesh-Weiterleitung“ und „weiterreichen“.
+    -->
+
+    <!-- Grund je Empfänger. %1$s = Name, beim Wecken %2$s = „vor 3 Min.“ bzw. „gerade eben“. -->
+    <string name="delivery_reason_connected">Verbunden über %1$s – wird gerade zugestellt</string>
+    <string name="delivery_reason_woken">%1$s wurde %2$s per Push geweckt – kommt an, sobald sich das Handy meldet</string>
+    <string name="delivery_reason_waking">%1$s wird per Push geweckt – kommt an, sobald sich das Handy meldet</string>
+    <string name="delivery_reason_not_wakeable">%1$s ist nicht per Push weckbar – kommt an, sobald %1$s MeshUp öffnet oder ein anderes Gerät sie mitbringt</string>
+    <string name="delivery_reason_node_connecting">Verbindet sich mit dem Mesh-Node – bis dahin nur über Geräte in der Nähe</string>
+    <string name="delivery_reason_node_unreachable">Mesh-Node nicht erreichbar – wartet auf ein Gerät in der Nähe</string>
+    <string name="delivery_reason_nodes_off">Mesh-Nodes ausgeschaltet – wartet auf ein Gerät in der Nähe</string>
+    <string name="delivery_reason_no_internet">Kein Internet – wartet auf ein Gerät in der Nähe</string>
+    <string name="delivery_reason_expired">Abgelaufen – nicht angekommen. Du kannst sie erneut senden.</string>
+
+    <!-- Wege, z. B. in „Verbunden über WLAN“ -->
+    <string name="delivery_via_wifi">WLAN</string>
+    <string name="delivery_via_bluetooth">Bluetooth</string>
+    <string name="delivery_via_node">Mesh-Node</string>
+    <string name="delivery_via_address">feste Adresse</string>
+
+    <!-- Zeitangaben -->
+    <string name="delivery_just_now">gerade eben</string>
+    <plurals name="delivery_minutes_ago">
+        <item quantity="one">vor %d Min.</item>
+        <item quantity="other">vor %d Min.</item>
+    </plurals>
+    <plurals name="delivery_hours_ago">
+        <item quantity="one">vor %d Std.</item>
+        <item quantity="other">vor %d Std.</item>
+    </plurals>
+    <plurals name="delivery_days_ago">
+        <item quantity="one">vor %d Tag</item>
+        <item quantity="other">vor %d Tagen</item>
+    </plurals>
+    <string name="delivery_since_now">gerade gesendet</string>
+    <plurals name="delivery_since_minutes">
+        <item quantity="one">seit %d Min.</item>
+        <item quantity="other">seit %d Min.</item>
+    </plurals>
+    <plurals name="delivery_since_hours">
+        <item quantity="one">seit %d Std.</item>
+        <item quantity="other">seit %d Std.</item>
+    </plurals>
+    <plurals name="delivery_since_days">
+        <item quantity="one">seit %d Tag</item>
+        <item quantity="other">seit %d Tagen</item>
+    </plurals>
+    <plurals name="delivery_expires_minutes">
+        <item quantity="one">läuft in %d Min. ab</item>
+        <item quantity="other">läuft in %d Min. ab</item>
+    </plurals>
+    <plurals name="delivery_expires_hours">
+        <item quantity="one">läuft in %d Std. ab</item>
+        <item quantity="other">läuft in %d Std. ab</item>
+    </plurals>
+    <plurals name="delivery_expires_days">
+        <item quantity="one">läuft in %d Tag ab</item>
+        <item quantity="other">läuft in %d Tagen ab</item>
+    </plurals>
+    <string name="delivery_handed_on">an andere Geräte mitgegeben</string>
+    <plurals name="delivery_messages">
+        <item quantity="one">%d Nachricht</item>
+        <item quantity="other">%d Nachrichten</item>
+    </plurals>
+    <plurals name="delivery_more_recipients">
+        <item quantity="one">und %d weitere Person</item>
+        <item quantity="other">und %d weitere Personen</item>
+    </plurals>
+
+    <!-- Erklärblatt „Mesh-Weiterleitung“ (In der Nähe) -->
+    <string name="delivery_info_open">Was ist Mesh-Weiterleitung?</string>
+    <string name="delivery_info_title">Mesh-Weiterleitung</string>
+    <string name="delivery_info_intro">MeshUp kommt ohne Server aus: Nachrichten reisen direkt von Handy zu Handy – über WLAN oder Bluetooth, über andere MeshUp-Geräte in der Nähe oder über einen Mesh-Node im Internet.</string>
+    <string name="delivery_info_others_title">Nachrichten für andere</string>
+    <string name="delivery_info_others_text">Dein Handy bewahrt verschlüsselte Nachrichten anderer MeshUp-Nutzer auf und reicht sie weiter, bis sie ankommen. Niemand, auch du nicht, kann sie lesen. Sie werden gelöscht, sobald sie angekommen oder abgelaufen sind.</string>
+    <string name="delivery_info_others_off">Ausgeschaltet – dein Handy reicht keine Nachrichten anderer weiter.</string>
+    <plurals name="delivery_info_others_count">
+        <item quantity="one">Gerade %1$d Nachricht (%2$s)</item>
+        <item quantity="other">Gerade %1$d Nachrichten (%2$s)</item>
+    </plurals>
+    <!-- %1$s = Größe, z. B. „64 MB“ -->
+    <string name="delivery_info_storage_value">Höchstens %1$s – in den Einstellungen ändern</string>
+    <string name="delivery_info_own_title">Deine Nachrichten unterwegs</string>
+    <!-- %1$d = Tage (14) -->
+    <string name="delivery_info_own_text">Was noch nicht angekommen ist, bleibt bis zu %1$d Tage unterwegs. Kommt es bis dahin nicht an, kannst du es erneut senden. Antippen öffnet den Chat.</string>
+    <string name="delivery_info_own_empty">Gerade ist nichts unterwegs – alles ist angekommen.</string>
+    <plurals name="delivery_info_own_other">
+        <item quantity="one">Dazu %d kleine Meldung (etwa eine Lesebestätigung, dein Profil oder ein Status)</item>
+        <item quantity="other">Dazu %d kleine Meldungen (etwa Lesebestätigungen, dein Profil oder Status)</item>
+    </plurals>
+
+    <!-- Uhr an einer Nachricht antippen; Nachrichteninfo -->
+    <string name="delivery_pending_why">Warum noch nicht zugestellt?</string>
+    <string name="delivery_pending_title">Noch nicht zugestellt</string>
+    <string name="delivery_pending_preparing">Wird noch vorbereitet oder gerade verschickt.</string>
+    <string name="delivery_pending_message_info">Nachrichteninfo</string>
+    <!-- %1$d = Tage (14) -->
+    <string name="delivery_explain">Ohne Server reisen Nachrichten direkt, über Geräte in der Nähe oder über einen Mesh-Node – bis zu %1$d Tage lang.</string>
+    <string name="delivery_explain_more">Mehr zur Mesh-Weiterleitung</string>
+</resources>

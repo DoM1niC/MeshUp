@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Mesh-Weiterleitung und ausstehende Nachrichten: warum eine eigene Nachricht noch unterwegs ist
+      (delivery.PendingReasons). „Weiterleiten“ heißt in der App das Weiterleiten an einen anderen Chat –
+      für das Mesh deshalb „Mesh-Weiterleitung“ und „weiterreichen“ (englisch: relay, pass on).
+    -->
+
+    <!-- Grund je Empfänger. %1$s = Name, beim Wecken %2$s = „vor 3 Min.“ bzw. „gerade eben“. -->
+    <string name="delivery_reason_connected">Connected via %1$s – being delivered right now</string>
+    <string name="delivery_reason_woken">%1$s was woken by push %2$s – arrives as soon as the phone responds</string>
+    <string name="delivery_reason_waking">Waking %1$s by push – arrives as soon as the phone responds</string>
+    <string name="delivery_reason_not_wakeable">%1$s can\'t be woken by push – arrives as soon as %1$s opens MeshUp or another device brings it along</string>
+    <string name="delivery_reason_node_connecting">Connecting to the mesh node – until then only via devices nearby</string>
+    <string name="delivery_reason_node_unreachable">Mesh node unreachable – waiting for a device nearby</string>
+    <string name="delivery_reason_nodes_off">Mesh nodes are off – waiting for a device nearby</string>
+    <string name="delivery_reason_no_internet">No internet – waiting for a device nearby</string>
+    <string name="delivery_reason_expired">Expired – didn\'t arrive. You can send it again.</string>
+
+    <!-- Wege, z. B. in „Verbunden über WLAN“ -->
+    <string name="delivery_via_wifi">Wi-Fi</string>
+    <string name="delivery_via_bluetooth">Bluetooth</string>
+    <string name="delivery_via_node">mesh node</string>
+    <string name="delivery_via_address">fixed address</string>
+
+    <!-- Zeitangaben -->
+    <string name="delivery_just_now">just now</string>
+    <plurals name="delivery_minutes_ago">
+        <item quantity="one">%d min ago</item>
+        <item quantity="other">%d min ago</item>
+    </plurals>
+    <plurals name="delivery_hours_ago">
+        <item quantity="one">%d h ago</item>
+        <item quantity="other">%d h ago</item>
+    </plurals>
+    <plurals name="delivery_days_ago">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <string name="delivery_since_now">just sent</string>
+    <plurals name="delivery_since_minutes">
+        <item quantity="one">for %d min</item>
+        <item quantity="other">for %d min</item>
+    </plurals>
+    <plurals name="delivery_since_hours">
+        <item quantity="one">for %d h</item>
+        <item quantity="other">for %d h</item>
+    </plurals>
+    <plurals name="delivery_since_days">
+        <item quantity="one">for %d day</item>
+        <item quantity="other">for %d days</item>
+    </plurals>
+    <plurals name="delivery_expires_minutes">
+        <item quantity="one">expires in %d min</item>
+        <item quantity="other">expires in %d min</item>
+    </plurals>
+    <plurals name="delivery_expires_hours">
+        <item quantity="one">expires in %d h</item>
+        <item quantity="other">expires in %d h</item>
+    </plurals>
+    <plurals name="delivery_expires_days">
+        <item quantity="one">expires in %d day</item>
+        <item quantity="other">expires in %d days</item>
+    </plurals>
+    <string name="delivery_handed_on">handed to other devices</string>
+    <plurals name="delivery_messages">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <plurals name="delivery_more_recipients">
+        <item quantity="one">and %d more person</item>
+        <item quantity="other">and %d more people</item>
+    </plurals>
+
+    <!-- Erklärblatt „Mesh-Weiterleitung“ (In der Nähe) -->
+    <string name="delivery_info_open">What is mesh relay?</string>
+    <string name="delivery_info_title">Mesh relay</string>
+    <string name="delivery_info_intro">MeshUp works without a server: messages travel directly from phone to phone – over Wi-Fi or Bluetooth, via other MeshUp devices nearby or via a mesh node on the internet.</string>
+    <string name="delivery_info_others_title">Messages for others</string>
+    <string name="delivery_info_others_text">Your phone keeps encrypted messages of other MeshUp users and passes them on until they arrive. Nobody, not even you, can read them. They are deleted as soon as they have arrived or expired.</string>
+    <string name="delivery_info_others_off">Off – your phone doesn\'t pass on messages of others.</string>
+    <plurals name="delivery_info_others_count">
+        <item quantity="one">Right now %1$d message (%2$s)</item>
+        <item quantity="other">Right now %1$d messages (%2$s)</item>
+    </plurals>
+    <!-- %1$s = Größe, z. B. „64 MB“ -->
+    <string name="delivery_info_storage_value">At most %1$s – change in settings</string>
+    <string name="delivery_info_own_title">Your messages on the way</string>
+    <!-- %1$d = Tage (14) -->
+    <string name="delivery_info_own_text">Anything that hasn\'t arrived yet stays on the way for up to %1$d days. If it doesn\'t arrive by then, you can send it again. Tap to open the chat.</string>
+    <string name="delivery_info_own_empty">Nothing on the way right now – everything has arrived.</string>
+    <plurals name="delivery_info_own_other">
+        <item quantity="one">Plus %d small notice (such as a read receipt, your profile or a status)</item>
+        <item quantity="other">Plus %d small notices (such as read receipts, your profile or status updates)</item>
+    </plurals>
+
+    <!-- Uhr an einer Nachricht antippen; Nachrichteninfo -->
+    <string name="delivery_pending_why">Why not delivered yet?</string>
+    <string name="delivery_pending_title">Not delivered yet</string>
+    <string name="delivery_pending_preparing">Still being prepared or on its way out.</string>
+    <string name="delivery_pending_message_info">Message info</string>
+    <!-- %1$d = Tage (14) -->
+    <string name="delivery_explain">Without a server, messages travel directly, via devices nearby or via a mesh node – for up to %1$d days.</string>
+    <string name="delivery_explain_more">More about mesh relay</string>
+</resources>

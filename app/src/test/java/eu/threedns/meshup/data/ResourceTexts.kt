@@ -11,13 +11,13 @@ import javax.xml.parsers.DocumentBuilderFactory
  * Formatiert wie Android (String.format mit der Sprache) und wählt Pluralformen nach den Regeln für
  * Deutsch und Englisch: „one“ nur bei genau 1.
  */
-class ResourceTexts private constructor(private val locale: Locale, folder: String) : TextSource {
+class ResourceTexts private constructor(private val locale: Locale, folder: String, files: List<String> = FILES) : TextSource {
     val strings: Map<String, String>
     val plurals: Map<String, Map<String, String>>
 
     init {
         // Gradle führt Unit-Tests im Modulordner (app/) aus.
-        val roots = FILES.map { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/$folder/$it")).documentElement }
+        val roots = files.map { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/$folder/$it")).documentElement }
         strings = roots.flatMap { root -> root.elements("string").map { it.getAttribute("name") to unescape(it.textContent) } }.toMap()
         plurals = roots.flatMap { root ->
             root.elements("plurals").map { p ->
@@ -78,5 +78,10 @@ class ResourceTexts private constructor(private val locale: Locale, folder: Stri
             }
             return out.toString()
         }
+
+        /** Wie [ENGLISH] bzw. [GERMAN], aber aus anderen Dateien (z. B. strings_delivery.xml). */
+        fun english(vararg files: String): ResourceTexts = ResourceTexts(Locale.ENGLISH, "values", files.toList())
+
+        fun german(vararg files: String): ResourceTexts = ResourceTexts(Locale.GERMAN, "values-de", files.toList())
     }
 }

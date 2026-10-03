@@ -87,6 +87,11 @@ import eu.threedns.meshup.ui.nav.LocationView
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
+/** Anfragen von außen an die Startseite – aus der Dienst-Benachrichtigung: „In der Nähe“ mit dem Erklärblatt. */
+internal object HomeRequests {
+    val relayInfo = kotlinx.coroutines.flow.MutableStateFlow(false)
+}
+
 private enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
     CHATS(R.string.home_tab_chats, Icons.AutoMirrored.Outlined.Chat, Icons.AutoMirrored.Filled.Chat),
     UPDATES(R.string.story_tab, Icons.Outlined.DonutLarge, Icons.Filled.DonutLarge),
@@ -109,6 +114,15 @@ fun HomeScreen() {
     val liveLocations by vm.liveLocations.collectAsStateWithLifecycle()
     var storySheet by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.CHATS) }
+    var relaySheet by rememberSaveable { mutableStateOf(false) }
+    val relayRequest by HomeRequests.relayInfo.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(relayRequest) {
+        if (relayRequest) {
+            HomeRequests.relayInfo.value = false
+            tab = Tab.NEARBY
+            relaySheet = true
+        }
+    }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -306,7 +320,7 @@ fun HomeScreen() {
                         onToggleSelect = { id -> selection = if (id in selection) selection - id else selection + id },
                     )
                     Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
-                    Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
+                    Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } }, onRelayInfo = { relaySheet = true })
                     Tab.CALLS -> CallsTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } })
                 }
             }
@@ -315,6 +329,7 @@ fun HomeScreen() {
 
     val storyPicker = rememberStoryPicker(onError = { scope.launch { snackbar.showSnackbar(it) } })
     if (storySheet) StoryAddSheet(storyPicker, onDismiss = { storySheet = false })
+    if (relaySheet) eu.threedns.meshup.ui.delivery.RelayInfoSheet(onDismiss = { relaySheet = false })
 
     if (confirmDelete) {
         AlertDialog(

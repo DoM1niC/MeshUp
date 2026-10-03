@@ -965,7 +965,53 @@ interface EnvelopeDao {
 
     @Query("DELETE FROM envelopes WHERE own = 0")
     suspend fun clearRelay()
+
+    /**
+     * Eigene Chat-Nachrichten, die einen Empfänger noch nicht erreicht haben – je Nachricht und Empfänger-Konto (für
+     * „Warum noch unterwegs?“). Mit mehreren Geräten zählt wie beim Häkchen das Konto: Hat eines die Nachricht, ist
+     * sie zugestellt, auch wenn der Umschlag an ein anderes Gerät noch wartet.
+     */
+    @Query(
+        """
+        SELECT e.messageId AS messageId, m.conversationId AS conversationId, e.recipientKey AS recipientKey,
+          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted
+        FROM envelopes e INNER JOIN messages m ON m.id = e.messageId
+        WHERE e.own = 1 AND e.recipientKey IS NOT NULL AND m.deleted = 0
+          AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = e.messageId AND r.recipientKey = e.recipientKey AND r.deliveredAt IS NOT NULL)
+        GROUP BY e.messageId, e.recipientKey
+        """,
+    )
+    fun observePendingMessages(): Flow<List<PendingEnvelopeRow>>
+
+    /** Wie [observePendingMessages] für eine Nachricht – bei einer Rundnachricht für ihre Kopien in den Einzelchats. */
+    @Query(
+        """
+        SELECT e.messageId AS messageId, m.conversationId AS conversationId, e.recipientKey AS recipientKey,
+          MIN(e.createdAt) AS createdAt, MIN(e.expiresAt) AS expiresAt, MAX(e.transmitted) AS transmitted
+        FROM envelopes e INNER JOIN messages m ON m.id = e.messageId
+        WHERE e.own = 1 AND e.recipientKey IS NOT NULL
+          AND (e.messageId = :messageId OR e.messageId IN (SELECT id FROM messages WHERE broadcastId = :messageId))
+          AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = e.messageId AND r.recipientKey = e.recipientKey AND r.deliveredAt IS NOT NULL)
+        GROUP BY e.messageId, e.recipientKey
+        """,
+    )
+    fun observePendingForMessage(messageId: String): Flow<List<PendingEnvelopeRow>>
+
+    /** Eigene Umschläge ohne Chat-Nachricht dahinter: Lesebestätigungen, Reaktionen, Profil, Status … */
+    @Query("SELECT COUNT(*) FROM envelopes e WHERE e.own = 1 AND (e.messageId IS NULL OR NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = e.messageId))")
+    fun observeOwnOtherCount(): Flow<Int>
 }
+
+/** Eine eigene Nachricht, die [recipientKey] noch nicht erreicht hat: ältester Umschlag, frühester Ablauf, schon übergeben? */
+data class PendingEnvelopeRow(
+    val messageId: String,
+    val conversationId: String,
+    val recipientKey: String,
+    val createdAt: Long,
+    val expiresAt: Long,
+    /** An mindestens ein Gerät übergeben (an den Empfänger selbst oder zum Weiterreichen). */
+    val transmitted: Boolean,
+)
 
 @Dao
 interface TombstoneDao {

@@ -227,6 +227,9 @@ class AppContainer(val app: Application) {
     // sehen dann den Namen aus der Bake – die Zuordnung zum Konto folgt mit den Anrufen in Phase 6).
     val sos = eu.threedns.meshup.sos.SosManager(app, local.account ?: local.device, engine, db, repository, outbox, settings, sosNotifications)
         .also { sosRef = it }
+
+    /** Warum eigene Nachrichten noch unterwegs sind (Uhr an der Nachricht, Nachrichteninfo, „In der Nähe“). */
+    val delivery = eu.threedns.meshup.delivery.PendingDeliveries(app, db, engine, deviceLists, push, relay, settings)
     val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier)
     val controller = MeshController(this)
 

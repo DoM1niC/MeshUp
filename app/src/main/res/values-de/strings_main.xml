@@ -65,7 +65,7 @@
     <string name="home_nearby_title">Ohne Server, ohne Internet</string>
     <string name="home_nearby_text">MeshUp verbindet sich direkt mit Geräten in der Nähe. Nachrichten an Kontakte, die gerade nicht erreichbar sind, reisen verschlüsselt über andere Geräte weiter, bis sie ankommen.</string>
     <string name="home_transport_wifi">WLAN &amp; Hotspot</string>
-    <string name="home_relay">Weiterleitung</string>
+    <string name="home_relay">Mesh-Weiterleitung</string>
     <plurals name="home_relay_messages">
         <item quantity="one">%1$d Nachricht für andere (%2$s)</item>
         <item quantity="other">%1$d Nachrichten für andere (%2$s)</item>
