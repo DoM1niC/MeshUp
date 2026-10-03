@@ -15,6 +15,7 @@ import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.Pins
+import eu.threedns.meshup.data.Polls
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.data.StoryRepository
@@ -23,6 +24,7 @@ import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ChatListRow
 import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageEntity
@@ -216,7 +218,7 @@ internal class DesktopApi(
             obj()
         }
         "info" -> messageInfo(session, messageOf(request))
-        "votes" -> pollVoters(messageOf(request))
+        "votes" -> pollVoters(session, messageOf(request))
         "reactors" -> reactors(messageOf(request))
         "typing" -> typing(chatOf(request), request.bool("typing") == true, request.bool("recording") == true)
         "chatSet" -> chatSet(request)
@@ -538,6 +540,9 @@ internal class DesktopApi(
         val polls = repo.polls(chat).first().associateBy { it.messageId }
         val votes = repo.pollVotes(chat).first().groupBy { it.messageId }
         val me = conv?.let { repo.selfOf(it) }
+        // Wer in den gezeigten Umfragen abgestimmt hat: für die Profilbilder neben den Antworten.
+        val shown = rows.mapTo(HashSet()) { it.message.id }
+        val people = pollPeople(session, conv, votes.filterKeys { it in shown }.values.flatten().filter { it.choices.isNotEmpty() }.map { it.voterKey })
         val now = System.currentTimeMillis()
         // Fehlt einer Sprachnachricht die Wellenform, rechnet das Handy sie nach; sie kommt mit der nächsten Liste.
         repo.voiceWaves.requestAll(rows.map { it.message })
@@ -548,7 +553,7 @@ internal class DesktopApi(
             rows.reversed().map {
                 val id = it.message.id
                 val pins = PinState(id in pinned, mayPin && Pins.canPin(it.message))
-                messageJson(session, it, group, peerName, reactions[id].orEmpty(), files, polls[id], votes[id].orEmpty(), me, now, pins)
+                messageJson(session, it, group, peerName, reactions[id].orEmpty(), files, polls[id], votes[id].orEmpty(), me, people, now, pins)
             },
         )
     }
@@ -566,6 +571,7 @@ internal class DesktopApi(
         poll: PollEntity?,
         votes: List<PollVoteEntity>,
         me: String?,
+        people: Map<String, JsonObject>,
         now: Long,
         pins: PinState,
     ): JsonObject {
@@ -629,7 +635,7 @@ internal class DesktopApi(
             } else {
                 null
             },
-            "poll" to poll?.let { pollJson(it, votes, me) },
+            "poll" to poll?.let { pollJson(it, votes, me, people) },
             "album" to m.albumId?.let { obj("id" to it, "index" to m.albumIndex) },
             "reply" to if (m.replyToId != null && (row.replyText != null || row.replyKind != null)) {
                 obj(
@@ -658,21 +664,24 @@ internal class DesktopApi(
         )
     }
 
-    private fun pollJson(poll: PollEntity, votes: List<PollVoteEntity>, me: String?): JsonObject {
+    /** Umfrage für die Blase: je Antwort Anzahl, eigene Wahl und die letzten bis zu drei Wählenden (recent). */
+    private fun pollJson(poll: PollEntity, votes: List<PollVoteEntity>, me: String?, people: Map<String, JsonObject>): JsonObject {
         val options = poll.optionList()
-        val counts = IntArray(options.size)
-        var mine = emptySet<Int>()
-        var voters = 0
-        for (v in votes) {
-            val choices = v.choiceSet()
-            if (choices.isNotEmpty()) voters++
-            choices.forEach { if (it in counts.indices) counts[it]++ }
-            if (v.voterKey == me) mine = choices
-        }
+        val tally = Polls.tally(options.size, votes)
+        val mine = votes.firstOrNull { it.voterKey == me }?.choiceSet().orEmpty()
         return obj(
             "multiple" to poll.multiple,
-            "voters" to voters,
-            "options" to JsonArray(options.mapIndexed { i, text -> obj("text" to text, "count" to counts[i], "mine" to (i in mine)) }),
+            "voters" to votes.count { it.choiceSet().isNotEmpty() },
+            "options" to JsonArray(
+                options.mapIndexed { i, text ->
+                    obj(
+                        "text" to text,
+                        "count" to tally[i].size,
+                        "mine" to (i in mine),
+                        "recent" to JsonArray(tally[i].take(3).mapNotNull { people[it.voterKey] }),
+                    )
+                },
+            ),
         )
     }
 
@@ -713,6 +722,31 @@ internal class DesktopApi(
         MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
         MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
         else -> m.text ?: ""
+    }
+
+    /**
+     * Name und Profilbild der Wählenden einer Umfrage – wie in der App: man selbst mit dem eigenen Profil
+     * (in anonymen Gruppen mit Pseudonym und ohne Bild), sonst Kontakt bzw. Name in der Gruppe.
+     */
+    private suspend fun pollPeople(session: Session, conv: ConversationEntity?, keys: Collection<String>): Map<String, JsonObject> {
+        val distinct = keys.distinct()
+        if (distinct.isEmpty()) return emptyMap()
+        val contacts = db.contacts().getMany(distinct).associateBy { it.key }
+        val members = if (conv?.type == ConversationType.GROUP) repo.members(conv.id).associateBy { it.memberKey } else emptyMap()
+        val profile = settings.profile.value
+        val anonymous = conv?.selfKey != null
+        return distinct.associateWith { key ->
+            val mine = repo.identities.isMine(key)
+            val c = contacts[key]
+            val name = when {
+                mine && anonymous -> members[key]?.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.chat_anonymous)
+                mine -> profile.name
+                else -> c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.takeIf { it.isNotBlank() }
+                    ?: members[key]?.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(key)
+            }
+            val avatar = if (mine) profile.avatarPath.takeIf { !anonymous } else c?.avatarPath
+            obj("key" to key, "name" to name, "avatarId" to avatar?.let(session::register), "mine" to mine)
+        }
     }
 
     /** Zitat ohne Text: Foto oder Sprachnachricht. */
@@ -933,18 +967,19 @@ internal class DesktopApi(
         return obj("time" to m.timestamp, "sentAt" to m.sentAt, "edited" to m.editedAt, "group" to group, "receipts" to JsonArray(receipts))
     }
 
-    private suspend fun pollVoters(messageId: String): JsonObject {
+    /** „Abstimmungsdetails": je Antwort die Wählenden mit Profilbild und Zeitpunkt, neueste zuerst. */
+    private suspend fun pollVoters(session: Session, messageId: String): JsonObject {
         val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
         val poll = repo.polls(m.conversationId).first().firstOrNull { it.messageId == messageId } ?: fail(R.string.desktop_error_message_not_found)
         val votes = repo.pollVotes(m.conversationId).first().filter { it.messageId == messageId }
-        val names = votes.associate { it.voterKey to repo.displayName(it.voterKey) }
-        val options = poll.optionList().mapIndexed { i, text ->
-            val voters = votes.filter { i in it.choiceSet() }.sortedBy { it.at }.map { v ->
-                obj("key" to v.voterKey, "name" to names[v.voterKey], "at" to v.at, "mine" to repo.identities.isMine(v.voterKey))
-            }
+        val options = poll.optionList()
+        val tally = Polls.tally(options.size, votes)
+        val people = pollPeople(session, repo.getConversation(m.conversationId), tally.flatten().map { it.voterKey })
+        val list = options.mapIndexed { i, text ->
+            val voters = tally[i].map { v -> JsonObject(people.getValue(v.voterKey) + ("at" to JsonPrimitive(v.at))) }
             obj("text" to text, "voters" to JsonArray(voters))
         }
-        return obj("question" to m.text, "multiple" to poll.multiple, "options" to JsonArray(options))
+        return obj("question" to m.text, "multiple" to poll.multiple, "options" to JsonArray(list))
     }
 
     private suspend fun reactors(messageId: String): JsonObject {

@@ -1,7 +1,8 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
-   lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon */
+   lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
+   fmtShort, metaEl */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -347,28 +348,39 @@ function simpleDialog(title, children) {
 
 // ------------------------------------------------------------------ Umfragen
 
-/** Umfrage in der Blase: Antworten mit Balken; Klick stimmt ab (bzw. ändert die Stimme). */
+/** Bis zu drei Profilbilder der zuletzt Wählenden, leicht übereinander – der neueste vorn. */
+function voterStack(people) {
+  if (!people?.length) return null;
+  // Umgekehrt eingefügt und von rechts nach links gelegt: So liegt der neueste links und obenauf.
+  return h('span', { class: 'poll-voters' }, [...people].reverse().map((p) => avatar(p.avatarId, 20, p.name, p.key)));
+}
+
+/**
+ * Umfrage in der Blase wie in der App: Frage, Hinweis zur Auswahl, je Antwort Auswahlkreis, Profilbilder
+ * und Anzahl, darunter ein dicker Balken (Anteil an allen Stimmen, eigene Wahl in der Akzentfarbe).
+ * Unten Uhrzeit und Haken, nach einer Trennlinie „Stimmen ansehen“. Klick stimmt ab bzw. ändert die Stimme.
+ */
 function pollEl(m) {
   const p = m.poll;
-  const max = Math.max(1, ...p.options.map((o) => o.count));
-  const total = p.voters;
   const vote = (index) => {
     const mine = new Set(p.options.map((o, i) => (o.mine ? i : -1)).filter((i) => i >= 0));
-    if (p.multiple) {
-      if (mine.has(index)) mine.delete(index);
-      else mine.add(index);
-    } else if (mine.has(index)) {
-      mine.clear();
-    } else {
+    const had = mine.size > 0;
+    if (mine.has(index)) mine.delete(index);
+    else if (p.multiple) mine.add(index);
+    else {
       mine.clear();
       mine.add(index);
     }
     // Sofort zeigen; der richtige Stand kommt gleich vom Handy.
+    const me = p.options.flatMap((o) => o.recent || []).find((r) => r.mine) || { key: S.profile?.key, name: S.profile?.name, avatarId: S.profile?.avatarId, mine: true };
     p.options.forEach((o, i) => {
       const was = o.mine;
       o.mine = mine.has(i);
       o.count += (o.mine ? 1 : 0) - (was ? 1 : 0);
+      const others = (o.recent || []).filter((r) => !r.mine);
+      o.recent = (o.mine ? [me, ...others] : others).slice(0, 3);
     });
+    p.voters += (mine.size > 0 ? 1 : 0) - (had ? 1 : 0);
     renderMessages();
     api.rpc('vote', { message: m.id, choices: [...mine] }).catch((e) => toast(errorText(e)));
   };
@@ -376,89 +388,209 @@ function pollEl(m) {
     'div',
     { class: 'poll' },
     h('div', { class: 'poll-q' }, m.text || ''),
-    h('div', { class: 'poll-hint' }, icon('poll'), p.multiple ? t('poll_multiple') : t('poll_single')),
+    h('div', { class: 'poll-hint' }, icon('checks'), p.multiple ? t('poll_multiple') : t('poll_single')),
     p.options.map((o, i) =>
       h(
         'button',
-        { class: `poll-opt${o.mine ? ' mine' : ''}`, disabled: m.deleted, onclick: () => vote(i) },
-        h('span', { class: `poll-mark${p.multiple ? ' square' : ''}` }, o.mine ? icon('check') : null),
-        h('span', { class: 'poll-body' }, h('span', { class: 'poll-line' }, h('span', { class: 'poll-text' }, o.text), h('span', { class: 'poll-count' }, String(o.count))), h('span', { class: 'poll-bar' }, h('i', { style: { width: `${(o.count / max) * 100}%` } }))),
+        { class: `poll-opt${o.mine ? ' mine' : ''}`, role: p.multiple ? 'checkbox' : 'radio', 'aria-checked': o.mine ? 'true' : 'false', disabled: m.deleted, onclick: () => vote(i) },
+        h('span', { class: 'poll-mark' }, o.mine ? icon('check') : null),
+        h(
+          'span',
+          { class: 'poll-body' },
+          h('span', { class: 'poll-line' }, h('span', { class: 'poll-text' }, o.text), voterStack(o.recent), h('span', { class: 'poll-count' }, String(o.count))),
+          h('span', { class: 'poll-bar' }, h('i', { style: { width: `${p.voters ? Math.min(100, (o.count / p.voters) * 100) : 0}%` } })),
+        ),
       ),
     ),
-    h('button', { class: 'poll-votes', onclick: () => votersDialog(m) }, total ? t('view_votes_n', { count: total }) : t('no_votes')),
+    h('div', { class: 'poll-foot' }, metaEl(m)),
+    h('button', { class: 'poll-votes', onclick: () => votersDialog(m) }, t('view_votes')),
   );
 }
 
+/** Zeitpunkt einer Stimme wie in der App: „gerade eben“, „vor 5 Min.“, heute die Uhrzeit, „Gestern, 14:05“, sonst Datum. */
+function voteTime(at, now = Date.now()) {
+  const ago = now - at;
+  if (ago < 60000) return t('just_now');
+  if (ago < 3600000) return t('minutes_ago', { count: Math.floor(ago / 60000) });
+  if (sameDay(at, now)) return fmtTime.format(at);
+  if (isYesterday(at)) return t('yesterday_at', { time: fmtTime.format(at) });
+  return `${fmtShort.format(at)}, ${fmtTime.format(at)}`;
+}
+
+/** „Abstimmungsdetails“ wie in der App: die Frage, je Antwort die Anzahl (Stern bei den meisten) und wer wann gewählt hat. */
 async function votersDialog(m) {
   try {
     const r = await api.rpc('votes', { message: m.id });
-    simpleDialog(
-      r.question || t('poll'),
-      r.options.map((o) =>
+    const most = Math.max(0, ...r.options.map((o) => o.voters.length));
+    const now = Date.now();
+    const overlay = simpleDialog(t('poll_details'), [
+      h('div', { class: 'votes-card votes-question' }, r.question || m.text || ''),
+      ...r.options.map((o) =>
         h(
           'div',
-          { class: 'votes-option' },
-          h('div', { class: 'votes-head' }, h('b', {}, o.text), h('span', {}, t('votes_n', { count: o.voters.length }))),
-          o.voters.map((v) => h('div', { class: 'info-row' }, avatar(null, 32, v.name, v.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.mine ? t('you') : v.name)), h('span', { class: 'info-sub' }, fmtTime.format(v.at)))),
+          { class: 'votes-card' },
+          h(
+            'div',
+            { class: 'votes-head' },
+            h('b', {}, o.text),
+            most > 0 && o.voters.length === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
+            h('span', { class: 'votes-count' }, t('votes_n', { count: o.voters.length })),
+          ),
+          o.voters.map((v) =>
+            h(
+              'div',
+              { class: 'votes-row' },
+              avatar(v.avatarId, 40, v.name, v.key),
+              h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.mine ? t('you') : v.name)),
+              h('span', { class: 'info-sub' }, voteTime(v.at, now)),
+            ),
+          ),
         ),
       ),
-    );
+    ]);
+    overlay.querySelector('.dialog').classList.add('votes-dialog');
   } catch (e) {
     toast(errorText(e));
   }
 }
 
-/** Neue Umfrage: Frage, 2–12 Antworten, eine oder mehrere wählbar – wie in der App. */
+/**
+ * „Abstimmung erstellen“ wie in der App: Frage, Antworten in umrandeten Feldern – sobald man ins letzte
+ * tippt, kommt darunter ein neues (bis 12) –, am Griff umsortieren, mit × entfernen, mehrere Antworten
+ * erlauben und runder Senden-Knopf (erst mit Frage und zwei Antworten aktiv).
+ */
 function pollDialog() {
   const chat = S.open;
   if (!chat) return;
   closeFloating();
+  const MAX = 12;
   const options = ['', ''];
-  let multiple = false;
-  const question = h('input', { type: 'text', class: 'field', maxlength: '255', placeholder: t('poll_question') });
+  let dragFrom = -1;
+  const question = h('input', { type: 'text', class: 'poll-input', maxlength: '255', placeholder: t('poll_question') });
   const list = h('div', { class: 'poll-fields' });
-  const create = h('button', { disabled: true }, t('create'));
-  const multi = h('label', { class: 'switch-row' }, h('input', { type: 'checkbox', onchange: (e) => { multiple = e.target.checked; } }), h('span', {}, t('poll_allow_multiple')));
+  const multi = h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: true });
+  const send = h('button', { class: 'poll-send', title: t('send'), 'aria-label': t('send'), disabled: true }, icon('send'));
   const overlay = h(
     'div',
     { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
-    h('div', { class: 'dialog poll-dialog', role: 'dialog' }, h('h3', {}, t('create_poll')), question, h('div', { class: 'field-label' }, t('poll_options')), list, multi, h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel')), create)),
-  );
-  const valid = () => question.value.trim() && options.map((o) => o.trim()).filter(Boolean).length >= 2;
-  function render() {
-    list.replaceChildren(
-      ...options.map((value, i) =>
-        h(
-          'div',
-          { class: 'poll-field' },
-          h('input', {
-            type: 'text',
-            class: 'field',
-            maxlength: '100',
-            placeholder: t('poll_option_n', { n: i + 1 }),
-            value,
-            oninput: (e) => {
-              options[i] = e.target.value;
-              // Wie in der App: sobald die letzte Zeile gefüllt ist, kommt eine neue dazu.
-              if (i === options.length - 1 && e.target.value && options.length < 12) {
-                options.push('');
-                render();
-                list.querySelectorAll('input')[i].focus();
-              }
-              create.disabled = !valid();
-            },
-          }),
-          options.length > 2 ? h('button', { class: 'icon-btn', title: t('remove'), onclick: () => { options.splice(i, 1); render(); } }, icon('close')) : null,
-        ),
+    h(
+      'div',
+      { class: 'dialog list poll-dialog', role: 'dialog' },
+      h('div', { class: 'pick-head' }, h('h3', {}, t('create_poll')), h('button', { class: 'icon-btn', onclick: () => overlay.remove() }, icon('close'))),
+      h(
+        'div',
+        { class: 'dialog-scroll' },
+        h('div', { class: 'poll-label' }, t('poll_question_label')),
+        question,
+        h('div', { class: 'poll-label' }, t('poll_options')),
+        list,
+        h('label', { class: 'poll-switch' }, h('span', {}, t('poll_allow_multiple')), multi),
       ),
-    );
-    create.disabled = !valid();
+      h('div', { class: 'poll-send-row' }, send),
+    ),
+  );
+  const clean = () => [...new Set(options.map((o) => o.trim()).filter(Boolean))];
+  const update = () => {
+    send.disabled = !(question.value.trim() && clean().length >= 2);
+  };
+  /** Unten genau ein leeres Feld (bis zur Höchstzahl), mindestens zwei Felder. */
+  const normalize = () => {
+    while (options.length > 2 && !options.at(-1).trim() && !options.at(-2).trim()) options.pop();
+    if (options.at(-1).trim() && options.length < MAX) options.push('');
+  };
+  function remove(i) {
+    if (options.length > 2) options.splice(i, 1);
+    else options[i] = '';
+    normalize();
+    render();
   }
-  question.oninput = () => { create.disabled = !valid(); };
-  create.onclick = async () => {
+  function render(focus = -1) {
+    list.replaceChildren(
+      ...options.map((value, i) => {
+        const filled = !!value.trim();
+        const input = h('input', {
+          type: 'text',
+          class: 'poll-input',
+          maxlength: '100',
+          placeholder: t('poll_add'),
+          value,
+          oninput: (e) => {
+            const before = options.length;
+            options[i] = e.target.value;
+            normalize();
+            // Neues oder weggefallenes Feld, Griff und × erscheinen oder verschwinden: neu aufbauen, Fokus bleibt.
+            if (options.length !== before || filled !== !!e.target.value.trim()) render(i);
+            update();
+          },
+          onblur: () => {
+            // Ein geleertes Feld mitten in der Liste verschwindet beim Verlassen.
+            if (i < options.length - 1 && !options[i]?.trim() && options.length > 2) {
+              options.splice(i, 1);
+              normalize();
+              setTimeout(() => render(), 0);
+            }
+          },
+        });
+        const row = h(
+          'div',
+          { class: `poll-field${filled ? ' filled' : ''}` },
+          input,
+          filled ? h('button', { class: 'icon-btn', title: t('remove'), onclick: () => remove(i) }, icon('close')) : null,
+          filled
+            ? h(
+                'span',
+                {
+                  class: 'poll-grip',
+                  title: t('poll_reorder'),
+                  // Nur am Griff ziehbar – sonst ließe sich im Feld kein Text mehr mit der Maus markieren.
+                  onmousedown: () => row.setAttribute('draggable', 'true'),
+                  onmouseup: () => row.removeAttribute('draggable'),
+                },
+                icon('drag'),
+              )
+            : null,
+        );
+        // Beim Ziehen zählt die aktuelle Stelle der Zeile, nicht die beim Aufbauen.
+        const at = () => [...list.children].indexOf(row);
+        row.addEventListener('dragstart', (e) => {
+          dragFrom = at();
+          row.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+        });
+        row.addEventListener('dragend', () => {
+          dragFrom = -1;
+          render();
+        });
+        row.addEventListener('dragover', (e) => {
+          const to = at();
+          // Nur zwischen ausgefüllten Antworten; das leere Feld bleibt unten.
+          if (dragFrom < 0 || !options[to]?.trim()) return;
+          e.preventDefault();
+          if (to === dragFrom) return;
+          const [moved] = options.splice(dragFrom, 1);
+          options.splice(to, 0, moved);
+          // Zeilen nur umhängen statt neu bauen – sonst bricht der Browser das Ziehen ab.
+          const rows = [...list.children];
+          list.insertBefore(rows[dragFrom], to > dragFrom ? rows[to].nextSibling : rows[to]);
+          dragFrom = to;
+        });
+        // Ablegen fügt sonst Text ins Feld darunter ein.
+        row.addEventListener('drop', (e) => e.preventDefault());
+        return row;
+      }),
+    );
+    if (focus >= 0) {
+      const input = list.querySelectorAll('input')[focus];
+      input?.focus();
+      input?.setSelectionRange(input.value.length, input.value.length);
+    }
+    update();
+  }
+  question.oninput = update;
+  send.onclick = async () => {
     overlay.remove();
     try {
-      await api.rpc('poll', { chat, question: question.value.trim(), options: options.map((o) => o.trim()).filter(Boolean), multiple });
+      await api.rpc('poll', { chat, question: question.value.trim(), options: clean(), multiple: multi.checked });
     } catch (e) {
       toast(errorText(e));
     }

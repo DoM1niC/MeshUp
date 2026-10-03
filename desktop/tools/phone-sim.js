@@ -424,18 +424,54 @@ function demoHandler(calls = null, sos = null, files = null) {
     { id: 'cc33', title: 'Steven Burghardt', group: false, peerKey: 'c3'.repeat(32), avatarId: null, lastText: 'Lul. Nehm mit das ganze Ding', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 3 * 24 * 60 * min, unread: 0, muted: true, pinned: false, favorite: false, online: false, status: '', typing: false },
   ];
   const msg = (id, o) => ({ id, outgoing: false, sender: '', senderKey: '', kind: 0, text: '', time: now, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], ...o });
+  // Umfragen wie DesktopApi.pollJson/pollVoters: Antworten und wer was wann gewählt hat (Schlüssel → Auswahl).
+  const me = 'ab'.repeat(32);
+  const people = new Map([[me, { key: me, name: 'Anna', avatarId: null, mine: true }], ...GROUP_MEMBERS.map((m) => [m.key, { key: m.key, name: m.name, avatarId: null, mine: false }])]);
+  const polls = {
+    p1: {
+      question: 'Wann fahren wir los? 🚗',
+      multiple: true,
+      options: ['Freitag nach der Arbeit', 'Samstag ganz früh', 'Sonntag – dann aber mit dem großen Zelt, dem Gaskocher und allem, was dazugehört'],
+      votes: new Map([
+        [GROUP_MEMBERS[0].key, { choices: [0], at: now - 20 * min }],
+        [GROUP_MEMBERS[1].key, { choices: [0, 2], at: now - 4 * min }],
+        [GROUP_MEMBERS[2].key, { choices: [1], at: now - 20000 }],
+      ]),
+    },
+    p2: {
+      question: 'Pizza oder Pasta heute Abend?',
+      multiple: false,
+      options: ['Pizza 🍕', 'Pasta 🍝'],
+      votes: new Map([[me, { choices: [0], at: now - 40 * min }], [GROUP_MEMBERS[2].key, { choices: [0], at: now - 41 * min }]]),
+    },
+  };
+  const voted = (p) => [...p.votes].filter(([, v]) => v.choices.length).sort((a, b) => b[1].at - a[1].at);
+  const pollJson = (p) => ({
+    multiple: p.multiple,
+    voters: voted(p).length,
+    options: p.options.map((text, i) => {
+      const by = voted(p).filter(([, v]) => v.choices.includes(i));
+      return { text, count: by.length, mine: by.some(([k]) => k === me), recent: by.slice(0, 3).map(([k]) => people.get(k)) };
+    }),
+  });
+  const pollOf = (id) => {
+    if (!polls[id]) throw new Error('Umfrage nicht gefunden');
+    return polls[id];
+  };
   const messages = {
     g1: [
       msg('s1', { system: true, kind: 2, text: 'Lucas hat die Gruppe „Schweden 2026“ erstellt', time: now - 2 * 24 * 60 * min }),
       msg('m1', { sender: 'Steven Burghardt', senderKey: 'cc33', text: 'Geil', time: now - 2 * 24 * 60 * min + min }),
       msg('m2', { sender: 'Tom Kälkert', senderKey: 'dd44', text: 'Wer bringt das Zelt mit? Packliste: https://3dns.eu/packliste', time: now - 30 * min }),
       msg('m3', { outgoing: true, sender: 'Du', text: 'Ich! Und den Gaskocher 🔥', time: now - 28 * min, reactions: [{ emoji: '👍', count: 2, mine: false }] }),
+      msg('p1', { sender: 'Tom Kälkert', senderKey: 'dd44', kind: 7, text: polls.p1.question, time: now - 25 * min }),
       msg('m4', { sender: 'Steven Burghardt', senderKey: 'cc33', text: 'Lul. Nehm mit das ganze Ding', time: now - 6 * min, reply: { sender: 'Du', text: 'Ich! Und den Gaskocher 🔥' } }),
       msg('m5', { sender: 'Tom Kälkert', senderKey: 'dd44', text: '😅', time: now - 3 * min }),
     ],
     aa11: [
       msg('a1', { sender: 'Lucas Brandt', senderKey: 'aa11', text: 'Hast du die neue Version schon?', time: now - 50 * min }),
       msg('a2', { outgoing: true, sender: 'Du', text: 'Ja, läuft super. Am Computer jetzt auch 😎', time: now - 45 * min }),
+      msg('p2', { outgoing: true, sender: 'Du', kind: 7, text: polls.p2.question, time: now - 44 * min }),
       msg('a3', { outgoing: true, sender: 'Du', text: 'Bis morgen!', time: now - 42 * min }),
       msg('a4', { sender: 'Lucas Brandt', senderKey: 'aa11', kind: 3, voice: { ms: 4200, waveform: null, played: true, radio: true }, time: now - 41 * min }),
     ],
@@ -462,8 +498,27 @@ function demoHandler(calls = null, sos = null, files = null) {
       case 'chats':
         return { chats };
       case 'open':
-      case 'more':
-        return { chat: req.chat, messages: req.t === 'open' ? (messages[req.chat] || []).map(fresh) : [] };
+      case 'more': {
+        const list = req.t === 'open' ? messages[req.chat] || [] : [];
+        return { chat: req.chat, messages: list.map((m) => fresh(polls[m.id] ? { ...m, poll: pollJson(polls[m.id]) } : m)) };
+      }
+      case 'poll': {
+        const id = `p${Date.now()}`;
+        polls[id] = { question: req.question, multiple: !!req.multiple, options: req.options, votes: new Map() };
+        (messages[req.chat] ||= []).push(msg(id, { outgoing: true, sender: 'Du', kind: 7, text: req.question, time: Date.now(), status: 1 }));
+        return { messageId: id };
+      }
+      case 'vote':
+        pollOf(req.message).votes.set(me, { choices: (req.choices || []).map(Number), at: Date.now() });
+        return {};
+      case 'votes': {
+        const p = pollOf(req.message);
+        return {
+          question: p.question,
+          multiple: p.multiple,
+          options: p.options.map((text, i) => ({ text, voters: voted(p).filter(([, v]) => v.choices.includes(i)).map(([k, v]) => ({ ...people.get(k), at: v.at })) })),
+        };
+      }
       case 'send': {
         const list = (messages[req.chat] ||= []);
         list.push(msg(`x${Date.now()}`, { outgoing: true, sender: 'Du', text: req.text, time: Date.now(), status: 1 }));
