@@ -303,6 +303,9 @@ data class BubbleActions(
     val onFileOpen: () -> Unit = {},
     /** Download starten bzw. anhalten. */
     val onFileToggle: () -> Unit = {},
+    /** Tondatei: in „Musik“ speichern bzw. mit einer anderen App öffnen (AudioBubble.kt). */
+    val onFileSave: () -> Unit = {},
+    val onFileOpenWith: () -> Unit = {},
     /** Linkvorschau antippen. */
     val onLink: (String) -> Unit = {},
     /** Standort antippen (Karte öffnen). */
@@ -1297,7 +1300,7 @@ private fun speedLabel(speed: Float) = when (speed) {
 
 /** Fortschrittstext: „34 % · 2,1 MB/s" oder Wartehinweis. */
 @Composable
-private fun transferText(file: FileStatus, transfer: TransferInfo?): String {
+internal fun transferText(file: FileStatus, transfer: TransferInfo?): String {
     val percent = file.haveCount * 100 / file.chunkCount.coerceAtLeast(1)
     return when {
         transfer != null && transfer.peers > 0 && transfer.bytesPerSecond > 0 ->
@@ -1309,6 +1312,11 @@ private fun transferText(file: FileStatus, transfer: TransferInfo?): String {
 
 @Composable
 private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?, actions: BubbleActions) {
+    // Musik und andere Tondateien: eigene Blase mit Player.
+    if (file != null && rememberIsAudioFile(file)) {
+        AudioFileContent(row, file, transfer, actions)
+        return
+    }
     val m = row.message
     val colors = MeshTheme.chat
     val mime = file?.mime ?: ""

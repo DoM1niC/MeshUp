@@ -676,6 +676,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
      */
     fun startRecording(onLimit: () -> Unit, onNearLimit: (secondsLeft: Int, limitMs: Int) -> Unit = { _, _ -> }): Boolean {
         c.voicePlayer.stop()
+        // Laufende Musik käme sonst über den Lautsprecher mit in die Aufnahme.
+        c.musicPlayer.pause()
         val anonymous = conversation.value?.selfKey != null
         val limit = eu.threedns.meshup.audio.VoiceLimits.recordingLimitMs(anonymous)
         val started = c.voiceRecorder.start(viewModelScope, onLimit, limit, eu.threedns.meshup.audio.VoiceLimits.recordingLimitBytes(anonymous))
@@ -742,20 +744,27 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     val isRecording: Boolean get() = c.voiceRecorder.isRecording
 
-    fun togglePlay(row: MessageRow) {
+    /** Sprachnachricht bzw. Tondatei abspielen oder anhalten; liefert einen Hinweis, wenn das nicht geht. */
+    fun togglePlay(row: MessageRow): String? {
         val m = row.message
-        val path = m.mediaPath ?: return
+        if (m.kind == MessageKind.FILE) return playMusic(row, null)
+        val path = m.mediaPath ?: return null
         c.voicePlayer.onCompleted = { finished -> playNextAfter(finished) }
         c.voicePlayer.toggle(m.id, path, m.mediaDuration)
+        return null
     }
 
-    fun seek(row: MessageRow, fraction: Float) {
+    fun seek(row: MessageRow, fraction: Float): String? {
         val m = row.message
-        val path = m.mediaPath ?: return
+        if (m.kind == MessageKind.FILE) return playMusic(row, fraction)
+        val path = m.mediaPath ?: return null
         c.voicePlayer.seek(m.id, fraction, path, m.mediaDuration)
+        return null
     }
 
-    fun cycleSpeed() = c.voicePlayer.cycleSpeed()
+    fun cycleSpeed(row: MessageRow? = null) {
+        if (row?.message?.kind == MessageKind.FILE) c.musicPlayer.cycleSpeed() else c.voicePlayer.cycleSpeed()
+    }
 
     /** Wie bei WhatsApp: direkt folgende, ungehörte Sprachnachrichten automatisch abspielen. */
     private fun playNextAfter(messageId: String) {
@@ -767,6 +776,28 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         if (next.kind == MessageKind.VOICE && !next.viewOnce && !next.played && !next.outgoing && next.mediaPath != null) {
             c.voicePlayer.toggle(next.id, next.mediaPath, next.mediaDuration)
         }
+    }
+
+    // ---------------------------------------------------------------- Musik (Tondateien)
+
+    /**
+     * Tondatei abspielen, anhalten bzw. an [fraction] spulen – auch, während sie noch lädt (der Player zieht die nötigen
+     * Blöcke vor). In anonymen Gruppen gibt es keine Dateien zum Laden.
+     */
+    private fun playMusic(row: MessageRow, fraction: Float?): String? {
+        val m = row.message
+        val fileId = m.fileId ?: return null
+        val f = files.value[fileId]
+        if (f != null && !f.complete && !f.own && isAnonymous) return Strings.get(R.string.chat_anonymous_files)
+        val hint = c.audioTags.cached(fileId)?.durationMs?.takeIf { it > 0 } ?: m.mediaDuration
+        if (fraction == null) c.musicPlayer.toggle(m.id, fileId, f?.name, hint) else c.musicPlayer.seek(m.id, fileId, f?.name, fraction, hint)
+        return null
+    }
+
+    /** Vorschau im Sendedialog: Tags, Name, Größe und Typ der gewählten Tondatei. */
+    suspend fun audioPreview(uri: Uri): AudioPreview = withContext(Dispatchers.IO) {
+        val name = c.compressor.nameOf(uri) ?: uri.lastPathSegment.orEmpty()
+        AudioPreview(name, c.compressor.mimeOf(uri), c.compressor.sizeOf(uri), c.compressor.probeAudio(uri))
     }
 
     // ---------------------------------------------------------------- Tippen

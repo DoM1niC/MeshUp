@@ -526,6 +526,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.sendDocument(uri) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
     }
+    // „Audio“: erst der Sendedialog mit Titel und Dauer, dann als Datei-Nachricht.
+    var audioToSend by remember { mutableStateOf<Uri?>(null) }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) audioToSend = uri }
 
     fun openUrl(url: String) {
         runCatching {
@@ -669,6 +672,34 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         }
     }
 
+    /** Tondatei mit einer anderen App öffnen – Auswahl wie beim Teilen. */
+    fun openAudioWith(fileId: String, f: eu.threedns.meshup.data.db.FileStatus?) {
+        f ?: return
+        scope.launch {
+            runCatching {
+                val uri = vm.shareableUri(fileId)
+                val type = if (eu.threedns.meshup.audio.AudioFiles.isVague(f.mime)) eu.threedns.meshup.audio.AudioFiles.extensionMime(f.name) ?: "audio/*" else f.mime
+                val view = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                    .setDataAndType(uri, type)
+                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.startActivity(android.content.Intent.createChooser(view, Strings.get(R.string.music_open_with_title)))
+            }.onFailure { snackbar.showSnackbar(Strings.get(R.string.music_no_player)) }
+        }
+    }
+
+    // Musik ließ sich nicht abspielen: Bescheid geben, bei fremdem Format gleich „Öffnen mit …“ anbieten.
+    LaunchedEffect(Unit) {
+        container.musicPlayer.errors.collect { e ->
+            if (messages.none { it.message.id == e.messageId }) return@collect
+            val result = snackbar.showSnackbar(
+                if (e.unsupported) Strings.get(R.string.music_unsupported) else Strings.get(R.string.music_failed, e.code),
+                actionLabel = Strings.get(R.string.music_open_with).takeIf { fileStates[e.fileId]?.let { it.complete || it.own } == true },
+                withDismissAction = true,
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) openAudioWith(e.fileId, fileStates[e.fileId])
+        }
+    }
+
     val you = stringResource(R.string.chat_you)
     fun nameFor(row: MessageRow): String =
         if (row.message.outgoing) you else row.senderName ?: header.title
@@ -748,7 +779,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         // Teilen nach außen (Android-Teilen-Menü) – nur, wenn alles Ausgewählte teilbar ist.
                         val shareable = selected.isNotEmpty() &&
                             selected.all { r -> eu.threedns.meshup.share.canShare(r.message, r.message.fileId?.let { fileStates[it] }) }
-                        if (savable.isNotEmpty() || info || editable || pinnable || shareable || closable) {
+                        // Eine fertige Tondatei: „Öffnen mit …“ (externer Player).
+                        val audioFile = selected.singleOrNull()?.message
+                            ?.takeIf { it.kind == MessageKind.FILE && !it.deleted && !eu.threedns.meshup.data.ChatRepository.isViewOnce(it) }
+                            ?.fileId?.takeIf { id -> fileStates[id]?.let { (it.complete || it.own) && eu.threedns.meshup.audio.AudioFiles.isAudio(it.mime, it.name) } == true }
+                        if (savable.isNotEmpty() || info || editable || pinnable || shareable || closable || audioFile != null) {
                             Box {
                                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
@@ -797,6 +832,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 selectionMenu = false
                                                 selection = emptySet()
                                                 scope.launch { snackbar.showSnackbar(vm.saveMedia(savable.map { it.message.id })) }
+                                            },
+                                        )
+                                    }
+                                    if (audioFile != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.music_open_with)) },
+                                            onClick = {
+                                                selectionMenu = false
+                                                selection = emptySet()
+                                                openAudioWith(audioFile, fileStates[audioFile])
                                             },
                                         )
                                     }
@@ -1119,9 +1164,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 }
                                             },
                                             onQuote = { m.replyToId?.let { id -> scope.launch { scrollTo(id, flash = true) } } },
-                                            onTogglePlay = { vm.togglePlay(row) },
-                                            onSeek = { vm.seek(row, it) },
-                                            onSpeed = { vm.cycleSpeed() },
+                                            onTogglePlay = { vm.togglePlay(row)?.let { msg -> scope.launch { snackbar.showSnackbar(msg) } } },
+                                            onSeek = { f -> vm.seek(row, f)?.let { msg -> scope.launch { snackbar.showSnackbar(msg) } } },
+                                            onSpeed = { vm.cycleSpeed(row) },
                                             // Beim Album alle fehlgeschlagenen Teile, nicht nur den ersten.
                                             onFailed = {
                                                 if (selection.isNotEmpty()) {
@@ -1152,6 +1197,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                     else -> vm.download(id)
                                                 }
                                             },
+                                            onFileSave = {
+                                                if (selection.isNotEmpty()) toggle() else m.fileId?.let { id -> scope.launch { snackbar.showSnackbar(vm.saveFile(id)) } }
+                                            },
+                                            onFileOpenWith = { if (selection.isNotEmpty()) toggle() else m.fileId?.let { id -> openAudioWith(id, fileStates[id]) } },
                                             onLink = { url -> if (selection.isEmpty()) openUrl(url) },
                                             onLocation = {
                                                 if (selection.isNotEmpty()) {
@@ -1530,7 +1579,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     )
                 },
                 AttachOption(stringResource(R.string.chat_attach_audio), AttachIcons.Audio, AttachColors.Audio, enabled = !anonymous) {
-                    document.launch(arrayOf("audio/*"))
+                    audioPicker.launch(arrayOf("audio/*"))
                 },
                 AttachOption(stringResource(R.string.chat_location), AttachIcons.Location, AttachColors.Location) {
                     nav.open(SendLocation(conversationId))
@@ -1560,6 +1609,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 shareForRequest(id, ms)
             },
             onDismiss = { shareRequestFor = null },
+        )
+    }
+
+    audioToSend?.let { uri ->
+        AudioSendDialog(
+            uri = uri,
+            chatTitle = header.title,
+            load = vm::audioPreview,
+            onSend = {
+                audioToSend = null
+                vm.sendDocument(uri) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+            },
+            onDismiss = { audioToSend = null },
         )
     }
 
