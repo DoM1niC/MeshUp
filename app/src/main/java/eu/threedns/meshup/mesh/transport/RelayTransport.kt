@@ -22,6 +22,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -109,6 +110,17 @@ class RelayTransport(
     val nodeSessions: StateFlow<Map<String, NodeSession>> = _nodeSessions.asStateFlow()
     private val sessionIds = AtomicLong(0)
     private val directoryLinks = ConcurrentHashMap<String, DirectoryLink>()
+
+    /** Tunnel, um die von außen gebeten wird ([connectTo]). */
+    private val requests = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /**
+     * Tunnel zu [key] anfragen, ohne dass er beobachtet wird oder etwas für ihn wartet – für die Kopplung eines neuen
+     * Geräts (Mehrgeräte), das noch niemand kennt. Ohne verbundenen Node geht die Bitte verloren; der Aufrufer wiederholt.
+     */
+    fun connectTo(key: String) {
+        requests.tryEmit(key)
+    }
 
     /**
      * Anfrage ans Verzeichnis von [node] (dir-register, dir-remove, dir-lookup). Liefert die Antwort
@@ -287,6 +299,7 @@ class RelayTransport(
             }
         }
 
+        launch { requests.collect { requestTunnel(it, CALL_TUNNEL_RETRY_MS) } }
         launch {
             watchKeys.collect { keys ->
                 link.send(obj("t" to "watch", "keys" to JsonArray(keys.filter { it != myKey }.take(MAX_WATCH).map { JsonPrimitive(it) })))

@@ -48,6 +48,15 @@ object FrameType {
 
     /** Die signierte Geräteliste ([eu.threedns.meshup.mesh.protocol.SignedDeviceList]) – nur an Kontakte. */
     const val DEVICES = 0x23
+
+    /**
+     * Mehrgeräte Phase 2: Kopplung eines neuen Geräts – Steuernachricht ([eu.threedns.meshup.devices.PairMessage]).
+     * Ältere Versionen ignorieren diesen und [PAIR_DATA].
+     */
+    const val PAIR = 0x24
+
+    /** Kopplung: ein Stück der Kopplungsdatei, `u64 Offset | Bytes` (siehe devices.PairProtocol). */
+    const val PAIR_DATA = 0x25
     const val TYPING = 0x30
     const val PRESENCE = 0x31
     const val CALL_SIGNAL = 0x40

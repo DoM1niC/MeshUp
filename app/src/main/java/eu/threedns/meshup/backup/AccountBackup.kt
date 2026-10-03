@@ -10,6 +10,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.IdentityStore
 import eu.threedns.meshup.data.db.DB_VERSION
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.util.Strings
@@ -57,15 +58,15 @@ import kotlin.coroutines.coroutineContext
 object AccountBackup {
     /** Archivformat (Inhalt des Containers). */
     const val FORMAT = 2
-    private const val DB_NAME = "meshup.db"
+    internal const val DB_NAME = "meshup.db"
     private const val DATASTORE = "datastore/settings.preferences_pb"
     const val EXTENSION = BackupNames.EXTENSION
 
     private const val TAG = "AccountBackup"
-    private const val BUFFER = 64 * 1024
+    internal const val BUFFER = 64 * 1024
 
     /** Puffer zur Backup-Datei: wenige große Zugriffe – über SAF/FUSE kostet jeder einzelne. */
-    private const val IO_BUFFER = 1024 * 1024
+    internal const val IO_BUFFER = 1024 * 1024
 
     /** Immer dabei (klein): Profilbilder, Banner und Chat-Hintergrund. */
     private val PROFILE_DIRS = listOf("avatars", "banners", "wallpaper")
@@ -73,7 +74,7 @@ object AccountBackup {
     /** Mit Medien: Fotos, Sprachnachrichten, große Dateien und Videos. */
     private val MEDIA_DIRS = listOf("media", "voice", "files")
 
-    private val json = Json { ignoreUnknownKeys = true }
+    internal val json = Json { ignoreUnknownKeys = true }
 
     @Serializable
     data class Manifest(
@@ -252,7 +253,7 @@ object AccountBackup {
      * `VACUUM INTO`: eine kompakte Datei ohne WAL, Schreiber warten nicht. Android 10: unter einer
      * Schreibsperre Datei samt WAL kopieren; andere Schreiber warten so lange, Lesen geht weiter.
      */
-    private fun snapshotDatabase(context: Context, target: File): List<File> {
+    internal fun snapshotDatabase(context: Context, target: File): List<File> {
         val dbFile = context.getDatabasePath(DB_NAME)
         val copy = File(target, DB_NAME)
         // Mit WAL öffnen wie Room – sonst versucht Android, den Journal-Modus umzustellen.
@@ -277,14 +278,14 @@ object AccountBackup {
         }
     }
 
-    private fun ZipOutputStream.putEntry(name: String, bytes: ByteArray) {
+    internal fun ZipOutputStream.putEntry(name: String, bytes: ByteArray) {
         putNextEntry(ZipEntry(name))
         write(bytes)
         closeEntry()
     }
 
     /** Eine Datei, die inzwischen gelöscht wurde (z. B. Nachricht weg), wird übersprungen. */
-    private suspend fun ZipOutputStream.putFile(name: String, file: File, count: (Int) -> Unit) {
+    internal suspend fun ZipOutputStream.putFile(name: String, file: File, count: (Int) -> Unit) {
         val input = try {
             file.inputStream()
         } catch (e: IOException) {
@@ -313,22 +314,37 @@ object AccountBackup {
     // ---------------------------------------------------------------- Wiederherstellen
 
     /** Ordner fürs Wiederherstellen; neben den App-Daten, damit der Tausch nur umbenennt. */
-    private fun restoreDir(context: Context) = File(context.dataDir, "restore")
+    internal fun restoreDir(context: Context) = File(context.dataDir, "restore")
 
     /** Ordner der alten Kontoübertragung (bis Oktober 2026). */
     private fun legacyStaging(context: Context) = File(context.dataDir, "import_staging")
 
-    /** Was beim Wiederherstellen ersetzt wird: Pfad im Bereitstellungsordner → Ziel. */
-    private fun items(context: Context): List<Pair<String, File>> {
+    /** Mehrgeräte: Dateien, die nur ein Zweitgerät hat (Geräteschlüssel; Liste und Einstellungen bis zum ersten Start). */
+    private val PAIR_FILES = listOf(IdentityStore.DEVICE_FILE, PAIR_LIST_FILE, PAIR_SETTINGS_FILE)
+
+    /**
+     * Was beim Wiederherstellen ersetzt wird: Pfad im Bereitstellungsordner → Ziel. Was nicht bereitgestellt ist, fällt
+     * weg – ein wiederhergestelltes Konto hat so nie den Geräteschlüssel eines früheren Zweitgeräts. Beim Koppeln
+     * ([pair]) nur Datenbank, Bilder und die Dateien des Zweitgeräts: Einstellungen, Hintergrund und Medien bleiben,
+     * identity.bin fällt weg (das Gerät läuft danach mit device.bin).
+     */
+    private fun items(context: Context, pair: Boolean = false): List<Pair<String, File>> {
         val db = context.getDatabasePath(DB_NAME)
         val files = context.filesDir
-        return listOf("", "-wal", "-shm", "-journal").map { "databases/$DB_NAME$it" to File(db.path + it) } +
-            listOf(
-                "files/identity.bin" to File(files, "identity.bin"),
-                "files/$DATASTORE" to File(files, DATASTORE),
-            ) +
-            (PROFILE_DIRS + MEDIA_DIRS).map { "files/$it" to File(files, it) }
+        val dbFiles = listOf("", "-wal", "-shm", "-journal").map { "databases/$DB_NAME$it" to File(db.path + it) }
+        val keys = (listOf(IdentityStore.IDENTITY_FILE) + PAIR_FILES).map { "files/$it" to File(files, it) }
+        if (pair) return dbFiles + keys + PAIR_DIRS.map { "files/$it" to File(files, it) }
+        return dbFiles + keys + ("files/$DATASTORE" to File(files, DATASTORE)) + (PROFILE_DIRS + MEDIA_DIRS).map { "files/$it" to File(files, it) }
     }
+
+    /** Beim Koppeln ersetzt: Profil- und Gruppenbilder sowie Vorschaubilder der Nachrichten. */
+    private val PAIR_DIRS = listOf("avatars", "banners", "media")
+
+    /** Zweitgerät, bis zum ersten Start nach dem Koppeln: die neue Liste mit diesem Gerät (siehe devices.PairingArchive). */
+    const val PAIR_LIST_FILE = "device_list.pending"
+
+    /** Ebenso: Konto-Einstellungen des Hauptgeräts (data.AccountSettings als JSON). */
+    const val PAIR_SETTINGS_FILE = "pair_settings.json"
 
     /**
      * Entschlüsselt die Datei und bereitet alles für dieses Gerät vor. Danach muss die App neu
@@ -407,7 +423,7 @@ object AccountBackup {
             }
         }
 
-    private fun checkManifest(context: Context, m: Manifest) {
+    internal fun checkManifest(context: Context, m: Manifest) {
         if (m.format > FORMAT) throw BackupException(BackupException.Reason.NEWER_VERSION, Strings.get(R.string.data_backup_newer_version))
         if (m.dbVersion > DB_VERSION) throw BackupException(BackupException.Reason.NEWER_DATABASE, Strings.get(R.string.data_backup_newer_version_update))
         // Ausgepackt liegt alles einmal zusätzlich auf dem Gerät, bis der Tausch erledigt ist.
@@ -421,7 +437,7 @@ object AccountBackup {
     private fun incomplete(text: Int) = BackupException(BackupException.Reason.INCOMPLETE, Strings.get(text))
 
     /** Ziel im Bereitstellungsordner – nie außerhalb (Zip-Slip). */
-    private fun target(root: File, relative: String): File {
+    internal fun target(root: File, relative: String): File {
         val parts = relative.split('/')
         if (relative.startsWith("/") || '\\' in relative || parts.any { it.isEmpty() || it == "." || it == ".." }) {
             throw BackupException(BackupException.Reason.CORRUPT, Strings.get(R.string.data_backup_invalid_entry, relative))
@@ -433,7 +449,7 @@ object AccountBackup {
         return file
     }
 
-    private fun ZipInputStream.extract(target: File, onBytes: (Int) -> Unit): Long {
+    internal fun ZipInputStream.extract(target: File, onBytes: (Int) -> Unit): Long {
         target.parentFile?.mkdirs()
         var total = 0L
         target.outputStream().use { out ->
@@ -466,7 +482,7 @@ object AccountBackup {
      * auf diesen App-Ordner, und was nicht im Backup steckt (ohne Medien bzw. ohne Videos), als
      * fehlend markiert statt toter Pfade. Ein mitgeliefertes WAL ist nach dem Schließen eingearbeitet.
      */
-    private fun prepareDatabase(context: Context, dbFile: File, m: Manifest, sealedPseudonyms: List<Pair<String, ByteArray>>, stagedFiles: File) {
+    internal fun prepareDatabase(context: Context, dbFile: File, m: Manifest, sealedPseudonyms: List<Pair<String, ByteArray>>, stagedFiles: File) {
         val sql = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
             sql.beginTransaction()
@@ -537,7 +553,7 @@ object AccountBackup {
         val staged = File(base, "staged")
         val old = File(base, "old")
         val state = File(base, "STATE")
-        val items = items(context)
+        val items = items(context, pair = manifest?.mode == MODE_PAIR)
         try {
             if (state.takeIf { it.exists() }?.readText() != "IN") {
                 for ((path, target) in items) {
@@ -583,7 +599,7 @@ object AccountBackup {
         source.deleteRecursively()
     }
 
-    private fun writeAtomically(file: File, text: String) {
+    internal fun writeAtomically(file: File, text: String) {
         val tmp = File(file.path + ".tmp")
         FileOutputStream(tmp).use {
             it.write(text.toByteArray())
@@ -593,6 +609,9 @@ object AccountBackup {
     }
 
     const val RESTORED_FLAG = "restored.flag"
+
+    /** Manifest im Bereitstellungsordner: Daten vom Hauptgerät beim Koppeln (nur [items] dafür). */
+    const val MODE_PAIR = "pair"
 
     /** Gerade wiederhergestellt? Dann fehlen auf diesem Gerät noch die Berechtigungen. */
     fun needsPermissions(context: Context) = File(context.filesDir, RESTORED_FLAG).exists()

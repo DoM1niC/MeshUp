@@ -75,6 +75,9 @@ class AppContainer(val app: Application) {
     val db: AppDatabase = AppDatabase.create(app)
     val settings = SettingsRepository(app, appScope)
 
+    /** Mehrgeräte: Namen und „zuletzt aktiv“ der eigenen Geräte (nur hier; die Liste nennt keine Namen). */
+    val ownDeviceNotes = eu.threedns.meshup.devices.OwnDeviceNotes(settings)
+
     /** App-Sperre (Sperrbildschirm in MainActivity). */
     val appLock = eu.threedns.meshup.lock.AppLock(settings.settings, appScope, android.os.SystemClock::elapsedRealtime) {
         eu.threedns.meshup.lock.LockPrompt.deviceSecure(app)
@@ -174,6 +177,15 @@ class AppContainer(val app: Application) {
         networkChanges = defaultNetworkChanges(app),
     )
 
+    /**
+     * Mehrgeräte: ein neues Gerät mit diesem Konto koppeln (Hauptgerät) bzw. dieses Gerät mit einem bestehenden Konto
+     * verknüpfen (Einrichtung); dazu Abmelden eines Zweitgeräts.
+     */
+    val pairing = eu.threedns.meshup.devices.PairingManager(this)
+
+    /** Mehrgeräte: geänderte eigene Geräteliste sofort an Kontakte, Gruppenmitglieder und eigene Geräte. */
+    private val deviceListDistribution = eu.threedns.meshup.devices.DeviceListDistribution(deviceLists, db, outbox, { engineRef }, appScope)
+
     /** Freiwilliges Verzeichnis der Mesh-Nodes: über Telefonnummer/E-Mail finden und gefunden werden. */
     val discovery = eu.threedns.meshup.discovery.Discovery(app, settings, relay, repository, appScope, mayRegister = local.isPrimary)
 
@@ -215,6 +227,17 @@ class AppContainer(val app: Application) {
             // Geräte vor dem ersten Verbindungsaufbau zuordnen können; das Hello nennt die eigene Liste.
             deviceLists.load()
             deviceLists.ensureOwn()
+            // Erster Start nach dem Koppeln: neue Liste mit diesem Gerät und die Konto-Einstellungen des Hauptgeräts.
+            eu.threedns.meshup.devices.PairingArchive.applyPending(this@AppContainer, ownDeviceNotes)
+        }
+        engine.pairing = pairing
+        deviceLists.onOwnListChanged = deviceListDistribution::publish
+        // Verknüpfte Geräte: „zuletzt aktiv“ der eigenen Geräte, solange sie verbunden sind.
+        appScope.launch {
+            engine.peers.collect { peers ->
+                peers.filter { it.key != local.deviceId && deviceLists.isOwnDevice(it.key) }
+                    .forEach { ownDeviceNotes.touch(it.key, System.currentTimeMillis()) }
+            }
         }
         engine.registerTransport(tcp)
         engine.registerTransport(ble)

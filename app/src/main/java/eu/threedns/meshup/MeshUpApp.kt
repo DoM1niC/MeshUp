@@ -20,7 +20,9 @@ class MeshUpApp : Application() {
         // Nur der Hauptprozess: RestartActivity läuft in „:restart“, braucht weder Datenbank noch
         // Engine und darf ein vorbereitetes Konto nicht übernehmen, solange der alte Prozess noch lebt.
         if (getProcessName() != packageName) return
-        // Ein vorbereitetes Konto (Backup oder Umzug von einem anderen Gerät) übernehmen, bevor
+        // Abgemeldetes oder entferntes Zweitgerät (Mehrgeräte): alle Kontodaten weg, dann neue Einrichtung.
+        eu.threedns.meshup.devices.AccountReset.applyPending(this)
+        // Ein vorbereitetes Konto (Backup, Umzug von einem anderen Gerät oder Kopplung) übernehmen, bevor
         // irgendetwas die Datenbank, die Einstellungen oder den Schlüssel öffnet.
         val movedFrom = runCatching { AccountBackup.applyPending(this) }
             .onFailure { android.util.Log.e("MeshUp", "Konto-Import fehlgeschlagen", it) }

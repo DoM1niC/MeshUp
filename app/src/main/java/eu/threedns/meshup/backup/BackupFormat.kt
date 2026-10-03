@@ -80,6 +80,12 @@ object BackupFormat {
         }
     }
 
+    /**
+     * Mehrgeräte: Empfänger ist ein Geräteschlüssel statt eines Passworts (Kopplung, devices.PairingArchive). Salz und
+     * Kosten stehen nur der Form halber im Kopf; geöffnet wird mit [Sealed.decryptWith] und dem privaten Schlüssel.
+     */
+    fun recipientForKey(publicKey: ByteArray): BackupRecipient = BackupRecipient(publicKey, ByteArray(16), KdfParams.DEFAULT)
+
     /** Neuer Backup-Schlüssel zu einem Passwort, mit frischem Salz. */
     fun recipientFor(password: CharArray, kdf: KdfParams = KdfParams.DEFAULT, salt: ByteArray = Crypto.randomBytes(16)): BackupRecipient {
         val keys = deriveKeyPair(password, salt, kdf)
@@ -167,15 +173,36 @@ object BackupFormat {
                 key.fill(0)
                 return Reader(source, cipher, chunkSize, strict = false)
             }
+            val keys = deriveKeyPair(password, salt, kdf)
+            return try {
+                openWith(keys)
+            } finally {
+                keys.privateKey.fill(0)
+            }
+        }
+
+        /**
+         * Mehrgeräte: mit dem privaten Schlüssel des Empfängers öffnen statt mit einem Passwort – die Kopplungsdatei ist
+         * an den Geräteschlüssel des neuen Geräts verschlüsselt ([recipientForKey]). Nur Version 2; ein falscher
+         * Schlüssel fällt wie ein falsches Passwort am Kopf-MAC auf.
+         */
+        fun decryptWith(privateKey: ByteArray): InputStream {
+            if (version != 2) throw BackupException(BackupException.Reason.INVALID)
+            val keys = KeyPair.fromPrivate(privateKey)
+            return try {
+                openWith(keys)
+            } finally {
+                keys.privateKey.fill(0)
+            }
+        }
+
+        private fun openWith(keys: KeyPair): InputStream {
             val eph = checkNotNull(ephemeral)
             val head = checkNotNull(header)
-            val keys = deriveKeyPair(password, salt, kdf)
             val (headerKey, dataKey) = try {
                 fileKeys(Crypto.dh(keys.privateKey, eph), eph, keys.publicKey)
             } catch (e: CryptoException) {
                 throw BackupException(BackupException.Reason.INVALID, cause = e)
-            } finally {
-                keys.privateKey.fill(0)
             }
             val expected = Crypto.hmacSha256(headerKey, head.copyOf(MAC_OFFSET))
             headerKey.fill(0)

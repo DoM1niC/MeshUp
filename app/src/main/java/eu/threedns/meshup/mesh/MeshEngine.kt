@@ -135,6 +135,12 @@ interface DeviceListHandler {
     fun onDevicesFrame(peerKey: String, type: Int, body: ByteArray)
 }
 
+/** Mehrgeräte: Kopplung eines neuen Geräts über eine direkte Verbindung (FrameType.PAIR und PAIR_DATA). */
+interface PairingHandler {
+    /** Ein Kopplungs-Frame von [peerKey]; kommt im Netzwerk-Thread und darf nicht blockieren. */
+    fun onPairFrame(peerKey: String, type: Int, body: ByteArray)
+}
+
 /** Notrufe, die von Gerät zu Gerät weitergereicht werden (FrameType.SOS). */
 interface SosHandler {
     /** Ein Notruf-Frame von [peerKey]; kommt im Netzwerk-Thread. */
@@ -237,6 +243,9 @@ class MeshEngine(
 
     @Volatile
     var devices: DeviceListHandler? = null
+
+    @Volatile
+    var pairing: PairingHandler? = null
     private var housekeeping: Job? = null
 
     @Volatile
@@ -804,6 +813,7 @@ class MeshEngine(
             FrameType.RADIO_AUDIO -> radio?.onRadioAudio(s.key, frame.body)
             FrameType.SOS -> sos?.onSosFrame(s.key, s.kind, frame.body)
             FrameType.DEVICES_REQUEST, FrameType.DEVICES -> devices?.onDevicesFrame(s.key, frame.type, frame.body)
+            FrameType.PAIR, FrameType.PAIR_DATA -> pairing?.onPairFrame(s.key, frame.type, frame.body)
             FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
                 files?.onFileFrame(s.key, frame.type, frame.body)
             else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
@@ -1053,6 +1063,13 @@ class MeshEngine(
     /** Gerätelisten-Frame an die beste Verbindung zu [peerKey]. */
     fun sendDevicesFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
         val s = bestSession(peerKey) ?: return false
+        s.send(type, body)
+        return true
+    }
+
+    /** Kopplungs-Frame an die beste Verbindung zu [peerKey]. */
+    fun sendPairFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
+        val s = bestSession(peerKey)?.takeIf { it.usable } ?: return false
         s.send(type, body)
         return true
     }
