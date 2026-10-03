@@ -67,6 +67,10 @@ class IncomingHandler(
     private val messages = db.messages()
     private val receipts = db.receipts()
     private val myKey get() = repo.myKey
+    private val local get() = repo.identities.local
+
+    /** Mehrgeräte Phase 3: Abgleich mit den eigenen anderen Geräten und Weiterreichen im Auftrag eines Zweitgeräts. */
+    private val ownSync = OwnSync(db, repo, media, outbox, notifier, transfers, devices, groupUpdate = { onGroupUpdate(myKey, it, myKey, own = true) })
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
     private val routes = RouteReports.via(outbox)
@@ -91,7 +95,7 @@ class IncomingHandler(
             bannerHash = if (photoShared) p.bannerHash?.hexToBytes() else null,
             relay = settings.settings.value.relayEnabled,
             devices = devices.ownVersion(),
-            features = Hello.FEATURE_DEVICE_LISTS or Hello.FEATURE_MULTI_DEVICE,
+            features = Hello.FEATURES,
             // Zweitgerät: das Konto nennen, damit Kontakte die Liste anfragen und dieses Gerät zuordnen.
             account = repo.identities.local.takeUnless { it.isPrimary }?.accountKey,
         )
@@ -102,14 +106,16 @@ class IncomingHandler(
         val p = settings.profile.value
         val privacy = settings.settings.value
         val photo = outbox.visibleTo(account, privacy.profilePhotoVisibility)
-        // Die Push-Adresse nur an bekannte Kontakte, nicht an jedes Gerät in Reichweite.
-        val known = contacts.get(account)?.let { !it.blocked } == true
+        // Die Push-Adresse nur an bekannte Kontakte und die eigenen Geräte, nicht an jedes Gerät in Reichweite. Über die
+        // Verbindung spricht dieses Gerät selbst: seine eigene Adresse (Push je Gerät); ältere Versionen übernehmen sie nur
+        // vom Hauptgerät (D0 = Konto), wo sie dieselbe ist wie bisher.
+        val known = devices.isOwnDevice(peerKey) || contacts.get(account)?.let { !it.blocked } == true
         return LinkProfile(
             name = p.name,
             about = if (outbox.visibleTo(account, privacy.aboutVisibility)) p.about else "",
             avatar = if (photo) media.read(p.avatarPath) else null,
             banner = if (photo) media.read(p.bannerPath) else null,
-            pushEndpoint = outbox.accountPushEndpoint()?.takeIf { known },
+            pushEndpoint = outbox.devicePushEndpoint()?.takeIf { known },
         )
     }
 
@@ -161,6 +167,8 @@ class IncomingHandler(
             updated = updated.copy(bannerPath = null, bannerHash = null)
         }
         contacts.upsert(updated)
+        // Mehrgeräte: Was das Konto versteht – ein Zweitgerät schickt nur Konten mit „mdd“ direkt, sonst über das Hauptgerät.
+        learnFeatures(key, hello.features, primaryHello = device == key)
         return true
     }
 
@@ -173,13 +181,26 @@ class IncomingHandler(
 
     override suspend fun onPeerProfile(device: String, profile: LinkProfile) {
         val key = accountOf(device)
+        // Eigenes Gerät: nur seine Push-Adresse (damit die eigenen Geräte einander wecken).
+        if (devices.isOwnDevice(device)) {
+            if (device != local.deviceId) ownSync.storeDevicePush(device, myKey, profile.pushEndpoint)
+            return
+        }
         val c = contacts.get(key) ?: return
         // Das Profil über die Verbindung ist immer vollständig und schon nach Datenschutz gefiltert:
         // fehlt das Bild, darf man es (nicht mehr) sehen.
         applyProfile(c, profile.name, profile.about, profile.avatar, profile.banner, complete = true)
-        // Die Push-Adresse weckt das Konto – sie gilt nur vom Hauptgerät (D0 = A); ein Zweitgerät ersetzte sie sonst
-        // durch seine (Push je Gerät folgt mit Phase 3).
-        if (device == key) storePushEndpoint(key, profile.pushEndpoint)
+        // Push je Gerät: Über die Verbindung spricht das Gerät selbst. Die Adresse des Hauptgeräts (D0 = A) steht am
+        // Kontakt wie bisher, die eines Zweitgeräts gilt nur für dieses Gerät.
+        if (device == key) storePushEndpoint(key, profile.pushEndpoint) else ownSync.storeDevicePush(device, key, profile.pushEndpoint)
+    }
+
+    /** Fähigkeiten eines Kontos dazulernen (siehe [ContactEntity.features]); nur für bekannte Kontakte. */
+    private suspend fun learnFeatures(account: String, learned: Int, primaryHello: Boolean = false) {
+        if (learned == 0 && !primaryHello) return
+        val c = contacts.get(account) ?: return
+        val merged = eu.threedns.meshup.devices.DeviceRouting.mergeFeatures(c.features, learned, primaryHello)
+        if (merged != c.features) contacts.setFeatures(account, merged)
     }
 
     /** [complete] = vollständiges Profil: fehlende Bilder bedeuten „entfernt" bzw. „nicht sichtbar". */
@@ -238,10 +259,13 @@ class IncomingHandler(
         (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.let { repo.refreshStatus(it.messageId) }
         // Trug der Umschlag die eigene Geräteliste, hat der Kontakt sie jetzt.
         devices.onEnvelopeDelivered(envelopeId)
+        // Mehrgeräte: über das Hauptgerät an ältere Gegenüber (abgeholt bzw. zugestellt).
+        ownSync.onEnvelopeDelivered(envelopeId)
     }
 
     override suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>) {
         envelopes.mapNotNull { it.messageId }.distinct().forEach { repo.markFailed(it) }
+        ownSync.onEnvelopesExpired(envelopes.map { it.id })
     }
 
     // ---------------------------------------------------------------- Inhalte
@@ -254,7 +278,7 @@ class IncomingHandler(
         // Ein widerrufenes Gerät spricht nicht mehr für sein Konto.
         if (devices.isRevokedDevice(senderDevice)) return
         // An dieses Gerät adressiert heißt: an das Konto.
-        val recipientKey = repo.identities.local.accountFor(recipient)
+        val recipientKey = local.accountFor(recipient)
         // An ein Pseudonym adressiert: nur, was zu dessen Gruppe gehört. Direktnachrichten
         // und Profile würden die anonyme Identität mit einer echten verknüpfen.
         val pseudonym = recipientKey != myKey
@@ -268,25 +292,63 @@ class IncomingHandler(
             return
         }
         // Mehrgeräte-Hülle: Der Absender hat für jedes unserer Geräte einen eigenen Umschlag versiegelt – das ist
-        // unserer, der Inhalt steckt darin. (Kommt etwas ohne Hülle, hat es nur dieses Gerät; Weiterreichen an die
-        // übrigen eigenen Geräte folgt mit Phase 3.)
+        // unserer, der Inhalt steckt darin.
         val content = DeviceEnvelopes.unwrap(decoded) ?: run {
             Log.w(TAG, "Unlesbarer Inhalt in Mehrgeräte-Hülle von ${senderDevice.take(8)}")
             return
         }
-        // Eigenes Konto (andere eigene Geräte): Geräteliste und Abmeldung eines Zweitgeräts; alles Übrige bleibt bewusst
-        // verworfen – ab Phase 3 gleichen sich die eigenen Geräte hier ab (DeviceLists.onOwnDevicePayload).
+        // Eigenes Konto (andere eigene Geräte der aktuellen Liste): Geräteliste, Abmeldung eines Zweitgeräts, Abgleich
+        // eigener Nachrichten und Brücke vom Hauptgerät. Nie für Pseudonyme.
         if (repo.identities.isMine(senderKey)) {
-            if (!pseudonym) devices.onOwnDevicePayload(senderDevice, content)
+            if (pseudonym) return
+            devices.onOwnDevicePayload(senderDevice, content)
+            when (content) {
+                is Payload.Own -> ownSync.onOwn(senderDevice, content)
+                is Payload.Bridged -> onBridged(senderDevice, content)
+                else -> Unit
+            }
             return
         }
+        // Abgleich und Brücke gelten nur von eigenen Geräten.
+        if (content is Payload.Own || content is Payload.Bridged || content is Payload.DeleteForMe || content is Payload.OwnReceipt) return
         val sender = contacts.get(senderKey)
         if (sender?.blocked == true) return
+        // Brücke: Kam es ohne Mehrgeräte-Hülle oder für eine ältere eigene Liste, hat es nur dieses Hauptgerät – an die
+        // übrigen eigenen Geräte weiterreichen. Vor der eigenen Verarbeitung: Ein „gelesen“, das sie auslöst (Chat offen),
+        // kommt dort so nach der Nachricht an.
+        if (!pseudonym && local.isPrimary && eu.threedns.meshup.devices.DeviceRouting.needsBridge(decoded, devices.ownVersion())) {
+            bridge(senderKey, senderDevice, content, arrival.expiresAt)
+        }
+        dispatch(senderKey, senderDevice, content, recipientKey, arrival = arrival)
+        if (!pseudonym) {
+            // Was der Umschlag über den Absender verrät: Fähigkeiten (versteht er „mdd“?) und die Push-Adresse seines Geräts.
+            // Erst jetzt – beim ersten Kontakt gibt es ihn danach schon.
+            learnFeatures(senderKey, eu.threedns.meshup.devices.DeviceRouting.featuresOf(decoded))
+            if (decoded is Payload.FromDevice && decoded.push != null) ownSync.storeDevicePush(senderDevice, senderKey, decoded.push)
+        }
+    }
+
+    /**
+     * Inhalt von Konto [senderKey] (Gerät [senderDevice]), an [recipientKey] (Hauptidentität oder Pseudonym) – direkt
+     * empfangen oder vom Hauptgerät weitergereicht ([bridged]). [arrival] = wie der Umschlag hier ankam (nur direkt
+     * empfangen; für den Zustellweg, den der Absender in seiner Nachrichteninfo sieht).
+     */
+    private suspend fun dispatch(
+        senderKey: String,
+        senderDevice: String,
+        content: Payload,
+        recipientKey: String,
+        bridged: Boolean = false,
+        arrival: EnvelopeArrival? = null,
+    ) {
+        val pseudonym = recipientKey != myKey
         when (content) {
             is Payload.Message -> if (!pseudonym || content.groupId != null) {
                 onMessage(senderKey, content, recipientKey)
                 // Weitergereicht angekommen: dem Absender sagen, wie (Nachrichteninfo) – nicht unter Pseudonym, nicht an Fremde.
-                if (!pseudonym && (content.groupId != null || sender?.saved == true)) routes.report(senderKey, arrival)
+                if (!pseudonym && arrival != null && (content.groupId != null || contacts.get(senderKey)?.saved == true)) {
+                    routes.report(senderKey, arrival)
+                }
             }
             is Payload.ReadReceipt -> onReadReceipt(senderKey, content)
             is Payload.Profile -> if (!pseudonym) onProfile(senderKey, content, fromPrimary = senderDevice == senderKey)
@@ -295,7 +357,9 @@ class IncomingHandler(
             is Payload.Delete -> onDelete(senderKey, content)
             is Payload.Edit -> onEdit(senderKey, content)
             is Payload.AddLinkPreview -> onAddLinkPreview(senderKey, content)
-            is Payload.JoinRequest -> onJoinRequest(senderKey, content, recipientKey)
+            // Beitrittsanfragen bearbeitet nur das Hauptgerät – sonst nähmen zwei eigene Geräte dasselbe Mitglied auf.
+            // Den neuen Gruppenstand bekommen die anderen eigenen Geräte im Abgleich.
+            is Payload.JoinRequest -> if (local.isPrimary || pseudonym) onJoinRequest(senderKey, content, recipientKey)
             is Payload.JoinRejected -> onJoinRejected(senderKey, content, recipientKey)
             is Payload.LocationUpdate -> onLocationUpdate(senderKey, content, recipientKey)
             is Payload.ChatTimer -> onChatTimer(senderKey, content, recipientKey)
@@ -314,10 +378,12 @@ class IncomingHandler(
             is Payload.SosReply -> if (!pseudonym) sos()?.onReply(senderKey, content)
             // Geräteliste des Absender-Kontos: prüfen und übernehmen (nur zwischen Hauptidentitäten).
             is Payload.DeviceList -> if (!pseudonym) devices.receive(senderDevice, content.signed())
-            // Hüllen sind ausgepackt; abmelden kann sich nur ein eigenes Gerät (oben).
-            is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave -> Unit
+            // Hüllen sind ausgepackt; abmelden, abgleichen und weiterreichen gibt es nur zwischen eigenen Geräten (oben).
+            is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave,
+            is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
         }
+        if (bridged) Log.d(TAG, "Vom Hauptgerät weitergereicht: ${content::class.simpleName} von ${senderKey.take(8)}")
     }
 
     /**
@@ -336,6 +402,41 @@ class IncomingHandler(
             val start = main?.startHops ?: device?.startHops ?: -1
             receipts.setRoute(messageId, recipient, entry.via, DeliveryRoute.stations(entry.hops.coerceAtMost(255), start))
         }
+    }
+
+    /**
+     * Hauptgerät, Brücke: [content] von [senderKey] an die übrigen eigenen Geräte weiterreichen – der Absender hat eine
+     * ältere Version oder eine veraltete Liste dieses Kontos. Die Umschläge leben so lange wie das Original.
+     */
+    private suspend fun bridge(senderKey: String, senderDevice: String, content: Payload, expiresAt: Long) {
+        if (!eu.threedns.meshup.devices.DeviceRouting.bridgeable(content)) return
+        if (devices.otherOwnDevices().isEmpty()) return
+        val now = System.currentTimeMillis()
+        val ttl = eu.threedns.meshup.devices.DeviceRouting.bridgeTtl(expiresAt, now, eu.threedns.meshup.mesh.MeshEngine.ENVELOPE_TTL_MS)
+        val bridged = Payload.Bridged(senderKey, senderDevice, Codec.encodePayload(content), contacts.get(senderKey)?.features ?: 0)
+        val ids = runCatching { outbox.sealToOwnDevices(bridged, ttl) }
+            .onFailure { Log.w(TAG, "Brücke für ${content::class.simpleName} von ${senderKey.take(8)} gescheitert: ${it.message}") }
+            .getOrDefault(emptyList())
+        if (ids.isNotEmpty()) {
+            outbox.announce(ids)
+            Log.i(TAG, "Brücke: ${content::class.simpleName} von ${senderKey.take(8)} an ${ids.size} eigene Geräte")
+        }
+    }
+
+    /**
+     * Vom eigenen Gerät [fromDevice] weitergereicht (Brücke): verarbeiten, als käme es von [Payload.Bridged.from]. Dem
+     * eigenen Hauptgerät wird geglaubt, dass es vom genannten Konto stammt; eigene Konten und Geräte nie.
+     */
+    private suspend fun onBridged(fromDevice: String, b: Payload.Bridged) {
+        val from = OwnSync.normalizeKey(b.from) ?: return
+        val device = OwnSync.normalizeKey(b.device) ?: from
+        if (repo.identities.isMine(from) || devices.isOwnDevice(from) || devices.isOwnDevice(device)) return
+        val content = DeviceEnvelopes.innerOf(b.inner) ?: return
+        if (!eu.threedns.meshup.devices.DeviceRouting.bridgeable(content)) return
+        if (contacts.get(from)?.blocked == true) return
+        learnFeatures(from, b.features)
+        Log.i(TAG, "Brücke von ${fromDevice.take(8)}: ${content::class.simpleName} von ${from.take(8)}")
+        dispatch(from, device, content, myKey, bridged = true)
     }
 
     /**
@@ -794,7 +895,12 @@ class IncomingHandler(
         }
     }
 
-    private suspend fun onGroupUpdate(senderKey: String, u: Payload.GroupUpdate, self: String) {
+    /**
+     * Gruppenstand von Admin [senderKey]. [own] = von einem eigenen anderen Gerät (Mehrgeräte, Abgleich): Das Konto ist
+     * selbst Admin – der Stand gilt, sobald er neuer ist, auch ohne „Wer darf mich hinzufügen“, und die Hinweise heißen
+     * „Du hast …“.
+     */
+    private suspend fun onGroupUpdate(senderKey: String, u: Payload.GroupUpdate, self: String, own: Boolean = false) {
         if (!GroupInvite.isValidGroupId(u.groupId)) return
         // Versionen weit in der Zukunft würden alle späteren Updates blockieren.
         if (u.version > System.currentTimeMillis() + MAX_VERSION_SKEW_MS) return
@@ -809,11 +915,11 @@ class IncomingHandler(
             if (existing.type != ConversationType.GROUP || repo.selfOf(existing) != self) return
             val placeholder = existing.groupVersion <= 0L
             // Eigene Beitrittsanfrage: nur der Admin aus dem Link darf den ersten Stand liefern.
-            if (placeholder && existing.peerKey != null && existing.peerKey != senderKey) return
+            if (!own && placeholder && existing.peerKey != null && existing.peerKey != senderKey) return
             val senderWasAdmin = oldMembers.any { it.memberKey == senderKey && it.admin }
-            if (!placeholder && !senderWasAdmin) return
+            if (!own && !placeholder && !senderWasAdmin) return
             if (u.version <= existing.groupVersion) return
-        } else if (self !in newMembers || !mayAddToGroup(senderKey)) {
+        } else if (self !in newMembers || (!own && !mayAddToGroup(senderKey))) {
             return
         }
 
@@ -853,6 +959,10 @@ class IncomingHandler(
 
         val by = memberLabel(senderKey, newMembers, anonymous)
         val oldKeys = oldMembers.map { it.memberKey }.toSet()
+        if (own) {
+            ownGroupNotes(existing, conv, oldMembers, newMembers, anonymous, u)
+            return
+        }
         if (existing == null || existing.groupVersion <= 0L) {
             if (iAmMember) {
                 // Ein inaktiver Platzhalter stammt aus einer eigenen Beitrittsanfrage.
@@ -889,6 +999,41 @@ class IncomingHandler(
             val bannedKeys = u.banned.map { it.key.toHex() }.toSet()
             val text = if (removed.all { it in bannedKeys }) R.string.data_sys_members_removed_banned else R.string.data_sys_members_removed
             repo.addSystemMessage(u.groupId, Strings.get(text, by, names.joinToString()), senderKey)
+        }
+    }
+
+    /** Hinweise im Verlauf zu einem Gruppenstand von einem eigenen anderen Gerät – wie beim Admin selbst („Du hast …“), ohne Benachrichtigung. */
+    private suspend fun ownGroupNotes(
+        existing: ConversationEntity?,
+        conv: ConversationEntity,
+        oldMembers: List<GroupMemberEntity>,
+        newMembers: Map<String, String>,
+        anonymous: Set<String>,
+        u: Payload.GroupUpdate,
+    ) {
+        val groupId = conv.id
+        if (existing == null || existing.groupVersion <= 0L) {
+            repo.addSystemMessage(groupId, Strings.get(R.string.data_sys_group_created_you, conv.title.orEmpty()))
+            return
+        }
+        if (existing.title != conv.title) repo.addSystemMessage(groupId, Strings.get(R.string.data_sys_group_renamed_you, conv.title.orEmpty()))
+        if (existing.avatarHash != conv.avatarHash) {
+            repo.addSystemMessage(groupId, Strings.get(if (conv.avatarHash != null) R.string.data_sys_group_icon_changed_you else R.string.data_sys_group_icon_removed_you))
+        }
+        if (existing.pinAdminsOnly != conv.pinAdminsOnly) repo.addSystemMessage(groupId, Pins.policyText(null, conv.pinAdminsOnly))
+        val oldKeys = oldMembers.map { it.memberKey }.toSet()
+        val added = newMembers.keys - oldKeys
+        val removed = oldKeys - newMembers.keys
+        if (added.isNotEmpty()) {
+            repo.addSystemMessage(groupId, Strings.get(R.string.data_sys_members_added_you, added.map { memberLabel(it, newMembers, anonymous) }.joinToString()))
+        }
+        if (removed.isNotEmpty()) {
+            val oldNames = oldMembers.associate { it.memberKey to it.name }
+            val bannedKeys = u.banned.map { it.key.toHex() }.toSet()
+            for (key in removed) {
+                val name = oldNames[key]?.ifBlank { null } ?: repo.displayName(key)
+                repo.addSystemMessage(groupId, Strings.get(if (key in bannedKeys) R.string.data_sys_member_removed_banned_you else R.string.data_sys_member_removed_you, name))
+            }
         }
     }
 

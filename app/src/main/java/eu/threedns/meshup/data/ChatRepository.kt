@@ -125,6 +125,12 @@ class ChatRepository(
     fun groupMembers(groupId: String): Flow<List<GroupMemberEntity>> = groups.observeMembers(groupId)
     /** Zustellstand je Empfänger – bei einer Rundnachricht der ihrer Kopien in den Einzelchats. */
     fun receipts(messageId: String): Flow<List<ReceiptEntity>> = receipts.observeForMessageOrCopies(messageId)
+
+    /**
+     * Mehrgeräte, Zweitgerät: Empfänger dieser Nachricht, die nur das Hauptgerät erreicht (ältere App-Version) und für die
+     * es den Umschlag noch nicht abgeholt hat – die Nachrichteninfo zeigt „Wartet auf dein Hauptgerät“.
+     */
+    fun waitingForPrimary(messageId: String): Flow<List<String>> = db.ownRelays().observeWaiting(messageId)
     val unreadChats: Flow<Int> = conversations.observeUnreadChats()
 
     suspend fun getConversation(id: String): ConversationEntity? = conversations.get(id)
@@ -235,6 +241,26 @@ class ChatRepository(
     }
 
     /**
+     * Chat für den Abgleich mit den eigenen anderen Geräten (Mehrgeräte): nicht für anonyme Gruppen (Pseudonyme bleiben
+     * auf dem Gerät, das beigetreten ist) und Broadcast-Listen (nur auf diesem Gerät; ihre Kopien gleichen sich als
+     * Einzelchat-Nachrichten ab).
+     */
+    private fun syncChatOf(conv: ConversationEntity): String? = conv.id.takeIf { conv.selfKey == null && conv.type != ConversationType.BROADCAST }
+
+    /**
+     * [payload] an alle im Chat – und als Abgleich an die eigenen anderen Geräte ([sync]); auf einem Zweitgerät an ältere
+     * Gegenüber über das Hauptgerät. Liefert die Umschläge zum Verschicken.
+     */
+    private suspend fun sealToChat(
+        conv: ConversationEntity,
+        payload: Payload,
+        sender: KeyPair,
+        messageId: String? = null,
+        ttlMillis: Long = eu.threedns.meshup.mesh.MeshEngine.ENVELOPE_TTL_MS,
+        sync: Boolean = true,
+    ): List<String> = outbox.sealToChat(if (sync) syncChatOf(conv) else null, recipientsOf(conv), payload, messageId, sender, ttlMillis).all
+
+    /**
      * Textnachricht senden. Ohne fertige Vorschau [link] reicht [latePreview] sie für den ersten Link
      * hinterher nach ([addLinkPreview]) – auch beim Senden vom Computer oder aus der Benachrichtigung.
      * [keepDraft] = Entwurf im Chat stehen lassen (geplante Nachrichten).
@@ -326,9 +352,10 @@ class ChatRepository(
         }
         if (!stored) return
         val sender = senderOf(conv) ?: return
-        val payload = Payload.Vote(messageId.substringBefore('~'), choices.sorted(), conv.id.takeIf { conv.type == ConversationType.GROUP }, now)
-        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
-        outbox.announce(ids)
+        // Zeitstempel wie gespeichert (logische Uhr): so gewinnt die neueste Stimme auch zwischen den eigenen Geräten.
+        val at = polls.vote(messageId, me)?.at ?: now
+        val payload = Payload.Vote(messageId.substringBefore('~'), choices.sorted(), conv.id.takeIf { conv.type == ConversationType.GROUP }, at)
+        outbox.announce(sealToChat(conv, payload, sender))
     }
 
     /**
@@ -350,8 +377,7 @@ class ChatRepository(
         if (conv.type == ConversationType.GROUP && !conv.active) return true
         val sender = senderOf(conv) ?: return true
         val payload = Payload.PollClose(messageId.substringBefore('~'), conv.id.takeIf { conv.type == ConversationType.GROUP }, closedAt, Polls.finalInfo(votes))
-        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
-        outbox.announce(ids)
+        outbox.announce(sealToChat(conv, payload, sender))
         return true
     }
 
@@ -948,22 +974,16 @@ class ChatRepository(
      * „Erneut senden“ –, statt für immer als ausstehend zu hängen.
      */
     private suspend fun deliver(messageId: String, payload: Payload.Message, conv: ConversationEntity, recipients: List<String>): Boolean {
-        if (recipients.isEmpty()) return true
+        // Mehrgeräte: Auch ohne Empfänger (Gruppe nur mit mir) bekommen die eigenen anderen Geräte die Nachricht.
+        val chat = syncChatOf(conv)
+        if (recipients.isEmpty() && chat == null) return true
         val sender = senderOf(conv) ?: run {
             messages.setStatus(messageId, MessageStatus.FAILED)
             return false
         }
-        val all = mutableListOf<String>()
-        // Mehrgeräte: weitere Umschläge an Geräte desselben Empfängers – Quittungen gelten je Umschlag.
-        val deviceRows = mutableListOf<ReceiptEnvelopeEntity>()
-        val rows = try {
-            recipients.map { r ->
-                ensureContact(r)
-                val sealed = outbox.sealWithProfile(r, payload, messageId, sender)
-                all += sealed.all
-                sealed.devices.mapTo(deviceRows) { ReceiptEnvelopeEntity(it, messageId, r) }
-                ReceiptEntity(messageId = messageId, recipientKey = r, envelopeId = sealed.main)
-            }
+        val sealed = try {
+            recipients.forEach { ensureContact(it) }
+            outbox.sealToChat(chat, recipients, payload, messageId, sender, withProfile = true)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -973,14 +993,18 @@ class ChatRepository(
                 android.util.Log.e("ChatRepository", "Nachricht $messageId nicht versiegelt", e)
             }
             envelopes.deleteOwnForMessages(listOf(messageId))
+            db.ownRelays().deleteForMessages(listOf(messageId))
             messages.setStatus(messageId, MessageStatus.FAILED)
-            // Schon versiegelte Profile dürfen trotzdem raus.
-            outbox.announce(all)
             return false
         }
+        // Quittungen gelten je Umschlag; weitere Umschläge an Geräte desselben Empfängers stehen in receipt_envelopes.
+        // Über das Hauptgerät erreichte Empfänger haben (noch) keinen eigenen Umschlag – ihr Stand kommt vom Hauptgerät.
+        val rows = sealed.direct.map { (r, s) -> ReceiptEntity(messageId = messageId, recipientKey = r, envelopeId = s.main) } +
+            sealed.viaPrimary.map { ReceiptEntity(messageId = messageId, recipientKey = it, envelopeId = null) }
+        val deviceRows = sealed.direct.flatMap { (r, s) -> s.devices.map { ReceiptEnvelopeEntity(it, messageId, r) } }
         receipts.insertAll(rows)
         if (deviceRows.isNotEmpty()) receipts.insertDeviceEnvelopes(deviceRows)
-        outbox.announce(all)
+        outbox.announce(sealed.all)
         return true
     }
 
@@ -1349,8 +1373,8 @@ class ChatRepository(
         val sender = senderOf(conv) ?: return
         val tag = "${m.id}#loc"
         envelopes.deleteOwnForMessages(listOf(tag))
-        val ids = recipientsOf(conv).flatMap { r -> outbox.seal(r, update, tag, sender, ttlMillis = LIVE_UPDATE_TTL_MS) }
-        outbox.announce(ids)
+        // Live-Standorte teilt nur das Gerät, das sie begonnen hat – kein Abgleich (die anderen zeigen den Startpunkt).
+        outbox.announce(sealToChat(conv, update, sender, tag, LIVE_UPDATE_TTL_MS, sync = false))
     }
 
     // ---------------------------------------------------------------- Weiterleiten & Speichern
@@ -1494,15 +1518,15 @@ class ChatRepository(
         // In einer Broadcast-Liste sähe niemand die Reaktion – reagiert wird im Einzelchat.
         if (conv.type == ConversationType.BROADCAST) return
         val me = selfOf(conv)
-        val now = System.currentTimeMillis()
         val existing = reactions.get(messageId, me)
+        // Logische Uhr: nie früher als die letzte bekannte Änderung – auch wenn sie von einem eigenen Gerät mit vorgehender Uhr kam.
+        val now = eu.threedns.meshup.devices.LogicalClock.next(System.currentTimeMillis(), existing?.at)
         val value = emoji?.takeIf { it != existing?.emoji } ?: ""
         if (value.isEmpty()) reactions.delete(messageId, me) else reactions.upsert(eu.threedns.meshup.data.db.ReactionEntity(messageId, me, value, now))
         val sender = senderOf(conv) ?: return
         // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — die anderen kennen nur die ID.
         val payload = Payload.Reaction(messageId.substringBefore('~'), value, conv.id.takeIf { conv.type == ConversationType.GROUP }, now)
-        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
-        outbox.announce(ids)
+        outbox.announce(sealToChat(conv, payload, sender))
     }
 
     // ---------------------------------------------------------------- Markierte Nachrichten
@@ -1621,8 +1645,7 @@ class ChatRepository(
         val sender = senderOf(conv) ?: return true
         // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — die anderen kennen nur die ID.
         val payload = Payload.Pin(m.id.substringBefore('~'), durationMs.coerceAtLeast(0), conv.id.takeIf { conv.type == ConversationType.GROUP }, at)
-        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
-        outbox.announce(ids)
+        outbox.announce(sealToChat(conv, payload, sender))
         return true
     }
 
@@ -1647,14 +1670,13 @@ class ChatRepository(
         addSystemMessage(conversationId, timerText(who = null, ms))
         val sender = senderOf(conv) ?: return
         val payload = Payload.ChatTimer(conversationId.takeIf { conv.type == ConversationType.GROUP }, ms)
-        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
-        outbox.announce(ids)
+        outbox.announce(sealToChat(conv, payload, sender))
     }
 
-    /** Abgelaufene selbstlöschende Nachrichten entfernen (läuft regelmäßig im Hintergrund). */
+    /** Abgelaufene selbstlöschende Nachrichten entfernen (läuft regelmäßig im Hintergrund, auf jedem Gerät selbst). */
     suspend fun deleteExpired(now: Long = System.currentTimeMillis()) {
         val ids = messages.expiredIds(now)
-        if (ids.isNotEmpty()) deleteForMe(ids)
+        if (ids.isNotEmpty()) deleteForMe(ids, sync = false)
     }
 
     suspend fun setFavorite(conversationId: String, favorite: Boolean) = conversations.setFavorite(conversationId, favorite)
@@ -1677,8 +1699,14 @@ class ChatRepository(
         conversations.clearUnread(conversationId)
         if (unread.isEmpty()) return
         messages.markRead(conversationId)
-        if (!settings.settings.value.readReceipts) return
         val conv = conversations.get(conversationId) ?: return
+        // Mehrgeräte (Vorbereitung Phase 4): Die eigenen anderen Geräte erfahren es auch ohne Lesebestätigungen – dort
+        // gilt der Chat dann ebenso als gelesen, und seine Benachrichtigung verschwindet.
+        syncChatOf(conv)?.let { chat ->
+            val ids = unread.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
+            if (ids.isNotEmpty()) outbox.announce(outbox.syncOwn(chat, Payload.ReadReceipt(ids, System.currentTimeMillis())))
+        }
+        if (!settings.settings.value.readReceipts) return
         val me = senderOf(conv) ?: return
         val now = System.currentTimeMillis()
         val ids = mutableListOf<String>()
@@ -1689,14 +1717,24 @@ class ChatRepository(
         outbox.announce(ids)
     }
 
-    suspend fun deleteForMe(ids: List<String>) {
+    /**
+     * Nachrichten nur hier löschen. [sync] = auch auf den eigenen anderen Geräten (Mehrgeräte: „Löschen“ wird
+     * abgeglichen); abgelaufene selbstlöschende Nachrichten verschwinden auf jedem Gerät von selbst.
+     */
+    suspend fun deleteForMe(ids: List<String>, sync: Boolean = true) {
         ids.forEach { unsent.remove(it) }
         val list = messages.getMany(ids)
+        if (sync) {
+            // Hinweise und Anrufeinträge gibt es nur hier.
+            val shared = list.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
+            if (shared.isNotEmpty()) outbox.announce(outbox.syncOwn(null, Payload.DeleteForMe(shared)))
+        }
         reactions.deleteForMessages(ids)
         polls.deleteVotesForMessages(ids)
         polls.deleteForMessages(ids)
         pins.deleteForMessages(ids)
         envelopes.deleteOwnForMessages(ids)
+        db.ownRelays().deleteForMessages(ids)
         receipts.deleteForMessages(ids)
         receipts.deleteDeviceEnvelopes(ids)
         messages.delete(ids)
@@ -1727,8 +1765,18 @@ class ChatRepository(
             val conv = conversations.get(convId) ?: return@forEach
             val payload = Payload.Delete(list.map { it.id })
             val sender = senderOf(conv) ?: return@forEach
-            for (r in recipientsOf(conv)) all += outbox.seal(r, payload, sender = sender)
+            all += sealToChat(conv, payload, sender)
         }
+        applyDeletedForEveryone(own)
+        outbox.announce(all)
+    }
+
+    /**
+     * Eigene Nachrichten hier als „für alle gelöscht“ zeigen – nach dem eigenen Löschen und, Mehrgeräte, wenn ein anderes
+     * eigenes Gerät sie gelöscht hat. Medien und Dateien gehen mit, noch nicht zugestellte Umschläge werden nicht mehr
+     * ausgeliefert.
+     */
+    suspend fun applyDeletedForEveryone(own: List<MessageEntity>) {
         own.forEach { messages.markDeleted(it.id) }
         deleteUnreferencedMedia(own.map { it.mediaPath }, own.mapNotNull { it.broadcastId })
         deleteUnreferencedFiles(own.mapNotNull { it.fileId })
@@ -1736,7 +1784,7 @@ class ChatRepository(
         refreshBroadcasts(own.mapNotNull { Broadcasts.masterIdOf(it) })
         // Noch nicht zugestellte Umschläge gar nicht erst ausliefern.
         envelopes.deleteOwnForMessages(own.map { it.id })
-        outbox.announce(all)
+        db.ownRelays().deleteForMessages(own.map { it.id })
         own.groupBy { it.conversationId }.forEach { (conv, gone) -> onMessagesDeleted?.invoke(conv, gone.map { it.id }) }
     }
 
@@ -1764,9 +1812,11 @@ class ChatRepository(
 
     private suspend fun editSingle(m: MessageEntity, conv: ConversationEntity, text: String, now: Long): Boolean {
         val sender = senderOf(conv) ?: return false
-        val payload = Payload.Edit(m.id, text, now)
-        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
-        applyEdit(m, text, now)
+        // Logische Uhr: Eine Bearbeitung ist nie älter als die letzte bekannte (auch von einem anderen eigenen Gerät).
+        val editedAt = eu.threedns.meshup.devices.LogicalClock.next(now, m.editedAt.takeIf { it > 0 })
+        val payload = Payload.Edit(m.id, text, editedAt)
+        val ids = sealToChat(conv, payload, sender)
+        applyEdit(m, text, editedAt)
         outbox.announce(ids)
         return true
     }
@@ -1791,15 +1841,14 @@ class ChatRepository(
                 val sender = senderOf(direct) ?: continue
                 messages.setLink(copy.id, link.url, link.title, link.description, image)
                 val payload = Payload.AddLinkPreview(copy.id, link)
-                outbox.announce(recipientsOf(direct).flatMap { outbox.seal(it, payload, sender = sender) })
+                outbox.announce(sealToChat(direct, payload, sender))
             }
             return
         }
         val sender = senderOf(conv) ?: return
         applyLinkPreview(m.id, link)
         val payload = Payload.AddLinkPreview(m.id, link)
-        val ids = recipientsOf(conv).flatMap { outbox.seal(it, payload, sender = sender) }
-        outbox.announce(ids)
+        outbox.announce(sealToChat(conv, payload, sender))
     }
 
     /** Linkvorschau an eine Nachricht hängen (eigene nachgeladen oder vom Absender nachgereicht). */
@@ -1877,19 +1926,9 @@ class ChatRepository(
     /** Zustand einer ausgehenden Nachricht aus den Empfängerständen ableiten; nie zurückstufen. */
     suspend fun refreshStatus(messageId: String) {
         val rows = receipts.forMessage(messageId)
-        if (rows.isEmpty()) return
-        val computed = when {
-            rows.all { it.readAt != null } -> MessageStatus.READ
-            rows.all { it.deliveredAt != null } -> MessageStatus.DELIVERED
-            rows.all { it.sentAt != null } -> MessageStatus.SENT
-            else -> MessageStatus.PENDING
-        }
+        val computed = eu.threedns.meshup.devices.ReceiptStatus.of(rows.map { eu.threedns.meshup.devices.ReceiptStatus.Row(it.sentAt, it.deliveredAt, it.readAt) }) ?: return
         val current = messages.get(messageId) ?: return
-        val next = when {
-            current.status == MessageStatus.FAILED -> if (computed >= MessageStatus.SENT) computed else current.status
-            computed > current.status -> computed
-            else -> current.status
-        }
+        val next = eu.threedns.meshup.devices.ReceiptStatus.next(current.status, computed)
         if (next != current.status) messages.setStatus(messageId, next)
         // Kopie einer Rundnachricht: Sammelstatus des Originals nachziehen.
         Broadcasts.masterIdOf(current)?.let { refreshBroadcastStatus(it) }
@@ -1960,6 +1999,7 @@ class ChatRepository(
         envelopes.deleteOwnForMessages(listOf(m.id))
         receipts.deleteUndelivered(m.id)
         receipts.deleteDeviceEnvelopes(listOf(m.id))
+        db.ownRelays().deleteForMessages(listOf(m.id))
         if (targets.isEmpty()) {
             if (delivered.isEmpty()) messages.setStatus(m.id, MessageStatus.READ) else refreshStatus(m.id)
             return Resend.SENT
@@ -2210,8 +2250,8 @@ class ChatRepository(
         val now = System.currentTimeMillis()
         val me = selfOf(conv)
         val sender = senderOf(conv) ?: return
-        val others = groups.members(groupId).map { it.memberKey }.filter { !identities.isMine(it) }
-        val ids = others.flatMap { outbox.seal(it, Payload.GroupLeave(groupId, now), sender = sender) }
+        // An die übrigen Mitglieder – und an die eigenen anderen Geräte, die die Gruppe dann ebenfalls verlassen.
+        val ids = sealToChat(conv, Payload.GroupLeave(groupId, now), sender)
         groups.delete(groupId, me)
         conversations.upsert(conv.copy(active = false, inviteSecret = null))
         addSystemMessage(groupId, Strings.get(R.string.data_sys_group_left_you))
@@ -2324,6 +2364,14 @@ class ChatRepository(
             if (r in adminKeys) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
             if (imagesChanged || r in imagesFor) update = update.copy(avatar = avatarBytes, banner = bannerBytes)
             all += outbox.sealWithProfile(r, update, sender = sender).all
+        }
+        // Mehrgeräte: Die eigenen anderen Geräte sind als dasselbe Konto Mitglied – sie bekommen den Stand wie ein Admin
+        // (mit Einladungsgeheimnis), neue Bilder mit; anonyme Gruppen bleiben auf diesem Gerät.
+        if (conv.selfKey == null) {
+            var own = base
+            if (myKey in adminKeys) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
+            if (imagesChanged) own = own.copy(avatar = avatarBytes, banner = bannerBytes)
+            all += runCatching { outbox.syncOwn(groupId, own) }.getOrDefault(emptyList())
         }
         outbox.announce(all)
     }

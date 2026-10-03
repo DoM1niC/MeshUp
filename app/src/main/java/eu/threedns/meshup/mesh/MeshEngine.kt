@@ -74,7 +74,8 @@ interface MeshCallbacks {
     /**
      * [senderDevice] = Geräteschlüssel des Absenders (auf dessen Hauptgerät zugleich sein Konto),
      * [recipient] = welche eigene Identität angeschrieben wurde (dieses Gerät oder ein Pseudonym),
-     * [arrival] = wie der Umschlag hier ankam (Zustellweg für den Absender).
+     * [arrival] = wie der Umschlag hier ankam (Zustellweg für den Absender) und wann er abläuft (Mehrgeräte: so lange
+     * lebt auch, was das Hauptgerät weiterreicht).
      */
     suspend fun onEnvelopeOpened(senderDevice: String, payload: ByteArray, recipient: String, arrival: EnvelopeArrival)
 
@@ -87,6 +88,10 @@ interface MeshCallbacks {
     suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>)
 }
 
+/**
+ * Ein direkt verbundenes Gerät. [key] ist sein Geräteschlüssel; [account] das Konto dahinter (Mehrgeräte: auf
+ * Hauptgeräten D0 = A derselbe Schlüssel) – danach richten sich Kontakt, Chat und Anzeige.
+ */
 data class ConnectedPeer(
     val key: String,
     val shortId: String,
@@ -96,13 +101,16 @@ data class ConnectedPeer(
     val address: String,
     val since: Long,
     val relay: Boolean,
+    val account: String = key,
+    /** Nennt sich Zweitgerät eines Kontos (Hello.account) – zugeordnet erst mit dessen geprüfter Liste. */
+    val secondary: Boolean = false,
 )
 
 /**
  * Wie ein Umschlag ankam: über [via] von einem Gerät, das der Absender selbst ist ([fromSender]) oder ihn
  * weitergereicht hat; [hops] = Weiterreichungen im Kopf (samt zufälligem Startwert des Absenders).
  */
-data class EnvelopeArrival(val envelopeId: String, val via: TransportKind, val fromSender: Boolean, val hops: Int)
+data class EnvelopeArrival(val envelopeId: String, val via: TransportKind, val fromSender: Boolean, val hops: Int, val expiresAt: Long = 0)
 
 /** Tippt gerade; [recording] = nimmt stattdessen eine Sprachnachricht auf. */
 data class TypingState(val groupId: String?, val until: Long, val recording: Boolean = false)
@@ -173,6 +181,11 @@ class MeshEngine(
     private val db: AppDatabase,
     private val callbacks: MeshCallbacks,
     private val transportEnabled: (TransportKind) -> Boolean,
+    /**
+     * Mehrgeräte: Konto hinter einem Geräteschlüssel (devices.DeviceLists.accountOf). Tippen und Online-Status gelten je
+     * Konto, verbundene Geräte nennen ihr Konto ([ConnectedPeer.account]).
+     */
+    private val accountOf: (String) -> String = { it },
 ) : LinkHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val envelopes = db.envelopes()
@@ -233,9 +246,11 @@ class MeshEngine(
     private fun inCall(s: Session) = s.key in _callPeers.value
 
     private val _typing = MutableStateFlow<Map<String, TypingState>>(emptyMap())
+
+    /** Wer gerade tippt – je Konto (Mehrgeräte: egal, auf welchem seiner Geräte). */
     val typing: StateFlow<Map<String, TypingState>> = _typing.asStateFlow()
 
-    /** Was direkt verbundene Geräte über ihren Online-Status mitteilen. */
+    /** Was direkt verbundene Geräte über ihren Online-Status mitteilen – je Konto. */
     private val _presence = MutableStateFlow<Map<String, PeerPresence>>(emptyMap())
     val presence: StateFlow<Map<String, PeerPresence>> = _presence.asStateFlow()
 
@@ -468,10 +483,13 @@ class MeshEngine(
         if (removed) {
             Log.i(TAG, "Getrennt von ${session.hello.name} (${session.shortId})")
             publishPeers()
-            _typing.update { it - session.key }
-            // Ohne Verbindung kein Online-Status mehr. War die App offen, gilt „zuletzt online“ = jetzt.
-            val presence = if (lastLink) _presence.value[session.key] else null
-            if (lastLink) _presence.update { it - session.key }
+            val account = accountOf(session.key)
+            _typing.update { it - account }
+            // Ohne Verbindung kein Online-Status mehr – erst, wenn auch kein anderes Gerät des Kontos mehr verbunden ist.
+            // War die App offen, gilt „zuletzt online“ = jetzt.
+            val accountGone = lastLink && sessions.values.none { accountOf(it.key) == account }
+            val presence = if (accountGone) _presence.value[account] else null
+            if (accountGone) _presence.update { it - account }
             scope.launch {
                 runCatching { callbacks.onPeerDisconnected(session.key) }
                 if (presence?.active == true && presence.lastActive > 0) {
@@ -493,9 +511,14 @@ class MeshEngine(
                 address = it.link.description,
                 since = it.since,
                 relay = it.hello.relay,
+                account = accountOf(it.key),
+                secondary = it.hello.account != null,
             )
         }
     }
+
+    /** Die Zuordnung Gerät → Konto hat sich geändert (neue Geräteliste): verbundene Geräte neu nennen. */
+    fun refreshAccounts() = publishPeers()
 
     // ---------------------------------------------------------------- Sitzung
 
@@ -800,9 +823,10 @@ class MeshEngine(
             FrameType.TYPING -> runCatching {
                 Codec.cbor.decodeFromByteArray(TypingSignal.serializer(), frame.body)
             }.getOrNull()?.let { signal ->
+                val account = accountOf(s.key)
                 _typing.update {
-                    if (signal.typing) it + (s.key to TypingState(signal.groupId, System.currentTimeMillis() + TYPING_TTL_MS, signal.recording))
-                    else it - s.key
+                    if (signal.typing) it + (account to TypingState(signal.groupId, System.currentTimeMillis() + TYPING_TTL_MS, signal.recording))
+                    else it - account
                 }
                 if (signal.typing) scheduleTypingExpiry()
             }
@@ -811,7 +835,7 @@ class MeshEngine(
             }.getOrNull()?.let { signal ->
                 val now = System.currentTimeMillis()
                 val lastActive = signal.lastActiveAgoMs?.let { now - it.coerceIn(0, now) } ?: 0L
-                _presence.update { it + (s.key to PeerPresence(signal.active, lastActive)) }
+                _presence.update { it + (accountOf(s.key) to PeerPresence(signal.active, lastActive)) }
                 callbacks.onPeerPresence(s.key, signal.active, lastActive)
             }
             FrameType.CALL_SIGNAL -> runCatching {
@@ -901,7 +925,7 @@ class MeshEngine(
                 // Erst verarbeiten, dann quittieren: scheitert die Verarbeitung (z. B. Speicher voll),
                 // bleibt der Umschlag unterwegs und kommt später erneut.
                 val senderDevice = opened.senderKey.toHex()
-                val arrival = EnvelopeArrival(id, s.kind, fromSender = s.key == senderDevice, hops = envelope.hops)
+                val arrival = EnvelopeArrival(id, s.kind, fromSender = s.key == senderDevice, hops = envelope.hops, expiresAt = envelope.expiresAt)
                 val processed = runCatching {
                     callbacks.onEnvelopeOpened(senderDevice, opened.payload, owner.publicKey.toHex(), arrival)
                 }

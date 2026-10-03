@@ -325,12 +325,15 @@ sealed class Payload {
      * Mehrgeräte-Hülle: Der Absender kennt die geprüfte Geräteliste des Empfängers in Version [listVersion] und
      * hat für jedes Gerät einen eigenen Umschlag versiegelt (jeder mit eigener Zustellquittung); [inner] ist der
      * eigentliche Inhalt, ein kodierter Payload. Kommt etwas ohne Hülle (ältere Absender, veraltete Liste), hat
-     * es nur ein Gerät bekommen – das Hauptgerät reicht es dann weiter (Phase 3). Hüllen gehen nur an Konten mit
+     * es nur ein Gerät bekommen – das Hauptgerät reicht es dann weiter ([Bridged]). Hüllen gehen nur an Konten mit
      * mehreren Geräten, die Gerätelisten verstehen; ältere Versionen sehen sie nie.
+     *
+     * [features] = Fähigkeiten des Absender-Geräts wie im Hello (ab Phase 3; 0 = ältere Version) – so erfährt ein
+     * Zweitgerät, ob das Gegenüber die Absender-Hülle „mdd“ versteht, auch ohne direkte Verbindung.
      */
     @Serializable
     @SerialName("md")
-    data class MultiDevice(val listVersion: Long, @ByteString val inner: ByteArray) : Payload()
+    data class MultiDevice(val listVersion: Long, @ByteString val inner: ByteArray, val features: Int = 0) : Payload()
 
     /**
      * Mehrgeräte: Absender-Hülle eines Zweitgeräts. Der Absender-Schlüssel des Umschlags ist ein Geräteschlüssel, nicht
@@ -341,7 +344,11 @@ sealed class Payload {
      *
      * [listVersion] und [inner] wie in [MultiDevice] (Version der Liste des Empfängers, für die je Gerät versiegelt
      * wurde; 0 = ein Umschlag an das Konto), [senderVersion] = Version der Liste des Absenders. Ältere Versionen – auch
-     * Phase 1 – kennen den Typ nicht und verwerfen ihn still: Sie erreicht ein Zweitgerät über das Hauptgerät (Phase 3).
+     * Phase 1 – kennen den Typ nicht und verwerfen ihn still: Ein Zweitgerät schickt ihnen deshalb nichts direkt, sondern
+     * über sein Hauptgerät ([Own.relay]), das als Konto neu versiegelt.
+     *
+     * Ab Phase 3: [push] = Push-Adresse dieses Geräts (ntfy oder FCM), solange die Liste mitgeht – Kontakte wecken damit
+     * jedes Gerät des Kontos einzeln; [features] wie in [MultiDevice].
      */
     @Serializable
     @SerialName("mdd")
@@ -351,6 +358,8 @@ sealed class Payload {
         val senderVersion: Long,
         @ByteString val listBody: ByteArray? = null,
         @ByteString val listSig: ByteArray? = null,
+        val push: String? = null,
+        val features: Int = 0,
     ) : Payload() {
         fun senderList(): SignedDeviceList? = if (listBody != null && listSig != null) SignedDeviceList(listBody, listSig) else null
     }
@@ -371,6 +380,63 @@ sealed class Payload {
     @Serializable
     @SerialName("route")
     data class Route(val entries: List<RouteInfo>) : Payload()
+
+    /**
+     * Mehrgeräte Phase 3: Abgleich zwischen den eigenen Geräten. Gilt nur von Geräten der eigenen aktuellen Liste – nie
+     * von Kontakten; ältere Versionen sehen es nie (eigene Geräte haben mindestens Phase 2 und verwerfen den unbekannten
+     * Typ still).
+     *
+     * [inner] ist ein kodierter Payload: was dieses Gerät in Chat [chat] an die anderen schickte (Nachricht, Reaktion,
+     * Bearbeitung, Stimme, Gruppenstand …) oder ein reines Abgleich-Ereignis ([DeleteForMe], [OwnReceipt],
+     * [ReadReceipt] als „gelesen“). [chat] = Konto des Gegenübers im Einzelchat bzw. die Gruppen-ID; null = kein Chat.
+     * [mirror] = als eigenes Ereignis übernehmen; false = nur weiterreichen.
+     *
+     * Brücke zu älteren Gegenübern (nur an das Hauptgerät): [relay] = Konten (Hex), die die Absender-Hülle eines
+     * Zweitgeräts nicht verstehen – das Hauptgerät versiegelt [inner] an sie neu als Konto. [tag] ordnet die Umschläge
+     * dort einer Nachricht zu (Zustellstand, Löschen), [ttl] ist ihre Lebensdauer (0 = Standard).
+     *
+     * [push] = Push-Adresse des sendenden Geräts: Die eigenen Geräte wecken einander damit.
+     */
+    @Serializable
+    @SerialName("own")
+    data class Own(
+        val chat: String? = null,
+        @ByteString val inner: ByteArray,
+        val mirror: Boolean = true,
+        val relay: List<String> = emptyList(),
+        val tag: String? = null,
+        val ttl: Long = 0,
+        val push: String? = null,
+    ) : Payload()
+
+    /**
+     * Mehrgeräte Phase 3, Brücke: Inhalt von Konto [from] (Gerät [device], auf dessen Hauptgerät gleich [from]), der nur
+     * das Hauptgerät erreichte – der Absender hat eine ältere Version oder eine veraltete Liste dieses Kontos. Das
+     * Hauptgerät reicht ihn an die übrigen eigenen Geräte weiter; die verarbeiten [inner], als käme es von [from]. Gilt nur
+     * von Geräten der eigenen aktuellen Liste. [features] = Fähigkeiten des Absenders, soweit das Hauptgerät sie kennt.
+     */
+    @Serializable
+    @SerialName("bridged")
+    data class Bridged(
+        val from: String,
+        val device: String,
+        @ByteString val inner: ByteArray,
+        val features: Int = 0,
+    ) : Payload()
+
+    /** Mehrgeräte Phase 3, nur in [Own]: Nachrichten „für mich“ gelöscht – auch auf den anderen eigenen Geräten weg. */
+    @Serializable
+    @SerialName("delete-me")
+    data class DeleteForMe(val ids: List<String>) : Payload()
+
+    /**
+     * Mehrgeräte Phase 3, nur in [Own]: Zustellstand eigener Nachrichten [ids] bei Empfänger [recipient] (Konto, Hex),
+     * wie ein anderes eigenes Gerät ihn erfahren hat – etwa das Hauptgerät, das an ältere Gegenüber weitergereicht hat.
+     * [delivered]/[read] = Zeitpunkt in der Uhr des meldenden Geräts, 0 = (noch) nicht.
+     */
+    @Serializable
+    @SerialName("own-receipt")
+    data class OwnReceipt(val ids: List<String>, val recipient: String, val delivered: Long = 0, val read: Long = 0) : Payload()
 }
 
 /**
@@ -510,6 +576,15 @@ data class Hello(
          * [Payload.DeviceLeave] und die Kopplung (FrameType.PAIR, PAIR_DATA).
          */
         const val FEATURE_MULTI_DEVICE = 2
+
+        /**
+         * Mehrgeräte Phase 3: Abgleich der eigenen Geräte ([Payload.Own]), Brücke über das Hauptgerät
+         * ([Payload.Bridged], [Payload.Own.relay]) und Push-Adressen je Gerät ([Payload.FromDevice.push]).
+         */
+        const val FEATURE_DEVICE_SYNC = 4
+
+        /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
+        const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC
     }
 }
 
@@ -549,8 +624,12 @@ object Codec {
  * lesen kann die App schon den kompakten Byte-String ([MediaBytesSerializer], Schritt 1 von 2).
  */
 object PayloadBudget {
-    /** Spielraum für Felder, die sich bis zum Versiegeln noch ändern können (Zeitstempel, Restlaufzeit). */
-    const val RESERVE = 512
+    /**
+     * Spielraum für Felder, die sich bis zum Versiegeln noch ändern können (Zeitstempel, Restlaufzeit), und für die
+     * Mehrgeräte-Hüllen um den Inhalt: Absender-Hülle eines Zweitgeräts samt Geräteliste und Push-Adresse, Abgleich an die
+     * eigenen Geräte mit den Konten, an die das Hauptgerät weiterreicht (Payload.Own). 4 KB von 768 KB – kaum sichtbar.
+     */
+    const val RESERVE = 4096
 
     fun fits(payload: Payload): Boolean = fitsEncoded(Codec.encodePayload(payload).size)
 

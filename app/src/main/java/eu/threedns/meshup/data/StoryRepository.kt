@@ -200,8 +200,8 @@ class StoryRepository(
     suspend fun delete(id: String) {
         val story = stories.get(id)?.takeIf { it.authorKey == myKey } ?: return
         remove(listOf(story))
-        val ids = recipients().flatMap { outbox.seal(it, Payload.StoryDelete(listOf(id)), messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS) }
-        outbox.announce(ids)
+        val payload = Payload.StoryDelete(listOf(id))
+        outbox.announce(outbox.sealToChat(null, recipients(), payload, messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS).all)
     }
 
     /** Fremden Status angesehen: merken und – mit Lesebestätigungen – dem Verfasser sagen. */
@@ -247,8 +247,9 @@ class StoryRepository(
         }
     }
 
+    /** An alle, die ihn sehen dürfen – von einem Zweitgerät an ältere Kontakte gesammelt über das Hauptgerät (ein Umschlag). */
     private suspend fun distribute(storyId: String, payload: Payload.Story) {
-        val ids = recipients().flatMap { outbox.seal(it, payload, messageId = Stories.envelopeTag(storyId), ttlMillis = Stories.TTL_MS) }
+        val ids = outbox.sealToChat(null, recipients(), payload, messageId = Stories.envelopeTag(storyId), ttlMillis = Stories.TTL_MS).all
         outbox.announce(ids)
     }
 

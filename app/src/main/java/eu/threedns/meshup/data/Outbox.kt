@@ -1,14 +1,17 @@
 package eu.threedns.meshup.data
 
+import android.util.Log
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.EnvelopeEntity
+import eu.threedns.meshup.data.db.OwnRelayEntity
 import eu.threedns.meshup.devices.DeliveryTargets
 import eu.threedns.meshup.devices.DeviceEnvelopes
 import eu.threedns.meshup.devices.DeviceLists
+import eu.threedns.meshup.devices.DeviceRouting
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
@@ -21,6 +24,11 @@ import eu.threedns.meshup.mesh.protocol.Payload
  * jedes einen eigenen Umschlag (mit eigener Zustellquittung), der Inhalt steckt dann in der Mehrgeräte-Hülle
  * [Payload.MultiDevice]. Sonst – ohne Liste oder nur mit D0 = A – genau ein Umschlag an das Konto, Byte für Byte
  * wie vor den Mehrgeräten. Pseudonyme versiegeln immer nur an den einen Schlüssel.
+ *
+ * Phase 3: Was dieses Gerät in einem Chat schickt, bekommen auch die anderen eigenen Geräte ([sealToChat], Abgleich in
+ * [Payload.Own]). Ein Zweitgerät schickt Konten, die seine Absender-Hülle nicht verstehen, nichts direkt – es reicht
+ * den Inhalt seinem Hauptgerät, das ihn als Konto neu versiegelt ([Payload.Own.relay]); bis das Hauptgerät ihn abholt,
+ * „wartet“ er dort (own_relays).
  */
 class Outbox(
     private val db: AppDatabase,
@@ -32,16 +40,25 @@ class Outbox(
 ) {
     private val envelopes = db.envelopes()
     private val contacts = db.contacts()
+    private val local get() = deviceLists.local
 
     /**
      * Ergebnis von [sealWithProfile]: [main] = der Umschlag an das Konto bzw. sein erstes Gerät, [devices] = die an
-     * weitere Geräte desselben Empfängers, [all] = alle erzeugten IDs samt Profil und Geräteliste.
+     * weitere Geräte desselben Empfängers, [all] = alle erzeugten IDs samt Profil und Geräteliste. [viaPrimary] = Zweitgerät:
+     * [main] geht an das eigene Hauptgerät, das an den Empfänger weiterreicht – seine Quittung heißt noch nicht zugestellt.
      */
-    data class Sealed(val main: String, val all: List<String>, val devices: List<String> = emptyList())
+    data class Sealed(val main: String, val all: List<String>, val devices: List<String> = emptyList(), val viaPrimary: Boolean = false)
+
+    /**
+     * Ergebnis von [sealToChat]: je direkt erreichtem Empfänger seine Umschläge ([direct]), die Empfänger, die das
+     * Hauptgerät erreicht ([viaPrimary], nur auf Zweitgeräten), und alle IDs zum Verschicken.
+     */
+    class ChatSealed(val direct: Map<String, Sealed>, val viaPrimary: List<String>, val all: List<String>)
 
     /**
      * Legt die Umschläge ab, verschickt sie aber noch nicht (siehe [announce]). Liefert ihre IDs: einen je Gerät
-     * des Empfängers, ohne Mehrgeräte-Liste genau einen.
+     * des Empfängers, ohne Mehrgeräte-Liste genau einen. Auf einem Zweitgerät geht der Inhalt an Konten, die seine
+     * Absender-Hülle nicht verstehen, über das Hauptgerät (ein Umschlag dorthin).
      */
     suspend fun seal(
         recipientKey: String,
@@ -51,16 +68,45 @@ class Outbox(
         ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
     ): List<String> {
         val own = sender === device
+        if (own && needsRelay(recipientKey)) {
+            sealRelay(listOf(recipientKey), Codec.encodePayload(payload), messageId, ttlMillis, chat = null, mirror = false)?.let { return listOf(it) }
+        }
+        return sealDirect(recipientKey, payload, messageId, sender, ttlMillis)
+    }
+
+    /** Wie [seal], aber nie über das Hauptgerät. */
+    private suspend fun sealDirect(
+        recipientKey: String,
+        payload: Payload,
+        messageId: String?,
+        sender: KeyPair,
+        ttlMillis: Long,
+    ): List<String> {
+        val own = sender === device
         val targets = if (own) deviceLists.targetsFor(recipientKey) else DeliveryTargets.single(recipientKey)
-        // Zweitgerät: alles in der Absender-Hülle, dazu die eigene Geräteliste, bis der Empfänger sie bestätigt hat –
-        // so ordnet er dieses Gerät dem Konto zu, auch wenn der Umschlag als erster ankommt. Pseudonyme nie.
-        val list = if (own && !deviceLists.local.isPrimary) deviceLists.senderListFor(recipientKey) else null
-        val hull = if (own && !deviceLists.local.isPrimary) DeviceEnvelopes.Sender(deviceLists.ownVersion(), list?.signed) else null
+        // Zweitgerät: alles in der Absender-Hülle, dazu die eigene Geräteliste (und Push-Adresse dieses Geräts), bis der
+        // Empfänger sie bestätigt hat – so ordnet er dieses Gerät dem Konto zu, auch wenn der Umschlag als erster ankommt.
+        // Pseudonyme nie.
+        val secondary = own && !local.isPrimary
+        val list = if (secondary) deviceLists.senderListFor(recipientKey) else null
+        val hull = if (secondary) DeviceEnvelopes.Sender(deviceLists.ownVersion(), list?.signed, devicePushEndpoint()) else null
         val ids = DeviceEnvelopes.plan(targets, Codec.encodePayload(payload), hull).map { (deviceKey, bytes) ->
             sealOne(deviceKey, recipientKey, bytes, messageId, sender, ttlMillis)
         }
         if (list != null && ids.isNotEmpty()) deviceLists.markSent(recipientKey, list.version, ids.first())
         return ids
+    }
+
+    /**
+     * Zweitgerät: Muss [recipientKey] über das Hauptgerät erreicht werden? Ja für Konten, die die Absender-Hülle nicht
+     * verstehen oder deren Fähigkeiten unbekannt sind (siehe [DeviceRouting.viaPrimary]). Nie auf dem Hauptgerät, nie an
+     * das eigene Konto.
+     */
+    suspend fun needsRelay(recipientKey: String): Boolean {
+        if (local.isPrimary || local.isOwnKey(recipientKey) || deviceLists.isOwnDevice(recipientKey)) return false
+        if (deviceLists.primaryDevice() == null) return false
+        val features = contacts.get(recipientKey)?.features ?: 0
+        return DeviceRouting.viaPrimary(features, deviceLists.targetsFor(recipientKey).keys.size)
     }
 
     /** Ein Umschlag an Gerät [deviceKey] des Kontos [recipientKey] (auf dessen Hauptgerät derselbe Schlüssel). */
@@ -97,6 +143,7 @@ class Outbox(
                 messageId = messageId,
                 recipientKey = recipientKey,
                 storedAt = now,
+                deviceKey = deviceKey,
             ),
         )
         return id
@@ -105,7 +152,7 @@ class Outbox(
     /**
      * Wie [seal], schickt aber vorher das eigene Profil, falls der Empfänger es in dieser Version noch nicht
      * bekommen hat, und die eigene Geräteliste, solange er sie nicht bestätigt hat. Pseudonyme verschicken
-     * beides nie — das würde sie verraten.
+     * beides nie — das würde sie verraten. Über das Hauptgerät gehen weder Profil noch Liste (es schickt seine selbst).
      */
     suspend fun sealWithProfile(
         recipientKey: String,
@@ -113,14 +160,131 @@ class Outbox(
         messageId: String? = null,
         sender: KeyPair = device,
     ): Sealed {
+        if (sender === device && needsRelay(recipientKey)) {
+            val ids = seal(recipientKey, payload, messageId)
+            return Sealed(main = ids.first(), all = ids, viaPrimary = true)
+        }
         val ids = mutableListOf<String>()
         if (sender === device) {
             profileIfNeeded(recipientKey)?.let { ids += it }
             ids += deviceListIfNeeded(recipientKey)
         }
-        val sealed = seal(recipientKey, payload, messageId, sender)
+        val sealed = sealDirect(recipientKey, payload, messageId, sender, MeshEngine.ENVELOPE_TTL_MS)
         ids += sealed
         return Sealed(main = sealed.first(), all = ids, devices = sealed.drop(1))
+    }
+
+    /**
+     * Inhalt an alle [recipients] eines Chats – und an die anderen eigenen Geräte. Direkt erreichte Empfänger bekommen
+     * ihre Umschläge wie mit [seal] (mit [withProfile] wie mit [sealWithProfile]); auf einem Zweitgerät gehen die
+     * übrigen gesammelt über das Hauptgerät (ein Umschlag, [Payload.Own.relay]). [chat] = Chat für den Abgleich
+     * ([Payload.Own]); null = kein Abgleich. Pseudonyme gleichen nie ab und reichen nie weiter. Der Abgleich ist ein
+     * Zusatz: Scheitert nur er, gehen die Umschläge an die Empfänger trotzdem raus.
+     */
+    suspend fun sealToChat(
+        chat: String?,
+        recipients: List<String>,
+        payload: Payload,
+        messageId: String? = null,
+        sender: KeyPair = device,
+        ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
+        withProfile: Boolean = false,
+    ): ChatSealed {
+        val own = sender === device
+        val relayed = if (own) recipients.filter { needsRelay(it) }.toSet() else emptySet()
+        val plan = DeviceRouting.chatPlan(
+            recipients = recipients,
+            relayed = relayed,
+            chat = chat.takeIf { own },
+            ownDevices = if (own) deviceLists.otherOwnDevices() else emptyList(),
+            primary = deviceLists.primaryDevice(),
+            maxRelay = MAX_RELAY_RECIPIENTS,
+        )
+        val direct = LinkedHashMap<String, Sealed>()
+        val all = mutableListOf<String>()
+        for (r in plan.direct) {
+            val sealed = if (withProfile && own) {
+                sealWithProfile(r, payload, messageId, sender)
+            } else {
+                sealDirect(r, payload, messageId, sender, ttlMillis).let { Sealed(it.first(), it, it.drop(1)) }
+            }
+            direct[r] = sealed
+            all += sealed.all
+        }
+        if (own && (plan.relay.isNotEmpty() || plan.ownDevices.isNotEmpty())) {
+            val inner = Codec.encodePayload(payload)
+            // Ans Hauptgerät: weiterreichen und – wenn es ein Chat ist – zugleich abgleichen (ein Umschlag mit dem Inhalt; in
+            // großen Gruppen mehrere, damit die Liste der Empfänger in die Reserve des Umschlags passt).
+            plan.relay.forEachIndexed { i, chunk ->
+                all += listOfNotNull(sealRelay(chunk, inner, messageId, ttlMillis, chat, mirror = plan.mirrorWithRelay && i == 0))
+            }
+            if (plan.ownDevices.isNotEmpty()) {
+                all += runCatching { sealOwnTo(plan.ownDevices, chat, inner, messageId, ttlMillis) }
+                    .onFailure { Log.w(TAG, "Abgleich an eigene Geräte nicht versiegelt: ${it.message}") }
+                    .getOrDefault(emptyList())
+            }
+        }
+        return ChatSealed(direct, plan.relay.flatten(), all)
+    }
+
+    /** Abgleich an die anderen eigenen Geräte ([Payload.Own], als eigenes Ereignis zu übernehmen) – nichts mit nur einem Gerät. */
+    suspend fun sealOwn(
+        chat: String?,
+        inner: ByteArray,
+        tag: String? = null,
+        ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
+    ): List<String> = sealOwnTo(deviceLists.otherOwnDevices(), chat, inner, tag, ttlMillis)
+
+    private suspend fun sealOwnTo(devices: List<String>, chat: String?, inner: ByteArray, tag: String?, ttlMillis: Long): List<String> {
+        if (devices.isEmpty()) return emptyList()
+        val own = Codec.encodePayload(Payload.Own(chat = chat, inner = inner, tag = tag, push = devicePushEndpoint()))
+        // Reine Abgleich-Umschläge zählen nicht als Zustellweg der Nachricht (Fehlschlag, Löschen, Erneut senden).
+        val envelopeTag = tag?.let { OWN_TAG_PREFIX + it }
+        return devices.map { sealToOwnDevice(it, own, envelopeTag, ttlMillis) }
+    }
+
+    /** Abgleich-Ereignis [payload] (etwa [Payload.DeleteForMe]) an die anderen eigenen Geräte. */
+    suspend fun syncOwn(chat: String?, payload: Payload, tag: String? = null): List<String> =
+        sealOwn(chat, Codec.encodePayload(payload), tag)
+
+    /** [payload] unverändert an jedes andere eigene Gerät (Brücke: [Payload.Bridged]). */
+    suspend fun sealToOwnDevices(payload: Payload, ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS): List<String> {
+        val others = deviceLists.otherOwnDevices()
+        if (others.isEmpty()) return emptyList()
+        val bytes = Codec.encodePayload(payload)
+        return others.map { sealToOwnDevice(it, bytes, null, ttlMillis) }
+    }
+
+    /**
+     * Zweitgerät: [inner] für [recipients] ans Hauptgerät, das als Konto neu versiegelt; [mirror] = zugleich als eigenes
+     * Ereignis in [chat] übernehmen. Merkt sich je Empfänger, dass der Umschlag „auf das Hauptgerät wartet“. null ohne
+     * Hauptgerät in der Liste.
+     */
+    private suspend fun sealRelay(recipients: List<String>, inner: ByteArray, tag: String?, ttlMillis: Long, chat: String?, mirror: Boolean): String? {
+        val primary = deviceLists.primaryDevice() ?: return null
+        val own = Payload.Own(
+            chat = chat,
+            inner = inner,
+            mirror = mirror,
+            relay = recipients,
+            tag = tag,
+            ttl = ttlMillis.takeIf { it != MeshEngine.ENVELOPE_TTL_MS } ?: 0,
+            push = devicePushEndpoint(),
+        )
+        val id = sealToOwnDevice(primary, Codec.encodePayload(own), tag, ttlMillis)
+        val now = System.currentTimeMillis()
+        db.ownRelays().insertAll(recipients.map { OwnRelayEntity(id, it, tag, origin = null, createdAt = now) })
+        Log.i(TAG, "Über das Hauptgerät an ${recipients.size} Empfänger (${recipients.joinToString { it.take(8) }})")
+        return id
+    }
+
+    /** Ein Umschlag an das eigene Gerät [deviceKey] (Hülle wie an jedes Gerät des eigenen Kontos). */
+    private suspend fun sealToOwnDevice(deviceKey: String, payload: ByteArray, messageId: String?, ttlMillis: Long): String {
+        val me = local.accountId
+        val targets = DeliveryTargets(me, listOf(deviceKey), deviceLists.ownVersion())
+        val hull = if (!local.isPrimary) DeviceEnvelopes.Sender(deviceLists.ownVersion(), null) else null
+        val (key, bytes) = DeviceEnvelopes.plan(targets, payload, hull).single()
+        return sealOne(key, me, bytes, messageId, device, ttlMillis)
     }
 
     suspend fun profileIfNeeded(recipientKey: String): List<String>? {
@@ -172,13 +336,17 @@ class Outbox(
     }
 
     /**
-     * Push-Adresse, die Kontakte zum Wecken des Kontos bekommen: auf dem Hauptgerät die eigene, auf einem Zweitgerät die
-     * des Hauptgeräts vom Koppeln – Kontakte merken sich je Konto nur eine (Push je Gerät folgt mit Phase 3).
+     * Push-Adresse im Profil (Umschlag), mit der Kontakte das Konto wecken: auf dem Hauptgerät die eigene, auf einem
+     * Zweitgerät die des Hauptgeräts vom Koppeln – Kontakte übernehmen sie ohnehin nur vom Hauptgerät. Die Adressen der
+     * Zweitgeräte gehen je Gerät in ihrer Absender-Hülle mit ([devicePushEndpoint], Phase 3).
      */
     fun accountPushEndpoint(): String? {
         val privacy = settings.settings.value
-        return if (deviceLists.local.isPrimary) privacy.advertisedPushEndpoint else privacy.primaryPushEndpoint
+        return if (local.isPrimary) privacy.advertisedPushEndpoint else privacy.primaryPushEndpoint
     }
+
+    /** Push-Adresse dieses Geräts (ntfy oder FCM), wie es sie verteilt; null = nicht weckbar. */
+    fun devicePushEndpoint(): String? = settings.settings.value.advertisedPushEndpoint
 
     /** Darf [key] etwas mit dieser Sichtbarkeit sehen? „Meine Kontakte" = gespeicherte Kontakte. */
     suspend fun visibleTo(key: String?, visibility: Int): Boolean = when (visibility) {
@@ -193,6 +361,13 @@ class Outbox(
     fun broadcastProfile() = engine().broadcastProfile()
 
     companion object {
+        private const val TAG = "Outbox"
         private const val INITIAL_HOPS = 4
+
+        /** Kennung reiner Abgleich-Umschläge im Speicher: „own:“ + Nachrichten-ID. */
+        const val OWN_TAG_PREFIX = "own:"
+
+        /** Höchstens so viele Empfänger je Umschlag ans Hauptgerät (je ~70 Byte, siehe PayloadBudget.RESERVE). */
+        const val MAX_RELAY_RECIPIENTS = 40
     }
 }

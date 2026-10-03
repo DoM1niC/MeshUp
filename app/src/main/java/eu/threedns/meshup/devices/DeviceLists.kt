@@ -123,6 +123,10 @@ class DeviceLists(
     @Volatile
     var onOwnListChanged: ((VerifiedDeviceList, Set<String>) -> Unit)? = null
 
+    /** Irgendeine Liste wurde übernommen – die Zuordnung Gerät → Konto kann sich geändert haben (Anzeige verbundener Geräte). */
+    @Volatile
+    var onListsChanged: (() -> Unit)? = null
+
     private val _delivered = MutableSharedFlow<String>(extraBufferCapacity = 64)
 
     /** Zustellquittungen eigener Umschläge (Envelope-IDs) – etwa für die Abmeldung eines Zweitgeräts. */
@@ -184,6 +188,16 @@ class DeviceLists(
 
     /** Wirksame Geräte des eigenen Kontos laut eigener Liste. */
     fun ownDevices(): List<ListedDevice> = lists[local.accountId]?.second.orEmpty()
+
+    /**
+     * Die anderen eigenen Geräte (ohne dieses), an die der Abgleich geht – leer mit nur einem Gerät und auf einem
+     * entfernten Zweitgerät. Computer gehören (noch) nicht dazu: Sie sind über die Verknüpfung angebunden.
+     */
+    fun otherOwnDevices(): List<String> =
+        if (_removed.value) emptyList() else ownDevices().filter { it.key != local.deviceId && !it.desktop }.map { it.key }
+
+    /** Hauptgerät des eigenen Kontos laut Liste (D0 = Konto); null ohne Liste. */
+    fun primaryDevice(): String? = ownDevices().firstOrNull { it.primary }?.key
 
     /** An welche Geräte ein Inhalt für [account] geht. Ohne geprüfte Liste oder mit nur D0 = A: ein Umschlag wie bisher. */
     fun targetsFor(account: String): DeliveryTargets {
@@ -312,6 +326,7 @@ class DeviceLists(
         devices.forEach { accounts.putIfAbsent(it.key, account) }
         lists[account] = list.version to devices
         revoked += wasDevice
+        onListsChanged?.invoke()
     }
 
     /** Gespeicherte Liste – beim Speichern geprüft, hier nur gelesen. */

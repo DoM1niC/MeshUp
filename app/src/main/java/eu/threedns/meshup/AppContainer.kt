@@ -145,14 +145,21 @@ class AppContainer(val app: Application) {
         devices = deviceLists,
     )
 
-    val engine: MeshEngine = MeshEngine(local.device, db, incoming) { kind ->
-        val s = settings.settings.value
-        when (kind) {
-            TransportKind.BLUETOOTH -> s.bluetoothEnabled
-            TransportKind.RELAY -> s.meshNodesEnabled
-            else -> s.lanEnabled
-        }
-    }.also {
+    val engine: MeshEngine = MeshEngine(
+        local.device,
+        db,
+        incoming,
+        transportEnabled = { kind ->
+            val s = settings.settings.value
+            when (kind) {
+                TransportKind.BLUETOOTH -> s.bluetoothEnabled
+                TransportKind.RELAY -> s.meshNodesEnabled
+                else -> s.lanEnabled
+            }
+        },
+        // Mehrgeräte: Tippen, Online-Status und verbundene Geräte gelten je Konto.
+        accountOf = { deviceLists.accountOf(it) },
+    ).also {
         engineRef = it
         it.devices = deviceLists
     }
@@ -249,6 +256,8 @@ class AppContainer(val app: Application) {
         }
         engine.pairing = pairing
         deviceLists.onOwnListChanged = deviceListDistribution::publish
+        // Neue Liste: verbundene Geräte unter ihrem Konto zeigen.
+        deviceLists.onListsChanged = { engine.refreshAccounts() }
         // Verknüpfte Geräte: „zuletzt aktiv“ der eigenen Geräte, solange sie verbunden sind.
         appScope.launch {
             engine.peers.collect { peers ->
