@@ -8,6 +8,8 @@ import android.util.Base64
 import android.util.Log
 import androidx.annotation.StringRes
 import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.VoiceAnalyzer
+import eu.threedns.meshup.audio.VoiceWaveform
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
@@ -400,6 +402,8 @@ internal class DesktopApi(
         val votes = repo.pollVotes(chat).first().groupBy { it.messageId }
         val me = conv?.let { repo.selfOf(it) }
         val now = System.currentTimeMillis()
+        // Fehlt einer Sprachnachricht die Wellenform, rechnet das Handy sie nach; sie kommt mit der nächsten Liste.
+        repo.voiceWaves.requestAll(rows.map { it.message })
         // Die Liste kommt neueste zuerst; der Computer will sie chronologisch.
         return JsonArray(
             rows.reversed().map {
@@ -684,8 +688,13 @@ internal class DesktopApi(
         } finally {
             input.parentFile?.deleteRecursively()
         }
-        val waveform = request.str("waveform")?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
-            ?.takeIf { it.size in 1..MAX_WAVEFORM } ?: ByteArray(DEFAULT_WAVEFORM)
+        // Ältere Computer schicken das alte Format oder nichts: dann aus der Aufnahme selbst, nie ein Platzhalter.
+        val given = request.str("waveform")?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
+            ?.takeIf { it.size in 1..MAX_WAVEFORM }
+        val waveform = given?.takeUnless { VoiceWaveform.needsAnalysis(it) }
+            ?: withContext(Dispatchers.IO) { VoiceAnalyzer.analyze(output) }
+            ?: given
+            ?: ByteArray(VoiceWaveform.BARS)
         val ms = (request.int("durationMs")?.takeIf { it > 0 } ?: duration).coerceIn(1, MAX_VOICE_MS)
         val id = repo.sendVoice(chat, output, ms, waveform, request.str("replyTo")) ?: fail(R.string.desktop_error_send_failed)
         return obj("messageId" to id)
@@ -996,7 +1005,6 @@ internal class DesktopApi(
         private const val UPLOAD_MAX_AGE_MS = 12 * 3600_000L
         private const val MAX_VOICE_MS = 5 * 60_000
         private const val MAX_WAVEFORM = 256
-        private const val DEFAULT_WAVEFORM = 48
         private const val MAP_ZOOM = 15
         private const val MIN_QUERY = 2
         private const val MAX_HITS = 200

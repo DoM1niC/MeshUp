@@ -77,6 +77,9 @@ class ChatRepository(
     private val reactions = db.reactions()
     private val polls = db.polls()
 
+    /** Rechnet fehlende oder alte Wellenformen von Sprachnachrichten aus der Tondatei nach. */
+    val voiceWaves = eu.threedns.meshup.audio.VoiceWaveforms(messages)
+
     // ---------------------------------------------------------------- Lesen
 
     fun chatList(): Flow<List<ChatListRow>> = conversations.observeList()

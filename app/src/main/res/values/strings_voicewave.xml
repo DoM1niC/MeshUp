@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wellenform der Sprachnachrichten (Bedienungshilfen) -->
+    <string name="voicewave_description">Voice message, %1$s. Tap or drag to seek</string>
+    <string name="voicewave_speed">Playback speed %1$s</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wellenform der Sprachnachrichten (Bedienungshilfen) -->
+    <string name="voicewave_description">Sprachnachricht, %1$s. Zum Spulen tippen oder ziehen</string>
+    <string name="voicewave_speed">Wiedergabegeschwindigkeit %1$s</string>
+</resources>

@@ -14,24 +14,26 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
-import kotlin.math.log10
 
+/** [waveform] aus den Pegeln der Aufnahme; nur Nullen, wenn das Mikrofon keine gemeldet hat. */
 class Recording(val file: File, val durationMs: Int, val waveform: ByteArray)
 
 /**
  * Sprachnachrichten: Opus in Ogg, mono, 16 kbit/s (~2 KB/s). Fünf Minuten
- * passen damit in einen Umschlag. Der Pegel wird alle 100 ms abgetastet und
- * ergibt die Wellenform, die mitgeschickt wird.
+ * passen damit in einen Umschlag. Alle [VoiceWaveform.FRAME_MS] ms wird die Spitze
+ * seit dem letzten Mal abgefragt (getMaxAmplitude) – daraus entstehen die Live-Anzeige
+ * und die Wellenform, die mitgeschickt wird ([VoiceWaveform.fromFrames]).
  */
 class VoiceRecorder(private val context: Context, private val media: MediaFiles) {
     private var recorder: MediaRecorder? = null
     private var file: File? = null
     private var startedAt = 0L
-    private val levels = ArrayList<Float>()
+    private val frames = ArrayList<Float>()
     private var sampler: Job? = null
 
-    private val _level = MutableStateFlow(0f)
-    val level: StateFlow<Float> = _level.asStateFlow()
+    /** Letzte Live-Pegel (0..1, neuester zuletzt) für die mitlaufende Wellenform. */
+    private val _levels = MutableStateFlow(FloatArray(0))
+    val levels: StateFlow<FloatArray> = _levels.asStateFlow()
 
     private val _elapsed = MutableStateFlow(0L)
     val elapsed: StateFlow<Long> = _elapsed.asStateFlow()
@@ -71,16 +73,18 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
         recorder = r
         file = target
         startedAt = System.currentTimeMillis()
-        levels.clear()
+        frames.clear()
+        _levels.value = FloatArray(0)
         _elapsed.value = 0
+        // Der erste Aufruf schaltet die Messung erst ein und liefert immer 0.
+        runCatching { r.maxAmplitude }
         sampler = scope.launch {
             while (isActive) {
-                val amp = runCatching { r.maxAmplitude }.getOrDefault(0)
-                val norm = normalize(amp)
-                levels += norm
-                _level.value = norm
+                delay(VoiceWaveform.FRAME_MS.toLong())
+                val peak = runCatching { r.maxAmplitude }.getOrDefault(0) / 32767f
+                frames += peak
+                _levels.value = (_levels.value + VoiceWaveform.liveLevel(peak)).takeLast(LIVE_LEVELS).toFloatArray()
                 _elapsed.value = System.currentTimeMillis() - startedAt
-                delay(100)
             }
         }
         return true
@@ -96,12 +100,12 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
         val duration = (System.currentTimeMillis() - startedAt).toInt()
         val ok = runCatching { r.stop() }.isSuccess
         r.release()
-        _level.value = 0f
+        _levels.value = FloatArray(0)
         if (!ok || f == null || duration < MIN_DURATION_MS || f.length() == 0L) {
             f?.delete()
             return null
         }
-        return Recording(f, duration.coerceAtMost(MAX_DURATION_MS), waveform(levels, WAVEFORM_BARS))
+        return Recording(f, duration.coerceAtMost(MAX_DURATION_MS), VoiceWaveform.fromFrames(frames.toFloatArray()))
     }
 
     fun cancel() {
@@ -112,30 +116,15 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
         recorder = null
         file?.delete()
         file = null
-        _level.value = 0f
+        _levels.value = FloatArray(0)
     }
 
     companion object {
         private const val TAG = "VoiceRecorder"
         const val MAX_DURATION_MS = 5 * 60_000
         private const val MIN_DURATION_MS = 700
-        const val WAVEFORM_BARS = 48
 
-        /** Pegel in dB, -50..0 dB auf 0..1. */
-        fun normalize(amplitude: Int): Float {
-            if (amplitude <= 0) return 0f
-            val db = 20 * log10(amplitude / 32767.0)
-            return ((db + 50) / 50).toFloat().coerceIn(0f, 1f)
-        }
-
-        fun waveform(levels: List<Float>, bars: Int): ByteArray {
-            if (levels.isEmpty()) return ByteArray(bars)
-            return ByteArray(bars) { i ->
-                val from = i * levels.size / bars
-                val to = maxOf(from + 1, (i + 1) * levels.size / bars)
-                val peak = levels.subList(from.coerceAtMost(levels.size - 1), to.coerceAtMost(levels.size)).maxOrNull() ?: 0f
-                (peak * 255).toInt().coerceIn(0, 255).toByte()
-            }
-        }
+        /** So viele Live-Pegel hält die Anzeige vor (6 s, mehr passt nicht in die Leiste). */
+        private const val LIVE_LEVELS = 120
     }
 }

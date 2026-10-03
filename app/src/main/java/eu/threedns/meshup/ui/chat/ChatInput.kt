@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -105,7 +106,8 @@ fun ChatInputBar(
     preview: (@Composable () -> Unit)? = null,
     recordMode: RecordMode,
     recordElapsed: Long,
-    recordLevel: Float,
+    /** Letzte Pegel der Aufnahme (0..1, neuester zuletzt) für die mitlaufende Wellenform. */
+    recordLevels: FloatArray,
     onSend: () -> Unit,
     /** Büroklammer: Anhang-Leiste öffnen. */
     onAttach: () -> Unit,
@@ -214,7 +216,13 @@ fun ChatInputBar(
                         }
                         RecordingIndicator(recordElapsed)
                         Spacer(Modifier.width(12.dp))
-                        LevelBar(recordLevel, Modifier.weight(1f))
+                        LiveVoiceWaveform(
+                            recordLevels,
+                            color = colors.unreadBadge,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(28.dp),
+                        )
                         Spacer(Modifier.width(16.dp))
                     }
                 }
@@ -319,23 +327,6 @@ private fun RecordingIndicator(elapsed: Long) {
     Icon(Icons.Filled.Mic, null, tint = Color(0xFFEA0038), modifier = Modifier.alpha(alpha))
     Spacer(Modifier.width(8.dp))
     Text(Format.duration(elapsed.toInt()), fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
-}
-
-@Composable
-private fun LevelBar(level: Float, modifier: Modifier) {
-    Box(
-        modifier
-            .heightIn(min = 4.dp)
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(level.coerceIn(0.05f, 1f))
-                .heightIn(min = 4.dp)
-                .background(MeshTheme.chat.unreadBadge),
-        )
-    }
 }
 
 /** Zitat über dem Eingabefeld beim Antworten. */

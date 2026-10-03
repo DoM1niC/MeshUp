@@ -12,13 +12,11 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +70,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -97,6 +98,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.audio.PlaybackState
+import eu.threedns.meshup.audio.VoiceWaveform
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageKind
@@ -1030,23 +1032,30 @@ private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, 
     val colors = MeshTheme.chat
     val active = playback.messageId == m.id
     val playing = active && playback.playing
-    val progress = if (active && playback.durationMs > 0) playback.positionMs.toFloat() / playback.durationMs else 0f
     val unplayed = !m.outgoing && !m.played
     val accent = if (unplayed) colors.unreadBadge else colors.tickRead
     val meta = if (m.outgoing) colors.metaOut else colors.metaIn
+    // Ungespielter Rest deckend zwischen Blase und Schrift – passt zu eigener und fremder Blase, hell wie dunkel.
+    val rest = lerp(if (m.outgoing) colors.bubbleOut else colors.bubbleIn, colors.onBubble, 0.3f)
+    val levels = remember(m.waveform) { VoiceWaveform.forDisplay(m.waveform) }
+    val duration = if (active && playback.durationMs > 0) playback.durationMs else m.mediaDuration
+    val progress = rememberVoiceProgress(active, playing, playback.positionMs, duration, playback.speed)
     // Wie bei WhatsApp: eigenes Bild links, das des Absenders rechts; beim Abspielen statt des Bilds die Geschwindigkeit.
     val side: @Composable () -> Unit = {
         if (playing) {
+            val speed = speedLabel(playback.speed)
+            val speedDescription = stringResource(R.string.voicewave_speed, speed)
             Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
                         .size(width = 44.dp, height = 28.dp)
                         .clip(RoundedCornerShape(50))
                         .background(meta.copy(alpha = 0.55f))
+                        .semantics { contentDescription = speedDescription }
                         .clickable(onClick = actions.onSpeed),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(speedLabel(playback.speed), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(speed, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         } else {
@@ -1072,33 +1081,38 @@ private fun VoiceContent(row: MessageRow, avatar: String?, avatarName: String?, 
     ) {
         if (m.outgoing) {
             side()
-            Spacer(Modifier.width(2.dp))
+            Spacer(Modifier.width(6.dp))
         }
+        // Abspielen/Anhalten als runder Tonal-Knopf in der Akzentfarbe (Material 3 Expressive).
         Box(
             Modifier
-                .size(44.dp)
+                .size(42.dp)
                 .clip(CircleShape)
+                .background(accent.copy(alpha = 0.14f))
                 .clickable(onClick = actions.onTogglePlay),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 stringResource(if (playing) R.string.chat_pause else R.string.chat_play),
-                tint = meta,
-                modifier = Modifier.size(38.dp),
+                tint = accent,
+                modifier = Modifier.size(28.dp),
             )
         }
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Waveform(
-                levels = m.waveform,
-                progress = progress,
-                played = accent,
-                rest = meta.copy(alpha = 0.45f),
+            VoiceWaveformBars(
+                levels = levels,
+                progress = { progress.value },
+                playedColor = accent,
+                restColor = rest,
+                showThumb = active,
                 onSeek = actions.onSeek,
+                description = stringResource(R.string.voicewave_description, Format.duration(m.mediaDuration)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp)
-                    .height(26.dp),
+                    .height(28.dp),
             )
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -1124,46 +1138,6 @@ private fun speedLabel(speed: Float) = when (speed) {
     1.5f -> "%.1f×".format(Locale.getDefault(), speed)
     2f -> "2×"
     else -> "1×"
-}
-
-@Composable
-private fun Waveform(
-    levels: ByteArray?,
-    progress: Float,
-    played: Color,
-    rest: Color,
-    onSeek: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val bars = remember(levels) {
-        val raw = levels?.map { (it.toInt() and 0xff) / 255f } ?: emptyList()
-        if (raw.isEmpty()) List(40) { 0.15f } else raw
-    }
-    Canvas(
-        modifier
-            .pointerInput(Unit) {
-                detectTapGestures { onSeek((it.x / size.width).coerceIn(0f, 1f)) }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    onSeek((change.position.x / size.width).coerceIn(0f, 1f))
-                }
-            },
-    ) {
-        val n = bars.size
-        val slot = size.width / n
-        val barWidth = (slot * 0.55f).coerceAtLeast(2f)
-        val minH = 3.dp.toPx()
-        for (i in 0 until n) {
-            val h = (minH + bars[i] * (size.height - minH)).coerceAtMost(size.height)
-            val x = i * slot + (slot - barWidth) / 2
-            val color = if ((i + 0.5f) / n <= progress) played else rest
-            drawRoundRect(color, Offset(x, (size.height - h) / 2), Size(barWidth, h), CornerRadius(barWidth / 2))
-        }
-        val thumbX = (progress * size.width).coerceIn(5.dp.toPx(), size.width - 5.dp.toPx())
-        drawCircle(played, 6.dp.toPx(), Offset(thumbX, size.height / 2))
-    }
 }
 
 /** Fortschrittstext: „34 % · 2,1 MB/s" oder Wartehinweis. */

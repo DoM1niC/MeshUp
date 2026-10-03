@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eu.threedns.meshup.AppContainer
 import eu.threedns.meshup.audio.PlaybackState
+import eu.threedns.meshup.audio.VoiceAnalyzer
+import eu.threedns.meshup.audio.VoiceWaveform
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.files.MediaQuality
@@ -81,7 +83,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     /** Erste Seite geladen — vorher zeigt der Chat nichts, damit die Liste unten (beim Neuesten) beginnt. */
     val loaded: StateFlow<Boolean> = _loaded
     val messages: StateFlow<List<MessageRow>> = limit.flatMapLatest { repo.messages(conversationId, it) }
-        .onEach {
+        .onEach { rows ->
+            // Sprachnachrichten ohne brauchbare Wellenform: aus der Tondatei nachrechnen (einmal je Nachricht).
+            repo.voiceWaves.requestAll(rows.map { it.message })
             unreadKnown.await()
             _loaded.value = true
         }
@@ -99,7 +103,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         .map { list -> list.associate { it.key to it.avatarPath } }
         .state(emptyMap())
     val playback: StateFlow<PlaybackState> = c.voicePlayer.state
-    val recordingLevel = c.voiceRecorder.level
+    val recordingLevels = c.voiceRecorder.levels
     val recordingElapsed = c.voiceRecorder.elapsed
     val settings = c.settings.settings
     val files: StateFlow<Map<String, FileStatus>> =
@@ -464,7 +468,15 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             return
         }
         val rec = c.voiceRecorder.stop() ?: return
-        viewModelScope.launch { repo.sendVoice(conversationId, rec.file, rec.durationMs, rec.waveform, replyTo) }
+        viewModelScope.launch {
+            // Hat das Mikrofon keine Pegel gemeldet, die Wellenform aus der fertigen Datei rechnen.
+            val waveform = if (VoiceWaveform.needsAnalysis(rec.waveform)) {
+                withContext(Dispatchers.IO) { VoiceAnalyzer.analyze(rec.file) } ?: rec.waveform
+            } else {
+                rec.waveform
+            }
+            repo.sendVoice(conversationId, rec.file, rec.durationMs, waveform, replyTo)
+        }
     }
 
     val isRecording: Boolean get() = c.voiceRecorder.isRecording

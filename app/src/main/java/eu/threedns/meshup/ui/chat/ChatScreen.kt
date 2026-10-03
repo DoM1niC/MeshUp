@@ -250,7 +250,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val searchIndex by vm.searchIndex.collectAsStateWithLifecycle()
     val recElapsed by vm.recordingElapsed.collectAsState()
-    val recLevel by vm.recordingLevel.collectAsState()
+    val recLevels by vm.recordingLevels.collectAsState()
     val colors = MeshTheme.chat
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -905,7 +905,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         preview = linkPreview?.takeIf { editing == null }?.let { p -> { DraftLinkPreview(p, onClose = { vm.dismissPreview() }) } },
                         recordMode = recordMode,
                         recordElapsed = recElapsed,
-                        recordLevel = recLevel,
+                        recordLevels = recLevels,
                         onSend = {
                             val target = editing
                             if (target != null) {

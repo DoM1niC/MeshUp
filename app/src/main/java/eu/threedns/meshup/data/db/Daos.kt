@@ -284,6 +284,10 @@ interface MessageDao {
     @Query("UPDATE messages SET played = 1 WHERE id = :id")
     suspend fun markPlayed(id: String)
 
+    /** Aus der Tondatei nachgerechnete Wellenform einer Sprachnachricht (siehe VoiceWaveforms). */
+    @Query("UPDATE messages SET waveform = :waveform WHERE id = :id AND deleted = 0")
+    suspend fun setWaveform(id: String, waveform: ByteArray)
+
     @Query("UPDATE messages SET deleted = 1, text = NULL, mediaPath = NULL, waveform = NULL, fileId = NULL WHERE id = :id")
     suspend fun markDeleted(id: String)
 

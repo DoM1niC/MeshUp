@@ -372,6 +372,8 @@ class IncomingHandler(
             }
         }
         if (pollOptions != null) db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple))
+        // Ohne brauchbare Wellenform (ältere Version, altes Format): aus der Tondatei nachrechnen.
+        repo.voiceWaves.request(stored)
         if (active) {
             repo.markRead(conv.id)
         } else {
