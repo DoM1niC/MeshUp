@@ -19,6 +19,8 @@ import java.util.Locale
  * Benachrichtigungen zum Notruf: eingehende als Vollbild mit Alarmton (Kanal [Notifier.CHANNEL_SOS],
  * Ton wie ein Wecker, wiederholt bis zur Reaktion), „Gesehen“ und „Ich komme“ direkt aus der
  * Benachrichtigung; der eigene laufende Notruf und Antworten von Helfern über [Notifier.CHANNEL_SOS_STATUS].
+ * Jeder eingehende Notruf hat eine eigene Gruppe mit stiller Zusammenfassung ([Notifier.sosAlertSummaryId]) –
+ * sonst bündelt Android 16 ihn mit anderen hörbaren Benachrichtigungen zu einer eingeklappten Sammlung.
  */
 class SosNotifications(private val context: Context, private val notifier: Notifier) {
 
@@ -31,6 +33,7 @@ class SosNotifications(private val context: Context, private val notifier: Notif
             SosAlertActivity.intent(context, alert.id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val title = Strings.get(R.string.sos_notif_title, alert.name)
         val text = alert.text ?: Strings.get(R.string.sos_notif_no_text)
         val source = when {
             alert.direct -> Strings.get(R.string.sos_source_contact)
@@ -41,7 +44,7 @@ class SosNotifications(private val context: Context, private val notifier: Notif
             .setSmallIcon(R.drawable.ic_sos)
             .setColor(SOS_RED)
             .setColorized(true)
-            .setContentTitle(Strings.get(R.string.sos_notif_title, alert.name))
+            .setContentTitle(title)
             .setContentText(text)
             .setSubText(source)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -59,24 +62,33 @@ class SosNotifications(private val context: Context, private val notifier: Notif
             .build()
         // Der Ton wiederholt sich, bis jemand reagiert; Aktualisierungen (neuer Standort) läuten nicht neu.
         n.flags = n.flags or Notification.FLAG_INSISTENT
+        // Zusammenfassung vor dem Kind – sonst bündelt Android für einen Moment selbst (wie bei den Chats).
+        postSummary(id, Notifier.CHANNEL_SOS, title, text, screen)
         notifier.post(id, n)
     }
 
-    fun cancelAlarm(sosId: String) = notifier.cancel(alertId(sosId))
+    fun cancelAlarm(sosId: String) {
+        val id = alertId(sosId)
+        notifier.cancel(id)
+        notifier.cancel(Notifier.sosAlertSummaryId(id))
+    }
 
     /** Der Absender hat beendet: Alarm weg, leiser Hinweis. */
     fun ended(alert: SosAlertEntity) {
         val id = alertId(alert.id)
-        notifier.cancel(id)
         val open = PendingIntent.getActivity(
             context,
             id,
             SosAlertActivity.intent(context, alert.id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val title = Strings.get(R.string.sos_ended_notif, alert.name)
+        // Die Zusammenfassung bleibt (jetzt im Kanal des Hinweises), nur der Alarm wird ersetzt.
+        postSummary(id, Notifier.CHANNEL_SOS_STATUS, title, null, open)
+        notifier.cancel(id)
         val n = NotificationCompat.Builder(context, Notifier.CHANNEL_SOS_STATUS)
             .setSmallIcon(R.drawable.ic_sos)
-            .setContentTitle(Strings.get(R.string.sos_ended_notif, alert.name))
+            .setContentTitle(title)
             .setContentIntent(open)
             .setAutoCancel(true)
             .setSilent(true)
@@ -117,6 +129,29 @@ class SosNotifications(private val context: Context, private val notifier: Notif
             .setGroup(Notifier.GROUP_SOS_RESPONSE)
             .build()
         notifier.post(Notifier.ID_SOS_RESPONSE, n)
+    }
+
+    /**
+     * Stille Zusammenfassung der Gruppe eines eingehenden Notrufs (nur ein Kind: das System zeigt das Kind).
+     * Mit Titel und Text des Kinds, falls sie doch einmal allein zu sehen ist; meldet sich nie selbst und geht
+     * mit dem letzten Kind weg (wegwischen oder antippen).
+     */
+    private fun postSummary(id: Int, channel: String, title: String, text: String?, open: PendingIntent) {
+        val n = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_sos)
+            .setColor(SOS_RED)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setGroup(Notifier.sosAlertGroup(id))
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        notifier.post(Notifier.sosAlertSummaryId(id), n)
     }
 
     private fun openSos(): PendingIntent = PendingIntent.getActivity(

@@ -881,7 +881,8 @@ class Notifier(
          * Sammelbenachrichtigung „MeshUp“, „Anna spricht …“ unter der Dienst-Benachrichtigung. Grenze: Ab Android 16
          * fasst das System auch Gruppen ohne Zusammenfassung je Bereich zusammen, sobald zwei offen sind (im Emulator
          * gesehen: Backup und Dienst als „Aggregate_SilentSection“); verhindern ließe sich das nur mit einer
-         * Zusammenfassung je Gruppe – Unterhaltungen (Chats) sind davon ausgenommen.
+         * Zusammenfassung je Gruppe – Unterhaltungen (Chats) sind davon ausgenommen. Eingehende Notrufe haben
+         * deshalb je eine eigene Zusammenfassung ([sosAlertSummaryId]); Funk, eigener Notruf und Antworten nicht.
          */
         const val GROUP_RADIO = "eu.threedns.meshup.RADIO"
         const val GROUP_SOS_ACTIVE = "eu.threedns.meshup.SOS_ACTIVE"
@@ -889,6 +890,14 @@ class Notifier(
 
         /** Jeder eingehende Notruf für sich – zwei in einer Gruppe ohne Zusammenfassung bündelt Android 16 ebenso. */
         fun sosAlertGroup(notificationId: Int) = "eu.threedns.meshup.SOS_ALERT.$notificationId"
+
+        /**
+         * Zusammenfassung der Gruppe eines eingehenden Notrufs ([notificationId] ab [ID_SOS_ALERT_BASE]): Ab Android 16
+         * fasst das System sonst einen Notruf und eine weitere hörbare Benachrichtigung (etwa „… hat den Notruf
+         * beendet“ eines früheren) zu „Aggregate_AlertingSection“ zusammen – eingeklappt, ohne „Gesehen“ und
+         * „Ich komme“ (im Emulator gesehen). Mit nur einem Kind zeigt das System nur das Kind.
+         */
+        fun sosAlertSummaryId(notificationId: Int) = ID_SOS_ALERT_SUMMARY_BASE + (notificationId - ID_SOS_ALERT_BASE)
         private const val MAX_SUMMARY_LINES = 6
         private const val SETTLE_MS = 3000L
 
@@ -914,8 +923,9 @@ class Notifier(
         const val ID_SOS_ACTIVE = 8
         const val ID_SOS_RESPONSE = 9
 
-        /** Eingehende Notrufe: je Notruf eine eigene Benachrichtigung ab hier. */
+        /** Eingehende Notrufe: je Notruf eine eigene Benachrichtigung ab hier (bis 204_095), ihre Zusammenfassungen ab 210_000. */
         const val ID_SOS_ALERT_BASE = 200_000
+        private const val ID_SOS_ALERT_SUMMARY_BASE = 210_000
         private const val ID_MISSED_BASE = 100_000
 
         private const val REQUEST_CALL_SCREEN = 10
