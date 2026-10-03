@@ -96,6 +96,9 @@ class MediaFiles(private val context: Context) {
         return file.absolutePath
     }
 
+    /** Kleine Merkdatei im App-Speicher, etwa die vorgezogenen Endstände von Umfragen ([PendingPollCloses]). */
+    fun stateFile(name: String): File = File(context.filesDir, name)
+
     /** Ziel für eine laufende Aufnahme. */
     fun newRecordingFile(): File = File(context.cacheDir, "recording_${System.currentTimeMillis()}.ogg")
 

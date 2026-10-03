@@ -40,7 +40,9 @@ import eu.threedns.meshup.mesh.protocol.PresenceSignal
 import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 /** Verarbeitet, was aus dem Mesh ankommt, und liefert der Engine Profil und Einstellungen. */
 class IncomingHandler(
@@ -74,6 +76,10 @@ class IncomingHandler(
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
     private val routes = RouteReports.via(outbox)
+
+    /** Endstände von Umfragen, die vor der Umfrage kamen ([PendingPollCloses]) – in einer kleinen Datei. */
+    private val pollClosesFile = media.stateFile(POLL_CLOSES_FILE)
+    private val pollCloses by lazy { PendingPollCloses.decode(runCatching { pollClosesFile.readText() }.getOrNull(), System.currentTimeMillis()) }
 
     /** Geräteschlüssel → Konto; unbekannte Schlüssel und Hauptgeräte (D0 = A) bleiben, wie sie sind. */
     private fun accountOf(deviceKey: String): String = devices.accountOf(deviceKey)
@@ -633,6 +639,7 @@ class IncomingHandler(
         if (pollOptions != null) {
             // Ende in der Uhr des Erstellers; liegt es schon zurück, ist die Umfrage hier gleich zu Ende.
             db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple, endsAt = m.poll.endsAt?.takeIf { it > 0 } ?: 0))
+            applyEarlyPollClose(m.id, senderKey)
         }
         if (locationRequest != null) {
             // Eine neue Anfrage löst die offenen älteren desselben Kontakts ab – je Chat ist höchstens eine offen.
@@ -777,12 +784,19 @@ class IncomingHandler(
     /**
      * Endstand einer Umfrage – nur vom Ersteller (Konto, in anonymen Gruppen sein Pseudonym), nur aus dem Chat der
      * Umfrage und nur einmal. Er ersetzt die eigene Auszählung verbindlich: So landen alle beim selben Ergebnis, auch
-     * wenn unterwegs Stimmen fehlten. Fehlt die Umfrage (noch), bleibt es bei ihrem Ende nach der Uhr.
+     * wenn unterwegs Stimmen fehlten. Fehlt die Umfrage (noch), wird der Endstand gemerkt ([PendingPollCloses]) und
+     * angewendet, sobald sie kommt ([applyEarlyPollClose]) – mit denselben Prüfungen.
      */
     private suspend fun onPollClose(senderKey: String, c: Payload.PollClose, self: String) {
         if (!MESSAGE_ID.matches(c.pollId) || c.votes.size > MAX_POLL_VOTES) return
         // Gleiche ID von einem anderen Absender liegt unter eigener ID (siehe onMessage).
-        val m = messages.get(c.pollId)?.takeIf { it.senderKey == senderKey } ?: messages.get("${c.pollId}~${senderKey.take(8)}") ?: return
+        val m = messages.get(c.pollId)?.takeIf { it.senderKey == senderKey } ?: messages.get("${c.pollId}~${senderKey.take(8)}")
+        if (m == null) {
+            pollCloses.add(PendingPollCloses.Entry(senderKey, self, c, System.currentTimeMillis()), System.currentTimeMillis())
+            savePollCloses()
+            Log.i(TAG, "Endstand der Umfrage ${c.pollId} vor der Umfrage angekommen – gemerkt")
+            return
+        }
         if (m.deleted || m.kind != MessageKind.POLL || !Polls.acceptsClose(m.senderKey, m.outgoing, senderKey)) return
         val conv = conversations.get(m.conversationId) ?: return
         if (repo.selfOf(conv) != self) return
@@ -797,6 +811,26 @@ class IncomingHandler(
             if (votes.isNotEmpty()) db.polls().insertVotes(votes)
             db.polls().close(m.id, c.closedAt.coerceIn(1, now))
         }
+    }
+
+    /** Kam der Endstand der eben eingetroffenen Umfrage [pollId] von [senderKey] schon vorher, gilt er jetzt. */
+    private suspend fun applyEarlyPollClose(pollId: String, senderKey: String) {
+        val early = pollCloses.take(pollId, senderKey, System.currentTimeMillis()) ?: return
+        savePollCloses()
+        onPollClose(early.senderKey, early.close, early.self)
+    }
+
+    private suspend fun savePollCloses() = withContext(Dispatchers.IO) {
+        val text = pollCloses.encode()
+        runCatching {
+            if (text.isEmpty()) {
+                pollClosesFile.delete()
+            } else {
+                val tmp = java.io.File(pollClosesFile.path + ".tmp")
+                tmp.writeText(text)
+                tmp.renameTo(pollClosesFile)
+            }
+        }.onFailure { Log.w(TAG, "Vorgezogene Umfrage-Enden nicht gespeichert", it) }
     }
 
     /**
@@ -1188,6 +1222,10 @@ class IncomingHandler(
 
         /** Endstand einer Umfrage: höchstens so viele Stimmen (Gruppen haben weniger Mitglieder). */
         private const val MAX_POLL_VOTES = 1024
+
+        /** Endstände von Umfragen, die vor der Umfrage kamen (PendingPollCloses). */
+        private const val POLL_CLOSES_FILE = "pending-poll-closes.json"
+
         private const val MAX_LINK_TITLE = 200
         private const val MAX_LINK_DESCRIPTION = 300
         private const val MAX_LINK_IMAGE = 64 * 1024

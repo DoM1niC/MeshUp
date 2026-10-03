@@ -35,7 +35,8 @@ Prüfsummen.
   „Umfrage beenden“ für die eigenen (Details oder Menü der Nachricht): Ab dem Ende stimmt kein Gerät
   mehr ab (jedes nach seiner Uhr, „Beendet“), zum Ende schickt das Gerät des Erstellers von selbst den
   Endstand – die anderen übernehmen ihn verbindlich („Endergebnis“), auch wenn unterwegs Stimmen
-  fehlten. Ältere Versionen zeigen die Umfrage wie bisher und verwerfen den Endstand still
+  fehlten; kommt er vor der Umfrage an, wartet er bis zu 14 Tage auf sie. Ältere Versionen zeigen die
+  Umfrage wie bisher und verwerfen den Endstand still
 - **Kontakte und Termine teilen** wie bei WhatsApp: „Kontakt“ im Anhänge-Blatt wählt einen oder
   mehrere Kontakte aus dem Adressbuch (gefragt wird erst beim Antippen; abgelehnt führt ein Knopf in
   die Einstellungen, ein einzelner Kontakt geht auch ohne Erlaubnis über die Kontakte-App), in der
