@@ -38,6 +38,7 @@ import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Kopplung in der App (Mehrgeräte Phase 2, Fortsetzen und Auswahl Phase 5a): verbindet die Abläufe aus [PairingSession]
@@ -183,11 +184,21 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
     }
 
     override fun onPairFrame(peerKey: String, type: Int, body: ByteArray) {
-        val s = session ?: return
-        when (type) {
-            FrameType.PAIR -> PairProtocol.decode(body)?.let { s.deliver(PairEvent.Message(peerKey, it)) }
-            FrameType.PAIR_DATA -> PairProtocol.parseData(body)?.let { (offset, bytes) -> s.deliver(PairEvent.Data(peerKey, offset, bytes)) }
+        val event = when (type) {
+            FrameType.PAIR -> PairProtocol.decode(body)?.let { PairEvent.Message(peerKey, it) }
+            FrameType.PAIR_DATA -> PairProtocol.parseData(body)?.let { (offset, bytes) -> PairEvent.Data(peerKey, offset, bytes) }
+            else -> null
+        } ?: return
+        // Nachladen mit einem eigenen Gerät (Phase 5a) läuft neben einer Kopplung, getrennt nach Gerät.
+        fetches[peerKey]?.let {
+            it.deliver(event)
+            return
         }
+        if (event is PairEvent.Message && event.message.t == PairProtocol.Type.FETCH) {
+            serve(peerKey, event.message)
+            return
+        }
+        session?.deliver(event)
     }
 
     private fun link(peer: String) = object : PairLink {
@@ -535,6 +546,141 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
             .ifBlank { Build.MODEL }
 
     private fun ownKind(): Int = if (c.app.resources.configuration.smallestScreenWidthDp >= 600) DeviceKind.TABLET else DeviceKind.PHONE
+
+    // ---------------------------------------------------------------- Nachladen (Phase 5a)
+
+    /** Laufendes Nachladen je Gerät – anfragend ([MediaFetch]) oder liefernd ([MediaServe]). */
+    private val fetches = ConcurrentHashMap<String, PairingSession>()
+
+    /**
+     * Stand des Nachladens auf dem Zweitgerät; null = noch nicht gestartet. [received]/[total] = laufende Runde,
+     * [applied] = Nachrichten, die ihr Foto bzw. ihre Sprachnachricht bekommen haben, [reason] = fehlgeschlagen.
+     */
+    data class FetchState(val running: Boolean, val received: Long = 0, val total: Long = 0, val applied: Int = 0, val reason: Int = 0)
+
+    private val _fetching = MutableStateFlow<FetchState?>(null)
+    val fetching: StateFlow<FetchState?> = _fetching.asStateFlow()
+    private var fetchJob: Job? = null
+
+    /** In diesem Lauf vergeblich angefragt (das Hauptgerät hat sie auch nicht): nicht mehr zählen und anfragen. */
+    private val unavailable: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Was hier in voller Größe fehlt: Fotos nur als Vorschau, Sprachnachrichten ohne Tondatei, Original-Fotos. */
+    suspend fun missingFullMedia(): Int =
+        c.db.messages().missingFullMedia(PairingArchive.PREVIEW_SUFFIX).count { it !in unavailable } + c.db.files().incompleteImages().size
+
+    /** Hauptgerät des Kontos (auf einem Zweitgerät). */
+    private fun primaryKey(): String? = c.deviceLists.ownDevices().firstOrNull { it.primary && it.key != c.local.deviceId }?.key
+
+    /**
+     * Zweitgerät: Fotos und Sprachnachrichten in voller Größe vom Hauptgerät nachladen – nur über WLAN oder Bluetooth,
+     * in Runden zu [PairProtocol.FETCH_MAX]. Als Original gesendete Fotos lädt es wie jede P2P-Datei.
+     */
+    fun fetchFullMedia() {
+        if (fetchJob?.isActive == true || c.local.isPrimary) return
+        _fetching.value = FetchState(running = true)
+        fetchJob = scope.launch {
+            _fetching.value = runCatching { runFetch() }.getOrElse {
+                Log.e(TAG, "Nachladen fehlgeschlagen", it)
+                FetchState(running = false, reason = PairProtocol.Reason.FAILED)
+            }
+        }
+    }
+
+    /** Nachladen abbrechen (die laufende Runde; Übernommenes bleibt). */
+    fun cancelFetch() {
+        fetches.values.filterIsInstance<MediaFetch>().forEach { it.cancel() }
+    }
+
+    private suspend fun runFetch(): FetchState {
+        // Original-Fotos (P2P-Dateien): wie jede Datei von einem verbundenen Gerät, das sie hat.
+        c.db.files().incompleteImages().forEach { c.transfers.startDownload(it) }
+        var applied = 0
+        val file = File(c.app.cacheDir, "pairing-fetch/in.meshup")
+        while (true) {
+            val primary = primaryKey() ?: return FetchState(false, applied = applied, reason = PairProtocol.Reason.FAILED)
+            when (c.engine.transportTo(primary)) {
+                null -> return FetchState(false, applied = applied, reason = UNREACHABLE)
+                TransportKind.RELAY -> return FetchState(false, applied = applied, reason = PairProtocol.Reason.RELAY_ONLY)
+                else -> Unit
+            }
+            val ids = c.db.messages().missingFullMedia(PairingArchive.PREVIEW_SUFFIX).filter { it !in unavailable }.take(PairProtocol.FETCH_MAX)
+            if (ids.isEmpty()) return FetchState(false, applied = applied)
+            val fetch = MediaFetch(
+                peer = primary,
+                link = link(primary),
+                ids = ids,
+                hooks = object : MediaFetch.Hooks {
+                    override fun openSink(offer: PairOffer) = store.oneOffSink(file)
+                    override suspend fun apply() = PairingArchive.applyMedia(c, file)
+                    override fun discard() {
+                        file.delete()
+                    }
+                    override fun progress(received: Long, total: Long) {
+                        _fetching.value = FetchState(true, received, total, applied)
+                    }
+                },
+            )
+            fetches[primary] = fetch
+            val watch = watchLink(fetch) { primary }
+            val result = try {
+                fetch.run()
+            } finally {
+                watch.cancel()
+                fetches.remove(primary, fetch)
+            }
+            when (result) {
+                is MediaFetch.State.Done -> {
+                    applied += result.applied
+                    Log.i(TAG, "Nachgeladen: ${result.applied} von ${ids.size}")
+                    // Was das Hauptgerät nicht hatte, nicht noch einmal anfragen.
+                    val still = c.db.messages().missingFullMedia(PairingArchive.PREVIEW_SUFFIX).toSet()
+                    unavailable += ids.filter { it in still }
+                }
+                is MediaFetch.State.Failed -> return FetchState(false, applied = applied, reason = result.reason)
+                else -> return FetchState(false, applied = applied, reason = PairProtocol.Reason.FAILED)
+            }
+        }
+    }
+
+    /** Ein eigenes Gerät lädt Fotos und Sprachnachrichten in voller Größe nach – nur über WLAN oder Bluetooth. */
+    private fun serve(peer: String, request: PairMessage) {
+        val link = link(peer)
+        if (!c.deviceLists.isOwnDevice(peer) || !link.direct) {
+            Log.w(TAG, "Nachladen für ${peer.take(8)} abgelehnt")
+            link.send(PairMessage.cancel(if (link.direct) PairProtocol.Reason.FAILED else PairProtocol.Reason.RELAY_ONLY))
+            return
+        }
+        val file = File(c.app.cacheDir, "pairing-fetch/${peer.take(16)}.meshup")
+        val serving = MediaServe(
+            peer = peer,
+            link = link,
+            request = request,
+            hooks = object : MediaServe.Hooks {
+                override suspend fun prepare(ids: List<String>): PairArchive? {
+                    val count = PairingArchive.exportMedia(c, peer.hexToBytes(), file, ids)
+                    Log.i(TAG, "Nachladen für ${peer.take(8)}: $count von ${ids.size}")
+                    return if (count == 0) null else store.oneOff(file, PairContent.FULL)
+                }
+
+                override fun release(archive: PairArchive) {
+                    archive.close()
+                    file.delete()
+                }
+            },
+        )
+        if (fetches.putIfAbsent(peer, serving) != null) return
+        scope.launch {
+            val watch = watchLink(serving) { peer }
+            try {
+                serving.run()
+            } finally {
+                watch.cancel()
+                fetches.remove(peer, serving)
+                file.delete()
+            }
+        }
+    }
 
     // ---------------------------------------------------------------- Abmelden
 

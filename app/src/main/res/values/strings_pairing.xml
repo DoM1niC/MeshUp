@@ -22,7 +22,7 @@
     <string name="link_starting">Preparing connections …</string>
     <string name="link_connected">Connected to %1$s – please confirm there</string>
     <string name="link_confirm_title">Link to account %1$s?</string>
-    <string name="link_confirm_text">%1$s will be transferred: profile, account settings, contacts, groups and chats with preview images. Full-size photos and voice messages stay on the primary device; this device loads videos and files directly when needed.</string>
+    <string name="link_confirm_text">%1$s will be transferred: profile, account settings, contacts, groups and chats with preview images. Full-size photos and voice messages can be loaded from the primary device later; this device loads videos and files directly when needed.</string>
     <string name="link_confirm_text_full">%1$s will be transferred: profile, account settings, contacts, groups and chats with full-size photos and voice messages. This device loads videos and files directly when needed.</string>
     <string name="link_confirm_resume">Resuming: %1$s of %2$s are already here.</string>
     <string name="link_confirm_ok">Link</string>
@@ -56,7 +56,7 @@
     <string name="pair_content_size">about %1$s</string>
     <string name="pair_content_resume">Resume: %1$s of %2$s left</string>
     <string name="pair_content_videos">Videos and files don’t come along – the new device loads them directly from this device or the sender when needed.</string>
-    <string name="pair_content_relay">Connected only via the mesh node: only texts and preview images come along. For full-size photos, put both devices on the same Wi-Fi.</string>
+    <string name="pair_content_relay">Connected only via the mesh node: only texts and preview images come along. For full-size photos, put both devices on the same Wi-Fi – you can also load them later under Linked devices.</string>
     <string name="pair_lock_title">Add device</string>
     <string name="pair_preparing">Preparing data …</string>
     <string name="pair_waiting_accept">Confirm on the new device (%1$s).</string>
@@ -118,5 +118,21 @@
     <string name="devices_removed_title">Device removed</string>
     <string name="devices_removed_text">This device was removed from your account on the primary device. Its account data is deleted now; afterwards you can set it up again or link it again.</string>
     <string name="devices_removed_ok">Delete data</string>
+
+    <!-- Secondary device: load full-size photos and voice messages -->
+    <string name="devices_fetch_title">Load full-size photos</string>
+    <plurals name="devices_fetch_missing">
+        <item quantity="one">%1$d photo or voice message missing in full size – load from the primary device</item>
+        <item quantity="other">%1$d photos and voice messages missing in full size – load from the primary device</item>
+    </plurals>
+    <string name="devices_fetch_offline">Works once your primary device is connected on the same Wi-Fi or via Bluetooth.</string>
+    <string name="devices_fetch_starting">Asking the primary device …</string>
+    <string name="devices_fetch_running">Loading … %1$s of %2$s</string>
+    <plurals name="devices_fetch_done">
+        <item quantity="one">%1$d photo or voice message loaded in full size</item>
+        <item quantity="other">%1$d photos and voice messages loaded in full size</item>
+    </plurals>
+    <string name="devices_fetch_none">The primary device has none of them in full size.</string>
+    <string name="devices_fetch_failed">Loading failed: %1$s</string>
     <string name="devices_ok">OK</string>
 </resources>

@@ -74,6 +74,9 @@ object PairProtocol {
     /** Kennung eines Schnappschusses (OFFER.sid). */
     const val SNAPSHOT_SIZE = 16
 
+    /** Nachladen: höchstens so viele Nachrichten je FETCH (eine Runde; die Nachricht bleibt klein). */
+    const val FETCH_MAX = 100
+
     /**
      * So lange setzt ein neuer Versuch einen abgebrochenen fort; danach beginnt er mit frischem Schnappschuss (sonst
      * fehlte auf dem neuen Gerät zu lange, was seither am Hauptgerät geschah, und die Datei belegte Platz).
@@ -97,6 +100,13 @@ object PairProtocol {
         const val LIST = 7
         const val DONE = 8
         const val CANCEL = 9
+
+        /**
+         * Nachladen (Phase 5a): Ein eigenes Gerät bittet um Fotos und Sprachnachrichten in voller Größe zu den Nachrichten
+         * [PairMessage.ids]. Antwort OFFER (dann wie beim Koppeln: ACCEPT, Daten, am Ende DONE vom Anfragenden) oder
+         * gleich DONE, wenn nichts davon da ist.
+         */
+        const val FETCH = 10
     }
 
     /** Gründe für CANCEL – und für Fehler, die nur eine Seite bemerkt. */
@@ -207,6 +217,8 @@ data class PairMessage(
     @ByteString val hashes: ByteArray? = null,
     /** OFFER: was mitkommt ([PairContent.wire]). */
     val media: Int = 0,
+    /** FETCH: Nachrichten, deren Fotos bzw. Sprachnachrichten in voller Größe fehlen (höchstens [PairProtocol.FETCH_MAX]). */
+    val ids: List<String>? = null,
 ) {
     /** Die mitgeschickte Geräteliste, falls vorhanden. */
     fun list(): SignedDeviceList? = if (listBody != null && listSig != null) SignedDeviceList(listBody, listSig) else null

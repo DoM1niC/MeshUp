@@ -22,7 +22,7 @@
     <string name="link_starting">Verbindungen werden vorbereitet …</string>
     <string name="link_connected">Verbunden mit %1$s – bitte dort bestätigen</string>
     <string name="link_confirm_title">Mit Konto %1$s verknüpfen?</string>
-    <string name="link_confirm_text">Übertragen werden %1$s: Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats mit Vorschaubildern. Fotos in voller Größe und Sprachnachrichten bleiben auf dem Hauptgerät; Videos und Dateien lädt dieses Gerät bei Bedarf direkt.</string>
+    <string name="link_confirm_text">Übertragen werden %1$s: Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats mit Vorschaubildern. Fotos in voller Größe und Sprachnachrichten lassen sich später vom Hauptgerät nachladen; Videos und Dateien lädt dieses Gerät bei Bedarf direkt.</string>
     <string name="link_confirm_text_full">Übertragen werden %1$s: Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats mit Fotos und Sprachnachrichten in voller Größe. Videos und Dateien lädt dieses Gerät bei Bedarf direkt.</string>
     <string name="link_confirm_resume">Fortsetzen: %1$s von %2$s sind schon da.</string>
     <string name="link_confirm_ok">Verknüpfen</string>
@@ -56,7 +56,7 @@
     <string name="pair_content_size">ca. %1$s</string>
     <string name="pair_content_resume">Fortsetzen: noch %1$s von %2$s</string>
     <string name="pair_content_videos">Videos und Dateien kommen nicht mit – das neue Gerät lädt sie bei Bedarf direkt von diesem Gerät oder vom Absender.</string>
-    <string name="pair_content_relay">Nur über den Mesh-Node verbunden: Es kommen nur Texte und Vorschaubilder. Für Fotos in voller Größe beide Geräte ins selbe WLAN bringen.</string>
+    <string name="pair_content_relay">Nur über den Mesh-Node verbunden: Es kommen nur Texte und Vorschaubilder. Für Fotos in voller Größe beide Geräte ins selbe WLAN bringen – nachladen geht auch später unter Verknüpfte Geräte.</string>
     <string name="pair_lock_title">Gerät hinzufügen</string>
     <string name="pair_preparing">Daten werden vorbereitet …</string>
     <string name="pair_waiting_accept">Bestätige auf dem neuen Gerät (%1$s).</string>
@@ -119,4 +119,20 @@
     <string name="devices_removed_text">Dieses Gerät wurde am Hauptgerät aus deinem Konto entfernt. Seine Kontodaten werden jetzt gelöscht; danach kannst du es neu einrichten oder wieder verknüpfen.</string>
     <string name="devices_removed_ok">Daten löschen</string>
     <string name="devices_ok">OK</string>
+
+    <!-- Zweitgerät: Fotos und Sprachnachrichten in voller Größe nachladen -->
+    <string name="devices_fetch_title">Fotos in voller Größe laden</string>
+    <plurals name="devices_fetch_missing">
+        <item quantity="one">%1$d Foto oder Sprachnachricht fehlt in voller Größe – vom Hauptgerät laden</item>
+        <item quantity="other">%1$d Fotos und Sprachnachrichten fehlen in voller Größe – vom Hauptgerät laden</item>
+    </plurals>
+    <string name="devices_fetch_offline">Geht, sobald dein Hauptgerät im selben WLAN oder per Bluetooth verbunden ist.</string>
+    <string name="devices_fetch_starting">Frage beim Hauptgerät an …</string>
+    <string name="devices_fetch_running">Lade … %1$s von %2$s</string>
+    <plurals name="devices_fetch_done">
+        <item quantity="one">%1$d Foto oder Sprachnachricht in voller Größe geladen</item>
+        <item quantity="other">%1$d Fotos und Sprachnachrichten in voller Größe geladen</item>
+    </plurals>
+    <string name="devices_fetch_none">Das Hauptgerät hat davon nichts in voller Größe.</string>
+    <string name="devices_fetch_failed">Nachladen fehlgeschlagen: %1$s</string>
 </resources>

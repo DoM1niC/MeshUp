@@ -143,6 +143,56 @@ class PairingArchiveTest {
     }
 
     @Test
+    fun onlyFullSizePhotosAndVoiceAreLoadedLater() {
+        assertEquals(PairingArchive.MediaEntry("m1", MessageKind.IMAGE, "files/media/m1-ab.jpg"), PairingArchive.fullMediaEntry("m1", MessageKind.IMAGE, "media/m1-ab.jpg"))
+        assertEquals(PairingArchive.MediaEntry("m2", MessageKind.VOICE, "files/voice/m2-ab.ogg"), PairingArchive.fullMediaEntry("m2", MessageKind.VOICE, "voice/m2-ab.ogg"))
+        // Vorschauen, Video- und Linkbilder, Dateien und alles außerhalb der Ordner nicht.
+        for ((kind, path) in listOf(
+            MessageKind.IMAGE to "media/m1-ab_preview.jpg",
+            MessageKind.FILE to "media/m3-ab_thumb.jpg",
+            MessageKind.IMAGE to "media/m4-ab_link.jpg",
+            MessageKind.FILE to "files/abc.bin",
+            MessageKind.IMAGE to "voice/x.ogg",
+            MessageKind.VOICE to "media/x.jpg",
+            MessageKind.IMAGE to "media/sub/x.jpg",
+        )) {
+            assertEquals(path, null, PairingArchive.fullMediaEntry("x", kind, path))
+        }
+    }
+
+    @Test
+    fun theReloadFileOnlyUnpacksPhotosAndVoice() {
+        val photo = temp("jpg", Crypto.randomBytes(5000))
+        val voice = temp("ogg", Crypto.randomBytes(3000))
+        val entries = listOf(
+            PairingArchive.MediaEntry("m1", MessageKind.IMAGE, "files/media/m1-ab.jpg") to photo,
+            PairingArchive.MediaEntry("m2", MessageKind.VOICE, "files/voice/m2-ab.ogg") to voice,
+        )
+        val out = ByteArrayOutputStream()
+        runBlocking { PairingArchive.writeMedia(out, device.publicKey, entries) }
+        val dir = kotlin.io.path.createTempDirectory("reload").toFile()
+        val read = PairingArchive.readMedia(ByteArrayInputStream(out.toByteArray()), device.privateKey, dir)
+        assertEquals(entries.map { it.first }, read.map { it.first })
+        assertTrue(read[0].second.readBytes().contentEquals(photo.readBytes()))
+        assertTrue(read[1].second.readBytes().contentEquals(voice.readBytes()))
+        assertTrue(read.all { it.second.canonicalPath.startsWith(dir.canonicalPath) })
+        // Nur das neue Gerät kann sie öffnen; Schlüssel kommen auch hier nicht hinein.
+        try {
+            PairingArchive.readMedia(ByteArrayInputStream(out.toByteArray()), KeyPair.generate().privateKey, dir)
+            fail("fremder Schlüssel")
+        } catch (e: BackupException) {
+            assertEquals(BackupException.Reason.WRONG_PASSWORD, e.reason)
+        }
+        try {
+            runBlocking { PairingArchive.writeMedia(ByteArrayOutputStream(), device.publicKey, listOf(PairingArchive.MediaEntry("k", 0, "files/identity.bin") to photo)) }
+            fail("Schlüssel in der Nachlade-Datei")
+        } catch (e: IllegalArgumentException) {
+            // erwartet
+        }
+        dir.deleteRecursively()
+    }
+
+    @Test
     fun theSizeOfEachChoiceIsKnownBeforehand() {
         val items = listOf(
             PairingArchive.SizeItem("media/p1.jpg", MessageKind.IMAGE, 2_000_000),

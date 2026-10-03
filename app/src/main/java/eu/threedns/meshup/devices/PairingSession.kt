@@ -86,7 +86,10 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
      * Nächste Nachricht vom Typ [type] von [peer] – andere Typen (etwa verspätete ACKs) werden übergangen. CANCEL der
      * Gegenseite, ein Verbindungsabbruch und das Zeitlimit enden mit [PairFailure].
      */
-    protected suspend fun await(peer: String, type: Int, timeoutMs: Long): PairMessage {
+    protected suspend fun await(peer: String, type: Int, timeoutMs: Long): PairMessage = awaitAny(peer, setOf(type), timeoutMs)
+
+    /** Wie [await], die erste Nachricht eines der [types]. */
+    protected suspend fun awaitAny(peer: String, types: Set<Int>, timeoutMs: Long): PairMessage {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
         while (true) {
             val left = (deadline - System.nanoTime()) / 1_000_000
@@ -96,7 +99,7 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
             intercept(event)
             if (event !is PairEvent.Message || event.peer != peer) continue
             if (event.message.t == PairProtocol.Type.CANCEL) throw PairFailure(event.message.reason, fromPeer = true)
-            if (event.message.t == type) return event.message
+            if (event.message.t in types) return event.message
         }
     }
 
@@ -107,8 +110,164 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
         if (event.peer == peer) throw PairFailure(PairProtocol.Reason.DISCONNECTED)
     }
 
+    protected fun send(link: PairLink, message: PairMessage) {
+        if (!link.send(message)) throw PairFailure(PairProtocol.Reason.DISCONNECTED)
+    }
+
+    /**
+     * [file] ab [start] (so viel hat die Gegenseite schon) an [peer] senden, im Fenster von [PairProtocol.WINDOW]
+     * Stücken; bei einer Lücke, einem falschen Block oder ohne Bestätigung ab der letzten bestätigten Stelle neu.
+     * [directOnly] = nur über WLAN oder Bluetooth: Bleibt nur der Mesh-Node, pausiert es höchstens [PairTimeouts.direct]
+     * lang und endet dann mit [PairProtocol.Reason.RELAY_ONLY]. [onProgress] = bestätigt, gesamt, wartet auf WLAN/Bluetooth.
+     */
+    protected suspend fun sendFile(
+        link: PairLink,
+        peer: String,
+        file: PairArchive,
+        start: Long,
+        directOnly: Boolean,
+        onProgress: (sent: Long, total: Long, waitingDirect: Boolean) -> Unit,
+    ) {
+        val total = file.size
+        val buffer = ByteArray(PairProtocol.DATA_CHUNK)
+        var sent = start
+        var acked = start
+        var lastProgress = System.nanoTime()
+        onProgress(acked, total, false)
+        while (acked < total) {
+            if (directOnly && !link.direct) {
+                awaitDirect(link, peer) { onProgress(acked, total, it) }
+                sent = acked
+                lastProgress = System.nanoTime()
+            }
+            while (sent < total && sent - acked < PairProtocol.WINDOW.toLong() * PairProtocol.DATA_CHUNK) {
+                val n = file.read(sent, buffer)
+                if (n <= 0) throw PairFailure(PairProtocol.Reason.FAILED)
+                if (!link.sendData(sent, buffer, n)) throw PairFailure(PairProtocol.Reason.DISCONNECTED)
+                sent += n
+            }
+            val event = withTimeoutOrNull(timeouts.resend) { events.receive() }
+            if (event == null) {
+                if ((System.nanoTime() - lastProgress) / 1_000_000 > timeouts.stall) throw PairFailure(PairProtocol.Reason.TIMEOUT)
+                sent = acked
+                continue
+            }
+            checkDown(event, peer)
+            if (event !is PairEvent.Message || event.peer != peer) continue
+            val m = event.message
+            when (m.t) {
+                PairProtocol.Type.CANCEL -> throw PairFailure(m.reason, fromPeer = true)
+                PairProtocol.Type.ACK -> {
+                    val moved = when {
+                        // Lücke oder falscher Block: Die Gegenseite hat genau m.size Byte – ab dort neu.
+                        m.reason == PairProtocol.Reason.GAP && m.size in 0..sent -> {
+                            sent = m.size
+                            acked = m.size
+                            true
+                        }
+                        m.reason != PairProtocol.Reason.GAP && m.size > acked && m.size <= total -> {
+                            acked = m.size
+                            true
+                        }
+                        else -> false
+                    }
+                    if (moved) {
+                        lastProgress = System.nanoTime()
+                        onProgress(acked, total, false)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Nur noch über den Mesh-Node verbunden: warten, bis WLAN oder Bluetooth wieder da ist, höchstens [PairTimeouts.direct]. */
+    private suspend fun awaitDirect(link: PairLink, peer: String, waiting: (Boolean) -> Unit) {
+        waiting(true)
+        val deadline = System.nanoTime() + timeouts.direct * 1_000_000
+        while (!link.direct) {
+            val left = (deadline - System.nanoTime()) / 1_000_000
+            if (left <= 0) throw PairFailure(PairProtocol.Reason.RELAY_ONLY)
+            val event = withTimeoutOrNull(minOf(left, DIRECT_POLL_MS)) { events.receive() } ?: continue
+            checkDown(event, peer)
+            if (event is PairEvent.Message && event.peer == peer && event.message.t == PairProtocol.Type.CANCEL) {
+                throw PairFailure(event.message.reason, fromPeer = true)
+            }
+        }
+        waiting(false)
+    }
+
+    /**
+     * Die Datei aus [offer] ab [start] von [peer] annehmen und Block für Block prüfen; bei einer Lücke einmal Bescheid
+     * geben, ab wo neu gesendet werden soll, bei einem falschen Block ab dessen Anfang. [onProgress] = empfangen, gesamt.
+     */
+    protected suspend fun receiveFile(peer: String, link: PairLink, sink: PairSink, offer: PairOffer, start: Long, onProgress: (received: Long, total: Long) -> Unit) {
+        val size = offer.size
+        val blocks = offer.blocks
+        val digest = SHA256Digest()
+        val hash = ByteArray(PairBlocks.HASH)
+        var at = start
+        var chunks = 0
+        var gapReported = -1L
+        onProgress(at, size)
+        while (at < size) {
+            val event = withTimeoutOrNull(timeouts.stall) { events.receive() } ?: throw PairFailure(PairProtocol.Reason.TIMEOUT)
+            checkDown(event, peer)
+            intercept(event)
+            if (event.peer != peer) continue
+            when (event) {
+                is PairEvent.Message -> if (event.message.t == PairProtocol.Type.CANCEL) throw PairFailure(event.message.reason, fromPeer = true)
+                is PairEvent.Data -> when {
+                    event.offset == at -> {
+                        val n = minOf(event.bytes.size.toLong(), size - at).toInt()
+                        if (n <= 0) continue
+                        var pos = 0
+                        var bad = -1L
+                        while (pos < n) {
+                            val end = blocks?.end(blocks.indexOf(at)) ?: size
+                            val take = minOf((n - pos).toLong(), end - at).toInt()
+                            sink.write(event.bytes, pos, take)
+                            digest.update(event.bytes, pos, take)
+                            at += take
+                            pos += take
+                            if (blocks != null && at == end) {
+                                digest.doFinal(hash, 0)
+                                val index = blocks.indexOf(end - 1)
+                                if (!blocks.matches(index, hash)) {
+                                    bad = blocks.start(index)
+                                    break
+                                }
+                                sink.commit(at)
+                            }
+                        }
+                        if (bad >= 0) {
+                            // Falscher Block: verwerfen und ab seinem Anfang neu holen.
+                            sink.rewind(bad)
+                            digest.reset()
+                            at = bad
+                            gapReported = bad
+                            onProgress(at, size)
+                            send(link, PairMessage(PairProtocol.Type.ACK, size = bad, reason = PairProtocol.Reason.GAP))
+                            continue
+                        }
+                        chunks++
+                        onProgress(at, size)
+                        if (chunks % PairProtocol.ACK_EVERY == 0 || at == size) send(link, PairMessage(PairProtocol.Type.ACK, size = at))
+                    }
+                    event.offset > at && gapReported != at -> {
+                        gapReported = at
+                        send(link, PairMessage(PairProtocol.Type.ACK, size = at, reason = PairProtocol.Reason.GAP))
+                    }
+                    // Schon da (nach einem Neuanfang): übergehen.
+                    else -> Unit
+                }
+                is PairEvent.Down -> Unit
+            }
+        }
+    }
+
     private companion object {
         const val CANCEL_PEER = ""
+        const val DIRECT_POLL_MS = 500L
     }
 }
 
@@ -248,7 +407,11 @@ class PairingPrimary(
             )
             _state.value = State.WaitingAccept(file.size, file.content)
             val accept = await(peer, PairProtocol.Type.ACCEPT, timeouts.confirm)
-            transfer(file, accept.size.coerceIn(0, file.size))
+            // Fotos in voller Größe nur über WLAN oder Bluetooth, nie über den Mesh-Node.
+            sendFile(link, peer, file, accept.size.coerceIn(0, file.size), directOnly = file.content == PairContent.FULL) { sent, total, waiting ->
+                _state.value = State.Sending(sent, total, waiting)
+                if (!waiting) hooks.progress(sent, total)
+            }
             _state.value = State.Finishing
             await(peer, PairProtocol.Type.STAGED, timeouts.stage)
             val signed = when (val change = hooks.sign(info.kind, proof)) {
@@ -278,90 +441,7 @@ class PairingPrimary(
         return result
     }
 
-    /**
-     * Ab [start] (so viel hat das neue Gerät schon) im Fenster von [PairProtocol.WINDOW] Stücken; bei einer Lücke, einem
-     * falschen Block oder ohne Bestätigung ab der letzten bestätigten Stelle neu.
-     */
-    private suspend fun transfer(file: PairArchive, start: Long) {
-        val total = file.size
-        val buffer = ByteArray(PairProtocol.DATA_CHUNK)
-        // Fotos in voller Größe nur über WLAN oder Bluetooth, nie über den Mesh-Node.
-        val directOnly = file.content == PairContent.FULL
-        var sent = start
-        var acked = start
-        var lastProgress = System.nanoTime()
-        _state.value = State.Sending(acked, total)
-        hooks.progress(acked, total)
-        while (acked < total) {
-            if (directOnly && !link.direct) {
-                awaitDirect(acked, total)
-                sent = acked
-                lastProgress = System.nanoTime()
-            }
-            while (sent < total && sent - acked < PairProtocol.WINDOW.toLong() * PairProtocol.DATA_CHUNK) {
-                val n = file.read(sent, buffer)
-                if (n <= 0) throw PairFailure(PairProtocol.Reason.FAILED)
-                if (!link.sendData(sent, buffer, n)) throw PairFailure(PairProtocol.Reason.DISCONNECTED)
-                sent += n
-            }
-            val event = withTimeoutOrNull(timeouts.resend) { events.receive() }
-            if (event == null) {
-                if ((System.nanoTime() - lastProgress) / 1_000_000 > timeouts.stall) throw PairFailure(PairProtocol.Reason.TIMEOUT)
-                sent = acked
-                continue
-            }
-            checkDown(event, peer)
-            if (event !is PairEvent.Message || event.peer != peer) continue
-            val m = event.message
-            when (m.t) {
-                PairProtocol.Type.CANCEL -> throw PairFailure(m.reason, fromPeer = true)
-                PairProtocol.Type.ACK -> {
-                    val moved = when {
-                        // Lücke oder falscher Block: Das neue Gerät hat genau m.size Byte – ab dort neu.
-                        m.reason == PairProtocol.Reason.GAP && m.size in 0..sent -> {
-                            sent = m.size
-                            acked = m.size
-                            true
-                        }
-                        m.reason != PairProtocol.Reason.GAP && m.size > acked && m.size <= total -> {
-                            acked = m.size
-                            true
-                        }
-                        else -> false
-                    }
-                    if (moved) {
-                        lastProgress = System.nanoTime()
-                        _state.value = State.Sending(acked, total)
-                        hooks.progress(acked, total)
-                    }
-                }
-            }
-        }
-    }
-
-    /** Nur noch über den Mesh-Node verbunden: warten, bis WLAN oder Bluetooth wieder da ist, höchstens [PairTimeouts.direct]. */
-    private suspend fun awaitDirect(acked: Long, total: Long) {
-        _state.value = State.Sending(acked, total, waitingDirect = true)
-        val deadline = System.nanoTime() + timeouts.direct * 1_000_000
-        while (!link.direct) {
-            val left = (deadline - System.nanoTime()) / 1_000_000
-            if (left <= 0) throw PairFailure(PairProtocol.Reason.RELAY_ONLY)
-            val event = withTimeoutOrNull(minOf(left, DIRECT_POLL_MS)) { events.receive() } ?: continue
-            checkDown(event, peer)
-            if (event is PairEvent.Message && event.peer == peer && event.message.t == PairProtocol.Type.CANCEL) {
-                throw PairFailure(event.message.reason, fromPeer = true)
-            }
-        }
-        _state.value = State.Sending(acked, total)
-    }
-
-    private fun send(message: PairMessage) {
-        if (!link.send(message)) throw PairFailure(PairProtocol.Reason.DISCONNECTED)
-    }
-
-    private companion object {
-        const val DIRECT_POLL_MS = 500L
-    }
+    private fun send(message: PairMessage) = send(link, message)
 }
 
 /** Empfangene Kopplungsdatei (neues Gerät). */
@@ -513,7 +593,7 @@ class PairingSecondary(
                 offer.snapshot?.let { confirmed = peer to it }
             }
             send(link, PairMessage(PairProtocol.Type.ACCEPT, size = shown.have))
-            receive(peer, link, sink, offer, shown.have)
+            receiveFile(peer, link, sink, offer, shown.have, ::report)
             sink.close()
             sink = null
             _state.value = State.Staging
@@ -567,75 +647,6 @@ class PairingSecondary(
         if (event is PairEvent.Message && event.message.t == PairProtocol.Type.HELLO) validHello(event)?.let { throw Rehello(it) }
     }
 
-    /**
-     * Stücke der Reihe nach ab [start] annehmen und Block für Block prüfen; bei einer Lücke einmal Bescheid geben, ab wo
-     * neu gesendet werden soll, bei einem falschen Block ab dessen Anfang.
-     */
-    private suspend fun receive(peer: String, link: PairLink, sink: PairSink, offer: PairOffer, start: Long) {
-        val size = offer.size
-        val blocks = offer.blocks
-        val digest = SHA256Digest()
-        val hash = ByteArray(PairBlocks.HASH)
-        var at = start
-        var chunks = 0
-        var gapReported = -1L
-        report(at, size)
-        while (at < size) {
-            val event = withTimeoutOrNull(timeouts.stall) { events.receive() } ?: throw PairFailure(PairProtocol.Reason.TIMEOUT)
-            checkDown(event, peer)
-            intercept(event)
-            if (event.peer != peer) continue
-            when (event) {
-                is PairEvent.Message -> if (event.message.t == PairProtocol.Type.CANCEL) throw PairFailure(event.message.reason, fromPeer = true)
-                is PairEvent.Data -> when {
-                    event.offset == at -> {
-                        val n = minOf(event.bytes.size.toLong(), size - at).toInt()
-                        if (n <= 0) continue
-                        var pos = 0
-                        var bad = -1L
-                        while (pos < n) {
-                            val end = blocks?.end(blocks.indexOf(at)) ?: size
-                            val take = minOf((n - pos).toLong(), end - at).toInt()
-                            sink.write(event.bytes, pos, take)
-                            digest.update(event.bytes, pos, take)
-                            at += take
-                            pos += take
-                            if (blocks != null && at == end) {
-                                digest.doFinal(hash, 0)
-                                val index = blocks.indexOf(end - 1)
-                                if (!blocks.matches(index, hash)) {
-                                    bad = blocks.start(index)
-                                    break
-                                }
-                                sink.commit(at)
-                            }
-                        }
-                        if (bad >= 0) {
-                            // Falscher Block: verwerfen und ab seinem Anfang neu holen.
-                            sink.rewind(bad)
-                            digest.reset()
-                            at = bad
-                            gapReported = bad
-                            report(at, size)
-                            send(link, PairMessage(PairProtocol.Type.ACK, size = bad, reason = PairProtocol.Reason.GAP))
-                            continue
-                        }
-                        chunks++
-                        report(at, size)
-                        if (chunks % PairProtocol.ACK_EVERY == 0 || at == size) send(link, PairMessage(PairProtocol.Type.ACK, size = at))
-                    }
-                    event.offset > at && gapReported != at -> {
-                        gapReported = at
-                        send(link, PairMessage(PairProtocol.Type.ACK, size = at, reason = PairProtocol.Reason.GAP))
-                    }
-                    // Schon da (nach einem Neuanfang): übergehen.
-                    else -> Unit
-                }
-                is PairEvent.Down -> Unit
-            }
-        }
-    }
-
     private fun report(at: Long, size: Long) {
         received = at
         total = size
@@ -643,7 +654,4 @@ class PairingSecondary(
         hooks.progress(at, size)
     }
 
-    private fun send(link: PairLink, message: PairMessage) {
-        if (!link.send(message)) throw PairFailure(PairProtocol.Reason.DISCONNECTED)
-    }
 }

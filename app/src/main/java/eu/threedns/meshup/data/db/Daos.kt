@@ -431,6 +431,32 @@ interface MessageDao {
     @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND mediaPath IS NULL AND deleted = 0")
     suspend fun setVoicePath(id: String, path: String): Int
 
+    /**
+     * Mehrgeräte (Phase 5a): Fotos, die vom Koppeln nur als Vorschau da sind ([previewSuffix]), und Sprachnachrichten ohne
+     * Tondatei – zum Nachladen in voller Größe von einem eigenen Gerät. Neueste zuerst.
+     */
+    @Query(
+        """
+        SELECT id FROM messages WHERE deleted = 0 AND viewOnce = 0 AND fileId IS NULL
+        AND ((kind = 1 AND substr(mediaPath, -length(:previewSuffix)) = :previewSuffix) OR (kind = 3 AND mediaPath IS NULL))
+        ORDER BY timestamp DESC
+        """,
+    )
+    suspend fun missingFullMedia(previewSuffix: String): List<String>
+
+    /** Mehrgeräte (Phase 5a): Fotos und Sprachnachrichten zu [ids], wie sie hier liegen – für ein eigenes Gerät, das nachlädt. */
+    @Query(
+        """
+        SELECT id, kind, mediaPath FROM messages WHERE id IN (:ids) AND deleted = 0 AND viewOnce = 0 AND kind IN (1, 3)
+        AND mediaPath IS NOT NULL AND conversationId NOT IN (SELECT id FROM conversations WHERE selfKey IS NOT NULL)
+        """,
+    )
+    suspend fun fullMedia(ids: List<String>): List<MessageMedia>
+
+    /** Mehrgeräte (Phase 5a): Foto in voller Größe statt der Vorschau vom Koppeln – nur, solange noch die Vorschau dasteht. */
+    @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND kind = 1 AND deleted = 0 AND substr(mediaPath, -length(:previewSuffix)) = :previewSuffix")
+    suspend fun replacePreview(id: String, path: String, previewSuffix: String): Int
+
     /** Sprachnachricht, die nachträglich als Datei verschickt wird (zu lang für einen Umschlag). */
     @Query("UPDATE messages SET fileId = :fileId WHERE id = :id")
     suspend fun setFileId(id: String, fileId: String)
@@ -1005,6 +1031,10 @@ interface FileDao {
 
     @Query("SELECT * FROM files WHERE wanted = 1 AND complete = 0")
     suspend fun wantedIncomplete(): List<FileEntity>
+
+    /** Mehrgeräte (Phase 5a): als Original gesendete Fotos, die hier noch nicht geladen sind (etwa nach dem Koppeln). */
+    @Query("SELECT fileId FROM files WHERE complete = 0 AND mime LIKE 'image/%' AND messageId IN (SELECT id FROM messages WHERE deleted = 0 AND viewOnce = 0)")
+    suspend fun incompleteImages(): List<String>
 
     @Query("SELECT fileId, name, mime, size, chunkCount, haveCount, complete, wanted, own FROM files WHERE fileId IN (SELECT fileId FROM messages WHERE conversationId = :conversationId AND fileId IS NOT NULL)")
     fun observeForConversation(conversationId: String): Flow<List<FileStatus>>

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +73,7 @@ import eu.threedns.meshup.devices.PairProtocol
 import eu.threedns.meshup.devices.PairingManager
 import eu.threedns.meshup.devices.PairingPrimary
 import eu.threedns.meshup.lock.LockPrompt
+import eu.threedns.meshup.mesh.ConnectedPeer
 import eu.threedns.meshup.mesh.protocol.DeviceKind
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -160,6 +164,8 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
     sorted.forEach { d ->
         OwnDeviceRow(d, nameOf(d), notes[d.key], self = d.key == local.deviceId, online = d.key in connected) { details = d.key }
     }
+    // Zweitgerät (Phase 5a): Fotos und Sprachnachrichten in voller Größe vom Hauptgerät nachladen.
+    if (!local.isPrimary) FetchMediaRow(snackbar, sorted.firstOrNull { it.primary }?.key, peers)
     // Abgebrochenes Hinzufügen (Phase 5a): fortsetzen, auch nach einem Neustart – mit dem gespeicherten Code.
     val stored by container.pairing.stored.collectAsStateWithLifecycle()
     val adding by container.pairing.adding.collectAsStateWithLifecycle()
@@ -419,6 +425,76 @@ private fun DetailLine(label: String, value: String) {
     Column(Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/**
+ * Zweitgerät (Phase 5a): Fotos und Sprachnachrichten in voller Größe vom Hauptgerät nachladen – etwa nach einer
+ * Kopplung mit „Texte und Vorschaubildern“ oder über den Mesh-Node. Geht nur, solange das Hauptgerät im selben WLAN oder
+ * per Bluetooth verbunden ist; ohne Fehlendes erscheint die Zeile nicht.
+ */
+@Composable
+private fun FetchMediaRow(snackbar: SnackbarHostState, primaryKey: String?, peers: List<ConnectedPeer>) {
+    val pairing = LocalContainer.current.pairing
+    val state by pairing.fetching.collectAsStateWithLifecycle()
+    val running = state?.running == true
+    var missing by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(running) { missing = pairing.missingFullMedia() }
+    // Ergebnis einmal melden, wenn eine Runde endet.
+    val reasonText = state?.reason?.takeIf { it != 0 }?.let { pairReasonText(it) }
+    var wasRunning by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        val s = state
+        if (s != null && !s.running && wasRunning) {
+            snackbar.showSnackbar(
+                when {
+                    reasonText != null -> Strings.get(R.string.devices_fetch_failed, reasonText)
+                    s.applied == 0 -> Strings.get(R.string.devices_fetch_none)
+                    else -> Strings.plural(R.plurals.devices_fetch_done, s.applied, s.applied)
+                },
+            )
+        }
+        wasRunning = s?.running == true
+    }
+    val count = missing ?: return
+    if (count == 0 && !running) return
+    val direct = primaryKey != null && peers.any { it.key == primaryKey && it.transport.nearby }
+    val s = state
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = direct && !running) { pairing.fetchFullMedia() }
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Outlined.PhotoLibrary,
+                null,
+                tint = if (direct || running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.devices_fetch_title), style = MaterialTheme.typography.bodyLarge)
+            if (running && s != null && s.total > 0) {
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(progress = { (s.received.toFloat() / s.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(4.dp))
+            }
+            Text(
+                when {
+                    running && s != null && s.total > 0 -> stringResource(R.string.devices_fetch_running, Format.bytes(s.received), Format.bytes(s.total))
+                    running -> stringResource(R.string.devices_fetch_starting)
+                    direct -> pluralStringResource(R.plurals.devices_fetch_missing, count, count)
+                    else -> stringResource(R.string.devices_fetch_offline)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (running) TextButton(onClick = { pairing.cancelFetch() }) { Text(stringResource(R.string.settings_cancel)) }
     }
 }
 

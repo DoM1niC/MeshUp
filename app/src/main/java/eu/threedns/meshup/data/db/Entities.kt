@@ -378,6 +378,9 @@ data class FileEntity(
     val createdAt: Long,
 )
 
+/** Foto oder Sprachnachricht einer Nachricht (Mehrgeräte: nachladen in voller Größe). */
+data class MessageMedia(val id: String, val kind: Int, val mediaPath: String?)
+
 /** Fortschritt ohne die großen Felder — für Listen. */
 data class FileStatus(
     val fileId: String,

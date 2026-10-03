@@ -13,7 +13,9 @@ import eu.threedns.meshup.backup.AccountBackup.putFile
 import eu.threedns.meshup.backup.BackupException
 import eu.threedns.meshup.backup.BackupFormat
 import eu.threedns.meshup.backup.BackupSize
+import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.AccountSettings
 import eu.threedns.meshup.data.db.DB_VERSION
 import eu.threedns.meshup.data.db.MessageKind
@@ -23,10 +25,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.Deflater
 import java.util.zip.ZipInputStream
@@ -446,6 +450,139 @@ object PairingArchive {
             base.deleteRecursively()
             PairProtocol.Reason.FAILED
         })
+    }
+
+    // ---------------------------------------------------------------- Nachladen (Phase 5a)
+
+    /** Eintrag der Nachlade-Datei: welche Nachricht ([id], [kind]) welche Datei ([entry]) bekommt. */
+    @Serializable
+    data class MediaEntry(val id: String, val kind: Int, val entry: String)
+
+    private const val MEDIA_INDEX = "media.json"
+
+    /**
+     * Foto oder Sprachnachricht in voller Größe – [relative] = Pfad unterhalb des App-Ordners auf dem Gerät mit den
+     * Dateien. null für alles andere (Vorschauen, Video- und Linkbilder, Dateien).
+     */
+    fun fullMediaEntry(id: String, kind: Int, relative: String): MediaEntry? {
+        if (relative.count { it == '/' } != 1) return null
+        val ok = when (kind) {
+            MessageKind.IMAGE -> relative.startsWith("media/") && !relative.endsWith(PREVIEW_SUFFIX) && !relative.endsWith("_thumb.jpg") && !relative.endsWith("_link.jpg")
+            MessageKind.VOICE -> relative.startsWith("voice/")
+            else -> false
+        }
+        return if (ok) MediaEntry(id, kind, "files/$relative") else null
+    }
+
+    /**
+     * Gerät mit den Dateien: Nachlade-Datei für Gerät [device] mit den Fotos und Sprachnachrichten in voller Größe zu
+     * [ids] nach [target]. Liefert die Zahl der Einträge; 0 = nichts davon da (dann gibt es keine Datei).
+     */
+    suspend fun exportMedia(container: AppContainer, device: ByteArray, target: File, ids: List<String>): Int = withContext(Dispatchers.IO) {
+        val filesDir = container.app.filesDir.absolutePath
+        val entries = container.db.messages().fullMedia(ids).mapNotNull { m ->
+            val path = m.mediaPath?.takeIf { it.startsWith("$filesDir/") } ?: return@mapNotNull null
+            val file = File(path).takeIf { it.isFile } ?: return@mapNotNull null
+            fullMediaEntry(m.id, m.kind, path.removePrefix("$filesDir/"))?.let { it to file }
+        }
+        target.delete()
+        if (entries.isEmpty()) return@withContext 0
+        target.parentFile?.mkdirs()
+        try {
+            writeMedia(FileOutputStream(target), device, entries)
+        } catch (e: Throwable) {
+            target.delete()
+            throw e
+        }
+        entries.size
+    }
+
+    /** Schreibt die Nachlade-Datei verschlüsselt an [device] nach [out] und schließt [out]. */
+    suspend fun writeMedia(out: OutputStream, device: ByteArray, entries: List<Pair<MediaEntry, File>>) {
+        val writer = BackupFormat.writer(BufferedOutputStream(out, AccountBackup.IO_BUFFER), BackupFormat.recipientForKey(device))
+        ZipOutputStream(writer).use { zip ->
+            zip.setLevel(Deflater.BEST_SPEED)
+            zip.putEntry(MEDIA_INDEX, AccountBackup.json.encodeToString(ListSerializer(MediaEntry.serializer()), entries.map { it.first }).toByteArray())
+            // Fotos und Sprachnachrichten sind schon komprimiert.
+            zip.setLevel(Deflater.NO_COMPRESSION)
+            for ((entry, file) in entries) {
+                coroutineContext.ensureActive()
+                require(allowedEntry(entry.entry)) { "${entry.entry} gehört nicht in die Nachlade-Datei" }
+                zip.putFile(entry.entry, file) {}
+            }
+            zip.finish()
+            writer.finish()
+        }
+    }
+
+    /**
+     * Nachlade-Datei mit [privateKey] öffnen und nach [dir] auspacken – nur Fotos und Sprachnachrichten, nie außerhalb.
+     * Liefert die Einträge, deren Datei da ist.
+     */
+    fun readMedia(input: InputStream, privateKey: ByteArray, dir: File): List<Pair<MediaEntry, File>> {
+        val plain = BackupFormat.open(BufferedInputStream(input, AccountBackup.IO_BUFFER)).decryptWith(privateKey)
+        var index: List<MediaEntry> = emptyList()
+        val files = HashMap<String, File>()
+        ZipInputStream(plain).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.isDirectory) continue
+                val name = entry.name
+                when {
+                    name == MEDIA_INDEX -> index = AccountBackup.json.decodeFromString(ListSerializer(MediaEntry.serializer()), zip.readBytes().decodeToString())
+                    allowedEntry(name) && (name.startsWith("files/media/") || name.startsWith("files/voice/")) -> {
+                        val target = AccountBackup.target(dir, name)
+                        zip.extract(target) {}
+                        files[name] = target
+                    }
+                }
+            }
+            // Bis zum Ende lesen: erst das letzte Stück beweist, dass nichts fehlt.
+            val buf = ByteArray(AccountBackup.BUFFER)
+            while (plain.read(buf) >= 0) continue
+        }
+        return index.mapNotNull { e -> files[e.entry]?.let { e to it } }
+    }
+
+    /**
+     * Neues Gerät: Nachlade-Datei [archive] übernehmen – Fotos ersetzen ihre Vorschau vom Koppeln, Sprachnachrichten
+     * bekommen ihre Tondatei. Liefert, wie viele Nachrichten etwas bekamen.
+     */
+    suspend fun applyMedia(container: AppContainer, archive: File): Int = withContext(Dispatchers.IO) {
+        val context = container.app
+        val filesDir = context.filesDir.absolutePath
+        val work = File(context.cacheDir, "media-fetch").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val entries = archive.inputStream().use { readMedia(it, container.local.device.privateKey, work) }
+            val messages = container.db.messages()
+            var applied = 0
+            for ((entry, source) in entries) {
+                val dir = if (entry.kind == MessageKind.VOICE) "voice" else "media"
+                val name = entry.id.filter { it.isLetterOrDigit() || it == '-' }.take(80)
+                val target = File(context.filesDir, "$dir/$name-${Crypto.randomBytes(6).toHex()}.${source.extension.ifBlank { "bin" }}")
+                target.parentFile?.mkdirs()
+                if (!source.renameTo(target)) source.copyTo(target, overwrite = true)
+                val before = messages.get(entry.id)?.mediaPath
+                val updated = when (entry.kind) {
+                    MessageKind.IMAGE -> messages.replacePreview(entry.id, target.absolutePath, PREVIEW_SUFFIX)
+                    MessageKind.VOICE -> messages.setVoicePath(entry.id, target.absolutePath)
+                    else -> 0
+                }
+                if (updated == 0) {
+                    target.delete()
+                    continue
+                }
+                applied++
+                // Die Vorschau vom Koppeln braucht es nicht mehr.
+                before?.takeIf { it.endsWith(PREVIEW_SUFFIX) && it.startsWith("$filesDir/") }?.let { File(it).delete() }
+            }
+            applied
+        } finally {
+            work.deleteRecursively()
+        }
     }
 
     /** Abgebrochen: Bereitgestelltes wegräumen (nur, solange es nicht freigegeben ist). */

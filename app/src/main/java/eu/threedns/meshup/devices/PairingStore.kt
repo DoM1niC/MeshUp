@@ -1,5 +1,6 @@
 package eu.threedns.meshup.devices
 
+import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import kotlinx.serialization.KSerializer
@@ -121,7 +122,8 @@ class PairingStore(
     }
 
     /** Die gespeicherte Datei zum Senden. */
-    fun archive(meta: Outgoing): PairArchive = FileArchive(outFile, meta, checkNotNull(blocksOf(meta)) { "Prüfsummen passen nicht" })
+    fun archive(meta: Outgoing): PairArchive =
+        FileArchive(outFile, meta.size, meta.snapshot.hexToBytes(), meta.createdAt, PairContent.of(meta.content), checkNotNull(blocksOf(meta)) { "Prüfsummen passen nicht" })
 
     private fun blocksOf(meta: Outgoing): PairBlocks? =
         runCatching { PairBlocks.parse(meta.size, meta.block, Base64.getDecoder().decode(meta.hashes)) }.getOrNull()
@@ -210,12 +212,15 @@ class PairingStore(
     }
 
     /** Kopplungsdatei zum Senden, Stück für Stück gelesen. */
-    private class FileArchive(file: File, meta: Outgoing, override val blocks: PairBlocks) : PairArchive {
+    private class FileArchive(
+        file: File,
+        override val size: Long,
+        override val snapshot: ByteArray,
+        override val createdAt: Long,
+        override val content: PairContent,
+        override val blocks: PairBlocks,
+    ) : PairArchive {
         private val raf = RandomAccessFile(file, "r")
-        override val size: Long = meta.size
-        override val snapshot: ByteArray = meta.snapshot.hexToBytes()
-        override val createdAt: Long = meta.createdAt
-        override val content: PairContent = PairContent.of(meta.content)
 
         override fun read(offset: Long, buffer: ByteArray): Int = synchronized(raf) {
             raf.seek(offset)
@@ -224,6 +229,16 @@ class PairingStore(
 
         override fun close() = raf.close()
     }
+
+    /** Eine Datei, die nur einmal gesendet wird (Nachladen): frische Kennung, Prüfsummen, ohne Ablage. */
+    fun oneOff(file: File, content: PairContent): PairArchive {
+        val size = file.length()
+        val blocks = RandomAccessFile(file, "r").use { raf -> PairBlocks.of(size) { offset, buffer, count -> raf.seek(offset); raf.read(buffer, 0, count) } }
+        return FileArchive(file, size, Crypto.randomBytes(PairProtocol.SNAPSHOT_SIZE), clock(), content, blocks)
+    }
+
+    /** Senke für eine Datei, die nur einmal empfangen wird (Nachladen): immer von vorn, ohne Teilstand. */
+    fun oneOffSink(file: File): PairSink = FileSink(file, 0)
 
     /** Empfangener Teil: ab [start] weiterschreiben, gepuffert; [commit] gibt den Puffer ans System. */
     private class FileSink(file: File, override val start: Long) : PairSink {
