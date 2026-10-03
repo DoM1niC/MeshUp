@@ -1441,3 +1441,38 @@ fun UnreadDivider(count: Int) {
         )
     }
 }
+
+/**
+ * Eine Nachricht als Blase wie im Chat, aber ohne Gesten (kein Wischen zum Antworten, kein langes
+ * Drücken) – für die Nachrichteninfo. Abspielen, Bilder und Videos öffnen geht über [actions].
+ */
+@Composable
+fun MessagePreview(
+    row: MessageRow,
+    myKey: String,
+    myAvatar: String?,
+    myName: String?,
+    playback: PlaybackState,
+    actions: BubbleActions,
+    file: FileStatus? = null,
+    poll: eu.threedns.meshup.data.db.PollEntity? = null,
+    pollVotes: List<eu.threedns.meshup.data.db.PollVoteEntity> = emptyList(),
+    pollPerson: (String) -> PollPerson = { PollPerson("~" + it.take(8), null, it) },
+) {
+    val m = row.message
+    val extras = remember(poll, pollVotes, pollPerson) { BubbleExtras(poll, pollVotes, pollPerson, null, null) }
+    val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text) else 0
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp),
+        horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
+    ) {
+        if (emojis > 0) {
+            BigEmoji(row, emojis, showSender = false)
+        } else {
+            val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp.coerceAtMost(440.dp)
+            Bubble(row, tail = true, showSender = false, myKey, myAvatar, myName, senderAvatar = null, playback, actions, file, transfer = null, highlight = null, maxWidth, extras)
+        }
+    }
+}

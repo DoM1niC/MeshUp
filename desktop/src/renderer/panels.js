@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
-   renderStarredPanel, renderScheduledPanel, pauseVideos */
+   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt bzw. Gruppe mit
@@ -126,6 +126,10 @@ async function renderPanel() {
   }
   if (S.panel === 'scheduled') {
     renderScheduledPanel(panel);
+    return;
+  }
+  if (S.panel === 'msginfo') {
+    renderMessageInfoPanel(panel);
     return;
   }
   const chat = S.open;

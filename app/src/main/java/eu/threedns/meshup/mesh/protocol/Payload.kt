@@ -213,8 +213,9 @@ sealed class Payload {
     data class Pin(val messageId: String, val durationMs: Long, val groupId: String? = null, val at: Long) : Payload()
 
     /**
-     * „Einmal ansehen“ geöffnet – an den Absender, nur mit Lesebestätigungen (wie bei WhatsApp).
-     * Ältere Versionen kennen den Typ nicht und verwerfen ihn.
+     * „Einmal ansehen“ geöffnet bzw. Sprachnachricht zum ersten Mal abgespielt – an den Absender, nur
+     * mit Lesebestätigungen (wie bei WhatsApp). Ältere Versionen kennen den Typ nicht und verwerfen
+     * ihn; „Abgespielt“ für gewöhnliche Sprachnachrichten überspringen sie.
      */
     @Serializable
     @SerialName("opened")

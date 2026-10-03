@@ -215,7 +215,12 @@ internal class DesktopApi(
             repo.retry(messageOf(request))
             obj()
         }
-        "info" -> messageInfo(messageOf(request))
+        "info" -> messageInfo(session, messageOf(request))
+        // Sprachnachricht am Computer abgespielt: zählt wie auf dem Handy (der Absender erfährt es).
+        "played" -> {
+            repo.markPlayed(messageOf(request))
+            obj()
+        }
         "votes" -> pollVoters(messageOf(request))
         "reactors" -> reactors(messageOf(request))
         "typing" -> typing(chatOf(request), request.bool("typing") == true, request.bool("recording") == true)
@@ -910,19 +915,27 @@ internal class DesktopApi(
 
     // ---------------------------------------------------------------- Details zu Nachrichten
 
-    private suspend fun messageInfo(messageId: String): JsonObject {
+    /**
+     * Nachrichteninfo: je Empfänger, wann zugestellt, gelesen und – bei „Einmal ansehen“ geöffnet, bei
+     * Sprachnachrichten abgespielt („opened“). In Gruppen mit Profilbild, soweit es das Handy kennt.
+     */
+    private suspend fun messageInfo(session: Session, messageId: String): JsonObject {
         val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
+        val group = repo.getConversation(m.conversationId)?.type == ConversationType.GROUP
+        val members = if (group) repo.members(m.conversationId).associateBy { it.memberKey } else emptyMap()
         val receipts = repo.receipts(messageId).first().map { r ->
+            val contact = repo.getContact(r.recipientKey)
             obj(
                 "key" to r.recipientKey,
-                "name" to repo.displayName(r.recipientKey),
+                "name" to (contact?.displayName() ?: members[r.recipientKey]?.name?.ifBlank { null } ?: repo.displayName(r.recipientKey)),
+                "avatarId" to contact?.avatarPath?.let(session::register),
                 "sent" to r.sentAt,
                 "delivered" to r.deliveredAt,
                 "read" to r.readAt,
                 "opened" to r.openedAt,
             )
         }
-        return obj("time" to m.timestamp, "sentAt" to m.sentAt, "edited" to m.editedAt, "receipts" to JsonArray(receipts))
+        return obj("time" to m.timestamp, "sentAt" to m.sentAt, "edited" to m.editedAt, "group" to group, "receipts" to JsonArray(receipts))
     }
 
     private suspend fun pollVoters(messageId: String): JsonObject {

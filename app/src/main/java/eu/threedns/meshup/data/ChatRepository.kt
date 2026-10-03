@@ -88,6 +88,7 @@ class ChatRepository(
     fun chatList(): Flow<List<ChatListRow>> = conversations.observeList()
     fun conversation(id: String): Flow<ConversationEntity?> = conversations.observe(id)
     fun messages(conversationId: String, limit: Int): Flow<List<MessageRow>> = messages.observeConversation(conversationId, limit)
+    fun messageRow(id: String): Flow<MessageRow?> = messages.observeRow(id)
     fun media(conversationId: String): Flow<List<MessageEntity>> = messages.observeMedia(conversationId)
     fun mediaLinksDocs(conversationId: String): Flow<List<MessageEntity>> = messages.observeMediaLinksDocs(conversationId)
     fun viewerMedia(conversationId: String): Flow<List<eu.threedns.meshup.data.db.ViewerMediaRow>> = messages.observeViewerMedia(conversationId)
@@ -918,13 +919,21 @@ class ChatRepository(
         if (!isViewOnce(m) || m.outgoing || m.deleted || m.viewedAt > 0 || (m.mediaPath == null && m.fileId == null)) return false
         val now = System.currentTimeMillis()
         if (messages.markViewed(m.id, now) == 0) return false
-        if (!settings.settings.value.readReceipts || m.senderKey.isEmpty() || contacts.get(m.senderKey)?.blocked == true) return true
-        val conv = conversations.get(m.conversationId) ?: return true
-        val me = senderOf(conv) ?: return true
+        sendOpened(m, now)
+        return true
+    }
+
+    /**
+     * „Geöffnet“ bzw. „Abgespielt“ an den Absender – nur mit Lesebestätigungen und nicht an Blockierte
+     * (wie bei WhatsApp).
+     */
+    private suspend fun sendOpened(m: MessageEntity, now: Long) {
+        if (!settings.settings.value.readReceipts || m.senderKey.isEmpty() || contacts.get(m.senderKey)?.blocked == true) return
+        val conv = conversations.get(m.conversationId) ?: return
+        val me = senderOf(conv) ?: return
         // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — der Absender kennt nur die ID.
         val id = outbox.seal(m.senderKey, Payload.Opened(listOf(m.id.substringBefore('~')), now), sender = me)
         outbox.announce(listOf(id))
-        return true
     }
 
     /** Medium einer „Einmal ansehen“-Nachricht löschen: nach dem Ansehen bzw. wenn es niemand mehr braucht. */
@@ -1032,7 +1041,17 @@ class ChatRepository(
 
     suspend fun setFavorite(conversationId: String, favorite: Boolean) = conversations.setFavorite(conversationId, favorite)
 
-    suspend fun markPlayed(messageId: String) = messages.markPlayed(messageId)
+    /**
+     * Sprachnachricht abgespielt. Beim ersten Mal erfährt es der Absender: In seiner Nachrichteninfo
+     * steht dann „Abgespielt“ (wie bei WhatsApp, nur mit Lesebestätigungen). „Einmal anhören“ meldet
+     * das schon beim Öffnen ([openViewOnce]).
+     */
+    suspend fun markPlayed(messageId: String) {
+        val m = messages.get(messageId) ?: return
+        if (m.played) return
+        messages.markPlayed(messageId)
+        if (m.kind == MessageKind.VOICE && !m.outgoing && !m.deleted && !isViewOnce(m)) sendOpened(m, System.currentTimeMillis())
+    }
 
     /** Eingehende Nachrichten als gelesen markieren und ggf. Lesebestätigungen schicken. */
     suspend fun markRead(conversationId: String) {

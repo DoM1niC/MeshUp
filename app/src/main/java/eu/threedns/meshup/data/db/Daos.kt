@@ -288,6 +288,25 @@ interface MessageDao {
     )
     fun observeConversation(conversationId: String, limit: Int): Flow<List<MessageRow>>
 
+    /** Eine Nachricht mit denselben Angaben wie im Chat (Absender, Zitat) – für die Nachrichteninfo. */
+    @Query(
+        """
+        SELECT m.*,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName,
+          r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
+          r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
+          COALESCE(rc.alias, NULLIF(rc.name, ''), rgm.name) AS replySenderName, r.viewOnce AS replyViewOnce
+        FROM messages m
+        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
+        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
+        LEFT JOIN messages r ON r.id = m.replyToId
+        LEFT JOIN contacts rc ON rc.`key` = r.senderKey
+        LEFT JOIN group_members rgm ON rgm.groupId = m.conversationId AND rgm.memberKey = r.senderKey
+        WHERE m.id = :id
+        """,
+    )
+    fun observeRow(id: String): Flow<MessageRow?>
+
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun get(id: String): MessageEntity?
 
@@ -682,7 +701,7 @@ interface ReceiptDao {
     )
     suspend fun markRead(messageId: String, recipientKey: String, time: Long)
 
-    /** „Einmal ansehen“ geöffnet – damit auch gelesen. */
+    /** „Einmal ansehen“ geöffnet bzw. Sprachnachricht abgespielt – damit auch gelesen. */
     @Query(
         """
         UPDATE receipts SET sentAt = COALESCE(sentAt, :time), deliveredAt = COALESCE(deliveredAt, :time),

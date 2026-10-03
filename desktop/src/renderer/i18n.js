@@ -174,7 +174,6 @@
     delete_text: 'This message will be deleted on your phone.',
     delete_text_everyone: 'Delete it only on your phone, or for everyone in the chat?',
     delete_title: 'Delete message?',
-    delivered_at: 'Delivered {time}',
     disappearing: 'Disappearing messages',
     disappearing_text: 'New messages in this chat disappear after the selected time.',
     dismiss_admin: 'Dismiss as admin',
@@ -240,7 +239,6 @@
     quality_low: 'Low',
     quality_medium: 'Medium',
     quality_original: 'Original',
-    read_at: 'Read {time}',
     recent_updates: 'Recent updates',
     record_voice: 'Record voice message',
     recording_audio: 'recording audio…',
@@ -261,7 +259,6 @@
     search_messages: 'Search messages',
     sending: 'Sending …',
     sending_voice: 'Sending voice message …',
-    sent_at: 'Sent {time}',
     status: 'Status',
     status_add_hint: 'Share a text or a photo',
     status_count: { one: '{count} update', other: '{count} updates' },
@@ -290,7 +287,6 @@
     views_n: { one: '{count} view', other: '{count} views' },
     voice_too_short: 'Too short – record for at least a second',
     votes_n: { one: '{count} vote', other: '{count} votes' },
-    waiting: 'Waiting',
 
     // Anrufe (call.js)
     call_accept: 'Accept',
@@ -384,7 +380,6 @@
     vo_voice: 'Voice message',
     vo_opened: 'Opened',
     vo_open_on_phone: 'Open on your phone',
-    opened_at: 'Opened {time}',
 
     // Geplante Nachrichten
     schedule_send: 'Schedule message',
@@ -425,6 +420,23 @@
     sos_replied_seen: 'You replied “Seen”',
     sos_replied_coming: 'You replied “I’m coming”',
     sos_reply_failed: 'Couldn’t send your reply: {error}',
+    // Nachrichteninfo
+    info_read: 'Read',
+    info_delivered: 'Delivered',
+    info_played: 'Played',
+    info_opened: 'Opened',
+    info_read_by: 'Read by',
+    info_delivered_to: 'Delivered to',
+    info_played_by: 'Played by',
+    info_opened_by: 'Opened by',
+    info_pending: 'Not delivered yet',
+    info_in_transit: 'On the way since {time}',
+    info_waiting: 'Waiting for a device nearby',
+    info_just_now: 'just now',
+    info_minutes_ago: { one: '{count} minute ago', other: '{count} minutes ago' },
+    info_today_at: 'Today, {time}',
+    info_yesterday_at: 'Yesterday, {time}',
+    info_date_at: '{date}, {time}',
   };
 
   const de = {
@@ -589,7 +601,6 @@
     delete_text: 'Die Nachricht wird auf dem Handy gelöscht.',
     delete_text_everyone: 'Nur auf deinem Handy löschen oder für alle im Chat?',
     delete_title: 'Nachricht löschen?',
-    delivered_at: 'Zugestellt {time}',
     disappearing: 'Selbstlöschende Nachrichten',
     disappearing_text: 'Neue Nachrichten in diesem Chat verschwinden nach der gewählten Zeit.',
     dismiss_admin: 'Als Admin entfernen',
@@ -655,7 +666,6 @@
     quality_low: 'Niedrig',
     quality_medium: 'Mittel',
     quality_original: 'Original',
-    read_at: 'Gelesen {time}',
     recent_updates: 'Neueste Updates',
     record_voice: 'Sprachnachricht aufnehmen',
     recording_audio: 'nimmt Sprachnachricht auf …',
@@ -676,7 +686,6 @@
     search_messages: 'Nachrichten suchen',
     sending: 'Wird gesendet …',
     sending_voice: 'Sprachnachricht wird gesendet …',
-    sent_at: 'Gesendet {time}',
     status: 'Status',
     status_add_hint: 'Text oder Foto teilen',
     status_count: { one: '{count} Update', other: '{count} Updates' },
@@ -705,7 +714,6 @@
     views_n: { one: '{count} Aufruf', other: '{count} Aufrufe' },
     voice_too_short: 'Zu kurz – mindestens eine Sekunde aufnehmen',
     votes_n: { one: '{count} Stimme', other: '{count} Stimmen' },
-    waiting: 'Wartet',
 
     // Anrufe (call.js)
     call_accept: 'Annehmen',
@@ -799,7 +807,6 @@
     vo_voice: 'Sprachnachricht',
     vo_opened: 'Geöffnet',
     vo_open_on_phone: 'Auf dem Handy öffnen',
-    opened_at: 'Geöffnet {time}',
 
     // Geplante Nachrichten
     schedule_send: 'Senden planen',
@@ -840,6 +847,23 @@
     sos_replied_seen: 'Du hast „Gesehen“ geantwortet',
     sos_replied_coming: 'Du hast „Ich komme“ geantwortet',
     sos_reply_failed: 'Antwort ließ sich nicht senden: {error}',
+    // Nachrichteninfo
+    info_read: 'Gelesen',
+    info_delivered: 'Zugestellt',
+    info_played: 'Abgespielt',
+    info_opened: 'Geöffnet',
+    info_read_by: 'Gelesen von',
+    info_delivered_to: 'Zugestellt an',
+    info_played_by: 'Abgespielt von',
+    info_opened_by: 'Geöffnet von',
+    info_pending: 'Noch nicht zugestellt',
+    info_in_transit: 'Unterwegs seit {time}',
+    info_waiting: 'Wartet auf ein Gerät in der Nähe',
+    info_just_now: 'gerade eben',
+    info_minutes_ago: { one: 'vor {count} Minute', other: 'vor {count} Minuten' },
+    info_today_at: 'Heute, {time}',
+    info_yesterday_at: 'Gestern, {time}',
+    info_date_at: '{date}, {time}',
   };
 
   const system = String(navigator.language || 'en');

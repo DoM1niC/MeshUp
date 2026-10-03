@@ -1,0 +1,399 @@
+package eu.threedns.meshup.ui.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
+import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.data.db.MessageStatus
+import eu.threedns.meshup.data.db.ReceiptEntity
+import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.StatusTicks
+import eu.threedns.meshup.ui.components.chatWallpaper
+import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.MediaViewer
+import eu.threedns.meshup.ui.nav.MessageInfo
+import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import java.util.Calendar
+
+/** Stand eines Empfängers in der Nachrichteninfo, vom höchsten zum niedrigsten. */
+internal enum class InfoStage { OPENED, READ, DELIVERED, PENDING }
+
+/**
+ * Höchster Stand von [r]. [extra] = „Abgespielt“ (Sprachnachricht) bzw. „Geöffnet“ („Einmal
+ * ansehen“) zählt eigens – beides heißt auch gelesen.
+ */
+internal fun infoStage(r: ReceiptEntity, extra: Boolean): InfoStage = when {
+    extra && r.openedAt != null -> InfoStage.OPENED
+    r.readAt != null -> InfoStage.READ
+    r.deliveredAt != null -> InfoStage.DELIVERED
+    else -> InfoStage.PENDING
+}
+
+/** Wie die Nachrichteninfo einen Zeitpunkt nennt. */
+internal sealed interface InfoTime {
+    data object JustNow : InfoTime
+
+    data class MinutesAgo(val minutes: Int) : InfoTime
+
+    data object Today : InfoTime
+
+    data object Yesterday : InfoTime
+
+    data class Earlier(val withYear: Boolean) : InfoTime
+}
+
+/** Wie bei WhatsApp: in der ersten Stunde „vor 53 Minuten“, danach Tag und Uhrzeit. */
+internal fun infoTimeOf(time: Long, now: Long): InfoTime {
+    val ago = now - time
+    return when {
+        ago < 60_000 -> InfoTime.JustNow
+        ago < 3_600_000 -> InfoTime.MinutesAgo((ago / 60_000).toInt())
+        Format.isSameDay(time, now) -> InfoTime.Today
+        Format.isSameDay(time, now - 24 * 3_600_000L) -> InfoTime.Yesterday
+        else -> InfoTime.Earlier(withYear = yearOf(time) != yearOf(now))
+    }
+}
+
+private fun yearOf(time: Long) = Calendar.getInstance().apply { timeInMillis = time }.get(Calendar.YEAR)
+
+@Composable
+private fun infoTimeText(time: Long?, now: Long): String {
+    if (time == null || time <= 0) return stringResource(R.string.msginfo_none)
+    return when (val t = infoTimeOf(time, now)) {
+        InfoTime.JustNow -> stringResource(R.string.msginfo_just_now)
+        is InfoTime.MinutesAgo -> pluralStringResource(R.plurals.msginfo_minutes_ago, t.minutes, t.minutes)
+        InfoTime.Today -> stringResource(R.string.msginfo_today_at, Format.time(time))
+        InfoTime.Yesterday -> stringResource(R.string.msginfo_yesterday_at, Format.time(time))
+        is InfoTime.Earlier -> stringResource(R.string.msginfo_date_at, Format.date(time, t.withYear), Format.time(time))
+    }
+}
+
+/** Noch nicht zugestellt: unterwegs über andere Geräte oder noch wartend. */
+@Composable
+private fun pendingText(r: ReceiptEntity?): String =
+    r?.sentAt?.let { stringResource(R.string.chat_info_in_transit, Format.time(it)) } ?: stringResource(R.string.chat_info_waiting)
+
+/**
+ * „Nachrichteninfo“ wie bei WhatsApp: oben die Nachricht als Blase auf dem Chat-Hintergrund, darunter
+ * im Einzelchat „Gelesen“ und „Zugestellt“ mit Zeitpunkt (bei Sprachnachrichten zusätzlich
+ * „Abgespielt“, bei „Einmal ansehen“ „Geöffnet“), in Gruppen je Mitglied in Abschnitten nach Stand.
+ * Alles läuft live mit; verschwindet die Nachricht, geht es zurück zum Chat.
+ */
+@Composable
+fun MessageInfoScreen(conversationId: String, messageId: String) {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val repo = container.repository
+    // null = noch nicht geladen, sonst die Nachricht (oder ihr Fehlen).
+    val loaded by produceState<Result<eu.threedns.meshup.data.db.MessageRow?>?>(null, messageId) {
+        repo.messageRow(messageId).collect { value = Result.success(it) }
+    }
+    val row = loaded?.getOrNull()
+    val conversation by remember(conversationId) { repo.conversation(conversationId) }.collectAsStateWithLifecycle(null)
+    val receipts by remember(messageId) { repo.receipts(messageId) }.collectAsStateWithLifecycle(emptyList())
+    val members by remember(conversationId) { repo.groupMembers(conversationId) }.collectAsStateWithLifecycle(emptyList())
+    val keys = remember(receipts) { receipts.map { it.recipientKey } }
+    val contacts by remember(keys) { if (keys.isEmpty()) flowOf(emptyList()) else repo.contacts(keys) }.collectAsStateWithLifecycle(emptyList())
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val profile by container.settings.profile.collectAsStateWithLifecycle()
+    val playback by container.voicePlayer.state.collectAsStateWithLifecycle()
+    val files by remember(conversationId) { container.db.files().observeForConversation(conversationId) }.collectAsStateWithLifecycle(emptyList())
+    val polls by remember(conversationId) { repo.polls(conversationId) }.collectAsStateWithLifecycle(emptyList())
+    val votes by remember(conversationId) { repo.pollVotes(conversationId) }.collectAsStateWithLifecycle(emptyList())
+    val wallpaper = rememberLocalImage(settings.wallpaperPath, 1600)
+    // „vor 3 Minuten“ soll mitlaufen.
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(20_000)
+            value = System.currentTimeMillis()
+        }
+    }
+
+    // Gelöscht oder Chat geleert: Hier gibt es nichts mehr zu zeigen.
+    LaunchedEffect(loaded) {
+        if (loaded != null && (row == null || row.message.deleted) && nav.backStack.lastOrNull() == MessageInfo(conversationId, messageId)) nav.back()
+    }
+
+    val group = conversation?.type == ConversationType.GROUP
+    val selfKey = conversation?.selfKey ?: container.myKey
+    // In anonymen Gruppen tritt man unter einem Pseudonym auf – ohne Profilbild.
+    val anonymousName = conversation?.selfKey?.let { key -> members.firstOrNull { it.memberKey == key }?.name }
+    val contactByKey = remember(contacts) { contacts.associateBy { it.key } }
+    val memberByKey = remember(members) { members.associateBy { it.memberKey } }
+    val you = stringResource(R.string.poll_you)
+    fun nameOf(key: String): String =
+        contactByKey[key]?.displayName() ?: memberByKey[key]?.name?.ifBlank { null } ?: ChatRepository.fallbackName(key)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.chat_info_title)) },
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back)) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+    ) { padding ->
+        val m = row?.message
+        LazyColumn(
+            Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .fillMaxSize(),
+        ) {
+            if (row != null && m != null) {
+                item(key = "preview") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            // Das Muster wird über den Rand hinaus gemalt – hier nur in diesem Streifen.
+                            .clipToBounds()
+                            .chatWallpaper(image = wallpaper, pattern = settings.wallpaperPattern, dim = settings.wallpaperDim / 100f)
+                            .padding(top = 20.dp, bottom = 24.dp),
+                    ) {
+                        val poll = if (m.kind == MessageKind.POLL) polls.firstOrNull { it.messageId == m.id } else null
+                        val myAvatar = if (anonymousName != null) null else profile.avatarPath
+                        val myName = anonymousName ?: profile.name
+                        MessagePreview(
+                            row = row,
+                            myKey = selfKey,
+                            myAvatar = myAvatar,
+                            myName = myName,
+                            playback = playback,
+                            file = m.fileId?.let { id -> files.firstOrNull { it.fileId == id } },
+                            poll = poll,
+                            pollVotes = if (poll != null) votes.filter { it.messageId == m.id } else emptyList(),
+                            pollPerson = { key ->
+                                if (key == selfKey) PollPerson(you, myAvatar, key, avatarName = myName) else PollPerson(nameOf(key), contactByKey[key]?.avatarPath, key)
+                            },
+                            actions = BubbleActions(
+                                onClick = {},
+                                onLongClick = {},
+                                onReply = {},
+                                onImage = { if (m.mediaPath != null) nav.open(MediaViewer(conversationId, m.id)) },
+                                onQuote = {},
+                                onTogglePlay = {
+                                    m.mediaPath?.let { path ->
+                                        // Hier nur diese eine – nicht wie im Chat danach die nächste.
+                                        container.voicePlayer.onCompleted = null
+                                        container.voicePlayer.toggle(m.id, path, m.mediaDuration)
+                                    }
+                                },
+                                onSeek = { fraction ->
+                                    m.mediaPath?.let { path -> container.voicePlayer.seek(m.id, fraction, path, m.mediaDuration) }
+                                },
+                                onSpeed = { container.voicePlayer.cycleSpeed() },
+                                onRetry = {},
+                                onCallBack = {},
+                                onFileOpen = {
+                                    if (files.firstOrNull { it.fileId == m.fileId }?.mime?.startsWith("video/") == true) {
+                                        nav.open(MediaViewer(conversationId, m.id))
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                    // Im dunklen Design ist der Hintergrund kaum heller als die Liste – eine feine Linie trennt.
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                // Sprachnachricht: „Abgespielt“; „Einmal ansehen“: „Geöffnet“.
+                val viewOnce = ChatRepository.isViewOnce(m)
+                val extra = viewOnce || m.kind == MessageKind.VOICE
+                if (!group) {
+                    val r = receipts.firstOrNull()
+                    item(key = "direct") {
+                        Column(Modifier.padding(vertical = 8.dp)) {
+                            if (extra) {
+                                StatusLine(
+                                    icon = { ExtraIcon(viewOnce) },
+                                    label = stringResource(if (viewOnce) R.string.msginfo_opened else R.string.msginfo_played),
+                                    value = infoTimeText(r?.openedAt, now),
+                                )
+                                LineDivider()
+                            }
+                            StatusLine(
+                                icon = { StatusTicks(MessageStatus.READ, size = 20.dp) },
+                                label = stringResource(R.string.msginfo_read),
+                                value = infoTimeText(r?.readAt, now),
+                            )
+                            LineDivider()
+                            StatusLine(
+                                icon = { StatusTicks(MessageStatus.DELIVERED, size = 20.dp) },
+                                label = stringResource(R.string.msginfo_delivered),
+                                value = infoTimeText(r?.deliveredAt, now),
+                                note = if (r?.deliveredAt == null) pendingText(r) else null,
+                            )
+                        }
+                    }
+                } else if (receipts.isEmpty()) {
+                    item(key = "none") {
+                        Text(
+                            stringResource(R.string.msginfo_no_receipts),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(20.dp),
+                        )
+                    }
+                } else {
+                    val byStage = receipts.groupBy { infoStage(it, extra) }
+                    InfoStage.entries.forEach { stage ->
+                        val list = byStage[stage].orEmpty()
+                        if (list.isEmpty()) return@forEach
+                        val timeOf: (ReceiptEntity) -> Long? = when (stage) {
+                            InfoStage.OPENED -> { r -> r.openedAt }
+                            InfoStage.READ -> { r -> r.readAt }
+                            InfoStage.DELIVERED -> { r -> r.deliveredAt }
+                            InfoStage.PENDING -> { r -> r.sentAt }
+                        }
+                        item(key = "head-$stage") {
+                            if (stage != InfoStage.entries.first { byStage[it].orEmpty().isNotEmpty() }) LineDivider()
+                            SectionHead(stage, viewOnce)
+                        }
+                        items(list.sortedByDescending { timeOf(it) ?: 0L }, key = { "${stage.name}-${it.recipientKey}" }) { r ->
+                            MemberLine(
+                                avatar = contactByKey[r.recipientKey]?.avatarPath,
+                                name = nameOf(r.recipientKey),
+                                colorKey = r.recipientKey,
+                                value = if (stage == InfoStage.PENDING) pendingText(r) else infoTimeText(timeOf(r), now),
+                            )
+                        }
+                    }
+                }
+                item(key = "end") { Spacer(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) }
+            }
+        }
+    }
+}
+
+/** Ein Stand im Einzelchat: Symbol, darunter der Zeitpunkt bzw. „–“ (wie bei WhatsApp). */
+@Composable
+private fun StatusLine(icon: @Composable () -> Unit, label: String, value: String, note: String? = null) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { icon() }
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Überschrift eines Abschnitts in Gruppen, z. B. „✓✓ Gelesen von“. */
+@Composable
+private fun SectionHead(stage: InfoStage, viewOnce: Boolean) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            when (stage) {
+                InfoStage.OPENED -> ExtraIcon(viewOnce)
+                InfoStage.READ -> StatusTicks(MessageStatus.READ, size = 20.dp)
+                InfoStage.DELIVERED -> StatusTicks(MessageStatus.DELIVERED, size = 20.dp)
+                InfoStage.PENDING -> StatusTicks(MessageStatus.PENDING, size = 22.dp)
+            }
+        }
+        Spacer(Modifier.width(20.dp))
+        Text(
+            stringResource(
+                when (stage) {
+                    InfoStage.OPENED -> if (viewOnce) R.string.msginfo_opened_by else R.string.msginfo_played_by
+                    InfoStage.READ -> R.string.msginfo_read_by
+                    InfoStage.DELIVERED -> R.string.msginfo_delivered_to
+                    InfoStage.PENDING -> R.string.msginfo_pending
+                },
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Ein Mitglied: Profilbild, Name und Zeitpunkt. */
+@Composable
+private fun MemberLine(avatar: String?, name: String, colorKey: String, value: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Avatar(avatar, 44.dp, name = name, colorKey = colorKey)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Blaues Mikrofon („Abgespielt“) bzw. die Eins von „Einmal ansehen“ („Geöffnet“). */
+@Composable
+private fun ExtraIcon(viewOnce: Boolean) {
+    val colors = MeshTheme.chat
+    if (viewOnce) {
+        ViewOnceIcon(opened = true, size = 22.dp, tint = colors.tickRead)
+    } else {
+        Box(Modifier.size(22.dp).background(colors.tickRead.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Mic, null, Modifier.size(16.dp), tint = colors.tickRead)
+        }
+    }
+}
+
+@Composable
+private fun LineDivider() {
+    HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}

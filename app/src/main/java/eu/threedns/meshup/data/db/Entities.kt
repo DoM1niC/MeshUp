@@ -248,7 +248,10 @@ data class ReceiptEntity(
     val sentAt: Long? = null,
     val deliveredAt: Long? = null,
     val readAt: Long? = null,
-    /** „Einmal ansehen“: wann dieser Empfänger es geöffnet hat (nur mit Lesebestätigungen). */
+    /**
+     * „Einmal ansehen“: wann dieser Empfänger es geöffnet hat; Sprachnachricht: wann er sie zum ersten
+     * Mal abgespielt hat (beides nur mit Lesebestätigungen).
+     */
     val openedAt: Long? = null,
 )
 

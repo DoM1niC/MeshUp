@@ -133,6 +133,8 @@ const S = {
   downloads: new Map(),
   blobs: new Map(),
   panel: null,
+  /** Nachricht der Nachrichteninfo (Leiste rechts, actions.js). */
+  infoMessage: null,
   chatSearch: { query: '', hits: [] },
   sideMode: 'chats',
   searchHits: [],
@@ -1049,11 +1051,23 @@ function markVoicePlayed(id) {
 async function toggleVoice(m) {
   try {
     const a = await voiceAudio(m);
-    if (a.paused) await a.play();
-    else a.pause();
+    if (a.paused) {
+      await a.play();
+      notePlayed(m);
+    } else {
+      a.pause();
+    }
   } catch (e) {
     toast(t('voice_failed', { error: errorText(e) }));
   }
+}
+
+/** Eingehende Sprachnachricht zum ersten Mal abgespielt: dem Handy melden (dort „abgespielt“, der Absender erfährt es). */
+function notePlayed(m) {
+  if (m.outgoing || !m.voice || m.voice.played !== false) return;
+  m.voice.played = true;
+  // Ältere Handys kennen die Anfrage nicht – dann bleibt es eben beim Handy.
+  api.rpc('played', { message: m.id }).catch(() => {});
 }
 
 /** Gesamtdauer in Sekunden – Chromium kennt sie bei manchen Dateien erst spät. */
@@ -1070,7 +1084,10 @@ async function seekVoice(m, p) {
     };
     if (a.readyState >= 1) apply();
     else a.addEventListener('loadedmetadata', apply, { once: true });
-    if (a.paused) await a.play();
+    if (a.paused) {
+      await a.play();
+      notePlayed(m);
+    }
   } catch (e) {
     toast(t('voice_failed', { error: errorText(e) }));
   }
@@ -1841,6 +1858,8 @@ function onEvent(m) {
     // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
     if (S.sideMode === 'starred') refreshStarred();
     if (S.panel === 'starred') renderPanel();
+    // Neue Häkchen: offene Nachrichteninfo nachziehen.
+    if (S.panel === 'msginfo') renderPanel();
   } else if (m.e === 'profile') {
     S.profile = m;
     renderSidebar();

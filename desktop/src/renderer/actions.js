@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
-   lockTitle */
+   lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -46,7 +46,7 @@ function openMessageMenu(m, anchor, point) {
   if (m.canEdit) items.push(menuButton(t('edit'), 'edit', () => startEdit(m), false, 'manage'));
   if (m.poll) items.push(menuButton(t('view_votes'), 'poll', () => votersDialog(m), false, 'polls'));
   if (m.reactions?.length) items.push(menuButton(t('reactions'), 'emoji', () => reactorsDialog(m), false, 'manage'));
-  if (m.outgoing && !m.deleted && !m.system && m.kind !== KIND.CALL) items.push(menuButton(t('message_info'), 'info', () => infoDialog(m), false, 'manage'));
+  if (m.outgoing && !m.deleted && !m.system && m.kind !== KIND.CALL) items.push(menuButton(t('message_info'), 'info', () => openMessageInfo(m), false, 'manage'));
   if (m.outgoing && m.status === STATUS.FAILED) items.push(menuButton(t('retry'), 'send', () => api.rpc('retry', { message: m.id }).catch((e) => toast(errorText(e))), false, 'manage'));
   if (!m.system) items.push(menuButton(t('delete'), 'delete', () => deleteDialog(m), true, 'manage'));
   if (!items.length) return;
@@ -194,35 +194,125 @@ function forwardDialog(messages) {
   search.focus();
 }
 
-/** Nachrichteninfo: wann an wen zugestellt und gelesen. */
-async function infoDialog(m) {
-  let r;
-  try {
-    r = await api.rpc('info', { message: m.id });
-  } catch (e) {
-    toast(errorText(e));
-    return;
+// ------------------------------------------------------------------ Nachrichteninfo
+
+/**
+ * Nachrichteninfo wie bei WhatsApp am Computer in der Leiste rechts: oben die Nachricht auf dem
+ * Chat-Hintergrund, darunter im Einzelchat „Gelesen“ und „Zugestellt“ (bei Sprachnachrichten auch
+ * „Abgespielt“, bei „Einmal ansehen“ „Geöffnet“), in Gruppen je Mitglied nach Stand geordnet.
+ */
+function openMessageInfo(m) {
+  S.infoMessage = m.id;
+  openPanel('msginfo');
+}
+
+/** „gerade eben“, „vor 53 Minuten“, „Heute, 14:05“, „Gestern, 14:05“ oder Datum und Uhrzeit; ohne Zeit „–“. */
+function infoTime(time) {
+  if (!time) return '–';
+  const ago = Date.now() - time;
+  if (ago < 60000) return t('info_just_now');
+  if (ago < 3600000) return t('info_minutes_ago', { count: Math.floor(ago / 60000) });
+  const clock = fmtTime.format(time);
+  if (sameDay(time, Date.now())) return t('info_today_at', { time: clock });
+  if (isYesterday(time)) return t('info_yesterday_at', { time: clock });
+  const date = new Date(time).getFullYear() === new Date().getFullYear() ? fmtDayMonth.format(time) : fmtFull.format(time);
+  return t('info_date_at', { date, time: clock });
+}
+
+/** Noch nicht zugestellt: unterwegs über andere Geräte oder wartend. */
+function infoPending(x) {
+  return x.sent ? t('info_in_transit', { time: fmtTime.format(x.sent) }) : t('info_waiting');
+}
+
+/** Die Nachricht als Blase wie im Chat, auf dem Chat-Hintergrund. */
+function infoPreviewEl(m) {
+  const count = plainText(m) ? emojiCount(m.text) : 0;
+  const content = count ? bigEmojiEl(m, count, false) : bubbleEl(m, false);
+  return h('div', { class: 'msginfo-preview' }, h('div', { class: `msg ${m.outgoing ? 'out' : 'in'} first` }, content));
+}
+
+/** Symbol zum Stand: blaues Mikrofon (abgespielt), Eins (geöffnet), Häkchen, Uhr. */
+function infoIcon(kind) {
+  switch (kind) {
+    case 'played':
+      return icon('mic', 'tick read');
+    case 'opened':
+      return h('span', { class: 'vo-icon small' }, '1');
+    case 'read':
+      return tickIcon(STATUS.READ);
+    case 'delivered':
+      return tickIcon(STATUS.DELIVERED);
+    default:
+      return tickIcon(STATUS.PENDING);
   }
-  const when = (time) => (time ? fmtTime.format(time) + (new Date(time).toDateString() === new Date().toDateString() ? '' : ` · ${new Date(time).toLocaleDateString()}`) : '—');
-  const rows = r.receipts.map((x) =>
+}
+
+/** Was es zusätzlich zu Gelesen/Zugestellt gibt: bei Sprachnachrichten „Abgespielt“, bei „Einmal ansehen“ „Geöffnet“. */
+function infoExtra(m) {
+  if (m.viewOnce) return 'opened';
+  return m.kind === KIND.VOICE ? 'played' : null;
+}
+
+/** Einzelchat: ein Eintrag je Stand mit Zeitpunkt bzw. „–“. */
+function infoDirectEls(m, r) {
+  const x = r.receipts[0] || {};
+  const extra = infoExtra(m);
+  const row = (kind, label, time, note) =>
+    h('div', { class: 'msginfo-status' }, infoIcon(kind), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, label), h('div', { class: 'info-sub' }, infoTime(time)), note ? h('div', { class: 'info-sub' }, note) : null));
+  return [
     h(
       'div',
-      { class: 'info-row' },
-      avatar(null, 36, x.name, x.key),
-      h(
-        'div',
-        { class: 'info-body' },
-        h('div', { class: 'info-name' }, x.name),
-        h(
-          'div',
-          { class: 'info-sub' },
-          // „Einmal ansehen“: geöffnet heißt auch gelesen.
-          x.opened ? t('opened_at', { time: when(x.opened) }) : x.read ? t('read_at', { time: when(x.read) }) : x.delivered ? t('delivered_at', { time: when(x.delivered) }) : x.sent ? t('sent_at', { time: when(x.sent) }) : t('waiting'),
-        ),
-      ),
+      { class: 'info-card msginfo-card' },
+      extra ? row(extra, t(extra === 'played' ? 'info_played' : 'info_opened'), x.opened) : null,
+      row('read', t('info_read'), x.read),
+      row('delivered', t('info_delivered'), x.delivered, x.delivered || !r.receipts.length ? null : infoPending(x)),
     ),
-  );
-  simpleDialog(t('message_info'), [h('div', { class: 'info-quote' }, quoteEl({ sender: t('you'), text: replyText(m) }, quoteThumb(m))), ...(rows.length ? rows : [h('p', {}, t('no_receipts'))])]);
+  ];
+}
+
+/** Gruppe: Abschnitte „Abgespielt von“/„Geöffnet von“, „Gelesen von“, „Zugestellt an“, „Ausstehend“. */
+function infoGroupEls(m, r) {
+  const extra = infoExtra(m);
+  const stage = (x) => (extra && x.opened ? extra : x.read ? 'read' : x.delivered ? 'delivered' : 'pending');
+  const sections = [
+    extra ? { kind: extra, title: t(extra === 'played' ? 'info_played_by' : 'info_opened_by'), time: (x) => infoTime(x.opened) } : null,
+    { kind: 'read', title: t('info_read_by'), time: (x) => infoTime(x.read) },
+    { kind: 'delivered', title: t('info_delivered_to'), time: (x) => infoTime(x.delivered) },
+    { kind: 'pending', title: t('info_pending'), time: infoPending },
+  ].filter(Boolean);
+  const out = sections
+    .map((s) => {
+      const list = r.receipts.filter((x) => stage(x) === s.kind);
+      if (!list.length) return null;
+      return h(
+        'div',
+        { class: 'info-card msginfo-card' },
+        h('div', { class: 'msginfo-head' }, infoIcon(s.kind), h('span', {}, s.title)),
+        list.map((x) => h('div', { class: 'info-row' }, avatar(x.avatarId, 40, x.name, x.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, s.time(x))))),
+      );
+    })
+    .filter(Boolean);
+  return out.length ? out : [h('div', { class: 'info-card msginfo-card' }, h('div', { class: 'info-sub' }, t('no_receipts')))];
+}
+
+async function renderMessageInfoPanel(panel) {
+  const chat = S.open;
+  const id = S.infoMessage;
+  const m = S.msgs.find((x) => x.id === id);
+  if (!m) {
+    // Gelöscht oder anderer Chat geöffnet.
+    closePanel();
+    return;
+  }
+  const fill = (children) => panel.replaceChildren(panelHead(t('message_info')), h('div', { class: 'panel-body msginfo' }, infoPreviewEl(m), children));
+  if (!panel.querySelector('.msginfo')) fill([h('div', { class: 'spinner center' })]);
+  try {
+    const r = await api.rpc('info', { message: id });
+    if (S.open !== chat || S.panel !== 'msginfo' || S.infoMessage !== id) return;
+    fill(r.group ? infoGroupEls(m, r) : infoDirectEls(m, r));
+  } catch (e) {
+    fill([h('div', { class: 'empty-list' }, errorText(e))]);
+  }
 }
 
 async function reactorsDialog(m) {

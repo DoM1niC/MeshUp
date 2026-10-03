@@ -21,7 +21,6 @@ import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.ReactionEntity
-import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.mesh.TransportKind
 import kotlinx.coroutines.flow.Flow
@@ -699,8 +698,6 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         }
 
     fun setDisappearing(ms: Long) = viewModelScope.launch { repo.setDisappearing(conversationId, ms) }
-
-    fun receipts(messageId: String): Flow<List<ReceiptEntity>> = repo.receipts(messageId)
 
     suspend fun nameOf(key: String): String = repo.displayName(key)
 

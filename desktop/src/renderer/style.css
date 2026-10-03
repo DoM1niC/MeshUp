@@ -5537,3 +5537,76 @@ body.has-call-bar #root {
 .sched-actions .danger {
   color: #d32f2f;
 }
+
+/* ------------------------------------------------------------ Nachrichteninfo (Leiste rechts) */
+
+/* Oben die Nachricht wie im Chat, auf dessen Hintergrund. */
+.msginfo-preview {
+  min-width: 0;
+  padding: 18px 22px 20px;
+  background-color: var(--wallpaper);
+  background-image: radial-gradient(var(--doodle) 1.4px, transparent 1.5px);
+  background-size: 22px 22px;
+}
+
+.msginfo-preview .msg {
+  margin: 0;
+}
+
+.msginfo-preview .bubble,
+.msginfo-preview .emoji-col {
+  max-width: calc(100% - 10px);
+}
+
+/* Die Leiste ist schmaler als der Chat: Sprachnachrichten dürfen hier schmaler werden. */
+.msginfo-preview .voice {
+  min-width: 220px;
+}
+
+.msginfo-card {
+  gap: 2px;
+}
+
+.msginfo-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  padding-bottom: 4px;
+}
+
+.msginfo-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 8px 0;
+}
+
+.msginfo-status + .msginfo-status {
+  border-top: 1px solid var(--border);
+}
+
+.msginfo-card .tick {
+  width: 20px;
+  height: 20px;
+  color: var(--tick);
+}
+
+.msginfo-card .tick.read {
+  color: var(--tick-read);
+}
+
+.msginfo-card .vo-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--tick-read);
+  color: var(--tick-read);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1;
+}

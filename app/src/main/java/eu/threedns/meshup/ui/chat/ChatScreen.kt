@@ -128,11 +128,11 @@ import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
-import eu.threedns.meshup.ui.components.StatusTicks
 import eu.threedns.meshup.ui.components.chatWallpaper
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.MediaViewer
 import eu.threedns.meshup.ui.nav.ContactInfo
+import eu.threedns.meshup.ui.nav.MessageInfo
 import eu.threedns.meshup.ui.nav.GroupInfo
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.files.MediaQuality
@@ -299,7 +299,6 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Ausgewählte Fotos/Videos vor dem Senden (mehrere = Album); null = Dialog zu.
     var pendingMedia by remember { mutableStateOf<List<PendingMedia>?>(null) }
     var deleteDialog by remember { mutableStateOf(false) }
-    var infoFor by remember { mutableStateOf<MessageRow?>(null) }
     var menu by remember { mutableStateOf(false) }
     var selectionMenu by remember { mutableStateOf(false) }
     var attachSheet by remember { mutableStateOf(false) }
@@ -646,7 +645,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 else -> false
                             }
                         }
-                        val info = selected.size == 1 && selected[0].message.outgoing && selected[0].message.kind != MessageKind.CALL
+                        val info = selected.size == 1 && selected[0].message.outgoing && !selected[0].message.deleted &&
+                            selected[0].message.kind != MessageKind.CALL
                         val editable = selected.size == 1 && eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
                         val pinnable = selected.size == 1 && vm.canPin && eu.threedns.meshup.data.Pins.canPin(selected[0].message)
                         // Teilen nach außen (Android-Teilen-Menü) – nur, wenn alles Ausgewählte teilbar ist.
@@ -709,7 +709,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             text = { Text(stringResource(R.string.chat_info)) },
                                             onClick = {
                                                 selectionMenu = false
-                                                infoFor = selected[0]
+                                                nav.open(MessageInfo(conversationId, selected[0].message.id))
                                                 selection = emptySet()
                                             },
                                         )
@@ -1425,8 +1425,6 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         )
     }
 
-    infoFor?.let { row -> MessageInfoDialog(vm, row) { infoFor = null } }
-
     viewOnceOpen?.let { msg ->
         ViewOnceViewer(
             message = msg,
@@ -1630,52 +1628,6 @@ private fun EncryptionNotice() {
             )
         }
     }
-}
-
-@Composable
-private fun MessageInfoDialog(vm: ChatViewModel, row: MessageRow, onDismiss: () -> Unit) {
-    val receipts by vm.receipts(row.message.id).collectAsStateWithLifecycle(emptyList())
-    var names by remember { mutableStateOf(mapOf<String, String>()) }
-    LaunchedEffect(receipts) {
-        names = receipts.associate { it.recipientKey to vm.nameOf(it.recipientKey) }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.chat_info_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.chat_info_sent, Format.fullDateTime(row.message.timestamp)), style = MaterialTheme.typography.bodySmall)
-                receipts.forEach { r ->
-                    Column {
-                        Text(names[r.recipientKey] ?: "…", fontWeight = FontWeight.SemiBold)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            StatusTicks(
-                                when {
-                                    r.readAt != null -> MessageStatus.READ
-                                    r.deliveredAt != null -> MessageStatus.DELIVERED
-                                    r.sentAt != null -> MessageStatus.SENT
-                                    else -> MessageStatus.PENDING
-                                },
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                when {
-                                    // „Einmal ansehen“: geöffnet heißt auch gelesen.
-                                    r.openedAt != null -> stringResource(R.string.vo_info_opened, Format.fullDateTime(r.openedAt))
-                                    r.readAt != null -> stringResource(R.string.chat_info_read, Format.fullDateTime(r.readAt))
-                                    r.deliveredAt != null -> stringResource(R.string.chat_info_delivered, Format.fullDateTime(r.deliveredAt))
-                                    r.sentAt != null -> stringResource(R.string.chat_info_in_transit, Format.fullDateTime(r.sentAt))
-                                    else -> stringResource(R.string.chat_info_waiting)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_ok)) } },
-    )
 }
 
 /** Selbstlöschende Nachrichten: Aus / 24 Stunden / 7 Tage / 90 Tage. */

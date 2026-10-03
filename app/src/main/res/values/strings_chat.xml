@@ -120,9 +120,6 @@
 
     <!-- Chat: Nachrichteninfo -->
     <string name="chat_info_title">Message info</string>
-    <string name="chat_info_sent">Sent: %1$s</string>
-    <string name="chat_info_read">Read %1$s</string>
-    <string name="chat_info_delivered">Delivered %1$s</string>
     <string name="chat_info_in_transit">On the way since %1$s</string>
     <string name="chat_info_waiting">Waiting for a device nearby</string>
 

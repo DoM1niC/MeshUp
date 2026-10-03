@@ -240,15 +240,16 @@ class IncomingHandler(
     }
 
     /**
-     * Ein Empfänger hat „Einmal ansehen“ geöffnet. Wie bei Lesebestätigungen: Wer selbst keine
-     * sendet, sieht auch keine. Haben alle geöffnet, steht „Geöffnet“ an der Nachricht.
+     * Ein Empfänger hat „Einmal ansehen“ geöffnet bzw. eine Sprachnachricht abgespielt. Wie bei
+     * Lesebestätigungen: Wer selbst keine sendet, sieht auch keine. Haben alle „Einmal ansehen“
+     * geöffnet, steht „Geöffnet“ an der Nachricht; „Abgespielt“ zeigt die Nachrichteninfo.
      */
     private suspend fun onOpened(senderKey: String, o: Payload.Opened) {
         if (!settings.settings.value.readReceipts) return
         val now = System.currentTimeMillis()
         for (id in o.ids.take(100)) {
             val m = messages.get(id) ?: continue
-            if (!m.outgoing || !ChatRepository.isViewOnce(m)) continue
+            if (!m.outgoing || !(ChatRepository.isViewOnce(m) || m.kind == MessageKind.VOICE)) continue
             // Nur wer die Nachricht bekommen hat, kann sie geöffnet haben.
             if (receipts.markOpened(id, senderKey, minOf(now, maxOf(o.at, m.timestamp))) == 0) continue
             repo.refreshStatus(id)

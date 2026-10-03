@@ -109,6 +109,10 @@ data class MediaGallery(val conversationId: String, val title: String) : NavKey
 @Serializable
 data class Starred(val conversationId: String? = null) : NavKey
 
+/** „Nachrichteninfo“ zu einer eigenen Nachricht: wann zugestellt, gelesen, abgespielt bzw. geöffnet. */
+@Serializable
+data class MessageInfo(val conversationId: String, val messageId: String) : NavKey
+
 /** Status ansehen: die von [authorKey], danach die Verfasser aus [queue] (noch ungesehene). */
 @Serializable
 data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList()) : NavKey

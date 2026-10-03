@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nachrichteninfo wie bei WhatsApp: Stand je Empfänger mit Zeitpunkt. -->
+    <string name="msginfo_read">Read</string>
+    <string name="msginfo_delivered">Delivered</string>
+    <string name="msginfo_played">Played</string>
+    <string name="msginfo_opened">Opened</string>
+    <string name="msginfo_read_by">Read by</string>
+    <string name="msginfo_delivered_to">Delivered to</string>
+    <string name="msginfo_played_by">Played by</string>
+    <string name="msginfo_opened_by">Opened by</string>
+    <string name="msginfo_pending">Not delivered yet</string>
+    <string name="msginfo_no_receipts">No delivery information yet</string>
+    <!-- Noch kein Zeitpunkt (z. B. nicht gelesen). -->
+    <string name="msginfo_none">–</string>
+    <string name="msginfo_just_now">just now</string>
+    <plurals name="msginfo_minutes_ago">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d minutes ago</item>
+    </plurals>
+    <string name="msginfo_today_at">Today, %1$s</string>
+    <string name="msginfo_yesterday_at">Yesterday, %1$s</string>
+    <!-- Datum, Uhrzeit -->
+    <string name="msginfo_date_at">%1$s, %2$s</string>
+</resources>
