@@ -14,6 +14,8 @@
  *   5  Broadcast-Listen (Anfrage „broadcast“)
  *   6  Umfragen mit Laufzeit und beenden (poll mit „endsAt“, Anfrage „pollClose“)
  *   7  Bitte um den Live-Standort (Anfragen „locationRequest“, „locationShare“, „locationDecline“; Blasen der Art 8)
+ *   8  Neue Push-Adresse während der Verbindung ({t: 'push', push} vom Handy, Bestätigung {t: 'pushOk', push};
+ *      main/link.js) – vorher kam sie nur im Hello
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -23,7 +25,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 7;
+  const API_LEVEL = 8;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */

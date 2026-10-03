@@ -652,6 +652,11 @@ async function start() {
     pushState();
   });
   server.on('rejected', onRejected);
+  // Push während der Verbindung ein- oder ausgeschaltet bzw. neue Adresse: „kann wecken“ neu zeigen.
+  server.on('push', (session) => {
+    console.log(`${session.phoneName || 'Das Handy'} hat eine neue Push-Adresse${session.push ? '' : ' (Push aus)'}`);
+    pushState();
+  });
   await server.start();
   // Schläft das Handy (Push-Modus), wecken, falls es sich nicht bald von selbst meldet.
   if (store.phone) wakeSoon(8000);

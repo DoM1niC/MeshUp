@@ -26,7 +26,7 @@ class DesktopProtocolTest {
         assertEquals(1, hello["version"]!!.jsonPrimitive.int)
         assertEquals(1, hello["calls"]!!.jsonPrimitive.int)
         // Neu ab Stufe 4.
-        assertEquals(7, hello["api"]!!.jsonPrimitive.int)
+        assertEquals(8, hello["api"]!!.jsonPrimitive.int)
         assertEquals(DesktopProtocol.API_LEVEL, hello.int("api"))
         assertEquals("0.1.150", hello.str("appVersion"))
         assertEquals("https://push.example.org/upX?up=1", hello.str("push"))
@@ -34,6 +34,38 @@ class DesktopProtocolTest {
         val pairing = DesktopProtocol.hello("Anna", "c2VjcmV0", "0.1.150", null)
         assertEquals("c2VjcmV0", pairing.str("secret"))
         assertEquals(JsonNull, pairing["push"])
+    }
+
+    @Test
+    fun newPushAddressGoesOnlyToComputersFromLevel8AndOnlyWhenItChanged() {
+        val old = "https://push.example.org/upOld?up=1"
+        val new = "https://push.example.org/upNew?up=1"
+        assertTrue(DesktopProtocol.pushUpdateNeeded(8, old, new))
+        assertTrue("Push eingeschaltet", DesktopProtocol.pushUpdateNeeded(8, null, new))
+        assertTrue("Push ausgeschaltet", DesktopProtocol.pushUpdateNeeded(9, old, null))
+        assertFalse("schon bekannt", DesktopProtocol.pushUpdateNeeded(8, new, new))
+        assertFalse("ohne Push bleibt ohne Push", DesktopProtocol.pushUpdateNeeded(8, null, null))
+        // Ältere Computer überlesen die Nachricht – sie bekommen sie gar nicht erst, es gilt die Adresse aus dem Hello.
+        assertFalse(DesktopProtocol.pushUpdateNeeded(7, old, new))
+        assertFalse(DesktopProtocol.pushUpdateNeeded(null, old, new))
+
+        val update = DesktopProtocol.pushUpdate(new)
+        assertEquals("push", update.str("t"))
+        assertEquals(new, update.str("push"))
+        assertEquals(JsonNull, DesktopProtocol.pushUpdate(null)["push"])
+        assertFalse("keine Anfrage: ohne id", update.containsKey("id"))
+    }
+
+    @Test
+    fun computerConfirmsTheNewPushAddress() {
+        val msg = { json: String -> Json.parseToJsonElement(json).jsonObject }
+        assertEquals("https://push.example.org/upNew?up=1", DesktopProtocol.pushAck(msg("""{"t":"pushOk","push":"https://push.example.org/upNew?up=1"}"""))?.push)
+        val off = DesktopProtocol.pushAck(msg("""{"t":"pushOk","push":null}"""))
+        assertTrue("Push aus ist auch eine Bestätigung", off != null)
+        assertNull(off!!.push)
+        assertNull(DesktopProtocol.pushAck(msg("""{"t":"pushOk"}"""))?.push)
+        assertNull(DesktopProtocol.pushAck(msg("""{"t":"pong"}""")))
+        assertNull(DesktopProtocol.pushAck(msg("""{"t":"event","e":"chats"}""")))
     }
 
     @Test

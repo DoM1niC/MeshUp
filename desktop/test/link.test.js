@@ -161,6 +161,47 @@ test('Hello mit Stufe, App-Version und Push-Adresse; Info des Computers mit Stuf
   phone.close();
 });
 
+test('Neue Push-Adresse während der Verbindung: gespeichert, gemeldet, bestätigt (Stufe 8)', async (t) => {
+  const { server, store } = setup();
+  await server.start();
+  t.after(() => server.stop());
+  const pairing = parsePairing(server.pairing().uri);
+  const sessionPromise = once(server, 'session');
+  const first = 'https://push.example.org/upAlt?up=1';
+  const { phone, messages } = await connectAndCollect({
+    address: `127.0.0.1:${server.port}`,
+    desktopKey: pairing.key,
+    identity: KeyPair.generate(),
+    secret: pairing.secret,
+    features: { calls: 1, api: 8, appVersion: '0.1.200', push: first },
+  });
+  const session = await sessionPromise;
+  assert.equal(store.phone.push, first);
+
+  const ack = () => new Promise((resolve) => phone.onMessage((m) => m.t === 'pushOk' && resolve(m)));
+  // Neues FCM-Token bzw. andere ntfy-Adresse.
+  const next = 'https://fcm.example.org/wake/abc';
+  let reported = once(server, 'push');
+  let confirmed = ack();
+  phone.send({ t: 'push', push: next });
+  assert.equal((await reported).push, next);
+  assert.deepEqual(await confirmed, { t: 'pushOk', push: next });
+  assert.equal(session.push, next);
+  assert.equal(store.phone.push, next, 'Weckrufe nach einem Verlust nehmen die neue Adresse');
+  assert.equal(new Store(store.dir).phone.push, next, 'auch nach einem Neustart');
+
+  // Push aus: Der Computer kann das Handy nicht mehr wecken.
+  reported = once(server, 'push');
+  confirmed = ack();
+  phone.send({ t: 'push', push: null });
+  await reported;
+  assert.deepEqual(await confirmed, { t: 'pushOk', push: null });
+  assert.equal(store.phone.push, null);
+  assert.equal(store.phone.appVersion, '0.1.200', 'der Rest bleibt');
+  assert.ok(messages.every((m) => m.t !== 'event'), 'nichts an die Oberfläche durchgereicht');
+  phone.close();
+});
+
 test('Ältere App: Stufe per Nachfrage, „Unbekannte Anfrage“ wird zu OUTDATED', async (t) => {
   const { server } = setup();
   await server.start();

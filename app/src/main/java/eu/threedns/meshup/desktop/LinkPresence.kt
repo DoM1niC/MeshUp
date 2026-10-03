@@ -115,7 +115,10 @@ internal object LinkKeepAwake {
     /** Mit Push: so lange nach dem letzten Lebenszeichen, dann schläft die App, bis der Computer weckt. */
     const val AWAY_MS = 10 * 60_000L
 
-    /** Kann der Computer das Handy wecken? Push ist an, und er hat beim letzten Verbinden genau diese Adresse bekommen. */
+    /**
+     * Kann der Computer das Handy wecken? Push ist an, und er hat genau diese Adresse: beim letzten Verbinden im Hello
+     * bekommen bzw. (ab Stufe [DesktopProtocol.PUSH_UPDATE_API]) während der Verbindung bestätigt.
+     */
     fun canWake(d: LinkedDesktop, pushAddress: String?): Boolean = pushAddress != null && d.wake == pushAddress
 
     /**

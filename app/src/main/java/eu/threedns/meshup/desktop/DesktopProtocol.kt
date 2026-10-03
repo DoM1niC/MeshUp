@@ -15,13 +15,15 @@ import kotlinx.serialization.json.JsonObject
  *  6. Umfragen mit Laufzeit und beenden (poll mit „endsAt“, Anfrage „pollClose“, im Umfrage-JSON endsAt, closedAt, canClose)
  *  7. Bitte um den Live-Standort (Anfragen „locationRequest“, „locationShare“, „locationDecline“; an Nachrichten der
  *     Art 8 „locationRequest“ mit state, until, canAnswer; „locationShare“ antwortet mit started oder confirmOnPhone)
+ *  8. Neue Push-Adresse während der Verbindung: `{t: "push", push}` vom Handy (null = Push aus), der Computer
+ *     merkt sie sich und bestätigt mit `{t: "pushOk", push}`
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 7
+    const val API_LEVEL = 8
     const val VERSION = 1
     const val CALLS = 1
 
@@ -40,6 +42,12 @@ internal object DesktopProtocol {
     /** Ab dieser Stufe weckt der Computer das Handy über die Push-Adresse aus dem Hello (desktop/src/main/wake.js). */
     const val WAKE_API = 4
 
+    /**
+     * Ab dieser Stufe bekommt der Computer eine neue Push-Adresse sofort ([pushUpdate]) – nicht erst beim nächsten
+     * Verbinden. Ältere überlesen die Nachricht; für sie gilt weiter die Adresse aus dem Hello.
+     */
+    const val PUSH_UPDATE_API = 8
+
     /** Hello für den Computer; [push] = eigene Push-Adresse zum Wecken, wenn Push an ist. */
     fun hello(name: String, secret: String?, appVersion: String, push: String?): JsonObject = obj(
         "name" to name,
@@ -51,6 +59,23 @@ internal object DesktopProtocol {
         "appVersion" to appVersion,
         "push" to push,
     )
+
+    /** Neue Push-Adresse für den verbundenen Computer ([push] = null: Push ist aus, er kann das Handy nicht mehr wecken). */
+    fun pushUpdate(push: String?): JsonObject = obj("t" to "push", "push" to push)
+
+    /**
+     * Muss der Computer die Adresse [current] noch bekommen? Nur ab [PUSH_UPDATE_API] ([remoteApi] aus seiner Info im
+     * Handshake) und nur, wenn er bisher eine andere hat ([told]: aus dem Hello bzw. dem letzten [pushUpdate]).
+     */
+    fun pushUpdateNeeded(remoteApi: Int?, told: String?, current: String?): Boolean =
+        (remoteApi ?: 0) >= PUSH_UPDATE_API && told != current
+
+    /** Bestätigung einer [pushUpdate]: Diese Adresse hat der Computer jetzt; [Ack.push] = null heißt „Push aus“. */
+    class Ack(val push: String?)
+
+    /** Bestätigt [message] eine neue Push-Adresse? null, wenn es keine Bestätigung ist. */
+    fun pushAck(message: JsonObject): Ack? =
+        if (message.str("t") == "pushOk") Ack(message.str("push")?.takeIf { it.isNotBlank() }) else null
 
     /** Grund einer Absage des Computers; null, wenn [message] keine ist. */
     fun rejection(message: JsonObject): String? =

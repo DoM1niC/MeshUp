@@ -411,7 +411,8 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   erreichbar“, nach dem Neustart des Handys ebenso. Ein Vordergrunddienst darf auch im Doze ins Netz;
   eine Ausnahme von der Akku-Optimierung braucht es nicht. Ist der Computer weg, entscheidet
   `LinkKeepAwake` (`LinkPresence.kt`): Mit Push, dessen aktuelle Adresse der Computer beim letzten
-  Verbinden bekam (ab Stufe 4), läuft der Dienst noch 10 Minuten nach dem letzten Lebenszeichen, dann
+  Verbinden bekam (ab Stufe 4) bzw. während der Verbindung bestätigt hat (ab Stufe 8), läuft der Dienst noch
+  10 Minuten nach dem letzten Lebenszeichen, dann
   schläft die App – kommt der Computer wieder, weckt er sie. Ohne Push bleibt der Dienst, sonst fände der
   Computer das Handy nicht wieder; die Versuche werden dann seltener (höchstens jede Minute, ab 10 Minuten
   alle 5, ab einer Stunde alle 15 Minuten). Netzwechsel, App öffnen, Weckruf und ein Fund per mDNS
@@ -435,6 +436,10 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   Fensters, dann mit wachsenden Abständen (1, 2, 5, 10, 30 min) und auf Knopfdruck („Handy
   wecken“). Das Handy startet daraufhin und verbindet sich. Von selbst gehen je Verlust höchstens
   sechs Weckrufe raus, danach nur noch, wenn jemand am Computer sitzt (höchstens alle 30 min).
+  Ändert sich die Adresse während der Verbindung (Push ein- oder ausgeschaltet, neues FCM-Token,
+  andere ntfy-Adresse), schickt ein Handy ab Stufe 8 `{t: "push", push}`; der Computer speichert sie
+  und bestätigt mit `{t: "pushOk", push}` – erst dann verlässt sich das Handy darauf und lässt nach
+  einem Verlust den Dauer-Dienst weg. Ältere Computer überlesen die Nachricht.
 - **Absage**: Ein Handy, das der Computer nicht (mehr) kennt, bekommt verschlüsselt
   `{t: "rejected", reason}` – `unknown-phone` (ein anderes ist gekoppelt), `not-paired` (gar keins)
   oder `pairing-expired` (Code abgelaufen). Das Handy zeigt das unter „Verknüpfte Geräte“ mit
@@ -449,7 +454,8 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   Chats verwalten, Gruppen, Kontakte, Suche, Status, 3 Anrufe (`calls`), 4 Fehlercodes, Absage,
   Weckruf-Adresse, Lebenszeichen, 5 Broadcast-Listen (`broadcast`), 6 Umfragen mit Laufzeit und
   beenden (`poll` mit `endsAt`, `pollClose`), 7 Bitte um den Live-Standort (`locationRequest`,
-  `locationShare`, `locationDecline`, Blasen der Art 8). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
+  `locationShare`, `locationDecline`, Blasen der Art 8), 8 neue Push-Adresse während der Verbindung
+  (`push`, `pushOk`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
   einmal mit einer Suche ohne Text nach (Stufe 2) – „Unbekannte Anfrage“ heißt Stufe 1. Ist die App
   auf dem Handy für eine Funktion zu alt, sagt das der Hinweis oben in der Chatliste (mit Version
   und Link zur Nightly), die Knöpfe sind gesperrt, und statt „Unbekannte Anfrage“ heißt es „Dafür

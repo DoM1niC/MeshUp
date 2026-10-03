@@ -380,7 +380,7 @@ class DesktopBridge(
                 pause(backoff.next(LinkRetry.maxBackoff(awayMs(device))), device)
                 continue
             }
-            val session = DesktopSession(p.link) { accepted(key, device.name, p.address, backoff, wakeAddress(p.link, p.push)) }
+            val session = DesktopSession(p.link, p.push, wakeAddress(p.link, p.push)) { s -> accepted(key, device.name, p.address, backoff) { s.wake } }
             var rejection: String? = null
             try {
                 session.run(p.buffered)
@@ -413,15 +413,18 @@ class DesktopBridge(
         }
     }
 
-    /** Der Computer hat die Verbindung angenommen (erstes Lebenszeichen); [wake] = womit er uns jetzt wecken kann. */
-    private fun accepted(key: String, name: String, address: String, backoff: ReconnectBackoff, wake: String?) {
+    /**
+     * Der Computer hat die Verbindung angenommen (erstes Lebenszeichen); [wake] = womit er uns jetzt wecken kann – gelesen
+     * erst beim Speichern, damit eine inzwischen bestätigte neue Push-Adresse ([DesktopSession.wake]) nicht überschrieben wird.
+     */
+    private fun accepted(key: String, name: String, address: String, backoff: ReconnectBackoff, wake: () -> String?) {
         backoff.reset()
         val now = System.currentTimeMillis()
         heard.update { it + (key to now) }
         trying.update { it - key }
         _connected.update { it + (key to address) }
-        scope.launch { store.touch(key, address, wake) }
-        Log.i(TAG, "Desktop $name verbunden über $address${if (wake != null) ", kann per Push wecken" else ""}")
+        scope.launch { store.touch(key, address, wake()) }
+        Log.i(TAG, "Desktop $name verbunden über $address${if (wake() != null) ", kann per Push wecken" else ""}")
     }
 
     /** Die Push-Adresse aus unserem Hello – nur Computer ab [DesktopProtocol.WAKE_API] wecken damit. */
@@ -617,8 +620,14 @@ class DesktopBridge(
      * Eine Verbindung zu einem Desktop: beantwortet Anfragen (siehe [DesktopApi]), schiebt Änderungen nach
      * und hält Lebenszeichen ([LinkLiveness]). [onAccepted] einmal, sobald der Computer etwas geschickt hat
      * oder die Verbindung [ACCEPT_GRACE_MS] hielt – ein abgewiesenes Handy kommt nie so weit.
+     * [helloPush]: die Push-Adresse aus unserem Hello; [initialWake]: womit der Computer uns danach wecken kann.
      */
-    private inner class DesktopSession(private val link: DesktopLink, private val onAccepted: () -> Unit) : DesktopApi.Session {
+    private inner class DesktopSession(
+        private val link: DesktopLink,
+        helloPush: String?,
+        initialWake: String?,
+        private val onAccepted: (DesktopSession) -> Unit,
+    ) : DesktopApi.Session {
         private val avatars = ConcurrentHashMap<String, String>()
         override var openJob: Job? = null
         override val deviceName: String = link.remoteInfo.str("name")?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.desktop_default_name)
@@ -632,6 +641,18 @@ class DesktopBridge(
 
         /** Ein Ping ist unterwegs (nicht doppelt anstellen, wenn das Senden gerade hängt). */
         private val pinging = AtomicBoolean(false)
+
+        /** Funktionsstufe des Computers (aus seiner Info im Handshake; ältere ohne Angabe). */
+        private val remoteApi: Int? = link.remoteInfo.int("api")
+
+        /** Push-Adresse, die der Computer zuletzt bekommen hat – im Hello bzw. mit [pushUpdates]. */
+        @Volatile
+        private var told: String? = helloPush
+
+        /** Womit der Computer uns gerade wecken kann ([LinkedDesktop.wake]): aus dem Hello, danach aus seinen Bestätigungen. */
+        @Volatile
+        var wake: String? = initialWake
+            private set
 
         /** Bild-ID aus dem Dateinamen — der enthält den Hash und ändert sich mit dem Bild. */
         override fun register(path: String): String = File(path).name.also { avatars[it] = path }
@@ -666,7 +687,30 @@ class DesktopBridge(
         }
 
         private fun accept() {
-            if (acceptedOnce.compareAndSet(false, true)) onAccepted()
+            if (acceptedOnce.compareAndSet(false, true)) onAccepted(this)
+        }
+
+        /**
+         * Ändert sich die eigene Push-Adresse (Push an oder aus, neues FCM-Token, andere ntfy-Adresse), bekommt ein Computer
+         * ab [DesktopProtocol.PUSH_UPDATE_API] sie sofort – sonst liefe nach einem Verbindungsverlust der Dauer-Dienst, bis
+         * er sie beim nächsten Verbinden im Hello bekommt (LinkKeepAwake). Gilt erst mit seiner Bestätigung ([onPushAck]).
+         * Ältere Computer bekommen nichts; für sie gilt die Adresse aus dem Hello.
+         */
+        private suspend fun pushUpdates() {
+            settings.settings.map { it.advertisedPushEndpoint }.distinctUntilChanged().collect { current ->
+                if (DesktopProtocol.pushUpdateNeeded(remoteApi, told, current)) {
+                    send(DesktopProtocol.pushUpdate(current))
+                    told = current
+                    Log.i(TAG, "Desktop $deviceName bekommt die neue Push-Adresse${if (current == null) " (Push aus)" else ""}")
+                }
+            }
+        }
+
+        /** Der Computer hat eine neue Push-Adresse bestätigt: Damit kann er uns ab jetzt wecken. */
+        private fun onPushAck(ack: DesktopProtocol.Ack) {
+            wake = ack.push
+            // Gespeichert wird, was beim Schreiben gilt – auch wenn das Speichern beim Annehmen ([accepted]) erst danach läuft.
+            scope.launch { store.setWake(remoteKeyHex, wake) }
         }
 
         suspend fun run(buffered: List<JsonObject>) = coroutineScope {
@@ -681,6 +725,7 @@ class DesktopBridge(
                 launch { api.pushStories(this@DesktopSession) }
                 launch { api.pushCall(this@DesktopSession) }
                 launch { api.pushSos(this@DesktopSession) }
+                launch { pushUpdates() }
                 launch { heartbeat() }
                 // „Zuletzt aktiv“ auch während langer Verbindungen aktuell halten (falls die App beendet wird).
                 launch {
@@ -736,6 +781,7 @@ class DesktopBridge(
                     }
                 }
                 "pong" -> Unit
+                "pushOk" -> DesktopProtocol.pushAck(message)?.let(::onPushAck)
                 // Ton und Bild eines Anrufs: sofort und der Reihe nach weiter.
                 "ca", "cv" -> api.callMedia(this, message)
                 else -> scope.launch { handle(scope, message) }

@@ -15,6 +15,11 @@
  * 'pairing-expired' (Code abgelaufen). Ein Handy ab Stufe 4 versucht es dann nur noch selten;
  * ältere übergehen die Nachricht.
  *
+ * Ändert sich die Push-Adresse des Handys während der Verbindung (Push an oder aus, neues FCM-Token, andere
+ * ntfy-Adresse), schickt ein Handy ab Stufe 8 {t: 'push', push}; der Computer merkt sie sich (Weckrufe, wake.js)
+ * und bestätigt mit {t: 'pushOk', push} – erst dann verlässt sich das Handy darauf. Ältere Handys schicken die
+ * Adresse nur im Hello.
+ *
  * Lebenszeichen: Es zählt nur, was vom Handy ankommt (siehe Liveness) – Node rechnet beim
  * Socket-Timeout auch das eigene Schreiben mit, die eigenen Pings hielten ein verstummtes Handy
  * sonst ewig „verbunden“.
@@ -371,6 +376,7 @@ class Session extends EventEmitter {
     if (m.t === 'event') return this.emit('event', m);
     // Das Handy hat diesen Computer abgemeldet (ab Stufe 4, sonst merkt er es erst beim nächsten Versuch).
     if (m.t === 'unlinked') return this.emit('unlinked');
+    if (m.t === 'push') return this.updatePush(m.push);
     if (typeof m.id === 'number' && this.pending.has(m.id)) {
       const p = this.pending.get(m.id);
       this.pending.delete(m.id);
@@ -390,6 +396,16 @@ class Session extends EventEmitter {
       }
     }
     return undefined;
+  }
+
+  /**
+   * Neue Push-Adresse des Handys (ab Stufe 8, null = Push aus): übernehmen, melden ('push' – der Server speichert sie
+   * für Weckrufe auch ohne Verbindung) und erst danach bestätigen.
+   */
+  updatePush(push) {
+    this.push = typeof push === 'string' && push ? push.slice(0, 512) : null;
+    this.emit('push', this.push);
+    this.trySend({ t: 'pushOk', push: this.push });
   }
 
   close(error) {
@@ -441,7 +457,8 @@ function sendRejection(socket, cipher, reason) {
  * Lauscht auf Verbindungen vom Handy. Ereignisse: 'session' (neue Sitzung), 'paired'
  * (neues Handy gekoppelt), 'pairing' (neuer QR-Code), 'closed' (Sitzung beendet), 'rejected'
  * (Verbindung abgewiesen; bei einem Handy mit gültigem Handshake mit code 'REJECTED', reason und
- * phone {key, name}), 'unlinked' (das Handy hat diesen Computer abgemeldet).
+ * phone {key, name}), 'unlinked' (das Handy hat diesen Computer abgemeldet), 'push' (neue Push-Adresse
+ * während der Verbindung, schon gespeichert).
  */
 class DesktopServer extends EventEmitter {
   /**
@@ -586,6 +603,11 @@ class DesktopServer extends EventEmitter {
     session.on('close', (error) => {
       if (this.session === session) this.session = null;
       this.emit('closed', session, error);
+    });
+    // Neue Push-Adresse während der Verbindung: gleich speichern, damit Weckrufe nach einem Verlust sie nehmen.
+    session.on('push', (push) => {
+      if (this.store.phone?.key === session.phoneKey) this.store.setPhone({ ...this.store.phone, push });
+      this.emit('push', session);
     });
     session.once('unlinked', () => {
       if (this.store.phone?.key !== session.phoneKey) return;

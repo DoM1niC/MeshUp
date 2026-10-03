@@ -35,7 +35,8 @@ data class LinkedDesktop(
     /** Wann zuletzt abgewiesen (ms seit 1970). */
     val rejectedAt: Long = 0,
     /**
-     * Push-Adresse, die der Computer beim letzten Verbinden im Hello bekam – damit weckt er das Handy
+     * Push-Adresse, die der Computer beim letzten Verbinden im Hello bekam bzw. – ab Stufe
+     * [DesktopProtocol.PUSH_UPDATE_API] – während der Verbindung bestätigt hat; damit weckt er das Handy
      * (ab Stufe [DesktopProtocol.WAKE_API]). null: ohne Push verbunden bzw. ein älterer Computer.
      */
     val wake: String? = null,
@@ -114,6 +115,11 @@ class LinkedDesktopStore(private val settings: SettingsRepository) {
     /** Vom Computer gehört ([at], ms seit 1970) – „zuletzt aktiv“ vorrücken, nie zurück. */
     suspend fun seen(key: String, at: Long) = update { list ->
         list.map { if (it.key == key && at > it.lastSeen) it.copy(lastSeen = at) else it }
+    }
+
+    /** Der verbundene Computer hat eine neue Push-Adresse bestätigt ([LinkedDesktop.wake]). */
+    suspend fun setWake(key: String, wake: String?) = update { list ->
+        list.map { if (it.key == key) it.copy(wake = wake) else it }
     }
 
     /** Der Computer weist dieses Handy ab ([LinkedDesktop.rejection]). */
