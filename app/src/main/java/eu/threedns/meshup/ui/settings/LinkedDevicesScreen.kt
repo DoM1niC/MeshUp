@@ -112,7 +112,10 @@ fun LinkedDevicesScreen(pairUri: String?) {
     val scope = rememberCoroutineScope()
     var scanning by remember { mutableStateOf(false) }
     var pairing by remember { mutableStateOf<DesktopPairing?>(null) }
-    var confirm by remember { mutableStateOf(pairUri?.let { DesktopPairing.parse(it) }) }
+    // Kopplungslink nur einmal fragen: Nach einem Neuaufbau der Activity (hell/dunkel, Drehen) bleibt ein offener Dialog
+    // offen, ein schon beantworteter kommt nicht wieder.
+    var confirmUri by rememberSaveable { mutableStateOf(pairUri?.takeIf { DesktopPairing.parse(it) != null }) }
+    val confirm = remember(confirmUri) { confirmUri?.let { DesktopPairing.parse(it) } }
     var busy by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<String?>(null) }
     var rename by remember { mutableStateOf<LinkedDesktop?>(null) }
@@ -319,17 +322,17 @@ fun LinkedDevicesScreen(pairUri: String?) {
     }
     confirm?.let { p ->
         AlertDialog(
-            onDismissRequest = { confirm = null },
+            onDismissRequest = { confirmUri = null },
             icon = { Icon(Icons.Outlined.Computer, null) },
             title = { Text(stringResource(R.string.settings_linked_confirm_title, p.name)) },
             text = { Text(stringResource(R.string.settings_linked_confirm_text)) },
             confirmButton = {
                 TextButton(onClick = {
-                    confirm = null
+                    confirmUri = null
                     pairing = p
                 }) { Text(stringResource(R.string.settings_linked_link)) }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.settings_cancel)) } },
+            dismissButton = { TextButton(onClick = { confirmUri = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
     rename?.let { d ->
