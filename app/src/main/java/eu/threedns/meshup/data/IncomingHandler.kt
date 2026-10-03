@@ -321,7 +321,7 @@ class IncomingHandler(
             return
         }
         // Abgleich und Brücke gelten nur von eigenen Geräten.
-        if (content is Payload.Own || content is Payload.Bridged || content is Payload.DeleteForMe || content is Payload.OwnReceipt) return
+        if (content is Payload.Own || content is Payload.Bridged || content is Payload.DeleteForMe || content is Payload.OwnReceipt || content is Payload.OwnCall) return
         val sender = contacts.get(senderKey)
         if (sender?.blocked == true) return
         // Brücke: Kam es ohne Mehrgeräte-Hülle oder für eine ältere eigene Liste, hat es nur dieses Hauptgerät – an die
@@ -391,7 +391,7 @@ class IncomingHandler(
             is Payload.DeviceList -> if (!pseudonym) devices.receive(senderDevice, content.signed())
             // Hüllen sind ausgepackt; abmelden, abgleichen und weiterreichen gibt es nur zwischen eigenen Geräten (oben).
             is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave,
-            is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt -> Unit
+            is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt, is Payload.OwnCall -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
         }
         if (bridged) Log.d(TAG, "Vom Hauptgerät weitergereicht: ${content::class.simpleName} von ${senderKey.take(8)}")

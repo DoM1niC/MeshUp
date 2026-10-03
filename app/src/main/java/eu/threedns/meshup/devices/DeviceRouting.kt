@@ -39,7 +39,7 @@ object DeviceRouting {
     fun needsBridge(decoded: Payload, ownVersion: Long): Boolean = when (decoded) {
         is Payload.MultiDevice -> decoded.listVersion < ownVersion
         is Payload.FromDevice -> decoded.listVersion < ownVersion
-        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt -> false
+        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt, is Payload.OwnCall -> false
         else -> true
     }
 
@@ -49,7 +49,7 @@ object DeviceRouting {
      */
     fun bridgeable(content: Payload): Boolean = when (content) {
         is Payload.JoinRequest, is Payload.DeviceLeave, is Payload.MultiDevice, is Payload.FromDevice,
-        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt -> false
+        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt, is Payload.OwnCall -> false
         else -> true
     }
 
@@ -60,7 +60,7 @@ object DeviceRouting {
      */
     fun relayable(content: Payload): Boolean = when (content) {
         is Payload.DeviceList, is Payload.DeviceLeave, is Payload.MultiDevice, is Payload.FromDevice,
-        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt -> false
+        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt, is Payload.OwnCall -> false
         else -> true
     }
 

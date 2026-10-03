@@ -437,6 +437,25 @@ sealed class Payload {
     @Serializable
     @SerialName("own-receipt")
     data class OwnReceipt(val ids: List<String>, val recipient: String, val delivered: Long = 0, val read: Long = 0) : Payload()
+
+    /**
+     * Mehrgeräte Phase 6, nur in [Own]: ein Anruf für die Anrufliste der anderen eigenen Geräte – das Gerät, das ihn
+     * geführt hat, meldet ihn nach dem Ende (ausgehend: damit man von überall zurückrufen kann; angenommen: mit Dauer statt
+     * „auf anderem Gerät angenommen“). Felder wie in der Anrufliste: [id] = Anruf-ID, [peer] = Konto des Gegenübers (Hex;
+     * im Gruppenanruf wer eingeladen hat bzw. das eigene Konto), [status] = data.db.CallStatus, [groupId] = die Gruppe.
+     */
+    @Serializable
+    @SerialName("own-call")
+    data class OwnCall(
+        val id: String,
+        val peer: String,
+        val outgoing: Boolean,
+        val startedAt: Long,
+        val durationSec: Int = 0,
+        val status: Int = 0,
+        val video: Boolean = false,
+        val groupId: String? = null,
+    ) : Payload()
 }
 
 /**
@@ -583,8 +602,16 @@ data class Hello(
          */
         const val FEATURE_DEVICE_SYNC = 4
 
+        /**
+         * Mehrgeräte Phase 6: Anrufe mit mehreren Geräten je Konto. Der Anrufer klingelt jedes Gerät eines Kontos an, das es
+         * versteht (das erste „Annehmen“ gewinnt, die anderen bekommen END mit [CallSignal.REASON_ELSEWHERE]), ordnet Signale
+         * von Zweitgeräten ihrem Konto zu, und die eigenen Geräte melden einander ihren Anrufstand
+         * ([CallSignal.DEVICE_STATE]) – telefoniert eins, ist das ganze Konto besetzt.
+         */
+        const val FEATURE_DEVICE_CALLS = 8
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
-        const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC
+        const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS
     }
 }
 
@@ -644,6 +671,11 @@ object PayloadBudget {
  * Gruppenanrufe (nur Ton) laufen als Vollvermaschung: Jeder Teilnehmer schickt seinen Ton an jeden.
  * Dafür gibt es [INVITE], [JOIN], [PRESENT] und [LEAVE]; RINGING und REJECT gelten auch dort.
  * Ältere Versionen ignorieren die neuen Typen – bei ihnen klingelt es dann einfach nicht.
+ *
+ * Mehrgeräte (Hello.FEATURE_DEVICE_CALLS): Signale kommen von Geräten, Teilnehmer sind Konten – [members] und
+ * [invited] nennen weiter Konten. Der Anrufer klingelt jedes Gerät des Kontos an; wer zuerst annimmt, gewinnt, die
+ * übrigen bekommen END mit [REASON_ELSEWHERE] (abgelehnt: [REASON_DECLINED_ELSEWHERE], besetzt: [REASON_BUSY]). Die
+ * eigenen Geräte melden einander ihren Anrufstand mit [DEVICE_STATE].
  */
 @Serializable
 data class CallSignal(
@@ -700,8 +732,32 @@ data class CallSignal(
         /** Ich habe den Gruppenanruf verlassen. */
         const val LEAVE = 14
 
+        /**
+         * Mehrgeräte (Hello.FEATURE_DEVICE_CALLS), nur zwischen den eigenen Geräten: mein Anrufstand. [reason] =
+         * [DEVICE_IDLE], [DEVICE_BUSY] (ich telefoniere in [callId] – das ganze Konto ist besetzt; klingelt es hier für
+         * denselben Anruf, verstummt es) oder [DEVICE_DECLINED] (ich habe [callId] abgelehnt – hier auch nicht mehr klingeln).
+         * Ältere Versionen ignorieren den Typ.
+         */
+        const val DEVICE_STATE = 15
+
         const val REASON_DECLINED = 0
+
+        /** REJECT: besetzt. END (Mehrgeräte): Ein anderes Gerät des angerufenen Kontos ist besetzt – also das ganze Konto. */
         const val REASON_BUSY = 1
+
+        /**
+         * END an die übrigen angeklingelten Geräte eines Kontos (Mehrgeräte): Ein anderes Gerät hat angenommen bzw. ist dem
+         * Gruppenanruf beigetreten. Ältere Versionen sehen ein gewöhnliches END.
+         */
+        const val REASON_ELSEWHERE = 2
+
+        /** END an die übrigen angeklingelten Geräte eines Kontos (Mehrgeräte): Ein anderes Gerät hat abgelehnt. */
+        const val REASON_DECLINED_ELSEWHERE = 3
+
+        /** DEVICE_STATE: frei, telefoniert gerade, hat eben abgelehnt. */
+        const val DEVICE_IDLE = 0
+        const val DEVICE_BUSY = 1
+        const val DEVICE_DECLINED = 2
 
         /** RESUME: Es klingelt noch bzw. das Gespräch läuft. */
         const val STATE_WAITING = 0

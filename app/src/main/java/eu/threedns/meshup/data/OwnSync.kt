@@ -116,8 +116,22 @@ class OwnSync(
             is Payload.ReadReceipt -> mirrorRead(chat, inner)
             is Payload.LocationRequestAnswer -> mirrorLocationAnswer(chat, inner)
             is Payload.OwnReceipt -> applyReceipt(inner)
+            is Payload.OwnCall -> mirrorCall(inner)
             else -> Unit
         }
+    }
+
+    /**
+     * Mehrgeräte Phase 6: Anruf, den ein anderes eigenes Gerät geführt hat – in die Anrufliste (ausgehend: zum Zurückrufen
+     * von hier), bzw. der Stand dort ersetzt den eigenen, wenn er mehr sagt (call.OwnCalls.merge). Gruppenanrufe nur in
+     * bekannten Gruppen.
+     */
+    private suspend fun mirrorCall(p: Payload.OwnCall) {
+        val call = eu.threedns.meshup.call.OwnCalls.entity(p, System.currentTimeMillis()) ?: return
+        if (call.groupId != null && conversations.get(call.groupId)?.type != ConversationType.GROUP) return
+        val merged = eu.threedns.meshup.call.OwnCalls.merge(db.calls().get(call.id), call) ?: return
+        repo.logCall(merged)
+        Log.i(TAG, "Anruf ${call.id.take(8)} von einem anderen Gerät in die Anrufliste")
     }
 
     /**
