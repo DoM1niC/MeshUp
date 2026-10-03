@@ -77,6 +77,7 @@ import androidx.media3.ui.PlayerView
 import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.files.P2PDataSource
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.SingleSoundSource
 import eu.threedns.meshup.ui.nav.Forward
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -172,6 +173,8 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
         }
     }
 
+    // Immer nur eine Tonquelle: Musik und Sprachnachrichten halten an, solange das Video mit Ton läuft – und umgekehrt.
+    SingleSoundSource(player)
     var playing by remember(player) { mutableStateOf(active) }
     // Lightbox: weggewischt anhalten, beim Zurückwischen weiterspielen.
     LaunchedEffect(player, active) {

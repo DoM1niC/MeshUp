@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Medien-Benachrichtigung für Sprachnachrichten -->
-    <string name="voice_media_channel">Voice message playback</string>
-    <string name="voice_media_channel_description">Controls while a voice message is playing</string>
+    <string name="voice_media_channel">Voice message and audio playback</string>
+    <string name="voice_media_channel_description">Controls while a voice message or audio file is playing</string>
     <string name="voice_media_voice_message">Voice message</string>
     <string name="voice_media_voice_message_in">Voice message · %1$s</string>
     <string name="voice_media_you">You</string>

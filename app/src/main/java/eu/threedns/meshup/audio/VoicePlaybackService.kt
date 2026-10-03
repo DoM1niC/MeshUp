@@ -11,7 +11,7 @@ import androidx.core.app.ServiceCompat
 import eu.threedns.meshup.MeshUpApp
 
 /**
- * Hält die App im Vordergrund, solange eine Sprachnachricht läuft (Typ „mediaPlayback").
+ * Hält die App im Vordergrund, solange eine Sprachnachricht oder Musik läuft (Typ „mediaPlayback").
  * Beim Anhalten verlässt er den Vordergrund und beendet sich; die Benachrichtigung bleibt
  * stehen, damit man von dort weiterhören kann. Gesteuert von [VoiceMediaSession].
  */

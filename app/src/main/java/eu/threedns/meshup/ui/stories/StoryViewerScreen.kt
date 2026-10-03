@@ -646,6 +646,8 @@ private fun StoryVideo(story: StoryEntity, paused: Boolean, onProgress: (Float) 
         }
     }
     LaunchedEffect(player, paused) { player.playWhenReady = !paused }
+    // Immer nur eine Tonquelle: Ein Status-Video mit Ton hält Musik und Sprachnachrichten an.
+    eu.threedns.meshup.ui.components.SingleSoundSource(player)
     LaunchedEffect(player) {
         while (isActive) {
             val duration = player.duration.takeIf { it > 0 } ?: story.durationMs.toLong()

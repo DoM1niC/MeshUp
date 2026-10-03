@@ -4,10 +4,14 @@ import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import eu.threedns.meshup.contact.ContactCard
+import eu.threedns.meshup.audio.AudioSources
+import eu.threedns.meshup.audio.AudioTagReader
+import eu.threedns.meshup.audio.MusicPlayer
 import eu.threedns.meshup.audio.VoiceMediaSession
 import eu.threedns.meshup.audio.VoicePlayer
 import eu.threedns.meshup.audio.VoiceRecorder
 import eu.threedns.meshup.call.CallManager
+import eu.threedns.meshup.call.CallPhase
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.data.AppPresence
 import eu.threedns.meshup.data.ChatRepository
@@ -50,6 +54,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -218,8 +224,16 @@ class AppContainer(val app: Application) {
     /** Internet (von Android geprüft) auf dem Standardnetz – ohne darf die Engine im Push-Modus nicht schlafen. */
     val internet = InternetState(app)
 
+    /** Immer nur eine Tonquelle: Sprachnachrichten, Musik und Videos halten sich gegenseitig an. */
+    val audioSources = AudioSources()
     val voicePlayer = VoicePlayer(app)
-    val voiceSession = VoiceMediaSession(app, voicePlayer, repository, settings)
+
+    /** Titel, Interpret und Cover von Tondateien – aus der Datei gelesen, nur im Speicher gemerkt. */
+    val audioTags = AudioTagReader(transfers)
+
+    /** Musik und andere Tondateien aus Datei-Nachrichten (ExoPlayer, auch während sie noch laden). */
+    val musicPlayer = MusicPlayer(app, transfers, audioSources)
+    val voiceSession = VoiceMediaSession(app, voicePlayer, musicPlayer, audioTags, repository, settings)
     val voiceRecorder = VoiceRecorder(app, media)
     val calls = CallManager(app, engine, repository, settings, notifier, voicePlayer, push)
 
@@ -295,6 +309,7 @@ class AppContainer(val app: Application) {
                 .collect { engine.restartTransport(TransportKind.RELAY) }
         }
         voicePlayer.onStarted = { id -> appScope.launch { repository.markPlayed(id) } }
+        watchSoundSources()
         // Datenschutz geändert: verbundene Geräte sehen das sofort, nicht erst beim nächsten Verbinden.
         appScope.launch {
             settings.settings
@@ -348,6 +363,26 @@ class AppContainer(val app: Application) {
                     Log.i("MeshUp", "Kontaktkarte: ${ContactCard(myKey, name).toUri()}")
                 }
             }
+        }
+    }
+
+    /**
+     * Immer nur eine Tonquelle: Beginnt eine Sprachnachricht, halten Musik und Videos an; beginnt Musik oder ein Video,
+     * endet die Sprachnachricht. Bei Anrufen hält die Musik an (Sprachnachrichten beendet der CallManager selbst), und
+     * gelöschte Musik – von mir oder für alle – spielt nicht weiter.
+     */
+    private fun watchSoundSources() {
+        audioSources.register(voicePlayer) { voicePlayer.stop() }
+        appScope.launch(Dispatchers.Main.immediate) {
+            voicePlayer.state.map { it.playing }.distinctUntilChanged().collect { if (it) audioSources.claim(voicePlayer) }
+        }
+        appScope.launch(Dispatchers.Main) {
+            calls.state.map { it != null && it.phase != CallPhase.ENDED }.distinctUntilChanged().collect { if (it) musicPlayer.pause() }
+        }
+        appScope.launch(Dispatchers.Main) {
+            musicPlayer.state.map { it.messageId }.distinctUntilChanged()
+                .flatMapLatest { id -> if (id == null) flowOf(null) else db.messages().observe(id).map { m -> id to (m == null || m.deleted) } }
+                .collect { gone -> if (gone != null && gone.second && musicPlayer.state.value.messageId == gone.first) musicPlayer.stop() }
         }
     }
 }

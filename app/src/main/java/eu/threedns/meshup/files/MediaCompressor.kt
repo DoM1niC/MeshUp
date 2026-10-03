@@ -29,6 +29,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.AudioTags
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -178,6 +179,17 @@ class MediaCompressor(private val context: Context) {
 
     /** Gemeldeter MIME – außer der Inhalt widerspricht (etwa ein Foto, für das der Anbieter „video/…“ meldet). */
     fun contentMimeOf(uri: Uri, claimed: String = mimeOf(uri)): String = MediaSniffer.contentMime(claimed, head(uri))
+
+    /** Titel, Interpret, Dauer und Cover einer Tondatei vor dem Senden; null, wenn sie sich nicht lesen lässt. Nicht auf dem Hauptthread. */
+    fun probeAudio(uri: Uri): AudioTags? = runCatching {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(context, uri)
+            AudioTags.from(r)
+        } finally {
+            runCatching { r.release() }
+        }
+    }.onFailure { Log.w(TAG, "Ton nicht lesbar", it) }.getOrNull()
 
     fun probe(uri: Uri): VideoInfo? = runCatching {
         val r = MediaMetadataRetriever()

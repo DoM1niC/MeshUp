@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Musik und andere Tondateien im Chat (Datei-Nachrichten mit Ton) -->
+    <string name="music_media_audio">Audio</string>
+    <string name="music_saved">Gespeichert in Musik (%1$s)</string>
+    <string name="music_open_with">Öffnen mit …</string>
+    <string name="music_open_with_title">Öffnen mit</string>
+    <string name="music_no_player">Keine App zum Abspielen gefunden</string>
+    <string name="music_unsupported">Dieses Audioformat kann das Gerät nicht abspielen</string>
+    <string name="music_unsupported_short">Format nicht abspielbar</string>
+    <string name="music_failed">Wiedergabe fehlgeschlagen (%1$s)</string>
+    <string name="music_cover">Cover</string>
+    <string name="music_seek">Wiedergabeposition</string>
+    <string name="music_play_while_loading">Schon während des Ladens abspielen</string>
+    <string name="music_send_title">Audio senden?</string>
+    <string name="music_send_to">An %1$s</string>
+</resources>

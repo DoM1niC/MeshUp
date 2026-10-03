@@ -279,6 +279,7 @@ private fun ViewOnceVideo(fileId: String?, mime: String) {
             transfers.clearPlayhead(fileId)
         }
     }
+    eu.threedns.meshup.ui.components.SingleSoundSource(player)
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
