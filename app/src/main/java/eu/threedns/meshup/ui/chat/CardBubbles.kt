@@ -571,7 +571,7 @@ private fun ContactDetailsSheet(contacts: List<ContactCard>, source: CardSource,
             }
             itemsIndexed(contacts) { i, c ->
                 if (i > 0) HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                ContactDetails(c, texts)
+                ContactDetails(c, texts, onChat = onDismiss)
             }
             item {
                 TextButton(
@@ -588,11 +588,19 @@ private fun ContactDetailsSheet(contacts: List<ContactCard>, source: CardSource,
 }
 
 @Composable
-private fun ContactDetails(c: ContactCard, texts: TextSource) {
+private fun ContactDetails(c: ContactCard, texts: TextSource, onChat: () -> Unit) {
     val context = LocalContext.current
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val copied = stringResource(R.string.card_copied)
+    // Bei MeshUp? Nur mit eingeschaltetem Abgleich, über Prüfsummen beim Verzeichnis der Nodes (discovery.Discovery).
+    val match by produceState<eu.threedns.meshup.discovery.DirectoryMatch?>(null, c) {
+        value = runCatching {
+            container.discovery.lookup(eu.threedns.meshup.discovery.AddressEntry(c.formattedName, c.phones.map { it.value }, c.emails.map { it.value }))
+        }.getOrNull()
+    }
     fun copy(value: String) {
         scope.launch {
             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(c.formattedName, value)))
@@ -638,13 +646,27 @@ private fun ContactDetails(c: ContactCard, texts: TextSource) {
         c.note?.let { n ->
             FieldRow(Icons.AutoMirrored.Filled.Notes, n, stringResource(R.string.card_field_note), onClick = null, onLongClick = { copy(n) })
         }
-        FilledTonalButton(
-            onClick = { startCardIntent(context, CardIntents.insertContact(c)) },
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(Icons.Filled.PersonAdd, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.card_add_contact))
+            FilledTonalButton(onClick = { startCardIntent(context, CardIntents.insertContact(c)) }) {
+                Icon(Icons.Filled.PersonAdd, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.card_add_contact))
+            }
+            match?.let { found ->
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        // Schon Kontakt: einfach schreiben; sonst wie ein Vorschlag aus dem Adressbuch (Kontaktanfrage).
+                        val saved = container.repository.getContact(found.key)?.saved == true
+                        val chat = if (saved) container.repository.startChat(found.key) else container.discovery.sendRequest(found.copy(name = c.formattedName))
+                        onChat()
+                        nav.openChat(chat)
+                    }
+                }) { Text(stringResource(R.string.card_write_meshup)) }
+            }
         }
     }
 }

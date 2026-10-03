@@ -283,6 +283,30 @@ class Discovery(
     suspend fun sendRequest(match: DirectoryMatch): String =
         repository.addContact(match.key, match.name, verified = false, viaDirectory = true)
 
+    /**
+     * Ist jemand aus einer geteilten Visitenkarte bei MeshUp („In MeshUp schreiben“)? Nur mit eingeschaltetem Abgleich –
+     * dieselbe Einwilligung wie fürs Adressbuch – und nur über Prüfsummen bei den verbundenen Nodes mit Verzeichnis, wie
+     * [syncAddressBook]; Nummern und Adressen verlassen das Gerät nicht. Eindeutiger Treffer oder null.
+     */
+    suspend fun lookup(entry: AddressEntry): DirectoryMatch? {
+        val s = settings.settings.value
+        if (!s.contactSync) return null
+        val nodes = relay.nodeSessions.value.filterValues { it.directory }.keys
+        if (nodes.isEmpty()) return null
+        val own = setOfNotNull(s.discoveryPhone?.let(DiscoveryIds::phoneInput), s.discoveryEmail?.let(DiscoveryIds::emailInput))
+        val inputs = DirectoryMatching.inputs(listOf(entry), PhoneInfo.countryIso(app), PhoneInfo::e164, own)
+        if (inputs.isEmpty() || inputs.size > MAX_CARD_LOOKUP) return null
+        val missing = inputs.keys.filter { !hashCache.containsKey(it) }
+        if (missing.isNotEmpty()) hashCache.putAll(DiscoveryIds.hashAll(missing))
+        val hashes = inputs.keys.associateWith { hashCache.getValue(it) }
+        val found = HashMap<String, MutableSet<String>>()
+        for (node in nodes) {
+            val reply = relay.directoryRequest(node, request("dir-lookup", hashes.values.distinct())) ?: continue
+            reply.matches().forEach { (id, key) -> found.getOrPut(id) { LinkedHashSet() } += key }
+        }
+        return DirectoryMatching.merge(listOf(entry), inputs, hashes, found, repository.myKey).singleOrNull()?.takeIf { !it.ambiguous }
+    }
+
     @Serializable
     private data class Stored(val matches: List<DirectoryMatch>)
 
@@ -311,6 +335,9 @@ class Discovery(
         private const val MANUAL_COOLDOWN_MS = 30_000L
         private const val LOOKUP_CHUNK = 500
         private const val MAX_CACHE = 20_000
+
+        /** Eine Visitenkarte nachschlagen: höchstens so viele Nummern und Adressen (Prüfsummen kosten Rechenzeit). */
+        private const val MAX_CARD_LOOKUP = 12
 
         private fun request(type: String, ids: List<String>, vararg extra: Pair<String, JsonElement>) =
             JsonObject(mapOf("t" to JsonPrimitive(type), "ids" to JsonArray(ids.map { JsonPrimitive(it) })) + extra)
