@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Anrufe mit mehreren Geräten je Konto (Mehrgeräte Phase 6) -->
+    <string name="call_end_answered_elsewhere">Auf anderem Gerät angenommen</string>
+    <string name="call_end_joined_elsewhere">Auf anderem Gerät beigetreten</string>
+    <string name="call_end_declined_elsewhere">Auf anderem Gerät abgelehnt</string>
+    <string name="call_end_busy_elsewhere">Besetzt – du telefonierst auf einem anderen Gerät</string>
+    <string name="call_error_other_device">Du telefonierst gerade auf einem anderen Gerät</string>
+    <string name="call_error_older_peer">Dieser Kontakt nutzt eine ältere MeshUp-Version und kennt deine verknüpften Geräte noch nicht – ruf ihn von deinem Hauptgerät aus an</string>
+    <string name="call_error_group_older_peer">Jemand in dieser Gruppe nutzt eine ältere MeshUp-Version und kennt deine verknüpften Geräte noch nicht – Gruppenanrufe gehen nur von deinem Hauptgerät aus</string>
+</resources>

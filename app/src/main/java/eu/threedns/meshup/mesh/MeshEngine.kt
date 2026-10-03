@@ -340,6 +340,9 @@ class MeshEngine(
 
     fun isOnline(key: String): Boolean = hasLinkToKey(key)
 
+    /** Hello eines gerade verbundenen Geräts (Fähigkeiten, Konto-Hinweis) – null ohne brauchbare Verbindung. */
+    fun helloOf(key: String): Hello? = sessions.values.firstOrNull { it.usable && it.key == key }?.hello
+
     override fun onStream(stream: DuplexStream, kind: TransportKind, initiator: Boolean) {
         scope.launch { establish(stream, kind, initiator, null) }
     }

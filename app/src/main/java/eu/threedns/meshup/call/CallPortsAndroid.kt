@@ -1,0 +1,186 @@
+package eu.threedns.meshup.call
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.media.projection.MediaProjectionManager
+import android.util.Log
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import eu.threedns.meshup.audio.AudioRoute
+import eu.threedns.meshup.audio.AudioRouter
+import eu.threedns.meshup.audio.ProximityScreenLock
+import eu.threedns.meshup.audio.RouteOption
+import eu.threedns.meshup.audio.VoicePlayer
+import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.Outbox
+import eu.threedns.meshup.data.SettingsRepository
+import eu.threedns.meshup.data.db.CallEntity
+import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.GroupMemberEntity
+import eu.threedns.meshup.devices.DeviceLists
+import eu.threedns.meshup.mesh.MeshEngine
+import eu.threedns.meshup.mesh.RealtimeHandler
+import eu.threedns.meshup.mesh.TransportKind
+import eu.threedns.meshup.mesh.protocol.CallSignal
+import eu.threedns.meshup.notifications.Notifier
+import eu.threedns.meshup.push.PushManager
+import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
+
+/** [CallNet] der App: Verbindungen der MeshEngine, Zuordnung Gerät → Konto aus den Gerätelisten, Wecken per Push. */
+class MeshCallNet(
+    private val engine: MeshEngine,
+    private val devices: DeviceLists,
+    private val push: PushManager,
+    /** Gespeicherte Fähigkeiten je Konto (contacts.features). */
+    contactFeatures: Flow<Map<String, Int>>,
+    scope: CoroutineScope,
+) : CallNet {
+    private val stored: StateFlow<Map<String, Int>> = contactFeatures.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    override val myDevice: String get() = engine.myKey
+    override val myAccount: String get() = devices.local.accountId
+
+    override fun attach(handler: RealtimeHandler) {
+        engine.realtime = handler
+    }
+
+    override fun isOnline(device: String) = engine.isOnline(device)
+    override fun transportTo(device: String): TransportKind? = engine.transportTo(device)
+    override fun sendCallSignal(device: String, signal: CallSignal) = engine.sendCallSignal(device, signal)
+    override fun sendCallAudio(device: String, data: ByteArray) = engine.sendCallAudio(device, data)
+    override fun sendCallVideo(device: String, fragments: List<ByteArray>) = engine.sendCallVideo(device, fragments)
+    override fun setCallPeers(devices: Set<String>) = engine.setCallPeers(devices)
+    override fun accountOf(device: String) = devices.accountOf(device)
+    override fun devicesOf(account: String) = devices.callDevicesOf(account)
+    override fun featuresOf(device: String) = engine.helloOf(device)?.features ?: 0
+    override fun accountFeatures(account: String) = stored.value[account] ?: 0
+    override fun claimsAccount(device: String) = engine.helloOf(device)?.account != null && devices.accountOf(device) == device
+    override fun canWake(device: String) = push.canWake(device)
+    override suspend fun wakeNow(device: String) = push.wakeNow(device)
+}
+
+/** [CallDirectory] der App: Kontakte, Gruppen und Anrufliste aus der Datenbank, Abgleich über die Outbox. */
+class RepoCallDirectory(
+    private val repo: ChatRepository,
+    private val settings: SettingsRepository,
+    private val outbox: Outbox,
+) : CallDirectory {
+    override suspend fun getContact(key: String): ContactEntity? = repo.getContact(key)
+    override suspend fun displayName(key: String) = repo.displayName(key)
+    override suspend fun getConversation(id: String): ConversationEntity? = repo.getConversation(id)
+    override suspend fun members(groupId: String): List<GroupMemberEntity> = repo.members(groupId)
+    override suspend fun logCall(call: CallEntity) = repo.logCall(call)
+
+    override suspend fun shareCall(call: CallEntity) {
+        runCatching {
+            val ids = outbox.syncOwn(call.groupId ?: call.peerKey, OwnCalls.payload(call))
+            if (ids.isNotEmpty()) outbox.announce(ids)
+        }.onFailure { Log.w(TAG, "Anruf an die eigenen Geräte", it) }
+    }
+
+    override fun silenceUnknownCallers() = settings.settings.value.silenceUnknownCallers
+
+    private companion object {
+        const val TAG = "CallManager"
+    }
+}
+
+/** [CallPlatform] der App: Benachrichtigungen, Vordergrunddienst, Tonweg, Töne, Mikrofon, Kamera und Bildschirm. */
+class AndroidCallPlatform(
+    private val context: Context,
+    private val notifier: Notifier,
+    private val voicePlayer: VoicePlayer,
+) : CallPlatform {
+    private val router = AudioRouter(context)
+    private val screenLock = ProximityScreenLock(context)
+    private var ringbackTone: ToneGenerator? = null
+    private var beeper: ToneGenerator? = null
+
+    override fun text(id: Int, vararg args: Any): String = Strings.get(id, *args)
+
+    override fun toast(id: Int) {
+        Toast.makeText(context, Strings.get(id), Toast.LENGTH_LONG).show()
+    }
+
+    override fun hasPermission(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    override fun startService() = CallService.start(context)
+    override fun stopService() = CallService.stop(context)
+    override fun stopVoicePlayback() = voicePlayer.stop()
+
+    override fun showIncomingCall(callId: String, name: String, avatarPath: String?, video: Boolean, text: String?) =
+        notifier.showIncomingCall(callId, name, avatarPath, video, text)
+
+    override fun cancelIncomingCall() = notifier.cancelIncomingCall()
+
+    override fun showMissedCall(key: String, name: String, avatarPath: String?, time: Long, video: Boolean, group: Boolean) =
+        notifier.showMissedCall(key, name, avatarPath, time, video, group)
+
+    override fun cancelMissedCall(key: String) = notifier.cancelMissedCall(key)
+
+    override val route: StateFlow<AudioRoute> get() = router.current
+    override val routes: StateFlow<List<RouteOption>> get() = router.available
+    override fun startRouting(preferred: AudioRoute?) = router.start(preferred)
+
+    override fun stopRouting() {
+        router.stop()
+        beeper?.release()
+        beeper = null
+    }
+
+    override fun selectRoute(route: AudioRoute) = router.select(route)
+    override fun headsetConnected() = router.headsetConnected()
+
+    override fun proximityLock(on: Boolean) {
+        if (on) screenLock.acquire() else screenLock.release()
+    }
+
+    override fun ringback(on: Boolean) {
+        if (on) {
+            if (ringbackTone != null) return
+            ringbackTone = runCatching {
+                ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70).also { it.startTone(ToneGenerator.TONE_SUP_RINGTONE) }
+            }.getOrNull()
+        } else {
+            ringbackTone?.stopTone()
+            ringbackTone?.release()
+            ringbackTone = null
+        }
+    }
+
+    override fun reconnectBeep() {
+        val tone = beeper ?: runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 40) }.getOrNull()?.also { beeper = it } ?: return
+        tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 300)
+    }
+
+    override fun newAudio(send: (ByteArray) -> Unit) = CallAudio(send)
+
+    override fun newVideoSender(sendFrame: (List<ByteArray>) -> Boolean, onFailure: () -> Unit, onScreenEnded: () -> Unit) =
+        VideoSender(sendFrame = sendFrame, onFailure = onFailure, onScreenEnded = onScreenEnded)
+
+    override fun newVideoReceiver(sendSignal: (Int) -> Unit, onFailure: () -> Unit) = VideoReceiver(sendSignal = sendSignal, onFailure = onFailure)
+
+    override fun startScreen(sender: VideoSender, resultCode: Int, data: Intent): Boolean {
+        val manager = context.getSystemService(MediaProjectionManager::class.java)
+        val projection = runCatching { manager.getMediaProjection(resultCode, data) }
+            .onFailure { Log.w(TAG, "Bildschirmaufnahme nicht möglich: ${it.message}") }
+            .getOrNull() ?: return false
+        val metrics = context.resources.displayMetrics
+        sender.startScreen(projection, metrics.widthPixels, metrics.heightPixels, metrics.densityDpi)
+        return true
+    }
+
+    private companion object {
+        const val TAG = "CallManager"
+    }
+}

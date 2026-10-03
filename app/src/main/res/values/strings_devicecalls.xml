@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Anrufe mit mehreren Geräten je Konto (Mehrgeräte Phase 6) -->
+    <string name="call_end_answered_elsewhere">Answered on another device</string>
+    <string name="call_end_joined_elsewhere">Joined on another device</string>
+    <string name="call_end_declined_elsewhere">Declined on another device</string>
+    <string name="call_end_busy_elsewhere">Busy – you\'re on a call on another device</string>
+    <string name="call_error_other_device">You\'re already on a call on another device</string>
+    <string name="call_error_older_peer">This contact uses an older version of MeshUp and doesn\'t know your linked devices yet – call them from your main device</string>
+    <string name="call_error_group_older_peer">Someone in this group uses an older version of MeshUp and doesn\'t know your linked devices yet – start or join group calls from your main device</string>
+</resources>

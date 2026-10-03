@@ -1,34 +1,21 @@
 package eu.threedns.meshup.call
 
 import android.Manifest
-import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjectionManager
-import android.content.pm.PackageManager
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.util.Log
-import android.widget.Toast
 import androidx.annotation.StringRes
-import androidx.core.content.ContextCompat
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.AudioRoute
-import eu.threedns.meshup.audio.AudioRouter
-import eu.threedns.meshup.audio.ProximityScreenLock
 import eu.threedns.meshup.audio.RouteOption
-import eu.threedns.meshup.audio.VoicePlayer
 import eu.threedns.meshup.data.ChatRepository
-import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.CallEntity
 import eu.threedns.meshup.data.db.CallStatus
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.displayName
-import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.RealtimeHandler
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.protocol.CallSignal
-import eu.threedns.meshup.notifications.Notifier
-import eu.threedns.meshup.util.Strings
+import eu.threedns.meshup.mesh.protocol.Hello
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,7 +26,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -54,7 +40,10 @@ data class CallParticipant(val key: String, val name: String, val avatarPath: St
 
 data class CallState(
     val callId: String,
-    /** 1:1: das Gegenüber. Gruppenanruf: wer eingeladen hat (eingehend) bzw. ich (ausgehend, beigetreten). */
+    /**
+     * 1:1: das Gegenüber (sein Konto – Mehrgeräte: auch wenn eins seiner Zweitgeräte spricht). Gruppenanruf: wer
+     * eingeladen hat (eingehend) bzw. ich (ausgehend, beigetreten; das eigene Konto).
+     */
     val peerKey: String,
     /** Gegenüber bzw. Gruppenname. */
     val name: String,
@@ -78,7 +67,7 @@ data class CallState(
     val remotePaused: Boolean = false,
     /** Gruppenanruf (nur Ton): die Gruppe; null = Anruf mit einer Person. */
     val groupId: String? = null,
-    /** Gruppenanruf: die anderen Teilnehmer, ohne mich. */
+    /** Gruppenanruf: die anderen Teilnehmer (Konten), ohne mich. */
     val participants: List<CallParticipant> = emptyList(),
     /** Gruppenanruf, eingehend: Name dessen, der eingeladen hat. */
     val inviter: String? = null,
@@ -103,7 +92,7 @@ data class OngoingGroupCall(val callId: String, val groupId: String, val partici
 interface CallMediaDevice {
     val name: String
 
-    /** Tonpaket von Teilnehmer [from] (Netzwerk-Thread). */
+    /** Tonpaket von Teilnehmer [from] (Konto; Netzwerk-Thread). */
     fun audio(from: String, packet: ByteArray)
 
     /** Videofragment von [from] (1:1 und Gruppen-Video, Netzwerk-Thread). */
@@ -120,24 +109,34 @@ interface CallMediaDevice {
 }
 
 /**
- * Sprach- und Videoanrufe von Gerät zu Gerät sowie Gruppenanrufe (nur Ton, jeder schickt an jeden).
+ * Sprach- und Videoanrufe von Gerät zu Gerät sowie Gruppenanrufe (jeder schickt an jeden).
  * Signalisierung, Ton und Bild laufen über die bestehende Noise-verschlüsselte Verbindung (WLAN,
  * Bluetooth oder Mesh-Node) — über weitergeleitete Umschläge geht nichts in Echtzeit. Ton und Bild
  * kann ein gekoppelter Computer übernehmen ([CallMediaDevice]).
+ *
+ * **Mehrgeräte (Phase 6).** Signale, Ton und Bild gehen an Geräte, Teilnehmer sind Konten ([CallNet.accountOf]).
+ * - Anrufen: Es klingelt auf jedem Gerät des Kontos, das Mehrgeräte-Anrufe versteht (Hello.FEATURE_DEVICE_CALLS) –
+ *   dazu immer auf dem Konto selbst (D0 = A, auch bei älteren Versionen); schlafende Geräte werden je Gerät geweckt und
+ *   klingeln, sobald sie verbunden sind. Das erste ACCEPT gewinnt, die übrigen bekommen END mit
+ *   CallSignal.REASON_ELSEWHERE („Auf anderem Gerät angenommen“). Lehnt ein Gerät ab, endet der Anruf überall
+ *   (REASON_DECLINED_ELSEWHERE); ist eins besetzt, ist es das ganze Konto (REASON_BUSY).
+ * - Eigene Geräte melden einander ihren Anrufstand (CallSignal.DEVICE_STATE): Telefoniert eins, bekommen neue Anrufe auf
+ *   allen „besetzt“; nimmt eins an oder lehnt ab, verstummen die anderen auch ohne den Anrufer.
+ * - Gruppenanrufe: Je Konto tritt ein Gerät bei ([groupDevices]); wer einlädt, lädt alle passenden Geräte ein und lässt
+ *   die übrigen verstummen, sobald eins antwortet. Zweitgeräte anderer Konten nur, wenn alle Mitglieder
+ *   Mehrgeräte-Anrufe verstehen ([groupFanOut]) – ältere Versionen kennen Zweitgeräte nicht.
+ * - Ältere Gegenüber erreicht ein Zweitgerät nicht: Für sie wäre es ein Unbekannter. Dann gibt es einen klaren Hinweis,
+ *   dass Anrufe mit ihnen nur vom Hauptgerät gehen (siehe [startCall]).
+ * - Wer einen Anruf geführt hat, meldet ihn danach den anderen eigenen Geräten (Anrufliste, Rückruf; [CallDirectory.shareCall]).
  */
 class CallManager(
-    private val context: Context,
-    private val engine: MeshEngine,
-    private val repo: ChatRepository,
-    private val settings: SettingsRepository,
-    private val notifier: Notifier,
-    private val voicePlayer: VoicePlayer,
-    private val push: eu.threedns.meshup.push.PushManager,
+    private val net: CallNet,
+    private val dir: CallDirectory,
+    private val platform: CallPlatform,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    /** Uhr (in Tests die virtuelle Zeit des Test-Dispatchers). */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : RealtimeHandler {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val router = AudioRouter(context)
-    private val screenLock = ProximityScreenLock(context)
-
     private val _state = MutableStateFlow<CallState?>(null)
     val state: StateFlow<CallState?> = _state.asStateFlow()
 
@@ -147,7 +146,7 @@ class CallManager(
     @Volatile var videoSender: VideoSender? = null
         private set
 
-    /** Bild der anderen, je Absender (1:1: das Gegenüber; Gruppe: jeder Teilnehmer). */
+    /** Bild der anderen, je Teilnehmer (1:1: das Gegenüber; Gruppe: jedes Konto im Anruf). */
     private val receivers = ConcurrentHashMap<String, VideoReceiver>()
     private val _videoKeys = MutableStateFlow<Set<String>>(emptySet())
 
@@ -157,8 +156,8 @@ class CallManager(
     /** Bild von [key] für die Anzeige. */
     fun receiver(key: String): VideoReceiver? = receivers[key]
 
-    /** Über welchen Weg [key] gerade erreichbar ist (für das Video-Profil am Computer). */
-    fun transportTo(key: String): TransportKind? = engine.transportTo(key)
+    /** Über welchen Weg Teilnehmer [key] (Konto) gerade erreichbar ist (für das Video-Profil am Computer). */
+    fun transportTo(key: String): TransportKind? = net.transportTo(deviceOf(key))
 
     /** Gruppen-Videoanruf: wessen Kamera gerade sendet (laut JOIN/PRESENT/VIDEO_ON/VIDEO_OFF). */
     private val cameras = HashMap<String, Boolean>()
@@ -170,8 +169,11 @@ class CallManager(
     @Volatile var mediaDevice: CallMediaDevice? = null
         private set
 
-    /** An sie geht mein Ton (1:1: das Gegenüber, sobald verbunden; Gruppe: wer drin ist). */
+    /** An diese Geräte geht mein Ton (1:1: das Gegenüber, sobald verbunden; Gruppe: wer drin ist). */
     @Volatile private var audioTargets: Set<String> = emptySet()
+
+    /** Dieselben Teilnehmer als Konten – nach ihnen heißen Jitterpuffer, Empfänger und „spricht“. */
+    @Volatile private var audioAccounts: Set<String> = emptySet()
 
     /**
      * Fortlaufende Nummern für Ton und Bild eines Anrufs – auch über einen Gerätewechsel (Handy ↔ Computer)
@@ -190,11 +192,20 @@ class CallManager(
     private var reconnectJob: Job? = null
     private var reconnectTone: Job? = null
     private var routeJob: Job? = null
-    private var ringback: ToneGenerator? = null
+    private var ringbackOn = false
     private var startedAt = 0L
 
-    /** OFFER ist raus (beim Wecken per Push erst, sobald die Verbindung steht). */
-    private var offered = false
+    /** Das eigene Konto – so heiße ich für die anderen (Teilnehmerlisten, Anrufliste). */
+    private val me: String get() = net.myAccount
+
+    /** 1:1: Gerät der Gegenseite, über das der Anruf läuft – eingehend das anrufende, ausgehend das, das angenommen hat. */
+    @Volatile private var peerDevice: String? = null
+
+    /** 1:1 ausgehend, bis jemand annimmt: Geräte des angerufenen Kontos, die das OFFER haben. */
+    private val offered = LinkedHashSet<String>()
+
+    /** 1:1 ausgehend: per Push geweckte Geräte – sie bekommen das OFFER, sobald sie verbunden sind. */
+    private val waking = HashSet<String>()
 
     /** Zuletzt beendete Anrufe (ID → Status): Späte Signale dazu werden beantwortet statt übergangen. */
     private val ended = object : LinkedHashMap<String, Int>() {
@@ -209,12 +220,34 @@ class CallManager(
     // Gruppenanruf (nur im Main-Thread).
     private var roster: GroupRoster? = null
 
-    /** Alle anderen Mitglieder der Gruppe (ohne Pseudonyme) – sie erfahren von JOIN und LEAVE. */
+    /** Alle anderen Mitglieder der Gruppe (Konten, ohne Pseudonyme) – sie erfahren von JOIN und LEAVE. */
     private var groupMembers: Set<String> = emptySet()
+
+    /** Geräte, an die eine Einladung ging bzw. die geweckt wurden. */
     private val invitesSent = HashSet<String>()
     private val woken = HashSet<String>()
+
+    /**
+     * Gruppenanruf: über welche Geräte die anderen Konten teilnehmen (laut JOIN/PRESENT; meist eins je Konto, für einen
+     * Augenblick zwei, wenn zwei Geräte eines Kontos zugleich beitreten). Lesen auch aus anderen Threads.
+     */
+    private val groupDevices = ConcurrentHashMap<String, Set<String>>()
+
+    /** Gruppenanruf, ausgehend: an welche Geräte je Konto die Einladung ging – die übrigen verstummen, sobald eins antwortet. */
+    private val invitedDevices = HashMap<String, LinkedHashSet<String>>()
+
+    /** Gruppenanruf: Zweitgeräte anderer Konten einbeziehen – nur, wenn alle Mitglieder Mehrgeräte-Anrufe verstehen. */
+    private var groupFanOut = false
+
     private var groupJob: Job? = null
     private val names = HashMap<String, Pair<String, String?>>()
+
+    /** Mehrgeräte: andere eigene Geräte, die gerade telefonieren (Gerät → Anruf und wann gemeldet). */
+    private val ownBusy = HashMap<String, Pair<String, Long>>()
+
+    /** Zuletzt an die eigenen Geräte gemeldeter eigener Anruf; null = frei. */
+    private var announced: String? = null
+    private var announceJob: Job? = null
 
     private val _ongoing = MutableStateFlow<Map<String, OngoingGroupCall>>(emptyMap())
 
@@ -234,19 +267,20 @@ class CallManager(
     private var serviceScreen = false
 
     init {
-        engine.realtime = this
-        // Verbindungsüberwachung, Kamera, Senden und Vordergrunddienst folgen jeder Zustandsänderung.
+        net.attach(this)
+        // Verbindungsüberwachung, Kamera, Senden, Vordergrunddienst und der Stand für die eigenen Geräte folgen jeder Zustandsänderung.
         scope.launch {
             _state.collect { s ->
-                engine.setCallPeers(callPeersOf(s))
+                net.setCallPeers(callPeersOf(s))
                 updateVideo()
+                announceOwn(s)
             }
         }
         scope.launch {
             // Fremde Gruppenanrufe ohne Lebenszeichen vergessen.
             while (true) {
                 delay(ONGOING_CHECK_MS)
-                val now = System.currentTimeMillis()
+                val now = clock()
                 _ongoing.update { map -> map.filterValues { now - it.seenAt < ONGOING_TTL_MS } }
             }
         }
@@ -254,78 +288,286 @@ class CallManager(
 
     private fun callPeersOf(s: CallState?): Set<String> = when {
         s == null || s.phase == CallPhase.ENDED -> emptySet()
-        s.group -> roster?.watched().orEmpty()
-        else -> setOf(s.peerKey)
+        s.group -> roster?.watched().orEmpty().flatMapTo(LinkedHashSet()) { devicesFor(it) }
+        else -> peerDevice?.let { setOf(it) } ?: (offered + waking)
+    }
+
+    private fun refreshCallPeers() = net.setCallPeers(callPeersOf(_state.value))
+
+    private fun text(@StringRes id: Int, vararg args: Any): String = platform.text(id, *args)
+
+    // ---------------------------------------------------------------- Mehrgeräte
+
+    private fun supportsDeviceCalls(device: String) = net.featuresOf(device) and Hello.FEATURE_DEVICE_CALLS != 0
+
+    /** Versteht [account] Mehrgeräte-Anrufe? Laut gespeicherten Fähigkeiten oder dem Hello eines verbundenen Geräts. */
+    private fun capable(account: String): Boolean {
+        val features = net.devicesOf(account).fold(net.accountFeatures(account)) { acc, d -> acc or net.featuresOf(d) }
+        return features and Hello.FEATURE_DEVICE_CALLS != 0
+    }
+
+    /** Gruppenanruf mit Zweitgeräten anderer Konten? Auf einem Zweitgerät immer (es ist selbst eins), sonst nur, wenn alle es verstehen. */
+    private fun fanOutFor(members: Collection<String>) = net.myDevice != me || members.all { capable(it) }
+
+    /** Verbundene Geräte von [account], auf denen ein Anruf klingeln darf: das Konto selbst und Zweitgeräte, die es verstehen. */
+    private fun ringTargets(account: String): List<String> =
+        net.devicesOf(account).filter { net.isOnline(it) && (it == account || supportsDeviceCalls(it)) }
+
+    /** Schlafende Geräte von [account] zum Wecken – Zweitgeräte nur, wenn das Konto Mehrgeräte-Anrufe versteht. */
+    private fun wakeTargets(account: String): List<String> {
+        val capable = capable(account)
+        return net.devicesOf(account).filter { !net.isOnline(it) && net.canWake(it) && (it == account || capable) }
+    }
+
+    /** Gruppenanruf: Geräte von [account], die für den Anruf in Frage kommen (nicht verbundene vielleicht, verbundene, wenn sie es verstehen). */
+    private fun candidates(account: String): Set<String> {
+        if (!groupFanOut) return setOf(account)
+        return net.devicesOf(account).filterTo(LinkedHashSet()) { it == account || !net.isOnline(it) || supportsDeviceCalls(it) }
+    }
+
+    /** Gruppenanruf: über welche Geräte [account] erreichbar ist – die, mit denen es im Anruf ist, sonst alle, die in Frage kommen. */
+    private fun devicesFor(account: String): Set<String> = groupDevices[account]?.takeIf { it.isNotEmpty() } ?: candidates(account)
+
+    /** Gerät, über das Teilnehmer [account] gerade spricht (für Weg und Profil). */
+    private fun deviceOf(account: String): String =
+        groupDevices[account]?.firstOrNull() ?: (if (account == _state.value?.peerKey) peerDevice else null) ?: account
+
+    private fun sendToAccount(account: String, signal: CallSignal) {
+        devicesFor(account).forEach { net.sendCallSignal(it, signal) }
+    }
+
+    /** [device] spricht für [account] im Gruppenanruf (JOIN, PRESENT). */
+    private fun joinedFrom(account: String, device: String) {
+        groupDevices[account] = groupDevices[account].orEmpty() + device
+        roster?.joined(account)
+    }
+
+    /** [device] hat den Gruppenanruf verlassen; true = für [account] ist niemand mehr drin. */
+    private fun leftFrom(account: String, device: String): Boolean {
+        val rest = groupDevices[account].orEmpty() - device
+        if (rest.isEmpty()) groupDevices.remove(account) else groupDevices[account] = rest
+        return rest.isEmpty()
+    }
+
+    /**
+     * Wer einlädt: Ein Gerät von [account] hat geantwortet – die anderen eingeladenen Geräte des Kontos verstummen mit
+     * [reason] (angenommen, abgelehnt, besetzt). Ältere Versionen bekommen keine solchen Einladungen.
+     */
+    private fun silenceOthers(account: String, device: String, reason: Int) {
+        val s = _state.value ?: return
+        val others = invitedDevices[account]?.filter { it != device }.orEmpty()
+        if (others.isEmpty()) return
+        invitedDevices[account] = linkedSetOf(device)
+        others.forEach { net.sendCallSignal(it, CallSignal(s.callId, CallSignal.END, reason, groupId = s.groupId)) }
+    }
+
+    /** Andere eigene Geräte (ohne dieses) – mit nur einem Gerät keine. */
+    private fun ownDevices(): List<String> = net.devicesOf(me).filter { it != net.myDevice }
+
+    private fun isOwnDevice(device: String) = device != net.myDevice && net.accountOf(device) == me
+
+    /** Telefoniert ein anderes eigenes Gerät (in einem anderen Anruf als [callId])? Dann ist das ganze Konto besetzt. */
+    private fun accountBusy(callId: String?): Boolean {
+        val now = clock()
+        return ownBusy.values.any { (call, at) -> now - at < OWN_BUSY_TTL_MS && call != callId }
+    }
+
+    /** Ein anderes eigenes Gerät ist schon in diesem Anruf (angenommen bzw. beigetreten). */
+    private fun ownDeviceIn(callId: String): Boolean {
+        val now = clock()
+        return ownBusy.values.any { (call, at) -> now - at < OWN_BUSY_TTL_MS && call == callId }
+    }
+
+    private fun deviceState(callId: String?) =
+        CallSignal(callId.orEmpty(), CallSignal.DEVICE_STATE, if (callId != null) CallSignal.DEVICE_BUSY else CallSignal.DEVICE_IDLE)
+
+    /**
+     * Eigenen Anrufstand an die anderen eigenen Geräte: telefoniert (ab dem Wählen bzw. Annehmen) oder frei. Solange ein
+     * Anruf läuft, alle [OWN_REFRESH_MS] erneut – so erfährt es auch ein Gerät, dessen Verbindung kurz hing.
+     */
+    private fun announceOwn(s: CallState?) {
+        val active = s?.takeIf { it.phase != CallPhase.INCOMING && it.phase != CallPhase.ENDED }?.callId
+        if (active == announced) return
+        announced = active
+        val others = ownDevices()
+        announceJob?.cancel()
+        announceJob = null
+        if (others.isEmpty()) return
+        val signal = deviceState(active)
+        others.forEach { net.sendCallSignal(it, signal) }
+        if (active != null) {
+            announceJob = scope.launch {
+                while (true) {
+                    delay(OWN_REFRESH_MS)
+                    ownDevices().forEach { net.sendCallSignal(it, signal) }
+                }
+            }
+        }
+    }
+
+    /** Anrufstand eines anderen eigenen Geräts (CallSignal.DEVICE_STATE). */
+    private fun onDeviceState(device: String, signal: CallSignal) {
+        if (!isOwnDevice(device)) return
+        val s = _state.value
+        when (signal.reason) {
+            CallSignal.DEVICE_BUSY -> {
+                ownBusy[device] = signal.callId to clock()
+                // Banner „Gruppenanruf läuft“ gilt nicht, solange ein eigenes Gerät drin ist.
+                _ongoing.update { map -> map.filterValues { it.callId != signal.callId } }
+                if (s == null || s.callId != signal.callId || s.phase == CallPhase.ENDED) return
+                when {
+                    // Ein anderes eigenes Gerät hat angenommen bzw. ist beigetreten: hier verstummen.
+                    s.phase == CallPhase.INCOMING -> finishElsewhere(s)
+                    // Zwei eigene Geräte zugleich im selben Gruppenanruf: das mit dem größeren Schlüssel geht (beide entscheiden gleich).
+                    s.group && device < net.myDevice -> {
+                        Log.i(TAG, "Gruppenanruf ${s.callId.take(8)} läuft schon auf einem anderen eigenen Gerät – verlasse ihn hier")
+                        sendToGroup(CallSignal(s.callId, CallSignal.LEAVE, groupId = s.groupId), everyone = true)
+                        finishElsewhere(s)
+                    }
+                }
+            }
+            CallSignal.DEVICE_DECLINED -> if (s != null && s.callId == signal.callId && s.phase == CallPhase.INCOMING) {
+                finish(CallStatus.DECLINED, text(R.string.call_end_declined_elsewhere))
+            }
+            else -> ownBusy.remove(device)
+        }
+    }
+
+    /** Verbindung zu einem anderen eigenen Gerät neu da bzw. weg. */
+    private fun onOwnLinkChanged(device: String) {
+        if (net.isOnline(device)) {
+            announced?.let { net.sendCallSignal(device, deviceState(it)) }
+        } else {
+            ownBusy.remove(device)
+        }
+    }
+
+    /**
+     * Konto hinter [device]. Nennt sich ein Gerät Zweitgerät eines Kontos, dessen Liste noch unterwegs ist (eben erst
+     * verbunden), kurz warten – sonst klingelte es als Unbekannter.
+     */
+    private suspend fun accountFor(device: String): String {
+        if (net.accountOf(device) == device && net.claimsAccount(device)) {
+            withTimeoutOrNull(ACCOUNT_WAIT_MS) { while (net.accountOf(device) == device) delay(ACCOUNT_POLL_MS) }
+        }
+        return net.accountOf(device)
     }
 
     // ---------------------------------------------------------------- Bedienung
 
-    /** Liefert eine Fehlermeldung oder null bei Erfolg. [device] = Ton und Bild auf diesem Computer. */
+    /**
+     * Liefert eine Fehlermeldung oder null bei Erfolg. [peerKey] = Konto des Gegenübers; [device] = Ton und Bild auf diesem
+     * Computer. Mehrgeräte: klingelt auf allen passenden Geräten des Kontos, schlafende werden je Gerät geweckt.
+     */
     fun startCall(peerKey: String, video: Boolean = false, device: CallMediaDevice? = null): String? {
-        if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
-        val online = engine.isOnline(peerKey)
+        if (_state.value != null) return text(R.string.call_error_already_in_call)
+        // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
+        if (accountBusy(null)) return text(R.string.call_error_other_device)
+        val account = net.accountOf(peerKey)
+        // Ältere Versionen kennen Zweitgeräte nicht – für sie riefe ein Unbekannter an. Sie erreicht nur das Hauptgerät.
+        if (net.myDevice != me && !capable(account)) return text(R.string.call_error_older_peer)
+        val online = ringTargets(account)
+        val wake = wakeTargets(account)
         // Nicht verbunden: per Push wecken und kurz auf die Verbindung warten.
-        if (!online && !push.canWake(peerKey)) return Strings.get(R.string.call_error_no_direct_connection)
+        if (online.isEmpty() && wake.isEmpty()) return text(R.string.call_error_no_direct_connection)
         val callId = UUID.randomUUID().toString()
-        startedAt = System.currentTimeMillis()
+        startedAt = clock()
         resetSequences()
         mediaDevice = device
-        if (video && device == null) newVideo(peerKey, callId)
+        peerDevice = null
+        offered.clear()
+        waking.clear()
+        waking += wake
+        if (video && device == null) newVideo(account, callId)
         _state.value = CallState(
             callId,
-            peerKey,
+            account,
             "",
             null,
             outgoing = true,
             phase = CallPhase.CALLING,
-            transport = engine.transportTo(peerKey),
+            transport = online.firstOrNull()?.let { net.transportTo(it) },
             video = video,
             cameraOn = video,
             device = device?.name,
         )
-        scope.launch { fillContact(peerKey) }
-        voicePlayer.stop()
-        CallService.start(context)
+        scope.launch { fillContact(account) }
+        platform.stopVoicePlayback()
+        platform.startService()
         // Zurückgerufen: Der Hinweis auf den verpassten Anruf hat sich erledigt.
-        notifier.cancelMissedCall(peerKey)
-        if (online) {
-            offer(callId, peerKey)
-        } else {
+        platform.cancelMissedCall(account)
+        online.forEach { offerTo(callId, it) }
+        if (offered.isEmpty()) {
+            // Erst klingeln, sobald ein geweckte Gerät verbunden ist (onPeerLinkChanged).
             timeoutJob = scope.launch {
-                push.wakeNow(peerKey)
-                val linked = withTimeoutOrNull(WAKE_TIMEOUT_MS) { engine.peers.first { list -> list.any { it.key == peerKey } } } != null
-                if (_state.value?.callId != callId) return@launch
-                if (linked) {
-                    _state.update { it?.copy(transport = engine.transportTo(peerKey)) }
-                    offer(callId, peerKey)
-                } else {
-                    finish(CallStatus.FAILED, Strings.get(R.string.call_error_unreachable))
-                }
+                delay(WAKE_TIMEOUT_MS)
+                if (_state.value?.callId == callId && offered.isEmpty()) finish(CallStatus.FAILED, text(R.string.call_error_unreachable))
             }
         }
+        wake.forEach { scope.launch { net.wakeNow(it) } }
+        refreshCallPeers()
+        if (online.size + wake.size > 1) Log.i(TAG, "Anruf ${callId.take(8)}: ${online.size} Geräte klingeln, ${wake.size} werden geweckt")
         return null
     }
 
-    private fun offer(callId: String, peerKey: String) {
-        val video = _state.value?.video == true
-        engine.sendCallSignal(peerKey, CallSignal(callId, CallSignal.OFFER, video = video))
-        offered = true
+    /** OFFER an [device] (ein Gerät des angerufenen Kontos); mit dem ersten beginnt die Frist fürs Klingeln. */
+    private fun offerTo(callId: String, device: String) {
+        val s = _state.value ?: return
+        if (s.callId != callId || !s.outgoing || peerDevice != null || (s.phase != CallPhase.CALLING && s.phase != CallPhase.RINGING)) return
+        if (device in offered) return
+        if (!net.sendCallSignal(device, CallSignal(callId, CallSignal.OFFER, video = s.video))) return
+        val first = offered.isEmpty()
+        offered += device
+        waking -= device
+        refreshCallPeers()
+        if (!first) return
+        if (s.transport == null) _state.update { it?.copy(transport = net.transportTo(device)) }
         startRouting()
+        timeoutJob?.cancel()
         timeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS)
-            if (_state.value?.phase in setOf(CallPhase.CALLING, CallPhase.RINGING)) {
-                engine.sendCallSignal(peerKey, CallSignal(callId, CallSignal.END))
-                finish(CallStatus.MISSED, Strings.get(R.string.call_end_no_answer))
+            if (_state.value?.callId == callId && _state.value?.phase in setOf(CallPhase.CALLING, CallPhase.RINGING)) {
+                offered.forEach { net.sendCallSignal(it, CallSignal(callId, CallSignal.END)) }
+                finish(CallStatus.MISSED, text(R.string.call_end_no_answer))
             }
         }
     }
+
+    /**
+     * Mehrgeräte: [device] hat als erstes angenommen – der Anruf läuft jetzt über dieses Gerät, die übrigen angeklingelten
+     * Geräte des Kontos verstummen („Auf anderem Gerät angenommen“).
+     */
+    private fun answeredBy(device: String, s: CallState) {
+        peerDevice = device
+        val others = offered.filter { it != device }
+        offered.clear()
+        waking.clear()
+        others.forEach { net.sendCallSignal(it, CallSignal(s.callId, CallSignal.END, CallSignal.REASON_ELSEWHERE)) }
+        if (others.isNotEmpty()) Log.i(TAG, "Anruf ${s.callId.take(8)} auf Gerät ${device.take(8)} angenommen – ${others.size} andere verstummen")
+        _state.update { it?.copy(transport = net.transportTo(device)) }
+        refreshCallPeers()
+    }
+
+    /**
+     * Mehrgeräte: Bevor jemand angenommen hat, endet der Anruf (abgelehnt, besetzt) – die übrigen angeklingelten Geräte
+     * verstummen mit [reason].
+     */
+    private fun endOffers(except: String, reason: Int) {
+        val s = _state.value ?: return
+        offered.filter { it != except }.forEach { net.sendCallSignal(it, CallSignal(s.callId, CallSignal.END, reason)) }
+        offered.clear()
+        waking.clear()
+    }
+
+    /** Kommt das Signal von der Gegenseite dieses 1:1-Anrufs (bzw. von einem angeklingelten Gerät, solange niemand angenommen hat)? */
+    private fun fromPeer(device: String) = device == peerDevice || (peerDevice == null && device in offered)
 
     /** Annehmen – hier ([device] = null) oder auf einem Computer; [camera] = dort mit eigener Kamera. */
     fun accept(device: CallMediaDevice? = null, camera: Boolean? = null) {
         val s = _state.value ?: return
         if (s.phase != CallPhase.INCOMING) return
-        notifier.cancelIncomingCall()
-        voicePlayer.stop()
+        platform.cancelIncomingCall()
+        platform.stopVoicePlayback()
         mediaDevice = device
         if (device != null) {
             releaseVideo()
@@ -335,23 +577,28 @@ class CallManager(
             if (s.video && device == null) newGroupVideo(s.callId, s.groupId!!)
             acceptGroup(s)
         } else {
-            engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
+            net.sendCallSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
             startRouting()
             connect()
         }
-        CallService.start(context)
+        platform.startService()
     }
 
+    /** Ablehnen – gilt auf allen eigenen Geräten (Entscheidung 5). */
     fun decline() {
         val s = _state.value ?: return
         if (s.phase != CallPhase.INCOMING) return
         if (s.group) {
             val reject = CallSignal(s.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = s.groupId)
-            (setOf(s.peerKey) + roster?.audioTargets().orEmpty()).forEach { engine.sendCallSignal(it, reject) }
+            (setOf(s.peerKey) + roster?.audioTargets().orEmpty()).flatMapTo(LinkedHashSet()) { devicesFor(it) }
+                .forEach { net.sendCallSignal(it, reject) }
         } else {
-            engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
+            net.sendCallSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
         }
-        finish(CallStatus.DECLINED, Strings.get(R.string.call_end_declined))
+        // Die anderen eigenen Geräte verstummen auch (der Anrufer sagt es ihnen ebenfalls, ältere Anrufer nicht).
+        val declined = CallSignal(s.callId, CallSignal.DEVICE_STATE, CallSignal.DEVICE_DECLINED)
+        ownDevices().forEach { net.sendCallSignal(it, declined) }
+        finish(CallStatus.DECLINED, text(R.string.call_end_declined))
     }
 
     fun hangUp() {
@@ -363,10 +610,12 @@ class CallManager(
                 if (s.group) {
                     sendToGroup(CallSignal(s.callId, CallSignal.LEAVE, groupId = s.groupId), everyone = true)
                 } else {
-                    engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.END))
+                    val end = CallSignal(s.callId, CallSignal.END)
+                    // Noch nicht angenommen: Es hört auf allen angeklingelten Geräten auf.
+                    peerDevice?.let { net.sendCallSignal(it, end) } ?: offered.forEach { net.sendCallSignal(it, end) }
                 }
                 val connected = s.connectedAt != null
-                finish(if (connected) CallStatus.COMPLETED else CallStatus.MISSED, Strings.get(R.string.call_ended))
+                finish(if (connected) CallStatus.COMPLETED else CallStatus.MISSED, text(R.string.call_ended))
             }
         }
     }
@@ -382,13 +631,13 @@ class CallManager(
     }
 
     fun selectRoute(route: AudioRoute) {
-        router.select(route)
+        platform.selectRoute(route)
     }
 
     /** Lautsprecher an/aus — wie der Knopf bei WhatsApp. */
     fun toggleSpeaker() {
         val current = _state.value?.route ?: return
-        router.select(if (current == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER)
+        platform.selectRoute(if (current == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER)
     }
 
     /** Eigene Kamera an/aus (Videoanruf). Die Berechtigung holt der Anrufbildschirm vorher. */
@@ -413,14 +662,14 @@ class CallManager(
             return
         }
         if (s.cameraOn) _state.update { it?.copy(cameraOn = false) }
-        toast(R.string.video_camera_denied)
+        platform.toast(R.string.video_camera_denied)
     }
 
     /** Die Kamera ließ sich nicht öffnen (belegt, nicht vorhanden …). */
     fun onCameraError() {
         if (_state.value?.cameraOn != true) return
         _state.update { it?.copy(cameraOn = false) }
-        toast(R.string.video_camera_unavailable)
+        platform.toast(R.string.video_camera_unavailable)
     }
 
     /** Anrufbildschirm sichtbar oder nicht: Ohne ihn ruht das Bild (Kamera aus, nichts dekodieren). */
@@ -440,6 +689,11 @@ class CallManager(
 
     // ---------------------------------------------------------------- Computer als Endgerät
 
+    /** VIDEO_ON/VIDEO_OFF u. Ä. an die Gegenseite: im Gruppenanruf an alle, die drin sind. */
+    private fun sendToPeers(s: CallState, signal: CallSignal) {
+        if (s.group) audioTargets.forEach { net.sendCallSignal(it, signal) } else net.sendCallSignal(peerDevice ?: s.peerKey, signal)
+    }
+
     /**
      * Ton und Bild auf [device] verlegen (null = zurück aufs Handy). Die Gegenseite bekommt ein
      * VIDEO_OFF „pausiert“: Danach kommt Bild von einem anderen Encoder mit anderer Zeitbasis.
@@ -448,8 +702,7 @@ class CallManager(
         val s = _state.value ?: return
         if (s.phase == CallPhase.ENDED || s.phase == CallPhase.INCOMING || mediaDevice === device) return
         if (s.video && s.connectedAt != null) {
-            val off = CallSignal(s.callId, CallSignal.VIDEO_OFF, CallSignal.REASON_PAUSED, groupId = s.groupId)
-            if (s.group) audioTargets.forEach { engine.sendCallSignal(it, off) } else engine.sendCallSignal(s.peerKey, off)
+            sendToPeers(s, CallSignal(s.callId, CallSignal.VIDEO_OFF, CallSignal.REASON_PAUSED, groupId = s.groupId))
         }
         cameraAnnounced = null
         // Ein geteilter Bildschirm endet mit dem Gerätewechsel (der Sender wird neu angelegt).
@@ -462,8 +715,8 @@ class CallManager(
             stopRingback()
             stopReconnectTone()
             routeJob?.cancel()
-            router.stop()
-            screenLock.release()
+            platform.stopRouting()
+            platform.proximityLock(false)
             _state.update { it?.copy(device = device.name, screenSharing = false) }
         } else {
             _state.update { it?.copy(device = null, screenSharing = false) }
@@ -474,7 +727,7 @@ class CallManager(
             }
             updateVideo()
         }
-        CallService.start(context)
+        platform.startService()
     }
 
     /** Der Computer mit Ton und Bild ist weg (Verbindung getrennt): weiter auf dem Handy, sofern es darf. */
@@ -482,7 +735,7 @@ class CallManager(
         if (mediaDevice !== device) return
         val s = _state.value ?: return
         if (s.phase == CallPhase.ENDED) return
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (!platform.hasPermission(Manifest.permission.RECORD_AUDIO)) {
             hangUp()
             return
         }
@@ -503,20 +756,21 @@ class CallManager(
         val s = _state.value ?: return false
         if (!s.video || s.phase != CallPhase.CONNECTED || s.videoBlocked) return false
         if (fragments.isEmpty() || fragments.any { it.size <= VideoPackets.HEADER }) return false
-        val sent = if (s.group) sendGroupVideo(fragments) else sendVideo(s.peerKey, fragments)
+        val peer = peerDevice
+        val sent = if (s.group) sendGroupVideo(fragments) else peer != null && sendVideo(peer, fragments)
         if (!sent) device.videoDropped()
         return sent
     }
 
-    /** Signal vom Computer an einen Absender (KEYFRAME, VIDEO_SLOW); im Gruppenanruf an [to]. */
+    /** Signal vom Computer an einen Absender (KEYFRAME, VIDEO_SLOW); im Gruppenanruf an Teilnehmer [to] (Konto). */
     fun deviceSignal(device: CallMediaDevice, type: Int, to: String? = null) {
         if (mediaDevice !== device || (type != CallSignal.KEYFRAME && type != CallSignal.VIDEO_SLOW)) return
         val s = _state.value ?: return
         if (s.connectedAt == null) return
         if (!s.group) {
-            engine.sendCallSignal(s.peerKey, CallSignal(s.callId, type))
-        } else if (to != null && to in audioTargets) {
-            engine.sendCallSignal(to, CallSignal(s.callId, type, groupId = s.groupId))
+            net.sendCallSignal(peerDevice ?: s.peerKey, CallSignal(s.callId, type))
+        } else if (to != null && to in audioAccounts) {
+            sendToAccount(to, CallSignal(s.callId, type, groupId = s.groupId))
         }
     }
 
@@ -532,8 +786,7 @@ class CallManager(
         if (s.connectedAt != null && cameraAnnounced != on) {
             cameraAnnounced = on
             val type = if (on) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF
-            val signal = CallSignal(s.callId, type, CallSignal.REASON_CAMERA_OFF, groupId = s.groupId)
-            if (s.group) audioTargets.forEach { engine.sendCallSignal(it, signal) } else engine.sendCallSignal(s.peerKey, signal)
+            sendToPeers(s, CallSignal(s.callId, type, CallSignal.REASON_CAMERA_OFF, groupId = s.groupId))
         }
     }
 
@@ -544,31 +797,34 @@ class CallManager(
      * mit [video] als Gruppen-Videoanruf (höchstens [MAX_GROUP_VIDEO] Teilnehmer). Liefert eine Fehlermeldung oder null.
      */
     suspend fun startGroupCall(groupId: String, members: Collection<String>? = null, device: CallMediaDevice? = null, video: Boolean = false): String? {
-        if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
-        val conv = repo.getConversation(groupId)
-        if (conv == null || conv.type != ConversationType.GROUP || !conv.active) return Strings.get(R.string.call_error_group_not_member)
-        if (conv.selfKey != null) return Strings.get(R.string.call_error_group_pseudonym)
+        if (_state.value != null) return text(R.string.call_error_already_in_call)
+        if (accountBusy(null)) return text(R.string.call_error_other_device)
+        val conv = dir.getConversation(groupId)
+        if (conv == null || conv.type != ConversationType.GROUP || !conv.active) return text(R.string.call_error_group_not_member)
+        if (conv.selfKey != null) return text(R.string.call_error_group_pseudonym)
         val all = callableMembers(groupId)
         val selected = members?.toSet()?.intersect(all) ?: all
-        if (selected.isEmpty()) return Strings.get(R.string.call_error_group_empty)
-        if (selected.size > MAX_GROUP_CALL - 1) return Strings.get(R.string.call_error_group_too_many, MAX_GROUP_CALL)
-        if (video && selected.size > MAX_GROUP_VIDEO - 1) return Strings.get(R.string.call_error_group_video_too_many, MAX_GROUP_VIDEO)
-        if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
+        if (selected.isEmpty()) return text(R.string.call_error_group_empty)
+        if (selected.size > MAX_GROUP_CALL - 1) return text(R.string.call_error_group_too_many, MAX_GROUP_CALL)
+        if (video && selected.size > MAX_GROUP_VIDEO - 1) return text(R.string.call_error_group_video_too_many, MAX_GROUP_VIDEO)
+        // Zweitgerät: Ältere Mitglieder kennen es nicht – Gruppenanrufe mit ihnen gehen nur vom Hauptgerät.
+        if (net.myDevice != me && selected.any { !capable(it) }) return text(R.string.call_error_group_older_peer)
+        if (_state.value != null) return text(R.string.call_error_already_in_call)
         val callId = UUID.randomUUID().toString()
-        startedAt = System.currentTimeMillis()
+        startedAt = clock()
         resetSequences()
         mediaDevice = device
-        val r = GroupRoster()
+        val r = GroupRoster(clock)
         selected.forEach { r.invite(it) }
         roster = r
         groupMembers = all
-        invitesSent.clear()
-        woken.clear()
+        groupFanOut = fanOutFor(all)
+        resetGroupDevices()
         if (video && device == null) newGroupVideo(callId, groupId)
         _state.value = CallState(
             callId,
-            engine.myKey,
-            conv.title ?: Strings.get(R.string.chat_group),
+            me,
+            conv.title ?: text(R.string.chat_group),
             conv.avatarPath,
             outgoing = true,
             phase = CallPhase.CALLING,
@@ -577,67 +833,76 @@ class CallManager(
             video = video,
             cameraOn = video,
         )
-        voicePlayer.stop()
-        CallService.start(context)
+        platform.stopVoicePlayback()
+        platform.startService()
         startRouting()
         publishGroup()
         sendInvites()
         startGroupLoop()
-        notifier.cancelMissedCall(groupId)
-        Log.i(TAG, "Gruppenanruf ${callId.take(8)} in ${groupId.take(8)} mit ${selected.size} Eingeladenen")
+        platform.cancelMissedCall(groupId)
+        Log.i(TAG, "Gruppenanruf ${callId.take(8)} in ${groupId.take(8)} mit ${selected.size} Eingeladenen" + if (groupFanOut) " (alle Geräte)" else "")
         return null
     }
 
     /** Einem laufenden Gruppenanruf beitreten (siehe [ongoingGroupCalls]). Liefert eine Fehlermeldung oder null. */
     suspend fun joinGroupCall(groupId: String, device: CallMediaDevice? = null): String? {
-        if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
-        val ongoing = _ongoing.value[groupId] ?: return Strings.get(R.string.call_error_group_over)
-        val conv = repo.getConversation(groupId)
-        if (conv == null || conv.type != ConversationType.GROUP || !conv.active) return Strings.get(R.string.call_error_group_not_member)
-        if (conv.selfKey != null) return Strings.get(R.string.call_error_group_pseudonym)
+        if (_state.value != null) return text(R.string.call_error_already_in_call)
+        if (accountBusy(null)) return text(R.string.call_error_other_device)
+        val ongoing = _ongoing.value[groupId] ?: return text(R.string.call_error_group_over)
+        val conv = dir.getConversation(groupId)
+        if (conv == null || conv.type != ConversationType.GROUP || !conv.active) return text(R.string.call_error_group_not_member)
+        if (conv.selfKey != null) return text(R.string.call_error_group_pseudonym)
         val all = callableMembers(groupId)
-        if (_state.value != null) return Strings.get(R.string.call_error_already_in_call)
-        startedAt = System.currentTimeMillis()
+        if (net.myDevice != me && ongoing.participants.any { it != me && !capable(it) }) return text(R.string.call_error_group_older_peer)
+        if (_state.value != null) return text(R.string.call_error_already_in_call)
+        startedAt = clock()
         resetSequences()
         mediaDevice = device
-        val r = GroupRoster()
-        ongoing.participants.filter { it != engine.myKey }.forEach { r.hint(it) }
+        val r = GroupRoster(clock)
+        ongoing.participants.filter { it != me }.forEach { r.hint(it) }
         roster = r
         groupMembers = all
-        invitesSent.clear()
-        woken.clear()
+        groupFanOut = fanOutFor(all)
+        resetGroupDevices()
         _ongoing.update { it - groupId }
         if (ongoing.video && device == null) newGroupVideo(ongoing.callId, groupId)
         _state.value = CallState(
             ongoing.callId,
-            engine.myKey,
-            conv.title ?: Strings.get(R.string.chat_group),
+            me,
+            conv.title ?: text(R.string.chat_group),
             conv.avatarPath,
             outgoing = false,
             phase = CallPhase.CONNECTED,
-            connectedAt = System.currentTimeMillis(),
+            connectedAt = clock(),
             groupId = groupId,
             device = device?.name,
             video = ongoing.video,
             cameraOn = ongoing.video,
         )
-        voicePlayer.stop()
-        CallService.start(context)
+        platform.stopVoicePlayback()
+        platform.startService()
         startRouting()
         sendToGroup(joinSignal(_state.value!!), everyone = true)
         startMedia()
         publishGroup()
         startGroupLoop()
-        notifier.cancelMissedCall(groupId)
+        platform.cancelMissedCall(groupId)
         Log.i(TAG, "Gruppenanruf ${ongoing.callId.take(8)} beigetreten")
         return null
     }
 
+    private fun resetGroupDevices() {
+        invitesSent.clear()
+        woken.clear()
+        groupDevices.clear()
+        invitedDevices.clear()
+    }
+
     private suspend fun callableMembers(groupId: String): Set<String> =
-        repo.members(groupId).filter { !it.anonymous && it.memberKey != engine.myKey }.mapTo(LinkedHashSet()) { it.memberKey }
+        dir.members(groupId).filter { !it.anonymous && it.memberKey != me }.mapTo(LinkedHashSet()) { it.memberKey }
 
     private fun acceptGroup(s: CallState) {
-        _state.update { it?.copy(phase = CallPhase.CONNECTED, connectedAt = System.currentTimeMillis()) }
+        _state.update { it?.copy(phase = CallPhase.CONNECTED, connectedAt = clock()) }
         timeoutJob?.cancel()
         startRouting()
         sendToGroup(joinSignal(s), everyone = true)
@@ -651,14 +916,14 @@ class CallManager(
 
     /**
      * Signal an die Gruppe: an alle, mit denen etwas läuft, und mit [everyone] auch an alle übrigen
-     * erreichbaren Mitglieder (die sehen dann, dass ein Anruf läuft bzw. vorbei ist).
+     * erreichbaren Mitglieder (die sehen dann, dass ein Anruf läuft bzw. vorbei ist) – je Konto an seine Geräte.
      */
     private fun sendToGroup(signal: CallSignal, everyone: Boolean) {
-        val keys = LinkedHashSet<String>()
-        roster?.let { keys += it.watched() }
-        if (everyone) keys += groupMembers.filter { engine.isOnline(it) }
-        keys.remove(engine.myKey)
-        keys.forEach { engine.sendCallSignal(it, signal) }
+        val devices = LinkedHashSet<String>()
+        roster?.let { r -> r.watched().forEach { devices += devicesFor(it) } }
+        if (everyone) groupMembers.forEach { account -> devicesFor(account).filterTo(devices) { net.isOnline(it) } }
+        devices.removeAll { it == net.myDevice || net.accountOf(it) == me }
+        devices.forEach { net.sendCallSignal(it, signal) }
     }
 
     private fun presentSignal(s: CallState) = CallSignal(
@@ -666,34 +931,43 @@ class CallManager(
         CallSignal.PRESENT,
         video = s.video,
         groupId = s.groupId,
-        members = (roster?.audioTargets().orEmpty() + engine.myKey).toList(),
+        members = (roster?.audioTargets().orEmpty() + me).toList(),
         camera = cameraAnnounced == true,
     )
 
     private fun joinSignal(s: CallState) = CallSignal(s.callId, CallSignal.JOIN, video = s.video, groupId = s.groupId, camera = cameraAnnounced == true)
 
-    /** Einladungen an alle, die noch keine haben und jetzt erreichbar sind; wer nicht verbunden ist, wird geweckt. */
+    /**
+     * Einladungen an alle, die noch keine haben und jetzt erreichbar sind; wer nicht verbunden ist, wird geweckt. Je Konto
+     * an jedes passende Gerät ([candidates]).
+     */
     private fun sendInvites() {
         val s = _state.value ?: return
         val r = roster ?: return
         if (!s.outgoing || !inGroupCall(s)) return
         val joined = r.audioTargets()
         val pending = r.states().filterValues { it == PeerState.INVITED || it == PeerState.RINGING }.keys
-        for (key in pending) {
-            if (key in invitesSent) continue
-            if (engine.isOnline(key)) {
-                val invite = CallSignal(
-                    s.callId,
-                    CallSignal.INVITE,
-                    video = s.video,
-                    groupId = s.groupId,
-                    members = (joined + engine.myKey).toList(),
-                    invited = (pending - key).toList(),
-                )
-                if (engine.sendCallSignal(key, invite)) invitesSent += key
-            } else if (key !in woken && push.canWake(key)) {
-                woken += key
-                scope.launch { push.wakeNow(key) }
+        for (account in pending) {
+            for (device in candidates(account)) {
+                if (device in invitesSent) continue
+                if (net.isOnline(device)) {
+                    if (device != account && !supportsDeviceCalls(device)) continue
+                    val invite = CallSignal(
+                        s.callId,
+                        CallSignal.INVITE,
+                        video = s.video,
+                        groupId = s.groupId,
+                        members = (joined + me).toList(),
+                        invited = (pending - account).toList(),
+                    )
+                    if (net.sendCallSignal(device, invite)) {
+                        invitesSent += device
+                        invitedDevices.getOrPut(account) { LinkedHashSet() } += device
+                    }
+                } else if (device !in woken && net.canWake(device)) {
+                    woken += device
+                    scope.launch { net.wakeNow(device) }
+                }
             }
         }
     }
@@ -712,8 +986,8 @@ class CallManager(
                 sendInvites()
                 if (inGroupCall(s) && ++ticks % HEARTBEAT_TICKS == 0) {
                     val present = presentSignal(s)
-                    groupMembers.filter { r.state(it) != PeerState.JOINED && r.state(it) != PeerState.RECONNECTING && engine.isOnline(it) }
-                        .forEach { engine.sendCallSignal(it, present) }
+                    groupMembers.filter { r.state(it) != PeerState.JOINED && r.state(it) != PeerState.RECONNECTING }
+                        .forEach { account -> devicesFor(account).filter { net.isOnline(it) }.forEach { net.sendCallSignal(it, present) } }
                 }
                 checkGroupEnd()
             }
@@ -727,10 +1001,11 @@ class CallManager(
         if (!s.group || s.phase == CallPhase.ENDED) return
         val targets = if (inGroupCall(s)) r.audioTargets() else emptySet()
         // Wer gegangen ist, braucht keinen Jitterpuffer und keinen Decoder mehr.
-        (audioTargets - targets).forEach { audio?.removeStream(it) }
-        audioTargets = targets
+        (audioAccounts - targets).forEach { audio?.removeStream(it) }
+        audioAccounts = targets
+        audioTargets = targets.flatMapTo(LinkedHashSet()) { groupDevices[it]?.takeIf { d -> d.isNotEmpty() } ?: setOf(it) }
         if (s.video && videoSender != null) {
-            targets.forEach { key -> addReceiver(key) { type -> engine.sendCallSignal(key, CallSignal(s.callId, type, groupId = s.groupId)) } }
+            targets.forEach { key -> addReceiver(key) { type -> sendToAccount(key, CallSignal(s.callId, type, groupId = s.groupId)) } }
             (receivers.keys - targets).forEach { removeReceiver(it) }
         }
         val missingNames = r.keys.filter { it !in names }
@@ -748,7 +1023,7 @@ class CallManager(
             if (r.anyActive()) {
                 // Der Erste hat angenommen: Jetzt läuft das Gespräch.
                 phase = CallPhase.CONNECTED
-                connectedAt = System.currentTimeMillis()
+                connectedAt = clock()
             } else if (participants.any { it.state == PeerState.RINGING }) {
                 phase = CallPhase.RINGING
             }
@@ -774,14 +1049,14 @@ class CallManager(
         } else {
             stopReconnectTone()
         }
-        engine.setCallPeers(callPeersOf(_state.value))
+        net.setCallPeers(callPeersOf(_state.value))
     }
 
     private suspend fun fillNames(groupId: String, keys: List<String>) {
-        val members = repo.members(groupId).associateBy { it.memberKey }
+        val members = dir.members(groupId).associateBy { it.memberKey }
         for (key in keys) {
-            val contact = repo.getContact(key)
-            val name = contact?.displayName() ?: members[key]?.name?.takeIf { it.isNotBlank() } ?: repo.displayName(key)
+            val contact = dir.getContact(key)
+            val name = contact?.displayName() ?: members[key]?.name?.takeIf { it.isNotBlank() } ?: dir.displayName(key)
             names[key] = name to contact?.avatarPath
         }
         publishGroup()
@@ -794,134 +1069,157 @@ class CallManager(
         if (!s.group || s.phase == CallPhase.ENDED) return
         if (s.phase == CallPhase.INCOMING) {
             // Alle, die drin waren, sind weg: Es klingelt nicht mehr.
-            if (!r.anyActive() && r.states().values.none { it == PeerState.CONNECTING }) finish(CallStatus.MISSED, Strings.get(R.string.call_end_missed))
+            if (!r.anyActive() && r.states().values.none { it == PeerState.CONNECTING }) finish(CallStatus.MISSED, text(R.string.call_end_missed))
             return
         }
         if (r.anyActive() || r.anyPending()) return
         when {
-            s.connectedAt == null -> finish(CallStatus.MISSED, Strings.get(R.string.call_end_nobody_answered))
-            r.states().values.any { it == PeerState.LEFT } -> finish(CallStatus.COMPLETED, Strings.get(R.string.call_end_everyone_left))
-            else -> finish(CallStatus.COMPLETED, Strings.get(R.string.call_error_group_over))
+            s.connectedAt == null -> finish(CallStatus.MISSED, text(R.string.call_end_nobody_answered))
+            r.states().values.any { it == PeerState.LEFT } -> finish(CallStatus.COMPLETED, text(R.string.call_end_everyone_left))
+            else -> finish(CallStatus.COMPLETED, text(R.string.call_error_group_over))
         }
     }
 
-    private suspend fun handleGroupSignal(peerKey: String, signal: CallSignal) {
+    private suspend fun handleGroupSignal(device: String, signal: CallSignal) {
         val groupId = signal.groupId ?: return
+        // Teilnehmer sind Konten: Signale eines Zweitgeräts gelten für sein Konto.
+        val account = if (signal.type in ARRIVAL_TYPES) accountFor(device) else net.accountOf(device)
+        // Eigene Geräte nehmen nie gemeinsam an einem Gruppenanruf teil – sie verständigen sich über DEVICE_STATE.
+        if (account == me) return
         val s = _state.value
         val mine = s != null && s.callId == signal.callId && s.groupId == groupId && s.phase != CallPhase.ENDED
         // Nur von Mitgliedern; die des laufenden Anrufs sind bekannt, sonst nachsehen.
-        val member = if (mine) peerKey in groupMembers else peerKey in callableMembers(groupId)
+        val member = if (mine) account in groupMembers else account in callableMembers(groupId)
         if (!member) {
-            Log.w(TAG, "Gruppenanruf-Signal von Nicht-Mitglied ${peerKey.take(8)} ignoriert")
+            Log.w(TAG, "Gruppenanruf-Signal von Nicht-Mitglied ${device.take(8)} ignoriert")
             return
         }
         when (signal.type) {
             CallSignal.INVITE -> {
-                noteOngoing(groupId, signal.callId, signal.members.orEmpty() + peerKey, signal.video)
+                noteOngoing(groupId, signal.callId, signal.members.orEmpty() + account, signal.video)
                 when {
                     mine -> if (s!!.phase == CallPhase.INCOMING) {
-                        engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
+                        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
                     } else {
-                        roster?.joined(peerKey)
-                        engine.sendCallSignal(peerKey, presentSignal(s))
+                        joinedFrom(account, device)
+                        net.sendCallSignal(device, presentSignal(s))
                         publishGroup()
                     }
                     signal.callId in leftGroupCalls ->
-                        engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.LEAVE, groupId = groupId))
+                        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.LEAVE, groupId = groupId))
                     signal.callId in ended -> if (ended[signal.callId] == CallStatus.DECLINED) {
-                        engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = groupId))
+                        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = groupId))
                     }
-                    s != null -> {
-                        engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY, groupId = groupId))
-                        logMissedGroup(peerKey, groupId, signal.callId)
+                    // Ein anderes eigenes Gerät ist schon drin – hier nicht klingeln.
+                    ownDeviceIn(signal.callId) -> Unit
+                    s != null || accountBusy(signal.callId) -> {
+                        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY, groupId = groupId))
+                        logMissedGroup(account, groupId, signal.callId)
                     }
-                    else -> ringGroup(peerKey, groupId, signal)
+                    else -> ringGroup(device, account, groupId, signal)
                 }
             }
             CallSignal.RINGING -> if (mine) {
-                roster?.ringing(peerKey)
+                roster?.ringing(account)
                 publishGroup()
             }
             CallSignal.JOIN -> {
-                noteOngoing(groupId, signal.callId, setOf(peerKey), signal.video)
+                noteOngoing(groupId, signal.callId, setOf(account), signal.video)
                 if (mine) {
-                    cameras[peerKey] = signal.camera
-                    roster?.joined(peerKey)
-                    if (inGroupCall(s!!)) engine.sendCallSignal(peerKey, presentSignal(s))
+                    cameras[account] = signal.camera
+                    joinedFrom(account, device)
+                    silenceOthers(account, device, CallSignal.REASON_ELSEWHERE)
+                    if (inGroupCall(s!!)) net.sendCallSignal(device, presentSignal(s))
                     publishGroup()
                 }
             }
             CallSignal.PRESENT -> {
-                noteOngoing(groupId, signal.callId, signal.members.orEmpty() + peerKey, signal.video)
+                noteOngoing(groupId, signal.callId, signal.members.orEmpty() + account, signal.video)
                 if (mine) {
                     val r = roster ?: return
-                    cameras[peerKey] = signal.camera
-                    r.joined(peerKey)
-                    signal.members?.filter { it != engine.myKey && it != peerKey }?.forEach { r.hint(it) }
+                    cameras[account] = signal.camera
+                    joinedFrom(account, device)
+                    silenceOthers(account, device, CallSignal.REASON_ELSEWHERE)
+                    signal.members?.filter { it != me && it != account }?.forEach { r.hint(it) }
                     publishGroup()
                 } else if (signal.callId in leftGroupCalls) {
                     // Ich war drin und bin gegangen – das LEAVE ging wohl verloren.
-                    engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.LEAVE, groupId = groupId))
+                    net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.LEAVE, groupId = groupId))
                 }
             }
             CallSignal.LEAVE -> {
-                forgetOngoing(groupId, signal.callId, peerKey)
+                // Ein Konto ist erst draußen, wenn keins seiner Geräte mehr drin ist.
+                val gone = !mine || leftFrom(account, device)
+                if (gone) forgetOngoing(groupId, signal.callId, account)
                 if (mine) {
-                    roster?.left(peerKey)
+                    if (gone) roster?.left(account)
                     publishGroup()
                     checkGroupEnd()
                 }
             }
             CallSignal.REJECT -> if (mine) {
-                roster?.rejected(peerKey, busy = signal.reason == CallSignal.REASON_BUSY)
+                if (groupDevices[account].isNullOrEmpty()) {
+                    val busy = signal.reason == CallSignal.REASON_BUSY
+                    roster?.rejected(account, busy = busy)
+                    // Abgelehnt bzw. besetzt gilt fürs ganze Konto: Seine anderen Geräte verstummen.
+                    silenceOthers(account, device, if (busy) CallSignal.REASON_BUSY else CallSignal.REASON_DECLINED_ELSEWHERE)
+                }
                 publishGroup()
                 checkGroupEnd()
+            }
+            // Mehrgeräte: Wer einlädt, sagt den übrigen Geräten eines Kontos, dass eins geantwortet hat.
+            CallSignal.END -> if (mine && s!!.phase == CallPhase.INCOMING) {
+                when (signal.reason) {
+                    CallSignal.REASON_ELSEWHERE -> finishElsewhere(s)
+                    CallSignal.REASON_DECLINED_ELSEWHERE -> finish(CallStatus.DECLINED, text(R.string.call_end_declined_elsewhere))
+                    CallSignal.REASON_BUSY -> finish(CallStatus.MISSED, text(R.string.call_end_busy_elsewhere))
+                }
             }
             // Gruppen-Videoanruf: Kamera eines Teilnehmers an/aus, Schlüsselbild bzw. weniger Bitrate für mein Bild.
             CallSignal.VIDEO_ON, CallSignal.VIDEO_OFF -> if (mine && s!!.video) {
                 val on = signal.type == CallSignal.VIDEO_ON
-                cameras[peerKey] = on
-                if (!on) receivers[peerKey]?.remoteStopped()
+                cameras[account] = on
+                if (!on) receivers[account]?.remoteStopped()
                 publishGroup()
             }
             CallSignal.KEYFRAME -> if (mine) requestKeyframe()
             CallSignal.VIDEO_SLOW -> if (mine) {
-                val device = mediaDevice
-                if (device != null) device.slow() else videoSender?.onRemoteSlow()
+                val media = mediaDevice
+                if (media != null) media.slow() else videoSender?.onRemoteSlow()
             }
         }
     }
 
-    private suspend fun ringGroup(peerKey: String, groupId: String, signal: CallSignal) {
-        val conv = repo.getConversation(groupId)
+    private suspend fun ringGroup(device: String, account: String, groupId: String, signal: CallSignal) {
+        val conv = dir.getConversation(groupId)
         if (conv == null || conv.type != ConversationType.GROUP || !conv.active || conv.selfKey != null) return
-        val contact = repo.getContact(peerKey)
+        val contact = dir.getContact(account)
         if (contact?.blocked == true) {
-            engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = groupId))
+            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED, groupId = groupId))
             return
         }
-        val members = repo.members(groupId)
-        val inviter = contact?.displayName() ?: members.firstOrNull { it.memberKey == peerKey }?.name?.takeIf { it.isNotBlank() }
-            ?: repo.displayName(peerKey)
+        val members = dir.members(groupId)
+        val inviter = contact?.displayName() ?: members.firstOrNull { it.memberKey == account }?.name?.takeIf { it.isNotBlank() }
+            ?: dir.displayName(account)
         // Während der Abfragen kann ein anderer Anruf begonnen haben.
-        if (_state.value != null) return
-        startedAt = System.currentTimeMillis()
+        if (_state.value != null || ownDeviceIn(signal.callId)) return
+        startedAt = clock()
         resetSequences()
         mediaDevice = null
-        val r = GroupRoster()
-        signal.members?.filter { it != engine.myKey }?.forEach { r.hint(it) }
-        signal.invited?.filter { it != engine.myKey }?.forEach { r.invite(it) }
-        r.joined(peerKey)
+        val r = GroupRoster(clock)
+        signal.members?.filter { it != me }?.forEach { r.hint(it) }
+        signal.invited?.filter { it != me }?.forEach { r.invite(it) }
         roster = r
-        groupMembers = members.filter { !it.anonymous && it.memberKey != engine.myKey }.mapTo(LinkedHashSet()) { it.memberKey }
-        invitesSent.clear()
-        woken.clear()
-        val title = conv.title ?: Strings.get(R.string.chat_group)
+        resetGroupDevices()
+        joinedFrom(account, device)
+        groupMembers = members.filter { !it.anonymous && it.memberKey != me }.mapTo(LinkedHashSet()) { it.memberKey }
+        groupFanOut = fanOutFor(groupMembers)
+        val title = conv.title ?: text(R.string.chat_group)
         cameras.clear()
-        if (signal.video) cameras[peerKey] = true
+        if (signal.video) cameras[account] = true
         _state.value = CallState(
             callId = signal.callId,
-            peerKey = peerKey,
+            peerKey = account,
             name = title,
             avatarPath = conv.avatarPath,
             outgoing = false,
@@ -932,23 +1230,25 @@ class CallManager(
             cameraOn = signal.video,
         )
         publishGroup()
-        engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
-        val text = Strings.get(if (signal.video) R.string.notif_incoming_group_video_call else R.string.notif_incoming_group_call, inviter)
-        notifier.showIncomingCall(signal.callId, title, conv.avatarPath, signal.video, text)
+        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
+        val text = text(if (signal.video) R.string.notif_incoming_group_video_call else R.string.notif_incoming_group_call, inviter)
+        platform.showIncomingCall(signal.callId, title, conv.avatarPath, signal.video, text)
         timeoutJob = scope.launch {
             delay(RING_TIMEOUT_MS + 2000)
-            if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, Strings.get(R.string.call_end_missed))
+            if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, text(R.string.call_end_missed))
         }
         startGroupLoop()
-        Log.i(TAG, "Gruppenanruf ${signal.callId.take(8)} von ${peerKey.take(8)} in ${groupId.take(8)}")
+        Log.i(TAG, "Gruppenanruf ${signal.callId.take(8)} von ${account.take(8)} in ${groupId.take(8)}")
     }
 
     private fun noteOngoing(groupId: String, callId: String, keys: Collection<String>, video: Boolean) {
         if (_state.value?.callId == callId) return
-        val now = System.currentTimeMillis()
+        // Ein eigenes Gerät ist drin: kein „Beitreten“ hier.
+        if (ownDeviceIn(callId)) return
+        val now = clock()
         _ongoing.update { map ->
             val old = map[groupId]?.takeIf { it.callId == callId }
-            map + (groupId to OngoingGroupCall(callId, groupId, (old?.participants.orEmpty() + keys) - engine.myKey, now, video || old?.video == true))
+            map + (groupId to OngoingGroupCall(callId, groupId, (old?.participants.orEmpty() + keys) - me, now, video || old?.video == true))
         }
     }
 
@@ -968,24 +1268,28 @@ class CallManager(
 
     override fun onCallAudio(peerKey: String, data: ByteArray) {
         val s = _state.value ?: return
-        if (s.group) {
+        val key = if (s.group) {
             if (peerKey !in audioTargets) return
-        } else if (s.peerKey != peerKey) {
-            return
+            net.accountOf(peerKey)
+        } else {
+            if (peerKey != peerDevice) return
+            s.peerKey
         }
         val device = mediaDevice
-        if (device != null) device.audio(peerKey, data) else audio?.receive(peerKey, data)
+        if (device != null) device.audio(key, data) else audio?.receive(key, data)
     }
 
     override fun onCallVideo(peerKey: String, data: ByteArray) {
         val s = _state.value ?: return
-        if (s.group) {
+        val key = if (s.group) {
             if (!s.video || peerKey !in audioTargets) return
-        } else if (s.peerKey != peerKey) {
-            return
+            net.accountOf(peerKey)
+        } else {
+            if (peerKey != peerDevice) return
+            s.peerKey
         }
         val device = mediaDevice
-        if (device != null) device.video(peerKey, data) else receivers[peerKey]?.receive(data)
+        if (device != null) device.video(key, data) else receivers[key]?.receive(data)
     }
 
     /**
@@ -994,23 +1298,28 @@ class CallManager(
      */
     override fun onPeerLinkChanged(peerKey: String, connected: Boolean) {
         scope.launch {
+            if (isOwnDevice(peerKey)) onOwnLinkChanged(peerKey)
             val s = _state.value ?: return@launch
             if (s.phase == CallPhase.ENDED) return@launch
             if (s.group) {
                 onGroupLinkChanged(s, peerKey)
                 return@launch
             }
-            if (s.peerKey != peerKey) return@launch
+            if (s.outgoing && peerDevice == null) {
+                onOfferLinkChanged(s, peerKey)
+                return@launch
+            }
+            if (peerDevice != peerKey) return@launch
             // Meldungen können sich überholen: Es zählt, wie es jetzt ist.
-            if (engine.isOnline(peerKey)) {
-                if (reconnectJob != null) Log.i(TAG, "Anruf wieder verbunden über ${engine.transportTo(peerKey)?.label}")
+            if (net.isOnline(peerKey)) {
+                if (reconnectJob != null) Log.i(TAG, "Anruf wieder verbunden über ${net.transportTo(peerKey)?.name}")
                 reconnectJob?.cancel()
                 reconnectJob = null
                 stopReconnectTone()
                 _state.update {
                     it?.copy(
                         phase = if (it.phase == CallPhase.RECONNECTING) CallPhase.CONNECTED else it.phase,
-                        transport = engine.transportTo(peerKey),
+                        transport = net.transportTo(peerKey),
                     )
                 }
                 if (connected) resync()
@@ -1025,30 +1334,65 @@ class CallManager(
                 delay(RECONNECT_TONE_AFTER_MS)
                 startReconnectTone()
                 delay(RECONNECT_GRACE_MS - RECONNECT_TONE_AFTER_MS)
-                if (!engine.isOnline(peerKey)) {
+                if (!net.isOnline(peerKey)) {
                     val connectedBefore = _state.value?.connectedAt != null
-                    finish(if (connectedBefore) CallStatus.COMPLETED else CallStatus.FAILED, Strings.get(R.string.call_end_connection_lost))
+                    finish(if (connectedBefore) CallStatus.COMPLETED else CallStatus.FAILED, text(R.string.call_end_connection_lost))
                 }
             }
         }
     }
 
-    /** Gruppenanruf: Verbindung zu einem Teilnehmer weg bzw. (wieder) da. */
-    private fun onGroupLinkChanged(s: CallState, peerKey: String) {
+    /**
+     * Ausgehend, bevor jemand angenommen hat: Ein Gerät des angerufenen Kontos ist (wieder) verbunden – es klingelt dort
+     * (auch geweckte), bzw. Signale, die mit der alten Verbindung verloren gingen, kommen nach. Sind alle angeklingelten
+     * Geräte weg, endet der Anruf nach der Frist.
+     */
+    private fun onOfferLinkChanged(s: CallState, device: String) {
+        if (net.isOnline(device)) {
+            if (device in offered) {
+                val signal = if (s.phase == CallPhase.CALLING) {
+                    CallSignal(s.callId, CallSignal.OFFER, video = s.video)
+                } else {
+                    CallSignal(s.callId, CallSignal.RESUME, CallSignal.STATE_WAITING, video = s.video)
+                }
+                net.sendCallSignal(device, signal)
+            } else if (net.accountOf(device) == s.peerKey && (device == s.peerKey || supportsDeviceCalls(device))) {
+                offerTo(s.callId, device)
+            }
+            if (offered.any { net.isOnline(it) }) {
+                reconnectJob?.cancel()
+                reconnectJob = null
+            }
+            return
+        }
+        if (device !in offered || offered.any { net.isOnline(it) } || reconnectJob?.isActive == true) return
+        Log.i(TAG, "Verbindung zu den angerufenen Geräten weg – suche neuen Weg")
+        reconnectJob = scope.launch {
+            delay(RECONNECT_GRACE_MS)
+            if (peerDevice == null && offered.none { net.isOnline(it) }) finish(CallStatus.FAILED, text(R.string.call_end_connection_lost))
+        }
+    }
+
+    /** Gruppenanruf: Verbindung zu einem Gerät eines Teilnehmers weg bzw. (wieder) da. */
+    private fun onGroupLinkChanged(s: CallState, device: String) {
         val r = roster ?: return
-        if (peerKey !in r.keys) return
-        if (!engine.isOnline(peerKey)) {
-            r.linkLost(peerKey)
+        val account = net.accountOf(device)
+        if (account !in r.keys) return
+        val inCall = groupDevices[account].orEmpty()
+        // Ein anderes Gerät dieses Kontos ist im Anruf – das hier spielt keine Rolle.
+        if (inCall.isNotEmpty() && device !in inCall) return
+        if (!net.isOnline(device)) {
+            if (inCall.none { net.isOnline(it) }) r.linkLost(account)
             publishGroup()
             return
         }
-        val before = r.state(peerKey)
-        r.linkBack(peerKey)
+        val before = r.state(account)
+        r.linkBack(account)
         // Neue Verbindung: Signale nachholen, die mit der alten verloren gingen.
         when {
             inGroupCall(s) && (before == PeerState.JOINED || before == PeerState.RECONNECTING || before == PeerState.CONNECTING) ->
-                engine.sendCallSignal(peerKey, presentSignal(s))
-            before == PeerState.INVITED || before == PeerState.RINGING -> invitesSent -= peerKey
+                net.sendCallSignal(device, presentSignal(s))
+            before == PeerState.INVITED || before == PeerState.RINGING -> invitesSent -= device
         }
         publishGroup()
         sendInvites()
@@ -1060,65 +1404,62 @@ class CallManager(
      */
     private fun resync() {
         val s = _state.value ?: return
-        when {
-            s.phase == CallPhase.ENDED -> Unit
-            s.outgoing && s.phase == CallPhase.CALLING -> {
-                if (offered) engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.OFFER, video = s.video))
-            }
-            else -> {
-                val state = if (s.connectedAt != null) CallSignal.STATE_CONNECTED else CallSignal.STATE_WAITING
-                engine.sendCallSignal(s.peerKey, CallSignal(s.callId, CallSignal.RESUME, state, video = s.video))
-                if (s.connectedAt != null) {
-                    // Kamera-Stand neu melden und gleich ein Schlüsselbild – was unterwegs war, ist verloren.
-                    cameraAnnounced = null
-                    videoSender?.onNewPath()
-                    mediaDevice?.keyframe()
-                    updateVideo()
-                }
-            }
+        val device = peerDevice ?: return
+        if (s.phase == CallPhase.ENDED) return
+        val state = if (s.connectedAt != null) CallSignal.STATE_CONNECTED else CallSignal.STATE_WAITING
+        net.sendCallSignal(device, CallSignal(s.callId, CallSignal.RESUME, state, video = s.video))
+        if (s.connectedAt != null) {
+            // Kamera-Stand neu melden und gleich ein Schlüsselbild – was unterwegs war, ist verloren.
+            cameraAnnounced = null
+            videoSender?.onNewPath()
+            mediaDevice?.keyframe()
+            updateVideo()
         }
     }
 
-    private fun onResume(peerKey: String, signal: CallSignal) {
+    private fun onResume(device: String, signal: CallSignal) {
         val s = _state.value
-        if (s == null || s.callId != signal.callId || s.peerKey != peerKey || s.phase == CallPhase.ENDED) {
-            replyEnded(peerKey, signal.callId)
+        // Ein anderes Gerät des Kontos hat längst angenommen.
+        if (s != null && s.callId == signal.callId && s.outgoing && peerDevice != null && device != peerDevice && s.phase != CallPhase.ENDED) {
+            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.END, CallSignal.REASON_ELSEWHERE))
+            return
+        }
+        if (s == null || s.callId != signal.callId || !fromPeer(device) || s.phase == CallPhase.ENDED) {
+            replyEnded(device, signal.callId)
             return
         }
         val remoteConnected = signal.reason == CallSignal.STATE_CONNECTED
         when {
             // Das ACCEPT der Gegenseite ging verloren – sie hat längst angenommen.
-            s.outgoing && s.connectedAt == null && remoteConnected -> onAccepted(s, signal.video)
+            s.outgoing && s.connectedAt == null && remoteConnected -> {
+                if (peerDevice == null) answeredBy(device, s)
+                onAccepted(s, signal.video)
+            }
             s.outgoing && s.phase == CallPhase.CALLING -> {
                 _state.update { it?.copy(phase = CallPhase.RINGING) }
                 startRingback()
             }
             // Unser ACCEPT ging verloren: noch einmal.
             !s.outgoing && s.connectedAt != null && !remoteConnected ->
-                engine.sendCallSignal(peerKey, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
+                net.sendCallSignal(device, CallSignal(s.callId, CallSignal.ACCEPT, video = s.video))
             s.connectedAt != null -> requestKeyframe()
         }
     }
 
     /** Zu diesem Anruf kam noch etwas, obwohl er hier vorbei ist: Gegenseite soll auch auflegen. */
-    private fun replyEnded(peerKey: String, callId: String) {
+    private fun replyEnded(device: String, callId: String) {
         Log.i(TAG, "Anruf ${callId.take(8)} ist hier schon beendet – Gegenseite legt auch auf")
         val declined = ended[callId] == CallStatus.DECLINED
         val reply = if (declined) CallSignal(callId, CallSignal.REJECT, CallSignal.REASON_DECLINED) else CallSignal(callId, CallSignal.END)
-        engine.sendCallSignal(peerKey, reply)
+        net.sendCallSignal(device, reply)
     }
 
     private fun startReconnectTone() {
         if (_state.value?.phase != CallPhase.RECONNECTING || reconnectTone?.isActive == true || mediaDevice != null) return
         reconnectTone = scope.launch {
-            val tone = runCatching { ToneGenerator(AudioManager.STREAM_VOICE_CALL, 40) }.getOrNull() ?: return@launch
-            try {
-                while (_state.value?.phase == CallPhase.RECONNECTING) {
-                    tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 300)
-                    delay(RECONNECT_TONE_INTERVAL_MS)
-                }
-            } finally {
-                tone.release()
+            while (_state.value?.phase == CallPhase.RECONNECTING) {
+                platform.reconnectBeep()
+                delay(RECONNECT_TONE_INTERVAL_MS)
             }
         }
     }
@@ -1129,95 +1470,140 @@ class CallManager(
     }
 
     private suspend fun handleSignal(peerKey: String, signal: CallSignal) {
+        if (signal.type == CallSignal.DEVICE_STATE) {
+            onDeviceState(peerKey, signal)
+            return
+        }
         if (signal.groupId != null || signal.type in GROUP_TYPES) {
             handleGroupSignal(peerKey, signal)
             return
         }
         val s = _state.value
         when (signal.type) {
-            CallSignal.OFFER -> {
-                // Nach einer Unterbrechung erneut angeboten, hier aber schon vorbei (z. B. abgelehnt).
-                if (signal.callId in ended || (s != null && s.callId == signal.callId && s.phase == CallPhase.ENDED)) {
-                    replyEnded(peerKey, signal.callId)
-                    return
-                }
-                if (s != null) {
-                    if (s.callId != signal.callId) {
-                        engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY))
-                        // Der Anruf zählt trotzdem als verpasst.
-                        logMissed(peerKey, signal.callId, signal.video)
-                    }
-                    return
-                }
-                val contact = repo.getContact(peerKey)
-                if (contact?.blocked == true) {
-                    engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
-                    return
-                }
-                // Datenschutz → „Unbekannte Anrufer stummschalten": kein Klingeln, nur ein Eintrag in der Anrufliste.
-                if (settings.settings.value.silenceUnknownCallers && contact?.saved != true) {
-                    engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
-                    logMissed(peerKey, signal.callId, signal.video)
-                    return
-                }
-                if (_state.value != null) return
-                startedAt = System.currentTimeMillis()
-                resetSequences()
-                mediaDevice = null
-                val name = contact?.displayName() ?: repo.displayName(peerKey)
-                if (signal.video) newVideo(peerKey, signal.callId)
-                _state.value = CallState(
-                    callId = signal.callId,
-                    peerKey = peerKey,
-                    name = name,
-                    avatarPath = contact?.avatarPath,
-                    outgoing = false,
-                    phase = CallPhase.INCOMING,
-                    transport = engine.transportTo(peerKey),
-                    video = signal.video,
-                    cameraOn = signal.video,
-                    remoteCameraOn = signal.video,
-                )
-                engine.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.RINGING))
-                notifier.showIncomingCall(signal.callId, name, contact?.avatarPath, signal.video)
-                timeoutJob = scope.launch {
-                    delay(RING_TIMEOUT_MS + 2000)
-                    if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, Strings.get(R.string.call_end_missed))
-                }
-            }
-            CallSignal.RINGING -> if (s != null && s.callId == signal.callId && s.phase == CallPhase.CALLING) {
+            CallSignal.OFFER -> onOffer(peerKey, signal, s)
+            CallSignal.RINGING -> if (s != null && s.callId == signal.callId && s.phase == CallPhase.CALLING && fromPeer(peerKey)) {
                 _state.update { it?.copy(phase = CallPhase.RINGING) }
                 startRingback()
             }
-            CallSignal.ACCEPT -> if (s != null && s.callId == signal.callId && s.outgoing && s.connectedAt == null) {
-                // Angenommen, als hier schon aufgelegt war: Die Gegenseite soll nicht allein weitertelefonieren.
-                if (s.phase == CallPhase.ENDED) replyEnded(peerKey, signal.callId) else onAccepted(s, signal.video)
-            }
-            CallSignal.REJECT -> if (s != null && s.callId == signal.callId) {
-                val busy = signal.reason == CallSignal.REASON_BUSY
-                finish(CallStatus.DECLINED, Strings.get(if (busy) R.string.call_end_busy else R.string.call_end_declined))
-            }
-            CallSignal.END -> if (s != null && s.callId == signal.callId) {
-                val status = when {
-                    s.connectedAt != null -> CallStatus.COMPLETED
-                    else -> CallStatus.MISSED
+            CallSignal.ACCEPT -> if (s != null && s.callId == signal.callId && s.outgoing) {
+                when {
+                    // Angenommen, als hier schon aufgelegt war: Die Gegenseite soll nicht allein weitertelefonieren.
+                    s.phase == CallPhase.ENDED -> if (s.connectedAt == null || peerKey != peerDevice) replyEnded(peerKey, signal.callId)
+                    // Mehrgeräte: Ein anderes Gerät des Kontos war schneller.
+                    peerDevice != null && peerKey != peerDevice ->
+                        net.sendCallSignal(peerKey, CallSignal(signal.callId, CallSignal.END, CallSignal.REASON_ELSEWHERE))
+                    s.connectedAt != null -> Unit
+                    peerDevice == null && peerKey !in offered -> Unit
+                    else -> {
+                        if (peerDevice == null) answeredBy(peerKey, s)
+                        onAccepted(s, signal.video)
+                    }
                 }
-                finish(status, Strings.get(R.string.call_ended))
             }
-            CallSignal.VIDEO_ON -> if (s != null && s.callId == signal.callId && s.video) {
+            CallSignal.REJECT -> if (s != null && s.callId == signal.callId && fromPeer(peerKey)) {
+                val busy = signal.reason == CallSignal.REASON_BUSY
+                // Mehrgeräte: Ablehnen auf einem Gerät beendet den Anruf überall; besetzt ist dann das ganze Konto.
+                if (s.outgoing && peerDevice == null) endOffers(peerKey, if (busy) CallSignal.REASON_BUSY else CallSignal.REASON_DECLINED_ELSEWHERE)
+                finish(CallStatus.DECLINED, text(if (busy) R.string.call_end_busy else R.string.call_end_declined))
+            }
+            CallSignal.END -> if (s != null && s.callId == signal.callId && fromPeer(peerKey)) onEnd(peerKey, signal, s)
+            CallSignal.VIDEO_ON -> if (s != null && s.callId == signal.callId && s.video && fromPeer(peerKey)) {
                 _state.update { it?.copy(remoteCameraOn = true, remotePaused = false) }
             }
-            CallSignal.VIDEO_OFF -> if (s != null && s.callId == signal.callId && s.video) {
-                receivers[peerKey]?.remoteStopped()
+            CallSignal.VIDEO_OFF -> if (s != null && s.callId == signal.callId && s.video && fromPeer(peerKey)) {
+                receivers[s.peerKey]?.remoteStopped()
                 _state.update { it?.copy(remoteCameraOn = false, remotePaused = signal.reason == CallSignal.REASON_PAUSED) }
             }
-            CallSignal.KEYFRAME -> if (s != null && s.callId == signal.callId) requestKeyframe()
-            CallSignal.VIDEO_SLOW -> if (s != null && s.callId == signal.callId) {
+            CallSignal.KEYFRAME -> if (s != null && s.callId == signal.callId && fromPeer(peerKey)) requestKeyframe()
+            CallSignal.VIDEO_SLOW -> if (s != null && s.callId == signal.callId && fromPeer(peerKey)) {
                 val device = mediaDevice
                 if (device != null) device.slow() else videoSender?.onRemoteSlow()
             }
             CallSignal.RESUME -> onResume(peerKey, signal)
         }
+    }
+
+    /** Eingehender 1:1-Anruf von Gerät [device]. */
+    private suspend fun onOffer(device: String, signal: CallSignal, s: CallState?) {
+        // Nach einer Unterbrechung erneut angeboten, hier aber schon vorbei (z. B. abgelehnt).
+        if (signal.callId in ended || (s != null && s.callId == signal.callId && s.phase == CallPhase.ENDED)) {
+            replyEnded(device, signal.callId)
+            return
+        }
+        if (s != null) {
+            if (s.callId != signal.callId) {
+                net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY))
+                // Der Anruf zählt trotzdem als verpasst.
+                logMissed(accountFor(device), signal.callId, signal.video)
+            }
+            return
+        }
+        // Mehrgeräte: Ein anderes eigenes Gerät hat diesen Anruf schon angenommen – hier nicht mehr klingeln.
+        if (ownDeviceIn(signal.callId)) return
+        val account = accountFor(device)
+        // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
+        if (accountBusy(signal.callId)) {
+            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_BUSY))
+            logMissed(account, signal.callId, signal.video)
+            return
+        }
+        val contact = dir.getContact(account)
+        if (contact?.blocked == true) {
+            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
+            return
+        }
+        // Datenschutz → „Unbekannte Anrufer stummschalten": kein Klingeln, nur ein Eintrag in der Anrufliste.
+        if (dir.silenceUnknownCallers() && contact?.saved != true) {
+            net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.REJECT, CallSignal.REASON_DECLINED))
+            logMissed(account, signal.callId, signal.video)
+            return
+        }
+        val name = contact?.displayName() ?: dir.displayName(account)
+        if (_state.value != null || ownDeviceIn(signal.callId)) return
+        startedAt = clock()
+        resetSequences()
+        mediaDevice = null
+        peerDevice = device
+        offered.clear()
+        waking.clear()
+        if (signal.video) newVideo(account, signal.callId)
+        _state.value = CallState(
+            callId = signal.callId,
+            peerKey = account,
+            name = name,
+            avatarPath = contact?.avatarPath,
+            outgoing = false,
+            phase = CallPhase.INCOMING,
+            transport = net.transportTo(device),
+            video = signal.video,
+            cameraOn = signal.video,
+            remoteCameraOn = signal.video,
+        )
+        net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.RINGING))
+        platform.showIncomingCall(signal.callId, name, contact?.avatarPath, signal.video)
+        timeoutJob = scope.launch {
+            delay(RING_TIMEOUT_MS + 2000)
+            if (_state.value?.phase == CallPhase.INCOMING) finish(CallStatus.MISSED, text(R.string.call_end_missed))
+        }
+    }
+
+    /** END im 1:1-Anruf von [device]. */
+    private fun onEnd(device: String, signal: CallSignal, s: CallState) {
+        if (s.outgoing && peerDevice == null && offered.size > 1) {
+            // Mehrgeräte: Ein angeklingeltes Gerät ist raus (etwa dort schon vorbei) – auf den anderen klingelt es weiter.
+            offered -= device
+            refreshCallPeers()
+            return
+        }
+        if (!s.outgoing) {
+            when (signal.reason) {
+                CallSignal.REASON_ELSEWHERE -> return finishElsewhere(s)
+                CallSignal.REASON_DECLINED_ELSEWHERE -> return finish(CallStatus.DECLINED, text(R.string.call_end_declined_elsewhere))
+                CallSignal.REASON_BUSY -> return finish(CallStatus.MISSED, text(R.string.call_end_busy_elsewhere))
+            }
+        }
+        val status = if (s.connectedAt != null) CallStatus.COMPLETED else CallStatus.MISSED
+        finish(status, text(R.string.call_ended))
     }
 
     private fun requestKeyframe() {
@@ -1231,7 +1617,7 @@ class CallManager(
             // Ältere Version ohne Video: als Sprachanruf weiter.
             releaseVideo()
             _state.update { it?.copy(video = false, cameraOn = false) }
-            toast(R.string.video_peer_unsupported)
+            platform.toast(R.string.video_peer_unsupported)
         } else if (s.video) {
             _state.update { it?.copy(remoteCameraOn = true) }
         }
@@ -1240,20 +1626,22 @@ class CallManager(
 
     // ---------------------------------------------------------------- Ablauf
 
-    private suspend fun fillContact(peerKey: String) {
-        val contact = repo.getContact(peerKey)
-        val name = contact?.displayName() ?: repo.displayName(peerKey)
+    private suspend fun fillContact(account: String) {
+        val contact = dir.getContact(account)
+        val name = contact?.displayName() ?: dir.displayName(account)
         _state.update { it?.copy(name = name, avatarPath = contact?.avatarPath) }
     }
 
     private fun connect() {
         timeoutJob?.cancel()
         val s = _state.value ?: return
-        audioTargets = setOf(s.peerKey)
+        val device = peerDevice ?: s.peerKey
+        audioTargets = setOf(device)
+        audioAccounts = setOf(s.peerKey)
         startMedia()
-        _state.update { it?.copy(phase = CallPhase.CONNECTED, connectedAt = System.currentTimeMillis()) }
+        _state.update { it?.copy(phase = CallPhase.CONNECTED, connectedAt = clock()) }
         updateProximity()
-        Log.i(TAG, "Anruf verbunden über ${engine.transportTo(s.peerKey)?.label}" + (if (s.video) " (Video)" else "") + (mediaDevice?.let { " auf ${it.name}" } ?: ""))
+        Log.i(TAG, "Anruf verbunden über ${net.transportTo(device)?.name}" + (if (s.video) " (Video)" else "") + (mediaDevice?.let { " auf ${it.name}" } ?: ""))
     }
 
     /** Ton starten – auf dem Handy; läuft er auf einem Computer, schickt der seine Pakete selbst. */
@@ -1263,7 +1651,7 @@ class CallManager(
 
     private fun startLocalAudio() {
         if (audio != null) return
-        val callAudio = CallAudio { packet -> sendAudio(packet) }
+        val callAudio = platform.newAudio { packet -> sendAudio(packet) } ?: return
         audio = callAudio
         callAudio.muted = _state.value?.muted == true
         callAudio.start()
@@ -1283,6 +1671,7 @@ class CallManager(
         audioSeq.set(0)
         videoSeq.set(0)
         audioTargets = emptySet()
+        audioAccounts = emptySet()
     }
 
     /** Ein Tonpaket an alle Teilnehmer, mit fortlaufender Nummer (Mikrofon-Thread bzw. vom Computer). */
@@ -1291,11 +1680,11 @@ class CallManager(
         val seq = audioSeq.getAndIncrement() and 0xffff
         packet[0] = (seq shr 8).toByte()
         packet[1] = seq.toByte()
-        for (key in audioTargets) engine.sendCallAudio(key, packet)
+        for (device in audioTargets) net.sendCallAudio(device, packet)
     }
 
     /** Alle Fragmente eines Bildes mit der nächsten Bildnummer; die zählt nur weiter, wenn es rausging. */
-    private fun sendVideo(peerKey: String, fragments: List<ByteArray>): Boolean {
+    private fun sendVideo(device: String, fragments: List<ByteArray>): Boolean {
         val seq = videoSeq.get()
         for (f in fragments) {
             f[0] = (seq shr 24).toByte()
@@ -1303,7 +1692,7 @@ class CallManager(
             f[2] = (seq shr 8).toByte()
             f[3] = seq.toByte()
         }
-        val sent = engine.sendCallVideo(peerKey, fragments)
+        val sent = net.sendCallVideo(device, fragments)
         if (sent) videoSeq.set((seq + 1) and VideoPackets.U32)
         return sent
     }
@@ -1313,7 +1702,7 @@ class CallManager(
      * Bildnummer für alle; wer ein Bild nicht bekommt, sieht eine Lücke und fordert ein Schlüsselbild an.
      */
     private fun sendGroupVideo(fragments: List<ByteArray>): Boolean {
-        val targets = audioTargets.filter { engine.transportTo(it).let { t -> t != null && t != TransportKind.BLUETOOTH } }
+        val targets = audioTargets.filter { net.transportTo(it).let { t -> t != null && t != TransportKind.BLUETOOTH } }
         if (targets.isEmpty()) return false
         val seq = videoSeq.get()
         for (f in fragments) {
@@ -1323,26 +1712,26 @@ class CallManager(
             f[3] = seq.toByte()
         }
         var sent = false
-        for (key in targets) if (engine.sendCallVideo(key, fragments)) sent = true
+        for (device in targets) if (net.sendCallVideo(device, fragments)) sent = true
         if (sent) videoSeq.set((seq + 1) and VideoPackets.U32)
         return sent
     }
 
-    /** 1:1-Videoanruf: eigenes Bild an [peerKey] und ein Empfänger für dessen Bild. */
-    private fun newVideo(peerKey: String, callId: String) {
+    /** 1:1-Videoanruf: eigenes Bild an das Gerät der Gegenseite (sobald feststeht, welches) und ein Empfänger für ihr Bild. */
+    private fun newVideo(account: String, callId: String) {
         releaseVideo()
-        videoSender = VideoSender(
-            sendFrame = { packets -> sendVideo(peerKey, packets) },
+        videoSender = platform.newVideoSender(
+            sendFrame = { packets -> peerDevice?.let { sendVideo(it, packets) } ?: false },
             onFailure = { scope.launch { onVideoFailure(callId, sending = true) } },
             onScreenEnded = { scope.launch { onScreenEnded(callId) } },
         )
-        addReceiver(peerKey) { type -> engine.sendCallSignal(peerKey, CallSignal(callId, type)) }
+        addReceiver(account) { type -> peerDevice?.let { net.sendCallSignal(it, CallSignal(callId, type)) } }
     }
 
     /** Gruppen-Videoanruf: eigenes Bild an alle; Empfänger entstehen je Teilnehmer in [publishGroup]. */
     private fun newGroupVideo(callId: String, groupId: String) {
         releaseVideo()
-        videoSender = VideoSender(
+        videoSender = platform.newVideoSender(
             sendFrame = { packets -> sendGroupVideo(packets) },
             onFailure = { scope.launch { onVideoFailure(callId, sending = true) } },
             onScreenEnded = { scope.launch { onScreenEnded(callId) } },
@@ -1353,10 +1742,11 @@ class CallManager(
     private fun addReceiver(key: String, signal: (Int) -> Unit) {
         if (receivers.containsKey(key)) return
         val callId = _state.value?.callId
-        receivers[key] = VideoReceiver(
+        val receiver = platform.newVideoReceiver(
             sendSignal = signal,
             onFailure = { scope.launch { callId?.let { onVideoFailure(it, sending = false) } } },
-        ).also { it.setVisible(uiVisible) }
+        ) ?: return
+        receivers[key] = receiver.also { it.setVisible(uiVisible) }
         _videoKeys.value = receivers.keys.toSet()
     }
 
@@ -1371,7 +1761,7 @@ class CallManager(
         if (s.callId != callId || !s.video) return
         if (sending && s.cameraOn) _state.update { it?.copy(cameraOn = false) }
         if (sending && s.screenSharing) _state.update { it?.copy(screenSharing = false) }
-        toast(R.string.video_unavailable)
+        platform.toast(R.string.video_unavailable)
     }
 
     private fun releaseVideo() {
@@ -1397,14 +1787,14 @@ class CallManager(
         if ((camera != serviceCamera || screen != serviceScreen) && s != null && s.phase != CallPhase.ENDED) {
             serviceCamera = camera
             serviceScreen = screen
-            CallService.start(context)
+            platform.startService()
         }
         if (mediaDevice != null) return
         val v = videoSender ?: return
         if (s == null) return
         val profile = when {
             !s.video -> null
-            s.group -> VideoProfile.forGroup(audioTargets.map { engine.transportTo(it) })
+            s.group -> VideoProfile.forGroup(audioTargets.map { net.transportTo(it) })
             else -> VideoProfile.forTransport(s.transport)
         }
         v.setProfile(profile)
@@ -1414,8 +1804,7 @@ class CallManager(
         if (connected && cameraAnnounced != sending) {
             cameraAnnounced = sending
             val reason = if ((s.cameraOn && hasCameraPermission()) || s.screenSharing) CallSignal.REASON_PAUSED else CallSignal.REASON_CAMERA_OFF
-            val signal = CallSignal(s.callId, if (sending) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF, reason, groupId = s.groupId)
-            if (s.group) audioTargets.forEach { engine.sendCallSignal(it, signal) } else engine.sendCallSignal(s.peerKey, signal)
+            sendToPeers(s, CallSignal(s.callId, if (sending) CallSignal.VIDEO_ON else CallSignal.VIDEO_OFF, reason, groupId = s.groupId))
         }
     }
 
@@ -1433,7 +1822,7 @@ class CallManager(
         val s = _state.value ?: return
         if (!s.video || mediaDevice != null || s.phase == CallPhase.ENDED) return
         screenGrant = resultCode to data
-        CallService.start(context)
+        platform.startService()
     }
 
     /** Vom Vordergrunddienst, sobald er mit dem Typ mediaProjection läuft. */
@@ -1443,16 +1832,10 @@ class CallManager(
         val sender = videoSender
         val s = _state.value
         if (sender == null || s == null || s.phase == CallPhase.ENDED) return
-        val manager = context.getSystemService(MediaProjectionManager::class.java)
-        val projection = runCatching { manager.getMediaProjection(code, data) }
-            .onFailure { Log.w(TAG, "Bildschirmaufnahme nicht möglich: ${it.message}") }
-            .getOrNull()
-        if (projection == null) {
-            toast(R.string.video_screen_failed)
+        if (!platform.startScreen(sender, code, data)) {
+            platform.toast(R.string.video_screen_failed)
             return
         }
-        val metrics = context.resources.displayMetrics
-        sender.startScreen(projection, metrics.widthPixels, metrics.heightPixels, metrics.densityDpi)
         // Gegenseite neu einstellen: anderes Bild, andere Größe.
         cameraAnnounced = null
         _state.update { it?.copy(screenSharing = true) }
@@ -1479,18 +1862,17 @@ class CallManager(
         _state.update { it?.copy(screenSharing = false) }
     }
 
-    private fun hasCameraPermission() =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    private fun hasCameraPermission() = platform.hasPermission(Manifest.permission.CAMERA)
 
     private fun startRouting() {
         // Läuft der Ton auf einem Computer, bleibt das Handy still.
         if (mediaDevice != null) return
         // Videoanrufe wie bei WhatsApp über den Lautsprecher, außer ein Headset ist verbunden.
         val video = _state.value?.video == true
-        router.start(if (video && !router.headsetConnected()) AudioRoute.SPEAKER else null)
+        platform.startRouting(if (video && !platform.headsetConnected()) AudioRoute.SPEAKER else null)
         routeJob?.cancel()
         routeJob = scope.launch {
-            combine(router.current, router.available) { route, routes -> route to routes }.collect { (route, routes) ->
+            combine(platform.route, platform.routes) { route, routes -> route to routes }.collect { (route, routes) ->
                 _state.update { it?.copy(route = route, routes = routes) }
                 updateProximity()
             }
@@ -1501,27 +1883,31 @@ class CallManager(
     private fun updateProximity() {
         val s = _state.value
         val active = s != null && s.phase in setOf(CallPhase.CALLING, CallPhase.RINGING, CallPhase.CONNECTED, CallPhase.RECONNECTING)
-        if (active && mediaDevice == null && !s.video && s.route == AudioRoute.EARPIECE) screenLock.acquire() else screenLock.release()
+        platform.proximityLock(active && mediaDevice == null && !s!!.video && s.route == AudioRoute.EARPIECE)
     }
 
     private fun startRingback() {
-        if (ringback != null || mediaDevice != null) return
-        ringback = runCatching {
-            ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70).also { it.startTone(ToneGenerator.TONE_SUP_RINGTONE) }
-        }.getOrNull()
+        if (ringbackOn || mediaDevice != null) return
+        ringbackOn = true
+        platform.ringback(true)
     }
 
     private fun stopRingback() {
-        ringback?.stopTone()
-        ringback?.release()
-        ringback = null
+        if (!ringbackOn) return
+        ringbackOn = false
+        platform.ringback(false)
     }
 
-    private fun toast(@StringRes text: Int) {
-        Toast.makeText(context, Strings.get(text), Toast.LENGTH_LONG).show()
+    /** Ein anderes eigenes Gerät hat angenommen bzw. ist beigetreten – hier ohne „verpasst“ zu Ende. */
+    private fun finishElsewhere(s: CallState) {
+        finish(CallStatus.COMPLETED, text(if (s.group) R.string.call_end_joined_elsewhere else R.string.call_end_answered_elsewhere), elsewhere = true)
     }
 
-    private fun finish(status: Int, reason: String) {
+    /**
+     * Anruf zu Ende: aufräumen, in die Anrufliste und – wo er hier geführt wurde – den anderen eigenen Geräten melden.
+     * [elsewhere] = ein anderes eigenes Gerät hat ihn übernommen: Dauer 0, kein „verpasst“; die Dauer kommt von dort.
+     */
+    private fun finish(status: Int, reason: String, elsewhere: Boolean = false) {
         val s = _state.value ?: return
         if (s.phase == CallPhase.ENDED) return
         timeoutJob?.cancel()
@@ -1532,33 +1918,41 @@ class CallManager(
         groupJob?.cancel()
         groupJob = null
         stopRingback()
-        offered = false
+        offered.clear()
+        waking.clear()
         stopLocalAudio()
         releaseVideo()
         mediaDevice = null
         audioTargets = emptySet()
+        audioAccounts = emptySet()
         serviceCamera = false
         serviceScreen = false
         screenGrant = null
         cameras.clear()
-        router.stop()
-        screenLock.release()
-        notifier.cancelIncomingCall()
-        CallService.stop(context)
+        platform.stopRouting()
+        platform.proximityLock(false)
+        platform.cancelIncomingCall()
+        platform.stopService()
         if (s.group && s.phase != CallPhase.INCOMING) leftGroupCalls[s.callId] = true
         roster = null
+        groupDevices.clear()
+        invitedDevices.clear()
         names.clear()
 
-        val duration = s.connectedAt?.let { ((System.currentTimeMillis() - it) / 1000).toInt() } ?: 0
-        val finalStatus = if (s.connectedAt != null) CallStatus.COMPLETED else status
+        val duration = if (elsewhere) 0 else s.connectedAt?.let { ((clock() - it) / 1000).toInt() } ?: 0
+        val finalStatus = if (elsewhere || s.connectedAt != null) CallStatus.COMPLETED else status
         ended[s.callId] = finalStatus
+        val started = startedAt
         scope.launch {
-            repo.logCall(CallEntity(s.callId, s.peerKey, s.outgoing, startedAt, duration, finalStatus, video = s.video, groupId = s.groupId))
+            val call = CallEntity(s.callId, s.peerKey, s.outgoing, started, duration, finalStatus, video = s.video, groupId = s.groupId)
+            dir.logCall(call)
+            // Die Dauer eines „anderswo angenommenen“ Anrufs kennt nur das andere Gerät – es meldet ihn selbst.
+            if (!elsewhere) dir.shareCall(call)
             if (!s.outgoing && finalStatus == CallStatus.MISSED) {
                 if (s.group) {
-                    notifier.showMissedCall(s.groupId!!, s.name, s.avatarPath, startedAt, group = true)
+                    platform.showMissedCall(s.groupId!!, s.name, s.avatarPath, started, group = true)
                 } else {
-                    notifier.showMissedCall(s.peerKey, s.name, s.avatarPath, startedAt, s.video)
+                    platform.showMissedCall(s.peerKey, s.name, s.avatarPath, started, s.video)
                 }
             }
         }
@@ -1569,21 +1963,25 @@ class CallManager(
         }
     }
 
-    private suspend fun logMissed(peerKey: String, callId: String, video: Boolean) {
-        val now = System.currentTimeMillis()
-        repo.logCall(CallEntity(callId, peerKey, false, now, 0, CallStatus.MISSED, video = video))
-        val contact = repo.getContact(peerKey)
-        notifier.showMissedCall(peerKey, contact?.displayName() ?: repo.displayName(peerKey), contact?.avatarPath, now, video)
+    private suspend fun logMissed(account: String, callId: String, video: Boolean) {
+        val now = clock()
+        val call = CallEntity(callId, account, false, now, 0, CallStatus.MISSED, video = video)
+        dir.logCall(call)
+        dir.shareCall(call)
+        val contact = dir.getContact(account)
+        platform.showMissedCall(account, contact?.displayName() ?: dir.displayName(account), contact?.avatarPath, now, video)
     }
 
     /** Besetzt, während ein Gruppenanruf hereinkam: zählt als verpasst. */
-    private suspend fun logMissedGroup(peerKey: String, groupId: String, callId: String) {
+    private suspend fun logMissedGroup(account: String, groupId: String, callId: String) {
         if (callId in ended) return
         ended[callId] = CallStatus.MISSED
-        val now = System.currentTimeMillis()
-        repo.logCall(CallEntity(callId, peerKey, false, now, 0, CallStatus.MISSED, groupId = groupId))
-        val conv = repo.getConversation(groupId)
-        notifier.showMissedCall(groupId, conv?.title ?: Strings.get(R.string.chat_group), conv?.avatarPath, now, group = true)
+        val now = clock()
+        val call = CallEntity(callId, account, false, now, 0, CallStatus.MISSED, groupId = groupId)
+        dir.logCall(call)
+        dir.shareCall(call)
+        val conv = dir.getConversation(groupId)
+        platform.showMissedCall(groupId, conv?.title ?: text(R.string.chat_group), conv?.avatarPath, now, group = true)
     }
 
     companion object {
@@ -1613,6 +2011,17 @@ class CallManager(
 
         /** Ohne Lebenszeichen (alle 30 s) gilt ein fremder Gruppenanruf nach dieser Zeit als vorbei. */
         private const val ONGOING_TTL_MS = 75_000L
+
+        /** Mehrgeräte: Ein telefonierendes eigenes Gerät meldet sich so oft; ohne Meldung gilt es nach [OWN_BUSY_TTL_MS] als frei. */
+        private const val OWN_REFRESH_MS = 60_000L
+        private const val OWN_BUSY_TTL_MS = 150_000L
+
+        /** Zweitgerät, dessen Geräteliste noch unterwegs ist: so lange auf die Zuordnung zum Konto warten. */
+        private const val ACCOUNT_WAIT_MS = 3_000L
+        private const val ACCOUNT_POLL_MS = 100L
         private val GROUP_TYPES = setOf(CallSignal.INVITE, CallSignal.JOIN, CallSignal.PRESENT, CallSignal.LEAVE)
+
+        /** Gruppen-Signale, mit denen ein Gerät neu dazukommt – dafür lohnt es, kurz auf seine Geräteliste zu warten. */
+        private val ARRIVAL_TYPES = setOf(CallSignal.INVITE, CallSignal.JOIN, CallSignal.PRESENT)
     }
 }

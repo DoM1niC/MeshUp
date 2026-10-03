@@ -238,7 +238,21 @@ class AppContainer(val app: Application) {
     val musicPlayer = MusicPlayer(app, transfers, audioSources)
     val voiceSession = VoiceMediaSession(app, voicePlayer, musicPlayer, audioTags, repository, settings)
     val voiceRecorder = VoiceRecorder(app, media)
-    val calls = CallManager(app, engine, repository, settings, notifier, voicePlayer, push)
+    /**
+     * Anrufe. Mehrgeräte: Es klingelt auf allen passenden Geräten eines Kontos, Signale von Zweitgeräten gelten für ihr
+     * Konto; die gespeicherten Fähigkeiten der Kontakte sagen, wer Mehrgeräte-Anrufe versteht.
+     */
+    val calls = CallManager(
+        eu.threedns.meshup.call.MeshCallNet(
+            engine,
+            deviceLists,
+            push,
+            db.contacts().observeAll().map { list -> list.associate { it.key to it.features } },
+            appScope,
+        ),
+        eu.threedns.meshup.call.RepoCallDirectory(repository, settings, outbox),
+        eu.threedns.meshup.call.AndroidCallPlatform(app, notifier, voicePlayer),
+    )
 
     /** Geplante Nachrichten (Senden zum Zeitpunkt per AlarmManager). */
     val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository)

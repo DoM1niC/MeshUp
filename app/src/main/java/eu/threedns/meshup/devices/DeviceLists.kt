@@ -207,6 +207,16 @@ class DeviceLists(
         return DeliveryTargets.of(account, others, version)
     }
 
+    /**
+     * Geräte eines Kontos, die Anrufe annehmen können (Phase 6): Handys und Tablets der geprüften Liste, das Konto (D0 = A)
+     * zuerst; Computer nicht – die nehmen über ihr Handy an. Ohne Liste wie bisher nur das Konto.
+     */
+    fun callDevicesOf(account: String): List<String> {
+        val devices = lists[account]?.second.orEmpty().filter { !it.desktop }.map { it.key }.distinct()
+        if (devices.isEmpty()) return listOf(account)
+        return devices.filter { it == account } + devices.filter { it != account }.sorted()
+    }
+
     /** Version der gespeicherten Liste eines Kontos, 0 = keine. */
     fun versionOf(account: String): Long = lists[account]?.first ?: 0
 
