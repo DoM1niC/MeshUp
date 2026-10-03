@@ -152,6 +152,27 @@ class LinkTimingTest {
     }
 
     @Test
+    fun theLongerTheComputerIsGoneTheRarerTheAttempts() {
+        assertEquals(60_000L, LinkRetry.maxBackoff(0))
+        assertEquals(60_000L, LinkRetry.maxBackoff(LinkKeepAwake.AWAY_MS - 1))
+        assertEquals(5 * 60_000L, LinkRetry.maxBackoff(LinkKeepAwake.AWAY_MS))
+        assertEquals(5 * 60_000L, LinkRetry.maxBackoff(60 * 60_000L - 1))
+        assertEquals(15 * 60_000L, LinkRetry.maxBackoff(60 * 60_000L))
+        assertEquals("nie gesehen: selten", 15 * 60_000L, LinkRetry.maxBackoff(Long.MAX_VALUE))
+
+        // Die Grenze wächst mit der Zeit: von 60 s weiter verdoppeln bis 5 bzw. 15 Minuten.
+        val b = ReconnectBackoff(2_000, LinkRetry.SHORT_MAX_BACKOFF_MS)
+        repeat(6) { b.next(LinkRetry.SHORT_MAX_BACKOFF_MS) }
+        assertEquals(60_000L, b.next(LinkRetry.SHORT_MAX_BACKOFF_MS))
+        assertEquals(listOf(60_000L, 120_000L, 240_000L, 300_000L, 300_000L), List(5) { b.next(LinkRetry.MEDIUM_MAX_BACKOFF_MS) })
+        assertEquals(listOf(300_000L, 600_000L, 900_000L, 900_000L), List(4) { b.next(LinkRetry.LONG_MAX_BACKOFF_MS) })
+        // Wieder erreichbar gewesen (kleinere Grenze): sofort höchstens die.
+        assertEquals(60_000L, b.next(LinkRetry.SHORT_MAX_BACKOFF_MS))
+        b.reset()
+        assertEquals("Netzwechsel: wieder kurz", 2_000L, b.next(LinkRetry.LONG_MAX_BACKOFF_MS))
+    }
+
+    @Test
     fun repeatedInstantClosesCountAsRejection() {
         val q = QuickCloses(3)
         assertFalse(q.record(accepted = false))
@@ -176,28 +197,6 @@ class LinkTimingTest {
     }
 }
 
-/** Wann ein verknüpfter Computer das Handy wach hält (Vordergrunddienst statt Akku-Ausnahme). */
-class LinkKeepAwakeTest {
-    private val laptop = LinkedDesktop("ab", "Laptop", listOf("10.0.0.2:47475"), pairedAt = 1)
-
-    @Test
-    fun linkedComputerKeepsThePhoneAwakeUnlessSwitchedOff() {
-        assertTrue("verknüpft: Dienst läuft, auch ohne Verbindung", LinkKeepAwake.needed(false, true, listOf(laptop), null))
-        assertFalse("nichts verknüpft", LinkKeepAwake.needed(false, true, emptyList(), null))
-        assertFalse("ausgeschaltet und nicht verbunden", LinkKeepAwake.needed(false, false, listOf(laptop), null))
-        assertTrue("ausgeschaltet, aber gerade verbunden", LinkKeepAwake.needed(true, false, listOf(laptop), null))
-        assertTrue("ausgeschaltet, eben getrennt", LinkKeepAwake.needed(false, false, listOf(laptop), 60_000))
-        assertFalse("ausgeschaltet, lange getrennt", LinkKeepAwake.needed(false, false, listOf(laptop), LinkKeepAwake.GRACE_MS))
-    }
-
-    @Test
-    fun rejectingComputersDoNotKeepAServiceRunning() {
-        val other = laptop.copy(rejection = DesktopProtocol.REJECT_UNKNOWN_PHONE, rejectedAt = 5)
-        assertFalse(LinkKeepAwake.needed(false, true, listOf(other), null))
-        assertTrue("ein zweiter, der uns nimmt, reicht", LinkKeepAwake.needed(false, true, listOf(other, laptop.copy(key = "cd")), null))
-    }
-}
-
 /** strings_desktoplink.xml: Englisch und Deutsch mit denselben Schlüsseln und Platzhaltern. */
 class DesktopLinkStringsTest {
     private val en = load("values")
@@ -211,6 +210,17 @@ class DesktopLinkStringsTest {
         assertEquals("Dieser Computer ist jetzt mit einem anderen Handy gekoppelt", de["desktop_link_rejected_other"])
         assertEquals("Mit Computer verbunden", de["desktop_link_notification"])
         assertEquals("Verbindet mit „%1\$s“ …", de["desktop_link_notification_connecting"])
+        assertEquals("Computer „%1\$s“ nicht erreichbar · zuletzt %2\$s", de["desktop_link_notification_unreachable"])
+        assertEquals("Computer „%1\$s“ nicht erreichbar", de["desktop_link_notification_unreachable_never"])
+        assertEquals("Verbunden", de["desktop_link_status_connected"])
+        assertEquals("Verbindet …", de["desktop_link_status_connecting"])
+        assertEquals("Nicht erreichbar seit %1\$s", de["desktop_link_status_unreachable"])
+        assertEquals("Computer “%1\$s” unreachable · last seen %2\$s", en["desktop_link_notification_unreachable"])
+        assertEquals("Unreachable since %1\$s", en["desktop_link_status_unreachable"])
+        // Der Schalter sagt, was er mit und ohne Push tut.
+        assertTrue(de.getValue("desktop_link_keep_text").contains("weckt das Handy per Push"))
+        assertTrue(de.getValue("desktop_link_keep_text_no_push").startsWith("Hält die Verbindung, solange der Computer erreichbar ist"))
+        assertTrue(de.getValue("desktop_link_keep_text_no_push").contains("Ohne Push bleibt MeshUp dafür"))
     }
 
     private fun placeholders(text: String) = Regex("""%(\d+\$)?[a-z]""").findAll(text).map { it.value }.sorted().toList()

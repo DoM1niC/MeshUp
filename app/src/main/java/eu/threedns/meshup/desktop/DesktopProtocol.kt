@@ -37,6 +37,9 @@ internal object DesktopProtocol {
     /** Ohne Absage, aber mehrmals gleich wieder getrennt (ältere Computer). */
     const val REFUSED = "refused"
 
+    /** Ab dieser Stufe weckt der Computer das Handy über die Push-Adresse aus dem Hello (desktop/src/main/wake.js). */
+    const val WAKE_API = 4
+
     /** Hello für den Computer; [push] = eigene Push-Adresse zum Wecken, wenn Push an ist. */
     fun hello(name: String, secret: String?, appVersion: String, push: String?): JsonObject = obj(
         "name" to name,
@@ -98,6 +101,10 @@ internal class LinkLiveness(
         sentSince += bytes
     }
 
+    /** Wann zuletzt etwas vom Computer kam (dieselbe Uhr wie die übrigen Zeiten). */
+    @Synchronized
+    fun lastReceived(): Long = lastReceived
+
     /** Ein Ping ist raus. */
     @Synchronized
     fun pinged(now: Long) {
@@ -139,11 +146,19 @@ internal class LinkLiveness(
     }
 }
 
-/** Wartezeit bis zum nächsten Verbindungsversuch: verdoppelt sich bis [maxMs]; [reset] nach Erfolg oder Anstoß. */
+/**
+ * Wartezeit bis zum nächsten Verbindungsversuch: verdoppelt sich bis [maxMs] bzw. bis zur Grenze, die
+ * [next] mitgibt (je länger der Computer weg ist, desto höher, [LinkRetry.maxBackoff]); [reset] nach
+ * Erfolg oder Anstoß.
+ */
 internal class ReconnectBackoff(private val minMs: Long, private val maxMs: Long) {
     private var next = minMs
 
-    fun next(): Long = next.also { next = (next * 2).coerceAtMost(maxMs) }
+    fun next(limit: Long = maxMs): Long {
+        val wait = next.coerceAtMost(limit)
+        next = (wait * 2).coerceAtMost(maxOf(limit, minMs))
+        return wait
+    }
 
     fun reset() {
         next = minMs
@@ -168,7 +183,7 @@ internal class QuickCloses(private val limit: Int = 3) {
     }
 }
 
-/** Wann es nach einer Absage wieder versucht wird. */
+/** Wann es wieder versucht wird: nach einer Absage nur selten, sonst mit wachsenden Pausen. */
 internal object LinkRetry {
     /** Nach einer ausdrücklichen Absage nur noch selten – sofort wieder erst nach neuer Kopplung (QR-Code). */
     const val REJECTED_RETRY_MS = 30 * 60_000L
@@ -182,18 +197,24 @@ internal object LinkRetry {
         val pause = if (reason == DesktopProtocol.REFUSED) REFUSED_RETRY_MS else REJECTED_RETRY_MS
         return (rejectedAt + pause - now).takeIf { it > 0 && now >= rejectedAt }
     }
-}
 
-/** Ob das Handy wegen verknüpfter Computer im Hintergrund wach bleibt, mit Vordergrunddienst. */
-internal object LinkKeepAwake {
-    /** Nach der letzten Verbindung noch so lange, wenn „Im Hintergrund verbunden bleiben“ aus ist. */
-    const val GRACE_MS = 5 * 60_000L
+    /** Längste Pause, solange der Computer höchstens [LinkKeepAwake.AWAY_MS] weg ist. */
+    const val SHORT_MAX_BACKOFF_MS = 60_000L
+
+    /** … bis zu einer Stunde weg. */
+    const val MEDIUM_MAX_BACKOFF_MS = 5 * 60_000L
+
+    /** … länger weg. */
+    const val LONG_MAX_BACKOFF_MS = 15 * 60_000L
 
     /**
-     * [connected]: gerade ein Computer verbunden; [keepConnected]: „Im Hintergrund verbunden bleiben“;
-     * [sinceDisconnectMs]: seit der letzten Verbindung (null = noch keine). Computer, die uns abweisen,
-     * zählen nicht – für die läuft kein Dienst mit „Verbindet mit …“.
+     * Längste Pause zwischen zwei Versuchen, solange der Computer nicht erreichbar ist: je länger er weg ist
+     * ([awayMs] seit dem letzten Lebenszeichen), desto seltener – akkuschonend, vor allem ohne Push, wo der
+     * Dienst dafür weiterläuft. Netzwechsel, App öffnen, Weckruf und ein Fund per mDNS versuchen trotzdem sofort.
      */
-    fun needed(connected: Boolean, keepConnected: Boolean, devices: List<LinkedDesktop>, sinceDisconnectMs: Long?): Boolean =
-        connected || (keepConnected && devices.any { it.rejection == null }) || (sinceDisconnectMs != null && sinceDisconnectMs < GRACE_MS)
+    fun maxBackoff(awayMs: Long): Long = when {
+        awayMs < LinkKeepAwake.AWAY_MS -> SHORT_MAX_BACKOFF_MS
+        awayMs < 60 * 60_000L -> MEDIUM_MAX_BACKOFF_MS
+        else -> LONG_MAX_BACKOFF_MS
+    }
 }

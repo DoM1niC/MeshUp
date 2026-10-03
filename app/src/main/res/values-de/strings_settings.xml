@@ -267,7 +267,6 @@
     <string name="settings_linked_unlink_title">„%1$s“ abmelden?</string>
     <string name="settings_linked_unlink_text">Der Computer verliert den Zugriff auf deine Chats. Zum erneuten Verknüpfen scannst du den Code wieder.</string>
     <string name="settings_linked_log_out">Abmelden</string>
-    <string name="settings_linked_status_active">Aktiv</string>
     <!-- %1$s = Datum und Uhrzeit -->
     <string name="settings_linked_status_last_active">Zuletzt aktiv: %1$s</string>
     <string name="settings_linked_status_never">Noch nicht verbunden</string>

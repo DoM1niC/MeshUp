@@ -267,7 +267,6 @@
     <string name="settings_linked_unlink_title">Log out “%1$s”?</string>
     <string name="settings_linked_unlink_text">The computer will lose access to your chats. To link it again, just scan the code once more.</string>
     <string name="settings_linked_log_out">Log out</string>
-    <string name="settings_linked_status_active">Active</string>
     <!-- %1$s = Datum und Uhrzeit -->
     <string name="settings_linked_status_last_active">Last active: %1$s</string>
     <string name="settings_linked_status_never">Not connected yet</string>

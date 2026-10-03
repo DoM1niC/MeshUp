@@ -413,6 +413,12 @@ private suspend fun AppContainer.shareDevicePush() {
  * Kontakte, verbundener Computer). Auch ohne „Im Hintergrund erreichbar“ bleibt sie wach, solange ein
  * Computer verbunden ist – sonst wäre er beim Ausschalten des Bildschirms weg.
  *
+ * Ein verknüpfter Computer hält den Dienst nur, solange er ihn braucht (LinkKeepAwake): verbunden immer;
+ * ist er weg und kann er das Handy per Push wecken, noch 10 Minuten, dann schläft die App – kommt er
+ * wieder, weckt er sie. Ohne Push bleibt der Dienst, sonst fände der Computer das Handy nicht wieder.
+ * Kommt das Handy ohne Weckruf zurück ins Netz des Computers, verbindet es sich beim Netzwechsel (solange
+ * der Prozess läuft) bzw. bei der Prüfung im Schlaf ([onPeriodicCheck]).
+ *
  * Push schont den Akku nur, wenn ein Weckruf ankommen kann: Ohne Internet oder ohne Mesh-Node schläft
  * die Engine nicht ein, der Vordergrunddienst läuft ganz normal (Geräte in der Nähe erreichen uns über
  * WLAN und Bluetooth). Geschlafen wird erst wieder, wenn beides eine Weile stabil da ist – die Regeln
@@ -462,6 +468,17 @@ class MeshController(private val c: AppContainer) {
                 if (!push) OfflineCheckJob.cancel(c.app)
             }
         }
+        // Neue Push-Adresse (oder Push aus), die ein verknüpfter Computer noch nicht kennt: Er könnte die schlafende
+        // App nicht wecken – Dienst wieder an, bis er sie beim nächsten Verbinden bekommt (LinkKeepAwake).
+        c.appScope.launch(Dispatchers.Main) {
+            c.settings.settings.map { it.advertisedPushEndpoint }.distinctUntilChanged().drop(1).collect {
+                val s = c.settings.settings.value
+                if (s.onboarded && !foreground && asleep && sleepsInBackground && c.desktop.keepAwake()) {
+                    Log.i(TAG, "Push-Adresse geändert, der Computer kennt sie noch nicht – Dienst hält die Verbindung")
+                    holdForDesktop()
+                }
+            }
+        }
     }
 
     fun onAppForeground() {
@@ -495,7 +512,7 @@ class MeshController(private val c: AppContainer) {
         }
         // Anruf oder Funkgerät im Hintergrund: Die Verbindungen bleiben offen.
         if (c.calls.state.value != null || c.radio.listensInBackground) return
-        // Verbundener Computer: wach bleiben, bis er weg ist (stayAwake prüft regelmäßig).
+        // Computer verbunden bzw. eben weg: wach bleiben, solange er den Dienst braucht (stayAwake prüft regelmäßig).
         if (c.desktop.keepAwake()) {
             stayAwake(0)
             return
@@ -517,10 +534,22 @@ class MeshController(private val c: AppContainer) {
         c.desktop.nudge()
     }
 
-    /** Ein Computer hat sich verbunden: Im Hintergrund wach bleiben, solange er verbunden ist. */
+    /**
+     * Ein Computer hat sich verbunden: Im Hintergrund wach bleiben, solange er verbunden ist. Kam die Verbindung
+     * ohne Weckruf zustande (Netzwechsel, Prüfung im Schlaf), verweigert Android den Dienst aus dem Hintergrund –
+     * dann startet ihn ein exakter Wecker ([onWakeAlarm]); bis dahin läuft die Engine.
+     */
     fun onDesktopConnected() {
         if (foreground || !sleepsInBackground) return
-        if (!MeshService.start(c.app)) c.engine.start()
+        holdForDesktop()
+    }
+
+    /** Dienst für einen Computer – aus dem Hintergrund notfalls über einen exakten Wecker, bis dahin nur die Engine. */
+    private fun holdForDesktop() {
+        if (!MeshService.start(c.app)) {
+            if (WakeAlarm.schedule(c.app)) Log.i(TAG, "Dienst für den Computer aus dem Hintergrund verweigert – starte ihn über einen exakten Wecker")
+            c.engine.start()
+        }
         stayAwake(0)
     }
 
@@ -586,11 +615,13 @@ class MeshController(private val c: AppContainer) {
         }
     }
 
-    /** Der exakte Wecker aus [onInternetLost]: Jetzt darf der Dienst starten. */
+    /** Der exakte Wecker aus [onInternetLost] bzw. [onDesktopConnected]: Jetzt darf der Dienst starten. */
     fun onWakeAlarm() {
         val s = c.settings.settings.value
-        if (!s.onboarded || !s.runInBackground || foreground) return
-        if (!asleep) return
+        if (!s.onboarded || foreground) return
+        // Verbundener Computer: den Dienst nachholen – auch ohne „Im Hintergrund erreichbar“ und bei laufender Engine.
+        val desktop = c.desktop.connected.value.isNotEmpty() && sleepsInBackground
+        if (!desktop && (!s.runInBackground || !asleep)) return
         if (!MeshService.start(c.app)) c.engine.start()
         stayAwake(0)
     }
@@ -606,9 +637,14 @@ class MeshController(private val c: AppContainer) {
         }
         c.internet.refresh()
         val online = c.internet.current() || withTimeoutOrNull(OFFLINE_CONFIRM_MS) { c.internet.online.first { it } } == true
-        if (online) return
-        Log.i(TAG, "Prüfung im Schlaf: kein Internet")
-        onInternetLost()
+        if (!online) {
+            Log.i(TAG, "Prüfung im Schlaf: kein Internet")
+            onInternetLost()
+            return
+        }
+        // Vielleicht ist das Handy wieder im Netz eines verknüpften Computers (WLAN gewechselt), ohne dass er
+        // geweckt hat – kurz versuchen; verbunden hält onDesktopConnected die App wach.
+        if (c.desktop.tryBriefly(DESKTOP_PROBE_MS)) Log.i(TAG, "Prüfung im Schlaf: Computer wieder erreichbar")
     }
 
     // ---------------------------------------------------------------- schlafen
@@ -669,6 +705,9 @@ class MeshController(private val c: AppContainer) {
 
         /** Internet so lange weg, bevor eine schlafende Engine aufwacht (Netzwechsel überbrücken). */
         const val OFFLINE_CONFIRM_MS = 15_000L
+
+        /** So lange wartet die Prüfung im Schlaf auf eine Verbindung zum Computer. */
+        const val DESKTOP_PROBE_MS = 10_000L
 
     }
 }

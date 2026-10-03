@@ -23,6 +23,7 @@ data class LinkedDesktop(
     /** Zuletzt bekannte Adressen „host:port“, die erfolgreichste zuerst. */
     val addresses: List<String>,
     val pairedAt: Long,
+    /** Zuletzt etwas vom Computer gehört (ms seit 1970): beim Verbinden, alle paar Minuten und beim Trennen. */
     val lastSeen: Long = 0,
     /** Selbst vergebener Name; hat Vorrang vor dem, den der Computer meldet. */
     val customName: String? = null,
@@ -33,6 +34,11 @@ data class LinkedDesktop(
     val rejection: String? = null,
     /** Wann zuletzt abgewiesen (ms seit 1970). */
     val rejectedAt: Long = 0,
+    /**
+     * Push-Adresse, die der Computer beim letzten Verbinden im Hello bekam – damit weckt er das Handy
+     * (ab Stufe [DesktopProtocol.WAKE_API]). null: ohne Push verbunden bzw. ein älterer Computer.
+     */
+    val wake: String? = null,
 ) {
     /** Kennung im mDNS-Eintrag des Desktops: SHA-256 des Schlüssels, erste 16 Hex-Zeichen. */
     val discoveryId: String get() = shortDiscoveryId(key)
@@ -85,15 +91,29 @@ class LinkedDesktopStore(private val settings: SettingsRepository) {
         list.map { if (it.key == key) it.copy(customName = name.trim().take(64).ifBlank { null }) else it }
     }
 
-    /** Erfolgreiche Verbindung: Adresse nach vorn, „zuletzt aktiv“ setzen, eine frühere Absage vergessen. */
-    suspend fun touch(key: String, address: String) = update { list ->
+    /**
+     * Erfolgreiche Verbindung: Adresse nach vorn, „zuletzt aktiv“ setzen, eine frühere Absage vergessen;
+     * [wake] = womit der Computer das Handy jetzt wecken kann ([LinkedDesktop.wake]).
+     */
+    suspend fun touch(key: String, address: String, wake: String?) = update { list ->
         list.map { d ->
             if (d.key != key) {
                 d
             } else {
-                d.copy(addresses = (listOf(address) + d.addresses).distinct().take(8), lastSeen = System.currentTimeMillis(), rejection = null, rejectedAt = 0)
+                d.copy(
+                    addresses = (listOf(address) + d.addresses).distinct().take(8),
+                    lastSeen = System.currentTimeMillis(),
+                    rejection = null,
+                    rejectedAt = 0,
+                    wake = wake,
+                )
             }
         }
+    }
+
+    /** Vom Computer gehört ([at], ms seit 1970) – „zuletzt aktiv“ vorrücken, nie zurück. */
+    suspend fun seen(key: String, at: Long) = update { list ->
+        list.map { if (it.key == key && at > it.lastSeen) it.copy(lastSeen = at) else it }
     }
 
     /** Der Computer weist dieses Handy ab ([LinkedDesktop.rejection]). */

@@ -16,9 +16,9 @@ import kotlinx.coroutines.launch
 
 /**
  * Hält die Mesh-Engine am Laufen, auch wenn die App im Hintergrund ist – und damit auch die
- * Verbindung zu verknüpften Computern: Solange einer verknüpft ist, läuft der Dienst (MeshController),
- * die Benachrichtigung sagt „Mit Computer verbunden“ bzw. „Verbindet mit …“. Ein Vordergrunddienst
- * darf auch im Doze ins Netz – ohne Ausnahme von der Akku-Optimierung.
+ * Verbindung zu verknüpften Computern, solange einer sie braucht (MeshController, LinkKeepAwake); die
+ * Benachrichtigung sagt dann „Mit Computer verbunden“, „Verbindet mit …“ bzw. „… nicht erreichbar“.
+ * Ein Vordergrunddienst darf auch im Doze ins Netz – ohne Ausnahme von der Akku-Optimierung.
  * Typ connectedDevice: Voraussetzung (CHANGE_WIFI_MULTICAST_STATE bzw.
  * Bluetooth-Berechtigungen) ist immer erfüllt. Hört das Funkgerät im Hintergrund mit, kommt
  * mediaPlayback dazu (Funksprüche werden im Hintergrund abgespielt); bei jedem Start werden die
@@ -69,7 +69,7 @@ class MeshService : LifecycleService() {
     }
 
     /** Was die Dienst-Benachrichtigung zeigt. */
-    private data class Status(val peers: Int, val relayed: Int, val radio: Int, val desktop: eu.threedns.meshup.desktop.DesktopBridge.Notice?)
+    private data class Status(val peers: Int, val relayed: Int, val radio: Int, val desktop: eu.threedns.meshup.desktop.LinkPresence.Notice?)
 
     companion object {
         private const val TAG = "MeshService"

@@ -11,8 +11,18 @@
     <string name="desktop_link_status_refused">Connection refused</string>
     <string name="desktop_link_pairing_expired">The code has expired – show a new one on the computer</string>
     <string name="desktop_link_keep_title">Stay connected in the background</string>
-    <string name="desktop_link_keep_text">While a computer is linked, MeshUp stays active with a discreet notification – the connection holds even while your phone sleeps, no battery settings needed.</string>
+    <string name="desktop_link_keep_text">Keeps the connection while the computer is reachable – even in standby, no battery settings needed. If it’s gone for more than 10 minutes, MeshUp sleeps and the computer wakes your phone via push when it needs it.</string>
+    <string name="desktop_link_keep_text_no_push">Keeps the connection while the computer is reachable – even in standby, no battery settings needed. Without push, MeshUp stays active for this with a discreet notification and looks for the computer less and less often while it’s gone.</string>
     <string name="desktop_link_push_hint">Push is on: while MeshUp sleeps, your computer wakes your phone when it needs it.</string>
     <string name="desktop_link_notification">Connected to computer</string>
     <string name="desktop_link_notification_connecting">Connecting to “%1$s” …</string>
+    <!-- %1$s = name of the computer, %2$s = time (14:52) or date and time -->
+    <string name="desktop_link_notification_unreachable">Computer “%1$s” unreachable · last seen %2$s</string>
+    <string name="desktop_link_notification_unreachable_never">Computer “%1$s” unreachable</string>
+    <string name="desktop_link_status_connected">Connected</string>
+    <string name="desktop_link_status_connecting">Connecting …</string>
+    <!-- %1$s = time (14:52) or date and time -->
+    <string name="desktop_link_status_unreachable">Unreachable since %1$s</string>
+    <string name="desktop_link_status_unreachable_never">Unreachable</string>
+    <string name="desktop_link_last_active">Last active</string>
 </resources>

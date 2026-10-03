@@ -84,6 +84,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.desktop.DesktopPairing
 import eu.threedns.meshup.devices.PairCode
 import eu.threedns.meshup.desktop.DesktopProtocol
+import eu.threedns.meshup.desktop.LinkPresence
 import eu.threedns.meshup.desktop.LinkedDesktop
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.QrScanner
@@ -106,6 +107,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
     val bridge = container.desktop
     val devices by bridge.store.devices.collectAsStateWithLifecycle(emptyList())
     val connected by bridge.connected.collectAsStateWithLifecycle()
+    val statuses by bridge.statuses.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var scanning by remember { mutableStateOf(false) }
@@ -274,14 +276,16 @@ fun LinkedDevicesScreen(pairUri: String?) {
                         .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
                 )
                 devices.forEach { d ->
-                    DeviceRow(d, online = d.key in connected) { details = d.key }
+                    DeviceRow(d, online = d.key in connected, status = statuses[d.key]) { details = d.key }
                     if (d.rejection != null && d.key !in connected) {
                         RejectedCard(d, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) { scope.launch { bridge.unlink(d.key) } }
                     }
                 }
-                // Vordergrunddienst mit dezenter Benachrichtigung statt Ausnahme von der Akku-Optimierung.
-                KeepConnectedRow(appSettings.desktopKeepConnected) { on -> scope.launch { container.settings.setDesktopKeepConnected(on) } }
-                if (!appSettings.desktopKeepConnected && container.push.active) {
+                // Vordergrunddienst mit dezenter Benachrichtigung statt Ausnahme von der Akku-Optimierung – mit Push nur,
+                // solange der Computer erreichbar ist (er weckt das Handy), ohne Push dauerhaft.
+                val pushActive = appSettings.advertisedPushEndpoint != null
+                KeepConnectedRow(appSettings.desktopKeepConnected, pushActive) { on -> scope.launch { container.settings.setDesktopKeepConnected(on) } }
+                if (!appSettings.desktopKeepConnected && pushActive) {
                     HintRow(Icons.Outlined.NotificationsActive, null, stringResource(R.string.desktop_link_push_hint))
                 }
             }
@@ -303,6 +307,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
         DeviceSheet(
             device = d,
             online = d.key in connected,
+            status = statuses[d.key],
             onRename = { rename = d },
             onUnlink = { unlink = d },
             onRemove = {
@@ -367,14 +372,22 @@ fun LinkedDevicesScreen(pairUri: String?) {
     }
 }
 
+/** „Verbunden“, „Verbindet …“, „Nicht erreichbar seit 14:52“ – oder warum er abweist bzw. wann zuletzt aktiv. */
 @Composable
-private fun statusText(d: LinkedDesktop, online: Boolean): String = when {
-    online -> stringResource(R.string.settings_linked_status_active)
-    d.rejection == DesktopProtocol.REJECT_UNKNOWN_PHONE -> stringResource(R.string.desktop_link_status_rejected)
-    d.rejection == DesktopProtocol.REJECT_NOT_PAIRED -> stringResource(R.string.desktop_link_status_unlinked)
-    d.rejection != null -> stringResource(R.string.desktop_link_status_refused)
-    d.lastSeen > 0 -> stringResource(R.string.settings_linked_status_last_active, Format.fullDateTime(d.lastSeen))
-    else -> stringResource(R.string.settings_linked_status_never)
+private fun statusText(d: LinkedDesktop, online: Boolean, status: LinkPresence.Status?): String {
+    val lastSeen = maxOf(d.lastSeen, status?.lastSeen ?: 0)
+    return when {
+        online -> stringResource(R.string.desktop_link_status_connected)
+        d.rejection == DesktopProtocol.REJECT_UNKNOWN_PHONE -> stringResource(R.string.desktop_link_status_rejected)
+        d.rejection == DesktopProtocol.REJECT_NOT_PAIRED -> stringResource(R.string.desktop_link_status_unlinked)
+        d.rejection != null -> stringResource(R.string.desktop_link_status_refused)
+        status?.state == LinkPresence.State.CONNECTING -> stringResource(R.string.desktop_link_status_connecting)
+        status?.state == LinkPresence.State.UNREACHABLE && lastSeen > 0 ->
+            stringResource(R.string.desktop_link_status_unreachable, Format.dayTime(lastSeen))
+        status?.state == LinkPresence.State.UNREACHABLE -> stringResource(R.string.desktop_link_status_unreachable_never)
+        lastSeen > 0 -> stringResource(R.string.settings_linked_status_last_active, Format.fullDateTime(lastSeen))
+        else -> stringResource(R.string.settings_linked_status_never)
+    }
 }
 
 /** Warum der Computer dieses Handy abweist. */
@@ -410,9 +423,12 @@ private fun RejectedCard(d: LinkedDesktop, modifier: Modifier = Modifier, onRemo
     }
 }
 
-/** „Im Hintergrund verbunden bleiben“: Vordergrunddienst, solange ein Computer verknüpft ist. */
+/**
+ * „Im Hintergrund verbunden bleiben“: Vordergrunddienst, solange der Computer erreichbar ist; mit Push
+ * weckt er das Handy, wenn er wiederkommt, ohne Push bleibt der Dienst dafür an ([pushActive]).
+ */
 @Composable
-private fun KeepConnectedRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun KeepConnectedRow(checked: Boolean, pushActive: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -424,7 +440,11 @@ private fun KeepConnectedRow(checked: Boolean, onChange: (Boolean) -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.desktop_link_keep_title), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(R.string.desktop_link_keep_text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(if (pushActive) R.string.desktop_link_keep_text else R.string.desktop_link_keep_text_no_push),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
@@ -451,7 +471,7 @@ private fun HintRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 }
 
 @Composable
-private fun DeviceRow(d: LinkedDesktop, online: Boolean, onClick: () -> Unit) {
+private fun DeviceRow(d: LinkedDesktop, online: Boolean, status: LinkPresence.Status?, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -464,7 +484,7 @@ private fun DeviceRow(d: LinkedDesktop, online: Boolean, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(d.displayName, style = MaterialTheme.typography.bodyLarge)
             Text(
-                statusText(d, online),
+                statusText(d, online, status),
                 style = MaterialTheme.typography.bodyMedium,
                 color = when {
                     online -> MeshTheme.chat.online
@@ -510,7 +530,15 @@ private fun DeviceIcon(online: Boolean, size: Int) {
  * der Computer das Handy ab, steht das oben, und „Entfernen“ geht ohne Rückfrage.
  */
 @Composable
-private fun DeviceSheet(device: LinkedDesktop, online: Boolean, onRename: () -> Unit, onUnlink: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
+private fun DeviceSheet(
+    device: LinkedDesktop,
+    online: Boolean,
+    status: LinkPresence.Status?,
+    onRename: () -> Unit,
+    onUnlink: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
@@ -527,7 +555,7 @@ private fun DeviceSheet(device: LinkedDesktop, online: Boolean, onRename: () -> 
             Spacer(Modifier.height(12.dp))
             Text(device.displayName, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Text(
-                statusText(device, online),
+                statusText(device, online, status),
                 style = MaterialTheme.typography.bodyMedium,
                 color = when {
                     online -> MeshTheme.chat.online
@@ -543,6 +571,9 @@ private fun DeviceSheet(device: LinkedDesktop, online: Boolean, onRename: () -> 
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DetailRow(stringResource(R.string.settings_linked_reported_name), device.name)
                 DetailRow(stringResource(R.string.settings_linked_paired_at), Format.fullDateTime(device.pairedAt))
+                // Nicht verbunden: wann genau zuletzt (der Stand oben nennt nur die Uhrzeit).
+                val lastSeen = maxOf(device.lastSeen, status?.lastSeen ?: 0)
+                if (!online && lastSeen > 0) DetailRow(stringResource(R.string.desktop_link_last_active), Format.fullDateTime(lastSeen))
                 device.addresses.firstOrNull()?.let { DetailRow(stringResource(R.string.settings_linked_last_address), it) }
                 DetailRow(stringResource(R.string.settings_linked_device_id), device.discoveryId.chunked(4).joinToString(" "))
             }

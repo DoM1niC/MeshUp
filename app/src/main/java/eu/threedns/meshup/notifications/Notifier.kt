@@ -40,6 +40,8 @@ import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.desktop.LinkPresence
+import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.util.Strings
 
 class Notifier(
@@ -848,14 +850,14 @@ class Notifier(
 
     /**
      * Benachrichtigung des Verbindungsdienstes; [radioChats] = Chats mit „Funkgerät im Hintergrund“
-     * (dann hört der Dienst mit), [desktop] = verknüpfter Computer: verbunden oder mit wem gerade
-     * verbunden wird (dann steht das vorn).
+     * (dann hört der Dienst mit), [desktop] = verknüpfter Computer, solange er ein Grund für den Dienst ist:
+     * verbunden, „Verbindet mit …“ oder „nicht erreichbar · zuletzt …“ (dann steht das vorn).
      */
     fun serviceNotification(
         peers: Int,
         relayed: Int,
         radioChats: Int = 0,
-        desktop: eu.threedns.meshup.desktop.DesktopBridge.Notice? = null,
+        desktop: LinkPresence.Notice? = null,
     ): Notification {
         val open = PendingIntent.getActivity(
             context,
@@ -866,11 +868,7 @@ class Notifier(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val text = buildString {
-            when {
-                desktop == null -> Unit
-                desktop.connected -> append(Strings.get(R.string.desktop_link_notification))
-                else -> append(Strings.get(R.string.desktop_link_notification_connecting, desktop.name))
-            }
+            desktop?.let { append(desktopText(it)) }
             if (peers > 0 || desktop == null) {
                 if (desktop != null) append(" · ")
                 append(
@@ -889,6 +887,8 @@ class Notifier(
             .setColor(BRAND_COLOR)
             .setContentTitle(Strings.get(R.string.notif_service_title))
             .setContentText(text)
+            // Aufgeklappt ganz lesbar (Name des Computers, Stand des Mesh).
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setOngoing(true)
             .setShowWhen(false)
@@ -898,6 +898,18 @@ class Notifier(
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
+    }
+
+    /** Was die Dienst-Benachrichtigung zum Computer sagt. */
+    private fun desktopText(n: LinkPresence.Notice): String = when (n.state) {
+        LinkPresence.State.CONNECTED -> Strings.get(R.string.desktop_link_notification)
+        LinkPresence.State.CONNECTING, LinkPresence.State.IDLE -> Strings.get(R.string.desktop_link_notification_connecting, n.name)
+        LinkPresence.State.UNREACHABLE ->
+            if (n.lastSeen > 0) {
+                Strings.get(R.string.desktop_link_notification_unreachable, n.name, Format.dayTime(n.lastSeen))
+            } else {
+                Strings.get(R.string.desktop_link_notification_unreachable_never, n.name)
+            }
     }
 
     /** Profilbild rund ausgeschnitten – oder Initialen auf der Farbe des Kontakts (wie in der App). */

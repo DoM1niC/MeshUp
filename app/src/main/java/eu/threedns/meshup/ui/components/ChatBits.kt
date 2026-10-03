@@ -114,6 +114,10 @@ object Format {
 
     fun fullDateTime(time: Long): String = format(pattern("ddMMyyyy", "dd.MM.yyyy") + ", HH:mm", time)
 
+    /** Kurz: „14:52“ (heute), sonst „02.10., 14:52“ bzw. „10/02, 14:52“ – etwa für „zuletzt …“ beim Computer. */
+    fun dayTime(time: Long, now: Long = System.currentTimeMillis()): String =
+        if (isSameDay(time, now)) time(time) else format(pattern("ddMM", "dd.MM.") + ", HH:mm", time)
+
     fun duration(ms: Int): String {
         val s = (ms / 1000).coerceAtLeast(0)
         return "%d:%02d".format(s / 60, s % 60)

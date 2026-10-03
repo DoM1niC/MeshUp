@@ -8,7 +8,8 @@ package eu.threedns.meshup.mesh
  * - Ohne Push und mit „Im Hintergrund erreichbar“ läuft der Dienst dauerhaft ([Reason.ALWAYS_ON]).
  * - Mit Push (ntfy oder FCM, die akkuschonende Art) schläft die Engine, sobald nichts mehr läuft: kein
  *   Anruf, kein Funkgerät im Hintergrund, kein eigener Notruf, kein Live-Standort, keine Übertragung, kein
- *   eben geweckter Kontakt, kein verknüpfter Computer – das sind die Fälle, in denen der Dienst nötig ist.
+ *   eben geweckter Kontakt, kein Computer, der ihn braucht (verbunden bzw. eben weg, desktop/LinkPresence.kt) –
+ *   das sind die Fälle, in denen der Dienst nötig ist.
  * - Aber nur, wenn ein Weckruf uns auch erreichen kann: Ohne Internet (Standardnetz nicht „validiert“)
  *   weckt weder ntfy noch FCM, und ohne Mesh-Node holt ein Weckruf über das Internet nichts ab. Dann läuft
  *   der Vordergrunddienst ganz normal weiter, damit uns Geräte in der Nähe über WLAN und Bluetooth
