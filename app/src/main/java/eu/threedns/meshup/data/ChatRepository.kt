@@ -14,6 +14,7 @@ import eu.threedns.meshup.audio.VoiceLimits
 import eu.threedns.meshup.cards.CardPhotos
 import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.contact.GroupInvite
+import eu.threedns.meshup.devices.GroupSync
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
@@ -1020,7 +1021,13 @@ class ChatRepository(
      * sonst etwas schief, etwa weil das Pseudonym fehlt), steht die Nachricht als fehlgeschlagen da – mit
      * „Erneut senden“ –, statt für immer als ausstehend zu hängen.
      */
-    private suspend fun deliver(messageId: String, payload: Payload.Message, conv: ConversationEntity, recipients: List<String>): Boolean {
+    private suspend fun deliver(
+        messageId: String,
+        payload: Payload.Message,
+        conv: ConversationEntity,
+        recipients: List<String>,
+        broadcast: eu.threedns.meshup.mesh.protocol.BroadcastRef? = null,
+    ): Boolean {
         // Mehrgeräte: Auch ohne Empfänger (Gruppe nur mit mir) bekommen die eigenen anderen Geräte die Nachricht.
         val chat = syncChatOf(conv)
         if (recipients.isEmpty() && chat == null) return true
@@ -1030,7 +1037,7 @@ class ChatRepository(
         }
         val sealed = try {
             recipients.forEach { ensureContact(it) }
-            outbox.sealToChat(chat, recipients, payload, messageId, sender, withProfile = true)
+            outbox.sealToChat(chat, recipients, payload, messageId, sender, withProfile = true, broadcast = broadcast)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1704,9 +1711,10 @@ class ChatRepository(
     suspend fun setPinAdminsOnly(groupId: String, adminsOnly: Boolean) {
         val conv = conversations.get(groupId) ?: return
         if (conv.type != ConversationType.GROUP || !conv.active || conv.pinAdminsOnly == adminsOnly || !isAdmin(groupId)) return
+        val before = groupSyncState(groupId)
         conversations.upsert(conv.copy(pinAdminsOnly = adminsOnly, groupVersion = nextVersion(conv)))
         addSystemMessage(groupId, Pins.policyText(null, adminsOnly))
-        broadcastGroup(groupId)
+        broadcastGroup(groupId, before = before, touch = true)
     }
 
     // ---------------------------------------------------------------- Selbstlöschende Nachrichten & Favoriten
@@ -2225,7 +2233,7 @@ class ChatRepository(
             groups.upsertAll(members)
         }
         addSystemMessage(groupId, Strings.get(R.string.data_sys_group_created_you, name.trim()))
-        broadcastGroup(groupId)
+        broadcastGroup(groupId, touch = true)
         applyDefaultTimer(groupId)
         return groupId
     }
@@ -2234,9 +2242,10 @@ class ChatRepository(
         val conv = conversations.get(groupId) ?: return
         val trimmed = name.trim().take(MAX_NAME)
         if (trimmed.isEmpty() || !isAdmin(groupId)) return
+        val before = groupSyncState(groupId)
         conversations.upsert(conv.copy(title = trimmed, groupVersion = nextVersion(conv)))
         addSystemMessage(groupId, Strings.get(R.string.data_sys_group_renamed_you, trimmed))
-        broadcastGroup(groupId)
+        broadcastGroup(groupId, before = before, touch = true)
     }
 
     suspend fun addMembers(groupId: String, keys: List<String>) {
@@ -2245,17 +2254,19 @@ class ChatRepository(
         val existing = groups.members(groupId).map { it.memberKey }.toSet()
         val added = keys.distinct().filter { it !in existing && !identities.isMine(it) }
         if (added.isEmpty()) return
+        val before = groupSyncState(groupId)
         groups.upsertAll(added.map { GroupMemberEntity(groupId, it, contacts.get(it)?.displayName() ?: "", false) })
         added.forEach { groups.deleteBan(groupId, it) }
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
         addSystemMessage(groupId, Strings.get(R.string.data_sys_members_added_you, added.map { displayName(it) }.joinToString()))
-        broadcastGroup(groupId, imagesFor = added)
+        broadcastGroup(groupId, imagesFor = added, before = before, touch = true)
     }
 
     /** Gruppenbild und -banner ändern (nur Admins). */
     suspend fun updateGroupImages(groupId: String, avatar: ImageEdit, banner: ImageEdit) {
         var conv = conversations.get(groupId) ?: return
         if (conv.type != ConversationType.GROUP || !conv.active || !isAdmin(groupId)) return
+        val before = groupSyncState(groupId)
         withContext(Dispatchers.IO) {
             when (avatar) {
                 ImageEdit.Keep -> Unit
@@ -2287,25 +2298,27 @@ class ChatRepository(
                 Strings.get(if (conv.avatarHash != null) R.string.data_sys_group_icon_changed_you else R.string.data_sys_group_icon_removed_you),
             )
         }
-        broadcastGroup(groupId, imagesChanged = true)
+        broadcastGroup(groupId, imagesChanged = true, before = before, touch = true)
     }
 
     /** Entfernen („Kick"): Über den Einladungslink kann die Person wieder beitreten. */
     suspend fun removeMember(groupId: String, key: String) {
         val conv = conversations.get(groupId) ?: return
         if (!isAdmin(groupId) || identities.isMine(key)) return
+        val before = groupSyncState(groupId)
         val name = memberName(groupId, key)
         groups.delete(groupId, key)
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
         addSystemMessage(groupId, Strings.get(R.string.data_sys_member_removed_you, name))
         // Der Entfernte bekommt den neuen Stand auch, damit er Bescheid weiß.
-        broadcastGroup(groupId, extraRecipients = listOf(key))
+        broadcastGroup(groupId, extraRecipients = listOf(key), before = before, touch = true)
     }
 
     /** Sperren („Ban"): entfernen und Beitrittsanfragen dauerhaft ablehnen. */
     suspend fun banMember(groupId: String, key: String) {
         val conv = conversations.get(groupId) ?: return
         if (!isAdmin(groupId) || identities.isMine(key)) return
+        val before = groupSyncState(groupId)
         val name = memberName(groupId, key)
         val wasMember = groups.members(groupId).any { it.memberKey == key }
         groups.delete(groupId, key)
@@ -2313,17 +2326,18 @@ class ChatRepository(
         // Wer den Link kennt, könnte mit einem frischen Pseudonym wiederkommen — Link daher immer erneuern.
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv), inviteSecret = Crypto.randomBytes(16).toHex()))
         addSystemMessage(groupId, Strings.get(if (wasMember) R.string.data_sys_member_removed_banned_you else R.string.data_sys_member_banned_you, name))
-        broadcastGroup(groupId, extraRecipients = if (wasMember) listOf(key) else emptyList())
+        broadcastGroup(groupId, extraRecipients = if (wasMember) listOf(key) else emptyList(), before = before, touch = true)
     }
 
     suspend fun unbanMember(groupId: String, key: String) {
         val conv = conversations.get(groupId) ?: return
         if (!isAdmin(groupId)) return
         val ban = groups.bans(groupId).firstOrNull { it.memberKey == key } ?: return
+        val before = groupSyncState(groupId)
         groups.deleteBan(groupId, key)
         conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
         addSystemMessage(groupId, Strings.get(R.string.data_sys_member_unbanned_you, ban.name.ifBlank { fallbackName(key) }))
-        broadcastGroup(groupId)
+        broadcastGroup(groupId, before = before, touch = true)
     }
 
     private suspend fun memberName(groupId: String, key: String): String =
@@ -2334,6 +2348,7 @@ class ChatRepository(
         val conv = conversations.get(groupId) ?: return
         if (!isAdmin(groupId)) return
         val member = groups.members(groupId).firstOrNull { it.memberKey == key } ?: return
+        val before = groupSyncState(groupId)
         groups.upsertAll(listOf(member.copy(admin = admin)))
         conversations.upsert(
             conv.copy(
@@ -2342,7 +2357,7 @@ class ChatRepository(
                 inviteSecret = conv.inviteSecret ?: Crypto.randomBytes(16).toHex(),
             ),
         )
-        broadcastGroup(groupId)
+        broadcastGroup(groupId, before = before, touch = true)
     }
 
     suspend fun leaveGroup(groupId: String) {
@@ -2370,7 +2385,10 @@ class ChatRepository(
         val conv = conversations.get(groupId) ?: return null
         if (!conv.active || !isAdmin(groupId)) return null
         val secret = conv.inviteSecret ?: Crypto.randomBytes(16).toHex().also {
+            val before = groupSyncState(groupId)
             conversations.upsert(conv.copy(inviteSecret = it))
+            // Mehrgeräte Phase 7: Die eigenen anderen Geräte brauchen dasselbe Geheimnis (Uhr am Einladungslink).
+            if (conv.selfKey == null) syncGroupToOwnDevices(groupId, before)
         }
         return GroupInvite(groupId, secret, selfOf(conv), conv.title ?: Strings.get(R.string.data_group))
     }
@@ -2379,8 +2397,9 @@ class ChatRepository(
     suspend fun resetInvite(groupId: String) {
         val conv = conversations.get(groupId) ?: return
         if (!isAdmin(groupId)) return
+        val before = groupSyncState(groupId)
         conversations.upsert(conv.copy(inviteSecret = Crypto.randomBytes(16).toHex(), groupVersion = nextVersion(conv)))
-        broadcastGroup(groupId)
+        broadcastGroup(groupId, before = before, touch = true)
     }
 
     /**
@@ -2431,28 +2450,23 @@ class ChatRepository(
     /**
      * Gruppenstand an alle Mitglieder. Gruppenbilder gehen nur mit, wenn sie sich geändert haben
      * ([imagesChanged]) oder an neue Mitglieder ([imagesFor]) — sonst nur ihr Hash.
+     *
+     * Mehrgeräte Phase 7: An die eigenen anderen Geräte geht der Stand als Payload.OwnGroup mit den Uhren je Eintrag; [touch]
+     * = eine Admin-Aktion hier – was sich gegenüber [before] (null = neue Gruppe) geändert hat, bekommt eine neue Uhr.
+     * [joined] = über den Einladungslink aufgenommen (die Beitrittsanfrage ist damit für alle eigenen Geräte entschieden).
      */
     suspend fun broadcastGroup(
         groupId: String,
         extraRecipients: List<String> = emptyList(),
         imagesFor: Collection<String> = emptyList(),
         imagesChanged: Boolean = false,
+        before: GroupSync.State? = null,
+        touch: Boolean = false,
+        joined: List<String> = emptyList(),
     ) {
         val conv = conversations.get(groupId) ?: return
         val members = groups.members(groupId)
-        val bans = groups.bans(groupId)
-        val base = Payload.GroupUpdate(
-            groupId = groupId,
-            name = conv.title ?: "",
-            members = members.map { GroupMember(it.memberKey.hexToBytes(), it.name) },
-            admins = members.filter { it.admin }.map { it.memberKey.hexToBytes() },
-            version = conv.groupVersion,
-            anonymous = members.filter { it.anonymous }.map { it.memberKey.hexToBytes() },
-            banned = bans.map { GroupMember(it.memberKey.hexToBytes(), it.name) },
-            avatarHash = conv.avatarHash?.hexToBytes(),
-            bannerHash = conv.bannerHash?.hexToBytes(),
-            pinAdminsOnly = conv.pinAdminsOnly,
-        )
+        val base = groupUpdateOf(conv, members, groups.bans(groupId))
         val adminKeys = members.filter { it.admin }.map { it.memberKey }.toSet()
         val avatarBytes = media.read(conv.avatarPath)
         val bannerBytes = media.read(conv.bannerPath)
@@ -2466,15 +2480,99 @@ class ChatRepository(
             if (imagesChanged || r in imagesFor) update = update.copy(avatar = avatarBytes, banner = bannerBytes)
             all += outbox.sealWithProfile(r, update, sender = sender).all
         }
-        // Mehrgeräte: Die eigenen anderen Geräte sind als dasselbe Konto Mitglied – sie bekommen den Stand wie ein Admin
-        // (mit Einladungsgeheimnis), neue Bilder mit; anonyme Gruppen bleiben auf diesem Gerät.
-        if (conv.selfKey == null) {
-            var own = base
-            if (myKey in adminKeys) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
-            if (imagesChanged) own = own.copy(avatar = avatarBytes, banner = bannerBytes)
-            all += runCatching { outbox.syncOwn(groupId, own) }.getOrDefault(emptyList())
-        }
+        // Die eigenen anderen Geräte sind als dasselbe Konto (bzw. Pseudonym) Mitglied – sie bekommen den Stand wie ein
+        // Admin (mit Einladungsgeheimnis), neue Bilder mit.
+        var own = base
+        if (selfOf(conv) in adminKeys) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
+        if (imagesChanged) own = own.copy(avatar = avatarBytes, banner = bannerBytes)
+        if (conv.selfKey == null) all += syncGroupState(conv, own, before, touch, joined)
         outbox.announce(all)
+    }
+
+    /** Vollständiger Gruppenstand ohne Einladungsgeheimnis und ohne Bild-Bytes (nur ihr Hash). */
+    private fun groupUpdateOf(conv: ConversationEntity, members: List<GroupMemberEntity>, bans: List<GroupBanEntity>) = Payload.GroupUpdate(
+        groupId = conv.id,
+        name = conv.title ?: "",
+        members = members.map { GroupMember(it.memberKey.hexToBytes(), it.name) },
+        admins = members.filter { it.admin }.map { it.memberKey.hexToBytes() },
+        version = conv.groupVersion,
+        anonymous = members.filter { it.anonymous }.map { it.memberKey.hexToBytes() },
+        banned = bans.map { GroupMember(it.memberKey.hexToBytes(), it.name) },
+        avatarHash = conv.avatarHash?.hexToBytes(),
+        bannerHash = conv.bannerHash?.hexToBytes(),
+        pinAdminsOnly = conv.pinAdminsOnly,
+    )
+
+    /**
+     * Mehrgeräte Phase 7: vollständiger Gruppenstand für ein anderes eigenes Gerät – mit Einladungsgeheimnis, wenn die eigene
+     * Identität Admin ist, und mit den Bildern (für die Übergabe eines Pseudonyms).
+     */
+    suspend fun groupStateForOwnDevice(groupId: String): Payload.GroupUpdate? {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP } ?: return null
+        val members = groups.members(groupId)
+        var update = groupUpdateOf(conv, members, groups.bans(groupId)).copy(avatar = media.read(conv.avatarPath), banner = media.read(conv.bannerPath))
+        if (members.any { it.memberKey == selfOf(conv) && it.admin }) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
+        return update
+    }
+
+    /** Mehrgeräte Phase 7: Gruppenstand für den Abgleich (devices.GroupSync); null = keine Gruppe. */
+    suspend fun groupSyncState(groupId: String): GroupSync.State? {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP } ?: return null
+        return GroupSync.State(
+            name = conv.title.orEmpty(),
+            avatarHash = conv.avatarHash,
+            bannerHash = conv.bannerHash,
+            pinAdminsOnly = conv.pinAdminsOnly,
+            invite = conv.inviteSecret,
+            members = groups.members(groupId).associate { it.memberKey to GroupSync.Member(it.name, it.admin, it.anonymous) },
+            bans = groups.bans(groupId).associate { it.memberKey to it.name },
+        )
+    }
+
+    /**
+     * Gruppenstand [own] (wie an die Mitglieder, mit Geheimnis) als Payload.OwnGroup an die eigenen anderen Geräte; mit
+     * [touch] bekommen die gegenüber [before] geänderten Einträge zuerst eine neue Uhr. Ohne weitere eigene Geräte nichts.
+     */
+    private suspend fun syncGroupState(
+        conv: ConversationEntity,
+        own: Payload.GroupUpdate,
+        before: GroupSync.State?,
+        touch: Boolean,
+        joined: List<String> = emptyList(),
+        rejected: List<String> = emptyList(),
+    ): List<String> {
+        val state = ownState?.takeIf { it.hasOthers() } ?: return emptyList()
+        if (touch) groupSyncState(conv.id)?.let { state.touchItems(conv.id, GroupSync.changedItems(before, it), atLeast = conv.groupVersion) }
+        val clocks = state.itemClocks(conv.id, GroupSync::validItem)
+        val payload = Payload.OwnGroup(own, eu.threedns.meshup.devices.ItemMerge.clockList(clocks).take(GroupSync.MAX_CLOCKS), joined, rejected)
+        return runCatching { outbox.syncOwn(conv.id, payload) }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Mehrgeräte Phase 7: Gruppenstand nur an die eigenen anderen Geräte – ohne neue Version, etwa für ein hier erzeugtes
+     * Einladungsgeheimnis ([before] = Stand davor) oder eine hier abgelehnte Beitrittsanfrage ([rejected]).
+     */
+    suspend fun syncGroupToOwnDevices(groupId: String, before: GroupSync.State?, rejected: List<String> = emptyList()) {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == null } ?: return
+        val members = groups.members(groupId)
+        var own = groupUpdateOf(conv, members, groups.bans(groupId))
+        if (members.any { it.memberKey == myKey && it.admin }) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
+        outbox.announce(syncGroupState(conv, own, before, touch = before != null, rejected = rejected))
+    }
+
+    /**
+     * Mehrgeräte Phase 7: aktueller Gruppenstand nur an [key] (etwa wer schon aufgenommen ist und noch einmal anfragt) –
+     * ohne neue Version, ohne Hinweis, an niemanden sonst.
+     */
+    suspend fun sendGroupStateTo(groupId: String, key: String) {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return
+        val members = groups.members(groupId)
+        val member = members.firstOrNull { it.memberKey == key } ?: return
+        var update = groupUpdateOf(conv, members, groups.bans(groupId)).copy(avatar = media.read(conv.avatarPath), banner = media.read(conv.bannerPath))
+        if (member.admin) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
+        val sender = senderOf(conv) ?: return
+        if (!member.anonymous) ensureContact(key, member.name)
+        outbox.announce(outbox.sealWithProfile(key, update, sender = sender).all)
     }
 
     // ---------------------------------------------------------------- Broadcast-Listen
@@ -2502,6 +2600,8 @@ class ChatRepository(
             groups.upsertAll(recipients.map { GroupMemberEntity(id, it.key, it.displayName(), admin = false) })
         }
         addSystemMessage(id, Strings.plural(R.plurals.bc_sys_created, recipients.size, recipients.size))
+        // Mehrgeräte Phase 7: die Liste auch auf den anderen eigenen Geräten.
+        ownState?.broadcastChanged(id, before = null)
         return id
     }
 
@@ -2509,7 +2609,10 @@ class ChatRepository(
     suspend fun renameBroadcast(broadcastId: String, name: String) {
         val conv = conversations.get(broadcastId)?.takeIf { it.type == ConversationType.BROADCAST } ?: return
         val title = name.trim().take(MAX_NAME).ifBlank { null }
-        if (title != conv.title) conversations.upsert(conv.copy(title = title))
+        if (title == conv.title) return
+        val before = broadcastSyncState(broadcastId)
+        conversations.upsert(conv.copy(title = title))
+        ownState?.broadcastChanged(broadcastId, before)
     }
 
     /**
@@ -2526,6 +2629,7 @@ class ChatRepository(
         val room = Broadcasts.MAX_RECIPIENTS - (current.size - removed.size)
         val added = broadcastCandidates(keys.filter { it !in currentKeys }).take(room.coerceAtLeast(0))
         if (removed.isEmpty() && added.isEmpty()) return
+        val before = broadcastSyncState(broadcastId)
         val removedNames = removed.map { m -> contacts.get(m.memberKey)?.displayName() ?: m.name.ifBlank { fallbackName(m.memberKey) } }
         db.withWriteTransaction {
             removed.forEach { groups.delete(broadcastId, it.memberKey) }
@@ -2533,6 +2637,13 @@ class ChatRepository(
         }
         if (added.isNotEmpty()) addSystemMessage(broadcastId, Strings.get(R.string.bc_sys_added, Broadcasts.recipientLine(added.map { it.displayName() })))
         if (removed.isNotEmpty()) addSystemMessage(broadcastId, Strings.get(R.string.bc_sys_removed, Broadcasts.recipientLine(removedNames)))
+        ownState?.broadcastChanged(broadcastId, before)
+    }
+
+    /** Mehrgeräte Phase 7: Broadcast-Liste für den Abgleich (devices.BroadcastSync); null = keine Liste. */
+    suspend fun broadcastSyncState(broadcastId: String): eu.threedns.meshup.devices.BroadcastSync.State? {
+        val conv = conversations.get(broadcastId)?.takeIf { it.type == ConversationType.BROADCAST } ?: return null
+        return eu.threedns.meshup.devices.BroadcastSync.State(conv.title.orEmpty(), groups.members(broadcastId).associate { it.memberKey to it.name })
     }
 
     suspend fun addBroadcastRecipients(broadcastId: String, keys: List<String>) =
@@ -2583,7 +2694,9 @@ class ChatRepository(
                     messages.insertIgnore(copy)
                     conversations.setLast(direct.id, copy.id, copy.timestamp)
                 }
-                deliver(copy.id, payload.copy(id = copy.id, replyTo = copy.replyToId, expiresInMs = direct.disappearingMs), direct, listOf(r))
+                // Mehrgeräte Phase 7: Die eigenen anderen Geräte erfahren mit der Kopie auch ihr Original in der Liste.
+                val ref = eu.threedns.meshup.mesh.protocol.BroadcastRef(master.conversationId, master.id)
+                deliver(copy.id, payload.copy(id = copy.id, replyTo = copy.replyToId, expiresInMs = direct.disappearingMs), direct, listOf(r), ref)
             }
         }
         refreshBroadcastStatus(master.id)
@@ -2600,6 +2713,9 @@ class ChatRepository(
             refreshBroadcastOpened(it)
         }
     }
+
+    /** Mehrgeräte Phase 7: Original [masterId] nach einer von einem anderen eigenen Gerät übernommenen Kopie auffrischen. */
+    suspend fun refreshBroadcast(masterId: String) = refreshBroadcasts(listOf(masterId))
 
     /** Sammelstatus des Originals aus seinen (nicht gelöschten) Kopien – siehe [Broadcasts.aggregate]. */
     private suspend fun refreshBroadcastStatus(masterId: String) {

@@ -156,6 +156,8 @@ class AppContainer(val app: Application) {
         sos = { if (::sosRef.isInitialized) sosRef else null },
         devices = deviceLists,
         ownState = ownState,
+        // Mehrgeräte Phase 7: Beitrittsanfragen auf einem Zweitgerät mit kurzer Wartezeit entscheiden.
+        scope = appScope,
     )
 
     val engine: MeshEngine = MeshEngine(

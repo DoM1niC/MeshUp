@@ -2,6 +2,7 @@ package eu.threedns.meshup.data
 
 import android.util.Log
 import eu.threedns.meshup.contact.GroupInvite
+import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
@@ -86,9 +87,15 @@ class OwnState(
         outbox.announce(ids)
     }
 
-    /** Chat für den Abgleich: nicht anonyme Gruppen (Pseudonyme bleiben auf ihrem Gerät), nicht Broadcast-Listen. */
-    private fun syncChatOf(conv: ConversationEntity): String? =
-        conv.id.takeIf { conv.selfKey == null && conv.type != ConversationType.BROADCAST }
+    /**
+     * Chat für den Abgleich: nicht anonyme Gruppen (sie gleichen sich nur zwischen den Geräten mit dem Pseudonym ab, nie im
+     * Abgleich des Kontos – siehe PseudonymDevices). Broadcast-Listen seit Phase 7 schon: angeheftet, stumm, geleert und
+     * gelöscht wie jeder Chat.
+     */
+    private fun syncChatOf(conv: ConversationEntity): String? = conv.id.takeIf { conv.selfKey == null }
+
+    /** Für Lesestand, Häkchen und „abgespielt“: nur Einzelchats und Gruppen (eine Liste empfängt nichts). */
+    private fun messageChatOf(conv: ConversationEntity): String? = syncChatOf(conv)?.takeIf { conv.type != ConversationType.BROADCAST }
 
     // ---------------------------------------------------------------- Hier geändert → an die anderen eigenen Geräte
 
@@ -124,7 +131,7 @@ class OwnState(
     /** Hier gelesen, ohne dass markRead etwas fand – etwa angekommen, während der Chat offen war. */
     suspend fun readHere(conv: ConversationEntity, ids: List<String>) {
         if (ids.isEmpty() || !hasOthers()) return
-        val chat = syncChatOf(conv) ?: return
+        val chat = messageChatOf(conv) ?: return
         send(chat, Payload.ReadReceipt(ids, System.currentTimeMillis()))
     }
 
@@ -135,14 +142,14 @@ class OwnState(
      */
     suspend fun seenHere(conversationId: String) {
         if (!hasOthers()) return
-        val chat = conversations.get(conversationId)?.let { syncChatOf(it) } ?: return
+        val chat = conversations.get(conversationId)?.let { messageChatOf(it) } ?: return
         send(chat, Payload.ReadReceipt(emptyList(), System.currentTimeMillis()))
     }
 
     /** Hier abgespielt bzw. „Einmal ansehen“ geöffnet – auch ohne Lesebestätigungen an die eigenen Geräte. */
     suspend fun openedHere(m: MessageEntity) {
         if (m.outgoing || !hasOthers()) return
-        val chat = conversations.get(m.conversationId)?.let { syncChatOf(it) } ?: return
+        val chat = conversations.get(m.conversationId)?.let { messageChatOf(it) } ?: return
         send(chat, Payload.Opened(listOf(m.id), System.currentTimeMillis()))
     }
 
@@ -163,7 +170,7 @@ class OwnState(
     suspend fun delivered(messageId: String, recipient: String) {
         if (!hasOthers()) return
         val m = messages.get(messageId)?.takeIf { it.outgoing && !it.deleted } ?: return
-        if (conversations.get(m.conversationId)?.let { syncChatOf(it) } == null) return
+        if (conversations.get(m.conversationId)?.let { messageChatOf(it) } == null) return
         if (receiptBatch.add(messageId, recipient)) {
             scope.launch {
                 delay(RECEIPT_DELAY_MS)
@@ -187,6 +194,70 @@ class OwnState(
                 send(null, events.settings(settings.settings.value, keys))
             }
         }
+    }
+
+    // ---------------------------------------------------------------- Phase 7: Gruppen und Broadcast-Listen
+
+    /**
+     * Uhren der Einträge von Gruppe bzw. Broadcast-Liste [chat] (Namen ohne Präfix, siehe devices.GroupSync und
+     * devices.BroadcastSync; in own_clocks unter OwnStateRules.chatItem).
+     */
+    suspend fun itemClocks(chat: String, valid: (String) -> Boolean): Map<String, Long> {
+        val prefix = OwnStateRules.chatItem(chat, "")
+        return dao.clocksWithPrefix(prefix).mapNotNull { row -> row.item.removePrefix(prefix).takeIf(valid)?.let { it to row.at } }.toMap()
+    }
+
+    /** Uhren [clocks] (Namen ohne Präfix) von [chat] speichern, wie sie nach dem Zusammenführen gelten. */
+    suspend fun setItemClocks(chat: String, clocks: Map<String, Long>) {
+        if (clocks.isEmpty()) return
+        dao.setClocks(clocks.map { (item, at) -> OwnClockEntity(OwnStateRules.chatItem(chat, item), at) })
+    }
+
+    /**
+     * Einträge [items] von [chat] hier geändert: Uhr – nie früher als die letzte bekannte und nicht vor [atLeast] (etwa die
+     * neue Gruppenversion). Ohne weitere eigene Geräte nichts (0).
+     */
+    suspend fun touchItems(chat: String, items: Collection<String>, atLeast: Long = 0): Long {
+        if (items.isEmpty() || !hasOthers()) return 0
+        val names = items.map { OwnStateRules.chatItem(chat, it) }
+        val at = maxOf(atLeast, LogicalClock.next(System.currentTimeMillis(), names.mapNotNull { clocks.get(it) }.maxOrNull()))
+        clocks.set(names, at)
+        return at
+    }
+
+    /**
+     * Einträge [items] von [chat] hat ein anderer Admin geändert (Version [at]): ihre Uhr mindestens auf [at] – eine ältere
+     * eigene Änderung, die noch unterwegs ist, überholt sie dann nicht. Ohne weitere eigene Geräte nichts.
+     */
+    suspend fun raiseItemClocks(chat: String, items: Collection<String>, at: Long) {
+        if (items.isEmpty() || !hasOthers()) return
+        val rows = items.map { OwnStateRules.chatItem(chat, it) }.filter { LogicalClock.wins(at, clocks.get(it)) }
+        clocks.set(rows, at)
+    }
+
+    /** Wann [chat] zuletzt geleert bzw. gelöscht wurde (eigene oder abgeglichene Uhr) – null = nie. */
+    suspend fun clearedAt(chat: String): Long? = clocks.get(OwnStateRules.chatItem(chat, OwnStateRules.CLEARED))
+
+    /**
+     * Broadcast-Liste [id] hier angelegt bzw. geändert ([before] = Stand davor, null = neu): geänderte Einträge bekommen eine
+     * neue Uhr, dann geht die ganze Liste an die anderen eigenen Geräte (Payload.OwnBroadcast).
+     */
+    suspend fun broadcastChanged(id: String, before: eu.threedns.meshup.devices.BroadcastSync.State?) {
+        if (!hasOthers()) return
+        val conv = conversations.get(id)?.takeIf { it.type == ConversationType.BROADCAST } ?: return
+        val members = db.groups().members(id)
+        val state = eu.threedns.meshup.devices.BroadcastSync.State(conv.title.orEmpty(), members.associate { it.memberKey to it.name })
+        touchItems(id, eu.threedns.meshup.devices.BroadcastSync.changedItems(before, state))
+        val clocks = itemClocks(id, eu.threedns.meshup.devices.BroadcastSync::validItem)
+        val payload = Payload.OwnBroadcast(
+            id = id,
+            name = state.name,
+            recipients = members.map { eu.threedns.meshup.mesh.protocol.GroupMember(it.memberKey.hexToBytes(), it.name) },
+            clocks = eu.threedns.meshup.devices.ItemMerge.clockList(clocks).take(eu.threedns.meshup.devices.BroadcastSync.MAX_CLOCKS),
+            createdAt = conv.createdAt,
+        )
+        send(null, payload)
+        Log.i(TAG, "Broadcast-Liste ${id.take(8)} an die anderen Geräte (${members.size} Empfänger)")
     }
 
     // ---------------------------------------------------------------- Vor der Nachricht angekommen
@@ -283,7 +354,7 @@ class OwnState(
     /** Chat eines Abgleichs: Gruppe (Hauptidentität) bzw. Einzelchat; [create] = Einzelchat anlegen, falls er fehlt. */
     private suspend fun chatOf(chat: String, create: Boolean): ConversationEntity? {
         if (GroupInvite.isValidGroupId(chat)) {
-            return conversations.get(chat)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == null }
+            return conversations.get(chat)?.takeIf { (it.type == ConversationType.GROUP || it.type == ConversationType.BROADCAST) && it.selfKey == null }
         }
         val peer = OwnSync.normalizeKey(chat) ?: return null
         if (repo.identities.isMine(peer) || devices.isOwnDevice(peer)) return null
@@ -344,8 +415,8 @@ class OwnState(
      * (das hat das lesende Gerät getan). Die Benachrichtigung des Chats verschwindet bzw. zeigt still nur noch, was hier
      * ungelesen bleibt. Was hier noch fehlt, gilt bei Ankunft als gelesen.
      */
-    suspend fun applyRead(chat: String?, r: Payload.ReadReceipt) {
-        val conv = conversations.get(chat ?: return)?.takeIf { it.selfKey == null } ?: return
+    suspend fun applyRead(chat: String?, r: Payload.ReadReceipt, pseudonym: String? = null) {
+        val conv = conversations.get(chat ?: return)?.takeIf { it.selfKey == pseudonym } ?: return
         val ids = r.ids.take(MAX_READ_IDS).filter { MESSAGE_ID.matches(it.substringBefore('~')) }
         if (ids.isEmpty()) {
             // Dort geöffnet, ohne Ungelesenes (siehe seenHere): Benachrichtigungen des Chats weg, solange hier auch nichts offen ist.

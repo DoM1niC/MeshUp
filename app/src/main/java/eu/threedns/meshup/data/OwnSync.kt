@@ -7,6 +7,7 @@ import eu.threedns.meshup.audio.VoiceLimits
 import eu.threedns.meshup.cards.CardPhotos
 import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.contact.GroupInvite
+import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
@@ -24,6 +25,7 @@ import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.db.ReceiptEnvelopeEntity
 import eu.threedns.meshup.data.db.RequestState
 import eu.threedns.meshup.devices.DeviceEnvelopes
+import eu.threedns.meshup.devices.BroadcastSync
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.devices.DeviceRouting
 import eu.threedns.meshup.devices.LogicalClock
@@ -52,6 +54,11 @@ import eu.threedns.meshup.util.Strings
  * (devices.OwnPending) –, dazu Live-Standorte anderer eigener Geräte samt „Beenden“ von dort.
  *
  * Große Daten kommen nie im Abgleich: Dateien und Videos nur als Manifest, die Blöcke holt sich das Gerät per P2P.
+ *
+ * Phase 7: Gruppenstand mit Uhren je Eintrag (Payload.OwnGroup, zusammengeführt in IncomingHandler), Broadcast-Listen
+ * (Payload.OwnBroadcast) samt dem Original einer Rundnachricht zu ihren Kopien ([Payload.Own.broadcast]) – und dieselben
+ * Regeln für ein Pseudonym zwischen den eigenen Geräten, die es haben ([onPseudonymOwn]): Dann ist die eigene Identität das
+ * Pseudonym statt des Kontos, und es gilt nur, was die anonyme Gruppe betrifft (devices.PseudonymRules.mirrorable).
  */
 class OwnSync(
     private val db: AppDatabase,
@@ -61,10 +68,15 @@ class OwnSync(
     private val notifier: Notifier,
     private val transfers: () -> FileTransfers,
     private val devices: DeviceLists,
-    /** Gruppenstand von einem eigenen Gerät übernehmen (IncomingHandler, mit „Du hast …“-Hinweisen). */
-    private val groupUpdate: suspend (Payload.GroupUpdate) -> Unit,
+    /**
+     * Gruppenstand von einem eigenen Gerät übernehmen (IncomingHandler, mit „Du hast …“-Hinweisen) – als [String] die eigene
+     * Identität in der Gruppe (Konto bzw. Pseudonym).
+     */
+    private val groupUpdate: suspend (Payload.GroupUpdate, String) -> Unit,
     /** Phase 4: Zustand der eigenen Geräte (null = nur Nachrichten wie in Phase 3). */
     private val state: OwnState? = null,
+    /** Phase 7: Gruppenstand mit Uhren von einem eigenen Gerät zusammenführen (IncomingHandler). */
+    private val ownGroup: suspend (Payload.OwnGroup) -> Unit = {},
 ) {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -79,8 +91,18 @@ class OwnSync(
             return
         }
         val relay = own.relay.mapNotNull { normalizeKey(it) }.distinct()
-        if (own.mirror) mirror(fromDevice, own.chat, inner, relay)
+        if (own.mirror) mirror(fromDevice, own.chat, inner, relay, broadcast = own.broadcast)
         if (relay.isNotEmpty()) relay(fromDevice, own, inner, relay)
+    }
+
+    /**
+     * Phase 7: Was ein anderes eigenes Gerät als Pseudonym [pseudonym] in seiner anonymen Gruppe [chat] geschickt hat
+     * (Payload.PseudonymSync, schon geprüft: an einen eigenen Zustellschlüssel von P, von P) – wie der Abgleich des Kontos,
+     * nur mit P als eigener Identität und nur für die Gruppe.
+     */
+    suspend fun onPseudonymOwn(pseudonym: String, chat: String, inner: Payload) {
+        if (!eu.threedns.meshup.devices.PseudonymRules.mirrorable(inner)) return
+        mirror(pseudonym, chat, inner, emptyList(), self = pseudonym)
     }
 
     // ---------------------------------------------------------------- Push je Gerät
@@ -105,21 +127,33 @@ class OwnSync(
 
     // ---------------------------------------------------------------- Übernehmen
 
-    private suspend fun mirror(fromDevice: String, chat: String?, inner: Payload, relayed: List<String>) {
+    /**
+     * Übernehmen, was ein anderes eigenes Gerät geschickt hat. [self] = eigene Identität (das Konto, Phase 7 auch ein
+     * Pseudonym – dann nur, was die anonyme Gruppe betrifft); [broadcast] = Kopie einer Rundnachricht (Phase 7).
+     */
+    private suspend fun mirror(
+        fromDevice: String,
+        chat: String?,
+        inner: Payload,
+        relayed: List<String>,
+        self: String = myKey,
+        broadcast: eu.threedns.meshup.mesh.protocol.BroadcastRef? = null,
+    ) {
+        if (self != myKey && !eu.threedns.meshup.devices.PseudonymRules.mirrorable(inner)) return
         when (inner) {
-            is Payload.Message -> mirrorMessage(fromDevice, chat, inner, relayed)
+            is Payload.Message -> mirrorMessage(fromDevice, chat, inner, relayed, self, broadcast)
             is Payload.Edit -> mirrorEdit(inner)
             is Payload.Delete -> mirrorDelete(inner)
             is Payload.DeleteForMe -> repo.deleteForMe(inner.ids.take(MAX_IDS), sync = false)
-            is Payload.Reaction -> mirrorReaction(chat, inner)
-            is Payload.Vote -> mirrorVote(inner)
+            is Payload.Reaction -> mirrorReaction(chat, inner, self)
+            is Payload.Vote -> mirrorVote(inner, self)
             is Payload.PollClose -> mirrorPollClose(inner)
             is Payload.AddLinkPreview -> mirrorLinkPreview(inner)
-            is Payload.Pin -> mirrorPin(chat, inner)
-            is Payload.ChatTimer -> mirrorTimer(chat, inner)
-            is Payload.GroupUpdate -> groupUpdate(inner)
-            is Payload.GroupLeave -> mirrorLeave(inner)
-            is Payload.ReadReceipt -> mirrorRead(chat, inner)
+            is Payload.Pin -> mirrorPin(chat, inner, self)
+            is Payload.ChatTimer -> mirrorTimer(chat, inner, self)
+            is Payload.GroupUpdate -> groupUpdate(inner, self)
+            is Payload.GroupLeave -> mirrorLeave(inner, self)
+            is Payload.ReadReceipt -> mirrorRead(chat, inner, self)
             is Payload.LocationRequestAnswer -> mirrorLocationAnswer(chat, inner)
             is Payload.OwnReceipt -> applyReceipt(inner)
             // Phase 4
@@ -134,6 +168,9 @@ class OwnSync(
             is Payload.Story -> state?.applyStory(inner)
             is Payload.StoryDelete -> state?.applyStoryDelete(inner)
             is Payload.StoryView -> state?.applyStoryView(chat, inner)
+            // Phase 7
+            is Payload.OwnGroup -> ownGroup(inner)
+            is Payload.OwnBroadcast -> applyBroadcast(inner)
             else -> Unit
         }
     }
@@ -166,15 +203,27 @@ class OwnSync(
      * ohne Medium (auch der Absender öffnet es nie). Gibt es die ID schon, bleibt alles, wie es ist; anderswo schon für
      * mich gelöscht (Abgleich vor der Nachricht), kommt sie gar nicht erst dazu.
      */
-    private suspend fun mirrorMessage(fromDevice: String, chat: String?, raw: Payload.Message, relayed: List<String>) {
+    private suspend fun mirrorMessage(
+        fromDevice: String,
+        chat: String?,
+        raw: Payload.Message,
+        relayed: List<String>,
+        self: String = myKey,
+        broadcast: eu.threedns.meshup.mesh.protocol.BroadcastRef? = null,
+    ) {
         val m = ViewOnce.unwrap(raw) ?: return
         val viewOnce = raw.viewOnce != null
-        if (!MESSAGE_ID.matches(m.id) || messages.get(m.id) != null) return
+        if (!MESSAGE_ID.matches(m.id)) return
+        messages.get(m.id)?.let { existing ->
+            // Schon da (etwa vor Phase 7 ohne Liste übernommen): nur noch dem Original zuordnen.
+            if (broadcast != null && existing.outgoing) linkBroadcastCopy(existing, broadcast)
+            return
+        }
         if (state?.arrival(m.id)?.drop == true) {
             state.arrived(m.id, own = false)
             return
         }
-        val conv = chatFor(chat, m.groupId) ?: return
+        val conv = chatFor(chat, m.groupId, self) ?: return
         val now = System.currentTimeMillis()
         val sentAt = m.sentAt.coerceIn(1, now)
         val fileId = if (viewOnce) null else m.file?.let { offer ->
@@ -193,8 +242,12 @@ class OwnSync(
         } else {
             null
         }
+        // Kopie einer Rundnachricht, deren Original hier schon steht: dieselbe Datei wie das Original (wie auf dem sendenden
+        // Gerät, siehe Broadcasts) statt einer weiteren je Empfänger.
+        val sharedMedia = broadcast?.let { messages.get(it.master) }?.takeIf { it.outgoing && !it.deleted && it.broadcastId == it.id }?.mediaPath
         val mediaPath = when {
             viewOnce -> null
+            sharedMedia != null && (voice || m.image != null) -> sharedMedia
             voice -> media.saveVoice(m.id, m.audio)
             m.image != null -> media.saveMessageImage(m.id, m.image)
             m.file?.thumbnail != null && m.file.thumbnail.size <= 200 * 1024 && !voiceFile -> media.saveThumbnail(m.id, m.file.thumbnail)
@@ -220,13 +273,13 @@ class OwnSync(
             MESSAGE_ID.matches(it.id) && it.index in 0 until MAX_ALBUM && !voice && !voiceFile && card == null && (mediaPath != null || fileId != null || viewOnce)
         }
         val timestamp = album?.let { a ->
-            messages.albumMember(conv.id, a.id, myKey)?.let { it.timestamp - it.albumIndex + a.index }
+            messages.albumMember(conv.id, a.id, self)?.let { it.timestamp - it.albumIndex + a.index }
         } ?: sentAt
         val recipients = recipientsOf(conv)
         val entity = MessageEntity(
             id = m.id,
             conversationId = conv.id,
-            senderKey = myKey,
+            senderKey = self,
             outgoing = true,
             kind = kind,
             // Karte: Namen bzw. Titel statt des Rückfalltextes für ältere Versionen.
@@ -278,7 +331,7 @@ class OwnSync(
             }
         }
         if (!inserted) {
-            media.delete(mediaPath)
+            if (mediaPath != sharedMedia) media.delete(mediaPath)
             media.delete(entity.linkImagePath)
             return
         }
@@ -292,7 +345,98 @@ class OwnSync(
         m.location?.requestId?.takeIf { MESSAGE_ID.matches(it) }?.let { messages.answerRequest(it, RequestState.SHARED) }
         repo.voiceWaves.request(entity)
         if (voiceFile) repo.materializeVoices(fileId)
-        Log.i(TAG, "Eigene Nachricht ${m.id.take(8)} von einem anderen Gerät übernommen")
+        broadcast?.let { linkBroadcastCopy(messages.get(m.id) ?: entity, it) }
+        Log.i(TAG, "Eigene Nachricht ${m.id.take(8)} von einem anderen Gerät übernommen${if (self != myKey) " (Pseudonym)" else ""}")
+    }
+
+    /**
+     * Phase 7: Die übernommene Nachricht [copy] (im Einzelchat) ist die Kopie einer Rundnachricht – sie gehört zum Original
+     * [ref], das hier auch in der Liste steht: aus der ersten Kopie angelegt (gleicher Inhalt, gleiche Dateien), mit dem
+     * Sammelstatus aller Kopien. Fehlt die Liste noch (ihr Abgleich ist unterwegs), steht sie vorläufig mit diesem Empfänger da.
+     */
+    private suspend fun linkBroadcastCopy(copy: MessageEntity, ref: eu.threedns.meshup.mesh.protocol.BroadcastRef) {
+        if (!GroupInvite.isValidGroupId(ref.list) || !MESSAGE_ID.matches(ref.master) || ref.master == copy.id) return
+        val direct = conversations.get(copy.conversationId)?.takeIf { it.type == ConversationType.DIRECT } ?: return
+        var list = conversations.get(ref.list)
+        if (list != null && list.type != ConversationType.BROADCAST) return
+        if (list == null) {
+            // Gelöscht, nachdem diese Rundnachricht geschickt wurde: nicht wieder anlegen.
+            val cleared = state?.clearedAt(ref.list)
+            if (cleared != null && cleared >= copy.sentAt) return
+            val now = System.currentTimeMillis()
+            list = ConversationEntity(id = ref.list, type = ConversationType.BROADCAST, createdAt = now, lastActivity = now)
+            conversations.upsert(list)
+            Log.i(TAG, "Broadcast-Liste ${ref.list.take(8)} vorläufig angelegt (Kopie vor der Liste angekommen)")
+        }
+        val recipient = direct.peerKey ?: return
+        if (db.groups().members(list.id).none { it.memberKey == recipient } && state?.itemClocks(list.id, BroadcastSync::validItem).isNullOrEmpty()) {
+            db.groups().upsertAll(listOf(GroupMemberEntity(list.id, recipient, db.contacts().get(recipient)?.name.orEmpty(), admin = false)))
+        }
+        if (copy.broadcastId != ref.master) messages.setBroadcastId(copy.id, ref.master)
+        if (messages.get(ref.master) == null) {
+            // Zitat: das Original der zitierten Kopie, sonst keins.
+            val quote = copy.replyToId?.let { messages.get(it) }?.broadcastId?.takeIf { it != copy.replyToId }
+            val master = copy.copy(
+                id = ref.master,
+                conversationId = list.id,
+                replyToId = quote,
+                expiresAt = 0,
+                starredAt = 0,
+                broadcastId = ref.master,
+            )
+            db.withWriteTransaction {
+                if (messages.insertIgnore(master) != -1L) conversations.setLast(list.id, master.id, master.timestamp)
+            }
+        }
+        repo.refreshBroadcast(ref.master)
+    }
+
+    /**
+     * Phase 7: Broadcast-Liste von einem anderen eigenen Gerät – angelegt bzw. geändert; je Eintrag (Name, je Empfänger) gilt
+     * die neuere Änderung (devices.BroadcastSync). Eine hier gelöschte Liste kommt durch ältere Änderungen nicht zurück.
+     */
+    private suspend fun applyBroadcast(b: Payload.OwnBroadcast) {
+        if (!GroupInvite.isValidGroupId(b.id)) return
+        val existing = conversations.get(b.id)
+        if (existing != null && existing.type != ConversationType.BROADCAST) return
+        val remoteClocks = eu.threedns.meshup.devices.ItemMerge.clocksOf(b.clocks, BroadcastSync::validItem, BroadcastSync.MAX_CLOCKS)
+        if (existing == null) {
+            val cleared = state?.clearedAt(b.id)
+            if (cleared != null && (remoteClocks.values.maxOrNull() ?: 0) <= cleared) return
+        }
+        val recipients = b.recipients.filter { it.key.size == 32 }.take(Broadcasts.MAX_RECIPIENTS)
+            .associate { it.key.toHex() to it.name.take(ChatRepository.MAX_NAME) }
+            .filterKeys { !repo.identities.isMine(it) && !devices.isOwnDevice(it) }
+        val remote = BroadcastSync.State(b.name.trim().take(ChatRepository.MAX_NAME), recipients)
+        val local = existing?.let { conv -> BroadcastSync.State(conv.title.orEmpty(), db.groups().members(conv.id).associate { it.memberKey to it.name }) }
+        val localClocks = state?.itemClocks(b.id, BroadcastSync::validItem).orEmpty()
+        val merge = BroadcastSync.merge(local, localClocks, remote, remoteClocks)
+        val now = System.currentTimeMillis()
+        val keys = merge.state.recipients.keys.take(Broadcasts.MAX_RECIPIENTS)
+        val oldKeys = local?.recipients?.keys.orEmpty()
+        val added = keys.filter { it !in oldKeys }
+        val removed = oldKeys.filter { it !in keys }
+        db.withWriteTransaction {
+            conversations.upsert(
+                (existing ?: ConversationEntity(id = b.id, type = ConversationType.BROADCAST, createdAt = b.createdAt.takeIf { it in 1..now } ?: now, lastActivity = now))
+                    .copy(title = merge.state.name.ifBlank { null }),
+            )
+            removed.forEach { db.groups().delete(b.id, it) }
+            db.groups().upsertAll(added.map { GroupMemberEntity(b.id, it, db.contacts().get(it)?.name?.ifBlank { null } ?: merge.state.recipients[it].orEmpty(), admin = false) })
+        }
+        state?.setItemClocks(b.id, merge.clocks)
+        suspend fun name(key: String): String = db.contacts().get(key)?.displayName()
+            ?: (merge.state.recipients[key] ?: local?.recipients?.get(key))?.ifBlank { null } ?: ChatRepository.fallbackName(key)
+        if (existing == null) {
+            repo.addSystemMessage(b.id, Strings.plural(R.plurals.bc_sys_created, keys.size, keys.size))
+        } else {
+            if (added.isNotEmpty()) repo.addSystemMessage(b.id, Strings.get(R.string.bc_sys_added, Broadcasts.recipientLine(added.map { name(it) })))
+            if (removed.isNotEmpty()) repo.addSystemMessage(b.id, Strings.get(R.string.bc_sys_removed, Broadcasts.recipientLine(removed.map { name(it) })))
+        }
+        if (merge.changed.isNotEmpty() || existing == null) {
+            val what = if (existing == null) "neu" else listOfNotNull("Name".takeIf { BroadcastSync.NAME in merge.changed }, "+${added.size}/-${removed.size} Empfänger").joinToString()
+            Log.i(TAG, "Broadcast-Liste ${b.id.take(8)} von einem anderen Gerät: $what (${keys.size} Empfänger)")
+        }
     }
 
     private suspend fun polls(options: List<String>, m: Payload.Message) {
@@ -303,7 +447,12 @@ class OwnSync(
      * Chat eines Abgleichs: Gruppe [groupId] (mit der Hauptidentität; unbekannt = Platzhalter, bis der Gruppenstand
      * ankommt) bzw. der Einzelchat mit Konto [chat]. null = passt nicht.
      */
-    private suspend fun chatFor(chat: String?, groupId: String?): ConversationEntity? {
+    private suspend fun chatFor(chat: String?, groupId: String?, self: String = myKey): ConversationEntity? {
+        if (self != myKey) {
+            // Pseudonym: nur seine anonyme Gruppe, nie ein Platzhalter (die Gruppe kam mit dem Pseudonym).
+            if (groupId == null || (chat != null && chat != groupId)) return null
+            return conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == self }
+        }
         if (groupId != null) {
             if (!GroupInvite.isValidGroupId(groupId) || (chat != null && chat != groupId)) return null
             val existing = conversations.get(groupId)
@@ -341,6 +490,10 @@ class OwnSync(
         if (!LogicalClock.wins(e.editedAt, m.editedAt.takeIf { it > 0 })) return
         val text = e.text.take(ChatRepository.MAX_TEXT).takeIf { it.isNotBlank() } ?: return
         repo.applyEdit(m, text, e.editedAt)
+        // Kopie einer Rundnachricht (Phase 7): Das Original in der Liste ändert sich mit – wie auf dem sendenden Gerät.
+        Broadcasts.masterIdOf(m)?.let { messages.get(it) }?.takeIf { it.outgoing && !it.deleted }?.let { master ->
+            if (LogicalClock.wins(e.editedAt, master.editedAt.takeIf { it > 0 }) && master.text != text) repo.applyEdit(master, text, e.editedAt)
+        }
     }
 
     /** Eigene Nachrichten anderswo „für alle“ gelöscht: hier ebenso – samt Umschlägen, die noch unterwegs wären. */
@@ -350,29 +503,32 @@ class OwnSync(
     }
 
     /** Eigene Reaktion anderswo gesetzt bzw. zurückgenommen – die neuere gewinnt. */
-    private suspend fun mirrorReaction(chat: String?, r: Payload.Reaction) {
+    private suspend fun mirrorReaction(chat: String?, r: Payload.Reaction, self: String = myKey) {
         if (!MESSAGE_ID.matches(r.messageId) || r.emoji.length > MAX_EMOJI || r.emoji.any { it.isLetter() }) return
         val m = messages.get(r.messageId) ?: return
         if (m.deleted || m.kind == MessageKind.SYSTEM || m.kind == MessageKind.CALL) return
-        val conv = conversations.get(m.conversationId)?.takeIf { it.selfKey == null } ?: return
+        val conv = conversations.get(m.conversationId)?.takeIf { it.selfKey == pseudonymOf(self) } ?: return
         val inChat = if (conv.type == ConversationType.GROUP) r.groupId == conv.id else r.groupId == null && (chat == null || chat == conv.id)
         if (!inChat) return
         val dao = db.reactions()
-        val existing = dao.get(m.id, myKey)
+        val existing = dao.get(m.id, self)
         if (!LogicalClock.wins(r.at, existing?.at)) return
-        if (r.emoji.isEmpty()) dao.delete(m.id, myKey) else dao.upsert(ReactionEntity(m.id, myKey, r.emoji, r.at))
+        if (r.emoji.isEmpty()) dao.delete(m.id, self) else dao.upsert(ReactionEntity(m.id, self, r.emoji, r.at))
     }
 
+    /** Pseudonym in [self] – null für das Konto (so steht es in ConversationEntity.selfKey). */
+    private fun pseudonymOf(self: String): String? = self.takeIf { it != myKey }
+
     /** Eigene Stimme anderswo – die neuere gewinnt, nach dem Ende zählt nichts mehr. */
-    private suspend fun mirrorVote(v: Payload.Vote) {
+    private suspend fun mirrorVote(v: Payload.Vote, self: String = myKey) {
         if (!MESSAGE_ID.matches(v.pollId) || v.choices.size > Polls.MAX_OPTIONS) return
         val m = messages.get(v.pollId)?.takeIf { !it.deleted && it.kind == MessageKind.POLL } ?: return
         db.withWriteTransaction<Unit> {
             val poll = db.polls().get(m.id) ?: return@withWriteTransaction
             if (poll.closedAt > 0 || !Polls.validChoices(v.choices, poll.optionList().size, poll.multiple)) return@withWriteTransaction
-            val existing = db.polls().vote(m.id, myKey)
+            val existing = db.polls().vote(m.id, self)
             if (!LogicalClock.wins(v.at, existing?.at)) return@withWriteTransaction
-            db.polls().upsertVote(PollVoteEntity(m.id, myKey, Polls.encodeChoices(v.choices), v.at))
+            db.polls().upsertVote(PollVoteEntity(m.id, self, Polls.encodeChoices(v.choices), v.at))
         }
     }
 
@@ -402,9 +558,9 @@ class OwnSync(
     }
 
     /** Anderswo angepinnt bzw. gelöst – wie beim Empfang, nur mit „Du“; die neuere Änderung gewinnt. */
-    private suspend fun mirrorPin(chat: String?, p: Payload.Pin) {
+    private suspend fun mirrorPin(chat: String?, p: Payload.Pin, self: String = myKey) {
         if (!MESSAGE_ID.matches(p.messageId)) return
-        val conv = chatOf(chat, p.groupId) ?: return
+        val conv = chatOf(chat, p.groupId, self) ?: return
         val now = System.currentTimeMillis()
         val until = Pins.untilFor(p.durationMs, now) ?: return
         val local = messages.get(p.messageId)
@@ -416,11 +572,11 @@ class OwnSync(
         when {
             until > 0 -> {
                 Pins.displaced(pinDao.active(conv.id, now), p.messageId).forEach { pinDao.upsert(it.copy(until = 0, changedAt = p.at)) }
-                pinDao.upsert(PinEntity(p.messageId, conv.id, myKey, now, until, p.at))
-                repo.addSystemMessage(conv.id, Pins.pinnedText(null), myKey, refersTo = p.messageId)
+                pinDao.upsert(PinEntity(p.messageId, conv.id, self, now, until, p.at))
+                repo.addSystemMessage(conv.id, Pins.pinnedText(null), self, refersTo = p.messageId)
             }
-            existing != null -> pinDao.upsert(existing.copy(byKey = myKey, until = 0, changedAt = p.at))
-            else -> pinDao.upsert(PinEntity(p.messageId, conv.id, myKey, now, 0, p.at))
+            existing != null -> pinDao.upsert(existing.copy(byKey = self, until = 0, changedAt = p.at))
+            else -> pinDao.upsert(PinEntity(p.messageId, conv.id, self, now, 0, p.at))
         }
     }
 
@@ -428,10 +584,10 @@ class OwnSync(
      * Selbstlöschende Nachrichten anderswo umgestellt. Ab Phase 4 mit logischer Uhr ([Payload.ChatTimer.at]): Stellen zwei
      * eigene Geräte gleichzeitig um, gilt auf beiden die letzte Umstellung (vorher tauschten sie die Werte).
      */
-    private suspend fun mirrorTimer(chat: String?, t: Payload.ChatTimer) {
+    private suspend fun mirrorTimer(chat: String?, t: Payload.ChatTimer, self: String = myKey) {
         if (t.disappearingMs !in 0..IncomingHandler.MAX_TIMER_MS) return
-        val conv = chatOf(chat, t.groupId) ?: return
-        if (t.at > 0) {
+        val conv = chatOf(chat, t.groupId, self) ?: return
+        if (t.at > 0 && self == myKey) {
             val item = eu.threedns.meshup.devices.OwnStateRules.chatItem(conv.id, eu.threedns.meshup.devices.OwnStateRules.TIMER)
             val clocks = db.ownState()
             if (!LogicalClock.wins(t.at, clocks.clock(item))) return
@@ -451,10 +607,10 @@ class OwnSync(
     }
 
     /** Gruppe anderswo verlassen: hier ebenso. */
-    private suspend fun mirrorLeave(l: Payload.GroupLeave) {
+    private suspend fun mirrorLeave(l: Payload.GroupLeave, self: String = myKey) {
         if (!GroupInvite.isValidGroupId(l.groupId)) return
-        val conv = conversations.get(l.groupId)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == null && it.active } ?: return
-        db.groups().delete(conv.id, myKey)
+        val conv = conversations.get(l.groupId)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == pseudonymOf(self) && it.active } ?: return
+        db.groups().delete(conv.id, self)
         conversations.upsert(conv.copy(active = false, inviteSecret = null))
         repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_group_left_you))
     }
@@ -464,9 +620,9 @@ class OwnSync(
      * (das hat das lesende Gerät getan). Ist im Chat nichts Ungelesenes mehr, verschwindet seine Benachrichtigung. Ab Phase 4
      * übernimmt das [OwnState] – auch für Nachrichten, die hier erst später ankommen.
      */
-    private suspend fun mirrorRead(chat: String?, r: Payload.ReadReceipt) {
-        state?.let { return it.applyRead(chat, r) }
-        val conv = conversations.get(chat ?: return)?.takeIf { it.selfKey == null } ?: return
+    private suspend fun mirrorRead(chat: String?, r: Payload.ReadReceipt, self: String = myKey) {
+        state?.let { return it.applyRead(chat, r, pseudonymOf(self)) }
+        val conv = conversations.get(chat ?: return)?.takeIf { it.selfKey == pseudonymOf(self) } ?: return
         if (messages.markReadIds(conv.id, r.ids.take(MAX_READ_IDS)) == 0) return
         conversations.recountUnread(conv.id)
         if (messages.unread(conv.id).isEmpty()) notifier.cancelConversation(conv.id)
@@ -524,10 +680,11 @@ class OwnSync(
         messages.get(id)?.takeIf { it.outgoing && !it.deleted && it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }
 
     /** Chat eines Ereignisses: Gruppe [groupId] mit der Hauptidentität bzw. Einzelchat mit [chat]. */
-    private suspend fun chatOf(chat: String?, groupId: String?): ConversationEntity? {
+    private suspend fun chatOf(chat: String?, groupId: String?, self: String = myKey): ConversationEntity? {
         if (groupId != null) {
-            return conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == null && (chat == null || chat == groupId) }
+            return conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == pseudonymOf(self) && (chat == null || chat == groupId) }
         }
+        if (self != myKey) return null
         val peer = normalizeKey(chat) ?: return null
         return conversations.get(peer)?.takeIf { it.type == ConversationType.DIRECT }
     }

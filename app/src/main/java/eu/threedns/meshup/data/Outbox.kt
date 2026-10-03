@@ -13,6 +13,7 @@ import eu.threedns.meshup.devices.DeviceEnvelopes
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.devices.DeviceRouting
 import eu.threedns.meshup.mesh.MeshEngine
+import eu.threedns.meshup.mesh.protocol.BroadcastRef
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
 import eu.threedns.meshup.mesh.protocol.Payload
@@ -109,7 +110,10 @@ class Outbox(
         return DeviceRouting.viaPrimary(features, deviceLists.targetsFor(recipientKey).keys.size)
     }
 
-    /** Ein Umschlag an Gerät [deviceKey] des Kontos [recipientKey] (auf dessen Hauptgerät derselbe Schlüssel). */
+    /**
+     * Ein Umschlag an Gerät [deviceKey] des Kontos [recipientKey] (auf dessen Hauptgerät derselbe Schlüssel). [storedDevice] =
+     * welches Gerät im Speicher steht (Weckruf, Tunnel am Mesh-Node) – sonst [deviceKey].
+     */
     private suspend fun sealOne(
         deviceKey: String,
         recipientKey: String,
@@ -117,6 +121,7 @@ class Outbox(
         messageId: String?,
         sender: KeyPair,
         ttlMillis: Long,
+        storedDevice: String = deviceKey,
     ): String {
         val now = System.currentTimeMillis()
         val sealed = EnvelopeCrypto.seal(
@@ -143,11 +148,20 @@ class Outbox(
                 messageId = messageId,
                 recipientKey = recipientKey,
                 storedAt = now,
-                deviceKey = deviceKey,
+                deviceKey = storedDevice,
             ),
         )
         return id
     }
+
+    /**
+     * Mehrgeräte Phase 7: Pseudonym-Abgleich [payload] von Pseudonym [sender] an den Zustellschlüssel [deliveryKey] des eigenen
+     * Geräts [device]. Im Speicher steht der Umschlag wie jeder Abgleich an dieses Gerät (Weckruf und Tunnel wie für jedes
+     * eigene Gerät) – den Zustellschlüssel erfährt so kein Mesh-Node und kein Push-Dienst, nur der Empfänger-Tag im Kopf
+     * gehört zu ihm.
+     */
+    suspend fun sealToPseudonymDevice(sender: KeyPair, deliveryKey: String, device: String, payload: Payload): String =
+        sealOne(deliveryKey, local.accountId, Codec.encodePayload(payload), null, sender, MeshEngine.ENVELOPE_TTL_MS, storedDevice = device)
 
     /**
      * Wie [seal], schickt aber vorher das eigene Profil, falls der Empfänger es in dieser Version noch nicht
@@ -179,8 +193,9 @@ class Outbox(
      * ihre Umschläge wie mit [seal] (mit [withProfile] wie mit [sealWithProfile]); auf einem Zweitgerät gehen die
      * übrigen gesammelt über das Hauptgerät (ein Umschlag, [Payload.Own.relay]). [chat] = Chat für den Abgleich
      * ([Payload.Own]); null = kein Abgleich. [mirror] = abgleichen, auch ohne Chat (eigener Status, Phase 4). Pseudonyme
-     * gleichen nie ab und reichen nie weiter. Der Abgleich ist ein Zusatz: Scheitert nur er, gehen die Umschläge an die
-     * Empfänger trotzdem raus.
+     * gleichen nie ab und reichen nie weiter (Phase 7: anonyme Gruppen gleichen sich über ChatRepository.pseudonyms ab, nicht
+     * hier). Der Abgleich ist ein Zusatz: Scheitert nur er, gehen die Umschläge an die Empfänger trotzdem raus. [broadcast] =
+     * Kopie einer Rundnachricht (Phase 7, [Payload.Own.broadcast]).
      */
     suspend fun sealToChat(
         chat: String?,
@@ -191,6 +206,7 @@ class Outbox(
         ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
         withProfile: Boolean = false,
         mirror: Boolean = chat != null,
+        broadcast: BroadcastRef? = null,
     ): ChatSealed {
         val own = sender === device
         val relayed = if (own) recipients.filter { needsRelay(it) }.toSet() else emptySet()
@@ -219,10 +235,10 @@ class Outbox(
             // Ans Hauptgerät: weiterreichen und – wenn es ein Chat ist – zugleich abgleichen (ein Umschlag mit dem Inhalt; in
             // großen Gruppen mehrere, damit die Liste der Empfänger in die Reserve des Umschlags passt).
             plan.relay.forEachIndexed { i, chunk ->
-                all += listOfNotNull(sealRelay(chunk, inner, messageId, ttlMillis, chat, mirror = plan.mirrorWithRelay && i == 0))
+                all += listOfNotNull(sealRelay(chunk, inner, messageId, ttlMillis, chat, mirror = plan.mirrorWithRelay && i == 0, broadcast = broadcast))
             }
             if (plan.ownDevices.isNotEmpty()) {
-                all += runCatching { sealOwnTo(plan.ownDevices, chat, inner, messageId, ttlMillis) }
+                all += runCatching { sealOwnTo(plan.ownDevices, chat, inner, messageId, ttlMillis, broadcast) }
                     .onFailure { Log.w(TAG, "Abgleich an eigene Geräte nicht versiegelt: ${it.message}") }
                     .getOrDefault(emptyList())
             }
@@ -238,9 +254,16 @@ class Outbox(
         ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
     ): List<String> = sealOwnTo(deviceLists.otherOwnDevices(), chat, inner, tag, ttlMillis)
 
-    private suspend fun sealOwnTo(devices: List<String>, chat: String?, inner: ByteArray, tag: String?, ttlMillis: Long): List<String> {
+    private suspend fun sealOwnTo(
+        devices: List<String>,
+        chat: String?,
+        inner: ByteArray,
+        tag: String?,
+        ttlMillis: Long,
+        broadcast: BroadcastRef? = null,
+    ): List<String> {
         if (devices.isEmpty()) return emptyList()
-        val own = Codec.encodePayload(Payload.Own(chat = chat, inner = inner, tag = tag, push = devicePushEndpoint()))
+        val own = Codec.encodePayload(Payload.Own(chat = chat, inner = inner, tag = tag, push = devicePushEndpoint(), broadcast = broadcast))
         // Reine Abgleich-Umschläge zählen nicht als Zustellweg der Nachricht (Fehlschlag, Löschen, Erneut senden).
         val envelopeTag = tag?.let { OWN_TAG_PREFIX + it }
         return devices.map { sealToOwnDevice(it, own, envelopeTag, ttlMillis) }
@@ -263,7 +286,15 @@ class Outbox(
      * Ereignis in [chat] übernehmen. Merkt sich je Empfänger, dass der Umschlag „auf das Hauptgerät wartet“. null ohne
      * Hauptgerät in der Liste.
      */
-    private suspend fun sealRelay(recipients: List<String>, inner: ByteArray, tag: String?, ttlMillis: Long, chat: String?, mirror: Boolean): String? {
+    private suspend fun sealRelay(
+        recipients: List<String>,
+        inner: ByteArray,
+        tag: String?,
+        ttlMillis: Long,
+        chat: String?,
+        mirror: Boolean,
+        broadcast: BroadcastRef? = null,
+    ): String? {
         val primary = deviceLists.primaryDevice() ?: return null
         val own = Payload.Own(
             chat = chat,
@@ -273,6 +304,7 @@ class Outbox(
             tag = tag,
             ttl = ttlMillis.takeIf { it != MeshEngine.ENVELOPE_TTL_MS } ?: 0,
             push = devicePushEndpoint(),
+            broadcast = broadcast.takeIf { mirror },
         )
         val id = sealToOwnDevice(primary, Codec.encodePayload(own), tag, ttlMillis)
         val now = System.currentTimeMillis()

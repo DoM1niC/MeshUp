@@ -24,6 +24,7 @@ import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.devices.DeviceEnvelopes
 import eu.threedns.meshup.devices.DeviceLists
+import eu.threedns.meshup.devices.GroupSync
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.delivery.DeliveryPath
 import eu.threedns.meshup.delivery.DeliveryRoute
@@ -42,6 +43,7 @@ import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Verarbeitet, was aus dem Mesh ankommt, und liefert der Engine Profil und Einstellungen. */
@@ -64,6 +66,11 @@ class IncomingHandler(
     private val devices: DeviceLists,
     /** Mehrgeräte Phase 4: Zustand der eigenen Geräte abgleichen (Lesestand, Kontakte, Einstellungen …). */
     private val ownState: OwnState? = null,
+    /**
+     * Mehrgeräte Phase 7: für Entscheidungen mit Wartezeit (Beitrittsanfragen auf einem Zweitgerät); null = gleich
+     * entscheiden.
+     */
+    private val scope: kotlinx.coroutines.CoroutineScope? = null,
 ) : MeshCallbacks {
     private val contacts = db.contacts()
     private val conversations = db.conversations()
@@ -77,7 +84,12 @@ class IncomingHandler(
      * Mehrgeräte Phase 3: Abgleich mit den eigenen anderen Geräten und Weiterreichen im Auftrag eines Zweitgeräts; ab Phase 4
      * auch der Zustand der Geräte ([OwnState]).
      */
-    private val ownSync = OwnSync(db, repo, media, outbox, notifier, transfers, devices, groupUpdate = { onGroupUpdate(myKey, it, myKey, own = true) }, state = ownState)
+    private val ownSync = OwnSync(
+        db, repo, media, outbox, notifier, transfers, devices,
+        groupUpdate = { u, self -> onGroupUpdate(self, u, self, own = true) },
+        state = ownState,
+        ownGroup = { onOwnGroup(it) },
+    )
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
     private val routes = RouteReports.via(outbox)
@@ -339,11 +351,12 @@ class IncomingHandler(
         if (!pseudonym && local.isPrimary && eu.threedns.meshup.devices.DeviceRouting.needsBridge(decoded, devices.ownVersion())) {
             bridge(senderKey, senderDevice, content, arrival.expiresAt)
         }
-        dispatch(senderKey, senderDevice, content, recipientKey, arrival = arrival)
+        val features = if (pseudonym) 0 else eu.threedns.meshup.devices.DeviceRouting.featuresOf(decoded) or (helloFeatures[senderKey] ?: 0)
+        dispatch(senderKey, senderDevice, content, recipientKey, arrival = arrival, features = features)
         if (!pseudonym) {
             // Was der Umschlag über den Absender verrät: Fähigkeiten (versteht er „mdd“?) und die Push-Adresse seines Geräts.
             // Erst jetzt – beim ersten Kontakt gibt es ihn danach schon.
-            learnFeatures(senderKey, eu.threedns.meshup.devices.DeviceRouting.featuresOf(decoded) or (helloFeatures[senderKey] ?: 0))
+            learnFeatures(senderKey, features)
             if (decoded is Payload.FromDevice && decoded.push != null) ownSync.storeDevicePush(senderDevice, senderKey, decoded.push)
         }
     }
@@ -360,6 +373,7 @@ class IncomingHandler(
         recipientKey: String,
         bridged: Boolean = false,
         arrival: EnvelopeArrival? = null,
+        features: Int = 0,
     ) {
         val pseudonym = recipientKey != myKey
         when (content) {
@@ -377,9 +391,9 @@ class IncomingHandler(
             is Payload.Delete -> onDelete(senderKey, content)
             is Payload.Edit -> onEdit(senderKey, content)
             is Payload.AddLinkPreview -> onAddLinkPreview(senderKey, content)
-            // Beitrittsanfragen bearbeitet nur das Hauptgerät – sonst nähmen zwei eigene Geräte dasselbe Mitglied auf.
-            // Den neuen Gruppenstand bekommen die anderen eigenen Geräte im Abgleich.
-            is Payload.JoinRequest -> if (local.isPrimary || pseudonym) onJoinRequest(senderKey, content, recipientKey)
+            // Beitrittsanfragen erscheinen auf allen eigenen Geräten (Phase 7), entschieden werden sie genau einmal
+            // (devices.GroupSync.joinAction); den neuen Gruppenstand bekommen die anderen eigenen Geräte im Abgleich.
+            is Payload.JoinRequest -> onJoinRequest(senderKey, content, recipientKey, bridged, features)
             is Payload.JoinRejected -> onJoinRejected(senderKey, content, recipientKey)
             is Payload.LocationUpdate -> onLocationUpdate(senderKey, content, recipientKey)
             is Payload.ChatTimer -> onChatTimer(senderKey, content, recipientKey)
@@ -988,6 +1002,9 @@ class IncomingHandler(
 
         val existing = conversations.get(u.groupId)
         val oldMembers = groups.members(u.groupId)
+        // Mehrgeräte Phase 7: Stand davor, für die Uhren der Einträge, die ein anderer Admin ändert.
+        val clockKeeper = ownState?.takeIf { !own && self == myKey && it.hasOthers() }
+        val stateBefore = if (clockKeeper != null && existing != null && existing.groupVersion > 0) repo.groupSyncState(u.groupId) else null
         if (existing != null) {
             if (existing.type != ConversationType.GROUP || repo.selfOf(existing) != self) return
             val placeholder = existing.groupVersion <= 0L
@@ -1033,11 +1050,16 @@ class IncomingHandler(
         )
         // Namen der Mitglieder kennen; anonyme bewusst nicht als Kontakt anlegen.
         newMembers.forEach { (key, name) -> if (!repo.identities.isMine(key) && key !in anonymous) repo.ensureContact(key, name) }
+        // Mehrgeräte Phase 7: Was ein anderer Admin geändert hat, trägt seine Version als Uhr – eine ältere eigene Änderung,
+        // die noch unterwegs ist, überholt es dann nicht.
+        if (clockKeeper != null) {
+            repo.groupSyncState(u.groupId)?.let { after -> clockKeeper.raiseItemClocks(u.groupId, GroupSync.changedItems(stateBefore, after), u.version) }
+        }
 
         val by = memberLabel(senderKey, newMembers, anonymous)
         val oldKeys = oldMembers.map { it.memberKey }.toSet()
         if (own) {
-            ownGroupNotes(existing, conv, oldMembers, newMembers, anonymous, u)
+            ownGroupNotes(existing, conv, oldMembers, newMembers, anonymous, u.banned.map { it.key.toHex() }.toSet())
             return
         }
         if (existing == null || existing.groupVersion <= 0L) {
@@ -1079,14 +1101,18 @@ class IncomingHandler(
         }
     }
 
-    /** Hinweise im Verlauf zu einem Gruppenstand von einem eigenen anderen Gerät – wie beim Admin selbst („Du hast …“), ohne Benachrichtigung. */
+    /**
+     * Hinweise im Verlauf zu einem Gruppenstand von einem eigenen anderen Gerät – wie beim Admin selbst („Du hast …“), ohne
+     * Benachrichtigung. [joined] = über den Einladungslink aufgenommen (Phase 7) – dann wie beim entscheidenden Gerät.
+     */
     private suspend fun ownGroupNotes(
         existing: ConversationEntity?,
         conv: ConversationEntity,
         oldMembers: List<GroupMemberEntity>,
         newMembers: Map<String, String>,
         anonymous: Set<String>,
-        u: Payload.GroupUpdate,
+        bannedKeys: Set<String>,
+        joined: Set<String> = emptySet(),
     ) {
         val groupId = conv.id
         if (existing == null || existing.groupVersion <= 0L) {
@@ -1101,12 +1127,16 @@ class IncomingHandler(
         val oldKeys = oldMembers.map { it.memberKey }.toSet()
         val added = newMembers.keys - oldKeys
         val removed = oldKeys - newMembers.keys
-        if (added.isNotEmpty()) {
-            repo.addSystemMessage(groupId, Strings.get(R.string.data_sys_members_added_you, added.map { memberLabel(it, newMembers, anonymous) }.joinToString()))
+        val viaLink = added.filter { it in joined }
+        val byMe = added - viaLink.toSet()
+        if (byMe.isNotEmpty()) {
+            repo.addSystemMessage(groupId, Strings.get(R.string.data_sys_members_added_you, byMe.map { memberLabel(it, newMembers, anonymous) }.joinToString()))
+        }
+        for (key in viaLink) {
+            repo.addSystemMessage(groupId, Strings.get(R.string.data_sys_member_joined_link, memberLabel(key, newMembers, anonymous)), key)
         }
         if (removed.isNotEmpty()) {
             val oldNames = oldMembers.associate { it.memberKey to it.name }
-            val bannedKeys = u.banned.map { it.key.toHex() }.toSet()
             for (key in removed) {
                 val name = oldNames[key]?.ifBlank { null } ?: repo.displayName(key)
                 repo.addSystemMessage(groupId, Strings.get(if (key in bannedKeys) R.string.data_sys_member_removed_banned_you else R.string.data_sys_member_removed_you, name))
@@ -1141,11 +1171,48 @@ class IncomingHandler(
     /**
      * Beitrittsanfrage über den Einladungslink: wir sind Admin, das Geheimnis
      * stimmt und die Person ist nicht gesperrt → aufnehmen und neuen Stand verteilen.
+     *
+     * Mehrgeräte Phase 7: Die Anfrage erscheint auf allen eigenen Geräten (mit der Geräteliste je Gerät, sonst über die Brücke
+     * des Hauptgeräts) und wird genau einmal entschieden (devices.GroupSync.joinAction): Das Hauptgerät gleich; ein
+     * Zweitgerät, das sie direkt bekam, nach einer kurzen Wartezeit – hat das Hauptgerät inzwischen entschieden (sein Abgleich
+     * ist da), bleibt es dabei; was über die Brücke kam, entscheidet das Hauptgerät. Entschieden ist entschieden: Wer schon
+     * Mitglied ist, wird nicht noch einmal aufgenommen, eine Absage geht höchstens einmal je Stunde raus – auch über die
+     * eigenen Geräte hinweg. [features] = was der Umschlag über den Anfragenden verrät (für die Zustellung danach).
      */
-    private suspend fun onJoinRequest(senderKey: String, r: Payload.JoinRequest, self: String) {
+    private suspend fun onJoinRequest(senderKey: String, r: Payload.JoinRequest, self: String, bridged: Boolean = false, features: Int = 0) {
         if (!GroupInvite.isValidGroupId(r.groupId)) return
         val conv = groupFor(r.groupId, self) ?: return
         if (!conv.active || !repo.isAdmin(conv.id)) return
+        if (self == myKey) {
+            when (GroupSync.joinAction(local.isPrimary, bridged)) {
+                GroupSync.JoinAction.PRIMARY_DECIDES -> {
+                    Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} über die Brücke – entscheidet das Hauptgerät")
+                    return
+                }
+                GroupSync.JoinAction.AFTER_DELAY -> scope?.let { s ->
+                    Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} – wartet kurz auf die Entscheidung des Hauptgeräts")
+                    s.launch {
+                        kotlinx.coroutines.delay(GroupSync.SECONDARY_JOIN_DELAY_MS)
+                        runCatching { decideJoin(senderKey, r, self, features, afterWait = true) }
+                            .onFailure { Log.w(TAG, "Beitrittsanfrage von ${senderKey.take(8)} nicht entschieden", it) }
+                    }
+                    return
+                }
+                GroupSync.JoinAction.NOW -> Unit
+            }
+        }
+        decideJoin(senderKey, r, self, features, afterWait = false)
+    }
+
+    private suspend fun decideJoin(senderKey: String, r: Payload.JoinRequest, self: String, features: Int, afterWait: Boolean) {
+        val conv = groupFor(r.groupId, self)?.takeIf { it.active } ?: return
+        if (!repo.isAdmin(conv.id)) return
+        val members = groups.members(conv.id)
+        val isMember = members.any { it.memberKey == senderKey }
+        if (afterWait && GroupSync.alreadyDecided(isMember, rejectedAt[senderKey], System.currentTimeMillis())) {
+            Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} hat ein anderes eigenes Gerät schon entschieden")
+            return
+        }
         val secret = conv.inviteSecret?.hexToBytes() ?: return
         if (!Crypto.constantTimeEquals(secret, r.secret)) {
             Log.i(TAG, "Beitrittsanfrage mit ungültigem Link für ${conv.id}")
@@ -1157,16 +1224,27 @@ class IncomingHandler(
             reject(conv, senderKey, Payload.JoinRejected.BANNED)
             return
         }
-        val name = r.name.trim().take(ChatRepository.MAX_NAME).ifBlank { Strings.get(R.string.data_anonymous) }
-        val members = groups.members(conv.id)
-        if (members.none { it.memberKey == senderKey }) {
-            groups.upsertAll(listOf(GroupMemberEntity(conv.id, senderKey, name, admin = false, anonymous = r.anonymous)))
-            conversations.upsert(conv.copy(groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)))
-            val label = if (r.anonymous) anonymousLabel(name) else contacts.get(senderKey)?.displayName() ?: name
-            repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_member_joined_link, label), senderKey)
+        if (isMember) {
+            // Schon aufgenommen – auch von einem anderen eigenen Gerät: kein zweites Aufnehmen, kein Hinweis, nur ihm den
+            // aktuellen Stand (etwa nach einer Neuinstallation).
+            Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)}: schon Mitglied von ${conv.id.take(8)} – nur der Stand an ihn")
+            repo.sendGroupStateTo(conv.id, senderKey)
+            return
         }
-        // Auch bei erneuter Anfrage: aktuellen Stand schicken (z. B. nach Neuinstallation).
-        repo.broadcastGroup(conv.id, imagesFor = listOf(senderKey))
+        val name = r.name.trim().take(ChatRepository.MAX_NAME).ifBlank { Strings.get(R.string.data_anonymous) }
+        val before = repo.groupSyncState(conv.id)
+        groups.upsertAll(listOf(GroupMemberEntity(conv.id, senderKey, name, admin = false, anonymous = r.anonymous)))
+        conversations.upsert(conv.copy(groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)))
+        val label = if (r.anonymous) anonymousLabel(name) else contacts.get(senderKey)?.displayName() ?: name
+        repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_member_joined_link, label), senderKey)
+        // Mehrgeräte: Was der Umschlag über den Anfragenden verriet, gleich merken – ein Zweitgerät erreicht neuere Versionen
+        // dann direkt statt über das Hauptgerät.
+        if (!r.anonymous && self == myKey) {
+            repo.ensureContact(senderKey, name)
+            learnFeatures(senderKey, features)
+        }
+        repo.broadcastGroup(conv.id, imagesFor = listOf(senderKey), before = before, touch = true, joined = listOf(senderKey))
+        Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} angenommen")
     }
 
     /** Höchstens eine Absage je Person und Stunde — sonst ließe sich der Admin als Spam-Schleuder nutzen. */
@@ -1175,10 +1253,90 @@ class IncomingHandler(
     private suspend fun reject(conv: ConversationEntity, requester: String, reason: Int) {
         val now = System.currentTimeMillis()
         val last = rejectedAt[requester]
-        if (last != null && now - last < 3600_000L) return
+        if (last != null && now - last < GroupSync.REJECTION_WINDOW_MS) return
         rejectedAt[requester] = now
         val sender = repo.identities.keyPair(conv.selfKey) ?: return
         outbox.announce(outbox.seal(requester, Payload.JoinRejected(conv.id, reason), sender = sender))
+        // Mehrgeräte Phase 7: entschieden – die anderen eigenen Geräte schicken keine zweite Absage.
+        if (conv.selfKey == null) repo.syncGroupToOwnDevices(conv.id, before = null, rejected = listOf(requester))
+    }
+
+    /**
+     * Mehrgeräte Phase 7: Gruppenstand mit Uhren von einem anderen eigenen Gerät (devices.GroupSync) – Eintrag für Eintrag
+     * zusammengeführt, so dass gleichzeitige Admin-Aktionen beide gelten. Hinweise wie beim Admin selbst („Du hast …“,
+     * über den Link Aufgenommene wie beim entscheidenden Gerät), ohne Benachrichtigung. Fehlt dem Stand, der bei den
+     * Mitgliedern gilt, danach etwas, schickt das Hauptgerät den zusammengeführten Stand mit neuer Version.
+     */
+    private suspend fun onOwnGroup(g: Payload.OwnGroup) {
+        val u = g.group
+        if (!GroupInvite.isValidGroupId(u.groupId)) return
+        val now = System.currentTimeMillis()
+        if (u.version > now + MAX_VERSION_SKEW_MS) return
+        val existing = conversations.get(u.groupId)
+        if (existing != null && (existing.type != ConversationType.GROUP || existing.selfKey != null)) return
+        val admins = u.admins.filter { it.size == 32 }.map { it.toHex() }.toSet()
+        val anonymousKeys = u.anonymous.filter { it.size == 32 }.map { it.toHex() }.toSet()
+        val remote = GroupSync.State(
+            name = u.name.take(ChatRepository.MAX_NAME),
+            avatarHash = u.avatarHash?.toHex(),
+            bannerHash = u.bannerHash?.toHex(),
+            pinAdminsOnly = u.pinAdminsOnly,
+            invite = u.invite?.takeIf { it.size == 16 }?.toHex(),
+            members = u.members.filter { it.key.size == 32 }.associate {
+                val key = it.key.toHex()
+                key to GroupSync.Member(it.name.take(ChatRepository.MAX_NAME), key in admins, key in anonymousKeys)
+            },
+            bans = u.banned.filter { it.key.size == 32 }.associate { it.key.toHex() to it.name.take(ChatRepository.MAX_NAME) },
+        )
+        val placeholder = existing == null || existing.groupVersion <= 0
+        val here = if (placeholder) null else repo.groupSyncState(u.groupId)
+        val localVersion = existing?.groupVersion?.coerceAtLeast(0) ?: 0
+        val localClocks = ownState?.itemClocks(u.groupId, GroupSync::validItem).orEmpty()
+        val remoteClocks = eu.threedns.meshup.devices.ItemMerge.clocksOf(g.clocks, GroupSync::validItem, GroupSync.MAX_CLOCKS)
+        val merge = GroupSync.merge(here, localClocks, localVersion, remote, remoteClocks, u.version)
+        val m = merge.state
+        val version = maxOf(localVersion, u.version)
+        val oldMembers = groups.members(u.groupId)
+        val (avatarPath, avatarHash) = groupImage(u.groupId, m.avatarHash?.hexToBytes(), u.avatar, existing?.avatarPath, existing?.avatarHash, banner = false)
+        val (bannerPath, bannerHash) = groupImage(u.groupId, m.bannerHash?.hexToBytes(), u.banner, existing?.bannerPath, existing?.bannerHash, banner = true)
+        val conv = (existing ?: ConversationEntity(id = u.groupId, type = ConversationType.GROUP, createdAt = now, lastActivity = now)).copy(
+            title = m.name.ifBlank { Strings.get(R.string.data_group) },
+            groupVersion = version,
+            active = myKey in m.members,
+            peerKey = null,
+            inviteSecret = if (m.members[myKey]?.admin == true) m.invite ?: existing?.inviteSecret else null,
+            avatarPath = avatarPath,
+            avatarHash = avatarHash,
+            bannerPath = bannerPath,
+            bannerHash = bannerHash,
+            pinAdminsOnly = m.pinAdminsOnly ?: existing?.pinAdminsOnly ?: false,
+        )
+        conversations.upsert(conv)
+        groups.deleteAll(u.groupId)
+        groups.upsertAll(m.members.map { (key, member) -> GroupMemberEntity(u.groupId, key, member.name, member.admin, member.anonymous) })
+        groups.deleteBans(u.groupId)
+        groups.upsertBans(m.bans.map { (key, name) -> GroupBanEntity(u.groupId, key, name, now) })
+        ownState?.setItemClocks(u.groupId, merge.clocks)
+        m.members.forEach { (key, member) -> if (!repo.identities.isMine(key) && !member.anonymous) repo.ensureContact(key, member.name) }
+        val joined = g.joined.mapNotNull { OwnSync.normalizeKey(it) }.toSet()
+        g.rejected.mapNotNull { OwnSync.normalizeKey(it) }.forEach { rejectedAt[it] = now }
+        ownGroupNotes(
+            existing.takeUnless { placeholder },
+            conv,
+            oldMembers,
+            m.members.mapValues { it.value.name },
+            m.members.filterValues { it.anonymous }.keys,
+            m.bans.keys,
+            joined,
+        )
+        if (merge.changed.isNotEmpty()) {
+            Log.i(TAG, "Gruppe ${u.groupId.take(8)} von einem anderen eigenen Gerät: ${merge.changed.size} Einträge${if (merge.keptLocal.isNotEmpty()) ", ${merge.keptLocal.size} von hier behalten" else ""}")
+        }
+        if (GroupSync.needsRebroadcast(local.isPrimary, m, here, localVersion, remote, u.version)) {
+            conversations.upsert(conv.copy(groupVersion = maxOf(now, version + 1)))
+            Log.i(TAG, "Gruppe ${u.groupId.take(8)}: gleichzeitige Admin-Aktionen zusammengeführt – das Hauptgerät schickt den Stand neu")
+            repo.broadcastGroup(u.groupId)
+        }
     }
 
     private suspend fun onJoinRejected(senderKey: String, r: Payload.JoinRejected, self: String) {
@@ -1252,6 +1410,9 @@ class IncomingHandler(
 
         /** Höchstens so viele Einträge je Zustellweg-Meldung (RouteReports schickt bis zu 200). */
         private const val MAX_ROUTE_ENTRIES = 500
+
+        /** Mehrgeräte Phase 7: höchstens so viele Einträge je Pseudonym-Abgleich. */
+        private const val MAX_PSEUDONYM_ITEMS = 200
 
         /** Bis zu dieser Größe laden Dateien automatisch; größere auf Antippen (Videos streamen). */
         const val AUTO_DOWNLOAD_BYTES = 50L * 1024 * 1024
