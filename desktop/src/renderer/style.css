@@ -4103,6 +4103,70 @@ button.member-row:hover {
   padding-left: 0;
 }
 
+/* Likes: Herz-Knopf neben dem Antwortfeld, rote Herzen bei den Aufrufen */
+.sv-like {
+  flex: none;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.sv-reply .sv-like:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.sv-reply .sv-like.on {
+  color: #ff3040;
+}
+
+.sv-like.pop .icon {
+  animation: sv-like-pop 0.45s ease-out;
+}
+
+@keyframes sv-like-pop {
+  0% {
+    transform: scale(0.5);
+  }
+  45% {
+    transform: scale(1.25);
+  }
+  70% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-like.pop .icon {
+    animation: none;
+  }
+}
+
+.sv-count {
+  display: flex;
+  align-items: center;
+}
+
+.sv-likes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 12px;
+}
+
+.sv-likes .icon,
+.sv-liked .icon {
+  width: 18px;
+  height: 18px;
+  color: #ff3040;
+}
+
+.sv-liked {
+  display: grid;
+}
+
 /* ------------------------------------------------------------ Updates (update.js) */
 
 .update-banner {

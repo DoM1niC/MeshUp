@@ -763,17 +763,20 @@ function openStoryViewer(authorKey) {
     paused = false;
     length = STORY_SHOW_MS;
     bars.replaceChildren(...a.stories.map((x, i) => h('span', { class: i < si ? 'done' : i === si ? 'on' : '' }, h('i'))));
+    // replaceChildren machte aus null den Text „null“ – leere Plätze vorher herausnehmen.
     head.replaceChildren(
-      avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
-      h('div', { class: 'sv-who' }, h('b', {}, a.mine ? t('my_status') : a.name), h('span', {}, chatTime(s.created))),
-      a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
-      h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
+      ...[
+        avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
+        h('div', { class: 'sv-who' }, h('b', {}, a.mine ? t('my_status') : a.name), h('span', {}, chatTime(s.created))),
+        a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
+        h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
+      ].filter(Boolean),
     );
     if (s.kind === STORY_KIND.TEXT) {
       stage.replaceChildren(h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, s.text || ''));
     } else if (s.kind === STORY_KIND.IMAGE) {
       const img = h('img', { alt: '' });
-      stage.replaceChildren(img, s.text ? h('div', { class: 'sv-caption' }, s.text) : null);
+      stage.replaceChildren(...[img, s.text ? h('div', { class: 'sv-caption' }, s.text) : null].filter(Boolean));
       loadStoryMedia(s).then((url) => { img.src = url; }).catch(() => stage.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
     } else {
       setPaused(true);
@@ -784,24 +787,33 @@ function openStoryViewer(authorKey) {
           if (authors[ai]?.stories[si] !== s) return;
           const v = h('video', { src: url, autoplay: true, playsinline: true });
           v.onended = () => step(1);
-          stage.replaceChildren(v, s.text ? h('div', { class: 'sv-caption' }, s.text) : null);
+          stage.replaceChildren(...[v, s.text ? h('div', { class: 'sv-caption' }, s.text) : null].filter(Boolean));
           paused = false;
           started = performance.now();
         })
         .catch((e) => stage.replaceChildren(h('div', { class: 'v-msg' }, errorText(e))));
     }
     if (a.mine) {
-      foot.replaceChildren(h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('info'), t('views_n', { count: s.views || 0 })));
+      foot.replaceChildren(h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('eye'), t('views_n', { count: s.views || 0 }), likeCount(s.likes)));
     } else {
+      // Wie in der App: rechts das Herz, sobald etwas eingetippt ist, stattdessen „Senden“.
+      const like = h('button', { class: 'icon-btn sv-like', title: t('like_status'), onclick: () => toggleLike(s, like) });
+      paintLike(like, s.liked);
+      const send = h('button', { class: 'icon-btn', title: t('send'), hidden: true, onclick: () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) }, icon('send'));
       const input = h('input', {
         type: 'text',
         placeholder: t('reply_to_status'),
         onfocus: () => setPaused(true),
         onblur: () => setPaused(false),
+        oninput: () => {
+          send.hidden = !input.value.trim();
+          like.hidden = !send.hidden;
+        },
         onkeydown: async (e) => {
           if (e.key !== 'Enter' || !input.value.trim()) return;
           const text = input.value.trim();
           input.value = '';
+          input.dispatchEvent(new Event('input'));
           try {
             await api.rpc('storyReply', { story: s.id, text });
             toast(t('reply_sent'));
@@ -810,7 +822,7 @@ function openStoryViewer(authorKey) {
           }
         },
       });
-      foot.replaceChildren(h('div', { class: 'sv-reply' }, input, h('button', { class: 'icon-btn', onclick: () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) }, icon('send'))));
+      foot.replaceChildren(h('div', { class: 'sv-reply' }, input, send, like));
       if (!s.viewed) {
         s.viewed = true;
         api.rpc('storySeen', { story: s.id }).catch(() => {});
@@ -841,7 +853,19 @@ function openStoryViewer(authorKey) {
     setPaused(true);
     try {
       const r = await api.rpc('storyViews', { story: s.id });
-      const box = h('div', { class: 'sv-viewers' }, h('div', { class: 'list-label' }, t('viewed_by', { count: r.views.length })), r.views.map((v) => h('div', { class: 'info-row' }, avatar(null, 32, v.name, v.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name)), h('span', { class: 'info-sub' }, fmtTime.format(v.at)))));
+      // Oben die Aufrufe und daneben die Likes, bei jedem, dem es gefällt, ein rotes Herz.
+      const label = h('div', { class: 'list-label sv-count' }, t('viewed_by', { count: r.views.length }), likeCount(r.views.filter((v) => v.liked).length));
+      const rows = r.views.map((v) =>
+        h(
+          'div',
+          { class: 'info-row' },
+          avatar(null, 32, v.name, v.key),
+          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name)),
+          v.liked ? h('span', { class: 'sv-liked', title: t('liked_status') }, icon('heart')) : null,
+          h('span', { class: 'info-sub' }, fmtTime.format(v.at)),
+        ),
+      );
+      const box = h('div', { class: 'sv-viewers' }, label, rows);
       foot.replaceChildren(box, h('button', { class: 'link-btn', onclick: () => { setPaused(false); show(); } }, t('close')));
     } catch (e) {
       toast(errorText(e));
@@ -859,6 +883,38 @@ function openStoryViewer(authorKey) {
   document.addEventListener('keydown', onKey, true);
   overlayRoot().append(overlay);
   show();
+}
+
+/** Rotes Herz mit der Zahl der Likes (nichts bei keinem). */
+function likeCount(count) {
+  if (!count) return null;
+  return h('span', { class: 'sv-likes', title: t('likes_n', { count }) }, icon('heart'), String(count));
+}
+
+/** Herz-Knopf im Betrachter: ausgefüllt rot, wenn der Status gefällt; pop = kurz aufspringen. */
+function paintLike(button, liked, pop = false) {
+  button.classList.toggle('on', !!liked);
+  button.setAttribute('aria-pressed', String(!!liked));
+  button.replaceChildren(icon(liked ? 'heart' : 'heartOutline'));
+  button.classList.remove('pop');
+  if (pop && liked) {
+    void button.offsetWidth; // Animation neu starten
+    button.classList.add('pop');
+  }
+}
+
+/** Like setzen bzw. zurücknehmen – sofort zeigen, das Handy schickt es (auch später, wenn der Verfasser offline ist). */
+async function toggleLike(s, button) {
+  const liked = !s.liked;
+  s.liked = liked;
+  paintLike(button, liked, true);
+  try {
+    await api.rpc('storyLike', { story: s.id, liked });
+  } catch (e) {
+    s.liked = !liked;
+    paintLike(button, !liked);
+    toast(errorText(e));
+  }
 }
 
 function loadStoryMedia(s) {

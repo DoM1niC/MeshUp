@@ -266,6 +266,12 @@ internal class DesktopApi(
             obj()
         }
         "storyViews" -> storyViews(storyOf(request).id)
+        "storyLike" -> {
+            val story = storyOf(request)
+            if (story.authorKey == stories.myKey) fail(R.string.desktop_error_not_allowed)
+            stories.setLiked(story.id, request.bool("liked") != false)
+            obj()
+        }
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal" ->
             calls.handle(session, request)
         "sosAlerts" -> obj("alerts" to sosJson(session, sos.incoming().first()))
@@ -313,7 +319,7 @@ internal class DesktopApi(
 
     @OptIn(FlowPreview::class)
     suspend fun pushStories(session: Session) {
-        combine(stories.observeAll(), repo.savedContacts(), stories.observeOwnViews()) { _, _, _ -> Unit }
+        combine(stories.observeAll(), repo.savedContacts(), stories.observeOwnViews(), stories.observeMyLikes()) { _, _, _, _ -> Unit }
             .drop(1)
             .debounce(PUSH_DEBOUNCE_MS)
             .collect { session.send(JsonObject(storiesJson(session) + event("stories"))) }
@@ -1166,6 +1172,7 @@ internal class DesktopApi(
         val myKey = stories.myKey
         val saved = repo.savedContacts().first().filter { !it.blocked }.associateBy { it.key }
         val views = stories.observeOwnViews().first().groupBy { it.storyId }
+        val myLikes = stories.observeMyLikes().first()
         val byAuthor = stories.observeAll().first()
             .filter { it.expiresAt > now && (it.authorKey == myKey || it.authorKey in saved) }
             .groupBy { it.authorKey }
@@ -1181,13 +1188,20 @@ internal class DesktopApi(
                     "name" to if (mine) profile.name else (c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.ifBlank { null } ?: ChatRepository.fallbackName(key)),
                     "avatarId" to (if (mine) profile.avatarPath else c?.avatarPath)?.let(session::register),
                     "unseen" to list.any { !it.viewed },
-                    "stories" to JsonArray(list.sortedBy { it.createdAt }.map { storyJson(it, if (mine) views[it.id]?.size ?: 0 else null) }),
+                    "stories" to JsonArray(
+                        list.sortedBy { it.createdAt }.map { s ->
+                            if (!mine) return@map storyJson(s, liked = s.id in myLikes)
+                            val seenBy = views[s.id].orEmpty()
+                            storyJson(s, views = seenBy.size, likes = seenBy.count { it.liked })
+                        },
+                    ),
                 )
             }
         return obj("authors" to JsonArray(authors))
     }
 
-    private fun storyJson(s: StoryEntity, views: Int?): JsonObject = obj(
+    /** Eigene Status mit Zahl der Aufrufe und Likes ([views], [likes]), fremde mit dem eigenen Like ([liked]). */
+    private fun storyJson(s: StoryEntity, views: Int? = null, likes: Int? = null, liked: Boolean = false): JsonObject = obj(
         "id" to s.id,
         "kind" to s.kind,
         "text" to s.text,
@@ -1200,6 +1214,8 @@ internal class DesktopApi(
         "expires" to s.expiresAt,
         "viewed" to s.viewed,
         "views" to views,
+        "likes" to likes,
+        "liked" to liked,
         "hasMedia" to (s.mediaPath != null),
         "video" to (s.fileId != null),
     )
@@ -1209,7 +1225,7 @@ internal class DesktopApi(
 
     private suspend fun storyViews(storyId: String): JsonObject {
         val views = stories.observeOwnViews().first().filter { it.storyId == storyId }.sortedByDescending { it.viewedAt }
-        return obj("views" to JsonArray(views.map { v -> obj("key" to v.viewerKey, "name" to repo.displayName(v.viewerKey), "at" to v.viewedAt) }))
+        return obj("views" to JsonArray(views.map { v -> obj("key" to v.viewerKey, "name" to repo.displayName(v.viewerKey), "at" to v.viewedAt, "liked" to v.liked) }))
     }
 
     /** Textstatus oder Foto vom Computer (Foto ohne Editor, mit Bildunterschrift). */
