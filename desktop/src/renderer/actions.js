@@ -47,6 +47,8 @@ function openMessageMenu(m, anchor, point) {
   if (m.forwardable) items.push(menuButton(t('forward'), 'forward', () => forwardDialog([m]), false, 'manage'));
   if (m.canEdit) items.push(menuButton(t('edit'), 'edit', () => startEdit(m), false, 'manage'));
   if (m.poll) items.push(menuButton(t('view_votes'), 'poll', () => votersDialog(m), false, 'polls'));
+  // Eigene, noch offene Umfrage: beenden (Funktionsstufe 6 auf dem Handy).
+  if (m.poll?.canClose && !m.deleted) items.push(menuButton(t('poll_close'), 'lock', () => closePollDialog(m), true, 'pollEnd'));
   if (m.reactions?.length) items.push(menuButton(t('reactions'), 'emoji', () => reactorsDialog(m), false, 'manage'));
   if (m.outgoing && !m.deleted && !m.system && m.kind !== KIND.CALL) items.push(menuButton(t('message_info'), 'info', () => openMessageInfo(m), false, 'manage'));
   if (m.outgoing && m.status === STATUS.FAILED) items.push(menuButton(t('retry'), 'send', () => api.rpc('retry', { message: m.id }).catch((e) => toast(errorText(e))), false, 'manage'));
@@ -356,14 +358,83 @@ function voterStack(people) {
   return h('span', { class: 'poll-voters' }, [...people].reverse().map((p) => avatar(p.avatarId, 20, p.name, p.key)));
 }
 
+/** Zu Ende – vom Ersteller beendet (Endstand da) oder nach der Uhr des Computers abgelaufen? */
+function pollEnded(p, now = Date.now()) {
+  return !!p.closedAt || (!!p.endsAt && p.endsAt <= now);
+}
+
+/** Kalendertage von [from] bis [to] (0 = heute, 1 = morgen). */
+function calendarDays(from, to) {
+  const a = new Date(from);
+  const b = new Date(to);
+  a.setHours(0, 0, 0, 0);
+  b.setHours(0, 0, 0, 0);
+  return Math.round((b - a) / 86400000);
+}
+
+/** Zeile unter der Frage wie in der App: „Endet heute um 18:00“, „… morgen um …“, „Endet in 3 Tagen“, „Beendet“, „Endergebnis“. */
+function pollStatus(p, now = Date.now()) {
+  if (p.closedAt) return t('poll_final');
+  if (!p.endsAt) return '';
+  if (p.endsAt <= now) return t('poll_ended');
+  const days = calendarDays(now, p.endsAt);
+  if (days === 0) return t('poll_ends_today', { time: fmtTime.format(p.endsAt) });
+  if (days === 1) return t('poll_ends_tomorrow', { time: fmtTime.format(p.endsAt) });
+  return t('poll_ends_in_days', { count: days });
+}
+
+/** „Beendet am 3. Oktober 2026, 15:40“ bzw. „Endet am …“ für die Abstimmungsdetails; ohne Laufzeit und offen leer. */
+function pollEndLine(p, now = Date.now()) {
+  const at = (x) => `${fmtFull.format(x)}, ${fmtTime.format(x)}`;
+  if (p.closedAt) return t('poll_ended_at', { date: at(p.closedAt) });
+  if (p.endsAt && p.endsAt <= now) return t('poll_ended_at', { date: at(p.endsAt) });
+  if (p.endsAt) return t('poll_ends_at', { date: at(p.endsAt) });
+  return '';
+}
+
+/** Zum nächsten Ende (oder um Mitternacht, „heute“/„morgen“) einer gezeigten Umfrage neu zeichnen – auch ohne neue Daten. */
+let pollTimer = null;
+let pollTimerAt = 0;
+function schedulePollRender(p, now = Date.now()) {
+  if (p.closedAt || !p.endsAt || p.endsAt <= now) return;
+  const midnight = new Date(now);
+  midnight.setHours(24, 0, 0, 0);
+  const at = Math.min(p.endsAt, midnight.getTime());
+  if (pollTimer && pollTimerAt > now && pollTimerAt <= at) return;
+  clearTimeout(pollTimer);
+  pollTimerAt = at;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    pollTimerAt = 0;
+    renderMessages();
+  }, Math.max(500, at - now + 50));
+}
+
+/** „Umfrage beenden?“ – danach kann niemand mehr abstimmen; das Handy schickt den Endstand an alle im Chat. */
+function closePollDialog(m) {
+  dialog({
+    title: t('poll_close_title'),
+    text: t('poll_close_text'),
+    confirm: t('poll_close_confirm'),
+    danger: true,
+    onConfirm: () => api.rpc('pollClose', { message: m.id }).catch((e) => toast(errorText(e))),
+  });
+}
+
 /**
  * Umfrage in der Blase wie in der App: Frage, Hinweis zur Auswahl, je Antwort Auswahlkreis, Profilbilder
  * und Anzahl, darunter ein dicker Balken (Anteil an allen Stimmen, eigene Wahl in der Akzentfarbe).
  * Unten Uhrzeit und Haken, nach einer Trennlinie „Stimmen ansehen“. Klick stimmt ab bzw. ändert die Stimme.
+ * Mit Laufzeit „Endet heute um 18:00“ usw.; zu Ende „Beendet“ bzw. „Endergebnis“, gesperrt, die meisten mit Stern.
  */
 function pollEl(m) {
   const p = m.poll;
+  const now = Date.now();
+  const ended = pollEnded(p, now);
+  schedulePollRender(p, now);
+  const most = ended ? Math.max(0, ...p.options.map((o) => o.count)) : 0;
   const vote = (index) => {
+    if (pollEnded(p)) return;
     const mine = new Set(p.options.map((o, i) => (o.mine ? i : -1)).filter((i) => i >= 0));
     const had = mine.size > 0;
     if (mine.has(index)) mine.delete(index);
@@ -389,16 +460,24 @@ function pollEl(m) {
     'div',
     { class: 'poll' },
     h('div', { class: 'poll-q' }, m.text || ''),
-    h('div', { class: 'poll-hint' }, icon('checks'), p.multiple ? t('poll_multiple') : t('poll_single')),
+    h('div', { class: 'poll-hint' }, icon(ended ? 'lock' : 'checks'), ended ? pollStatus(p, now) : p.multiple ? t('poll_multiple') : t('poll_single')),
+    !ended && p.endsAt ? h('div', { class: 'poll-hint poll-ends-line' }, icon('schedule'), pollStatus(p, now)) : null,
     p.options.map((o, i) =>
       h(
         'button',
-        { class: `poll-opt${o.mine ? ' mine' : ''}`, role: p.multiple ? 'checkbox' : 'radio', 'aria-checked': o.mine ? 'true' : 'false', disabled: m.deleted, onclick: () => vote(i) },
+        { class: `poll-opt${o.mine ? ' mine' : ''}`, role: p.multiple ? 'checkbox' : 'radio', 'aria-checked': o.mine ? 'true' : 'false', disabled: m.deleted || ended, onclick: () => vote(i) },
         h('span', { class: 'poll-mark' }, o.mine ? icon('check') : null),
         h(
           'span',
           { class: 'poll-body' },
-          h('span', { class: 'poll-line' }, h('span', { class: 'poll-text' }, o.text), voterStack(o.recent), h('span', { class: 'poll-count' }, String(o.count))),
+          h(
+            'span',
+            { class: 'poll-line' },
+            h('span', { class: 'poll-text' }, o.text),
+            voterStack(o.recent),
+            most > 0 && o.count === most ? h('span', { class: 'poll-star', title: t('poll_leading') }, icon('star')) : null,
+            h('span', { class: 'poll-count' }, String(o.count)),
+          ),
           h('span', { class: 'poll-bar' }, h('i', { style: { width: `${p.voters ? Math.min(100, (o.count / p.voters) * 100) : 0}%` } })),
         ),
       ),
@@ -438,6 +517,9 @@ async function votersDialog(m) {
     return;
   }
   const question = h('div', { class: 'votes-question' });
+  const endLine = h('div', { class: 'votes-end' });
+  // Eigene, offene Umfrage: unten „Umfrage beenden“ (ab Stufe 6 auf dem Handy).
+  const closeRow = h('div', { class: 'votes-close-row' }, h('button', { class: 'votes-close', onclick: () => closePollDialog(m) }, t('poll_close')));
   const overlay = simpleDialog(t('poll_details'), [question]);
   overlay.querySelector('.dialog').classList.add('votes-dialog');
   const scroll = overlay.querySelector('.dialog-scroll');
@@ -456,9 +538,12 @@ async function votersDialog(m) {
         const key = JSON.stringify([o, most > 0 && o.voters.length === most]);
         return cards[i]?.key === key ? cards[i] : { key, el: votesCard(o, most) };
       });
-      scroll.replaceChildren(question, ...cards.map((c) => c.el));
+      scroll.replaceChildren(question, endLine, ...cards.map((c) => c.el), closeRow);
       scroll.scrollTop = top;
     }
+    endLine.textContent = pollEndLine(r, now);
+    endLine.hidden = !endLine.textContent;
+    closeRow.hidden = !(r.canClose && canUse('pollEnd'));
     scroll.querySelectorAll('.votes-row').forEach((row) => {
       const at = Number(row.dataset.at);
       row.querySelector('.info-sub').textContent = voteTime(at, now);
@@ -550,6 +635,48 @@ function pollDialog() {
   const question = h('input', { type: 'text', class: 'poll-input', maxlength: '255', placeholder: t('poll_question') });
   const list = h('div', { class: 'poll-fields' });
   const multi = h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: true });
+  // „Endet“ wie in der App: Nie, Laufzeiten ab dem Senden oder ein eigener Zeitpunkt – nur, wenn das Handy es kann (Stufe 6).
+  const HOUR = 3600000;
+  const ends = h(
+    'select',
+    { class: 'poll-ends-select', 'aria-label': t('poll_ends') },
+    [
+      ['never', t('poll_ends_never')],
+      [String(HOUR), t('poll_ends_hour')],
+      [String(24 * HOUR), t('poll_ends_day')],
+      [String(72 * HOUR), t('poll_ends_3days')],
+      [String(168 * HOUR), t('poll_ends_week')],
+      ['custom', t('poll_ends_custom')],
+    ].map(([value, label]) => h('option', { value }, label)),
+  );
+  const localValue = (ms) => {
+    const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+    return d.toISOString().slice(0, 16);
+  };
+  const custom = h('input', { type: 'datetime-local', class: 'poll-input poll-ends-custom', hidden: true, 'aria-label': t('poll_ends_custom') });
+  const endError = h('div', { class: 'poll-ends-error', hidden: true }, t('poll_ends_past'));
+  ends.onchange = () => {
+    custom.hidden = ends.value !== 'custom';
+    if (!custom.hidden) {
+      custom.min = localValue(Date.now());
+      if (!custom.value) custom.value = localValue(Date.now() + HOUR);
+    }
+    endError.hidden = true;
+  };
+  custom.oninput = () => {
+    endError.hidden = true;
+  };
+  const endsRow = canUse('pollEnd') ? [h('label', { class: 'poll-ends' }, h('span', {}, t('poll_ends')), ends), custom, endError] : [];
+  /** Ende in ms nach der Uhr des Computers; null = ohne, NaN = eigener Zeitpunkt ungültig oder vorbei. */
+  const endsAt = () => {
+    if (!canUse('pollEnd') || ends.value === 'never') return null;
+    const now = Date.now();
+    if (ends.value === 'custom') {
+      const at = new Date(custom.value).getTime();
+      return Number.isFinite(at) && at > now ? at : NaN;
+    }
+    return now + Number(ends.value);
+  };
   const send = h('button', { class: 'poll-send', title: t('send'), 'aria-label': t('send'), disabled: true }, icon('send'));
   const overlay = h(
     'div',
@@ -566,6 +693,7 @@ function pollDialog() {
         h('div', { class: 'poll-label' }, t('poll_options')),
         list,
         h('label', { class: 'poll-switch' }, h('span', {}, t('poll_allow_multiple')), multi),
+        endsRow,
       ),
       h('div', { class: 'poll-send-row' }, send),
     ),
@@ -684,9 +812,15 @@ function pollDialog() {
   }
   question.oninput = update;
   send.onclick = async () => {
+    const end = endsAt();
+    if (Number.isNaN(end)) {
+      endError.hidden = false;
+      custom.focus();
+      return;
+    }
     overlay.remove();
     try {
-      await api.rpc('poll', { chat, question: question.value.trim(), options: clean(), multiple: multi.checked });
+      await api.rpc('poll', { chat, question: question.value.trim(), options: clean(), multiple: multi.checked, ...(end ? { endsAt: end } : {}) });
     } catch (e) {
       toast(errorText(e));
     }

@@ -443,14 +443,21 @@ function demoHandler(calls = null, sos = null, files = null) {
     p2: {
       question: 'Pizza oder Pasta heute Abend?',
       multiple: false,
+      // Eigene Umfrage (im Chat von „Du“): lässt sich beenden.
+      own: true,
       options: ['Pizza 🍕', 'Pasta 🍝'],
       votes: new Map([[me, { choices: [0], at: now - 40 * min }], [GROUP_MEMBERS[2].key, { choices: [0], at: now - 41 * min }]]),
     },
   };
   const voted = (p) => [...p.votes].filter(([, v]) => v.choices.length).sort((a, b) => b[1].at - a[1].at);
+  // Laufzeit und Ende wie in DesktopApi.pollJson (Stufe 6): endsAt, closedAt, canClose (eigene, offene).
+  const ended = (p) => !!p.closedAt || (!!p.endsAt && p.endsAt <= Date.now());
   const pollJson = (p) => ({
     multiple: p.multiple,
     voters: voted(p).length,
+    endsAt: p.endsAt || null,
+    closedAt: p.closedAt || null,
+    canClose: !!p.own && !p.closedAt,
     options: p.options.map((text, i) => {
       const by = voted(p).filter(([, v]) => v.choices.includes(i));
       return { text, count: by.length, mine: by.some(([k]) => k === me), recent: by.slice(0, 3).map(([k]) => people.get(k)) };
@@ -518,19 +525,33 @@ function demoHandler(calls = null, sos = null, files = null) {
       }
       case 'poll': {
         const id = `p${Date.now()}`;
-        polls[id] = { question: req.question, multiple: !!req.multiple, options: req.options, votes: new Map() };
+        const endsAt = Number(req.endsAt) || 0;
+        if (endsAt && endsAt <= Date.now()) throw new Error('Umfrage ungültig');
+        polls[id] = { question: req.question, multiple: !!req.multiple, options: req.options, votes: new Map(), own: true, endsAt, closedAt: 0 };
         (messages[req.chat] ||= []).push(msg(id, { outgoing: true, sender: 'Du', kind: 7, text: req.question, time: Date.now(), status: 1 }));
         return { messageId: id };
       }
-      case 'vote':
-        pollOf(req.message).votes.set(me, { choices: (req.choices || []).map(Number), at: Date.now() });
+      case 'vote': {
+        // Wie ChatRepository.vote: nach dem Ende zählt nichts mehr.
+        const p = pollOf(req.message);
+        if (!ended(p)) p.votes.set(me, { choices: (req.choices || []).map(Number), at: Date.now() });
         return {};
+      }
+      case 'pollClose': {
+        const p = pollOf(req.message);
+        if (!p.own || p.closedAt) throw new Error('Nicht erlaubt');
+        p.closedAt = Date.now();
+        return {};
+      }
       case 'votes': {
         const p = pollOf(req.message);
         return {
           question: p.question,
           multiple: p.multiple,
           options: p.options.map((text, i) => ({ text, voters: voted(p).filter(([, v]) => v.choices.includes(i)).map(([k, v]) => ({ ...people.get(k), at: v.at })) })),
+          endsAt: p.endsAt || null,
+          closedAt: p.closedAt || null,
+          canClose: !!p.own && !p.closedAt,
         };
       }
       case 'send': {
@@ -662,7 +683,7 @@ if (require.main === module) {
             return handler(req);
           }
         : handler,
-      features: old ? {} : { calls: 1, api: 5, appVersion: '0.1.sim' },
+      features: old ? {} : { calls: 1, api: 6, appVersion: '0.1.sim' },
     });
     calls.attach(phone);
     sos.attach(phone);

@@ -12,6 +12,7 @@
  *   3  Anrufe über den Computer (Hello „calls“: 1)
  *   4  Fehler mit Code, Absage verstehen, Weckruf-Adresse im Hello, Lebenszeichen
  *   5  Broadcast-Listen (Anfrage „broadcast“)
+ *   6  Umfragen mit Laufzeit und beenden (poll mit „endsAt“, Anfrage „pollClose“)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -21,7 +22,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 5;
+  const API_LEVEL = 6;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -33,6 +34,7 @@
     'storySeen storyReply storyPost storyDelete storyViews';
   const LEVEL_3 = 'callStart callAccept callDecline callHangUp callJoin callTake callTransfer callMute callCamera callSignal';
   const LEVEL_5 = 'broadcast';
+  const LEVEL_6 = 'pollClose';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -40,6 +42,7 @@
       ...LEVEL_2.split(' ').map((t) => [t, 2]),
       ...LEVEL_3.split(' ').map((t) => [t, 3]),
       ...LEVEL_5.split(' ').map((t) => [t, 5]),
+      ...LEVEL_6.split(' ').map((t) => [t, 6]),
     ]),
   );
 
@@ -57,6 +60,7 @@
     status: 2,
     calls: 3,
     broadcast: 5,
+    pollEnd: 6,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

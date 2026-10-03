@@ -2979,6 +2979,22 @@ body:has(.compose-row.recording) .toast {
   font-size: 14.6px;
 }
 
+/* Zu Ende: gesperrt, die meisten Stimmen mit Stern wie in den Details. */
+.poll-opt:disabled {
+  cursor: default;
+}
+
+.poll-ends-line {
+  margin-top: -4px;
+}
+
+.poll-star .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  margin-top: 2px;
+}
+
 /* Profilbilder leicht übereinander; der Ring ist etwas dunkler bzw. heller als die Blase – er trennt die
    Bilder und lässt auch Initialen in der Farbe der Blase erkennen (wie in der App). */
 .poll-voters {
@@ -3616,6 +3632,30 @@ button.member-row:hover {
   white-space: pre-wrap;
 }
 
+.votes-end {
+  color: var(--text-2);
+  font-size: 13.5px;
+  padding: 0 4px 4px;
+}
+
+.votes-close-row {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 2px;
+}
+
+.votes-close {
+  color: var(--danger);
+  font-weight: 600;
+  padding: 9px 18px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.votes-close:hover {
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
 .votes-head {
   display: flex;
   align-items: flex-start;
@@ -3767,6 +3807,38 @@ button.member-row:hover {
 
 .poll-switch span {
   flex: 1;
+}
+
+/* „Endet“: Auswahl rechts, eigener Zeitpunkt darunter. */
+.poll-ends {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 2px 4px;
+}
+
+.poll-ends span {
+  flex: 1;
+}
+
+.poll-ends-select {
+  font: inherit;
+  font-size: 14.5px;
+  color: var(--accent);
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--text-2) 45%, transparent);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+
+.poll-ends-custom {
+  margin-top: 8px;
+}
+
+.poll-ends-error {
+  color: var(--danger);
+  font-size: 13px;
+  padding: 6px 2px 0;
 }
 
 /* Schalter wie in der App */

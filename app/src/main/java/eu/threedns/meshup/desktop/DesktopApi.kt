@@ -194,8 +194,15 @@ internal class DesktopApi(
         "sendVoice" -> sendVoice(request)
         "poll" -> {
             val options = request.array("options").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-            val id = repo.sendPoll(chatOf(request), request.str("question").orEmpty(), options, request.bool("multiple") == true)
+            // Ab Stufe 6 mit Laufzeit: endsAt in der Uhr des Handys (der Computer rechnet mit seiner, beide gehen gleich genug).
+            val endsAt = request.long("endsAt")?.takeIf { it > 0 }
+            val id = repo.sendPoll(chatOf(request), request.str("question").orEmpty(), options, request.bool("multiple") == true, endsAt)
             obj("messageId" to (id ?: fail(R.string.desktop_error_poll_invalid)))
+        }
+        "pollClose" -> {
+            // Eigene Umfrage beenden (Stufe 6): Endstand an alle im Chat, wie in der App.
+            if (!repo.closePoll(messageOf(request))) fail(R.string.desktop_error_not_allowed)
+            obj()
         }
         "vote" -> {
             repo.vote(messageOf(request), request.array("choices").mapNotNull { (it as? JsonPrimitive)?.intOrNull }.toSet())
@@ -678,7 +685,7 @@ internal class DesktopApi(
             } else {
                 null
             },
-            "poll" to poll?.let { pollJson(it, votes, me, people) },
+            "poll" to poll?.let { pollJson(m, it, votes, me, people) },
             "album" to m.albumId?.let { obj("id" to it, "index" to m.albumIndex) },
             "reply" to if (m.replyToId != null && (row.replyText != null || row.replyKind != null)) {
                 obj(
@@ -710,14 +717,21 @@ internal class DesktopApi(
         )
     }
 
-    /** Umfrage für die Blase: je Antwort Anzahl, eigene Wahl und die letzten bis zu drei Wählenden (recent). */
-    private fun pollJson(poll: PollEntity, votes: List<PollVoteEntity>, me: String?, people: Map<String, JsonObject>): JsonObject {
+    /**
+     * Umfrage für die Blase: je Antwort Anzahl, eigene Wahl und die letzten bis zu drei Wählenden (recent). Dazu
+     * Laufzeit und Ende: endsAt (Uhr des Erstellers, null = ohne), closedAt (Endstand da, null = nein) und canClose
+     * (eigene, offene – „Umfrage beenden“). Ob die Laufzeit um ist, rechnet der Computer mit seiner Uhr.
+     */
+    private fun pollJson(m: MessageEntity, poll: PollEntity, votes: List<PollVoteEntity>, me: String?, people: Map<String, JsonObject>): JsonObject {
         val options = poll.optionList()
         val tally = Polls.tally(options.size, votes)
         val mine = votes.firstOrNull { it.voterKey == me }?.choiceSet().orEmpty()
         return obj(
             "multiple" to poll.multiple,
             "voters" to votes.count { it.choiceSet().isNotEmpty() },
+            "endsAt" to poll.endsAt.takeIf { it > 0 },
+            "closedAt" to poll.closedAt.takeIf { it > 0 },
+            "canClose" to Polls.canClose(m.outgoing, m.deleted, poll.closedAt),
             "options" to JsonArray(
                 options.mapIndexed { i, text ->
                     obj(
@@ -1032,7 +1046,14 @@ internal class DesktopApi(
             val voters = tally[i].map { v -> JsonObject(people.getValue(v.voterKey) + ("at" to JsonPrimitive(v.at))) }
             obj("text" to text, "voters" to JsonArray(voters))
         }
-        return obj("question" to m.text, "multiple" to poll.multiple, "options" to JsonArray(list))
+        return obj(
+            "question" to m.text,
+            "multiple" to poll.multiple,
+            "options" to JsonArray(list),
+            "endsAt" to poll.endsAt.takeIf { it > 0 },
+            "closedAt" to poll.closedAt.takeIf { it > 0 },
+            "canClose" to Polls.canClose(m.outgoing, m.deleted, poll.closedAt),
+        )
     }
 
     private suspend fun reactors(messageId: String): JsonObject {

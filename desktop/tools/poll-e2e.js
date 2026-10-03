@@ -9,7 +9,11 @@
  *    erst „Umfrage verwerfen?“ – Escape bzw. Abbrechen bleibt im Formular (Eingabe erhalten), Verwerfen schließt,
  *  - „Abstimmungsdetails“ live: Eine neue Stimme (Ereignis „messages“ mit geänderter Umfrage) lädt nach,
  *    ohne neues Fenster, ohne Bildlaufsprung, unveränderte Antworten bleiben stehen; ein Ereignis ohne
- *    Änderung lädt nichts.
+ *    Änderung lädt nichts,
+ *  - Laufzeit und Beenden (Stufe 6): „Endet“ beim Erstellen schickt endsAt, die Blase zeigt „Endet heute/morgen
+ *    um …“, sperrt sich zum Ende von selbst („Beendet“, Stern bei den meisten, keine Stimme mehr), „Umfrage
+ *    beenden“ im Menü schickt pollClose, danach „Endergebnis“, Details „Beendet am …“; mit einem Handy der
+ *    Stufe 5 gibt es weder „Endet“ noch „Umfrage beenden“.
  *
  *   node tools/poll-e2e.js --dir <absoluter Datenordner> [--port 47545] [--debug-port 9403] [--keep] [--shots <Ordner>]
  */
@@ -163,7 +167,7 @@ async function main() {
       secret: link.secret,
       name: 'Simuliertes Handy',
       handler,
-      features: { calls: 1, api: 5, appVersion: '0.1.sim' },
+      features: { calls: 1, api: 6, appVersion: '0.1.sim' },
     });
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
@@ -247,6 +251,94 @@ async function main() {
     phone.send({ t: 'event', e: 'messages', chat: 'g1', messages: (await demo({ t: 'open', chat: 'g1' })).messages });
     await sleep(400);
     check('Geschlossen: keine weiteren Anfragen', count() === after);
+
+    // ------------------------------------------------------------ Laufzeit und Beenden (Stufe 6)
+    const push = async () => phone.send({ t: 'event', e: 'messages', chat: 'g1', messages: (await demo({ t: 'open', chat: 'g1' })).messages });
+    const bubble = (id, js) => page.eval(`(() => { const b = document.querySelector('.msg[data-id="${id}"] .poll'); return b ? ${js} : null; })()`);
+    await page.eval('pollDialog()');
+    await waitFor('Formular offen', () => page.eval("document.activeElement?.classList.contains('poll-input')"));
+    await page.send('Input.insertText', { text: 'Wann grillen wir?' });
+    for (const [i, text] of ['Samstag', 'Sonntag'].entries()) {
+      await page.eval(`document.querySelectorAll('.poll-dialog .poll-fields .poll-input')[${i}].focus()`);
+      await page.send('Input.insertText', { text });
+    }
+    check('„Endet“ im Formular (Handy mit Stufe 6), Standard „Nie“', await page.eval("document.querySelector('.poll-dialog .poll-ends-select')?.value === 'never'"));
+    await page.eval("(() => { const s = document.querySelector('.poll-ends-select'); s.value = 'custom'; s.dispatchEvent(new Event('change')); })()");
+    check('„Eigenes Datum …“ zeigt Datum und Uhrzeit (eine Stunde später vorgeschlagen)', await page.eval("(() => { const c = document.querySelector('.poll-ends-custom'); return !c.hidden && new Date(c.value).getTime() > Date.now() + 50 * 60000; })()"));
+    // Ein Zeitpunkt in der Vergangenheit wird nicht gesendet.
+    await page.eval("(() => { const c = document.querySelector('.poll-ends-custom'); c.value = '2020-01-01T10:00'; c.dispatchEvent(new Event('input')); })()");
+    await page.click('.poll-dialog .poll-send');
+    check('Vorbei: Hinweis statt Senden', (await page.eval("!document.querySelector('.poll-ends-error').hidden && !!document.querySelector('.poll-dialog')")) && !rpcs.some((r) => r.t === 'poll'));
+    await page.eval("(() => { const s = document.querySelector('.poll-ends-select'); s.value = '3600000'; s.dispatchEvent(new Event('change')); })()");
+    await page.shot(shots, 'umfrage-endet');
+    await page.shot(shots, 'umfrage-endet', true);
+    const sentAt = Date.now();
+    await page.click('.poll-dialog .poll-send');
+    const created = await waitFor('poll am Handy', () => rpcs.find((r) => r.t === 'poll'));
+    check('Mit Laufzeit gesendet: endsAt ≈ jetzt + 1 Stunde', Math.abs(created.endsAt - (sentAt + 3600000)) < 60000, `${Math.round((created.endsAt - sentAt) / 60000)} Min.`);
+    await push();
+    const timed = (await demo({ t: 'open', chat: 'g1' })).messages.find((x) => x.text === 'Wann grillen wir?').id;
+    await waitFor('Blase mit Laufzeit', () => bubble(timed, "!!b.querySelector('.poll-ends-line')"));
+    const line = await bubble(timed, "b.querySelector('.poll-ends-line').textContent");
+    check('Blase: „Endet heute/morgen um …“, abstimmen geht', /^Endet (heute|morgen) um \d/.test(line) && (await bubble(timed, "[...b.querySelectorAll('.poll-opt')].every((o) => !o.disabled)")), line);
+    await page.eval(`document.querySelector('.msg[data-id="${timed}"]').scrollIntoView({ block: 'center' })`);
+    await page.shot(shots, 'umfrage-laufzeit');
+
+    // Ablauf: Umfrage, die in 2,5 s endet – die Blase sperrt sich von selbst (Uhr des Computers).
+    const short = (await demo({ t: 'poll', chat: 'g1', question: 'Gleich vorbei?', options: ['Ja', 'Nein'], multiple: false, endsAt: Date.now() + 2500 })).messageId;
+    await demo({ t: 'vote', message: short, choices: [0] });
+    await push();
+    await waitFor('kurze Umfrage da', () => bubble(short, "!!b.querySelector('.poll-ends-line')"));
+    await waitFor('von selbst „Beendet“', () => bubble(short, "b.querySelector('.poll-hint').textContent === 'Beendet'"), 6000, 100);
+    const endedState = await bubble(short, "({ disabled: [...b.querySelectorAll('.poll-opt')].every((o) => o.disabled), stars: b.querySelectorAll('.poll-star').length, line: !!b.querySelector('.poll-ends-line') })");
+    check('Zum Ende von selbst „Beendet“: gesperrt, Stern bei den meisten', endedState.disabled && endedState.stars === 1 && !endedState.line, JSON.stringify(endedState));
+    const votesBefore = rpcs.filter((r) => r.t === 'vote').length;
+    await page.eval(`document.querySelectorAll('.msg[data-id="${short}"] .poll-opt')[1].click()`);
+    await sleep(300);
+    check('Nach dem Ende geht keine Stimme mehr ans Handy', rpcs.filter((r) => r.t === 'vote').length === votesBefore);
+    await page.eval(`document.querySelector('.msg[data-id="${short}"]').scrollIntoView({ block: 'center' })`);
+    await page.shot(shots, 'umfrage-beendet');
+    await page.shot(shots, 'umfrage-beendet', true);
+    // Details der abgelaufenen eigenen Umfrage: „Beendet am …“ – beenden (Endstand schicken) geht noch.
+    await page.eval(`votersDialog(S.msgs.find((m) => m.id === '${short}'))`);
+    await waitFor('Details', () => page.eval("!!document.querySelector('.votes-dialog')"));
+    check('Details: „Beendet am …“ und „Umfrage beenden“ für die eigene', await page.eval("document.querySelector('.votes-end').textContent.startsWith('Beendet am ') && !document.querySelector('.votes-close-row').hidden"));
+    await page.escape();
+
+    // Beenden von Hand über das Menü der Nachricht.
+    await page.eval(`openMessageMenu(S.msgs.find((m) => m.id === '${timed}'), null, { x: 300, y: 200 })`);
+    await page.eval("[...document.querySelectorAll('.menu button')].find((b) => b.textContent === 'Umfrage beenden').click()");
+    await waitFor('Rückfrage', () => page.eval("[...document.querySelectorAll('.overlay h3')].some((x) => x.textContent === 'Umfrage beenden?')"));
+    check('Rückfrage „Umfrage beenden?“ mit „Danach kann niemand mehr abstimmen.“', await page.eval("document.querySelector('.overlay:last-child p')?.textContent === 'Danach kann niemand mehr abstimmen.'"));
+    await page.shot(shots, 'umfrage-beenden');
+    await page.click('.overlay:last-child .buttons button.danger');
+    await waitFor('pollClose am Handy', () => rpcs.some((r) => r.t === 'pollClose' && r.message === timed));
+    check('„Beenden“ schickt pollClose ans Handy', true);
+    await push();
+    await waitFor('Endergebnis', () => bubble(timed, "b.querySelector('.poll-hint').textContent === 'Endergebnis'"));
+    check('Danach „Endergebnis“ in der Blase', true);
+    await page.eval(`votersDialog(S.msgs.find((m) => m.id === '${timed}'))`);
+    await waitFor('Details', () => page.eval("!!document.querySelector('.votes-dialog')"));
+    check('Details: „Beendet am …“, kein „Umfrage beenden“ mehr', await page.eval("document.querySelector('.votes-end').textContent.startsWith('Beendet am ') && document.querySelector('.votes-close-row').hidden"));
+    await page.shot(shots, 'umfrage-endergebnis-details', true);
+    await page.escape();
+    // Fremde Umfrage: kein „Umfrage beenden“ im Menü.
+    await page.eval("openMessageMenu(S.msgs.find((m) => m.id === 'p1'), null, { x: 300, y: 200 })");
+    check('Fremde Umfrage: kein „Umfrage beenden“', await page.eval("![...document.querySelectorAll('.menu button')].some((b) => b.textContent === 'Umfrage beenden')"));
+    await page.eval('closeFloating()');
+
+    // Handy mit Stufe 5 (ältere App): weder „Endet“ noch „Umfrage beenden“.
+    await page.eval('S.app.phoneApi = 5');
+    await page.eval('pollDialog()');
+    check('Ältere Handy-App: kein „Endet“ im Formular', await page.eval("!!document.querySelector('.poll-dialog') && !document.querySelector('.poll-dialog .poll-ends-select')"));
+    await page.escape();
+    const own = (await demo({ t: 'poll', chat: 'g1', question: 'Ohne Ende?', options: ['A', 'B'], multiple: true })).messageId;
+    await push();
+    await waitFor('eigene Umfrage da', () => bubble(own, 'true'));
+    await page.eval(`openMessageMenu(S.msgs.find((m) => m.id === '${own}'), null, { x: 300, y: 200 })`);
+    check('Ältere Handy-App: „Umfrage beenden“ gesperrt', await page.eval("[...document.querySelectorAll('.menu button')].find((b) => b.textContent === 'Umfrage beenden')?.disabled === true"));
+    await page.eval('closeFloating()');
+    await page.eval('S.app.phoneApi = 6');
 
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
