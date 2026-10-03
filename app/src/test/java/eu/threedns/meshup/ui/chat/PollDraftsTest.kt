@@ -29,6 +29,23 @@ class PollDraftsTest {
     }
 
     @Test
+    fun `Antworten überstehen einen Neuaufbau samt IDs und Reihenfolge`() {
+        val list = PollDrafts.move(typed("Pizza", "Pasta", "Salat"), 0, 2)
+        val saved = PollDrafts.save(list)
+        // Nur, was in ein Bundle passt.
+        assertTrue(saved.all { it is Long || it is String })
+        val back = PollDrafts.restore(saved)
+        assertEquals(list, back)
+        // Danach bekommen neue Felder weiter neue IDs.
+        val more = PollDrafts.edit(back, back.last().id, "Suppe")
+        assertEquals(more.size, more.map { it.id }.toSet().size)
+        // Unlesbares ergibt das leere Formular statt eines Absturzes.
+        assertEquals(PollDrafts.initial(), PollDrafts.restore(emptyList()))
+        assertEquals(PollDrafts.initial(), PollDrafts.restore(listOf("x", 1)))
+        assertEquals(PollDrafts.initial(), PollDrafts.restore(listOf(0L, "a", 0L, "b")))
+    }
+
+    @Test
     fun `zwei leere Felder am Anfang, beim Tippen ins letzte kommt ein neues dazu`() {
         assertEquals(listOf("", ""), texts(PollDrafts.initial()))
         assertEquals(listOf("Pizza", ""), texts(typed("Pizza")))

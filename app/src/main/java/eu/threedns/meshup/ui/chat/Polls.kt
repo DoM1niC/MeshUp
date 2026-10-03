@@ -65,7 +65,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,9 +88,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -452,6 +457,16 @@ object PollDrafts {
     /** Steht schon etwas in Frage oder Antworten? Dann fragt Zurück erst nach, statt es still zu verwerfen. */
     fun hasInput(question: String, list: List<OptionDraft>): Boolean = question.isNotBlank() || list.any { it.text.isNotBlank() }
 
+    /** Für rememberSaveable: abwechselnd ID und Text – so überleben die Antworten samt IDs einen Neuaufbau der Activity. */
+    fun save(list: List<OptionDraft>): List<Any> = list.flatMap { listOf(it.id, it.text) }
+
+    /** Gegenstück zu [save]; Unlesbares ergibt das leere Formular. */
+    fun restore(saved: List<Any>): List<OptionDraft> =
+        saved.chunked(2).mapNotNull { pair ->
+            val id = pair.getOrNull(0) as? Long ?: return@mapNotNull null
+            OptionDraft(id, pair.getOrNull(1) as? String ?: return@mapNotNull null)
+        }.takeIf { it.size >= Polls.MIN_OPTIONS && it.map(OptionDraft::id).distinct().size == it.size } ?: initial()
+
     /**
      * Platz für die von [start] um [offset] Pixel gezogene Antwort: Sie überholt eine Nachbarin, sobald
      * sie deren halbe Höhe überstrichen hat. [height] = Höhe des Felds an einer Stelle samt Abstand.
@@ -495,24 +510,35 @@ object PollDrafts {
 
 private val FieldShape = RoundedCornerShape(14.dp)
 
+/** Antworten für rememberSaveable (abwechselnd ID und Text, siehe [PollDrafts.save]). */
+private val DraftsSaver = listSaver<List<OptionDraft>, Any>(save = { PollDrafts.save(it) }, restore = { PollDrafts.restore(it) })
+
+/** Gemerktes Feld mit Fokus: die Frage (Antworten haben IDs ab 0). */
+private const val QUESTION_FIELD = -1L
+
 /**
  * „Abstimmung erstellen" wie bei WhatsApp (Vollbild): Frage, Antworten in umrandeten Feldern – tippt man
  * ins letzte, erscheint darunter ein neues –, per Ziehgriff umsortieren, mehrere Antworten erlauben,
  * runder Senden-Knopf (erst mit Frage und zwei Antworten aktiv). Zurück fragt mit Eingabe erst
- * „Umfrage verwerfen?".
+ * „Umfrage verwerfen?". Ein Neuaufbau der Activity (etwa hell/dunkel umschalten) verliert nichts: Frage
+ * samt Cursor, Antworten mit ihren IDs, Mehrfachauswahl, eine offene Rückfrage und das Feld mit dem Fokus
+ * bleiben.
  */
 @Composable
 fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple: Boolean) -> Unit, onDismiss: () -> Unit) {
-    var question by remember { mutableStateOf("") }
-    var drafts by remember { mutableStateOf(PollDrafts.initial()) }
-    var multiple by remember { mutableStateOf(true) }
+    var question by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var drafts by rememberSaveable(stateSaver = DraftsSaver) { mutableStateOf(PollDrafts.initial()) }
+    var multiple by rememberSaveable { mutableStateOf(true) }
+    // Welches Feld zuletzt den Fokus hatte: die Frage oder die ID einer Antwort – wie bei WhatsApp anfangs die Frage.
+    var focusedField by rememberSaveable { mutableStateOf<Long?>(QUESTION_FIELD) }
     val clean = Polls.cleanOptions(drafts.map { it.text })
-    val canSend = question.isNotBlank() && clean != null
+    val canSend = question.text.isNotBlank() && clean != null
     val questionFocus = remember { FocusRequester() }
+    val optionFocus = remember { HashMap<Long, FocusRequester>() }
     val scope = rememberCoroutineScope()
-    var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     // Wie bei WhatsApp: Ist schon etwas eingegeben, fragt Zurück (Taste, Geste oder Pfeil) erst nach.
-    val requestDismiss = { if (PollDrafts.hasInput(question, drafts)) confirmDiscard = true else onDismiss() }
+    val requestDismiss = { if (PollDrafts.hasInput(question.text, drafts)) confirmDiscard = true else onDismiss() }
     val gap = 10.dp
     val gapPx = with(LocalDensity.current) { gap.toPx() }
     // Umsortieren: Die gezogene Antwort folgt dem Finger, die anderen weichen aus; erst beim Loslassen
@@ -545,8 +571,17 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
     }
 
     FullScreenDialog(requestDismiss) {
-        // Wie bei WhatsApp gleich mit der Frage beginnen (erst hier im Fenster des Dialogs ist das Feld da).
-        LaunchedEffect(Unit) { runCatching { questionFocus.requestFocus() } }
+        // Fokus ins gemerkte Feld – anfangs die Frage, nach einem Neuaufbau das Feld von vorher. Erst nach dem
+        // ersten Bild: Die Felder entstehen hier im Fenster des Dialogs, und zwar beim Messen des Scaffolds.
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            val requester = when (val id = focusedField) {
+                null -> null
+                QUESTION_FIELD -> questionFocus
+                else -> optionFocus[id]
+            }
+            runCatching { requester?.requestFocus() }
+        }
         // Im Fenster des Vollbilds, damit die Rückfrage sicher darüber liegt.
         if (confirmDiscard) DiscardPollDialog(onDiscard = onDismiss, onKeep = { confirmDiscard = false })
         // Frage und Antworten sind einzeilig gedacht, die Felder brechen nur um: Enter springt zum nächsten Feld.
@@ -573,7 +608,7 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
-                    SendButton(enabled = canSend) { onSend(question.trim(), clean!!, multiple) }
+                    SendButton(enabled = canSend) { onSend(question.text.trim(), clean!!, multiple) }
                 }
             },
         ) { padding ->
@@ -587,13 +622,19 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
                 SectionLabel(stringResource(R.string.poll_question))
                 OutlinedTextField(
                     value = question,
-                    onValueChange = { question = lineBreakMovesOn(it).take(Polls.MAX_QUESTION) },
+                    onValueChange = {
+                        val text = lineBreakMovesOn(it.text).take(Polls.MAX_QUESTION)
+                        question = if (text == it.text) it else TextFieldValue(text, TextRange(text.length))
+                    },
                     placeholder = { Text(stringResource(R.string.poll_question_hint)) },
                     shape = FieldShape,
                     maxLines = 6,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                     colors = fieldColors(),
-                    modifier = Modifier.fillMaxWidth().focusRequester(questionFocus),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(questionFocus)
+                        .onFocusChanged { if (it.isFocused) focusedField = QUESTION_FIELD },
                 )
                 SectionLabel(stringResource(R.string.poll_options))
                 val start = drafts.indexOfFirst { it.id == dragId }
@@ -612,10 +653,12 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
                             val shown = if (start >= 0 && !dragged) animateFloatAsState(shift, label = "shift").value else 0f
                             OptionField(
                                 text = draft.text,
+                                focusRequester = optionFocus.getOrPut(draft.id) { FocusRequester() },
                                 dragged = dragged,
                                 translation = { if (dragged) dragOffset else shown },
                                 onText = { drafts = PollDrafts.edit(drafts, draft.id, lineBreakMovesOn(it)) },
                                 onRemove = { drafts = PollDrafts.remove(drafts, draft.id) },
+                                onFocused = { focusedField = draft.id },
                                 onFocusLost = { if (dragId == null) drafts = PollDrafts.dropIfEmpty(drafts, draft.id) },
                                 onHeight = { heights[draft.id] = it },
                                 handle = Modifier.pointerInput(draft.id) {
@@ -679,15 +722,21 @@ private val HandleWidth = 44.dp
 @Composable
 private fun OptionField(
     text: String,
+    focusRequester: FocusRequester,
     dragged: Boolean,
     translation: () -> Float,
     onText: (String) -> Unit,
     onRemove: () -> Unit,
+    onFocused: () -> Unit,
     onFocusLost: () -> Unit,
     onHeight: (Int) -> Unit,
     handle: Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // Der Cursor übersteht so einen Neuaufbau (sonst stünde er vorn); der Inhalt selbst ist [text]. Ändert der sich
+    // von außen (entfernt, gekürzt, Zeilenumbruch), steht der Cursor am Ende.
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    val value = if (field.text == text) field else TextFieldValue(text, TextRange(text.length))
     val elevation by animateDpAsState(if (dragged) 8.dp else 0.dp, label = "lift")
     val filled = text.isNotBlank()
     Box(
@@ -703,8 +752,11 @@ private fun OptionField(
         contentAlignment = Alignment.CenterEnd,
     ) {
         OutlinedTextField(
-            value = text,
-            onValueChange = onText,
+            value = value,
+            onValueChange = {
+                field = it
+                onText(it.text)
+            },
             placeholder = { Text(stringResource(R.string.poll_option_hint)) },
             trailingIcon = if (filled) {
                 {
@@ -725,9 +777,11 @@ private fun OptionField(
             colors = fieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
+                .focusRequester(focusRequester)
                 .onFocusChanged {
                     if (focused && !it.isFocused) onFocusLost()
                     focused = it.isFocused
+                    if (it.isFocused) onFocused()
                 },
         )
         if (filled) {

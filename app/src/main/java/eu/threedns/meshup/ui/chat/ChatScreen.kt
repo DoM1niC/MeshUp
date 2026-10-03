@@ -273,7 +273,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Welche angepinnte Nachricht die Leiste gerade zeigt; Antippen springt hin und rückt weiter.
     var pinIndex by rememberSaveable { mutableStateOf(0) }
     var pinDialogFor by remember { mutableStateOf<String?>(null) }
-    var createPoll by remember { mutableStateOf(false) }
+    // Gemerkt über einen Neuaufbau der Activity (etwa hell/dunkel) – das Formular behält auch seine Eingabe.
+    var createPoll by rememberSaveable { mutableStateOf(false) }
     var pollDetailsFor by remember { mutableStateOf<String?>(null) }
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
