@@ -302,11 +302,13 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun onVisible() {
         c.activeConversation.value = conversationId
+        // Mehrgeräte: Zeigte der Chat eine Benachrichtigung, verschwindet sie auch auf den anderen eigenen Geräten.
+        val shown = c.notifier.showing(conversationId)
         c.notifier.cancelConversation(conversationId)
         // Erst gelesen markieren, wenn die Zahl für den Trenner feststeht.
         viewModelScope.launch {
             unreadKnown.await()
-            repo.markRead(conversationId)
+            repo.markRead(conversationId, notificationShown = shown)
         }
     }
 

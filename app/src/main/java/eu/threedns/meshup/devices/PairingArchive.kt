@@ -86,8 +86,9 @@ object PairingArchive {
      * Bereinigung des Schnappschusses vor dem Senden. Was nur zu diesem Gerät gehört oder sich nicht übertragen lässt,
      * bleibt hier: Pseudonyme und ihre anonymen Gruppen, Umschläge und Quittungsgeheimnisse (an die Schlüssel dieses
      * Geräts gebunden), geplante Nachrichten (Wecker hier – sonst gingen sie doppelt raus), Notrufe, Status (24 Stunden;
-     * Phase 4 gleicht sie ab), Entwürfe und Sterne. Eigene Live-Standorte teilt weiter dieses Gerät.
-     * `?` ist die aktuelle Zeit.
+     * neue gleichen sich ab Phase 4 ab), Entwürfe und Sterne. Eigene Live-Standorte teilt weiter dieses Gerät. Abgleich-Zustand
+     * noch fehlender Nachrichten (own_pending) gehört zu diesem Gerät; die logischen Uhren (own_clocks) kommen mit – das neue
+     * Gerät hat ja genau diesen Stand. `?` ist die aktuelle Zeit.
      */
     val CLEANUP: List<String> = listOf(
         "DELETE FROM messages WHERE conversationId IN (SELECT id FROM conversations WHERE selfKey IS NOT NULL)",
@@ -103,6 +104,7 @@ object PairingArchive {
         "DELETE FROM sos_alerts",
         "DELETE FROM story_views",
         "DELETE FROM stories",
+        "DELETE FROM own_pending",
         "UPDATE conversations SET draft = NULL",
         "UPDATE messages SET starredAt = 0",
         "UPDATE messages SET liveUntil = ? WHERE outgoing = 1 AND liveUntil > ?",

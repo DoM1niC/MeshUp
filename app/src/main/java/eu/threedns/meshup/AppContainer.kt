@@ -144,11 +144,18 @@ class AppContainer(val app: Application) {
     val presence = AppPresence(settings, appScope)
     /** Status (Stories) von mir und meinen Kontakten. */
     val stories = StoryRepository(db, settings, identities, outbox, media, compressor, mediaPrep) { transfersRef }
+
+    /**
+     * Mehrgeräte Phase 4: Zustand der eigenen Geräte abgleichen – Lesestand und Benachrichtigungen, Kontakte, Chats,
+     * Konto-Einstellungen, Profil, Status, Anrufliste, Häkchen. Ohne weitere eigene Geräte schickt es nichts.
+     */
+    val ownState = eu.threedns.meshup.data.OwnState(db, repository, stories, settings, media, outbox, notifier, deviceLists, appScope)
     private val incoming = IncomingHandler(
         db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence, stories,
         radioHeard = { id -> ::radioRef.isInitialized && radioRef.heardLive(id) },
         sos = { if (::sosRef.isInitialized) sosRef else null },
         devices = deviceLists,
+        ownState = ownState,
     )
 
     val engine: MeshEngine = MeshEngine(
@@ -291,6 +298,9 @@ class AppContainer(val app: Application) {
         identities.onIdentity = { engine.addIdentity(it) }
         repository.onSentWithoutPreview = latePreviews::add
         repository.onMessagesDeleted = { conv, ids -> appScope.launch { notifier.onMessagesDeleted(conv, ids) } }
+        // Mehrgeräte Phase 4: Änderungen an Kontakten, Chats, Lesestand und Profil auch an die anderen eigenen Geräte.
+        repository.ownState = ownState
+        ownState.start()
         // Phase 8: neuere eigene Listen, die nicht dieses Gerät signiert hat (übertragen, übernommen, ersetzt).
         deviceLists.ownListGuard = handover::guard
         val handoverChanged = runBlocking {

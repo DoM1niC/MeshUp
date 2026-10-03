@@ -1,0 +1,398 @@
+package eu.threedns.meshup.data
+
+import android.util.Log
+import eu.threedns.meshup.contact.GroupInvite
+import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.data.db.OwnClockEntity
+import eu.threedns.meshup.data.db.OwnPendingEntity
+import eu.threedns.meshup.devices.DeviceLists
+import eu.threedns.meshup.devices.LogicalClock
+import eu.threedns.meshup.devices.OwnClocks
+import eu.threedns.meshup.devices.OwnEvents
+import eu.threedns.meshup.devices.OwnPending
+import eu.threedns.meshup.devices.OwnReceiptBatch
+import eu.threedns.meshup.devices.OwnStateRules
+import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.notifications.Notifier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Mehrgeräte Phase 4: Zustand der eigenen Geräte abgleichen (Design „Wird abgeglichen“) – Lesestand, „abgespielt“ und
+ * „Einmal ansehen“ geöffnet (Benachrichtigungen verschwinden überall), Kontakte samt Alias und Blockierung, angeheftet,
+ * stumm, Favorit, geleert und gelöscht, Konto-Einstellungen ([AccountSync]), Profil, Status und die Häkchen eigener
+ * Nachrichten. Die Anrufliste meldet der CallManager des Geräts, das den Anruf geführt hat (call.OwnCalls, Phase 6). Ausgehend schickt es kleine Ereignisse im Abgleich-Kanal ([Payload.Own], über data.Outbox), eingehend
+ * übernimmt es sie (aufgerufen von [OwnSync], nur von Geräten der eigenen aktuellen Liste).
+ *
+ * Widersprüche löst die logische Uhr je Wert ([OwnStateRules]); alles ist idempotent. Ohne weitere eigene Geräte entsteht
+ * nichts – kein Umschlag, keine Uhr. Je Gerät bleiben Transporte, Hintergrund und Push, Benachrichtigungston, Design,
+ * Medienqualität, App-Sperre, Backup-Ordner, verknüpfte Computer und Entwürfe.
+ */
+class OwnState(
+    private val db: AppDatabase,
+    private val repo: ChatRepository,
+    private val stories: StoryRepository,
+    private val settings: SettingsRepository,
+    private val media: MediaFiles,
+    private val outbox: Outbox,
+    private val notifier: Notifier,
+    private val devices: DeviceLists,
+    private val scope: CoroutineScope,
+) {
+    private val dao = db.ownState()
+    private val messages = db.messages()
+    private val conversations = db.conversations()
+
+    private val clocks = object : OwnClocks {
+        override suspend fun get(item: String): Long? = dao.clock(item)
+        override suspend fun set(items: Collection<String>, at: Long) {
+            if (items.isNotEmpty()) dao.setClocks(items.map { OwnClockEntity(it, at) })
+        }
+    }
+
+    private val events = OwnEvents(clocks, hasOthers = ::hasOthers)
+
+    /** Gibt es weitere eigene Geräte (ohne Computer)? Sonst gleicht nichts ab. */
+    fun hasOthers(): Boolean = devices.otherOwnDevices().isNotEmpty()
+
+    /**
+     * Gibt es (vielleicht) Abgleich-Zustand für noch fehlende Nachrichten? Ohne – etwa mit nur einem Gerät – fragt der
+     * Empfang nicht je Nachricht nach.
+     */
+    @Volatile
+    private var mayHavePending = true
+
+    fun start() {
+        scope.launch {
+            runCatching {
+                dao.deleteOldPending(System.currentTimeMillis() - OwnPending.TTL_MS)
+                mayHavePending = dao.pendingCount() > 0
+            }.onFailure { Log.w(TAG, "Abgleich-Zustand aufräumen", it) }
+        }
+        scope.launch { settings.accountChanged.collect { settingChanged(it) } }
+    }
+
+    private suspend fun send(chat: String?, payload: Payload?) {
+        payload ?: return
+        val ids = runCatching { outbox.syncOwn(chat, payload) }
+            .onFailure { Log.w(TAG, "Abgleich ${payload::class.simpleName} nicht versiegelt: ${it.message}") }
+            .getOrDefault(emptyList())
+        outbox.announce(ids)
+    }
+
+    /** Chat für den Abgleich: nicht anonyme Gruppen (Pseudonyme bleiben auf ihrem Gerät), nicht Broadcast-Listen. */
+    private fun syncChatOf(conv: ConversationEntity): String? =
+        conv.id.takeIf { conv.selfKey == null && conv.type != ConversationType.BROADCAST }
+
+    // ---------------------------------------------------------------- Hier geändert → an die anderen eigenen Geräte
+
+    /** Kontakt [key] hier geändert (nur die gesetzten Felder; [alias] "" = entfernt). */
+    suspend fun contactChanged(key: String, saved: Boolean? = null, alias: String? = null, blocked: Boolean? = null, verified: Boolean? = null) {
+        if (!hasOthers()) return
+        val name = db.contacts().get(key)?.name.orEmpty()
+        send(null, events.contact(key, name, saved = saved, alias = alias, blocked = blocked, verified = verified))
+    }
+
+    /** Angeheftet, stumm oder Favorit hier umgeschaltet. */
+    suspend fun chatChanged(conversationId: String, pinned: Boolean? = null, muted: Boolean? = null, favorite: Boolean? = null) {
+        if (!hasOthers()) return
+        val chat = conversations.get(conversationId)?.let { syncChatOf(it) } ?: return
+        send(chat, events.chat(chat, pinned = pinned, muted = muted, favorite = favorite))
+    }
+
+    /** Chat hier geleert bzw. gelöscht; [upTo] = neueste Nachricht, die auch die anderen Geräte haben, vor dem Leeren. */
+    suspend fun chatCleared(conv: ConversationEntity, upTo: String?, deleted: Boolean) {
+        if (!hasOthers()) return
+        val chat = syncChatOf(conv) ?: return
+        send(chat, events.cleared(chat, upTo, deleted))
+    }
+
+    /** Uhr für eine hier umgestellte Nachrichtendauer (ChatTimer.at); 0 ohne weitere Geräte. */
+    suspend fun timerStamp(conversationId: String): Long = events.timer(conversationId)
+
+    /** Ein Kontakt hat die Nachrichtendauer umgestellt: Ältere eigene Änderungen, die noch unterwegs sind, gelten danach nicht mehr. */
+    suspend fun timerTouched(conversationId: String) {
+        if (hasOthers()) events.timer(conversationId)
+    }
+
+    /** Hier gelesen, ohne dass markRead etwas fand – etwa angekommen, während der Chat offen war. */
+    suspend fun readHere(conv: ConversationEntity, ids: List<String>) {
+        if (ids.isEmpty() || !hasOthers()) return
+        val chat = syncChatOf(conv) ?: return
+        send(chat, Payload.ReadReceipt(ids, System.currentTimeMillis()))
+    }
+
+    /**
+     * Chat hier geöffnet, während er eine Benachrichtigung zeigte, aber ohne Ungelesenes (etwa nur eine Reaktion auf eine
+     * eigene Nachricht): Auch auf den anderen Geräten verschwindet sie. „Gelesen“ ohne Nachrichten – Phase 3 ändert damit
+     * nichts.
+     */
+    suspend fun seenHere(conversationId: String) {
+        if (!hasOthers()) return
+        val chat = conversations.get(conversationId)?.let { syncChatOf(it) } ?: return
+        send(chat, Payload.ReadReceipt(emptyList(), System.currentTimeMillis()))
+    }
+
+    /** Hier abgespielt bzw. „Einmal ansehen“ geöffnet – auch ohne Lesebestätigungen an die eigenen Geräte. */
+    suspend fun openedHere(m: MessageEntity) {
+        if (m.outgoing || !hasOthers()) return
+        val chat = conversations.get(m.conversationId)?.let { syncChatOf(it) } ?: return
+        send(chat, Payload.Opened(listOf(m.id), System.currentTimeMillis()))
+    }
+
+    /** Eigenes Profil hier geändert: Name, Info und Bilder an die anderen Geräte (Version = logische Uhr). */
+    suspend fun profileChanged() {
+        val at = events.profile() ?: return
+        // Der eben gespeicherte Stand (der Flow folgt dem Speichern einen Moment später).
+        val p = settings.awaitProfile()
+        send(null, Payload.Profile(name = p.name, about = p.about, avatar = media.read(p.avatarPath), banner = media.read(p.bannerPath), version = at))
+    }
+
+    private val receiptBatch = OwnReceiptBatch()
+
+    /**
+     * Eigene Nachricht [messageId] ist bei [recipient] angekommen (Umschlag-Quittung, die nur dieses Gerät bekommt):
+     * gesammelt an die anderen Geräte, damit ✓✓ überall stimmt.
+     */
+    suspend fun delivered(messageId: String, recipient: String) {
+        if (!hasOthers()) return
+        val m = messages.get(messageId)?.takeIf { it.outgoing && !it.deleted } ?: return
+        if (conversations.get(m.conversationId)?.let { syncChatOf(it) } == null) return
+        if (receiptBatch.add(messageId, recipient)) {
+            scope.launch {
+                delay(RECEIPT_DELAY_MS)
+                while (!receiptBatch.isEmpty()) send(null, Payload.OwnReceipts(receiptBatch.drain(System.currentTimeMillis())))
+            }
+        }
+    }
+
+    private val pendingSettings = LinkedHashSet<String>()
+    private var settingsJob: Job? = null
+
+    /** Konto-Einstellung hier geändert: kurz sammeln (eine Auswahl ändert oft zwei Werte), dann ein Umschlag. */
+    private fun settingChanged(key: String) {
+        if (!hasOthers()) return
+        synchronized(pendingSettings) {
+            pendingSettings += key
+            if (settingsJob?.isActive == true) return
+            settingsJob = scope.launch {
+                delay(SETTINGS_DELAY_MS)
+                val keys = synchronized(pendingSettings) { pendingSettings.toList().also { pendingSettings.clear() } }
+                send(null, events.settings(settings.settings.value, keys))
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Vor der Nachricht angekommen
+
+    /** Abgleich-Zustand für Nachrichten, die hier noch fehlen, merken (siehe [OwnPending]). */
+    suspend fun addPending(ids: Collection<String>, kind: Int, at: Long, recipient: String = "") {
+        val rows = ids.filter { MESSAGE_ID.matches(it.substringBefore('~')) }.take(MAX_IDS)
+        if (rows.isEmpty()) return
+        val now = System.currentTimeMillis()
+        dao.addPending(rows.map { OwnPendingEntity(it, kind, recipient, at, now) })
+        mayHavePending = true
+    }
+
+    /**
+     * Kontakt-Quittung ([kind] = OwnPending.DELIVERED_TO, READ_BY, OPENED_BY) für eine eigene Nachricht, die hier noch
+     * fehlt – ihr Abgleich vom sendenden Gerät ist noch unterwegs. Nur mit weiteren eigenen Geräten.
+     */
+    suspend fun receiptAhead(messageId: String, recipient: String, kind: Int, at: Long) {
+        if (!hasOthers()) return
+        addPending(listOf(messageId), kind, at, recipient)
+    }
+
+    /** Was ein anderes eigenes Gerät mit der ankommenden Nachricht [id] schon getan hat. */
+    suspend fun arrival(id: String): OwnPending.Arrival {
+        if (!mayHavePending) return OwnPending.NONE
+        val rows = dao.pending(id).filter { it.recipient.isEmpty() }
+        return if (rows.isEmpty()) OwnPending.NONE else OwnPending.arrival(rows.map { it.kind })
+    }
+
+    /** Nachricht [id] ist da (als eigene von einem anderen Gerät: auch Quittungen nachholen) – ihr Abgleich-Zustand ist erledigt. */
+    suspend fun arrived(id: String, own: Boolean) {
+        if (!mayHavePending) return
+        val rows = dao.pending(id)
+        if (rows.isEmpty()) return
+        if (own) {
+            val receipts = db.receipts()
+            for (r in rows) {
+                if (r.recipient.isEmpty()) continue
+                when (r.kind) {
+                    OwnPending.DELIVERED_TO -> receipts.markDeliveredFor(id, r.recipient, r.createdAt)
+                    OwnPending.READ_BY -> receipts.markRead(id, r.recipient, r.createdAt)
+                    OwnPending.OPENED_BY -> receipts.markOpened(id, r.recipient, r.createdAt)
+                }
+            }
+            repo.refreshStatus(id)
+            if (rows.any { it.kind == OwnPending.OPENED_BY }) repo.refreshOpened(id)
+        }
+        dao.deletePending(id)
+    }
+
+    // ---------------------------------------------------------------- Von einem anderen eigenen Gerät
+
+    /** Kontakt anderswo gespeichert, umbenannt, blockiert, bestätigt oder gelöscht. */
+    suspend fun applyContact(e: Payload.OwnContact) {
+        val key = OwnSync.normalizeKey(e.key) ?: return
+        if (repo.identities.isMine(key) || devices.isOwnDevice(key)) return
+        val current = db.contacts().get(key)
+        val update = OwnStateRules.applyContact(key, current, e, clocks, System.currentTimeMillis(), ChatRepository.MAX_NAME) ?: return
+        // Laufende Status liefert das Gerät nach, auf dem der Kontakt gespeichert wurde – hier nicht noch einmal.
+        if (update.contact.saved && current?.saved != true) stories.skipShareFor(key)
+        db.contacts().upsert(update.contact)
+        clocks.set(update.items, e.at)
+        Log.i(TAG, "Kontakt ${key.take(8)} von einem anderen Gerät: ${update.items.joinToString { it.substringAfterLast(':') }}")
+    }
+
+    /** Chat anderswo angeheftet, stummgeschaltet, als Favorit markiert, geleert oder gelöscht. */
+    suspend fun applyChat(e: Payload.OwnChat) {
+        val onlyFlags = e.cleared <= 0
+        val conv = chatOf(e.chat, create = onlyFlags) ?: return
+        val update = OwnStateRules.chatUpdate(e.copy(chat = conv.id), clocks) ?: return
+        update.pinned?.let { conversations.setPinned(conv.id, it) }
+        update.muted?.let { conversations.setMuted(conv.id, it) }
+        update.favorite?.let { conversations.setFavorite(conv.id, it) }
+        clocks.set(update.items, e.at)
+        if (update.clear) clearUpTo(conv, e, update.delete)
+        Log.i(TAG, "Chat ${conv.id.take(8)} von einem anderen Gerät: ${update.items.joinToString { it.substringAfterLast(':') }}${if (update.delete) " (gelöscht)" else ""}")
+    }
+
+    /**
+     * Anderswo geleert bzw. gelöscht: bis zur letzten Nachricht, die das andere Gerät dabei hatte – was danach hier ankam,
+     * bleibt. Gelöscht verschwindet der Chat, wenn danach nichts mehr darin steht.
+     */
+    private suspend fun clearUpTo(conv: ConversationEntity, e: Payload.OwnChat, delete: Boolean) {
+        val now = System.currentTimeMillis()
+        val upTo = e.upTo?.takeIf { MESSAGE_ID.matches(it.substringBefore('~')) }
+        val anchor = upTo?.let { messages.get(it) }?.takeIf { it.conversationId == conv.id }
+        // Fehlt die letzte Nachricht hier noch, kommt sie nicht mehr dazu.
+        if (upTo != null && anchor == null) addPending(listOf(upTo), OwnPending.DELETED, e.cleared)
+        repo.clearChatUpTo(conv.id, OwnStateRules.clearCutoff(anchor?.timestamp, e.cleared, now))
+        if (delete) repo.removeChatFromOwnDevice(conv.id)
+    }
+
+    /** Chat eines Abgleichs: Gruppe (Hauptidentität) bzw. Einzelchat; [create] = Einzelchat anlegen, falls er fehlt. */
+    private suspend fun chatOf(chat: String, create: Boolean): ConversationEntity? {
+        if (GroupInvite.isValidGroupId(chat)) {
+            return conversations.get(chat)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == null }
+        }
+        val peer = OwnSync.normalizeKey(chat) ?: return null
+        if (repo.identities.isMine(peer) || devices.isOwnDevice(peer)) return null
+        conversations.get(peer)?.let { return it.takeIf { c -> c.type == ConversationType.DIRECT } }
+        return if (create) repo.ensureDirectConversation(peer) else null
+    }
+
+    /** Konto-Einstellungen von einem anderen eigenen Gerät – je Name die neuere Änderung. */
+    suspend fun applySettings(e: Payload.OwnSettings) {
+        val entries = e.entries.take(AccountSync.MAX_ENTRIES).filter { AccountSync.isSynced(it.key) }
+        if (entries.isEmpty()) return
+        val stored = entries.map { it.key }.distinct().mapNotNull { key -> clocks.get(OwnStateRules.settingItem(key))?.let { key to it } }.toMap()
+        val won = settings.applyAccountSync(entries, stored)
+        won.forEach { (key, at) -> clocks.set(listOf(OwnStateRules.settingItem(key)), at) }
+        if (won.isNotEmpty()) Log.i(TAG, "Einstellungen von einem anderen Gerät: ${won.keys.joinToString()}")
+    }
+
+    /** Eigenes Profil anderswo geändert (Version = logische Uhr): Name, Info, Profilbild und Banner übernehmen. */
+    suspend fun applyProfile(p: Payload.Profile) {
+        if (!LogicalClock.wins(p.version, clocks.get(OwnStateRules.PROFILE))) return
+        var profile = settings.profile.value
+        profile = profile.copy(
+            name = p.name.trim().take(ChatRepository.MAX_NAME).ifBlank { profile.name },
+            about = p.about.trim().take(ChatRepository.MAX_ABOUT),
+        )
+        val avatar = p.avatar
+        profile = when {
+            avatar == null -> profile.copy(avatarPath = null, avatarHash = null).also { media.deleteAvatar("me") }
+            avatar.size > MediaFiles.MAX_AVATAR_BYTES * 2 || MediaFiles.avatarHash(avatar) == profile.avatarHash -> profile
+            else -> media.saveAvatar("me", avatar).let { (path, hash) -> profile.copy(avatarPath = path, avatarHash = hash) }
+        }
+        val banner = p.banner
+        profile = when {
+            banner == null -> profile.copy(bannerPath = null, bannerHash = null).also { media.deleteBanner("me") }
+            banner.size > MediaFiles.MAX_BANNER_BYTES * 2 || MediaFiles.avatarHash(banner) == profile.bannerHash -> profile
+            else -> media.saveBanner("me", banner).let { (path, hash) -> profile.copy(bannerPath = path, bannerHash = hash) }
+        }
+        // Neue Version auch hier: Kontakte, die dieses Gerät erreicht, bekommen das Profil wie vom anderen Gerät.
+        settings.updateProfile(profile.copy(version = maxOf(profile.version, p.version)))
+        clocks.set(listOf(OwnStateRules.PROFILE), p.version)
+        outbox.broadcastProfile()
+        Log.i(TAG, "Eigenes Profil von einem anderen Gerät übernommen")
+    }
+
+    suspend fun applyStory(s: Payload.Story) = stories.receiveOwn(s)
+
+    suspend fun applyStoryDelete(d: Payload.StoryDelete) = stories.receiveOwnDelete(d)
+
+    /** Fremden Status anderswo angesehen bzw. geliked ([author] = Verfasser, als Chat im Abgleich). */
+    suspend fun applyStoryView(author: String?, v: Payload.StoryView) {
+        val key = OwnSync.normalizeKey(author) ?: return
+        if (repo.identities.isMine(key)) return
+        stories.receiveOwnView(key, v)
+    }
+
+    /**
+     * Anderswo gelesen: diese eingegangenen Nachrichten auch hier als gelesen, ohne selbst Lesebestätigungen zu schicken
+     * (das hat das lesende Gerät getan). Die Benachrichtigung des Chats verschwindet bzw. zeigt still nur noch, was hier
+     * ungelesen bleibt. Was hier noch fehlt, gilt bei Ankunft als gelesen.
+     */
+    suspend fun applyRead(chat: String?, r: Payload.ReadReceipt) {
+        val conv = conversations.get(chat ?: return)?.takeIf { it.selfKey == null } ?: return
+        val ids = r.ids.take(MAX_READ_IDS).filter { MESSAGE_ID.matches(it.substringBefore('~')) }
+        if (ids.isEmpty()) {
+            // Dort geöffnet, ohne Ungelesenes (siehe seenHere): Benachrichtigungen des Chats weg, solange hier auch nichts offen ist.
+            if (r.ids.isEmpty() && messages.unread(conv.id).isEmpty()) notifier.cancelConversation(conv.id)
+            return
+        }
+        val known = ids.chunked(500).flatMap { messages.getMany(it) }.map { it.id }.toSet()
+        addPending(ids.filter { it !in known }, OwnPending.READ, r.at)
+        if (messages.markReadIds(conv.id, ids) == 0) return
+        conversations.recountUnread(conv.id)
+        if (messages.unread(conv.id).isEmpty()) notifier.cancelConversation(conv.id) else notifier.onMessagesDeleted(conv.id, ids)
+    }
+
+    /** Anderswo abgespielt bzw. „Einmal ansehen“ geöffnet – hier ebenso (das Medium ist danach auch hier weg). */
+    suspend fun applyOpened(chat: String?, o: Payload.Opened) {
+        val missing = mutableListOf<String>()
+        for (id in o.ids.take(MAX_IDS)) {
+            if (!MESSAGE_ID.matches(id.substringBefore('~'))) continue
+            val m = messages.get(id)
+            if (m == null) {
+                missing += id
+                continue
+            }
+            if (m.outgoing || (chat != null && m.conversationId != chat)) continue
+            openedHereFromOther(m, o.at)
+        }
+        addPending(missing, OwnPending.OPENED, o.at)
+    }
+
+    /** Eingegangene Nachricht [m] ist anderswo geöffnet bzw. abgespielt worden. */
+    suspend fun openedHereFromOther(m: MessageEntity, at: Long) {
+        if (ChatRepository.isViewOnce(m)) {
+            if (m.viewedAt == 0L && messages.markViewed(m.id, minOf(at, System.currentTimeMillis()).coerceAtLeast(1)) > 0) repo.purgeViewOnce(m.id)
+        } else if (m.kind == MessageKind.VOICE && !m.played) {
+            messages.markPlayed(m.id)
+        }
+    }
+
+    companion object {
+        private const val TAG = "OwnState"
+        private val MESSAGE_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+        private const val MAX_IDS = 500
+        private const val MAX_READ_IDS = 500
+
+        /** Zustellquittungen so lange sammeln, bevor sie an die anderen Geräte gehen. */
+        private const val RECEIPT_DELAY_MS = 3_000L
+
+        /** Geänderte Einstellungen so lange sammeln. */
+        private const val SETTINGS_DELAY_MS = 500L
+    }
+}

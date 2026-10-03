@@ -34,6 +34,9 @@ import java.util.UUID
  * Status (Stories): eigene posten, die von Kontakten empfangen, nach 24 Stunden aufräumen.
  * Ein Status geht als eigener Umschlag an jeden Kontakt, der ihn sehen darf ([StoryPrivacy]);
  * Videos kommen wie Videonachrichten P2P in Blöcken. Status wecken niemanden per Push.
+ *
+ * Mehrgeräte Phase 4: Eigene Status, ihr Löschen und das eigene Ansehen bzw. Liken fremder Status gleichen sich mit den
+ * anderen eigenen Geräten ab (Payload.Own) – ein Status, der auf einem Gerät gepostet wird, steht auf allen als eigener.
  */
 class StoryRepository(
     private val db: AppDatabase,
@@ -56,6 +59,14 @@ class StoryRepository(
 
     /** Aufrufe und Likes nacheinander zusammenführen (Handy und Computer können gleichzeitig liken). */
     private val viewLock = Mutex()
+
+    /** Kontakte, die ein anderes eigenes Gerät gespeichert hat: Ihre laufenden Status liefert jenes nach, nicht dieses. */
+    private val skipShare: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Mehrgeräte: Kontakt [key] wurde auf einem anderen eigenen Gerät gespeichert (siehe [shareWithNewContacts]). */
+    fun skipShareFor(key: String) {
+        skipShare += key
+    }
 
     fun observeAll(): Flow<List<StoryEntity>> = stories.observeAll()
 
@@ -201,7 +212,8 @@ class StoryRepository(
         val story = stories.get(id)?.takeIf { it.authorKey == myKey } ?: return
         remove(listOf(story))
         val payload = Payload.StoryDelete(listOf(id))
-        outbox.announce(outbox.sealToChat(null, recipients(), payload, messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS).all)
+        // Auch auf den anderen eigenen Geräten weg (mirror).
+        outbox.announce(outbox.sealToChat(null, recipients(), payload, messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS, mirror = true).all)
     }
 
     /** Fremden Status angesehen: merken und – mit Lesebestätigungen – dem Verfasser sagen. */
@@ -209,11 +221,20 @@ class StoryRepository(
         val story = stories.get(id) ?: return
         if (story.authorKey == myKey || story.viewed) return
         stories.markViewed(id)
-        // Wie bei WhatsApp: ohne Lesebestätigungen sieht man auch selbst nicht, wer angesehen hat.
-        if (!settings.settings.value.readReceipts) return
         val payload = Payload.StoryView(originalId(story), System.currentTimeMillis())
         val ttl = (story.expiresAt - System.currentTimeMillis()).coerceIn(60_000L, Stories.TTL_MS)
+        // Mehrgeräte: auf den anderen eigenen Geräten auch angesehen – unabhängig von Lesebestätigungen.
+        syncOwn(story, payload, ttl)
+        // Wie bei WhatsApp: ohne Lesebestätigungen sieht man auch selbst nicht, wer angesehen hat.
+        if (!settings.settings.value.readReceipts) return
         outbox.announce(outbox.seal(story.authorKey, payload, messageId = Stories.envelopeTag(story.id), ttlMillis = ttl))
+    }
+
+    /** Eigenes Ansehen bzw. Like eines fremden Status an die anderen eigenen Geräte (Verfasser als Chat). */
+    private suspend fun syncOwn(story: StoryEntity, payload: Payload.StoryView, ttl: Long) {
+        val ids = runCatching { outbox.sealOwn(story.authorKey, eu.threedns.meshup.mesh.protocol.Codec.encodePayload(payload), ttlMillis = ttl) }
+            .getOrDefault(emptyList())
+        outbox.announce(ids)
     }
 
     /**
@@ -233,6 +254,7 @@ class StoryRepository(
             val ttl = (story.expiresAt - now).coerceIn(60_000L, Stories.TTL_MS)
             val payload = Payload.StoryView(originalId(story), at, liked)
             outbox.announce(outbox.seal(story.authorKey, payload, messageId = Stories.envelopeTag(story.id), ttlMillis = ttl))
+            syncOwn(story, payload, ttl)
         }
     }
 
@@ -247,9 +269,12 @@ class StoryRepository(
         }
     }
 
-    /** An alle, die ihn sehen dürfen – von einem Zweitgerät an ältere Kontakte gesammelt über das Hauptgerät (ein Umschlag). */
+    /**
+     * An alle, die ihn sehen dürfen – von einem Zweitgerät an ältere Kontakte gesammelt über das Hauptgerät (ein Umschlag) –
+     * und an die anderen eigenen Geräte, die ihn als eigenen zeigen (mirror).
+     */
     private suspend fun distribute(storyId: String, payload: Payload.Story) {
-        val ids = outbox.sealToChat(null, recipients(), payload, messageId = Stories.envelopeTag(storyId), ttlMillis = Stories.TTL_MS).all
+        val ids = outbox.sealToChat(null, recipients(), payload, messageId = Stories.envelopeTag(storyId), ttlMillis = Stories.TTL_MS, mirror = true).all
         outbox.announce(ids)
     }
 
@@ -284,7 +309,11 @@ class StoryRepository(
             .collect { keys ->
                 val added = known?.let { keys - it }.orEmpty()
                 known = keys
-                for (key in added) runCatching { shareActiveWith(key) }.onFailure { Log.w(TAG, "Status nachliefern", it) }
+                for (key in added) {
+                    // Auf einem anderen eigenen Gerät gespeichert: Das liefert nach.
+                    if (skipShare.remove(key)) continue
+                    runCatching { shareActiveWith(key) }.onFailure { Log.w(TAG, "Status nachliefern", it) }
+                }
             }
     }
 
@@ -386,6 +415,77 @@ class StoryRepository(
         viewLock.withLock {
             val old = stories.view(story.id, senderKey)
             val merged = Stories.mergeView(old, story.id, senderKey, v.at, v.liked, System.currentTimeMillis())
+            if (merged != old) stories.upsertView(merged)
+        }
+    }
+
+    // ---------------------------------------------------------------- Von einem anderen eigenen Gerät (Mehrgeräte Phase 4)
+
+    /**
+     * Eigener Status, den ein anderes eigenes Gerät gepostet hat: hier ebenso als eigener, mit derselben ID und der
+     * Restlaufzeit von dort. Ein Video kommt als Manifest; die Blöcke holt sich dieses Gerät per P2P. Ansichten und Likes
+     * schicken die Kontakte an alle Geräte des Kontos.
+     */
+    suspend fun receiveOwn(s: Payload.Story) {
+        if (!ID.matches(s.id) || stories.get(s.id) != null) return
+        val now = System.currentTimeMillis()
+        val ttl = s.expiresInMs.coerceAtMost(Stories.TTL_MS)
+        if (ttl <= 0) return
+        val text = s.text?.take(Stories.MAX_TEXT)
+        var mediaPath: String? = null
+        var fileId: String? = null
+        when (s.kind) {
+            StoryKind.IMAGE -> {
+                val bytes = s.image?.takeIf { it.size <= MediaFiles.MAX_IMAGE_BYTES * 2 } ?: return
+                mediaPath = media.saveMessageImage("story_${s.id}", bytes)
+            }
+            StoryKind.VIDEO -> {
+                val offer = s.file?.takeIf { it.mime.startsWith("video/") } ?: return
+                fileId = transfers().registerIncoming(offer, Stories.envelopeTag(s.id), autoDownload = offer.size <= AUTO_DOWNLOAD_BYTES) ?: return
+                mediaPath = offer.thumbnail?.takeIf { it.size <= 200 * 1024 }?.let { media.saveThumbnail("story_${s.id}", it) }
+            }
+            StoryKind.TEXT -> if (text.isNullOrBlank()) return
+            else -> return
+        }
+        val inserted = stories.insert(
+            StoryEntity(
+                id = s.id,
+                authorKey = myKey,
+                kind = s.kind,
+                text = text,
+                background = s.background.takeIf { it in Stories.BACKGROUNDS } ?: Stories.BACKGROUNDS.first(),
+                font = s.font.coerceIn(0, Stories.FONTS - 1),
+                textScale = Stories.textScale(s.textScale),
+                mediaPath = mediaPath,
+                fileId = fileId,
+                width = s.width.coerceIn(0, 10_000),
+                height = s.height.coerceIn(0, 10_000),
+                durationMs = s.durationMs.coerceIn(0, Stories.MAX_VIDEO_MS.toInt() * 2),
+                createdAt = now - (Stories.TTL_MS - ttl),
+                sentAt = s.sentAt,
+                expiresAt = now + ttl,
+                viewed = true,
+            ),
+        )
+        if (inserted == -1L) media.delete(mediaPath) else Log.i(TAG, "Eigener Status ${s.id.take(8)} von einem anderen Gerät übernommen")
+    }
+
+    /** Eigene Status anderswo gelöscht: hier ebenso. */
+    suspend fun receiveOwnDelete(d: Payload.StoryDelete) {
+        remove(d.ids.take(100).filter { ID.matches(it) }.mapNotNull { id -> stories.get(id)?.takeIf { it.authorKey == myKey } })
+    }
+
+    /** Status von [author] anderswo angesehen bzw. geliked ([Payload.StoryView.liked]): hier ebenso – die letzte Änderung gewinnt. */
+    suspend fun receiveOwnView(author: String, v: Payload.StoryView) {
+        if (!ID.matches(v.storyId) || v.at <= 0) return
+        val story = stories.get(v.storyId)?.takeIf { it.authorKey == author }
+            ?: stories.get("${v.storyId}~${author.take(8)}")?.takeIf { it.authorKey == author }
+            ?: return
+        if (!story.viewed) stories.markViewed(story.id)
+        if (v.liked == null) return
+        viewLock.withLock {
+            val old = stories.view(story.id, myKey)
+            val merged = Stories.mergeView(old, story.id, myKey, v.at, v.liked, System.currentTimeMillis())
             if (merged != old) stories.upsertView(merged)
         }
     }

@@ -1,0 +1,140 @@
+package eu.threedns.meshup.data
+
+import eu.threedns.meshup.mesh.protocol.OwnSettingInfo
+
+/**
+ * Mehrgeräte Phase 4: welche Einstellungen sich zwischen den eigenen Geräten abgleichen und wie sie als Text gehen
+ * (Payload.OwnSettings). Genau die Konto-Einstellungen, die auch beim Koppeln mitkommen ([AccountSettings]): Lesebestätigungen,
+ * „tippt …“, Sichtbarkeiten von Profilbild, Info, „zuletzt online“ und „online“, wer in Gruppen aufnehmen darf, Unbekannte
+ * stummschalten, Standard-Nachrichtendauer, Link- und Kartenvorschauen, wer den Status sieht und welche Status
+ * stummgeschaltet sind (je Kontakt ein Eintrag, damit gleichzeitige Änderungen an verschiedenen Kontakten beide gelten).
+ *
+ * Je Gerät bleiben bewusst: Transporte und Weiterleiten, Hintergrundbetrieb und Push, Benachrichtigungen und ihr Ton,
+ * Design und Hintergrund, Medienqualität, App-Sperre, Backup-Ordner, verknüpfte Computer, Entwürfe, Funkgerät und Notruf –
+ * sie haben hier keinen Namen, und unbekannte Namen überliest der Empfänger.
+ */
+object AccountSync {
+    const val READ_RECEIPTS = "readReceipts"
+    const val TYPING = "typingIndicators"
+    const val PHOTO_VISIBILITY = "profilePhotoVisibility"
+    const val ABOUT_VISIBILITY = "aboutVisibility"
+    const val LAST_SEEN_VISIBILITY = "lastSeenVisibility"
+    const val ONLINE_VISIBILITY = "onlineVisibility"
+    const val GROUPS_ADD = "groupsAddPolicy"
+    const val SILENCE_UNKNOWN = "silenceUnknownCallers"
+    const val DEFAULT_TIMER = "defaultDisappearingMs"
+    const val LINK_PREVIEWS = "linkPreviews"
+    const val MAP_PREVIEWS = "mapPreviews"
+    const val STORY_PRIVACY = "storyPrivacy"
+    const val STORY_EXCEPT = "storyExcept"
+    const val STORY_ONLY = "storyOnly"
+
+    /** Status eines Kontakts stummgeschaltet: „storyMuted:<Schlüssel>“ = "1" bzw. "0". */
+    const val STORY_MUTED_PREFIX = "storyMuted:"
+
+    /** Alle festen Namen (ohne die je Kontakt). */
+    val KEYS: List<String> = listOf(
+        READ_RECEIPTS, TYPING, PHOTO_VISIBILITY, ABOUT_VISIBILITY, LAST_SEEN_VISIBILITY, ONLINE_VISIBILITY, GROUPS_ADD,
+        SILENCE_UNKNOWN, DEFAULT_TIMER, LINK_PREVIEWS, MAP_PREVIEWS, STORY_PRIVACY, STORY_EXCEPT, STORY_ONLY,
+    )
+
+    /** Höchstens so viele Einträge je Abgleich bzw. Schlüssel in einer Auswahl. */
+    const val MAX_ENTRIES = 512
+
+    private val KEY = Regex("^[0-9a-f]{64}$")
+
+    fun storyMutedKey(contact: String) = STORY_MUTED_PREFIX + contact
+
+    /** Gehört [key] zu den abgeglichenen Einstellungen? */
+    fun isSynced(key: String): Boolean = key in KEYS || (key.startsWith(STORY_MUTED_PREFIX) && KEY.matches(key.removePrefix(STORY_MUTED_PREFIX)))
+
+    /** Wert von [key] in [s] als Text; null = kein abgeglichener Name. */
+    fun encode(s: AppSettings, key: String): String? = when (key) {
+        READ_RECEIPTS -> bool(s.readReceipts)
+        TYPING -> bool(s.typingIndicators)
+        PHOTO_VISIBILITY -> s.profilePhotoVisibility.toString()
+        ABOUT_VISIBILITY -> s.aboutVisibility.toString()
+        LAST_SEEN_VISIBILITY -> s.lastSeenVisibility.toString()
+        ONLINE_VISIBILITY -> s.onlineVisibility.toString()
+        GROUPS_ADD -> s.groupsAddPolicy.toString()
+        SILENCE_UNKNOWN -> bool(s.silenceUnknownCallers)
+        DEFAULT_TIMER -> s.defaultDisappearingMs.toString()
+        LINK_PREVIEWS -> bool(s.linkPreviews)
+        MAP_PREVIEWS -> bool(s.mapPreviews)
+        STORY_PRIVACY -> s.storyPrivacy.toString()
+        STORY_EXCEPT -> keys(s.storyExcept)
+        STORY_ONLY -> keys(s.storyOnly)
+        else -> if (isSynced(key)) bool(key.removePrefix(STORY_MUTED_PREFIX) in s.storyMuted) else null
+    }
+
+    /** [s] mit dem Wert [value] für [key]; null = unbekannter Name oder ungültiger Wert (dann bleibt alles, wie es ist). */
+    fun decode(s: AppSettings, key: String, value: String): AppSettings? = when (key) {
+        READ_RECEIPTS -> bool(value)?.let { s.copy(readReceipts = it) }
+        TYPING -> bool(value)?.let { s.copy(typingIndicators = it) }
+        PHOTO_VISIBILITY -> visibility(value)?.let { s.copy(profilePhotoVisibility = it) }
+        ABOUT_VISIBILITY -> visibility(value)?.let { s.copy(aboutVisibility = it) }
+        LAST_SEEN_VISIBILITY -> visibility(value)?.let { s.copy(lastSeenVisibility = it) }
+        ONLINE_VISIBILITY -> int(value, OnlineVisibility.EVERYONE..OnlineVisibility.SAME_AS_LAST_SEEN)?.let { s.copy(onlineVisibility = it) }
+        // Gruppen: nur „Alle“ oder „Meine Kontakte“.
+        GROUPS_ADD -> int(value, Visibility.EVERYONE..Visibility.CONTACTS)?.let { s.copy(groupsAddPolicy = it) }
+        SILENCE_UNKNOWN -> bool(value)?.let { s.copy(silenceUnknownCallers = it) }
+        DEFAULT_TIMER -> value.toLongOrNull()?.takeIf { it in 0..IncomingHandler.MAX_TIMER_MS }?.let { s.copy(defaultDisappearingMs = it) }
+        LINK_PREVIEWS -> bool(value)?.let { s.copy(linkPreviews = it) }
+        MAP_PREVIEWS -> bool(value)?.let { s.copy(mapPreviews = it) }
+        STORY_PRIVACY -> int(value, StoryPrivacy.CONTACTS..StoryPrivacy.ONLY)?.let { s.copy(storyPrivacy = it) }
+        STORY_EXCEPT -> keys(value)?.let { s.copy(storyExcept = it) }
+        STORY_ONLY -> keys(value)?.let { s.copy(storyOnly = it) }
+        else -> if (isSynced(key)) {
+            val contact = key.removePrefix(STORY_MUTED_PREFIX)
+            bool(value)?.let { muted -> s.copy(storyMuted = if (muted) s.storyMuted + contact else s.storyMuted - contact) }
+        } else {
+            null
+        }
+    }
+
+    /** Einträge für die geänderten Namen [keys] mit der Uhr [at] je Name (nur abgeglichene). */
+    fun entries(s: AppSettings, keys: Collection<String>, at: (String) -> Long): List<OwnSettingInfo> =
+        keys.distinct().take(MAX_ENTRIES).mapNotNull { key -> encode(s, key)?.let { OwnSettingInfo(key, it, at(key)) } }
+
+    /** Ergebnis von [apply]: neue Einstellungen und die Namen, deren Änderung gilt (mit ihrer Uhr). */
+    class Applied(val settings: AppSettings, val won: Map<String, Long>)
+
+    /**
+     * Einträge eines anderen eigenen Geräts auf [s] anwenden: je Name gilt nur die neuere Änderung nach der logischen Uhr
+     * ([clock] = gespeicherte Uhr des Namens), unbekannte und ungültige überliest es. Doppelt Ankommendes ändert nichts.
+     */
+    fun apply(s: AppSettings, entries: List<OwnSettingInfo>, clock: (String) -> Long?): Applied {
+        var current = s
+        val won = LinkedHashMap<String, Long>()
+        for (e in entries.take(MAX_ENTRIES)) {
+            if (!isSynced(e.key)) continue
+            val stored = won[e.key] ?: clock(e.key)
+            if (!eu.threedns.meshup.devices.LogicalClock.wins(e.at, stored)) continue
+            val next = decode(current, e.key, e.value) ?: continue
+            current = next
+            won[e.key] = e.at
+        }
+        return Applied(current, won)
+    }
+
+    private fun bool(v: Boolean) = if (v) "1" else "0"
+
+    private fun bool(v: String): Boolean? = when (v) {
+        "1" -> true
+        "0" -> false
+        else -> null
+    }
+
+    private fun int(v: String, range: IntRange): Int? = v.toIntOrNull()?.takeIf { it in range }
+
+    private fun visibility(v: String): Int? = int(v, Visibility.EVERYONE..Visibility.NOBODY)
+
+    private fun keys(set: Set<String>): String = set.sorted().joinToString(",")
+
+    private fun keys(v: String): Set<String>? {
+        if (v.isEmpty()) return emptySet()
+        val list = v.split(',')
+        if (list.size > MAX_ENTRIES || list.any { !KEY.matches(it) }) return null
+        return list.toSet()
+    }
+}

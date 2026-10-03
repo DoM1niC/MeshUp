@@ -98,6 +98,12 @@ class ChatRepository(
     /** Rechnet fehlende oder alte Wellenformen von Sprachnachrichten aus der Tondatei nach. */
     val voiceWaves = eu.threedns.meshup.audio.VoiceWaveforms(messages)
 
+    /**
+     * Mehrgeräte Phase 4: Zustand mit den anderen eigenen Geräten abgleichen (Kontakte, Chats, Lesestand, Profil, Anrufe).
+     * Kommt nach dem Aufbau dazu (AppContainer); ohne weitere eigene Geräte schickt es nichts.
+     */
+    var ownState: OwnState? = null
+
     // ---------------------------------------------------------------- Lesen
 
     fun chatList(): Flow<List<ChatListRow>> = conversations.observeList()
@@ -187,6 +193,11 @@ class ChatRepository(
         // Damit die Gegenseite weiß, wer wir sind, auch bevor wir schreiben.
         if (existing?.saved != true) outbox.announce(outbox.introduce(key, viaDirectory))
         if (isNew) applyDefaultTimer(conv.id)
+        // Mehrgeräte: auch auf den anderen eigenen Geräten gespeichert (und bestätigt, wenn es hier neu bestätigt ist).
+        val newlyVerified = verified && existing?.verified != true
+        if (existing?.saved != true || newlyVerified) {
+            ownState?.contactChanged(key, saved = true, verified = true.takeIf { newlyVerified })
+        }
         return conv.id
     }
 
@@ -205,26 +216,31 @@ class ChatRepository(
 
     suspend fun renameContact(key: String, alias: String?) {
         val c = contacts.get(key) ?: return
-        contacts.upsert(c.copy(alias = alias?.trim()?.ifBlank { null }?.take(MAX_NAME), saved = true))
+        val clean = alias?.trim()?.ifBlank { null }?.take(MAX_NAME)
+        contacts.upsert(c.copy(alias = clean, saved = true))
         // Umbenennen speichert eine „unbekannte Nummer" – die Gegenseite erfährt es wie beim Hinzufügen.
         if (!c.saved) outbox.announce(outbox.introduce(key))
+        ownState?.contactChanged(key, saved = true.takeIf { !c.saved }, alias = clean.orEmpty())
     }
 
     suspend fun setBlocked(key: String, blocked: Boolean) {
         val c = contacts.get(key) ?: ContactEntity(key = key, name = "", createdAt = System.currentTimeMillis())
         contacts.upsert(c.copy(blocked = blocked))
+        if (c.blocked != blocked) ownState?.contactChanged(key, blocked = blocked)
     }
 
     suspend fun setVerified(key: String) {
         val c = contacts.get(key) ?: return
         contacts.upsert(c.copy(verified = true, saved = true))
         if (!c.saved) outbox.announce(outbox.introduce(key))
+        ownState?.contactChanged(key, saved = true.takeIf { !c.saved }, verified = true)
     }
 
     /** Wie bei WhatsApp: der Chat bleibt, der Kontakt wird zur „unbekannten Nummer". */
     suspend fun deleteContact(key: String) {
         val c = contacts.get(key) ?: return
         contacts.upsert(c.copy(saved = false, alias = null, verified = false))
+        ownState?.contactChanged(key, saved = false, alias = "", verified = false)
     }
 
     suspend fun ensureContact(key: String, nameHint: String = ""): ContactEntity {
@@ -1403,9 +1419,11 @@ class ChatRepository(
         val conv = conversations.get(m.conversationId) ?: return
         val sender = senderOf(conv) ?: return
         val tag = "${m.id}#loc"
-        envelopes.deleteOwnForMessages(listOf(tag))
-        // Live-Standorte teilt nur das Gerät, das sie begonnen hat – kein Abgleich (die anderen zeigen den Startpunkt).
-        outbox.announce(sealToChat(conv, update, sender, tag, LIVE_UPDATE_TTL_MS, sync = false))
+        // Auch das noch nicht zugestellte Update an die eigenen Geräte ersetzen – je Gerät wartet höchstens eines.
+        envelopes.deleteOwnForMessages(listOf(tag, Outbox.OWN_TAG_PREFIX + tag))
+        // Mehrgeräte Phase 4: Den Ort misst nur das Gerät, das den Live-Standort begonnen hat; die anderen eigenen Geräte
+        // zeigen ihn mit (Abgleich), und „Beenden“ dort geht hierher zurück.
+        outbox.announce(sealToChat(conv, update, sender, tag, LIVE_UPDATE_TTL_MS))
     }
 
     // ---------------------------------------------------------------- Weiterleiten & Speichern
@@ -1588,6 +1606,8 @@ class ChatRepository(
         val now = System.currentTimeMillis()
         if (messages.markViewed(m.id, now) == 0) return false
         sendOpened(m, now)
+        // Mehrgeräte: Auf den anderen eigenen Geräten ist es damit auch geöffnet – dort verschwindet das Medium ebenso.
+        ownState?.openedHere(m)
         return true
     }
 
@@ -1700,7 +1720,9 @@ class ChatRepository(
         conversations.setDisappearing(conversationId, ms)
         addSystemMessage(conversationId, timerText(who = null, ms))
         val sender = senderOf(conv) ?: return
-        val payload = Payload.ChatTimer(conversationId.takeIf { conv.type == ConversationType.GROUP }, ms)
+        // Mehrgeräte: logische Uhr, damit auf allen eigenen Geräten die letzte Umstellung gilt (ohne weitere Geräte 0).
+        val at = if (syncChatOf(conv) != null) ownState?.timerStamp(conversationId) ?: 0 else 0
+        val payload = Payload.ChatTimer(conversationId.takeIf { conv.type == ConversationType.GROUP }, ms, at)
         outbox.announce(sealToChat(conv, payload, sender))
     }
 
@@ -1710,7 +1732,10 @@ class ChatRepository(
         if (ids.isNotEmpty()) deleteForMe(ids, sync = false)
     }
 
-    suspend fun setFavorite(conversationId: String, favorite: Boolean) = conversations.setFavorite(conversationId, favorite)
+    suspend fun setFavorite(conversationId: String, favorite: Boolean) {
+        conversations.setFavorite(conversationId, favorite)
+        ownState?.chatChanged(conversationId, favorite = favorite)
+    }
 
     /**
      * Sprachnachricht abgespielt. Beim ersten Mal erfährt es der Absender: In seiner Nachrichteninfo
@@ -1721,18 +1746,28 @@ class ChatRepository(
         val m = messages.get(messageId) ?: return
         if (m.played) return
         messages.markPlayed(messageId)
-        if (m.kind == MessageKind.VOICE && !m.outgoing && !m.deleted && !isViewOnce(m)) sendOpened(m, System.currentTimeMillis())
+        if (m.kind == MessageKind.VOICE && !m.outgoing && !m.deleted && !isViewOnce(m)) {
+            sendOpened(m, System.currentTimeMillis())
+            // Mehrgeräte: auch auf den anderen eigenen Geräten abgespielt.
+            ownState?.openedHere(m)
+        }
     }
 
-    /** Eingehende Nachrichten als gelesen markieren und ggf. Lesebestätigungen schicken. */
-    suspend fun markRead(conversationId: String) {
+    /**
+     * Eingehende Nachrichten als gelesen markieren und ggf. Lesebestätigungen schicken. [notificationShown] = der Chat
+     * zeigte beim Öffnen eine Benachrichtigung (Mehrgeräte: ohne Ungelesenes verschwindet sie trotzdem überall).
+     */
+    suspend fun markRead(conversationId: String, notificationShown: Boolean = false) {
         val unread = messages.unread(conversationId)
         conversations.clearUnread(conversationId)
-        if (unread.isEmpty()) return
+        if (unread.isEmpty()) {
+            if (notificationShown) ownState?.seenHere(conversationId)
+            return
+        }
         messages.markRead(conversationId)
         val conv = conversations.get(conversationId) ?: return
-        // Mehrgeräte (Vorbereitung Phase 4): Die eigenen anderen Geräte erfahren es auch ohne Lesebestätigungen – dort
-        // gilt der Chat dann ebenso als gelesen, und seine Benachrichtigung verschwindet.
+        // Mehrgeräte: Die eigenen anderen Geräte erfahren es auch ohne Lesebestätigungen – dort gilt der Chat dann ebenso
+        // als gelesen, und seine Benachrichtigung verschwindet.
         syncChatOf(conv)?.let { chat ->
             val ids = unread.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
             if (ids.isNotEmpty()) outbox.announce(outbox.syncOwn(chat, Payload.ReadReceipt(ids, System.currentTimeMillis())))
@@ -1897,7 +1932,10 @@ class ChatRepository(
         refreshLast(m.conversationId)
     }
 
-    suspend fun clearChat(conversationId: String) {
+    /** Chat leeren; [sync] = auch auf den anderen eigenen Geräten (bis zur letzten Nachricht, die es hier gab). */
+    suspend fun clearChat(conversationId: String, sync: Boolean = true) {
+        val conv = if (sync) conversations.get(conversationId) else null
+        val upTo = if (conv != null) messages.latestSharedId(conversationId) else null
         val paths = messages.mediaPaths(conversationId)
         val broadcasts = messages.broadcastIds(conversationId)
         reactions.deleteForConversation(conversationId)
@@ -1913,6 +1951,28 @@ class ChatRepository(
         onMessagesDeleted?.invoke(conversationId, null)
         // Einzelchat geleert: Die Originale in den Listen richten sich nach den übrigen Kopien.
         refreshBroadcasts(broadcasts)
+        if (conv != null) ownState?.chatCleared(conv, upTo, deleted = false)
+    }
+
+    /**
+     * Mehrgeräte Phase 4: Chat bis einschließlich [cutoff] (lokale Zeit) leeren, wie ein anderes eigenes Gerät ihn geleert
+     * hat – was danach hier ankam, bleibt. Ohne erneuten Abgleich.
+     */
+    suspend fun clearChatUpTo(conversationId: String, cutoff: Long) {
+        val ids = messages.idsUpTo(conversationId, cutoff)
+        ids.chunked(400).forEach { deleteForMe(it, sync = false) }
+        conversations.recountUnread(conversationId)
+        if (messages.latestId(conversationId) == null) conversations.setLast(conversationId, null, 0)
+    }
+
+    /**
+     * Mehrgeräte Phase 4: Chat, den ein anderes eigenes Gerät gelöscht hat, hier entfernen – nur wenn nach dem Leeren nichts
+     * mehr darin steht als Hinweise dieses Geräts (etwa „Du hast die Gruppe verlassen“). Eine Gruppe verlässt hier niemand:
+     * Das hat das andere Gerät für das Konto getan.
+     */
+    suspend fun removeChatFromOwnDevice(conversationId: String) {
+        if (messages.latestSharedId(conversationId) != null) return
+        deleteChat(conversationId, sync = false)
     }
 
     /**
@@ -1934,19 +1994,29 @@ class ChatRepository(
         fileIds.distinct().forEach { if (messages.fileRefs(it) == 0) transfers().delete(it) }
     }
 
-    suspend fun deleteChat(conversationId: String) {
+    /** Chat löschen; [sync] = auch auf den anderen eigenen Geräten (eine aktive Gruppe wird dabei verlassen). */
+    suspend fun deleteChat(conversationId: String, sync: Boolean = true) {
         val conv = conversations.get(conversationId) ?: return
-        if (conv.type == ConversationType.GROUP && conv.active) leaveGroup(conversationId)
-        clearChat(conversationId)
+        val upTo = if (sync) messages.latestSharedId(conversationId) else null
+        if (sync && conv.type == ConversationType.GROUP && conv.active) leaveGroup(conversationId)
+        clearChat(conversationId, sync = false)
         // Geplante Nachrichten gehen mit dem Chat (der Wecker findet dann nichts mehr und stellt sich neu).
         db.scheduled().deleteForConversation(conversationId)
         // Broadcast-Listen: nur die Liste – die Kopien in den Einzelchats bleiben.
         if (conv.type == ConversationType.GROUP || conv.type == ConversationType.BROADCAST) groups.deleteAll(conversationId)
         conversations.delete(conversationId)
+        if (sync) ownState?.chatCleared(conv, upTo, deleted = true)
     }
 
-    suspend fun setPinned(conversationId: String, pinned: Boolean) = conversations.setPinned(conversationId, pinned)
-    suspend fun setMuted(conversationId: String, muted: Boolean) = conversations.setMuted(conversationId, muted)
+    suspend fun setPinned(conversationId: String, pinned: Boolean) {
+        conversations.setPinned(conversationId, pinned)
+        ownState?.chatChanged(conversationId, pinned = pinned)
+    }
+
+    suspend fun setMuted(conversationId: String, muted: Boolean) {
+        conversations.setMuted(conversationId, muted)
+        ownState?.chatChanged(conversationId, muted = muted)
+    }
     suspend fun saveDraft(conversationId: String, draft: String?) =
         conversations.setDraft(conversationId, draft?.ifBlank { null })
 
@@ -2579,6 +2649,8 @@ class ChatRepository(
         }
         settings.updateProfile(profile)
         outbox.broadcastProfile()
+        // Mehrgeräte: Name, Info und Bilder auch auf den anderen eigenen Geräten.
+        ownState?.profileChanged()
     }
 
     /**

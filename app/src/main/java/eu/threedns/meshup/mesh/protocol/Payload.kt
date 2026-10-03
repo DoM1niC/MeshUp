@@ -244,10 +244,13 @@ sealed class Payload {
     @SerialName("story-delete")
     data class StoryDelete(val ids: List<String>) : Payload()
 
-    /** Selbstlöschende Nachrichten an/aus; in Gruppen nur von Admins. */
+    /**
+     * Selbstlöschende Nachrichten an/aus; in Gruppen nur von Admins. [at] = logische Uhr der Änderung (Mehrgeräte
+     * Phase 4: die letzte gewinnt auch zwischen den eigenen Geräten); 0 = ältere Version, wird dann nicht kodiert.
+     */
     @Serializable
     @SerialName("timer")
-    data class ChatTimer(val groupId: String? = null, val disappearingMs: Long) : Payload()
+    data class ChatTimer(val groupId: String? = null, val disappearingMs: Long, val at: Long = 0) : Payload()
 
     /**
      * Nachricht für alle im Chat angepinnt ([durationMs] > 0: so lange ab Empfang) bzw. gelöst
@@ -388,7 +391,8 @@ sealed class Payload {
      *
      * [inner] ist ein kodierter Payload: was dieses Gerät in Chat [chat] an die anderen schickte (Nachricht, Reaktion,
      * Bearbeitung, Stimme, Gruppenstand …) oder ein reines Abgleich-Ereignis ([DeleteForMe], [OwnReceipt],
-     * [ReadReceipt] als „gelesen“). [chat] = Konto des Gegenübers im Einzelchat bzw. die Gruppen-ID; null = kein Chat.
+     * [ReadReceipt] als „gelesen“; ab Phase 4 auch Kontakte, Chats, Einstellungen, Profil, Status und Anrufliste).
+     * [chat] = Konto des Gegenübers im Einzelchat bzw. die Gruppen-ID (bei [StoryView] der Verfasser); null = kein Chat.
      * [mirror] = als eigenes Ereignis übernehmen; false = nur weiterreichen.
      *
      * Brücke zu älteren Gegenübern (nur an das Hauptgerät): [relay] = Konten (Hex), die die Absender-Hülle eines
@@ -443,6 +447,7 @@ sealed class Payload {
      * geführt hat, meldet ihn nach dem Ende (ausgehend: damit man von überall zurückrufen kann; angenommen: mit Dauer statt
      * „auf anderem Gerät angenommen“). Felder wie in der Anrufliste: [id] = Anruf-ID, [peer] = Konto des Gegenübers (Hex;
      * im Gruppenanruf wer eingeladen hat bzw. das eigene Konto), [status] = data.db.CallStatus, [groupId] = die Gruppe.
+     * Gibt es den Anruf schon, gewinnt der aussagekräftigere Eintrag (call.OwnCalls) – ohne Benachrichtigung.
      */
     @Serializable
     @SerialName("own-call")
@@ -456,7 +461,67 @@ sealed class Payload {
         val video: Boolean = false,
         val groupId: String? = null,
     ) : Payload()
+
+    // Mehrgeräte Phase 4 – Zustand der eigenen Geräte abgleichen. Alles nur in [Own] und nur von Geräten der eigenen
+    // aktuellen Liste; [at] ist jeweils die logische Uhr der Änderung (devices.LogicalClock, je Wert gewinnt die letzte).
+    // Eigene Geräte mit Phase 3 kennen die Typen nicht: Ihr OwnSync verwirft den unlesbaren Inhalt still. Was es schon
+    // gab, geht unverändert in [Own]: Profil ([Profile], Version = Uhr), Status ([Story], [StoryDelete], [StoryView]),
+    // „abgespielt“ bzw. „Einmal ansehen“ geöffnet ([Opened]), Live-Standort ([LocationUpdate]); die Anrufliste kommt mit
+    // [OwnCall] (Phase 6).
+
+    /**
+     * Mehrgeräte Phase 4, nur in [Own]: Kontakt [key] (Konto, Hex) auf einem anderen eigenen Gerät geändert – nur die
+     * gesetzten Felder: [saved] gespeichert bzw. gelöscht, [alias] eigener Name ("" = keiner), [blocked], [verified].
+     * [name] = Name aus seinem Profil, wie ihn das ändernde Gerät kennt – für Kontakte, die das andere Gerät noch nicht hat.
+     */
+    @Serializable
+    @SerialName("own-contact")
+    data class OwnContact(
+        val key: String,
+        val at: Long,
+        val saved: Boolean? = null,
+        val alias: String? = null,
+        val blocked: Boolean? = null,
+        val verified: Boolean? = null,
+        val name: String = "",
+    ) : Payload()
+
+    /**
+     * Mehrgeräte Phase 4, nur in [Own]: Chat [chat] (Konto im Einzelchat bzw. Gruppen-ID) anderswo geändert – [pinned]
+     * angeheftet, [muted] stumm, [favorite] Favorit (nur die gesetzten). [cleared] > 0: geleert (Uhr des Geräts), und zwar
+     * bis einschließlich Nachricht [upTo] – Neueres bleibt; [deleted]: zugleich gelöscht (verschwindet, wenn danach nichts
+     * mehr darin steht). Entwürfe gleichen sich nicht ab.
+     */
+    @Serializable
+    @SerialName("own-chat")
+    data class OwnChat(
+        val chat: String,
+        val at: Long,
+        val pinned: Boolean? = null,
+        val muted: Boolean? = null,
+        val favorite: Boolean? = null,
+        val cleared: Long = 0,
+        val upTo: String? = null,
+        val deleted: Boolean = false,
+    ) : Payload()
+
+    /** Mehrgeräte Phase 4, nur in [Own]: geänderte Konto-Einstellungen (data.AccountSync), je Eintrag mit eigener Uhr. */
+    @Serializable
+    @SerialName("own-settings")
+    data class OwnSettings(val entries: List<OwnSettingInfo>) : Payload()
+
+    /**
+     * Mehrgeräte Phase 4, nur in [Own]: Zustellstände eigener Nachrichten, gesammelt – was dieses Gerät per Umschlag-Quittung
+     * erfahren hat, damit die Häkchen auf allen eigenen Geräten stimmen (ein Umschlag statt einem je Empfänger).
+     */
+    @Serializable
+    @SerialName("own-receipts")
+    data class OwnReceipts(val receipts: List<OwnReceipt>) : Payload()
 }
+
+/** Konto-Einstellung im Abgleich ([Payload.OwnSettings]): Name, Wert als Text, logische Uhr. Unbekannte Namen überliest der Empfänger. */
+@Serializable
+data class OwnSettingInfo(val key: String, val value: String, val at: Long)
 
 /**
  * Ein Umschlag ([envelope], die 16 Byte seiner ID) kam über [via] (letzte Strecke, delivery.DeliveryPath) mit [hops]

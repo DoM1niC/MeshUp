@@ -14,8 +14,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -177,8 +180,9 @@ data class AppSettings(
     val desktopKeepConnected: Boolean = true,
     /**
      * „Mehrgeräte (Vorschau)“: ein Konto auf mehreren Handys – Einrichtung „Mit bestehendem Konto verknüpfen“ und
-     * „Gerät hinzufügen“ für Handys. Bis Kontakte, Profil und Einstellungen sich abgleichen (Phase 4), ist ein Zweitgerät
-     * nur halb fertig, deshalb aus, außer in Debug-Builds; sonst im Entwickler-Bereich der Hilfe.
+     * „Gerät hinzufügen“ für Handys. Nachrichten, Lesestand, Kontakte, Profil und Konto-Einstellungen gleichen sich ab
+     * (Phase 4); bis Anrufe auf allen Geräten klingeln und das Hauptgerät übertragbar ist, bleibt es eine Vorschau – aus,
+     * außer in Debug-Builds; sonst im Entwickler-Bereich der Hilfe.
      */
     val multiDevicePreview: Boolean = false,
     /** Entwickler-Bereich unter Hilfe sichtbar (in Debug-Builds immer). */
@@ -214,6 +218,16 @@ data class AppSettings(
 
 class SettingsRepository(context: Context, scope: CoroutineScope) {
     private val store = context.dataStore
+
+    private val _accountChanged = MutableSharedFlow<String>(extraBufferCapacity = 64)
+
+    /**
+     * Mehrgeräte Phase 4: hier geänderte Konto-Einstellungen (Namen aus [AccountSync]) – data.OwnState gleicht sie mit den
+     * anderen eigenen Geräten ab. Was von dort kommt ([applyAccountSync]), meldet sich hier nicht noch einmal.
+     */
+    val accountChanged: SharedFlow<String> = _accountChanged.asSharedFlow()
+
+    private fun changed(vararg keys: String) = keys.forEach { _accountChanged.tryEmit(it) }
 
     private object Keys {
         val name = stringPreferencesKey("profile_name")
@@ -482,7 +496,10 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     }
 
     suspend fun setOnboarded() = edit { it[Keys.onboarded] = true }
-    suspend fun setReadReceipts(v: Boolean) = edit { it[Keys.readReceipts] = v }
+    suspend fun setReadReceipts(v: Boolean) {
+        edit { it[Keys.readReceipts] = v }
+        changed(AccountSync.READ_RECEIPTS)
+    }
     suspend fun setRelayEnabled(v: Boolean) = edit { it[Keys.relay] = v }
     suspend fun setRelayLimitMb(v: Int) = edit { it[Keys.relayLimit] = v }
     suspend fun setLanEnabled(v: Boolean) = edit { it[Keys.lan] = v }
@@ -502,18 +519,28 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         if (it[Keys.pushEndpoint] != null) bumpProfile(it)
     }
 
-    suspend fun setStoryPrivacy(mode: Int, keys: Set<String>) = edit {
-        it[Keys.storyPrivacy] = mode
+    suspend fun setStoryPrivacy(mode: Int, keys: Set<String>) {
+        edit {
+            it[Keys.storyPrivacy] = mode
+            when (mode) {
+                StoryPrivacy.EXCEPT -> it[Keys.storyExcept] = keys
+                StoryPrivacy.ONLY -> it[Keys.storyOnly] = keys
+            }
+        }
         when (mode) {
-            StoryPrivacy.EXCEPT -> it[Keys.storyExcept] = keys
-            StoryPrivacy.ONLY -> it[Keys.storyOnly] = keys
+            StoryPrivacy.EXCEPT -> changed(AccountSync.STORY_PRIVACY, AccountSync.STORY_EXCEPT)
+            StoryPrivacy.ONLY -> changed(AccountSync.STORY_PRIVACY, AccountSync.STORY_ONLY)
+            else -> changed(AccountSync.STORY_PRIVACY)
         }
     }
 
-    /** Status von [key] stummschalten bzw. wieder normal zeigen (nur hier auf dem Gerät). */
-    suspend fun setStoryMuted(key: String, muted: Boolean) = edit {
-        val keys = it[Keys.storyMuted] ?: emptySet()
-        it[Keys.storyMuted] = if (muted) keys + key else keys - key
+    /** Status von [key] stummschalten bzw. wieder normal zeigen – der Kontakt erfährt nichts davon, die eigenen Geräte schon. */
+    suspend fun setStoryMuted(key: String, muted: Boolean) {
+        edit {
+            val keys = it[Keys.storyMuted] ?: emptySet()
+            it[Keys.storyMuted] = if (muted) keys + key else keys - key
+        }
+        changed(AccountSync.storyMutedKey(key))
     }
 
     suspend fun setPushEnabled(v: Boolean) = edit {
@@ -558,14 +585,20 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setDesktopKeepConnected(v: Boolean) = edit { it[Keys.desktopKeepConnected] = v }
 
     // Sichtbarkeit ändert, was im Profil mitgeht: neue Version, damit Kontakte es neu bekommen.
-    suspend fun setProfilePhotoVisibility(v: Int) = edit {
-        it[Keys.photoVisibility] = v
-        bumpProfile(it)
+    suspend fun setProfilePhotoVisibility(v: Int) {
+        edit {
+            it[Keys.photoVisibility] = v
+            bumpProfile(it)
+        }
+        changed(AccountSync.PHOTO_VISIBILITY)
     }
 
-    suspend fun setAboutVisibility(v: Int) = edit {
-        it[Keys.aboutVisibility] = v
-        bumpProfile(it)
+    suspend fun setAboutVisibility(v: Int) {
+        edit {
+            it[Keys.aboutVisibility] = v
+            bumpProfile(it)
+        }
+        changed(AccountSync.ABOUT_VISIBILITY)
     }
 
     private fun bumpProfile(prefs: MutablePreferences) {
@@ -585,19 +618,90 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         }
     }
 
-    suspend fun setLastSeenVisibility(v: Int) = edit { it[Keys.lastSeenVisibility] = v }
-    suspend fun setOnlineVisibility(v: Int) = edit { it[Keys.onlineVisibility] = v }
+    suspend fun setLastSeenVisibility(v: Int) {
+        edit { it[Keys.lastSeenVisibility] = v }
+        changed(AccountSync.LAST_SEEN_VISIBILITY)
+    }
+
+    suspend fun setOnlineVisibility(v: Int) {
+        edit { it[Keys.onlineVisibility] = v }
+        changed(AccountSync.ONLINE_VISIBILITY)
+    }
 
     /** Wann die App zuletzt geöffnet war — für „zuletzt online“ bei anderen. Nicht Teil von [settings]. */
     suspend fun lastActive(): Long = store.data.first()[Keys.lastActive] ?: 0L
     suspend fun setLastActive(time: Long) = edit { it[Keys.lastActive] = time }
 
-    suspend fun setTypingIndicators(v: Boolean) = edit { it[Keys.typing] = v }
-    suspend fun setGroupsAddPolicy(v: Int) = edit { it[Keys.groupsAdd] = v }
-    suspend fun setSilenceUnknownCallers(v: Boolean) = edit { it[Keys.silenceUnknown] = v }
-    suspend fun setDefaultDisappearingMs(v: Long) = edit { it[Keys.defaultTimer] = v }
-    suspend fun setLinkPreviews(v: Boolean) = edit { it[Keys.linkPreviews] = v }
-    suspend fun setMapPreviews(v: Boolean) = edit { it[Keys.mapPreviews] = v }
+    suspend fun setTypingIndicators(v: Boolean) {
+        edit { it[Keys.typing] = v }
+        changed(AccountSync.TYPING)
+    }
+
+    suspend fun setGroupsAddPolicy(v: Int) {
+        edit { it[Keys.groupsAdd] = v }
+        changed(AccountSync.GROUPS_ADD)
+    }
+
+    suspend fun setSilenceUnknownCallers(v: Boolean) {
+        edit { it[Keys.silenceUnknown] = v }
+        changed(AccountSync.SILENCE_UNKNOWN)
+    }
+
+    suspend fun setDefaultDisappearingMs(v: Long) {
+        edit { it[Keys.defaultTimer] = v }
+        changed(AccountSync.DEFAULT_TIMER)
+    }
+
+    suspend fun setLinkPreviews(v: Boolean) {
+        edit { it[Keys.linkPreviews] = v }
+        changed(AccountSync.LINK_PREVIEWS)
+    }
+
+    suspend fun setMapPreviews(v: Boolean) {
+        edit { it[Keys.mapPreviews] = v }
+        changed(AccountSync.MAP_PREVIEWS)
+    }
+
+    /**
+     * Mehrgeräte Phase 4: Konto-Einstellungen von einem anderen eigenen Gerät übernehmen – je Name nur die neuere Änderung
+     * ([clocks] = gespeicherte Uhren der Namen, siehe [AccountSync.apply]). Liefert die Namen, die jetzt gelten, mit ihrer
+     * Uhr. Eine geänderte Sichtbarkeit von Profilbild oder Info gibt eine neue Profilversion, damit auch dieses Gerät
+     * Kontakten das passende Profil schickt.
+     */
+    suspend fun applyAccountSync(entries: List<eu.threedns.meshup.mesh.protocol.OwnSettingInfo>, clocks: Map<String, Long>): Map<String, Long> {
+        var won: Map<String, Long> = emptyMap()
+        store.edit { prefs ->
+            val current = prefs.toSettings()
+            val applied = AccountSync.apply(current, entries) { clocks[it] }
+            won = applied.won
+            val a = applied.settings
+            for (key in applied.won.keys) {
+                when (key) {
+                    AccountSync.READ_RECEIPTS -> prefs[Keys.readReceipts] = a.readReceipts
+                    AccountSync.TYPING -> prefs[Keys.typing] = a.typingIndicators
+                    AccountSync.PHOTO_VISIBILITY -> prefs[Keys.photoVisibility] = a.profilePhotoVisibility
+                    AccountSync.ABOUT_VISIBILITY -> prefs[Keys.aboutVisibility] = a.aboutVisibility
+                    AccountSync.LAST_SEEN_VISIBILITY -> prefs[Keys.lastSeenVisibility] = a.lastSeenVisibility
+                    AccountSync.ONLINE_VISIBILITY -> prefs[Keys.onlineVisibility] = a.onlineVisibility
+                    AccountSync.GROUPS_ADD -> prefs[Keys.groupsAdd] = a.groupsAddPolicy
+                    AccountSync.SILENCE_UNKNOWN -> prefs[Keys.silenceUnknown] = a.silenceUnknownCallers
+                    AccountSync.DEFAULT_TIMER -> prefs[Keys.defaultTimer] = a.defaultDisappearingMs
+                    AccountSync.LINK_PREVIEWS -> prefs[Keys.linkPreviews] = a.linkPreviews
+                    AccountSync.MAP_PREVIEWS -> prefs[Keys.mapPreviews] = a.mapPreviews
+                    AccountSync.STORY_PRIVACY -> prefs[Keys.storyPrivacy] = a.storyPrivacy
+                    AccountSync.STORY_EXCEPT -> prefs[Keys.storyExcept] = a.storyExcept
+                    AccountSync.STORY_ONLY -> prefs[Keys.storyOnly] = a.storyOnly
+                    else -> prefs[Keys.storyMuted] = a.storyMuted
+                }
+            }
+            if ((AccountSync.PHOTO_VISIBILITY in won && a.profilePhotoVisibility != current.profilePhotoVisibility) ||
+                (AccountSync.ABOUT_VISIBILITY in won && a.aboutVisibility != current.aboutVisibility)
+            ) {
+                bumpProfile(prefs)
+            }
+        }
+        return won
+    }
     suspend fun setAppLock(v: Boolean) = edit { it[Keys.appLock] = v }
     suspend fun setAppLockAfterMs(v: Long) = edit { it[Keys.appLockAfter] = v }
     suspend fun setAppLockNotificationContent(v: Boolean) = edit { it[Keys.appLockContent] = v }

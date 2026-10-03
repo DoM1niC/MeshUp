@@ -39,8 +39,17 @@ object DeviceRouting {
     fun needsBridge(decoded: Payload, ownVersion: Long): Boolean = when (decoded) {
         is Payload.MultiDevice -> decoded.listVersion < ownVersion
         is Payload.FromDevice -> decoded.listVersion < ownVersion
-        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt, is Payload.OwnCall -> false
-        else -> true
+        else -> !ownOnly(decoded)
+    }
+
+    /**
+     * Gilt nur zwischen den eigenen Geräten (Abgleich, Brücke und die Abgleich-Ereignisse in [Payload.Own]) – von
+     * Kontakten verworfen, nie weitergereicht.
+     */
+    fun ownOnly(content: Payload): Boolean = when (content) {
+        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt,
+        is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnReceipts -> true
+        else -> false
     }
 
     /**
@@ -48,9 +57,8 @@ object DeviceRouting {
      * nähmen zwei Geräte dasselbe Mitglied auf), Hüllen und alles, was nur zwischen eigenen Geräten gilt.
      */
     fun bridgeable(content: Payload): Boolean = when (content) {
-        is Payload.JoinRequest, is Payload.DeviceLeave, is Payload.MultiDevice, is Payload.FromDevice,
-        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt, is Payload.OwnCall -> false
-        else -> true
+        is Payload.JoinRequest, is Payload.DeviceLeave, is Payload.MultiDevice, is Payload.FromDevice -> false
+        else -> !ownOnly(content)
     }
 
     /**
@@ -59,9 +67,8 @@ object DeviceRouting {
      * sein eigenes – im Profil eines Zweitgeräts stünde eine Push-Adresse, die nicht das Hauptgerät weckt.
      */
     fun relayable(content: Payload): Boolean = when (content) {
-        is Payload.DeviceList, is Payload.DeviceLeave, is Payload.MultiDevice, is Payload.FromDevice,
-        is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt, is Payload.OwnCall -> false
-        else -> true
+        is Payload.DeviceList, is Payload.DeviceLeave, is Payload.MultiDevice, is Payload.FromDevice -> false
+        else -> !ownOnly(content)
     }
 
     /** Fähigkeiten, die ein ankommender Umschlag über sein Absender-Gerät verrät (0 = nichts). */
@@ -124,7 +131,7 @@ object DeviceRouting {
     /**
      * Plan für [recipients] eines Chats ([chat]; null = kein Abgleich), von denen [relayed] nur das Hauptgerät [primary]
      * erreicht, mit den anderen eigenen Geräten [ownDevices]. Das Hauptgerät bekommt den Inhalt nur einmal: Geht schon ein
-     * Umschlag zum Weiterreichen dorthin, gleicht dieser zugleich ab.
+     * Umschlag zum Weiterreichen dorthin, gleicht dieser zugleich ab. [mirror] = abgleichen, auch ohne Chat (Status, Phase 4).
      */
     fun chatPlan(
         recipients: List<String>,
@@ -133,10 +140,11 @@ object DeviceRouting {
         ownDevices: List<String>,
         primary: String?,
         maxRelay: Int,
+        mirror: Boolean = chat != null,
     ): ChatPlan {
         val relay = recipients.filter { it in relayed }.distinct().chunked(maxRelay)
-        val mirrorWithRelay = chat != null && relay.isNotEmpty()
-        val own = if (chat == null) emptyList() else ownDevices.filter { !(mirrorWithRelay && it == primary) }
+        val mirrorWithRelay = mirror && relay.isNotEmpty()
+        val own = if (!mirror) emptyList() else ownDevices.filter { !(mirrorWithRelay && it == primary) }
         return ChatPlan(recipients.filter { it !in relayed }.distinct(), relay, mirrorWithRelay, own)
     }
 }

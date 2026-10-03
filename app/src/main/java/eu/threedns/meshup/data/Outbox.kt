@@ -178,8 +178,9 @@ class Outbox(
      * Inhalt an alle [recipients] eines Chats – und an die anderen eigenen Geräte. Direkt erreichte Empfänger bekommen
      * ihre Umschläge wie mit [seal] (mit [withProfile] wie mit [sealWithProfile]); auf einem Zweitgerät gehen die
      * übrigen gesammelt über das Hauptgerät (ein Umschlag, [Payload.Own.relay]). [chat] = Chat für den Abgleich
-     * ([Payload.Own]); null = kein Abgleich. Pseudonyme gleichen nie ab und reichen nie weiter. Der Abgleich ist ein
-     * Zusatz: Scheitert nur er, gehen die Umschläge an die Empfänger trotzdem raus.
+     * ([Payload.Own]); null = kein Abgleich. [mirror] = abgleichen, auch ohne Chat (eigener Status, Phase 4). Pseudonyme
+     * gleichen nie ab und reichen nie weiter. Der Abgleich ist ein Zusatz: Scheitert nur er, gehen die Umschläge an die
+     * Empfänger trotzdem raus.
      */
     suspend fun sealToChat(
         chat: String?,
@@ -189,6 +190,7 @@ class Outbox(
         sender: KeyPair = device,
         ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
         withProfile: Boolean = false,
+        mirror: Boolean = chat != null,
     ): ChatSealed {
         val own = sender === device
         val relayed = if (own) recipients.filter { needsRelay(it) }.toSet() else emptySet()
@@ -199,6 +201,7 @@ class Outbox(
             ownDevices = if (own) deviceLists.otherOwnDevices() else emptyList(),
             primary = deviceLists.primaryDevice(),
             maxRelay = MAX_RELAY_RECIPIENTS,
+            mirror = own && mirror,
         )
         val direct = LinkedHashMap<String, Sealed>()
         val all = mutableListOf<String>()

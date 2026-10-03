@@ -62,6 +62,8 @@ class IncomingHandler(
     private val sos: () -> eu.threedns.meshup.sos.SosManager? = { null },
     /** Mehrgeräte: Gerätelisten – Geräteschlüssel → Konto, eigene Liste fürs Hello, Listen der Kontakte. */
     private val devices: DeviceLists,
+    /** Mehrgeräte Phase 4: Zustand der eigenen Geräte abgleichen (Lesestand, Kontakte, Einstellungen …). */
+    private val ownState: OwnState? = null,
 ) : MeshCallbacks {
     private val contacts = db.contacts()
     private val conversations = db.conversations()
@@ -71,8 +73,11 @@ class IncomingHandler(
     private val myKey get() = repo.myKey
     private val local get() = repo.identities.local
 
-    /** Mehrgeräte Phase 3: Abgleich mit den eigenen anderen Geräten und Weiterreichen im Auftrag eines Zweitgeräts. */
-    private val ownSync = OwnSync(db, repo, media, outbox, notifier, transfers, devices, groupUpdate = { onGroupUpdate(myKey, it, myKey, own = true) })
+    /**
+     * Mehrgeräte Phase 3: Abgleich mit den eigenen anderen Geräten und Weiterreichen im Auftrag eines Zweitgeräts; ab Phase 4
+     * auch der Zustand der Geräte ([OwnState]).
+     */
+    private val ownSync = OwnSync(db, repo, media, outbox, notifier, transfers, devices, groupUpdate = { onGroupUpdate(myKey, it, myKey, own = true) }, state = ownState)
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
     private val routes = RouteReports.via(outbox)
@@ -267,7 +272,11 @@ class IncomingHandler(
         val now = System.currentTimeMillis()
         receipts.markDelivered(envelopeId, now)
         receipts.markDeliveredByDevice(envelopeId, now)
-        (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.let { repo.refreshStatus(it.messageId) }
+        (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.let {
+            repo.refreshStatus(it.messageId)
+            // Mehrgeräte Phase 4: Die Quittung bekommt nur dieses Gerät – die anderen eigenen erfahren es gesammelt (✓✓ überall).
+            ownState?.delivered(it.messageId, it.recipientKey)
+        }
         // Trug der Umschlag die eigene Geräteliste, hat der Kontakt sie jetzt.
         devices.onEnvelopeDelivered(envelopeId)
         // Mehrgeräte: über das Hauptgerät an ältere Gegenüber (abgeholt bzw. zugestellt).
@@ -321,7 +330,7 @@ class IncomingHandler(
             return
         }
         // Abgleich und Brücke gelten nur von eigenen Geräten.
-        if (content is Payload.Own || content is Payload.Bridged || content is Payload.DeleteForMe || content is Payload.OwnReceipt || content is Payload.OwnCall) return
+        if (eu.threedns.meshup.devices.DeviceRouting.ownOnly(content)) return
         val sender = contacts.get(senderKey)
         if (sender?.blocked == true) return
         // Brücke: Kam es ohne Mehrgeräte-Hülle oder für eine ältere eigene Liste, hat es nur dieses Hauptgerät – an die
@@ -391,7 +400,8 @@ class IncomingHandler(
             is Payload.DeviceList -> if (!pseudonym) devices.receive(senderDevice, content.signed())
             // Hüllen sind ausgepackt; abmelden, abgleichen und weiterreichen gibt es nur zwischen eigenen Geräten (oben).
             is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave,
-            is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt, is Payload.OwnCall -> Unit
+            is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt,
+            is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnReceipts -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
         }
         if (bridged) Log.d(TAG, "Vom Hauptgerät weitergereicht: ${content::class.simpleName} von ${senderKey.take(8)}")
@@ -459,7 +469,11 @@ class IncomingHandler(
         if (!settings.settings.value.readReceipts) return
         val now = System.currentTimeMillis()
         for (id in o.ids.take(100)) {
-            val m = messages.get(id) ?: continue
+            val m = messages.get(id)
+            if (m == null) {
+                if (MESSAGE_ID.matches(id)) ownState?.receiptAhead(id, senderKey, eu.threedns.meshup.devices.OwnPending.OPENED_BY, o.at)
+                continue
+            }
             if (!m.outgoing || !(ChatRepository.isViewOnce(m) || m.kind == MessageKind.VOICE)) continue
             // Nur wer die Nachricht bekommen hat, kann sie geöffnet haben.
             if (receipts.markOpened(id, senderKey, minOf(now, maxOf(o.at, m.timestamp))) == 0) continue
@@ -505,6 +519,13 @@ class IncomingHandler(
         val viewOnce = raw.viewOnce != null
         if (!MESSAGE_ID.matches(m.id)) return
         if (m.groupId != null && !GroupInvite.isValidGroupId(m.groupId)) return
+        // Mehrgeräte Phase 4: Was ein anderes eigenes Gerät schon damit getan hat, bevor sie hier ankam – gelesen,
+        // abgespielt bzw. geöffnet oder für mich gelöscht.
+        val ahead = ownState?.arrival(m.id) ?: eu.threedns.meshup.devices.OwnPending.NONE
+        if (ahead.drop) {
+            ownState?.arrived(m.id, own = false)
+            return
+        }
         val conv: ConversationEntity = if (m.groupId != null) {
             val existing = conversations.get(m.groupId)
             when {
@@ -595,12 +616,12 @@ class IncomingHandler(
             },
             fileId = fileId,
             waveform = if (voice || voiceFile) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
-            played = heardLive,
+            played = heardLive || (ahead.opened && !viewOnce),
             replyToId = m.replyTo,
             timestamp = timestamp,
             sentAt = m.sentAt,
             status = MessageStatus.DELIVERED,
-            read = active || heardLive,
+            read = active || heardLive || ahead.read,
             forwarded = m.forwarded,
             linkUrl = link?.url,
             linkTitle = link?.title?.take(MAX_LINK_TITLE),
@@ -623,7 +644,7 @@ class IncomingHandler(
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return
         var stored = entity
-        val countUnread = !active && !heardLive
+        val countUnread = !active && !heardLive && !ahead.read
         if (!repo.insertIncoming(stored, countUnread = countUnread)) {
             val existing = messages.get(m.id)
             // Gleiche ID von einem anderen Absender: nicht verwerfen (sonst könnte ein Mitglied
@@ -653,9 +674,16 @@ class IncomingHandler(
         repo.voiceWaves.request(stored)
         // Lange Sprachnachricht schon vollständig da (z. B. vom selben Gerät schon geladen): gleich abspielbar machen.
         if (voiceFile) repo.materializeVoices(fileId)
+        if (ahead.any) {
+            // „Einmal ansehen“, das anderswo schon geöffnet wurde: auch hier nur noch „Geöffnet“.
+            if (ahead.opened && viewOnce) ownState?.openedHereFromOther(stored, System.currentTimeMillis())
+            ownState?.arrived(m.id, own = false)
+        }
         if (active) {
             repo.markRead(conv.id)
-        } else if (!heardLive) {
+            // Angekommen, während der Chat hier offen ist: gelesen – auch auf den anderen eigenen Geräten.
+            if (!ahead.read) ownState?.readHere(conv, listOf(stored.id))
+        } else if (!heardLive && !ahead.read) {
             notifier.notifyConversation(conv.id)
         }
         if (stored.id != m.id) android.util.Log.w(TAG, "Nachrichten-ID ${m.id} doppelt vergeben, gespeichert als ${stored.id}")
@@ -688,7 +716,12 @@ class IncomingHandler(
         val now = System.currentTimeMillis()
         val newest = mutableMapOf<String, MessageEntity>()
         for (id in r.ids.take(500)) {
-            val m = messages.get(id) ?: continue
+            val m = messages.get(id)
+            if (m == null) {
+                // Mehrgeräte: eigene Nachricht eines anderen eigenen Geräts, deren Abgleich noch unterwegs ist.
+                if (MESSAGE_ID.matches(id)) ownState?.receiptAhead(id, senderKey, eu.threedns.meshup.devices.OwnPending.READ_BY, r.at)
+                continue
+            }
             if (!m.outgoing) continue
             receipts.markRead(id, senderKey, minOf(now, maxOf(r.at, m.timestamp)))
             repo.refreshStatus(id)
@@ -857,6 +890,8 @@ class IncomingHandler(
             if (groups.members(group.id).none { it.memberKey == senderKey && it.admin }) return
             group
         }
+        // Mehrgeräte: Eine ältere Umstellung eines eigenen Geräts, die noch unterwegs ist, gilt danach nicht mehr.
+        ownState?.timerTouched(conv.id)
         if (conv.disappearingMs == t.disappearingMs) return
         conversations.setDisappearing(conv.id, t.disappearingMs)
         repo.addSystemMessage(conv.id, ChatRepository.timerText(repo.displayName(senderKey), t.disappearingMs), senderKey)
@@ -1232,7 +1267,7 @@ class IncomingHandler(
         private const val MAX_LINK_DESCRIPTION = 300
         private const val MAX_LINK_IMAGE = 64 * 1024
         /** Längste Live-Standort-Freigabe (8 Stunden) plus Spielraum. */
-        private const val MAX_LIVE_MS = 8 * 3600_000L + 60_000L
+        const val MAX_LIVE_MS = 8 * 3600_000L + 60_000L
         /** Längste Dauer für selbstlöschende Nachrichten (90 Tage). */
         const val MAX_TIMER_MS = 90 * 24 * 3600_000L
     }

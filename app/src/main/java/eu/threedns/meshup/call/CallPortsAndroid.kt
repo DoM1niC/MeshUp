@@ -82,6 +82,8 @@ class RepoCallDirectory(
     override suspend fun logCall(call: CallEntity) = repo.logCall(call)
 
     override suspend fun shareCall(call: CallEntity) {
+        // Anonyme Gruppen (Pseudonym) bleiben auf dem Gerät, das beigetreten ist – die anderen kennen sie nicht.
+        if (call.groupId != null && repo.getConversation(call.groupId)?.selfKey != null) return
         runCatching {
             val ids = outbox.syncOwn(call.groupId ?: call.peerKey, OwnCalls.payload(call))
             if (ids.isNotEmpty()) outbox.announce(ids)

@@ -47,6 +47,10 @@ import eu.threedns.meshup.util.Strings
  * Auf dem Hauptgerät außerdem die Brücke zu älteren Gegenübern: Was ein Zweitgerät ihm mit [Payload.Own.relay] gibt,
  * versiegelt es als Konto neu und meldet die Zustellung zurück ([Payload.OwnReceipt]).
  *
+ * Phase 4: Den Zustand der Geräte (Lesestand, Kontakte, Chats, Einstellungen, Profil, Status, Häkchen) übernimmt
+ * [OwnState]; die Anrufliste [mirrorCall] (Phase 6, call.OwnCalls); hier bleibt, was an Nachrichten hängt – auch wenn ihr Abgleich vor ihnen ankommt
+ * (devices.OwnPending) –, dazu Live-Standorte anderer eigener Geräte samt „Beenden“ von dort.
+ *
  * Große Daten kommen nie im Abgleich: Dateien und Videos nur als Manifest, die Blöcke holt sich das Gerät per P2P.
  */
 class OwnSync(
@@ -59,6 +63,8 @@ class OwnSync(
     private val devices: DeviceLists,
     /** Gruppenstand von einem eigenen Gerät übernehmen (IncomingHandler, mit „Du hast …“-Hinweisen). */
     private val groupUpdate: suspend (Payload.GroupUpdate) -> Unit,
+    /** Phase 4: Zustand der eigenen Geräte (null = nur Nachrichten wie in Phase 3). */
+    private val state: OwnState? = null,
 ) {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -73,7 +79,7 @@ class OwnSync(
             return
         }
         val relay = own.relay.mapNotNull { normalizeKey(it) }.distinct()
-        if (own.mirror) mirror(own.chat, inner, relay)
+        if (own.mirror) mirror(fromDevice, own.chat, inner, relay)
         if (relay.isNotEmpty()) relay(fromDevice, own, inner, relay)
     }
 
@@ -99,9 +105,9 @@ class OwnSync(
 
     // ---------------------------------------------------------------- Übernehmen
 
-    private suspend fun mirror(chat: String?, inner: Payload, relayed: List<String>) {
+    private suspend fun mirror(fromDevice: String, chat: String?, inner: Payload, relayed: List<String>) {
         when (inner) {
-            is Payload.Message -> mirrorMessage(chat, inner, relayed)
+            is Payload.Message -> mirrorMessage(fromDevice, chat, inner, relayed)
             is Payload.Edit -> mirrorEdit(inner)
             is Payload.Delete -> mirrorDelete(inner)
             is Payload.DeleteForMe -> repo.deleteForMe(inner.ids.take(MAX_IDS), sync = false)
@@ -116,19 +122,37 @@ class OwnSync(
             is Payload.ReadReceipt -> mirrorRead(chat, inner)
             is Payload.LocationRequestAnswer -> mirrorLocationAnswer(chat, inner)
             is Payload.OwnReceipt -> applyReceipt(inner)
+            // Phase 4
+            is Payload.OwnReceipts -> inner.receipts.take(MAX_RECEIPTS).forEach { applyReceipt(it) }
+            is Payload.LocationUpdate -> mirrorLocation(fromDevice, inner)
+            is Payload.OwnContact -> state?.applyContact(inner)
+            is Payload.OwnChat -> state?.applyChat(inner)
+            is Payload.OwnSettings -> state?.applySettings(inner)
             is Payload.OwnCall -> mirrorCall(inner)
+            is Payload.Profile -> state?.applyProfile(inner)
+            is Payload.Opened -> state?.applyOpened(chat, inner)
+            is Payload.Story -> state?.applyStory(inner)
+            is Payload.StoryDelete -> state?.applyStoryDelete(inner)
+            is Payload.StoryView -> state?.applyStoryView(chat, inner)
             else -> Unit
         }
     }
 
     /**
      * Mehrgeräte Phase 6: Anruf, den ein anderes eigenes Gerät geführt hat – in die Anrufliste (ausgehend: zum Zurückrufen
-     * von hier), bzw. der Stand dort ersetzt den eigenen, wenn er mehr sagt (call.OwnCalls.merge). Gruppenanrufe nur in
-     * bekannten Gruppen.
+     * von hier), bzw. der Stand dort ersetzt den eigenen, wenn er mehr sagt (call.OwnCalls.merge: so wird aus „auf anderem
+     * Gerät angenommen“ der Anruf mit Dauer). Ohne Benachrichtigung und ohne erneuten Abgleich (logCall teilt nichts; das
+     * macht nur der CallManager des Geräts, das den Anruf geführt hat). Gruppenanrufe nur in bekannten Gruppen mit der
+     * Hauptidentität – anonyme bleiben auf dem Gerät, das beigetreten ist –, Einzelanrufe nie mit dem eigenen Konto.
      */
     private suspend fun mirrorCall(p: Payload.OwnCall) {
         val call = eu.threedns.meshup.call.OwnCalls.entity(p, System.currentTimeMillis()) ?: return
-        if (call.groupId != null && conversations.get(call.groupId)?.type != ConversationType.GROUP) return
+        if (call.groupId != null) {
+            val group = conversations.get(call.groupId)
+            if (group?.type != ConversationType.GROUP || group.selfKey != null) return
+        } else if (repo.identities.isMine(call.peerKey) || devices.isOwnDevice(call.peerKey)) {
+            return
+        }
         val merged = eu.threedns.meshup.call.OwnCalls.merge(db.calls().get(call.id), call) ?: return
         repo.logCall(merged)
         Log.i(TAG, "Anruf ${call.id.take(8)} von einem anderen Gerät in die Anrufliste")
@@ -137,14 +161,19 @@ class OwnSync(
     /**
      * Eigene Nachricht von einem anderen eigenen Gerät: als ausgehende Nachricht in denselben Chat, mit derselben ID und
      * der Zeit des sendenden Geräts (nie in der Zukunft). Medien wie beim Empfang: Fotos und Sprachnachrichten stecken
-     * im Inhalt, Dateien und Videos kommen als Manifest und per P2P. Live-Standorte teilt nur das Gerät, das sie
-     * begonnen hat – hier stehen sie als fester Standort. „Einmal ansehen“ ohne Medium (auch der Absender öffnet es nie).
-     * Gibt es die ID schon, bleibt alles, wie es ist.
+     * im Inhalt, Dateien und Videos kommen als Manifest und per P2P. Einen Live-Standort misst nur das Gerät, das ihn
+     * begonnen hat ([fromDevice], liveDevice) – hier läuft er mit dessen Positionen ([mirrorLocation]). „Einmal ansehen“
+     * ohne Medium (auch der Absender öffnet es nie). Gibt es die ID schon, bleibt alles, wie es ist; anderswo schon für
+     * mich gelöscht (Abgleich vor der Nachricht), kommt sie gar nicht erst dazu.
      */
-    private suspend fun mirrorMessage(chat: String?, raw: Payload.Message, relayed: List<String>) {
+    private suspend fun mirrorMessage(fromDevice: String, chat: String?, raw: Payload.Message, relayed: List<String>) {
         val m = ViewOnce.unwrap(raw) ?: return
         val viewOnce = raw.viewOnce != null
         if (!MESSAGE_ID.matches(m.id) || messages.get(m.id) != null) return
+        if (state?.arrival(m.id)?.drop == true) {
+            state.arrived(m.id, own = false)
+            return
+        }
         val conv = chatFor(chat, m.groupId) ?: return
         val now = System.currentTimeMillis()
         val sentAt = m.sentAt.coerceIn(1, now)
@@ -227,6 +256,9 @@ class OwnSync(
             latitude = location?.lat,
             longitude = location?.lon,
             accuracy = location?.accuracy?.coerceIn(0f, 100_000f) ?: 0f,
+            // Live-Standort des sendenden Geräts: Restlaufzeit wie dort, ab jetzt; gemessen wird nur dort.
+            liveUntil = location?.liveUntil?.takeIf { it > 0 }?.let { now + (it - m.sentAt).coerceIn(0, IncomingHandler.MAX_LIVE_MS) } ?: 0,
+            liveDevice = fromDevice.takeIf { (location?.liveUntil ?: 0) > 0 },
             locationUpdatedAt = if (location != null) now else 0,
             expiresAt = if (m.expiresInMs > 0) now + m.expiresInMs.coerceAtMost(IncomingHandler.MAX_TIMER_MS) else 0,
             storyId = m.storyId?.takeIf { m.groupId == null && MESSAGE_ID.matches(it) },
@@ -254,6 +286,8 @@ class OwnSync(
         // zustellt. Gelesen (blau) kommt mit den Lesebestätigungen, die die Empfänger an alle Geräte des Kontos schicken.
         receipts.insertAll(recipients.map { ReceiptEntity(m.id, it, envelopeId = null, sentAt = if (it in relayed) null else now) })
         repo.refreshStatus(m.id)
+        // Quittungen der Empfänger, die vor diesem Abgleich hier ankamen (Phase 4).
+        state?.arrived(m.id, own = true)
         // Live-Standort als Antwort auf eine Bitte des Gegenübers: Die Anfrage ist auch hier beantwortet („geteilt“).
         m.location?.requestId?.takeIf { MESSAGE_ID.matches(it) }?.let { messages.answerRequest(it, RequestState.SHARED) }
         repo.voiceWaves.request(entity)
@@ -390,10 +424,19 @@ class OwnSync(
         }
     }
 
-    /** Selbstlöschende Nachrichten anderswo umgestellt. */
+    /**
+     * Selbstlöschende Nachrichten anderswo umgestellt. Ab Phase 4 mit logischer Uhr ([Payload.ChatTimer.at]): Stellen zwei
+     * eigene Geräte gleichzeitig um, gilt auf beiden die letzte Umstellung (vorher tauschten sie die Werte).
+     */
     private suspend fun mirrorTimer(chat: String?, t: Payload.ChatTimer) {
         if (t.disappearingMs !in 0..IncomingHandler.MAX_TIMER_MS) return
         val conv = chatOf(chat, t.groupId) ?: return
+        if (t.at > 0) {
+            val item = eu.threedns.meshup.devices.OwnStateRules.chatItem(conv.id, eu.threedns.meshup.devices.OwnStateRules.TIMER)
+            val clocks = db.ownState()
+            if (!LogicalClock.wins(t.at, clocks.clock(item))) return
+            clocks.setClocks(listOf(eu.threedns.meshup.data.db.OwnClockEntity(item, t.at)))
+        }
         if (conv.disappearingMs == t.disappearingMs) return
         conversations.setDisappearing(conv.id, t.disappearingMs)
         repo.addSystemMessage(conv.id, ChatRepository.timerText(who = null, t.disappearingMs))
@@ -417,30 +460,63 @@ class OwnSync(
     }
 
     /**
-     * Anderswo gelesen (Vorbereitung für Phase 4): diese eingegangenen Nachrichten auch hier als gelesen, ohne selbst
-     * Lesebestätigungen zu schicken (das hat das lesende Gerät getan). Ist im Chat nichts Ungelesenes mehr, verschwindet
-     * seine Benachrichtigung.
+     * Anderswo gelesen: diese eingegangenen Nachrichten auch hier als gelesen, ohne selbst Lesebestätigungen zu schicken
+     * (das hat das lesende Gerät getan). Ist im Chat nichts Ungelesenes mehr, verschwindet seine Benachrichtigung. Ab Phase 4
+     * übernimmt das [OwnState] – auch für Nachrichten, die hier erst später ankommen.
      */
     private suspend fun mirrorRead(chat: String?, r: Payload.ReadReceipt) {
+        state?.let { return it.applyRead(chat, r) }
         val conv = conversations.get(chat ?: return)?.takeIf { it.selfKey == null } ?: return
         if (messages.markReadIds(conv.id, r.ids.take(MAX_READ_IDS)) == 0) return
         conversations.recountUnread(conv.id)
         if (messages.unread(conv.id).isEmpty()) notifier.cancelConversation(conv.id)
     }
 
-    /** Zustellstand, den ein anderes eigenes Gerät erfahren hat (etwa das Hauptgerät beim Weiterreichen). */
+    /**
+     * Zustellstand, den ein anderes eigenes Gerät erfahren hat (das Hauptgerät beim Weiterreichen, ab Phase 4 jedes Gerät
+     * aus seinen Umschlag-Quittungen). Fehlt die Nachricht hier noch, gilt er, sobald ihr Abgleich ankommt.
+     */
     private suspend fun applyReceipt(r: Payload.OwnReceipt) {
         val recipient = normalizeKey(r.recipient) ?: return
         val now = System.currentTimeMillis()
+        val missing = mutableListOf<String>()
         for (id in r.ids.take(MAX_IDS)) {
             if (!MESSAGE_ID.matches(id)) continue
-            when {
+            val changed = when {
                 r.read > 0 -> receipts.markRead(id, recipient, now)
                 r.delivered > 0 -> receipts.markDeliveredFor(id, recipient, now)
                 else -> continue
             }
-            repo.refreshStatus(id)
+            if (changed == 0 && messages.get(id) == null) missing += id else repo.refreshStatus(id)
         }
+        if (missing.isNotEmpty()) {
+            val kind = if (r.read > 0) eu.threedns.meshup.devices.OwnPending.READ_BY else eu.threedns.meshup.devices.OwnPending.DELIVERED_TO
+            state?.addPending(missing, kind, now, recipient)
+        }
+    }
+
+    /**
+     * Live-Standort im Abgleich (Phase 4). Teilt ihn ein anderes eigenes Gerät ([fromDevice], liveDevice), kommt seine
+     * neue Position bzw. das Ende. Teilt ihn dieses Gerät, hat ein anderes eigenes Gerät „Beenden“ gewählt – dann endet
+     * er hier (der Standortdienst sieht das und hört auf); die Kontakte hat jenes Gerät schon benachrichtigt.
+     */
+    private suspend fun mirrorLocation(fromDevice: String, u: Payload.LocationUpdate) {
+        val m = ownMessage(u.messageId)?.takeIf { it.kind == MessageKind.LOCATION && it.liveUntil > 0 } ?: return
+        if (!validCoordinates(u.lat, u.lon)) return
+        val now = System.currentTimeMillis()
+        val ended = u.liveUntil <= u.at
+        if (m.liveDevice == null) {
+            if (ended && m.liveUntil > now) {
+                messages.updateLocation(m.id, m.latitude ?: u.lat, m.longitude ?: u.lon, m.accuracy, now, now)
+                Log.i(TAG, "Live-Standort ${m.id.take(8)} auf einem anderen Gerät beendet")
+            }
+            return
+        }
+        if (m.liveDevice != fromDevice && !ended) return
+        // Updates überholen sich unterwegs: nur neuere übernehmen (wie beim Empfang von Kontakten).
+        if (u.at <= m.sentAt + (m.locationUpdatedAt - m.timestamp).coerceAtLeast(0) && m.locationUpdatedAt > m.timestamp) return
+        val liveUntil = if (ended) minOf(m.liveUntil, now) else m.liveUntil
+        messages.updateLocation(m.id, u.lat, u.lon, u.accuracy.coerceIn(0f, 100_000f), now, liveUntil)
     }
 
     /** Eigene, nicht gelöschte Nachricht mit dieser ID. */
@@ -537,6 +613,7 @@ class OwnSync(
         private val KEY = Regex("^[0-9a-f]{64}$")
         private const val MAX_IDS = 200
         private const val MAX_READ_IDS = 500
+        private const val MAX_RECEIPTS = 100
         private const val MAX_ALBUM = 100
         private const val MAX_EMOJI = 16
         private const val MAX_POLL_VOTES = 1024

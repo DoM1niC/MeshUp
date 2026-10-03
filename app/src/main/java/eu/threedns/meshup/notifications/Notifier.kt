@@ -484,6 +484,16 @@ class Notifier(
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
+    /**
+     * Zeigt der Chat gerade eine Benachrichtigung (Nachrichten oder Reaktionen darin)? Mehrgeräte: Wer ihn dann öffnet,
+     * lässt sie auch auf den anderen eigenen Geräten verschwinden – auch ohne Ungelesenes.
+     */
+    fun showing(conversationId: String): Boolean = synchronized(groupLock) {
+        restoreGroups()
+        perform(reconcile(), null)
+        chatId(conversationId) in groups.members || reactionId(conversationId) in groups.members
+    }
+
     /** Benachrichtigung des Chats (und Reaktionen darin) entfernen – Chat geöffnet, gelesen, nichts Ungelesenes. */
     fun cancelConversation(conversationId: String) = synchronized(groupLock) {
         restoreGroups()
