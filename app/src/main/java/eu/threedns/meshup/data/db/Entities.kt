@@ -412,9 +412,19 @@ data class StoryEntity(
     val viewed: Boolean = false,
 )
 
-/** Wer einen eigenen Status angesehen hat. */
+/**
+ * Wer einen eigenen Status angesehen hat und ob er ihm gefällt (Herz wie bei WhatsApp). Eigene Likes fremder
+ * Status stehen auch hier, mit dem eigenen Schlüssel als [viewerKey]. [likedAt] ordnet die Like-Änderungen in
+ * der Uhr des Zuschauers (0 = nie geändert), siehe Stories.mergeView.
+ */
 @Entity(tableName = "story_views", primaryKeys = ["storyId", "viewerKey"])
-data class StoryViewEntity(val storyId: String, val viewerKey: String, val viewedAt: Long)
+data class StoryViewEntity(
+    val storyId: String,
+    val viewerKey: String,
+    val viewedAt: Long,
+    @ColumnInfo(defaultValue = "0") val liked: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val likedAt: Long = 0,
+)
 
 /**
  * Ein Notruf (SOS): der eigene oder ein empfangener – Ende-zu-Ende von einem Kontakt, der mich als

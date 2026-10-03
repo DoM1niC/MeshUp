@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -48,10 +50,16 @@ class StoryRepository(
     private val _uploading = MutableStateFlow<Float?>(null)
     val uploading: StateFlow<Float?> = _uploading.asStateFlow()
 
+    /** Aufrufe und Likes nacheinander zusammenführen (Handy und Computer können gleichzeitig liken). */
+    private val viewLock = Mutex()
+
     fun observeAll(): Flow<List<StoryEntity>> = stories.observeAll()
 
-    /** Wer meine Status angesehen hat. */
+    /** Wer meine Status angesehen hat (samt Likes). */
     fun observeOwnViews(): Flow<List<StoryViewEntity>> = stories.observeViewsOf(myKey)
+
+    /** IDs der fremden Status, denen ich ein Like gegeben habe. */
+    fun observeMyLikes(): Flow<Set<String>> = stories.observeLikedBy(myKey).map { it.toSet() }
 
     suspend fun get(id: String): StoryEntity? = stories.get(id)
 
@@ -191,6 +199,26 @@ class StoryRepository(
         outbox.announce(listOf(outbox.seal(story.authorKey, payload, messageId = Stories.envelopeTag(story.id), ttlMillis = ttl)))
     }
 
+    /**
+     * Fremden Status liken bzw. das Like zurücknehmen (das Herz im Betrachter). Geht als neuer StoryView mit
+     * späterem Zeitpunkt an den Verfasser; ohne Verbindung wartet der Umschlag und wird nachgeschickt. Anders
+     * als das bloße Ansehen auch ohne Lesebestätigungen – ein Like ist wie eine Antwort eine bewusste Geste.
+     */
+    suspend fun setLiked(id: String, liked: Boolean) {
+        viewLock.withLock {
+            val story = stories.get(id) ?: return
+            if (story.authorKey == myKey || identities.isMine(story.authorKey)) return
+            val old = stories.view(id, myKey)
+            if ((old?.liked ?: false) == liked) return
+            val now = System.currentTimeMillis()
+            val at = Stories.nextLikeAt(old?.likedAt ?: 0, now)
+            stories.upsertView(StoryViewEntity(id, myKey, old?.viewedAt ?: now, liked, at))
+            val ttl = (story.expiresAt - now).coerceIn(60_000L, Stories.TTL_MS)
+            val payload = Payload.StoryView(originalId(story), at, liked)
+            outbox.announce(listOf(outbox.seal(story.authorKey, payload, messageId = Stories.envelopeTag(story.id), ttlMillis = ttl)))
+        }
+    }
+
     /** Wer meinen Status sehen darf: gespeicherte, nicht blockierte Kontakte nach [StoryPrivacy]. */
     suspend fun recipients(): List<String> {
         val s = settings.settings.value
@@ -328,11 +356,19 @@ class StoryRepository(
         )
     }
 
+    /**
+     * „Angesehen“ oder Like für einen eigenen Status – nur an die Hauptidentität (an Pseudonyme verwirft es
+     * schon der IncomingHandler). Ein Like zählt immer auch als Aufruf; eine Benachrichtigung gibt es nicht.
+     */
     suspend fun receiveView(senderKey: String, v: Payload.StoryView) {
-        if (!ID.matches(v.storyId)) return
+        if (!ID.matches(v.storyId) || v.at <= 0) return
         val story = stories.get(v.storyId) ?: return
         if (story.authorKey != myKey || identities.isMine(senderKey)) return
-        stories.insertView(StoryViewEntity(story.id, senderKey, minOf(v.at, System.currentTimeMillis())))
+        viewLock.withLock {
+            val old = stories.view(story.id, senderKey)
+            val merged = Stories.mergeView(old, story.id, senderKey, v.at, v.liked, System.currentTimeMillis())
+            if (merged != old) stories.upsertView(merged)
+        }
     }
 
     suspend fun receiveDelete(senderKey: String, d: Payload.StoryDelete) {

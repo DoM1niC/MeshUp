@@ -5,10 +5,21 @@ import androidx.room3.AutoMigration
 import androidx.room3.Database
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
+import androidx.room3.migration.Migration
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 11
+const val DB_VERSION = 12
+
+/**
+ * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
+ * neue Spalten mit Standardwert, ohne Abhängigkeit von den Schema-Dateien.
+ */
+val MIGRATION_STORY_LIKES = Migration(11, 12) { connection ->
+    connection.execSQL("ALTER TABLE `story_views` ADD COLUMN `liked` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `story_views` ADD COLUMN `likedAt` INTEGER NOT NULL DEFAULT 0")
+}
 
 @Database(
     entities = [
@@ -59,6 +70,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
                 .setDriver(AndroidSQLiteDriver())
+                .addMigrations(MIGRATION_STORY_LIKES)
                 .build()
     }
 }

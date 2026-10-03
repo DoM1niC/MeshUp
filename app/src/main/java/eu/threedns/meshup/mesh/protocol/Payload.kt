@@ -187,10 +187,14 @@ sealed class Payload {
         val expiresInMs: Long,
     ) : Payload()
 
-    /** „Angesehen" an den Verfasser eines Status (nur mit Lesebestätigungen). */
+    /**
+     * „Angesehen" an den Verfasser eines Status (nur mit Lesebestätigungen) – oder ein Like: [liked] true =
+     * gefällt mir, false = zurückgenommen, null = nur angesehen. Jede Änderung geht als neuer StoryView mit
+     * späterem [at]; die letzte gewinnt. Ältere Versionen überlesen [liked] und zählen nur den Aufruf.
+     */
     @Serializable
     @SerialName("story-view")
-    data class StoryView(val storyId: String, val at: Long) : Payload()
+    data class StoryView(val storyId: String, val at: Long, val liked: Boolean? = null) : Payload()
 
     /** Eigenen Status vorzeitig gelöscht. */
     @Serializable

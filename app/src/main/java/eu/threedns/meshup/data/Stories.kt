@@ -1,5 +1,7 @@
 package eu.threedns.meshup.data
 
+import eu.threedns.meshup.data.db.StoryViewEntity
+
 /** Status (Stories) wie bei WhatsApp: Fotos, Videos oder Text, 24 Stunden sichtbar. */
 object Stories {
     const val TTL_MS = 24 * 60 * 60_000L
@@ -20,4 +22,19 @@ object Stories {
 
     /** Envelope-Kennung: Status-Umschläge wecken niemanden per Push. */
     fun envelopeTag(storyId: String) = "story:$storyId"
+
+    /**
+     * Stand eines Aufrufs nach einem „angesehen“ ([liked] null) oder einem Like bzw. dessen Rücknahme von
+     * [viewerKey]. Es zählt der früheste Aufruf. Beim Like gewinnt die letzte Änderung nach [at] – das ist die
+     * Uhr des Zuschauers, so ist egal, in welcher Reihenfolge die Umschläge ankommen. [now] begrenzt nur die
+     * angezeigte Aufrufzeit; Like-Zeiten werden roh verglichen, sie stammen alle von derselben Uhr.
+     */
+    fun mergeView(old: StoryViewEntity?, storyId: String, viewerKey: String, at: Long, liked: Boolean?, now: Long): StoryViewEntity {
+        val seen = minOf(at, now)
+        val view = old?.copy(viewedAt = minOf(old.viewedAt, seen)) ?: StoryViewEntity(storyId, viewerKey, seen)
+        return if (liked != null && at > view.likedAt) view.copy(liked = liked, likedAt = at) else view
+    }
+
+    /** Zeitpunkt der nächsten eigenen Like-Änderung: jetzt, aber immer nach der letzten – auch wenn die Uhr zurückspringt. */
+    fun nextLikeAt(last: Long, now: Long): Long = maxOf(now, last + 1)
 }

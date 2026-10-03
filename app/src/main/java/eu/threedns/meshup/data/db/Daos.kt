@@ -551,11 +551,18 @@ interface StoryDao {
     @Query("SELECT * FROM stories WHERE authorKey = :authorKey")
     suspend fun byAuthor(authorKey: String): List<StoryEntity>
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertView(view: StoryViewEntity): Long
+    @Upsert
+    suspend fun upsertView(view: StoryViewEntity)
+
+    @Query("SELECT * FROM story_views WHERE storyId = :storyId AND viewerKey = :viewerKey")
+    suspend fun view(storyId: String, viewerKey: String): StoryViewEntity?
 
     @Query("SELECT v.* FROM story_views v INNER JOIN stories s ON s.id = v.storyId WHERE s.authorKey = :authorKey ORDER BY v.viewedAt DESC")
     fun observeViewsOf(authorKey: String): Flow<List<StoryViewEntity>>
+
+    /** Status, die [viewerKey] gefallen – mit dem eigenen Schlüssel: die eigenen Likes fremder Status. */
+    @Query("SELECT storyId FROM story_views WHERE viewerKey = :viewerKey AND liked = 1")
+    fun observeLikedBy(viewerKey: String): Flow<List<String>>
 
     @Query("DELETE FROM story_views WHERE storyId IN (:ids)")
     suspend fun deleteViews(ids: List<String>)
