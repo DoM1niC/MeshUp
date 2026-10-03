@@ -154,6 +154,14 @@ android {
             // Eigene App in Firebase („eu.threedns.meshup.peer“); fehlt sie in google-services.json, gibt es hier kein FCM.
             fcmFields(baseApplicationId + applicationIdSuffix.orEmpty())
         }
+        // Nur für Tests: dritte Instanz – etwa Mehrgeräte mit einem Konto auf debug und peer und einem Gegenüber hier.
+        create("peer2") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".peer2"
+            manifestPlaceholders["appLabel"] = "MeshUp C"
+            matchingFallbacks += "debug"
+            fcmFields(baseApplicationId + applicationIdSuffix.orEmpty())
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
