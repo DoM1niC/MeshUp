@@ -764,8 +764,11 @@ class Notifier(
 
     // ---------------------------------------------------------------- Dienst
 
-    /** [radioChats] = Chats mit „Funkgerät im Hintergrund“ (dann hört der Dienst mit). */
-    fun serviceNotification(peers: Int, relayed: Int, radioChats: Int = 0): Notification {
+    /**
+     * Benachrichtigung des Verbindungsdienstes; [radioChats] = Chats mit „Funkgerät im Hintergrund“
+     * (dann hört der Dienst mit), [desktop] = ein verknüpfter Computer ist verbunden.
+     */
+    fun serviceNotification(peers: Int, relayed: Int, radioChats: Int = 0, desktop: Boolean = false): Notification {
         val open = PendingIntent.getActivity(
             context,
             0,
@@ -773,13 +776,17 @@ class Notifier(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val text = buildString {
-            append(
-                if (peers == 0) {
-                    Strings.get(R.string.notif_service_searching)
-                } else {
-                    Strings.plural(R.plurals.notif_service_connected, peers, peers)
-                },
-            )
+            if (desktop) append(Strings.get(R.string.desktop_link_notification))
+            if (peers > 0 || !desktop) {
+                if (desktop) append(" · ")
+                append(
+                    if (peers == 0) {
+                        Strings.get(R.string.notif_service_searching)
+                    } else {
+                        Strings.plural(R.plurals.notif_service_connected, peers, peers)
+                    },
+                )
+            }
             if (relayed > 0) append(" · ").append(Strings.plural(R.plurals.notif_service_relaying, relayed, relayed))
             if (radioChats > 0) append(" · ").append(Strings.plural(R.plurals.radio_service_listening, radioChats, radioChats))
         }

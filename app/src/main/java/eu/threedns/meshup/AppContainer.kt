@@ -179,6 +179,10 @@ class AppContainer(val app: Application) {
         engine.registerTransport(relay)
         discovery.start()
         desktop.start()
+        // Ein Computer hat sich verbunden: im Hintergrund wach bleiben, solange er da ist.
+        appScope.launch(Dispatchers.Main) {
+            desktop.connected.map { it.isNotEmpty() }.distinctUntilChanged().collect { if (it) controller.onDesktopConnected() }
+        }
         push.onWake = { controller.onPushWake() }
         push.start()
         appScope.launch {
@@ -241,7 +245,9 @@ class AppContainer(val app: Application) {
 /**
  * Wann die Engine läuft: im Vordergrund immer. Im Hintergrund entweder dauerhaft (Vordergrunddienst)
  * oder – wenn Push eingerichtet ist – nur kurz: nach dem Schließen, nach einem Weckruf und solange
- * etwas läuft (Anruf, Live-Standort, Dateiübertragung, eben geweckte Kontakte).
+ * etwas läuft (Anruf, Live-Standort, Dateiübertragung, eben geweckte Kontakte, verbundener Computer).
+ * Auch ohne „Im Hintergrund erreichbar“ bleibt sie wach, solange ein Computer verbunden ist – sonst
+ * wäre er beim Ausschalten des Bildschirms weg.
  */
 class MeshController(private val c: AppContainer) {
     @Volatile
@@ -253,6 +259,9 @@ class MeshController(private val c: AppContainer) {
 
     private val pushMode: Boolean get() = c.push.active
 
+    /** Schläft die Engine im Hintergrund, sobald nichts mehr läuft (Push-Modus oder ohne Hintergrund)? */
+    private val sleepsInBackground: Boolean get() = pushMode || !c.settings.settings.value.runInBackground
+
     fun onAppForeground() {
         foreground = true
         sleepJob?.cancel()
@@ -260,6 +269,8 @@ class MeshController(private val c: AppContainer) {
         if (!c.settings.settings.value.onboarded) return
         c.push.sync()
         if (!MeshService.start(c.app)) c.engine.start()
+        // Verknüpfte Computer: sofort verbinden bzw. prüfen, ob die Verbindung den Standby überlebt hat.
+        c.desktop.nudge()
         // Laufende Live-Standorte und einen eigenen Notruf nach einem Neustart des Prozesses wieder aufnehmen.
         c.appScope.launch {
             if (c.repository.ownLiveLocations().isNotEmpty()) eu.threedns.meshup.location.LiveLocationService.start(c.app)
@@ -281,6 +292,11 @@ class MeshController(private val c: AppContainer) {
         }
         // Anruf oder Funkgerät im Hintergrund: Die Verbindungen bleiben offen.
         if (c.calls.state.value != null || c.radio.listensInBackground) return
+        // Verbundener Computer: wach bleiben, bis er weg ist (stayAwake prüft regelmäßig).
+        if (c.desktop.keepAwake()) {
+            stayAwake(0)
+            return
+        }
         MeshService.stop(c.app)
         c.engine.stop()
     }
@@ -293,6 +309,15 @@ class MeshController(private val c: AppContainer) {
         // Der Verteiler hebt die App für einige Sekunden in den Vordergrund – dann ist der Start erlaubt.
         if (!MeshService.start(c.app)) c.engine.start()
         if (!foreground && pushMode) stayAwake(WAKE_MS)
+        // Vielleicht weckt gerade ein Computer (desktop/wake.js): sofort verbinden.
+        c.desktop.nudge()
+    }
+
+    /** Ein Computer hat sich verbunden: Im Hintergrund wach bleiben, solange er verbunden ist. */
+    fun onDesktopConnected() {
+        if (foreground || !sleepsInBackground) return
+        if (!MeshService.start(c.app)) c.engine.start()
+        stayAwake(0)
     }
 
     fun onBoot() {
@@ -318,7 +343,7 @@ class MeshController(private val c: AppContainer) {
         sleepJob = c.appScope.launch {
             while (true) {
                 delay((awakeUntil - System.currentTimeMillis()).coerceAtLeast(CHECK_MS))
-                if (foreground || !pushMode) return@launch
+                if (foreground || !sleepsInBackground) return@launch
                 if (System.currentTimeMillis() < awakeUntil || busy()) continue
                 Log.i("MeshUp", "Keine Arbeit mehr – schlafen bis zum nächsten Weckruf")
                 MeshService.stop(c.app)
@@ -333,7 +358,8 @@ class MeshController(private val c: AppContainer) {
         eu.threedns.meshup.sos.SosService.running ||
         eu.threedns.meshup.location.LiveLocationService.running ||
         c.transfers.busy ||
-        c.push.waitingForWoken()
+        c.push.waitingForWoken() ||
+        c.desktop.keepAwake()
 
     private companion object {
         const val BACKGROUND_GRACE_MS = 30_000L
