@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Broadcast-Listen: Empfänger wählen -->
+    <string name="bc_new">New broadcast</string>
+    <string name="bc_edit_recipients">Edit recipients</string>
+    <string name="bc_selected_of">%1$d of %2$d selected</string>
+    <string name="bc_search">Search</string>
+    <string name="bc_search_hint">Search name…</string>
+    <string name="bc_search_close">Close search</string>
+    <!-- MeshUp kennt kein Adressbuch der Empfänger – so ist es wahr: Unbekannte sehen die Nachricht wie jede von Unbekannten. -->
+    <string name="bc_hint">Each recipient gets the message individually from you and replies in your chat with them – nobody sees the other recipients. Anyone who hasn\'t saved you as a contact receives it like a message from someone unknown and can add or block you.</string>
+    <string name="bc_contacts">Contacts</string>
+    <string name="bc_no_contacts">No contacts yet. Add contacts first, then you can send them broadcasts.</string>
+    <string name="bc_no_match">No contacts found</string>
+    <string name="bc_limit">A broadcast list can have at most %d recipients.</string>
+    <string name="bc_create">Create broadcast list</string>
+    <string name="bc_save">Save</string>
+    <string name="bc_back">Back</string>
+
+    <!-- Broadcast-Chat -->
+    <plurals name="bc_recipients">
+        <item quantity="one">%d\u00A0recipient</item>
+        <item quantity="other">%d\u00A0recipients</item>
+    </plurals>
+    <string name="bc_list">Broadcast list</string>
+    <string name="bc_info">Broadcast list info</string>
+    <string name="bc_all_blocked_notice">All recipients of this list are blocked. Tap here to edit the recipients.</string>
+    <string name="bc_no_recipients_notice">This list has no recipients. Tap here to add some.</string>
+    <string name="bc_sent_via">Sent via broadcast list</string>
+    <string name="bc_error_no_recipients">This broadcast list has no recipients.</string>
+    <plurals name="bc_sys_created">
+        <item quantity="one">You created a broadcast list with %d recipient</item>
+        <item quantity="other">You created a broadcast list with %d recipients</item>
+    </plurals>
+    <string name="bc_sys_added">You added %1$s</string>
+    <string name="bc_sys_removed">You removed %1$s</string>
+
+    <!-- Broadcast-Info -->
+    <string name="bc_rename">Change list name</string>
+    <string name="bc_name">List name</string>
+    <string name="bc_name_auto">Leave it empty and the list is called “%1$s”.</string>
+    <string name="bc_message">Message %1$s</string>
+    <string name="bc_view_contact">View %1$s</string>
+    <string name="bc_remove">Remove %1$s</string>
+    <string name="bc_removed">%1$s removed</string>
+    <string name="bc_delete">Delete broadcast list</string>
+    <string name="bc_delete_title">Delete “%1$s”?</string>
+    <string name="bc_delete_text">The list and its messages here will be removed. The messages in your chats with the recipients stay.</string>
+    <string name="bc_delete_confirm">Delete</string>
+    <string name="bc_cancel">Cancel</string>
+</resources>

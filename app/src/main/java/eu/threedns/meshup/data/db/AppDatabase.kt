@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 12
+const val DB_VERSION = 13
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -19,6 +19,15 @@ const val DB_VERSION = 12
 val MIGRATION_STORY_LIKES = Migration(11, 12) { connection ->
     connection.execSQL("ALTER TABLE `story_views` ADD COLUMN `liked` INTEGER NOT NULL DEFAULT 0")
     connection.execSQL("ALTER TABLE `story_views` ADD COLUMN `likedAt` INTEGER NOT NULL DEFAULT 0")
+}
+
+/**
+ * 12 → 13: Broadcast-Listen (messages.broadcastId verbindet Original und Kopien). Von Hand wie 11 → 12:
+ * eine neue Spalte ohne Wert und ihr Index.
+ */
+val MIGRATION_BROADCASTS = Migration(12, 13) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `broadcastId` TEXT")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_broadcastId` ON `messages` (`broadcastId`)")
 }
 
 @Database(
@@ -70,7 +79,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
                 .setDriver(AndroidSQLiteDriver())
-                .addMigrations(MIGRATION_STORY_LIKES)
+                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS)
                 .build()
     }
 }

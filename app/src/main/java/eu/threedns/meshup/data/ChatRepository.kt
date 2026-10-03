@@ -110,7 +110,8 @@ class ChatRepository(
     fun allContacts(): Flow<List<ContactEntity>> = contacts.observeAll()
     fun contacts(keys: List<String>): Flow<List<ContactEntity>> = contacts.observeMany(keys)
     fun groupMembers(groupId: String): Flow<List<GroupMemberEntity>> = groups.observeMembers(groupId)
-    fun receipts(messageId: String): Flow<List<ReceiptEntity>> = receipts.observeForMessage(messageId)
+    /** Zustellstand je Empfänger – bei einer Rundnachricht der ihrer Kopien in den Einzelchats. */
+    fun receipts(messageId: String): Flow<List<ReceiptEntity>> = receipts.observeForMessageOrCopies(messageId)
     val unreadChats: Flow<Int> = conversations.observeUnreadChats()
 
     suspend fun getConversation(id: String): ConversationEntity? = conversations.get(id)
@@ -215,6 +216,8 @@ class ChatRepository(
 
     private suspend fun recipientsOf(conv: ConversationEntity): List<String> = when (conv.type) {
         ConversationType.DIRECT -> listOfNotNull(conv.peerKey)
+        // Eine Broadcast-Liste schickt selbst nie etwas – jede Nachricht geht als Kopie über die Einzelchats.
+        ConversationType.BROADCAST -> emptyList()
         else -> if (conv.active) groups.members(conv.id).map { it.memberKey }.filter { !identities.isMine(it) } else emptyList()
     }
 
@@ -376,6 +379,7 @@ class ChatRepository(
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
         if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
+        requireBroadcastTargets(conv)
         val id = UUID.randomUUID().toString()
         val mime = mimeOverride ?: compressor.mimeOf(uri)
         val name = FileTransfers.sanitizeName(friendlyName(nameOverride ?: compressor.nameOf(uri), mime))
@@ -491,6 +495,15 @@ class ChatRepository(
     ): String {
         val now = System.currentTimeMillis()
         val recipients = recipientsOf(conv)
+        val broadcast = conv.type == ConversationType.BROADCAST
+        val targets = try {
+            requireBroadcastTargets(conv)
+        } catch (e: IllegalStateException) {
+            // Liste inzwischen leer: Vorschaubild und Datei nicht liegen lassen.
+            media.delete(thumbPath)
+            deleteUnreferencedFiles(listOf(offer.fileId.toHex()))
+            throw e
+        }
         val entity = MessageEntity(
             id = id,
             conversationId = conv.id,
@@ -507,12 +520,13 @@ class ChatRepository(
             // Album: feste Reihenfolge, auch wenn Videos erst nach dem Umkodieren fertig werden.
             timestamp = timestamp ?: now,
             sentAt = now,
-            status = if (recipients.isEmpty()) MessageStatus.READ else MessageStatus.PENDING,
+            status = if (recipients.isEmpty() && !broadcast) MessageStatus.READ else MessageStatus.PENDING,
             forwarded = forwarded,
             expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
             viewOnce = viewOnce,
+            broadcastId = id.takeIf { broadcast },
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -530,6 +544,11 @@ class ChatRepository(
             album = album,
         )
         val payload = if (viewOnce) ViewOnce.wrap(plain, ViewOnce.Kind.VIDEO) else plain
+        if (broadcast) {
+            // Alle Kopien zeigen auf dieselbe Datei – die Blöcke liegen nur einmal hier.
+            distribute(entity, targets, payload)
+            return id
+        }
         val sender = senderOf(conv) ?: return id
         deliver(id, payload, sender, recipients)
         return id
@@ -601,6 +620,10 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return null
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
+        // Broadcast-Liste: nur, wenn jemand sie bekommt – Umfragen und Live-Standorte gibt es dort nicht.
+        val broadcast = conv.type == ConversationType.BROADCAST
+        val targets = if (broadcast) broadcastTargets(conv) else emptyList()
+        if (broadcast && (targets.isEmpty() || kind == MessageKind.POLL || (extras.location?.liveUntil ?: 0L) > 0)) return null
         val id = extras.id ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val mediaPath = attachment?.let {
@@ -625,7 +648,7 @@ class ChatRepository(
             replyToId = replyTo,
             timestamp = extras.timestamp ?: now,
             sentAt = now,
-            status = if (recipients.isEmpty()) MessageStatus.READ else MessageStatus.PENDING,
+            status = if (recipients.isEmpty() && !broadcast) MessageStatus.READ else MessageStatus.PENDING,
             forwarded = extras.forwarded,
             linkUrl = link?.url,
             linkTitle = link?.title,
@@ -642,6 +665,7 @@ class ChatRepository(
             albumIndex = extras.album?.index ?: 0,
             viewOnce = extras.viewOnce && (kind == MessageKind.IMAGE || kind == MessageKind.VOICE),
             radio = extras.radio && kind == MessageKind.VOICE,
+            broadcastId = id.takeIf { broadcast },
         )
         db.withWriteTransaction {
             messages.insertIgnore(entity)
@@ -650,6 +674,10 @@ class ChatRepository(
             if (kind != MessageKind.LOCATION && !extras.keepDraft) conversations.setDraft(conv.id, null)
         }
         val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll)
+        if (broadcast) {
+            distribute(entity, targets, payload)
+            return id
+        }
         val sender = senderOf(conv) ?: return id
         deliver(id, payload, sender, recipients)
         return id
@@ -826,6 +854,7 @@ class ChatRepository(
         if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
+        requireBroadcastTargets(conv)
         val f = db.files().get(m.fileId ?: return null) ?: throw IllegalStateException(Strings.get(R.string.data_error_file_gone))
         if (!f.complete) throw IllegalStateException(Strings.get(R.string.data_error_file_incomplete))
         val id = UUID.randomUUID().toString()
@@ -882,6 +911,8 @@ class ChatRepository(
         if (m.deleted || m.kind == MessageKind.SYSTEM || m.kind == MessageKind.CALL) return
         val conv = conversations.get(m.conversationId) ?: return
         if (conv.type == ConversationType.GROUP && !conv.active) return
+        // In einer Broadcast-Liste sähe niemand die Reaktion – reagiert wird im Einzelchat.
+        if (conv.type == ConversationType.BROADCAST) return
         val me = selfOf(conv)
         val now = System.currentTimeMillis()
         val existing = reactions.get(messageId, me)
@@ -939,8 +970,8 @@ class ChatRepository(
     /** Medium einer „Einmal ansehen“-Nachricht löschen: nach dem Ansehen bzw. wenn es niemand mehr braucht. */
     suspend fun purgeViewOnce(messageId: String) {
         val m = messages.get(messageId)?.takeIf { isViewOnce(it) } ?: return
-        media.delete(m.mediaPath)
         messages.clearViewOnceMedia(m.id)
+        deleteUnreferencedMedia(listOf(m.mediaPath), listOfNotNull(m.broadcastId))
         // Erst jetzt zeigt keine Nachricht mehr auf die Datei – dann verschwinden auch ihre Blöcke.
         m.fileId?.let { deleteUnreferencedFiles(listOf(it)) }
     }
@@ -963,6 +994,8 @@ class ChatRepository(
         if (rows.isEmpty() || opened.size < rows.size) return
         messages.markViewed(m.id, opened.max())
         purgeViewOnce(m.id)
+        // Kopie einer Rundnachricht: Haben alle ihre Kopie geöffnet, gilt das auch fürs Original.
+        Broadcasts.masterIdOf(m)?.let { refreshBroadcastOpened(it) }
     }
 
     // ---------------------------------------------------------------- Angepinnte Nachrichten
@@ -973,6 +1006,8 @@ class ChatRepository(
     /** Darf ich in diesem Chat anpinnen bzw. lösen? (siehe [Pins.mayPin]) */
     suspend fun mayPin(conversationId: String): Boolean {
         val conv = conversations.get(conversationId) ?: return false
+        // Broadcast-Listen: Anpinnen sähe niemand.
+        if (conv.type == ConversationType.BROADCAST) return false
         if (conv.type != ConversationType.GROUP) return conv.peerKey?.let { contacts.get(it)?.blocked } != true
         if (!conv.active) return false
         val me = groups.members(conv.id).firstOrNull { it.memberKey == selfOf(conv) } ?: return false
@@ -1025,6 +1060,8 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return
         if (conv.disappearingMs == ms) return
         if (conv.type == ConversationType.GROUP && (!conv.active || !isAdmin(conversationId))) return
+        // Broadcast-Listen: Es gilt die Einstellung jedes Einzelchats.
+        if (conv.type == ConversationType.BROADCAST) return
         conversations.setDisappearing(conversationId, ms)
         addSystemMessage(conversationId, timerText(who = null, ms))
         val sender = senderOf(conv) ?: return
@@ -1073,10 +1110,6 @@ class ChatRepository(
 
     suspend fun deleteForMe(ids: List<String>) {
         val list = messages.getMany(ids)
-        list.forEach {
-            media.delete(it.mediaPath)
-            media.delete(it.linkImagePath)
-        }
         reactions.deleteForMessages(ids)
         polls.deleteVotesForMessages(ids)
         polls.deleteForMessages(ids)
@@ -1084,7 +1117,9 @@ class ChatRepository(
         envelopes.deleteOwnForMessages(ids)
         receipts.deleteForMessages(ids)
         messages.delete(ids)
+        deleteUnreferencedMedia(list.flatMap { listOf(it.mediaPath, it.linkImagePath) }, list.mapNotNull { it.broadcastId })
         deleteUnreferencedFiles(list.mapNotNull { it.fileId })
+        refreshBroadcasts(list.mapNotNull { Broadcasts.masterIdOf(it) })
         list.map { it.conversationId }.distinct().forEach { refreshLast(it) }
         list.groupBy { it.conversationId }.forEach { (conv, gone) -> onMessagesDeleted?.invoke(conv, gone.map { it.id }) }
     }
@@ -1095,9 +1130,14 @@ class ChatRepository(
      */
     var onMessagesDeleted: ((conversationId: String, ids: List<String>?) -> Unit)? = null
 
-    /** Nur eigene Nachrichten; die Empfänger ersetzen sie durch „Diese Nachricht wurde gelöscht". */
+    /**
+     * Nur eigene Nachrichten; die Empfänger ersetzen sie durch „Diese Nachricht wurde gelöscht". Bei
+     * einer Rundnachricht auch jede Kopie bei ihrem Empfänger (die Kopien im Einzelchat gleich mit).
+     */
     suspend fun deleteForEveryone(ids: List<String>) {
-        val own = messages.getMany(ids).filter { it.outgoing && !it.deleted && it.kind != MessageKind.SYSTEM }
+        val requested = messages.getMany(ids)
+        val copies = requested.filter { it.outgoing && !it.deleted && it.broadcastId == it.id }.flatMap { copiesOf(it.id) }
+        val own = (requested + copies).distinctBy { it.id }.filter { it.outgoing && !it.deleted && it.kind != MessageKind.SYSTEM }
         if (own.isEmpty()) return
         val all = mutableListOf<String>()
         own.groupBy { it.conversationId }.forEach { (convId, list) ->
@@ -1106,11 +1146,11 @@ class ChatRepository(
             val sender = senderOf(conv) ?: return@forEach
             for (r in recipientsOf(conv)) all += outbox.seal(r, payload, sender = sender)
         }
-        own.forEach {
-            media.delete(it.mediaPath)
-            messages.markDeleted(it.id)
-        }
+        own.forEach { messages.markDeleted(it.id) }
+        deleteUnreferencedMedia(own.map { it.mediaPath }, own.mapNotNull { it.broadcastId })
         deleteUnreferencedFiles(own.mapNotNull { it.fileId })
+        // Einzelne Kopie im Einzelchat gelöscht: Der Sammelstatus richtet sich nach den übrigen.
+        refreshBroadcasts(own.mapNotNull { Broadcasts.masterIdOf(it) })
         // Noch nicht zugestellte Umschläge gar nicht erst ausliefern.
         envelopes.deleteOwnForMessages(own.map { it.id })
         outbox.announce(all)
@@ -1126,8 +1166,21 @@ class ChatRepository(
         val text = newText.trim().take(MAX_TEXT)
         if (!canEdit(m) || text.isEmpty() || text == m.text) return false
         val conv = conversations.get(m.conversationId) ?: return false
-        val sender = senderOf(conv) ?: return false
         val now = System.currentTimeMillis()
+        if (conv.type == ConversationType.BROADCAST) {
+            // Rundnachricht: jede Kopie bei ihrem Empfänger ändern, dann das Original.
+            for (copy in copiesOf(m.id)) {
+                if (copy.deleted) continue
+                conversations.get(copy.conversationId)?.let { editSingle(copy, it, text, now) }
+            }
+            applyEdit(m, text, now)
+            return true
+        }
+        return editSingle(m, conv, text, now)
+    }
+
+    private suspend fun editSingle(m: MessageEntity, conv: ConversationEntity, text: String, now: Long): Boolean {
+        val sender = senderOf(conv) ?: return false
         val payload = Payload.Edit(m.id, text, now)
         val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
         applyEdit(m, text, now)
@@ -1144,6 +1197,21 @@ class ChatRepository(
         if (!m.outgoing || m.deleted || m.kind != MessageKind.TEXT || m.linkUrl != null) return
         if (m.text?.let { firstUrl(it) } != link.url) return
         val conv = conversations.get(m.conversationId) ?: return
+        if (conv.type == ConversationType.BROADCAST) {
+            // Rundnachricht: am Original zeigen und jedem Empfänger zu seiner Kopie nachreichen –
+            // das Linkbild liegt nur einmal auf der Platte.
+            applyLinkPreview(m.id, link)
+            val image = messages.get(m.id)?.linkImagePath
+            for (copy in copiesOf(m.id)) {
+                if (copy.deleted || copy.linkUrl != null || copy.text?.let { firstUrl(it) } != link.url) continue
+                val direct = conversations.get(copy.conversationId) ?: continue
+                val sender = senderOf(direct) ?: continue
+                messages.setLink(copy.id, link.url, link.title, link.description, image)
+                val payload = Payload.AddLinkPreview(copy.id, link)
+                outbox.announce(recipientsOf(direct).map { outbox.seal(it, payload, sender = sender) })
+            }
+            return
+        }
         val sender = senderOf(conv) ?: return
         applyLinkPreview(m.id, link)
         val payload = Payload.AddLinkPreview(m.id, link)
@@ -1160,24 +1228,42 @@ class ChatRepository(
     suspend fun applyEdit(m: MessageEntity, text: String, editedAt: Long) {
         messages.editText(m.id, text, editedAt)
         if (m.linkUrl != null && firstUrl(text) != m.linkUrl) {
-            media.delete(m.linkImagePath)
             messages.clearLink(m.id)
+            deleteUnreferencedMedia(listOf(m.linkImagePath), listOfNotNull(m.broadcastId))
         }
         refreshLast(m.conversationId)
     }
 
     suspend fun clearChat(conversationId: String) {
-        messages.mediaPaths(conversationId).forEach { media.delete(it) }
+        val paths = messages.mediaPaths(conversationId)
+        val broadcasts = messages.broadcastIds(conversationId)
         reactions.deleteForConversation(conversationId)
         polls.deleteVotesForConversation(conversationId)
         polls.deleteForConversation(conversationId)
         pins.deleteForConversation(conversationId)
         val files = messages.fileIds(conversationId)
         messages.deleteConversation(conversationId)
+        deleteUnreferencedMedia(paths, broadcasts)
         deleteUnreferencedFiles(files)
         conversations.setLast(conversationId, null, 0)
         conversations.clearUnread(conversationId)
         onMessagesDeleted?.invoke(conversationId, null)
+        // Einzelchat geleert: Die Originale in den Listen richten sich nach den übrigen Kopien.
+        refreshBroadcasts(broadcasts)
+    }
+
+    /**
+     * Bilder, Sprachnachrichten, Vorschau- und Linkbilder gelöschter bzw. geänderter Nachrichten
+     * löschen. Eine Rundnachricht teilt ihre Dateien mit allen Kopien in den Einzelchats: Gehören die
+     * Nachrichten zu Rundnachrichten ([broadcasts] = deren broadcastId), bleibt jede Datei, an der noch
+     * eine andere Nachricht derselben Rundnachricht hängt – erst die letzte nimmt sie mit. Andere
+     * Dateien gehören nur einer Nachricht. Erst aufrufen, nachdem die Nachrichten geändert bzw. gelöscht sind.
+     */
+    private suspend fun deleteUnreferencedMedia(paths: Collection<String?>, broadcasts: Collection<String>) {
+        val candidates = paths.filterNotNull().distinct()
+        if (candidates.isEmpty()) return
+        val used = broadcasts.distinct().chunked(400).flatMapTo(HashSet()) { messages.broadcastMedia(it) }
+        candidates.filter { it !in used }.forEach { media.delete(it) }
     }
 
     /** Eine Datei kann (z. B. weitergeleitet) an mehreren Nachrichten hängen — nur löschen, wenn keine mehr übrig ist. */
@@ -1191,7 +1277,8 @@ class ChatRepository(
         clearChat(conversationId)
         // Geplante Nachrichten gehen mit dem Chat (der Wecker findet dann nichts mehr und stellt sich neu).
         db.scheduled().deleteForConversation(conversationId)
-        if (conv.type == ConversationType.GROUP) groups.deleteAll(conversationId)
+        // Broadcast-Listen: nur die Liste – die Kopien in den Einzelchats bleiben.
+        if (conv.type == ConversationType.GROUP || conv.type == ConversationType.BROADCAST) groups.deleteAll(conversationId)
         conversations.delete(conversationId)
     }
 
@@ -1221,11 +1308,14 @@ class ChatRepository(
             else -> current.status
         }
         if (next != current.status) messages.setStatus(messageId, next)
+        // Kopie einer Rundnachricht: Sammelstatus des Originals nachziehen.
+        Broadcasts.masterIdOf(current)?.let { refreshBroadcastStatus(it) }
     }
 
     suspend fun markFailed(messageId: String) {
         val current = messages.get(messageId) ?: return
         if (current.status == MessageStatus.PENDING) messages.setStatus(messageId, MessageStatus.FAILED)
+        Broadcasts.masterIdOf(current)?.let { refreshBroadcastStatus(it) }
     }
 
     /** Nachricht erneut versiegeln und verschicken (nach Ablauf). */
@@ -1235,12 +1325,19 @@ class ChatRepository(
         // „Einmal ansehen“, dessen Medium schon gelöscht ist, lässt sich nicht mehr senden.
         if (isViewOnce(m) && m.mediaPath == null) return
         val conv = conversations.get(m.conversationId) ?: return
+        if (conv.type == ConversationType.BROADCAST) {
+            // Rundnachricht: nur die Kopien noch einmal, die nicht ankamen.
+            copiesOf(m.id).filter { it.status == MessageStatus.FAILED }.forEach { retry(it.id) }
+            refreshBroadcastStatus(m.id)
+            return
+        }
         val payload = payloadFor(m, conv, media.read(m.mediaPath), polls.get(m.id)?.toInfo())
         envelopes.deleteOwnForMessages(listOf(m.id))
         receipts.deleteForMessages(listOf(m.id))
         val sender = senderOf(conv) ?: return
         messages.setStatus(m.id, MessageStatus.PENDING)
         deliver(m.id, payload, sender, recipientsOf(conv))
+        Broadcasts.masterIdOf(m)?.let { refreshBroadcastStatus(it) }
     }
 
     // ---------------------------------------------------------------- Nachrichten (intern)
@@ -1551,6 +1648,149 @@ class ChatRepository(
             all += outbox.sealWithProfile(r, update, sender = sender).second
         }
         outbox.announce(all)
+    }
+
+    // ---------------------------------------------------------------- Broadcast-Listen
+
+    /**
+     * Neue Broadcast-Liste (siehe [Broadcasts]) mit gespeicherten, nicht blockierten Kontakten aus
+     * [keys], höchstens [Broadcasts.MAX_RECIPIENTS]. Ohne [name] heißt sie automatisch „N Empfänger“.
+     * Liefert die ID – null, wenn kein Empfänger übrig bleibt.
+     */
+    suspend fun createBroadcast(keys: List<String>, name: String? = null): String? {
+        val recipients = broadcastCandidates(keys)
+        if (recipients.isEmpty()) return null
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        db.withWriteTransaction {
+            conversations.upsert(
+                ConversationEntity(
+                    id = id,
+                    type = ConversationType.BROADCAST,
+                    title = name?.trim()?.take(MAX_NAME)?.ifBlank { null },
+                    createdAt = now,
+                    lastActivity = now,
+                ),
+            )
+            groups.upsertAll(recipients.map { GroupMemberEntity(id, it.key, it.displayName(), admin = false) })
+        }
+        addSystemMessage(id, Strings.plural(R.plurals.bc_sys_created, recipients.size, recipients.size))
+        return id
+    }
+
+    /** Liste umbenennen; leer = wieder automatisch „N Empfänger“. */
+    suspend fun renameBroadcast(broadcastId: String, name: String) {
+        val conv = conversations.get(broadcastId)?.takeIf { it.type == ConversationType.BROADCAST } ?: return
+        val title = name.trim().take(MAX_NAME).ifBlank { null }
+        if (title != conv.title) conversations.upsert(conv.copy(title = title))
+    }
+
+    /**
+     * Empfänger neu festlegen („Empfänger bearbeiten“): Abgewählte fallen weg, neue kommen dazu
+     * (nur gespeicherte, nicht blockierte Kontakte, bis [Broadcasts.MAX_RECIPIENTS]). Bisherige
+     * Nachrichten bleiben, wie sie sind – wer neu dazukommt, bekommt erst die nächsten.
+     */
+    suspend fun setBroadcastRecipients(broadcastId: String, keys: List<String>) {
+        conversations.get(broadcastId)?.takeIf { it.type == ConversationType.BROADCAST } ?: return
+        val current = groups.members(broadcastId)
+        val currentKeys = current.mapTo(HashSet()) { it.memberKey }
+        val wanted = keys.toSet()
+        val removed = current.filter { it.memberKey !in wanted }
+        val room = Broadcasts.MAX_RECIPIENTS - (current.size - removed.size)
+        val added = broadcastCandidates(keys.filter { it !in currentKeys }).take(room.coerceAtLeast(0))
+        if (removed.isEmpty() && added.isEmpty()) return
+        val removedNames = removed.map { m -> contacts.get(m.memberKey)?.displayName() ?: m.name.ifBlank { fallbackName(m.memberKey) } }
+        db.withWriteTransaction {
+            removed.forEach { groups.delete(broadcastId, it.memberKey) }
+            groups.upsertAll(added.map { GroupMemberEntity(broadcastId, it.key, it.displayName(), admin = false) })
+        }
+        if (added.isNotEmpty()) addSystemMessage(broadcastId, Strings.get(R.string.bc_sys_added, Broadcasts.recipientLine(added.map { it.displayName() })))
+        if (removed.isNotEmpty()) addSystemMessage(broadcastId, Strings.get(R.string.bc_sys_removed, Broadcasts.recipientLine(removedNames)))
+    }
+
+    suspend fun addBroadcastRecipients(broadcastId: String, keys: List<String>) =
+        setBroadcastRecipients(broadcastId, groups.members(broadcastId).map { it.memberKey } + keys)
+
+    suspend fun removeBroadcastRecipient(broadcastId: String, key: String) =
+        setBroadcastRecipients(broadcastId, groups.members(broadcastId).map { it.memberKey } - key)
+
+    /** Gespeicherte, nicht blockierte Kontakte aus [keys] – in deren Reihenfolge, ohne Doppelte, höchstens [Broadcasts.MAX_RECIPIENTS]. */
+    private suspend fun broadcastCandidates(keys: List<String>): List<ContactEntity> {
+        val wanted = keys.distinct().filter { !identities.isMine(it) }.take(Broadcasts.MAX_RECIPIENTS)
+        if (wanted.isEmpty()) return emptyList()
+        val found = contacts.getMany(wanted).filter { it.saved && !it.blocked }.associateBy { it.key }
+        return wanted.mapNotNull { found[it] }
+    }
+
+    /** Wer eine Rundnachricht dieser Liste bekommt (ohne Blockierte, siehe [Broadcasts.targets]). */
+    private suspend fun broadcastTargets(conv: ConversationEntity): List<String> {
+        val keys = groups.members(conv.id).map { it.memberKey }
+        if (keys.isEmpty()) return emptyList()
+        val blocked = contacts.getMany(keys).filter { it.blocked }.mapTo(HashSet()) { it.key }
+        return Broadcasts.targets(keys, blocked, identities::isMine)
+    }
+
+    /** Für Dateien: vor dem Verschlüsseln prüfen, dass jemand sie bekommt. Leer bei anderen Chats. */
+    private suspend fun requireBroadcastTargets(conv: ConversationEntity): List<String> {
+        if (conv.type != ConversationType.BROADCAST) return emptyList()
+        return broadcastTargets(conv).ifEmpty { throw IllegalStateException(Strings.get(R.string.bc_error_no_recipients)) }
+    }
+
+    /**
+     * Rundnachricht verteilen: Das Original [master] steht schon in der Liste; jeder aus [targets]
+     * bekommt eine Kopie ([Broadcasts.copyOf]) als gewöhnliche Direktnachricht, die auch in seinem
+     * Einzelchat steht – mit eigener ID und eigenem Zustellstand. [payload] ist die Nachricht des
+     * Originals (einmal gebaut); jede Kopie ändert daran nur ID, Zitat und Selbstlöschen. Bild,
+     * Sprachnachricht, Vorschau- und Linkbild teilen sich alle (gelöscht wird erst mit der letzten,
+     * siehe [deleteUnreferencedMedia]). Neue Einzelchats bekommen wie beim Chat-Beginn die
+     * Standard-Nachrichtendauer. Scheitert eine Kopie, steht nur sie als fehlgeschlagen da.
+     */
+    private suspend fun distribute(master: MessageEntity, targets: List<String>, payload: Payload.Message) {
+        withContext(Dispatchers.IO) {
+            // Zitat: die Kopie der zitierten Rundnachricht beim jeweiligen Empfänger.
+            val quotes = master.replyToId?.let { Broadcasts.copiesByRecipient(messages.broadcastFamily(it)) }.orEmpty()
+            for (r in targets) {
+                val direct = conversations.get(startChat(r)) ?: continue
+                val sender = senderOf(direct) ?: continue
+                val copy = Broadcasts.copyOf(master, r, direct.disappearingMs, quotes[r])
+                db.withWriteTransaction {
+                    messages.insertIgnore(copy)
+                    conversations.setLast(direct.id, copy.id, copy.timestamp)
+                }
+                deliver(copy.id, payload.copy(id = copy.id, replyTo = copy.replyToId, expiresInMs = direct.disappearingMs), sender, listOf(r))
+            }
+        }
+        refreshBroadcastStatus(master.id)
+    }
+
+    /** Die Kopien einer Rundnachricht in den Einzelchats (leer bei gewöhnlichen Nachrichten). */
+    private suspend fun copiesOf(masterId: String): List<MessageEntity> =
+        messages.broadcastFamily(masterId).filter { Broadcasts.isCopy(it) }
+
+    /** Nach dem Löschen von Kopien: Sammelstatus und „Geöffnet“ der Originale nach den übrigen richten. */
+    private suspend fun refreshBroadcasts(masterIds: Collection<String>) {
+        masterIds.distinct().forEach {
+            refreshBroadcastStatus(it)
+            refreshBroadcastOpened(it)
+        }
+    }
+
+    /** Sammelstatus des Originals aus seinen (nicht gelöschten) Kopien – siehe [Broadcasts.aggregate]. */
+    private suspend fun refreshBroadcastStatus(masterId: String) {
+        val family = messages.broadcastFamily(masterId)
+        val master = family.firstOrNull { it.id == masterId }?.takeIf { it.outgoing && !it.deleted } ?: return
+        val next = Broadcasts.aggregate(family.filter { Broadcasts.isCopy(it) && !it.deleted }.map { it.status }) ?: return
+        if (next != master.status) messages.setStatus(masterId, next)
+    }
+
+    /** „Einmal ansehen“ an eine Liste: Haben alle ihre Kopie geöffnet, steht „Geöffnet“ am Original – und das Medium ist weg. */
+    private suspend fun refreshBroadcastOpened(masterId: String) {
+        val family = messages.broadcastFamily(masterId)
+        family.firstOrNull { it.id == masterId }?.takeIf { isViewOnce(it) && it.outgoing && !it.deleted && it.viewedAt == 0L } ?: return
+        val copies = family.filter { Broadcasts.isCopy(it) && !it.deleted }
+        if (copies.isEmpty() || copies.any { it.viewedAt == 0L }) return
+        messages.markViewed(masterId, copies.maxOf { it.viewedAt })
+        purgeViewOnce(masterId)
     }
 
     // ---------------------------------------------------------------- Profil

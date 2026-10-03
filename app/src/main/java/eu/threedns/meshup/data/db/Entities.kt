@@ -37,11 +37,17 @@ data class ContactEntity(
 object ConversationType {
     const val DIRECT = 0
     const val GROUP = 1
+
+    /**
+     * Broadcast-Liste: nur auf diesem Gerät. Empfänger stehen in [GroupMemberEntity], jede Nachricht
+     * geht als gewöhnliche Direktnachricht an jeden einzeln (siehe [eu.threedns.meshup.data.Broadcasts]).
+     */
+    const val BROADCAST = 2
 }
 
 @Entity(tableName = "conversations", indices = [Index("lastActivity")])
 data class ConversationEntity(
-    /** Direktchat: Schlüssel des Gegenübers. Gruppe: Gruppen-ID. */
+    /** Direktchat: Schlüssel des Gegenübers. Gruppe: Gruppen-ID. Broadcast-Liste: eigene UUID. */
     @PrimaryKey val id: String,
     val type: Int,
     val peerKey: String? = null,
@@ -73,6 +79,7 @@ data class ConversationEntity(
     @ColumnInfo(defaultValue = "0") val pinAdminsOnly: Boolean = false,
 )
 
+/** Mitglieder einer Gruppe – bei einer Broadcast-Liste ihre Empfänger (nie Admin, nie anonym). */
 @Entity(tableName = "group_members", primaryKeys = ["groupId", "memberKey"])
 data class GroupMemberEntity(
     val groupId: String,
@@ -127,7 +134,7 @@ object MessageStatus {
 
 @Entity(
     tableName = "messages",
-    indices = [Index(value = ["conversationId", "timestamp"]), Index("senderKey")],
+    indices = [Index(value = ["conversationId", "timestamp"]), Index("senderKey"), Index("broadcastId")],
 )
 data class MessageEntity(
     @PrimaryKey val id: String,
@@ -193,6 +200,11 @@ data class MessageEntity(
     @ColumnInfo(defaultValue = "0") val viewedAt: Long = 0,
     /** Sprachnachricht ist die Aufnahme eines Funkspruchs (Funkgerät). */
     @ColumnInfo(defaultValue = "0") val radio: Boolean = false,
+    /**
+     * Rundnachricht einer Broadcast-Liste: ID des Originals – am Original selbst und an jeder Kopie in
+     * den Einzelchats (siehe [eu.threedns.meshup.data.Broadcasts]); sonst null. Nur auf diesem Gerät.
+     */
+    val broadcastId: String? = null,
 )
 
 /**

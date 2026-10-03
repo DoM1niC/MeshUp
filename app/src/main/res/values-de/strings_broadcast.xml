@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Broadcast-Listen: Empfänger wählen -->
+    <string name="bc_new">Neuer Broadcast</string>
+    <string name="bc_edit_recipients">Empfänger bearbeiten</string>
+    <string name="bc_selected_of">%1$d von %2$d ausgewählt</string>
+    <string name="bc_search">Suchen</string>
+    <string name="bc_search_hint">Namen suchen …</string>
+    <string name="bc_search_close">Suche schließen</string>
+    <!-- MeshUp kennt kein Adressbuch der Empfänger – so ist es wahr: Unbekannte sehen die Nachricht wie jede von Unbekannten. -->
+    <string name="bc_hint">Jeder Empfänger bekommt die Nachricht einzeln von dir, Antworten kommen im Einzelchat an – niemand sieht die anderen Empfänger. Wer dich nicht als Kontakt gespeichert hat, bekommt sie wie eine Nachricht von Unbekannten und kann dich hinzufügen oder blockieren.</string>
+    <string name="bc_contacts">Kontakte</string>
+    <string name="bc_no_contacts">Noch keine Kontakte. Füge zuerst Kontakte hinzu, dann kannst du ihnen Broadcasts senden.</string>
+    <string name="bc_no_match">Keine Kontakte gefunden</string>
+    <string name="bc_limit">Eine Broadcast-Liste hat höchstens %d Empfänger.</string>
+    <string name="bc_create">Broadcast-Liste erstellen</string>
+    <string name="bc_save">Speichern</string>
+    <string name="bc_back">Zurück</string>
+
+    <!-- Broadcast-Chat -->
+    <plurals name="bc_recipients">
+        <item quantity="one">%d\u00A0Empfänger</item>
+        <item quantity="other">%d\u00A0Empfänger</item>
+    </plurals>
+    <string name="bc_list">Broadcast-Liste</string>
+    <string name="bc_info">Broadcast-Info</string>
+    <string name="bc_all_blocked_notice">Alle Empfänger dieser Liste sind blockiert. Tippe hier, um die Empfänger zu bearbeiten.</string>
+    <string name="bc_no_recipients_notice">Diese Liste hat keine Empfänger. Tippe hier, um welche hinzuzufügen.</string>
+    <string name="bc_sent_via">Über eine Broadcast-Liste gesendet</string>
+    <string name="bc_error_no_recipients">Diese Broadcast-Liste hat keine Empfänger.</string>
+    <plurals name="bc_sys_created">
+        <item quantity="one">Du hast eine Broadcast-Liste mit %d Empfänger erstellt</item>
+        <item quantity="other">Du hast eine Broadcast-Liste mit %d Empfängern erstellt</item>
+    </plurals>
+    <string name="bc_sys_added">Du hast %1$s hinzugefügt</string>
+    <string name="bc_sys_removed">Du hast %1$s entfernt</string>
+
+    <!-- Broadcast-Info -->
+    <string name="bc_rename">Listennamen ändern</string>
+    <string name="bc_name">Name der Liste</string>
+    <string name="bc_name_auto">Bleibt das Feld leer, heißt die Liste „%1$s“.</string>
+    <string name="bc_message">Nachricht an %1$s</string>
+    <string name="bc_view_contact">%1$s ansehen</string>
+    <string name="bc_remove">%1$s entfernen</string>
+    <string name="bc_removed">%1$s entfernt</string>
+    <string name="bc_delete">Broadcast-Liste löschen</string>
+    <string name="bc_delete_title">„%1$s“ löschen?</string>
+    <string name="bc_delete_text">Die Liste und ihre Nachrichten hier verschwinden. Die Nachrichten in den Einzelchats mit den Empfängern bleiben.</string>
+    <string name="bc_delete_confirm">Löschen</string>
+    <string name="bc_cancel">Abbrechen</string>
+</resources>

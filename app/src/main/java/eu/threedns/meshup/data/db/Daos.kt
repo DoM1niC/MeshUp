@@ -27,6 +27,8 @@ data class ChatListRow(
     val lastViewOnce: Boolean? = null,
     /** Letzte Nachricht ist ein Funkspruch (Sprachnachricht vom Funkgerät). */
     val lastRadio: Boolean? = null,
+    /** Gruppen und Broadcast-Listen: Zahl der Mitglieder bzw. Empfänger (für „3 Empfänger“). */
+    val memberCount: Int = 0,
 )
 
 data class MessageRow(
@@ -70,6 +72,8 @@ data class StarredRow(
     val peerAlias: String?,
     val fileName: String?,
     val fileMime: String?,
+    /** Broadcast-Listen: Zahl der Empfänger (für den automatischen Namen). */
+    val chatMembers: Int = 0,
 )
 
 /** Angepinnte Nachricht für die Leiste oben im Chat: mit Absender und (bei Dateien) Name und Typ. */
@@ -149,7 +153,8 @@ interface ConversationDao {
           m.deleted AS lastDeleted, m.senderKey AS lastSenderKey,
           COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS lastSenderName,
           p.name AS peerName, p.alias AS peerAlias, p.avatarPath AS peerAvatar, p.saved AS peerSaved,
-          f.name AS lastFileName, f.mime AS lastFileMime, m.viewOnce AS lastViewOnce, m.radio AS lastRadio
+          f.name AS lastFileName, f.mime AS lastFileMime, m.viewOnce AS lastViewOnce, m.radio AS lastRadio,
+          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount
         FROM conversations c
         LEFT JOIN messages m ON m.id = c.lastMessageId
         LEFT JOIN files f ON f.fileId = m.fileId
@@ -313,6 +318,14 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id IN (:ids)")
     suspend fun getMany(ids: List<String>): List<MessageEntity>
 
+    /** Original und Kopien einer Rundnachricht (alle tragen die ID des Originals als broadcastId). */
+    @Query("SELECT * FROM messages WHERE broadcastId = :masterId")
+    suspend fun broadcastFamily(masterId: String): List<MessageEntity>
+
+    /** Rundnachrichten, zu denen Nachrichten dieses Chats gehören (Originale oder Kopien). */
+    @Query("SELECT DISTINCT broadcastId FROM messages WHERE conversationId = :conversationId AND broadcastId IS NOT NULL")
+    suspend fun broadcastIds(conversationId: String): List<String>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(message: MessageEntity): Long
 
@@ -356,7 +369,8 @@ interface MessageDao {
         SELECT m.*,
           COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName, sc.avatarPath AS senderAvatar,
           c.type AS chatType, c.title AS chatTitle, c.avatarPath AS chatAvatar, p.name AS peerName, p.alias AS peerAlias,
-          f.name AS fileName, f.mime AS fileMime
+          f.name AS fileName, f.mime AS fileMime,
+          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS chatMembers
         FROM messages m
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
@@ -386,6 +400,15 @@ interface MessageDao {
 
     @Query("SELECT mediaPath FROM messages WHERE conversationId = :conversationId AND mediaPath IS NOT NULL")
     suspend fun mediaPaths(conversationId: String): List<String>
+
+    /** Dateien, an denen Nachrichten dieser Rundnachrichten noch hängen (Original und Kopien teilen sie). */
+    @Query(
+        """
+        SELECT mediaPath FROM messages WHERE broadcastId IN (:masterIds) AND mediaPath IS NOT NULL
+        UNION SELECT linkImagePath FROM messages WHERE broadcastId IN (:masterIds) AND linkImagePath IS NOT NULL
+        """,
+    )
+    suspend fun broadcastMedia(masterIds: List<String>): List<String>
 
     @Query("SELECT fileId FROM messages WHERE conversationId = :conversationId AND fileId IS NOT NULL")
     suspend fun fileIds(conversationId: String): List<String>
@@ -496,7 +519,8 @@ interface MessageDao {
 
     @Query(
         """
-        SELECT m.id, m.conversationId, m.text, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias
+        SELECT m.id, m.conversationId, m.text, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
+          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS memberCount
         FROM messages m
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts p ON p.`key` = c.peerKey
@@ -677,6 +701,8 @@ data class SearchHit(
     val type: Int,
     val peerName: String?,
     val peerAlias: String?,
+    /** Broadcast-Listen: Zahl der Empfänger (für den automatischen Namen). */
+    val memberCount: Int = 0,
 )
 
 @Dao
@@ -689,6 +715,10 @@ interface ReceiptDao {
 
     @Query("SELECT * FROM receipts WHERE messageId = :messageId")
     fun observeForMessage(messageId: String): Flow<List<ReceiptEntity>>
+
+    /** Zustellstand einer Nachricht – bei einer Rundnachricht der ihrer Kopien in den Einzelchats. */
+    @Query("SELECT * FROM receipts WHERE messageId = :messageId OR messageId IN (SELECT id FROM messages WHERE broadcastId = :messageId)")
+    fun observeForMessageOrCopies(messageId: String): Flow<List<ReceiptEntity>>
 
     @Query("SELECT * FROM receipts WHERE envelopeId = :envelopeId")
     suspend fun forEnvelope(envelopeId: String): ReceiptEntity?
