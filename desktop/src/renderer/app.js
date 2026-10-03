@@ -1,7 +1,7 @@
 'use strict';
 /* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
-   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages */
+   openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -11,7 +11,7 @@
 
 const api = window.meshup;
 const { t, parts, locale: LOCALE } = MeshI18n;
-const KIND = { TEXT: 0, IMAGE: 1, SYSTEM: 2, VOICE: 3, CALL: 4, FILE: 5, LOCATION: 6, POLL: 7 };
+const KIND = { TEXT: 0, IMAGE: 1, SYSTEM: 2, VOICE: 3, CALL: 4, FILE: 5, LOCATION: 6, POLL: 7, LOCATION_REQUEST: 8 };
 const STATUS = { PENDING: 0, SENT: 1, DELIVERED: 2, READ: 3, FAILED: 4 };
 const PAGE = 80;
 const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -1454,6 +1454,9 @@ function bubbleEl(m, showSender) {
     bubble.append(pollEl(m));
   } else if (m.kind === KIND.LOCATION && m.location) {
     bubble.append(locationEl(m), metaEl(m));
+  } else if (m.kind === KIND.LOCATION_REQUEST && m.locationRequest) {
+    // Bitte um den Live-Standort (locreq.js); ältere Handys schicken kein locationRequest – dann bleibt es der Text.
+    bubble.append(locationRequestEl(m), metaEl(m));
   } else if (m.kind === KIND.CALL) {
     bubble.append(h('div', { class: 'call' }, icon('call'), h('span', {}, m.text || t('voice_call'))), metaEl(m));
   } else {
@@ -1757,6 +1760,8 @@ function renderComposer() {
 function openAttachMenu(anchor) {
   closeFloating();
   const item = (name, label, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
+  const lockedItem = (name, label, feature, fn) =>
+    h('button', { disabled: !canUse(feature), title: canUse(feature) ? null : lockTitle(feature, label), onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
   const menu = h(
     'div',
     { class: 'menu with-icons attach-menu' },
@@ -1764,6 +1769,8 @@ function openAttachMenu(anchor) {
     item('doc', t('document'), () => pickAndSend(true)),
     // Umfragen nicht an Broadcast-Listen: Abgestimmt würde in jedem Einzelchat für sich.
     currentChat()?.broadcast ? null : item('poll', t('poll'), () => pollDialog()),
+    // Bitte um den Live-Standort: nur in Einzelchats; mit älterer App auf dem Handy gesperrt (Stufe 7).
+    canRequestLiveLocation() ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
   );
   placeNear(menu, anchor, true);
 }
@@ -1791,6 +1798,7 @@ function replyText(m) {
   if (m.kind === KIND.VOICE && m.voice?.radio) return `📻 ${t('radio_message')}`;
   if (m.kind === KIND.VOICE) return `🎤 ${t('voice_message', { duration: duration(m.voice?.ms) })}`;
   if (m.kind === KIND.LOCATION) return `📍 ${t('location')}`;
+  if (m.kind === KIND.LOCATION_REQUEST && m.locationRequest) return m.outgoing ? t('locreq_preview_out') : t('locreq_preview_in');
   if (m.kind === KIND.FILE && isVideoFile(m)) return `🎥 ${m.text || t('video')}`;
   if (m.kind === KIND.FILE) return `📎 ${m.file?.name || t('file')}`;
   return m.text || '';

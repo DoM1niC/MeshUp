@@ -13,6 +13,7 @@
  *   4  Fehler mit Code, Absage verstehen, Weckruf-Adresse im Hello, Lebenszeichen
  *   5  Broadcast-Listen (Anfrage „broadcast“)
  *   6  Umfragen mit Laufzeit und beenden (poll mit „endsAt“, Anfrage „pollClose“)
+ *   7  Bitte um den Live-Standort (Anfragen „locationRequest“, „locationShare“, „locationDecline“; Blasen der Art 8)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -22,7 +23,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 6;
+  const API_LEVEL = 7;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -35,6 +36,7 @@
   const LEVEL_3 = 'callStart callAccept callDecline callHangUp callJoin callTake callTransfer callMute callCamera callSignal';
   const LEVEL_5 = 'broadcast';
   const LEVEL_6 = 'pollClose';
+  const LEVEL_7 = 'locationRequest locationShare locationDecline';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -43,6 +45,7 @@
       ...LEVEL_3.split(' ').map((t) => [t, 3]),
       ...LEVEL_5.split(' ').map((t) => [t, 5]),
       ...LEVEL_6.split(' ').map((t) => [t, 6]),
+      ...LEVEL_7.split(' ').map((t) => [t, 7]),
     ]),
   );
 
@@ -61,6 +64,7 @@
     calls: 3,
     broadcast: 5,
     pollEnd: 6,
+    locationRequest: 7,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

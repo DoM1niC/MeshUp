@@ -1122,6 +1122,121 @@ button {
   font-size: 13px;
 }
 
+/* Bitte um den Live-Standort (locreq.js): Symbol, Titel und Stand; eingehend offen mit Ablehnen/Teilen. */
+.locreq {
+  display: grid;
+  gap: 10px;
+  width: 280px;
+  max-width: 100%;
+  padding: 4px 2px 18px;
+}
+
+.locreq-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.locreq-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: color-mix(in srgb, var(--text-2) 16%, transparent);
+  color: var(--text-2);
+}
+
+.locreq.open .locreq-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.locreq-title {
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.locreq-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.locreq-status .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.locreq.shared .locreq-status {
+  color: var(--accent);
+}
+
+.locreq-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.locreq-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border-radius: 18px;
+  font-weight: 600;
+}
+
+.locreq-actions .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.locreq-decline {
+  border: 1px solid color-mix(in srgb, var(--text-2) 55%, transparent);
+  color: var(--accent);
+}
+
+.locreq-share {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.locreq-actions button:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.locreq-decline:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.locreq-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.locreq-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.locreq-confirm .icon {
+  width: 20px;
+  height: 20px;
+}
+
 .call {
   display: flex;
   align-items: center;

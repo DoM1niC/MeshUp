@@ -13,6 +13,7 @@ import eu.threedns.meshup.audio.VoiceWaveform
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.LocationRequests
 import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.Polls
 import eu.threedns.meshup.data.SettingsRepository
@@ -206,6 +207,31 @@ internal class DesktopApi(
         "vote" -> {
             repo.vote(messageOf(request), request.array("choices").mapNotNull { (it as? JsonPrimitive)?.intOrNull }.toSet())
             obj()
+        }
+        // Bitte um den Live-Standort (Stufe 7): anfragen, ablehnen, teilen.
+        "locationRequest" -> {
+            val result = repo.requestLiveLocation(chatOf(request))
+            when (result.check) {
+                LocationRequests.Check.OK -> obj("messageId" to result.messageId)
+                LocationRequests.Check.ALREADY_OPEN -> fail(R.string.desktop_error_locreq_open)
+                LocationRequests.Check.ALREADY_SHARING -> fail(R.string.desktop_error_locreq_sharing)
+                LocationRequests.Check.NOT_DIRECT -> fail(R.string.desktop_error_locreq_direct)
+                LocationRequests.Check.BLOCKED -> fail(R.string.desktop_error_not_allowed)
+            }
+        }
+        "locationDecline" -> {
+            if (!repo.declineLocationRequest(messageOf(request))) fail(R.string.desktop_error_locreq_closed)
+            obj()
+        }
+        "locationShare" -> {
+            // Den Standort darf das Handy aus dem Hintergrund meist nicht nutzen: nur bei offener App gleich teilen,
+            // sonst bestätigt man auf dem Handy (Benachrichtigung „Live-Standort mit … teilen?“).
+            val ms = request.long("duration")?.takeIf { LocationRequests.validDuration(it) } ?: LocationRequests.DEFAULT_DURATION
+            when (eu.threedns.meshup.location.LocationRequestShare.startForRequest(context, messageOf(request), ms)) {
+                eu.threedns.meshup.location.LocationRequestShare.Start.STARTED -> obj("started" to true)
+                eu.threedns.meshup.location.LocationRequestShare.Start.CONFIRM_ON_PHONE -> obj("confirmOnPhone" to true)
+                eu.threedns.meshup.location.LocationRequestShare.Start.NOT_OPEN -> fail(R.string.desktop_error_locreq_closed)
+            }
         }
         "edit" -> {
             if (!repo.editMessage(messageOf(request), request.str("text").orEmpty())) fail(R.string.desktop_error_not_allowed)
@@ -486,6 +512,7 @@ internal class DesktopApi(
             row.lastKind == MessageKind.FILE -> "📎 " + (row.lastText ?: row.lastFileName ?: Strings.get(R.string.data_file))
             row.lastKind == MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
             row.lastKind == MessageKind.POLL -> Strings.get(R.string.poll_preview, row.lastText ?: "")
+            row.lastKind == MessageKind.LOCATION_REQUEST -> LocationRequests.preview(row.lastOutgoing == true)
             else -> row.lastText ?: ""
         }
         val group = row.conversation.type == ConversationType.GROUP
@@ -597,7 +624,7 @@ internal class DesktopApi(
                 val m = it.message
                 val pins = PinState(m.id in pinned, mayPin && Pins.canPin(m))
                 val storyGone = m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
-                messageJson(session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone)
+                messageJson(session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone, peerBlocked)
             },
         )
     }
@@ -620,6 +647,8 @@ internal class DesktopApi(
         pins: PinState,
         /** Antwort auf einen Status: true = abgelaufen, gelöscht oder nicht zu sehen; null = keine solche Antwort. */
         storyGone: Boolean?,
+        /** Einzelchat mit einem blockierten Kontakt – Anfragen lassen sich dann nicht beantworten. */
+        peerBlocked: Boolean = false,
     ): JsonObject {
         val m = row.message
         val sender = when {
@@ -685,12 +714,26 @@ internal class DesktopApi(
                 null
             },
             "poll" to poll?.let { pollJson(m, it, votes, me, people) },
+            // Bitte um den Live-Standort (Stufe 7): Stand nach der Uhr des Handys, until zum Nachrechnen am Computer.
+            "locationRequest" to if (m.kind == MessageKind.LOCATION_REQUEST) {
+                obj(
+                    "state" to LocationRequests.shown(m, now).name.lowercase(Locale.ROOT),
+                    "until" to m.requestUntil,
+                    "canAnswer" to (LocationRequests.canAnswer(m, now) && !peerBlocked),
+                )
+            } else {
+                null
+            },
             "album" to m.albumId?.let { obj("id" to it, "index" to m.albumIndex) },
             "reply" to if (m.replyToId != null && (row.replyText != null || row.replyKind != null)) {
                 obj(
                     "id" to m.replyToId,
                     "kind" to row.replyKind,
-                    "text" to (row.replyText ?: replyPreview(row.replyKind)),
+                    "text" to if (row.replyKind == MessageKind.LOCATION_REQUEST) {
+                        LocationRequests.preview(row.replyOutgoing == true)
+                    } else {
+                        row.replyText ?: replyPreview(row.replyKind)
+                    },
                     "sender" to if (row.replyOutgoing == true) Strings.get(R.string.data_you) else (row.replySenderName ?: ""),
                 )
             } else {
@@ -780,6 +823,7 @@ internal class DesktopApi(
         MessageKind.FILE -> "📎 " + (m.text ?: fileName ?: Strings.get(R.string.data_file))
         MessageKind.LOCATION -> "📍 " + Strings.get(R.string.data_location)
         MessageKind.POLL -> Strings.get(R.string.poll_preview, m.text ?: "")
+        MessageKind.LOCATION_REQUEST -> LocationRequests.preview(m.outgoing)
         else -> m.text ?: ""
     }
 
@@ -1433,6 +1477,10 @@ internal class DesktopApi(
                 R.string.desktop_error_file_missing to "FILE_MISSING",
                 R.string.desktop_error_file_too_large to "FILE_TOO_LARGE",
                 R.string.desktop_error_image to "IMAGE",
+                R.string.desktop_error_locreq_closed to "LOCREQ_CLOSED",
+                R.string.desktop_error_locreq_direct to "LOCREQ_DIRECT",
+                R.string.desktop_error_locreq_open to "LOCREQ_OPEN",
+                R.string.desktop_error_locreq_sharing to "LOCREQ_SHARING",
                 R.string.desktop_error_maps_off to "MAPS_OFF",
                 R.string.desktop_error_message_missing to "MESSAGE_MISSING",
                 R.string.desktop_error_message_not_found to "MESSAGE_NOT_FOUND",

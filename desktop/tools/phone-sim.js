@@ -467,6 +467,21 @@ function demoHandler(calls = null, sos = null, files = null) {
     if (!polls[id]) throw new Error('Umfrage nicht gefunden');
     return polls[id];
   };
+  // Bitte um den Live-Standort wie in DesktopApi (Stufe 7): Stand je Anfrage, offen wird mit der Zeit abgelaufen.
+  const LOCREQ_TEXT = '📍 Bitte teile deinen Live-Standort mit mir (Anhang → Standort → Live-Standort teilen).';
+  const locreqs = {
+    lr1: { state: 'open', until: now - 10 * min + 24 * 60 * min },
+    lr2: { state: 'declined', until: now - 2 * 60 * min + 24 * 60 * min },
+    lr3: { state: 'open', until: now - 5 * min + 24 * 60 * min },
+  };
+  const locreqState = (r) => (r.state === 'open' && r.until <= Date.now() ? 'expired' : r.state);
+  const locreqJson = (m) => ({ state: locreqState(locreqs[m.id]), until: locreqs[m.id].until, canAnswer: !m.outgoing && locreqState(locreqs[m.id]) === 'open' });
+  /** Eingehende, offene Anfrage – sonst wie DesktopApi „Die Anfrage ist nicht mehr offen“. */
+  const openRequest = (id) => {
+    const m = Object.values(messages).flat().find((x) => x.id === id);
+    if (!m || m.outgoing || !locreqs[id] || locreqState(locreqs[id]) !== 'open') throw new Error('Die Anfrage ist nicht mehr offen');
+    return locreqs[id];
+  };
   const messages = {
     g1: [
       msg('s1', { system: true, kind: 2, text: 'Lucas hat die Gruppe „Schweden 2026“ erstellt', time: now - 2 * 24 * 60 * min }),
@@ -485,6 +500,17 @@ function demoHandler(calls = null, sos = null, files = null) {
       msg('a4', { sender: 'Lucas Brandt', senderKey: 'aa11', kind: 3, voice: { ms: 4200, waveform: null, played: true, radio: true }, time: now - 41 * min }),
       // Kopie der Rundnachricht im Einzelchat – mit Megafon an der Uhrzeit.
       msg('bc2-copy', { outgoing: true, sender: 'Du', text: 'Grillen am Samstag um 18 Uhr – wer ist dabei?', time: now - 20 * min, broadcast: true }),
+      // Lucas bittet um den Live-Standort (offen).
+      msg('lr1', { sender: 'Lucas Brandt', senderKey: 'aa11', kind: 8, text: LOCREQ_TEXT, time: now - 10 * min }),
+    ],
+    bb22: [
+      msg('b0', { sender: 'Mama', senderKey: 'bb22', text: 'Bist du schon unterwegs?', time: now - 6 * min }),
+      msg('lr3', { sender: 'Mama', senderKey: 'bb22', kind: 8, text: LOCREQ_TEXT, time: now - 5 * min }),
+    ],
+    cc33: [
+      msg('c1', { sender: 'Steven Burghardt', senderKey: 'cc33', text: 'Lul. Nehm mit das ganze Ding', time: now - 3 * 60 * min }),
+      // Eigene Anfrage, die Steven abgelehnt hat.
+      msg('lr2', { outgoing: true, sender: 'Du', kind: 8, text: LOCREQ_TEXT, time: now - 2 * 60 * min }),
     ],
     bl11: [
       msg('bcs', { system: true, kind: 2, text: 'Du hast eine Broadcast-Liste mit 3 Empfängern erstellt', time: now - 60 * min }),
@@ -521,7 +547,10 @@ function demoHandler(calls = null, sos = null, files = null) {
       case 'open':
       case 'more': {
         const list = req.t === 'open' ? messages[req.chat] || [] : [];
-        return { chat: req.chat, messages: list.map((m) => fresh(polls[m.id] ? { ...m, poll: pollJson(polls[m.id]) } : m)) };
+        return {
+          chat: req.chat,
+          messages: list.map((m) => fresh(polls[m.id] ? { ...m, poll: pollJson(polls[m.id]) } : locreqs[m.id] ? { ...m, locationRequest: locreqJson(m) } : m)),
+        };
       }
       case 'poll': {
         const id = `p${Date.now()}`;
@@ -553,6 +582,34 @@ function demoHandler(calls = null, sos = null, files = null) {
           closedAt: p.closedAt || null,
           canClose: !!p.own && !p.closedAt,
         };
+      }
+      case 'locationRequest': {
+        // Wie ChatRepository.requestLiveLocation: nur Einzelchats, höchstens eine offene eigene Anfrage je Chat.
+        const chat = chats.find((c) => c.id === req.chat);
+        if (!chat || chat.group || chat.broadcast) throw new Error('Nur in Einzelchats möglich');
+        const list = (messages[req.chat] ||= []);
+        if (list.some((m) => m.outgoing && locreqs[m.id] && locreqState(locreqs[m.id]) === 'open')) throw new Error('Du hast schon um den Live-Standort gebeten');
+        const id = `lr${Date.now()}`;
+        locreqs[id] = { state: 'open', until: Date.now() + 24 * 60 * min };
+        list.push(msg(id, { outgoing: true, sender: 'Du', kind: 8, text: LOCREQ_TEXT, time: Date.now(), status: 1 }));
+        return { messageId: id };
+      }
+      case 'locationDecline':
+        openRequest(req.message).state = 'declined';
+        return {};
+      case 'locationShare': {
+        // Wie ein Handy, dessen App gerade nicht offen ist: Android erlaubt den Standort dann nicht – auf dem Handy bestätigen.
+        openRequest(req.message);
+        if (![15 * min, 60 * min, 8 * 60 * min].includes(Number(req.duration))) throw new Error('Ungültige Dauer');
+        return { confirmOnPhone: true };
+      }
+      case 'simLocationConfirm': {
+        // Nur im Simulator: Auf dem Handy wurde „Teilen“ bestätigt – Anfrage geteilt, Live-Standort im Chat.
+        const r = openRequest(req.message);
+        r.state = 'shared';
+        const chat = Object.keys(messages).find((c) => messages[c].some((m) => m.id === req.message));
+        messages[chat].push(msg(`ll${Date.now()}`, { outgoing: true, sender: 'Du', kind: 6, location: { lat: 52.52, lon: 13.405, accuracy: 12, live: true, until: Date.now() + Number(req.duration || 60 * min), updated: Date.now() }, time: Date.now(), status: 2 }));
+        return {};
       }
       case 'send': {
         const list = (messages[req.chat] ||= []);
@@ -683,7 +740,7 @@ if (require.main === module) {
             return handler(req);
           }
         : handler,
-      features: old ? {} : { calls: 1, api: 6, appVersion: '0.1.sim' },
+      features: old ? {} : { calls: 1, api: 7, appVersion: '0.1.sim' },
     });
     calls.attach(phone);
     sos.attach(phone);
