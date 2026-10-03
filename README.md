@@ -110,8 +110,15 @@ Prüfsummen.
 **Status (Stories)**
 - Fotos, Videos (bis 30 Sekunden, 720p) und Textstatus mit Hintergrundfarben und Schriften,
   24 Stunden sichtbar; Tab „Aktuelles" mit Ringen um die Profilbilder
-- Editor: Text verschieben, zoomen, drehen und auf den Papierkorb ziehen, Zeichnen mit Farben,
-  Emojis, Bildunterschrift – beim Senden ins Foto bzw. ins Video eingebrannt
+- **Textstatus-Größe:** zwei Finger irgendwo auf der Fläche machen die Schrift (samt Emojis)
+  größer oder kleiner, so weit der Text auf die Fläche passt; der Betrachter zeigt genau diese
+  Größe (bei weniger Platz kleiner statt abgeschnitten), ältere Versionen ihre automatische
+- Editor: Text und Emojis verschieben, zoomen, drehen und auf den Papierkorb ziehen – **wie bei
+  Instagram** reicht ein Finger auf der Ebene, der zweite darf irgendwo liegen (beide daneben:
+  die zuletzt berührte Ebene); kleine Ebenen mit großzügiger Trefferfläche, leichtes Einrasten
+  mit Hilfslinien in der Mitte und bei 0°/90°, Schriftgröße beim Schreiben per Regler. Zeichnen
+  mit Farben, Bildunterschrift – beim Senden genau wie in der Vorschau ins Foto bzw. ins Video
+  eingebrannt
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten; Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe
 - **Tipp auf das Status-Zitat** einer Antwort öffnet den Status genau dort – in beide Richtungen,
