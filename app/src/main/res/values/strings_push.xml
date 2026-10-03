@@ -20,5 +20,6 @@
     <string name="push_failed_fcm">Push via Google failed</string>
     <string name="push_failed_fcm_summary">Tap to try again – until then the background service keeps running</string>
     <string name="push_no_app_fcm_hint">Or turn on “Wake up via Google” below.</string>
+    <string name="push_summary_fcm">Sleep in the background and get woken by push (UnifiedPush like ntfy, otherwise Google). Saves battery – the push service only learns that someone wakes you.</string>
     <string name="push_offline">No internet – the service keeps running so devices nearby can reach you</string>
 </resources>

@@ -519,7 +519,9 @@ private fun ConnectionsPage() {
             if (enabled) MeshService.start(context)
         }
     }
-    SwitchRow(Icons.Outlined.NotificationsActive, stringResource(R.string.settings_push), stringResource(R.string.settings_push_summary), settings.pushEnabled) {
+    // Google nur erwähnen, wo FCM überhaupt geht (eingerichtet, Play-Dienste bzw. microG).
+    val pushSummary = if (container.push.fcmAvailable()) R.string.push_summary_fcm else R.string.settings_push_summary
+    SwitchRow(Icons.Outlined.NotificationsActive, stringResource(R.string.settings_push), stringResource(pushSummary), settings.pushEnabled) {
         scope.launch { s.setPushEnabled(it) }
     }
     if (settings.pushEnabled) {

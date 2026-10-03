@@ -334,7 +334,7 @@
     <string name="settings_mesh_nodes_add_button">Add</string>
     <string name="settings_background_push">Woken by push – permanent service only without internet or mesh node</string>
     <string name="settings_push">Push notifications</string>
-    <string name="settings_push_summary">Sleep in the background and get woken by push (UnifiedPush like ntfy, otherwise Google). Saves battery – the push service only learns that someone wakes you.</string>
+    <string name="settings_push_summary">Sleep in the background and get woken by push (UnifiedPush, e.g. ntfy). Saves battery – the push server only learns that someone wakes you.</string>
     <string name="settings_push_active">Active via %1$s</string>
     <string name="settings_push_registering">Setting up…</string>
     <string name="settings_push_failed">Setup failed</string>
