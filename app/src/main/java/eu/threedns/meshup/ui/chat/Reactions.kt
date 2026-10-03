@@ -1,5 +1,10 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -22,10 +27,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,9 +46,108 @@ import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.ui.components.Avatar
+import kotlin.math.roundToInt
 
 /** Die sechs schnellen Reaktionen wie bei WhatsApp. */
 val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+/** So weit ragt die Reaktionsleiste in die Blase hinein – darunter nur knapp, unten rechts steht die Uhrzeit. */
+private val BarOverlap = 6.dp
+private val BarOverlapBelow = 2.dp
+
+/** Mindestabstand der Leiste zu den Rändern des sichtbaren Bereichs. */
+private val BarMargin = 6.dp
+
+/** Linke obere Ecke der Reaktionsleiste; [below] = unter statt über der Blase. */
+internal data class ReactionBarPlacement(val x: Int, val y: Int, val below: Boolean)
+
+/**
+ * Wo die Reaktionsleiste steht (alles in Pixeln im selben Koordinatensystem): wie bei WhatsApp über
+ * der Blase und leicht hineinragend, bei eigenen Nachrichten rechtsbündig, sonst linksbündig zur
+ * Blase. Passt sie oben nicht mehr in den sichtbaren Bereich [area], steht sie unter der Blase; ist
+ * die Nachricht so hoch, dass auch das nicht geht, bleibt sie oben im sichtbaren Bereich über der
+ * Blase stehen.
+ */
+internal fun placeReactionBar(
+    bubble: Rect,
+    area: Rect,
+    barWidth: Int,
+    barHeight: Int,
+    alignEnd: Boolean,
+    overlap: Float,
+    overlapBelow: Float,
+    margin: Float,
+): ReactionBarPlacement {
+    val top = area.top + margin
+    val bottom = area.bottom - margin
+    val above = bubble.top + overlap - barHeight
+    val under = bubble.bottom - overlapBelow
+    val (y, below) = when {
+        above >= top -> above to false
+        under + barHeight <= bottom -> under to true
+        else -> top to false
+    }
+    val maxX = area.right - margin - barWidth
+    val x = (if (alignEnd) bubble.right - barWidth else bubble.left).coerceAtMost(maxX).coerceAtLeast(area.left + margin)
+    // Ist der Bereich niedriger als die Leiste, gilt die Oberkante.
+    return ReactionBarPlacement(x.roundToInt(), y.coerceAtMost(bottom - barHeight).coerceAtLeast(top).roundToInt(), below)
+}
+
+/**
+ * Reaktionsleiste an der lange gedrückten Nachricht: [bubble] und [area] (sichtbarer Teil der
+ * Liste) liefern die Lage im Koordinatensystem dieses Elements; es füllt den ganzen Chat aus, fängt
+ * aber selbst keine Berührungen ab. Die Lage wird erst beim Platzieren gelesen – verschiebt sich die
+ * Nachricht, wird die Leiste nur neu gesetzt, ohne den Chat neu zusammenzusetzen.
+ */
+@Composable
+fun AnchoredReactionBar(
+    visible: Boolean,
+    bubble: () -> Rect?,
+    area: () -> Rect?,
+    alignEnd: Boolean,
+    current: String?,
+    onPick: (String) -> Unit,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    // Aufgehen aus der Ecke an der Blase: über der Blase von unten, darunter von oben.
+    var below by remember { mutableStateOf(false) }
+    val origin = TransformOrigin(if (alignEnd) 1f else 0f, if (below) 0f else 1f)
+    Layout(
+        content = {
+            AnimatedVisibility(
+                visible = visible,
+                enter = scaleIn(transformOrigin = origin) + fadeIn(),
+                exit = scaleOut(transformOrigin = origin) + fadeOut(),
+            ) {
+                ReactionBar(current = current, onPick = onPick, onMore = onMore)
+            }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        // Ganz ausgeblendet hat AnimatedVisibility keinen Inhalt mehr.
+        val placeable = measurables.firstOrNull()?.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val b = bubble()
+            val a = area()
+            if (placeable != null && b != null && a != null) {
+                val p = placeReactionBar(
+                    b,
+                    a,
+                    placeable.width,
+                    placeable.height,
+                    alignEnd,
+                    overlap = with(density) { BarOverlap.toPx() },
+                    overlapBelow = with(density) { BarOverlapBelow.toPx() },
+                    margin = with(density) { BarMargin.toPx() },
+                )
+                if (p.below != below) below = p.below
+                placeable.place(p.x, p.y)
+            }
+        }
+    }
+}
 
 /** Leiste mit schnellen Reaktionen; das eigene Emoji ist hinterlegt, „+" öffnet die Auswahl. */
 @Composable

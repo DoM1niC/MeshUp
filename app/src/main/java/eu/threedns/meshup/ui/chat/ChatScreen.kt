@@ -89,13 +89,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -159,6 +165,9 @@ private sealed interface ChatItem {
     /** Eine Nachricht – oder ein Album ([album] = alle Teile, zeitlich; [row] trägt Zeit und Status). */
     data class Msg(val row: MessageRow, val tail: Boolean, val showSender: Boolean, val album: List<MessageRow>? = null) : ChatItem {
         override val key get() = row.message.id
+
+        /** Alle Nachrichten des Eintrags – ein Album wird als Ganzes ausgewählt, weitergeleitet und gelöscht. */
+        val ids: List<String> get() = album?.map { it.message.id } ?: listOf(row.message.id)
 
         /** Gehört die Nachricht [id] zu diesem Eintrag (auch als Teil des Albums)? */
         fun has(id: String?): Boolean = row.message.id == id || album?.any { it.message.id == id } == true
@@ -298,6 +307,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var groupCallDialog by remember { mutableStateOf(false) }
     var emojiPickerFor by remember { mutableStateOf<String?>(null) }
     var reactionsFor by remember { mutableStateOf<String?>(null) }
+    // Reaktionsleiste an der lange gedrückten Nachricht: Lage der Blase (mit Schlüssel des Eintrags),
+    // der Liste und des Chats im Fenster. Wischt man durch die Liste, geht sie zu wie bei WhatsApp.
+    var barBubble by remember { mutableStateOf<Pair<String, Rect>?>(null) }
+    var listArea by remember { mutableStateOf<Rect?>(null) }
+    var chatOrigin by remember { mutableStateOf(Offset.Zero) }
+    var reactionBarHidden by remember { mutableStateOf(false) }
     var draftLoaded by rememberSaveable { mutableStateOf(false) }
     // Funkgerät (Push-to-Talk) über dem Eingabefeld.
     var radioOpen by rememberSaveable { mutableStateOf(false) }
@@ -362,6 +377,28 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         if (loaded) buildItems(messages, isGroup, vm.unreadAtOpen, complete) else emptyList()
     }
     val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
+
+    // Genau eine Nachricht oder ein ganzes Album ausgewählt: daran hängt die Reaktionsleiste.
+    val selectedItem = remember(items, selection) {
+        if (selection.isEmpty()) null else items.firstOrNull { it is ChatItem.Msg && it.ids.toSet() == selection } as ChatItem.Msg?
+    }
+    // Zuletzt gewählter Eintrag: Nach der Auswahl eines Emojis blendet die Leiste dort aus.
+    val lastSelected = remember { arrayOfNulls<ChatItem.Msg>(1) }
+    if (selectedItem != null) lastSelected[0] = selectedItem
+    val barItem = selectedItem ?: lastSelected[0]
+    val reportBubble = remember { { key: String, bounds: Rect -> barBubble = key to bounds } }
+    // Nur zeigen, solange die Nachricht im sichtbaren Teil der Liste liegt.
+    val barKey = selectedItem?.key
+    val bubbleOnScreen by remember(barKey) {
+        derivedStateOf {
+            val b = barBubble
+            barKey != null && b != null && b.first == barKey &&
+                listState.layoutInfo.visibleItemsInfo.any { it.key == barKey } && listArea?.overlaps(b.second) == true
+        }
+    }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) reactionBarHidden = true }
+    }
 
     // Nachricht, die nach dem Hinspringen kurz aufleuchtet.
     var flashId by remember { mutableStateOf<String?>(null) }
@@ -806,6 +843,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 .padding(padding)
                 .consumeWindowInsets(padding)
                 .fillMaxSize()
+                .onGloballyPositioned { chatOrigin = it.positionInRoot() }
                 .chatWallpaper(
                     image = wallpaperImage,
                     pattern = settings.wallpaperPattern,
@@ -860,15 +898,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     contentPadding = PaddingValues(vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .onGloballyPositioned { listArea = Rect(it.positionInRoot(), it.size.toSize()) },
                 ) {
                     items(items, key = { it.key }, contentType = { it::class }) { item ->
                         when (item) {
                             is ChatItem.Msg -> {
                                 val row = item.row
                                 val m = row.message
-                                // Ein Album wird als Ganzes ausgewählt, weitergeleitet und gelöscht.
-                                val ids = item.album?.map { it.message.id } ?: listOf(m.id)
+                                val ids = item.ids
                                 fun toggle() {
                                     selection = if (ids.any { it in selection }) selection - ids.toSet() else selection + ids
                                 }
@@ -902,9 +940,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         pollVotes = pollVotes[m.id].orEmpty(),
                                         pollPerson = pollPerson,
                                         story = m.storyId?.let { stories[it] },
+                                        onBounds = if (item.key == barKey) { bounds -> reportBubble(item.key, bounds) } else null,
                                         actions = BubbleActions(
                                             onClick = { if (selection.isNotEmpty()) toggle() },
-                                            onLongClick = { selection = selection + ids },
+                                            onLongClick = {
+                                                selection = selection + ids
+                                                reactionBarHidden = false
+                                            },
                                             onAlbumItem = { id -> if (selection.isNotEmpty()) toggle() else nav.open(MediaViewer(conversationId, id)) },
                                             onReply = { if (!m.deleted && m.kind != MessageKind.CALL) replyTo = row },
                                             onImage = {
@@ -1141,32 +1183,34 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 }
             }
 
-            // Reaktionsleiste über der Liste, solange genau eine Nachricht ausgewählt ist.
-            val single = messages.firstOrNull { selection.size == 1 && it.message.id in selection }?.message
-            AnimatedVisibility(
-                visible = single != null && !single.deleted && single.kind != MessageKind.SYSTEM && single.kind != MessageKind.CALL &&
-                    !(isGroup && conversation?.active == false),
-                enter = scaleIn() + fadeIn(),
-                exit = scaleOut() + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 8.dp),
-            ) {
-                val target = single
-                if (target != null) {
-                    ReactionBar(
-                        current = reactions[target.id]?.firstOrNull { it.reactorKey == vm.selfKey }?.emoji,
-                        onPick = { emoji ->
-                            vm.react(target.id, emoji)
-                            selection = emptySet()
-                        },
-                        onMore = {
-                            emojiPickerFor = target.id
-                            selection = emptySet()
-                        },
-                    )
-                }
+            // Reaktionsleiste wie bei WhatsApp an der lange gedrückten Nachricht (bzw. am ganzen Album).
+            val selectedMessage = selectedItem?.row?.message
+            val barMessage = barItem?.row?.message
+            // Beim Album zählt die eigene Reaktion auf irgendeinen Teil; neu reagiert wird auf das Album (ersten Teil).
+            val ownReaction = barItem?.ids?.firstNotNullOfOrNull { id ->
+                reactions[id]?.firstOrNull { it.reactorKey == vm.selfKey }?.let { id to it.emoji }
             }
+            val reactTarget = ownReaction?.first ?: barMessage?.id
+            AnchoredReactionBar(
+                visible = selectedMessage != null && !reactionBarHidden && bubbleOnScreen && !selectedMessage.deleted &&
+                    selectedMessage.kind != MessageKind.SYSTEM && selectedMessage.kind != MessageKind.CALL &&
+                    !(isGroup && conversation?.active == false),
+                bubble = {
+                    barBubble?.takeIf { barKey == null || it.first == barKey }?.second?.translate(-chatOrigin)
+                },
+                area = { listArea?.translate(-chatOrigin) },
+                alignEnd = barMessage?.outgoing == true,
+                current = ownReaction?.second,
+                onPick = { emoji ->
+                    reactTarget?.let { vm.react(it, emoji) }
+                    selection = emptySet()
+                },
+                onMore = {
+                    emojiPickerFor = reactTarget
+                    selection = emptySet()
+                },
+                modifier = Modifier.matchParentSize(),
+            )
 
             val showJump by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
             AnimatedVisibility(

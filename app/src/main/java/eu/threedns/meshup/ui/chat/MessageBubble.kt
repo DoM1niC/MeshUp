@@ -64,8 +64,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
@@ -325,6 +329,11 @@ fun MessageItem(
     album: List<MessageRow>? = null,
     /** Kurz aufleuchten – nach dem Springen zur Nachricht (Markierte, Angepinnte, Suche). */
     flash: Boolean = false,
+    /**
+     * Lage der Blase samt Reaktionen im Fenster (ungeschnitten, auch wenn sie halb aus der Liste
+     * ragt) – für die Reaktionsleiste an der ausgewählten Nachricht; null = nicht melden.
+     */
+    onBounds: ((Rect) -> Unit)? = null,
 ) {
     val m = row.message
     val colors = MeshTheme.chat
@@ -441,7 +450,14 @@ fun MessageItem(
             val forward = actions.onForward?.takeIf { forwardShortcut(row, file) }
             if (forward != null && m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
             val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text) else 0
-            Column(horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start) {
+            Column(
+                horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
+                modifier = if (onBounds != null) {
+                    Modifier.onGloballyPositioned { onBounds(Rect(it.positionInRoot(), it.size.toSize())) }
+                } else {
+                    Modifier
+                },
+            ) {
                 if (emojis > 0) {
                     BigEmoji(row, emojis, showSender)
                 } else {

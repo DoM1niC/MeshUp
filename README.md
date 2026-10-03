@@ -16,7 +16,8 @@ Prüfsummen.
 - Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
-- **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck, mit Übersicht, wer wie reagiert hat
+- **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
+  direkt über der Nachricht bzw. dem Album –, mit Übersicht, wer wie reagiert hat
 - **Umfragen:** Frage mit 2–12 Antworten, eine oder mehrere wählbar; Balken und Profilbilder
   zeigen, wer was gewählt hat, „Stimmen ansehen" mit Zeitpunkt; Stimmen lassen sich ändern
 - **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten und großen Dateien an
