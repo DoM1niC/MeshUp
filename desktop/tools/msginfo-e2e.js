@@ -12,7 +12,7 @@
  *  - ein älteres Handy (ohne „pending“ und „route“) bekommt die bisherige Anzeige, ohne Fehler,
  *  - ein unbekannter Grund (neueres Handy) erscheint mit dem Text des Handys.
  *
- *   node tools/msginfo-e2e.js --dir <absoluter Datenordner> [--port 47546] [--debug-port 9404] [--keep] [--shots <Ordner>]
+ *   node tools/msginfo-e2e.js --dir <absoluter Datenordner> [--port 47575] [--debug-port 9433] [--keep] [--shots <Ordner>]
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -153,8 +153,8 @@ function handlerWith(demo, state) {
 async function main() {
   const dir = arg('dir', null) || fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-msginfo-e2e-'));
   fs.mkdirSync(dir, { recursive: true });
-  const port = Number(arg('port', 47546));
-  const debugPort = Number(arg('debug-port', 9404));
+  const port = Number(arg('port', 47575));
+  const debugPort = Number(arg('debug-port', 9433));
   const shots = arg('shots', null);
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const log = fs.createWriteStream(path.join(dir, 'electron.log'));
