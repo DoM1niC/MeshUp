@@ -14,13 +14,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material3.AlertDialog
@@ -33,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -46,8 +51,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,6 +65,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.devices.ListedDevice
 import eu.threedns.meshup.devices.OwnDeviceNote
 import eu.threedns.meshup.devices.PairCode
+import eu.threedns.meshup.devices.PairContent
 import eu.threedns.meshup.devices.PairProtocol
 import eu.threedns.meshup.devices.PairingManager
 import eu.threedns.meshup.devices.PairingPrimary
@@ -83,6 +91,8 @@ fun pairReasonText(reason: Int): String = stringResource(
         PairProtocol.Reason.NEWER_VERSION -> R.string.pair_reason_newer
         PairProtocol.Reason.NO_SPACE -> R.string.pair_reason_space
         PairProtocol.Reason.CANCELLED -> R.string.pair_reason_cancelled
+        PairProtocol.Reason.RELAY_ONLY -> R.string.pair_reason_relay_only
+        PairProtocol.Reason.PAUSED -> R.string.pair_reason_paused
         PairingManager.UNREACHABLE -> R.string.pair_reason_unreachable
         else -> R.string.pair_reason_failed
     },
@@ -149,6 +159,12 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
     }
     sorted.forEach { d ->
         OwnDeviceRow(d, nameOf(d), notes[d.key], self = d.key == local.deviceId, online = d.key in connected) { details = d.key }
+    }
+    // Abgebrochenes Hinzufügen (Phase 5a): fortsetzen, auch nach einem Neustart – mit dem gespeicherten Code.
+    val stored by container.pairing.stored.collectAsStateWithLifecycle()
+    val adding by container.pairing.adding.collectAsStateWithLifecycle()
+    stored?.takeIf { s -> adding == null && local.isPrimary && devices.none { it.key == s.device } }?.let { s ->
+        StoredPairingCard(s.name, s.size, onResume = { container.pairing.resumeStored() }, onDiscard = { container.pairing.discardStored() })
     }
 
     details?.let { key -> sorted.firstOrNull { it.key == key } }?.let { d ->
@@ -406,15 +422,125 @@ private fun DetailLine(label: String, value: String) {
     }
 }
 
+/** Hinzufügen unterbrochen (Phase 5a): Die Kopplungsdaten liegen bereit – fortsetzen oder verwerfen. */
+@Composable
+private fun StoredPairingCard(name: String, size: Long, onResume: () -> Unit, onDiscard: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
+            .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.PhoneAndroid, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(R.string.pair_stored_title, name), style = MaterialTheme.typography.titleSmall)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            stringResource(R.string.pair_stored_text, Format.bytes(size)),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 8.dp),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDiscard) { Text(stringResource(R.string.pair_stored_discard)) }
+            TextButton(onClick = onResume) { Text(stringResource(R.string.pair_resume)) }
+        }
+    }
+}
+
 /**
- * Ablauf „Gerät hinzufügen“ am Hauptgerät als Dialoge: verbinden, „Gerät … hinzufügen?“ (mit App-Sperre erst Fingerabdruck
- * oder PIN), vorbereiten, auf die Bestätigung am neuen Gerät warten, übertragen, Ergebnis.
+ * „Gerät … hinzufügen?“ mit der Auswahl, was mitkommt (Phase 5a): Texte und Vorschaubilder oder auch Fotos und
+ * Sprachnachrichten in voller Größe, je mit ungefährer Größe. Nur über den Mesh-Node verbunden geht nur die erste; einen
+ * abgebrochenen Versuch zeigt die passende Auswahl mit dem, was noch fehlt.
+ */
+@Composable
+private fun AddConfirmDialog(step: PairingPrimary.State.Confirm, onAdd: (PairContent) -> Unit, onCancel: () -> Unit) {
+    val request = step.request
+    val resume = request.resume
+    var choice by remember(step) { mutableStateOf(resume?.content?.takeIf { it == PairContent.PREVIEWS || !request.relay } ?: PairContent.PREVIEWS) }
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
+        title = { Text(stringResource(R.string.pair_confirm_title, step.name)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.pair_confirm_text))
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(R.string.pair_content_title), style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                for (content in PairContent.entries) {
+                    val detail = resume?.takeIf { it.content == content }?.let { stringResource(R.string.pair_content_resume, Format.bytes(it.remaining), Format.bytes(it.size)) }
+                        ?: request.sizes.of(content).takeIf { it > 0 }?.let { stringResource(R.string.pair_content_size, Format.bytes(it)) }
+                    ContentOption(
+                        title = stringResource(if (content == PairContent.FULL) R.string.pair_content_full else R.string.pair_content_previews),
+                        detail = detail,
+                        selected = choice == content,
+                        enabled = content == PairContent.PREVIEWS || !request.relay,
+                        onSelect = { choice = content },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.pair_content_videos),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (request.relay) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.pair_content_relay), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onAdd(choice) }) {
+                Text(stringResource(if (resume?.content == choice) R.string.pair_confirm_resume else R.string.pair_confirm_ok))
+            }
+        },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.settings_cancel)) } },
+    )
+}
+
+@Composable
+private fun ContentOption(title: String, detail: String?, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Spacer(Modifier.width(12.dp))
+        Column(
+            Modifier
+                .weight(1f)
+                .alpha(if (enabled) 1f else 0.5f),
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/**
+ * Ablauf „Gerät hinzufügen“ am Hauptgerät als Dialoge: verbinden, „Gerät … hinzufügen?“ mit Auswahl (mit App-Sperre erst
+ * Fingerabdruck oder PIN), vorbereiten, auf die Bestätigung am neuen Gerät warten, übertragen (mit dem, was noch fehlt),
+ * Ergebnis. Reißt die Verbindung ab, wird neu verbunden; danach „Fortsetzen“ oder „Später“.
  */
 @Composable
 fun AddPhoneFlow() {
     val container = LocalContainer.current
     val pairing = container.pairing
     val state by pairing.adding.collectAsStateWithLifecycle()
+    val stored by pairing.stored.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val activity = LocalActivity.current
     val lockTitle = stringResource(R.string.pair_lock_title)
@@ -422,7 +548,7 @@ fun AddPhoneFlow() {
     val step = s.step
 
     @Composable
-    fun busy(text: String, fraction: Float? = null) = AlertDialog(
+    fun busy(text: String, fraction: Float? = null, detail: String? = null) = AlertDialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
         icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
@@ -432,11 +558,25 @@ fun AddPhoneFlow() {
                 else CircularProgressIndicator()
                 Spacer(Modifier.height(16.dp))
                 Text(text, textAlign = TextAlign.Center)
+                if (detail != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(detail, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = { pairing.cancel() }) { Text(stringResource(R.string.settings_cancel)) } },
     )
+
+    /** Mit App-Sperre erst ausweisen (Fingerabdruck, Gesicht, PIN) – ein fremder Finger soll kein Gerät hinzufügen. */
+    fun add(content: PairContent) {
+        val lock = container.appLock
+        if (settings.appLock && activity != null && lock.deviceSecure()) {
+            LockPrompt.show(activity, lock, lockTitle) { ok, _ -> if (ok) pairing.answerAdd(content) }
+        } else {
+            pairing.answerAdd(content)
+        }
+    }
 
     @Composable
     fun result(text: String, retry: Boolean) = AlertDialog(
@@ -456,36 +596,52 @@ fun AddPhoneFlow() {
 
     when {
         s.reason != 0 -> result(stringResource(R.string.pair_failed, pairReasonText(s.reason)), retry = s.reason == PairingManager.UNREACHABLE)
-        step == null || step is PairingPrimary.State.Authenticating -> busy(stringResource(R.string.pair_connecting, s.code.name))
-        step is PairingPrimary.State.Confirm -> AlertDialog(
-            onDismissRequest = {},
-            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-            icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
-            title = { Text(stringResource(R.string.pair_confirm_title, step.name)) },
-            text = { Text(stringResource(R.string.pair_confirm_text)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    // Mit App-Sperre erst ausweisen (Fingerabdruck, Gesicht, PIN) – ein fremder Finger soll kein Gerät hinzufügen.
-                    val lock = container.appLock
-                    if (settings.appLock && activity != null && lock.deviceSecure()) {
-                        LockPrompt.show(activity, lock, lockTitle) { ok, _ -> if (ok) pairing.answer(true) }
-                    } else {
-                        pairing.answer(true)
-                    }
-                }) { Text(stringResource(R.string.pair_confirm_ok)) }
-            },
-            dismissButton = { TextButton(onClick = { pairing.answer(false) }) { Text(stringResource(R.string.settings_cancel)) } },
+        s.reconnecting -> busy(
+            stringResource(R.string.pair_reconnecting, Format.bytes(s.sent), Format.bytes(s.total)),
+            fraction = if (s.total > 0) s.sent.toFloat() / s.total else null,
         )
+        step == null || step is PairingPrimary.State.Authenticating -> busy(stringResource(R.string.pair_connecting, s.code.name))
+        step is PairingPrimary.State.Confirm -> AddConfirmDialog(step, onAdd = ::add, onCancel = { pairing.answerAdd(null) })
         step is PairingPrimary.State.Preparing -> busy(stringResource(R.string.pair_preparing))
         step is PairingPrimary.State.WaitingAccept -> busy(stringResource(R.string.pair_waiting_accept, Format.bytes(step.size)))
         step is PairingPrimary.State.Sending -> busy(
-            stringResource(R.string.pair_sending, Format.bytes(step.sent), Format.bytes(step.total)),
+            if (step.waitingDirect) {
+                stringResource(R.string.pair_waiting_direct)
+            } else {
+                stringResource(R.string.pair_sending, Format.bytes(step.sent), Format.bytes(step.total))
+            },
             step.sent.toFloat() / step.total.coerceAtLeast(1),
+            detail = stringResource(R.string.pair_left, Format.bytes(step.total - step.sent)).takeIf { !step.waitingDirect },
         )
         step is PairingPrimary.State.Finishing -> busy(stringResource(R.string.pair_finishing))
         step is PairingPrimary.State.Done -> result(
             stringResource(if (step.confirmed) R.string.pair_done else R.string.pair_done_unconfirmed, step.name),
             retry = false,
+        )
+        // Unterbrochen, die Daten liegen bereit: fortsetzen (derselbe Code) oder später – auch nach einem Neustart.
+        step is PairingPrimary.State.Failed && PairProtocol.Reason.resumable(step.reason) && stored?.device == s.code.deviceKey -> AlertDialog(
+            onDismissRequest = { pairing.dismiss() },
+            icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.pair_interrupted, pairReasonText(step.reason)))
+                    if (s.total > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.pair_interrupted_progress, Format.bytes(s.sent), Format.bytes(s.total)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pairing.dismiss()
+                    pairing.startAdd(s.code)
+                }) { Text(stringResource(R.string.pair_resume)) }
+            },
+            dismissButton = { TextButton(onClick = { pairing.dismiss() }) { Text(stringResource(R.string.pair_later)) } },
         )
         step is PairingPrimary.State.Failed -> result(stringResource(R.string.pair_failed, pairReasonText(step.reason)), retry = false)
     }

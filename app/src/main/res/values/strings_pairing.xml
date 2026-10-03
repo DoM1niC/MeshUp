@@ -13,7 +13,7 @@
     <!-- Setup: link to an existing account (new device) -->
     <string name="onboarding_link_account">Link to existing account</string>
     <string name="link_title">Link to account</string>
-    <string name="link_intro">This phone becomes another device of your MeshUp account – with its own key. Profile, account settings, contacts, groups and chats (photos as previews) come from your primary device.</string>
+    <string name="link_intro">This phone becomes another device of your MeshUp account – with its own key. Profile, account settings, contacts, groups and chats come from your primary device; there you choose whether full-size photos and voice messages come along too.</string>
     <string name="link_permissions">To find your primary device over Wi-Fi or Bluetooth, MeshUp needs access to nearby devices. Over the internet (mesh node) it works without.</string>
     <string name="link_start">Show code</string>
     <string name="link_scan_hint">Open MeshUp on your primary device: Settings › Linked devices › Add device – and scan this code.</string>
@@ -22,9 +22,19 @@
     <string name="link_starting">Preparing connections …</string>
     <string name="link_connected">Connected to %1$s – please confirm there</string>
     <string name="link_confirm_title">Link to account %1$s?</string>
-    <string name="link_confirm_text">%1$s will be transferred: profile, account settings, contacts, groups and chats with preview images. Full-size photos, voice messages and videos stay on the primary device for now.</string>
+    <string name="link_confirm_text">%1$s will be transferred: profile, account settings, contacts, groups and chats with preview images. Full-size photos and voice messages stay on the primary device; this device loads videos and files directly when needed.</string>
+    <string name="link_confirm_text_full">%1$s will be transferred: profile, account settings, contacts, groups and chats with full-size photos and voice messages. This device loads videos and files directly when needed.</string>
+    <string name="link_confirm_resume">Resuming: %1$s of %2$s are already here.</string>
     <string name="link_confirm_ok">Link</string>
     <string name="link_receiving">Transferring data … %1$s of %2$s</string>
+    <string name="link_left">%1$s left</string>
+    <string name="link_cancel">Cancel</string>
+    <string name="link_cancel_title">Cancel linking?</string>
+    <string name="link_cancel_text">What has been transferred is deleted on both devices. If you leave this page instead, you can resume later.</string>
+    <string name="link_keep_going">Keep going</string>
+    <string name="link_interrupted">Interrupted at %1$s of %2$s – %3$s Waiting for your primary device, it resumes there.</string>
+    <string name="link_partial">Transfer from %1$s interrupted: %2$s of %3$s are already here. Show the code again – your primary device resumes there.</string>
+    <string name="link_resume">Resume</string>
     <string name="link_staging">Setting up data …</string>
     <string name="link_done">Done! MeshUp restarts and then runs as a device of %1$s.</string>
     <string name="link_restart">Restart</string>
@@ -39,10 +49,28 @@
     <string name="pair_confirm_title">Add device %1$s?</string>
     <string name="pair_confirm_text">It becomes another device of your account and gets your profile, account settings, contacts, groups and chats. Only add it if it’s yours.</string>
     <string name="pair_confirm_ok">Add</string>
+    <string name="pair_confirm_resume">Resume</string>
+    <string name="pair_content_title">What should come along?</string>
+    <string name="pair_content_previews">Texts and preview images</string>
+    <string name="pair_content_full">Also full-size photos and voice messages</string>
+    <string name="pair_content_size">about %1$s</string>
+    <string name="pair_content_resume">Resume: %1$s of %2$s left</string>
+    <string name="pair_content_videos">Videos and files don’t come along – the new device loads them directly from this device or the sender when needed.</string>
+    <string name="pair_content_relay">Connected only via the mesh node: only texts and preview images come along. For full-size photos, put both devices on the same Wi-Fi.</string>
     <string name="pair_lock_title">Add device</string>
     <string name="pair_preparing">Preparing data …</string>
     <string name="pair_waiting_accept">Confirm on the new device (%1$s).</string>
     <string name="pair_sending">Transferring … %1$s of %2$s</string>
+    <string name="pair_left">%1$s left</string>
+    <string name="pair_waiting_direct">Now connected only via the mesh node. Full-size photos only go over Wi-Fi or Bluetooth – waiting until both devices are on the same Wi-Fi again …</string>
+    <string name="pair_reconnecting">Connection interrupted at %1$s of %2$s. Reconnecting …</string>
+    <string name="pair_interrupted">Transfer interrupted: %1$s</string>
+    <string name="pair_interrupted_progress">%1$s of %2$s are already on the new device. A new attempt resumes there – without scanning again if it still shows the same code.</string>
+    <string name="pair_resume">Resume</string>
+    <string name="pair_later">Later</string>
+    <string name="pair_stored_title">Adding %1$s was interrupted</string>
+    <string name="pair_stored_text">Pairing data (%1$s) is ready. Resuming works as long as the new device still shows its code – otherwise scan it again.</string>
+    <string name="pair_stored_discard">Discard</string>
     <string name="pair_finishing">Adding the device …</string>
     <string name="pair_done">%1$s added</string>
     <string name="pair_done_unconfirmed">%1$s added. The device didn’t confirm the last step – if it doesn’t start as part of your account, link it again there.</string>
@@ -60,6 +88,8 @@
     <string name="pair_reason_newer">The primary device has a newer app version. Update MeshUp on this device.</string>
     <string name="pair_reason_space">Not enough storage.</string>
     <string name="pair_reason_cancelled">cancelled.</string>
+    <string name="pair_reason_relay_only">Now connected only via the mesh node. Full-size photos only go over Wi-Fi or Bluetooth – put both devices on the same Wi-Fi.</string>
+    <string name="pair_reason_paused">Interrupted on the other device.</string>
     <string name="pair_reason_unreachable">The new device can’t be reached. Are both on the same Wi-Fi, is Bluetooth on, or are both online?</string>
     <string name="pair_reason_failed">unexpected error.</string>
 

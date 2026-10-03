@@ -45,8 +45,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import eu.threedns.meshup.R
+import eu.threedns.meshup.devices.PairContent
 import eu.threedns.meshup.devices.PairProtocol
 import eu.threedns.meshup.devices.PairingSecondary
 import eu.threedns.meshup.mesh.transport.BleTransport
@@ -106,7 +109,8 @@ internal fun Modifier.multiDevicePreviewToggle(): Modifier = composed {
  * Dieses Gerät mit einem bestehenden Konto verknüpfen (Mehrgeräte Phase 2): Es zeigt einen QR-Code mit seinem
  * Geräteschlüssel und einem Geheimnis; das Hauptgerät scannt ihn unter Verknüpfte Geräte → Gerät hinzufügen. Beide
  * fragen nach, dann kommen Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats; danach startet die App neu und
- * läuft als Zweitgerät des Kontos.
+ * läuft als Zweitgerät des Kontos. Reißt die Übertragung ab, bleibt der Code stehen und das Hauptgerät setzt fort; nach
+ * einem Neustart zeigt „Fortsetzen“ denselben Code (Phase 5a). Die Seite verlassen unterbricht nur, „Abbrechen“ löscht.
  */
 @Composable
 fun LinkAccountScreen() {
@@ -115,6 +119,7 @@ fun LinkAccountScreen() {
     val pairing = container.pairing
     val state by pairing.linking.collectAsStateWithLifecycle()
     val colors = MeshTheme.chat
+    var cancelAsked by remember { mutableStateOf(false) }
     val permissions = remember {
         buildList {
             addAll(BleTransport.requiredPermissions())
@@ -158,11 +163,16 @@ fun LinkAccountScreen() {
         ) {
             val current = state
             when {
-                current == null -> Intro(onStart = { launcher.launch(permissions) })
-                step is PairingSecondary.State.Receiving -> Progress(
-                    stringResource(R.string.link_receiving, Format.bytes(step.received), Format.bytes(step.total)),
-                    step.received.toFloat() / step.total.coerceAtLeast(1),
-                )
+                current == null -> Intro(partial = remember { pairing.linkPartial() }, onStart = { launcher.launch(permissions) })
+                step is PairingSecondary.State.Receiving -> {
+                    Progress(
+                        stringResource(R.string.link_receiving, Format.bytes(step.received), Format.bytes(step.total)),
+                        step.received.toFloat() / step.total.coerceAtLeast(1),
+                        detail = stringResource(R.string.link_left, Format.bytes(step.total - step.received)),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    TextButton(onClick = { cancelAsked = true }) { Text(stringResource(R.string.link_cancel)) }
+                }
                 step is PairingSecondary.State.Staging -> Progress(stringResource(R.string.link_staging), null)
                 step is PairingSecondary.State.Done -> Outcome(Icons.Outlined.CheckCircle, MaterialTheme.colorScheme.primary, stringResource(R.string.link_done, step.accountName)) {
                     Button(onClick = { pairing.restart() }, colors = ButtonDefaults.buttonColors(containerColor = colors.fab, contentColor = colors.onFab)) {
@@ -196,31 +206,76 @@ fun LinkAccountScreen() {
     }
 
     (step as? PairingSecondary.State.Confirm)?.let { confirm ->
+        val offer = confirm.offer
         AlertDialog(
             onDismissRequest = {},
             icon = { Icon(Icons.Outlined.Devices, null) },
             title = { Text(stringResource(R.string.link_confirm_title, confirm.accountName)) },
-            text = { Text(stringResource(R.string.link_confirm_text, Format.bytes(confirm.size))) },
-            confirmButton = { TextButton(onClick = { pairing.answer(true) }) { Text(stringResource(R.string.link_confirm_ok)) } },
+            text = {
+                Column {
+                    if (offer.have > 0) {
+                        Text(stringResource(R.string.link_confirm_resume, Format.bytes(offer.have), Format.bytes(offer.size)))
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Text(
+                        stringResource(
+                            if (offer.content == PairContent.FULL) R.string.link_confirm_text_full else R.string.link_confirm_text,
+                            Format.bytes(offer.size),
+                        ),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pairing.answer(true) }) {
+                    Text(stringResource(if (offer.have > 0) R.string.link_resume else R.string.link_confirm_ok))
+                }
+            },
             dismissButton = { TextButton(onClick = { pairing.answer(false) }) { Text(stringResource(R.string.settings_cancel)) } },
+        )
+    }
+    if (cancelAsked && step is PairingSecondary.State.Receiving) {
+        AlertDialog(
+            onDismissRequest = { cancelAsked = false },
+            title = { Text(stringResource(R.string.link_cancel_title)) },
+            text = { Text(stringResource(R.string.link_cancel_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    cancelAsked = false
+                    pairing.cancel()
+                }) { Text(stringResource(R.string.link_cancel), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { cancelAsked = false }) { Text(stringResource(R.string.link_keep_going)) } },
         )
     }
 }
 
 @Composable
-private fun Intro(onStart: () -> Unit) {
+private fun Intro(partial: eu.threedns.meshup.devices.PairingManager.LinkPartial?, onStart: () -> Unit) {
     val colors = MeshTheme.chat
     Icon(Icons.Outlined.Devices, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 24.dp).size(72.dp))
     Spacer(Modifier.height(24.dp))
     Text(stringResource(R.string.link_intro), textAlign = TextAlign.Center)
     Spacer(Modifier.height(16.dp))
     Text(stringResource(R.string.link_permissions), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Abgebrochene Verknüpfung (Phase 5a): Derselbe Code erscheint wieder, das Hauptgerät setzt fort.
+    if (partial != null) {
+        Spacer(Modifier.height(20.dp))
+        Text(
+            stringResource(R.string.link_partial, partial.accountName, Format.bytes(partial.have), Format.bytes(partial.size)),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
+                .padding(16.dp),
+        )
+    }
     Spacer(Modifier.height(32.dp))
     Button(
         onClick = onStart,
         colors = ButtonDefaults.buttonColors(containerColor = colors.fab, contentColor = colors.onFab),
         modifier = Modifier.fillMaxWidth(),
-    ) { Text(stringResource(R.string.link_start)) }
+    ) { Text(stringResource(if (partial != null) R.string.link_resume else R.string.link_start)) }
 }
 
 /** QR-Code mit Gerätename, darunter der Stand (wartet, verbunden …). */
@@ -249,16 +304,24 @@ private fun CodeView(uri: String, name: String, step: PairingSecondary.State?) {
             when (step) {
                 is PairingSecondary.State.Connected -> stringResource(R.string.link_connected, step.accountName)
                 is PairingSecondary.State.Confirm -> stringResource(R.string.link_connected, step.accountName)
+                // Unterbrochen: Der Code bleibt gültig – das Hauptgerät verbindet sich neu (oder scannt ihn noch einmal).
+                is PairingSecondary.State.Interrupted -> stringResource(
+                    R.string.link_interrupted,
+                    Format.bytes(step.received),
+                    Format.bytes(step.total),
+                    pairReasonText(step.reason),
+                )
                 else -> stringResource(R.string.link_waiting)
             },
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
         )
     }
 }
 
 @Composable
-private fun Progress(text: String, fraction: Float?) {
+private fun Progress(text: String, fraction: Float?, detail: String? = null) {
     Spacer(Modifier.height(48.dp))
     if (fraction != null) {
         LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
@@ -267,6 +330,10 @@ private fun Progress(text: String, fraction: Float?) {
     }
     Spacer(Modifier.height(16.dp))
     Text(text, textAlign = TextAlign.Center)
+    if (detail != null) {
+        Spacer(Modifier.height(4.dp))
+        Text(detail, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable

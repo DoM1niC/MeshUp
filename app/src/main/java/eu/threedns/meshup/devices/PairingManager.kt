@@ -9,6 +9,7 @@ import eu.threedns.meshup.AppContainer
 import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.RestartActivity
 import eu.threedns.meshup.crypto.Crypto
+import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.desktop.DesktopBridge
 import eu.threedns.meshup.mesh.MeshService
 import eu.threedns.meshup.mesh.PairingHandler
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,30 +35,45 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.io.RandomAccessFile
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.Socket
 
 /**
- * Kopplung in der App (Mehrgeräte Phase 2): verbindet die Abläufe aus [PairingSession] mit Engine, Transporten,
- * Kopplungsdatei ([PairingArchive]) und Oberfläche.
+ * Kopplung in der App (Mehrgeräte Phase 2, Fortsetzen und Auswahl Phase 5a): verbindet die Abläufe aus [PairingSession]
+ * mit Engine, Transporten, Kopplungsdatei ([PairingArchive]), Teilstand ([PairingStore]) und Oberfläche.
  *
  * - Hauptgerät ([startAdd]): Code gescannt → über WLAN (Adressen aus dem Code), den Mesh-Node (Tunnel zum
- *   Geräteschlüssel) oder Bluetooth/mDNS (verbinden von selbst) zum neuen Gerät verbinden, dann [PairingPrimary].
- * - Neues Gerät ([startLink]): Engine starten (in der Einrichtung läuft sie sonst noch nicht), Code mit frischem
- *   Geheimnis zeigen, auf das Hauptgerät warten ([PairingSecondary]); danach Neustart als Zweitgerät.
+ *   Geräteschlüssel) oder Bluetooth/mDNS (verbinden von selbst) zum neuen Gerät verbinden, dann [PairingPrimary]. Reißt
+ *   die Verbindung ab, verbindet es eine Weile von selbst neu und setzt fort; danach bleibt die Kopplungsdatei liegen
+ *   ([stored]) und „Fortsetzen“ geht auch nach einem Neustart – mit dem gespeicherten Code, ohne neuen Scan.
+ * - Neues Gerät ([startLink]): Engine starten (in der Einrichtung läuft sie sonst noch nicht), Code zeigen, auf das
+ *   Hauptgerät warten ([PairingSecondary]); danach Neustart als Zweitgerät. Mit einem Teilstand zeigt es denselben Code
+ *   wie zuvor (gleiches Geheimnis), sonst einen mit frischem Geheimnis.
  *
- * Rückfragen („hinzufügen?“, „verknüpfen?“) stellt die Oberfläche anhand von [adding] bzw. [linking] und beantwortet sie
- * mit [answer].
+ * Rückfragen („hinzufügen?“ mit Auswahl, „verknüpfen?“) stellt die Oberfläche anhand von [adding] bzw. [linking] und
+ * beantwortet sie mit [answerAdd] bzw. [answer].
  */
 class PairingManager(private val c: AppContainer) : PairingHandler {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Stand am Hauptgerät; null = keine Kopplung. */
-    data class AddState(val code: PairCode, val step: PairingPrimary.State?, val reason: Int = 0) {
+    /** Teilstand abgebrochener Kopplungen (Phase 5a) – an den Keystore dieses Geräts versiegelt. */
+    private val store = PairingStore(File(c.app.noBackupFilesDir, "pairing"), c.identityStore::encrypt, c.identityStore::decrypt)
+
+    /**
+     * Stand am Hauptgerät; null = keine Kopplung. [sent]/[total] = übertragen bis zur letzten Unterbrechung,
+     * [reconnecting] = Verbindung weg, es wird neu verbunden, um fortzusetzen.
+     */
+    data class AddState(
+        val code: PairCode,
+        val step: PairingPrimary.State?,
+        val reason: Int = 0,
+        val sent: Long = 0,
+        val total: Long = 0,
+        val reconnecting: Boolean = false,
+    ) {
         /** Verbindet noch (vor dem ersten Schritt des Ablaufs). */
-        val connecting: Boolean get() = step == null && reason == 0
+        val connecting: Boolean get() = step == null && reason == 0 && !reconnecting
     }
 
     /** Stand am neuen Gerät; [code] fehlt, solange die Engine startet. */
@@ -68,27 +85,61 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
     private val _linking = MutableStateFlow<LinkState?>(null)
     val linking: StateFlow<LinkState?> = _linking.asStateFlow()
 
+    private val _stored = MutableStateFlow<PairingStore.Outgoing?>(null)
+
+    /** Hauptgerät: Kopplungsdatei eines abgebrochenen Versuchs, der sich fortsetzen lässt (für „Fortsetzen“). */
+    val stored: StateFlow<PairingStore.Outgoing?> = _stored.asStateFlow()
+
     @Volatile
     private var session: PairingSession? = null
     private var job: Job? = null
 
+    /** Beendet (Abbrechen gedrückt oder Seite verlassen): nicht mehr neu verbinden. */
     @Volatile
-    private var question: CompletableDeferred<Boolean>? = null
+    private var stopped = false
+
+    /** Abbrechen gedrückt: Die Kopplungsdatei kommt weg, auch wenn gerade neu verbunden wird. */
+    @Volatile
+    private var aborted = false
+
+    /** Ergebnis gesehen bzw. Seite verlassen: Ein später endender Ablauf zeigt nichts mehr an. */
+    @Volatile
+    private var dismissed = false
+
+    @Volatile
+    private var question: CompletableDeferred<PairContent?>? = null
 
     /** Engine für die Kopplung gestartet (Einrichtung) – beim Verlassen wieder stoppen. */
     @Volatile
     private var startedEngine = false
 
-    private val outFile get() = File(c.app.cacheDir, "pairing/out.meshup")
-    private val inFile get() = File(c.app.cacheDir, "pairing/in.meshup")
-
-    /** Antwort auf die aktuelle Rückfrage (true = hinzufügen bzw. verknüpfen). */
-    fun answer(ok: Boolean) {
-        question?.complete(ok)
+    init {
+        scope.launch {
+            runCatching {
+                // Reste von Phase 2 (Kopplungsdateien im Cache).
+                File(c.app.cacheDir, "pairing").deleteRecursively()
+                store.cleanup()
+                val onboarded = c.settings.settings.value.onboarded
+                // Ein Zweitgerät schickt nie eine Kopplungsdatei; ein eingerichtetes Gerät braucht keinen Teilstand mehr.
+                if (!c.local.isPrimary) store.dropOutgoing()
+                if (!c.local.isPrimary || onboarded) store.dropIncoming()
+                refreshStored()
+            }.onFailure { Log.w(TAG, "Aufräumen", it) }
+        }
     }
 
-    private suspend fun ask(): Boolean {
-        val q = CompletableDeferred<Boolean>()
+    /** Antwort am neuen Gerät: verknüpfen (true) oder nicht. */
+    fun answer(ok: Boolean) {
+        question?.complete(if (ok) PairContent.PREVIEWS else null)
+    }
+
+    /** Antwort am Hauptgerät: hinzufügen mit [content] (was mitkommt); null = nicht hinzufügen. */
+    fun answerAdd(content: PairContent?) {
+        question?.complete(content)
+    }
+
+    private suspend fun ask(): PairContent? {
+        val q = CompletableDeferred<PairContent?>()
         question = q
         return try {
             q.await()
@@ -97,21 +148,38 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         }
     }
 
-    /** Laufende Kopplung abbrechen (die Gegenseite bekommt CANCEL). */
+    /** Laufende Kopplung abbrechen: Die Gegenseite bekommt CANCEL, beide Seiten löschen ihren Teil. */
     fun cancel() {
-        question?.complete(false)
-        session?.cancel()
+        aborted = true
+        stopped = true
+        question?.complete(null)
+        session?.cancel(keep = false)
     }
 
-    /** Ergebnis gesehen: Zustand vergessen; am neuen Gerät die Engine wieder stoppen, wenn sie nur dafür lief. */
+    /**
+     * Ergebnis gesehen bzw. Seite verlassen: Zustand vergessen; eine noch laufende Kopplung nur unterbrechen (der Teil
+     * bleibt für einen neuen Versuch). Am neuen Gerät die Engine wieder stoppen, wenn sie nur dafür lief.
+     */
     fun dismiss() {
-        cancel()
+        stopped = true
+        dismissed = true
+        question?.complete(null)
+        session?.cancel(keep = true)
         _adding.value = null
         _linking.value = null
         if (startedEngine && !c.settings.settings.value.onboarded) {
             startedEngine = false
             c.engine.stop()
         }
+    }
+
+    /** Stand eines laufenden Ablaufs zeigen – nicht mehr, wenn die Seite schon verlassen ist ([dismiss]). */
+    private fun showAdd(state: AddState) {
+        if (!dismissed) _adding.value = state
+    }
+
+    private fun showLink(state: LinkState) {
+        if (!dismissed) _linking.value = state
     }
 
     override fun onPairFrame(peerKey: String, type: Int, body: ByteArray) {
@@ -127,6 +195,9 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
 
         override fun sendData(offset: Long, bytes: ByteArray, length: Int) =
             c.engine.sendPairFrame(peer, FrameType.PAIR_DATA, PairProtocol.dataFrame(offset, bytes, length))
+
+        // Über einen Tunnel des Mesh-Nodes nur Texte und Vorschaubilder (Entscheidung 8).
+        override val direct: Boolean get() = c.engine.transportTo(peer)?.nearby == true
     }
 
     /** Verbindung zu [peer] weg (länger als ein Wechsel des Transports dauert): der Ablauf bricht ab. */
@@ -142,62 +213,158 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
 
     // ---------------------------------------------------------------- Hauptgerät
 
-    /** Gerät aus dem gescannten Code hinzufügen. */
+    /** Gerät aus dem gescannten (oder gespeicherten) Code hinzufügen. */
     fun startAdd(code: PairCode) {
         if (job?.isActive == true) return
+        stopped = false
+        aborted = false
+        dismissed = false
         _adding.value = AddState(code, null)
         job = scope.launch {
             val reason = runCatching { runAdd(code) }.getOrElse {
                 Log.e(TAG, "Kopplung fehlgeschlagen", it)
                 PairProtocol.Reason.FAILED
             }
-            if (reason != null) _adding.value = AddState(code, null, reason)
+            if (reason != null) showAdd(AddState(code, null, reason))
             session = null
-            outFile.delete()
+            refreshStored()
         }
     }
 
-    /** null = der Ablauf lief (Ergebnis in [adding]), sonst Grund, warum er gar nicht erst begann. */
+    /** Abgebrochene Kopplung mit dem gespeicherten Code fortsetzen (nach einem Neustart, ohne neuen Scan). */
+    fun resumeStored() {
+        val code = _stored.value?.code() ?: return
+        startAdd(code)
+    }
+
+    /** Gespeicherte Kopplungsdatei verwerfen. */
+    fun discardStored() {
+        if (job?.isActive == true) return
+        store.dropOutgoing()
+        refreshStored()
+    }
+
+    private fun refreshStored() {
+        _stored.value = if (c.local.isPrimary) store.outgoing()?.takeIf { it.account == c.local.accountId && !c.deviceLists.isOwnDevice(it.device) } else null
+    }
+
+    /**
+     * null = der Ablauf lief (Ergebnis in [adding]), sonst Grund, warum er gar nicht erst begann. Reißt die Verbindung
+     * während der Übertragung ab, wird bis zu [RECONNECT_MS] lang neu verbunden und fortgesetzt – ohne erneute
+     * Rückfrage, die gilt für diesen Lauf.
+     */
     private suspend fun runAdd(code: PairCode): Int? {
         val lists = c.deviceLists
         val local = c.local
         if (!c.settings.settings.value.multiDevicePreview) return PairProtocol.Reason.FAILED
         if (!local.isPrimary) return PairProtocol.Reason.NOT_PRIMARY
         lists.refusal(code.deviceKey, code.kind, null)?.let { return it }
-        val current = lists.own ?: return PairProtocol.Reason.FAILED
-        if (!connect(code)) return UNREACHABLE
-        val primary = PairingPrimary(
-            code = code,
-            link = link(code.deviceKey),
-            account = local.accountKey,
-            primary = local.device.publicKey,
-            accountName = c.settings.profile.value.name,
-            currentList = current.signed,
-            appVersion = BuildConfig.VERSION_NAME,
-            hooks = object : PairingPrimary.Hooks {
-                override suspend fun precheck(kind: Int, proof: ByteArray) = lists.refusal(code.deviceKey, kind, proof)
-                override suspend fun confirm(name: String, kind: Int) = ask()
-                override suspend fun prepare(): PairArchive {
-                    val names = c.ownDeviceNotes.names() + (local.deviceId to (c.ownDeviceNotes.names()[local.deviceId] ?: deviceName()))
-                    PairingArchive.export(c, code.device, outFile, names)
-                    return FileArchive(outFile)
+        var answered: PairContent? = null
+        var sent = 0L
+        var total = 0L
+        var lastFailureAt = -1L
+        var reconnectUntil = 0L
+        while (true) {
+            val current = lists.own ?: return PairProtocol.Reason.FAILED
+            if (!connect(code)) {
+                if (answered == null) return if (stopped) PairProtocol.Reason.CANCELLED else UNREACHABLE
+                if (stopped || System.currentTimeMillis() > reconnectUntil) {
+                    // Abbrechen beim Wiederverbinden löscht die Datei; sonst bleibt sie für „Fortsetzen“.
+                    if (aborted) store.dropOutgoing()
+                    val reason = if (aborted) PairProtocol.Reason.CANCELLED else PairProtocol.Reason.DISCONNECTED
+                    showAdd(AddState(code, PairingPrimary.State.Failed(reason, false), sent = sent, total = total))
+                    return null
                 }
-                override suspend fun sign(kind: Int, proof: ByteArray) = lists.addDevice(code.deviceKey, kind, proof)
-            },
-        )
-        session = primary
-        val states = scope.launch { primary.state.collect { _adding.value = AddState(code, it) } }
-        val watch = watchLink(primary) { code.deviceKey }
-        val result = primary.run()
-        watch.cancel()
-        states.cancel()
-        _adding.value = AddState(code, result)
-        if (result is PairingPrimary.State.Done) {
-            c.ownDeviceNotes.setName(code.deviceKey, result.name)
-            Log.i(TAG, "Gerät ${result.name} gekoppelt (${if (result.confirmed) "bestätigt" else "ohne Bestätigung"})")
+                continue
+            }
+            val primary = PairingPrimary(
+                code = code,
+                link = link(code.deviceKey),
+                account = local.accountKey,
+                primary = local.device.publicKey,
+                accountName = c.settings.profile.value.name,
+                currentList = current.signed,
+                appVersion = BuildConfig.VERSION_NAME,
+                hooks = object : PairingPrimary.Hooks {
+                    override suspend fun precheck(kind: Int, proof: ByteArray) = lists.refusal(code.deviceKey, kind, proof)
+
+                    override suspend fun stored(): PairArchive? =
+                        store.outgoing()?.takeIf { it.device == code.deviceKey && it.account == local.accountId }?.let { store.archive(it) }
+
+                    override suspend fun estimate(): PairSizes =
+                        runCatching { PairingArchive.estimate(c) }.onFailure { Log.w(TAG, "Größe nicht geschätzt", it) }.getOrDefault(PairSizes(0, 0))
+
+                    override suspend fun confirm(name: String, kind: Int, request: PairRequest): PairContent? {
+                        // Neu verbunden: Die Antwort gilt für diesen Lauf – weiter mit der Datei, die schon unterwegs war.
+                        answered?.let { return request.resume?.content ?: it }
+                        return ask().also { answered = it }
+                    }
+
+                    override suspend fun prepare(content: PairContent): PairArchive {
+                        store.dropOutgoing()
+                        val names = c.ownDeviceNotes.names() + (local.deviceId to (c.ownDeviceNotes.names()[local.deviceId] ?: deviceName()))
+                        // Was danach am Hauptgerät geschieht, holt der Abgleich ab diesem Zeitpunkt (Phase 5b) – lieber etwas früher.
+                        val createdAt = System.currentTimeMillis()
+                        PairingArchive.export(c, code.device, store.outFile, names, content)
+                        val meta = store.describeOutgoing(code, local.accountId, createdAt, content, Crypto.randomBytes(PairProtocol.SNAPSHOT_SIZE))
+                        store.saveOutgoing(meta)
+                        Log.i(TAG, "Kopplungsdatei ${meta.size} Byte (${content.name}) für ${code.deviceKey.take(8)}")
+                        return store.archive(meta)
+                    }
+
+                    override suspend fun sign(kind: Int, proof: ByteArray) = lists.addDevice(code.deviceKey, kind, proof)
+
+                    override fun release(archive: PairArchive, keep: Boolean) {
+                        archive.close()
+                        if (!keep) store.dropOutgoing()
+                    }
+
+                    override fun progress(sent: Long, total: Long) {
+                        if (sent > 0 && sent / PROGRESS_LOG_STEP != (sent - 1) / PROGRESS_LOG_STEP || sent == total) Log.i(TAG, "Übertragen: $sent von $total")
+                    }
+                },
+            )
+            session = primary
+            val states = scope.launch {
+                primary.state.collect { step ->
+                    if (step is PairingPrimary.State.Sending) {
+                        sent = step.sent
+                        total = step.total
+                    }
+                    // Neu verbunden: Anmelden und die schon beantwortete Rückfrage zeigt die Oberfläche als „verbinde neu“.
+                    val again = answered != null && (step is PairingPrimary.State.Authenticating || step is PairingPrimary.State.Confirm)
+                    showAdd(AddState(code, step, sent = sent, total = total, reconnecting = again))
+                }
+            }
+            val watch = watchLink(primary) { code.deviceKey }
+            val result = primary.run()
+            watch.cancel()
+            states.cancelAndJoin()
+            session = null
+            if (result is PairingPrimary.State.Failed && reconnects(result.reason) && answered != null && !stopped) {
+                // Fortschritt seit dem letzten Abbruch: neue Frist zum Wiederverbinden.
+                if (sent > lastFailureAt) reconnectUntil = System.currentTimeMillis() + RECONNECT_MS
+                lastFailureAt = sent
+                if (System.currentTimeMillis() < reconnectUntil) {
+                    Log.i(TAG, "Verbindung weg bei $sent von $total – verbinde neu")
+                    showAdd(AddState(code, result, sent = sent, total = total, reconnecting = true))
+                    delay(RECONNECT_PAUSE_MS)
+                    continue
+                }
+            }
+            // Abgebrochen, bevor der Ablauf die Datei in der Hand hatte (etwa beim Anmelden): trotzdem weg.
+            if (aborted) store.dropOutgoing()
+            showAdd(AddState(code, result, sent = sent, total = total))
+            if (result is PairingPrimary.State.Done) {
+                c.ownDeviceNotes.setName(code.deviceKey, result.name)
+                Log.i(TAG, "Gerät ${result.name} gekoppelt (${if (result.confirmed) "bestätigt" else "ohne Bestätigung"})")
+            }
+            return null
         }
-        return null
     }
+
+    /** Nach diesen Gründen verbindet das Hauptgerät von selbst neu (die Gegenseite wartet mit demselben Code). */
+    private fun reconnects(reason: Int) = reason == PairProtocol.Reason.DISCONNECTED || reason == PairProtocol.Reason.TIMEOUT
 
     /**
      * Zum neuen Gerät verbinden: alle WLAN-Adressen aus dem Code gleichzeitig, dazu wiederholt ein Tunnel über die
@@ -214,7 +381,9 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
                 delay(RELAY_RETRY_MS)
             }
         }
-        val ok = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { c.engine.peers.first { peers -> peers.any { it.key == key } } } != null
+        val ok = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
+            while (!stopped && c.engine.peers.value.none { it.key == key }) delay(CONNECT_POLL_MS)
+        } != null && !stopped
         attempts.cancel()
         return ok
     }
@@ -235,31 +404,46 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
 
     // ---------------------------------------------------------------- Neues Gerät
 
-    /** Code zeigen und auf das Hauptgerät warten. Jeder Start bringt ein frisches Geheimnis. */
+    /** Teilstand einer abgebrochenen Verknüpfung (für die Einrichtung: „unterbrochen – fortsetzen“). */
+    fun linkPartial(): LinkPartial? {
+        if (!c.local.isPrimary || c.settings.settings.value.onboarded) return null
+        val meta = store.incoming() ?: return null
+        return LinkPartial(meta.accountName, store.have(meta), meta.size)
+    }
+
+    /** Was von einer abgebrochenen Verknüpfung schon da ist: [have] von [size] Byte vom Konto [accountName]. */
+    data class LinkPartial(val accountName: String, val have: Long, val size: Long)
+
+    /** Code zeigen und auf das Hauptgerät warten. Mit Teilstand derselbe Code wie zuvor, sonst ein frisches Geheimnis. */
     fun startLink() {
         if (job?.isActive == true) return
+        stopped = false
+        aborted = false
+        dismissed = false
         _linking.value = LinkState(null, PairingSecondary.State.Waiting)
         job = scope.launch {
             runCatching { runLink() }.onFailure {
                 Log.e(TAG, "Verknüpfen fehlgeschlagen", it)
-                _linking.value = LinkState(_linking.value?.code, PairingSecondary.State.Failed(PairProtocol.Reason.FAILED, false))
+                showLink(LinkState(_linking.value?.code, PairingSecondary.State.Failed(PairProtocol.Reason.FAILED, false)))
             }
             session = null
-            inFile.delete()
         }
     }
 
     private suspend fun runLink() {
         val local = c.local
         if (!local.isPrimary || c.settings.settings.value.onboarded) {
-            _linking.value = LinkState(null, PairingSecondary.State.Failed(PairProtocol.Reason.FAILED, false))
+            showLink(LinkState(null, PairingSecondary.State.Failed(PairProtocol.Reason.FAILED, false)))
             return
         }
         if (!c.engine.running) {
             c.engine.start()
             startedEngine = true
         }
-        val code = PairCode(local.device.publicKey, Crypto.randomBytes(PairCode.SECRET_SIZE), addresses(awaitPort()), deviceName(), ownKind())
+        // Teilstand da: dasselbe Geheimnis – ein Hauptgerät mit dem alten Code verbindet sich ohne neuen Scan wieder.
+        val secret = store.incoming()?.secret?.let { runCatching { it.hexToBytes() }.getOrNull() }?.takeIf { it.size == PairCode.SECRET_SIZE }
+            ?: Crypto.randomBytes(PairCode.SECRET_SIZE)
+        val code = PairCode(local.device.publicKey, secret, addresses(awaitPort()), deviceName(), ownKind())
         if (c.app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) Log.i(TAG, "Kopplungscode: ${code.toUri()}")
         val secondary = PairingSecondary(
             code = code,
@@ -267,25 +451,42 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
             linkTo = { link(it) },
             appVersion = BuildConfig.VERSION_NAME,
             hooks = object : PairingSecondary.Hooks {
-                override suspend fun confirm(accountName: String, account: String, size: Long) = ask()
+                override fun partial(account: String, primary: String) = store.partial(account, primary)
+
+                override suspend fun confirm(accountName: String, account: String, offer: PairOffer) = ask() != null
+
                 override fun checkSpace(size: Long): Int? =
                     if (c.app.dataDir.usableSpace < size * 3 + SPACE_RESERVE) PairProtocol.Reason.NO_SPACE else null
-                override fun openSink(): PairSink = FileSink(inFile)
-                override suspend fun stage(account: String) = PairingArchive.stage(c, inFile, account).also { inFile.delete() }
-                override suspend fun finalize(list: VerifiedDeviceList) = PairingArchive.finalize(c, list)
-                override fun discard() {
-                    inFile.delete()
+
+                override fun openSink(account: String, primary: String, accountName: String, offer: PairOffer): PairSink =
+                    store.openSink(account, primary, accountName, offer, code.secret).also {
+                        if (it.start > 0) Log.i(TAG, "Setze fort bei ${it.start} von ${offer.size}")
+                    }
+
+                // Die Datei bleibt bis zur Freigabe: Fehlt danach nur die Liste, setzt ein neuer Versuch am Ende fort.
+                override suspend fun stage(account: String) = PairingArchive.stage(c, store.inFile, account)
+
+                override suspend fun finalize(list: VerifiedDeviceList) = PairingArchive.finalize(c, list).also { if (it == null) store.dropIncoming() }
+
+                override fun discard(keep: Boolean) {
                     PairingArchive.discard(c.app)
+                    if (!keep) store.dropIncoming()
+                }
+
+                override fun progress(received: Long, total: Long) {
+                    if (received > 0 && received / PROGRESS_LOG_STEP != (received - 1) / PROGRESS_LOG_STEP || received == total) {
+                        Log.i(TAG, "Empfangen: $received von $total")
+                    }
                 }
             },
         )
         session = secondary
-        val states = scope.launch { secondary.state.collect { _linking.value = LinkState(code, it) } }
+        val states = scope.launch { secondary.state.collect { showLink(LinkState(code, it)) } }
         val watch = watchLink(secondary) { secondary.peer }
         val result = secondary.run()
         watch.cancel()
-        states.cancel()
-        _linking.value = LinkState(code, result)
+        states.cancelAndJoin()
+        showLink(LinkState(code, result))
     }
 
     /** Fertig gekoppelt: neu starten – der nächste Start übernimmt Konto und Geräteschlüssel. */
@@ -358,38 +559,22 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         RestartActivity.restart(c.app)
     }
 
-    /** Kopplungsdatei zum Senden, Stück für Stück gelesen. */
-    private class FileArchive(file: File) : PairArchive {
-        private val raf = RandomAccessFile(file, "r")
-        override val size: Long = raf.length()
-
-        override fun read(offset: Long, buffer: ByteArray): Int {
-            raf.seek(offset)
-            return raf.read(buffer, 0, minOf(buffer.size.toLong(), size - offset).toInt())
-        }
-
-        override fun close() = raf.close()
-    }
-
-    private class FileSink(file: File) : PairSink {
-        private val out = file.apply { parentFile?.mkdirs() }.outputStream().buffered(SINK_BUFFER)
-
-        override fun write(bytes: ByteArray, offset: Int, length: Int) = out.write(bytes, offset, length)
-
-        override fun close() = out.close()
-    }
-
     companion object {
         private const val TAG = "Pairing"
 
         /** Eigener Grund: das neue Gerät war über keinen Weg erreichbar. */
         const val UNREACHABLE = 50
         private const val CONNECT_TIMEOUT_MS = 60_000L
+        private const val CONNECT_POLL_MS = 250L
         private const val DIAL_TIMEOUT_MS = 5_000
         private const val RELAY_RETRY_MS = 5_000L
         private const val LINK_GRACE_MS = 8_000L
         private const val LEAVE_TIMEOUT_MS = 12_000L
         private const val SPACE_RESERVE = 64L * 1024 * 1024
-        private const val SINK_BUFFER = 256 * 1024
+
+        /** So lange verbindet das Hauptgerät nach einem Abbruch von selbst neu (je Fortschritt neu). */
+        private const val RECONNECT_MS = 3 * 60_000L
+        private const val RECONNECT_PAUSE_MS = 2_000L
+        private const val PROGRESS_LOG_STEP = 4L * 1024 * 1024
     }
 }

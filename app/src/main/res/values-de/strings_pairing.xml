@@ -13,7 +13,7 @@
     <!-- Einrichtung: mit bestehendem Konto verknüpfen (neues Gerät) -->
     <string name="onboarding_link_account">Mit bestehendem Konto verknüpfen</string>
     <string name="link_title">Mit Konto verknüpfen</string>
-    <string name="link_intro">Dieses Handy wird ein weiteres Gerät deines MeshUp-Kontos – mit eigenem Schlüssel. Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats (Fotos als Vorschau) kommen von deinem Hauptgerät.</string>
+    <string name="link_intro">Dieses Handy wird ein weiteres Gerät deines MeshUp-Kontos – mit eigenem Schlüssel. Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats kommen von deinem Hauptgerät; dort wählst du, ob auch Fotos und Sprachnachrichten in voller Größe mitkommen.</string>
     <string name="link_permissions">Damit es dein Hauptgerät über WLAN oder Bluetooth findet, braucht MeshUp Zugriff auf Geräte in der Nähe. Über das Internet (Mesh-Node) klappt es auch ohne.</string>
     <string name="link_start">Code anzeigen</string>
     <string name="link_scan_hint">Öffne MeshUp auf deinem Hauptgerät: Einstellungen › Verknüpfte Geräte › Gerät hinzufügen – und scanne diesen Code.</string>
@@ -22,9 +22,19 @@
     <string name="link_starting">Verbindungen werden vorbereitet …</string>
     <string name="link_connected">Verbunden mit %1$s – bitte dort bestätigen</string>
     <string name="link_confirm_title">Mit Konto %1$s verknüpfen?</string>
-    <string name="link_confirm_text">Übertragen werden %1$s: Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats mit Vorschaubildern. Fotos in voller Größe, Sprachnachrichten und Videos bleiben vorerst auf dem Hauptgerät.</string>
+    <string name="link_confirm_text">Übertragen werden %1$s: Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats mit Vorschaubildern. Fotos in voller Größe und Sprachnachrichten bleiben auf dem Hauptgerät; Videos und Dateien lädt dieses Gerät bei Bedarf direkt.</string>
+    <string name="link_confirm_text_full">Übertragen werden %1$s: Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats mit Fotos und Sprachnachrichten in voller Größe. Videos und Dateien lädt dieses Gerät bei Bedarf direkt.</string>
+    <string name="link_confirm_resume">Fortsetzen: %1$s von %2$s sind schon da.</string>
     <string name="link_confirm_ok">Verknüpfen</string>
     <string name="link_receiving">Daten werden übertragen … %1$s von %2$s</string>
+    <string name="link_left">noch %1$s</string>
+    <string name="link_cancel">Abbrechen</string>
+    <string name="link_cancel_title">Verknüpfen abbrechen?</string>
+    <string name="link_cancel_text">Was schon übertragen ist, wird auf beiden Geräten gelöscht. Verlässt du die Seite stattdessen, lässt sich später fortsetzen.</string>
+    <string name="link_keep_going">Weiter übertragen</string>
+    <string name="link_interrupted">Unterbrochen bei %1$s von %2$s – %3$s Warte auf dein Hauptgerät, es setzt dort fort.</string>
+    <string name="link_partial">Übertragung von %1$s unterbrochen: %2$s von %3$s sind schon da. Zeig den Code wieder – dein Hauptgerät setzt dort fort.</string>
+    <string name="link_resume">Fortsetzen</string>
     <string name="link_staging">Daten werden eingerichtet …</string>
     <string name="link_done">Fertig! MeshUp startet neu und läuft dann als Gerät von %1$s.</string>
     <string name="link_restart">Neu starten</string>
@@ -39,10 +49,28 @@
     <string name="pair_confirm_title">Gerät %1$s hinzufügen?</string>
     <string name="pair_confirm_text">Es wird ein weiteres Gerät deines Kontos und bekommt Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats. Füge es nur hinzu, wenn es dir gehört.</string>
     <string name="pair_confirm_ok">Hinzufügen</string>
+    <string name="pair_confirm_resume">Fortsetzen</string>
+    <string name="pair_content_title">Was soll mitkommen?</string>
+    <string name="pair_content_previews">Texte und Vorschaubilder</string>
+    <string name="pair_content_full">Auch Fotos und Sprachnachrichten in voller Größe</string>
+    <string name="pair_content_size">ca. %1$s</string>
+    <string name="pair_content_resume">Fortsetzen: noch %1$s von %2$s</string>
+    <string name="pair_content_videos">Videos und Dateien kommen nicht mit – das neue Gerät lädt sie bei Bedarf direkt von diesem Gerät oder vom Absender.</string>
+    <string name="pair_content_relay">Nur über den Mesh-Node verbunden: Es kommen nur Texte und Vorschaubilder. Für Fotos in voller Größe beide Geräte ins selbe WLAN bringen.</string>
     <string name="pair_lock_title">Gerät hinzufügen</string>
     <string name="pair_preparing">Daten werden vorbereitet …</string>
     <string name="pair_waiting_accept">Bestätige auf dem neuen Gerät (%1$s).</string>
     <string name="pair_sending">Übertrage … %1$s von %2$s</string>
+    <string name="pair_left">noch %1$s</string>
+    <string name="pair_waiting_direct">Nur noch über den Mesh-Node verbunden. Fotos in voller Größe gehen nur über WLAN oder Bluetooth – warte, bis beide Geräte wieder im selben WLAN sind …</string>
+    <string name="pair_reconnecting">Verbindung unterbrochen bei %1$s von %2$s. Verbinde neu …</string>
+    <string name="pair_interrupted">Übertragung unterbrochen: %1$s</string>
+    <string name="pair_interrupted_progress">%1$s von %2$s sind schon auf dem neuen Gerät. Ein neuer Versuch setzt dort fort – zeigt es noch denselben Code, auch ohne neuen Scan.</string>
+    <string name="pair_resume">Fortsetzen</string>
+    <string name="pair_later">Später</string>
+    <string name="pair_stored_title">Hinzufügen von %1$s unterbrochen</string>
+    <string name="pair_stored_text">Kopplungsdaten (%1$s) liegen bereit. Fortsetzen klappt, solange das neue Gerät noch seinen Code zeigt – sonst ihn neu scannen.</string>
+    <string name="pair_stored_discard">Verwerfen</string>
     <string name="pair_finishing">Gerät wird eingetragen …</string>
     <string name="pair_done">%1$s hinzugefügt</string>
     <string name="pair_done_unconfirmed">%1$s hinzugefügt. Das Gerät hat den Abschluss nicht bestätigt – startet es nicht als Teil deines Kontos, dort erneut verknüpfen.</string>
@@ -60,6 +88,8 @@
     <string name="pair_reason_newer">Das Hauptgerät hat eine neuere App-Version. Aktualisiere MeshUp auf diesem Gerät.</string>
     <string name="pair_reason_space">Nicht genug Speicherplatz.</string>
     <string name="pair_reason_cancelled">abgebrochen.</string>
+    <string name="pair_reason_relay_only">Nur noch über den Mesh-Node verbunden. Fotos in voller Größe gehen nur über WLAN oder Bluetooth – bring beide Geräte ins selbe WLAN.</string>
+    <string name="pair_reason_paused">Am anderen Gerät unterbrochen.</string>
     <string name="pair_reason_unreachable">Das neue Gerät ist nicht erreichbar. Sind beide im selben WLAN, ist Bluetooth an oder sind beide mit dem Internet verbunden?</string>
     <string name="pair_reason_failed">unerwarteter Fehler.</string>
 
