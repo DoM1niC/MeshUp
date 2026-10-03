@@ -2,7 +2,8 @@
 
 /**
  * Weckruf ans Handy über seine Push-Adresse (UnifiedPush, etwa ntfy mit
- * push-gateway.messenger.3dns.eu). Im Modus „Push statt Dauer-Dienst“ schläft MeshUp auf dem Handy
+ * push-gateway.messenger.3dns.eu, oder Firebase Cloud Messaging über den Mesh-Node:
+ * https://mesh-node1.3xd.eu/fcm/<token>). Im Modus „Push statt Dauer-Dienst“ schläft MeshUp auf dem Handy
  * im Hintergrund; nach einem Weckruf startet es kurz und verbindet sich von selbst mit dem Computer
  * (und bleibt wach, solange er verbunden ist). Format wie PushManager.post in der App: POST mit
  * „wake“, ohne Inhalt, den der Push-Server lesen könnte. Die Adresse kommt verschlüsselt im Hello.

@@ -17,6 +17,34 @@ test('Push-Adresse: nur https mit richtigem Hostnamen', () => {
   assert.equal(validEndpoint(`https://push.example.org/${'x'.repeat(600)}`), null);
 });
 
+// FCM über den Mesh-Node (relay/src/fcm.js): Token mit Doppelpunkt, Base64url-Zeichen.
+const FCM_ADDRESS = `https://mesh-node1.3xd.eu/fcm/dXk3c1RfTgS:APA91b${'Gx-_7'.repeat(28)}`;
+
+test('Push-Adresse über FCM (Mesh-Node) gilt wie jede https-Adresse', () => {
+  assert.equal(validEndpoint(FCM_ADDRESS), FCM_ADDRESS);
+  assert.equal(validEndpoint('http://mesh-node1.3xd.eu/fcm/abc'), null, 'nur https');
+});
+
+test('Weckruf an die FCM-Adresse: derselbe POST wie an ntfy', async () => {
+  const calls = [];
+  const waker = new PhoneWaker({
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      return { status: 200 };
+    },
+  });
+  assert.equal(await waker.wake(FCM_ADDRESS), true);
+  assert.equal(calls[0].url, FCM_ADDRESS);
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.Urgency, 'high', 'der Node macht daraus android.priority HIGH');
+  assert.equal(calls[0].init.headers.TTL, '60');
+  // 410 (Token abgemeldet) bzw. 503 (Node ohne Dienstkonto): fehlgeschlagen, ohne Ausnahme.
+  for (const status of [410, 503]) {
+    const w = new PhoneWaker({ fetch: async () => ({ status }) });
+    assert.equal(await w.wake(FCM_ADDRESS), false);
+  }
+});
+
 test('Weckruf wie in der App: POST „wake“, dringend, kurze Lebensdauer', async () => {
   const calls = [];
   const waker = new PhoneWaker({
