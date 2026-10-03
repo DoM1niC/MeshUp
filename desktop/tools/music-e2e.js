@@ -444,7 +444,7 @@ async function run(page, { shots, files, saveDir, openLog, audio }) {
   const later = await musicState(page, 'later');
   check('Noch nicht auf dem Handy: „Aufs Handy laden“', later.details.includes('noch nicht geladen') && later.actions.includes('Aufs Handy laden'), `„${later.details}“`);
   const quoteText = await page.eval(`replyText(S.msgs.find((m) => m.id === 'mp3'))`);
-  check('Zitat einer Tondatei: „🎵 Titel“', quoteText === '🎵 Sommerwind', `„${quoteText}“`);
+  check('Zitat einer Tondatei: „🎵 Titel – Interpret“', quoteText === '🎵 Sommerwind – Die Testband', `„${quoteText}“`);
   await page.shot(shots, 'musik-chat-hell');
 
   // ---------------------------------------------------------------- Abspielen, spulen, Geschwindigkeit
