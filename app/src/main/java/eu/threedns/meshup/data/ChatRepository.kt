@@ -292,7 +292,10 @@ class ChatRepository(
         )
     }
 
-    /** Foto senden; [viewOnce] = „Einmal ansehen“ (ohne Bildunterschrift, nie im Album, ohne Kameradaten). */
+    /**
+     * Foto senden; [viewOnce] = „Einmal ansehen“ (ohne Bildunterschrift, nie im Album, ohne Kameradaten).
+     * Scheitert schon das Vorbereiten, bleibt es als fehlgeschlagene Nachricht stehen ([keepUnsent]).
+     */
     suspend fun sendImage(
         conversationId: String,
         uri: Uri,
@@ -302,6 +305,32 @@ class ChatRepository(
         album: AlbumInfo? = null,
         timestamp: Long? = null,
         viewOnce: Boolean = false,
+        messageId: String? = null,
+    ): String? {
+        val id = messageId ?: UUID.randomUUID().toString()
+        return try {
+            sendImageNow(conversationId, uri, caption, replyTo, quality, album, timestamp, viewOnce, id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val text = caption?.trim()?.ifBlank { null }?.take(MAX_TEXT)?.takeIf { !viewOnce }
+            keepUnsent(id, conversationId, MessageKind.IMAGE, text, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, null, e) { m ->
+                sendImage(conversationId, uri, caption, m.replyToId, quality, album, m.timestamp, viewOnce, m.id)
+            }
+            throw e
+        }
+    }
+
+    private suspend fun sendImageNow(
+        conversationId: String,
+        uri: Uri,
+        caption: String?,
+        replyTo: String?,
+        quality: MediaQuality,
+        album: AlbumInfo?,
+        timestamp: Long?,
+        viewOnce: Boolean,
+        id: String,
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
         // Als Pseudonym keine Kameradaten mitschicken — sie könnten das Gerät verraten. Bei „Einmal
@@ -331,7 +360,7 @@ class ChatRepository(
             width = image.width,
             height = image.height,
         )
-        return sendMessage(conversationId, MessageKind.IMAGE, text, attachment, replyTo, Extras(album = albumInfo, timestamp = timestamp, viewOnce = viewOnce))
+        return sendMessage(conversationId, MessageKind.IMAGE, text, attachment, replyTo, Extras(album = albumInfo, timestamp = timestamp, viewOnce = viewOnce, id = id))
     }
 
     /**
@@ -375,12 +404,38 @@ class ChatRepository(
         album: AlbumInfo? = null,
         timestamp: Long? = null,
         viewOnce: Boolean = false,
+        messageId: String? = null,
         onProgress: (Float) -> Unit = {},
+    ): String? {
+        val id = messageId ?: UUID.randomUUID().toString()
+        return try {
+            sendFileNow(conversationId, uri, caption, replyTo, nameOverride, mimeOverride, album, timestamp, viewOnce, id, onProgress)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, mimeOverride, e) { m ->
+                sendFile(conversationId, uri, caption, m.replyToId, nameOverride, mimeOverride, album, m.timestamp, viewOnce, m.id)
+            }
+            throw e
+        }
+    }
+
+    private suspend fun sendFileNow(
+        conversationId: String,
+        uri: Uri,
+        caption: String?,
+        replyTo: String?,
+        nameOverride: String?,
+        mimeOverride: String?,
+        album: AlbumInfo?,
+        timestamp: Long?,
+        viewOnce: Boolean,
+        id: String,
+        onProgress: (Float) -> Unit,
     ): String? {
         val conv = conversations.get(conversationId) ?: return null
         if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
         requireBroadcastTargets(conv)
-        val id = UUID.randomUUID().toString()
         val mime = mimeOverride ?: compressor.mimeOf(uri)
         val name = FileTransfers.sanitizeName(friendlyName(nameOverride ?: compressor.nameOf(uri), mime))
         val size = compressor.sizeOf(uri)
@@ -437,13 +492,39 @@ class ChatRepository(
         album: AlbumInfo? = null,
         timestamp: Long? = null,
         viewOnce: Boolean = false,
+        messageId: String? = null,
         onProgress: (String, Float) -> Unit = { _, _ -> },
+    ): String? {
+        val id = messageId ?: UUID.randomUUID().toString()
+        return try {
+            sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, onProgress)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            keepUnsent(id, conversationId, MessageKind.FILE, caption?.trim()?.ifBlank { null }?.takeIf { !viewOnce }, replyTo, album.takeIf { !viewOnce }, timestamp, viewOnce, uri, "video/*", e) { m ->
+                sendVideo(conversationId, uri, quality, caption, m.replyToId, album, m.timestamp, viewOnce, m.id)
+            }
+            throw e
+        }
+    }
+
+    private suspend fun sendVideoNow(
+        conversationId: String,
+        uri: Uri,
+        quality: MediaQuality,
+        caption: String?,
+        replyTo: String?,
+        album: AlbumInfo?,
+        timestamp: Long?,
+        viewOnce: Boolean,
+        id: String,
+        onProgress: (String, Float) -> Unit,
     ): String? {
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) }
         val plan = info?.let { VideoPresets.plan(it, quality) }
         val preparing = Strings.get(R.string.data_progress_preparing)
         if (info == null || plan == null || !plan.transcode) {
-            return sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp, viewOnce = viewOnce) { onProgress(preparing, it) }
+            return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id) { onProgress(preparing, it) }
         }
         val compressing = Strings.get(R.string.data_progress_compressing_video)
         val compressed = try {
@@ -460,22 +541,14 @@ class ChatRepository(
                 // Das Gerät kann das Format weder per Hardware noch per Software umkodieren: Original senden.
                 android.util.Log.w("ChatRepository", "Komprimieren fehlgeschlagen, sende Original", e)
                 val original = Strings.get(R.string.data_progress_compress_failed)
-                return sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp, viewOnce = viewOnce) { onProgress(original, it) }
+                return sendFileNow(conversationId, uri, caption, replyTo, null, null, album, timestamp, viewOnce, id) { onProgress(original, it) }
             }
         }
         try {
             val base = friendlyName(compressor.nameOf(uri), "video/mp4").substringBeforeLast('.')
-            return sendFile(
-                conversationId,
-                Uri.fromFile(compressed),
-                caption,
-                replyTo,
-                nameOverride = "$base.mp4",
-                mimeOverride = "video/mp4",
-                album = album,
-                timestamp = timestamp,
-                viewOnce = viewOnce,
-            ) { onProgress(preparing, it) }
+            return sendFileNow(conversationId, Uri.fromFile(compressed), caption, replyTo, "$base.mp4", "video/mp4", album, timestamp, viewOnce, id) {
+                onProgress(preparing, it)
+            }
         } finally {
             compressed.delete()
         }
@@ -528,10 +601,13 @@ class ChatRepository(
             viewOnce = viewOnce,
             broadcastId = id.takeIf { broadcast },
         )
+        val replaced = unsentRow(id)
         db.withWriteTransaction {
+            if (replaced != null) messages.delete(listOf(id))
             messages.insertIgnore(entity)
             conversations.setLast(conv.id, id, now)
         }
+        replaced?.mediaPath?.takeIf { it != thumbPath }?.let { media.delete(it) }
         val plain = Payload.Message(
             id = id,
             sentAt = now,
@@ -549,16 +625,21 @@ class ChatRepository(
             distribute(entity, targets, payload)
             return id
         }
-        val sender = senderOf(conv) ?: return id
-        deliver(id, payload, sender, recipients)
+        deliver(id, payload, conv, recipients)
         return id
     }
 
     /**
-     * Für alle [recipients] versiegeln und verschicken. Passt der Inhalt nicht in einen Umschlag, steht die
-     * Nachricht als fehlgeschlagen da (mit „Erneut senden“), statt für immer als ausstehend zu hängen.
+     * Für alle [recipients] versiegeln und verschicken. Passt der Inhalt nicht in einen Umschlag (oder geht
+     * sonst etwas schief, etwa weil das Pseudonym fehlt), steht die Nachricht als fehlgeschlagen da – mit
+     * „Erneut senden“ –, statt für immer als ausstehend zu hängen.
      */
-    private suspend fun deliver(messageId: String, payload: Payload.Message, sender: KeyPair, recipients: List<String>): Boolean {
+    private suspend fun deliver(messageId: String, payload: Payload.Message, conv: ConversationEntity, recipients: List<String>): Boolean {
+        if (recipients.isEmpty()) return true
+        val sender = senderOf(conv) ?: run {
+            messages.setStatus(messageId, MessageStatus.FAILED)
+            return false
+        }
         val all = mutableListOf<String>()
         val rows = try {
             recipients.map { r ->
@@ -567,8 +648,14 @@ class ChatRepository(
                 all += ids
                 ReceiptEntity(messageId = messageId, recipientKey = r, envelopeId = main)
             }
-        } catch (e: ProtocolException) {
-            android.util.Log.w("ChatRepository", "Nachricht $messageId nicht versiegelt: ${e.message}")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is ProtocolException) {
+                android.util.Log.w("ChatRepository", "Nachricht $messageId nicht versiegelt: ${e.message}")
+            } else {
+                android.util.Log.e("ChatRepository", "Nachricht $messageId nicht versiegelt", e)
+            }
             envelopes.deleteOwnForMessages(listOf(messageId))
             messages.setStatus(messageId, MessageStatus.FAILED)
             // Schon versiegelte Profile dürfen trotzdem raus.
@@ -578,6 +665,115 @@ class ChatRepository(
         receipts.insertAll(rows)
         outbox.announce(all)
         return true
+    }
+
+    // ---------------------------------------------------------------- Nicht gesendet
+
+    /**
+     * Foto, Video oder Datei, deren Vorbereitung scheiterte (Quelle nicht lesbar, Speicher voll …): Damit
+     * lässt sich das Senden mit derselben ID neu anstoßen. Nur im Speicher – die Quelle (Fotoauswahl,
+     * geteilte Datei) ist nach einem Neustart der App ohnehin meist nicht mehr lesbar.
+     */
+    private val unsent = java.util.concurrent.ConcurrentHashMap<String, Unsent>()
+
+    private class Unsent(val source: Uri, val again: suspend (MessageEntity) -> String?) {
+        /** Eigene Datei (vom Computer, umkodiert) schon aufgeräumt? Dann ist ein neuer Versuch sinnlos. */
+        val gone: Boolean get() = source.scheme == "file" && source.path?.let { !File(it).exists() } != false
+    }
+
+    /** Platzhalter einer nicht vorbereiteten Nachricht mit dieser ID ([isUnsent]), der der echten Platz macht. */
+    private suspend fun unsentRow(id: String): MessageEntity? = messages.get(id)?.takeIf { isUnsent(it) }
+
+    /**
+     * Vorbereiten gescheitert: als fehlgeschlagene Nachricht stehen lassen – an ihrem Platz im Album, mit
+     * Vorschaubild, soweit es sich noch lesen lässt –, damit man sie wie jede andere erneut senden oder löschen
+     * kann. [again] sendet sie neu (gleiche ID und Zeit), die Empfänger haben davon nie etwas gesehen. Bei
+     * Fehlern, die ein neuer Versuch nicht behebt (zu groß, als Pseudonym nicht erlaubt), gibt es keinen Platzhalter.
+     */
+    private suspend fun keepUnsent(
+        id: String,
+        conversationId: String,
+        kind: Int,
+        caption: String?,
+        replyTo: String?,
+        album: AlbumInfo?,
+        timestamp: Long?,
+        viewOnce: Boolean,
+        uri: Uri,
+        mime: String?,
+        error: Exception,
+        again: suspend (MessageEntity) -> String?,
+    ) {
+        if (error is IllegalStateException || error is eu.threedns.meshup.files.FileTooLargeException) return
+        val conv = conversations.get(conversationId) ?: return
+        android.util.Log.w("ChatRepository", "Vorbereiten von $id gescheitert – bleibt als „nicht gesendet“ stehen", error)
+        unsent[id] = Unsent(uri, again)
+        val existing = messages.get(id)
+        if (existing != null) {
+            // Auch der neue Versuch scheiterte: der Platzhalter bleibt.
+            if (isUnsent(existing)) messages.setStatus(id, MessageStatus.FAILED)
+            return
+        }
+        // „Einmal ansehen“ ohne Vorschaubild – auch hier nicht.
+        val thumb = if (viewOnce) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching { compressor.thumbnail(uri, mime?.takeIf { !it.endsWith("*") } ?: compressor.mimeOf(uri)) }.getOrNull()
+            }
+        }
+        val now = System.currentTimeMillis()
+        val entity = MessageEntity(
+            id = id,
+            conversationId = conv.id,
+            senderKey = selfOf(conv),
+            outgoing = true,
+            kind = kind,
+            text = caption,
+            mediaPath = thumb?.let { media.saveThumbnail(id, it.first) },
+            mediaWidth = thumb?.second?.first ?: 0,
+            mediaHeight = thumb?.second?.second ?: 0,
+            replyToId = replyTo,
+            timestamp = timestamp ?: now,
+            // Nie versiegelt: daran erkennt [isUnsent] den Platzhalter.
+            sentAt = 0,
+            status = MessageStatus.FAILED,
+            albumId = album?.id,
+            albumIndex = album?.index ?: 0,
+            viewOnce = viewOnce,
+        )
+        db.withWriteTransaction {
+            messages.insertIgnore(entity)
+            conversations.setLast(conv.id, id, now)
+        }
+    }
+
+    /**
+     * Geplante Nachricht, die sich nicht senden ließ: als fehlgeschlagene Nachricht in den Chat, damit sie
+     * nicht verloren geht – „Erneut senden“ versiegelt sie dann wie jede andere. null, wenn der Chat weg ist.
+     */
+    suspend fun addFailedText(conversationId: String, text: String, replyTo: String?): String? {
+        val conv = conversations.get(conversationId) ?: return null
+        val now = System.currentTimeMillis()
+        val id = UUID.randomUUID().toString()
+        val entity = MessageEntity(
+            id = id,
+            conversationId = conv.id,
+            senderKey = selfOf(conv),
+            outgoing = true,
+            kind = MessageKind.TEXT,
+            text = text.trim().take(MAX_TEXT),
+            replyToId = replyTo,
+            timestamp = now,
+            sentAt = now,
+            status = MessageStatus.FAILED,
+            expiresAt = if (conv.disappearingMs > 0) now + conv.disappearingMs else 0,
+        )
+        db.withWriteTransaction {
+            messages.insertIgnore(entity)
+            conversations.setLast(conv.id, id, now)
+        }
+        return id
     }
 
     private class Attachment(
@@ -667,29 +863,32 @@ class ChatRepository(
             radio = extras.radio && kind == MessageKind.VOICE,
             broadcastId = id.takeIf { broadcast },
         )
+        // Neuer Versuch nach gescheitertem Vorbereiten: Der Platzhalter macht der echten Nachricht Platz.
+        val replaced = extras.id?.let { unsentRow(it) }
         db.withWriteTransaction {
+            if (replaced != null) messages.delete(listOf(id))
             messages.insertIgnore(entity)
             extras.poll?.let { polls.insert(PollEntity(id, Polls.encodeOptions(it.options), it.multiple)) }
             conversations.setLast(conv.id, id, now)
-            if (kind != MessageKind.LOCATION && !extras.keepDraft) conversations.setDraft(conv.id, null)
+            if (kind != MessageKind.LOCATION && !extras.keepDraft && replaced == null) conversations.setDraft(conv.id, null)
         }
+        replaced?.mediaPath?.takeIf { it != mediaPath }?.let { media.delete(it) }
         val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll)
         if (broadcast) {
             distribute(entity, targets, payload)
             return id
         }
-        val sender = senderOf(conv) ?: return id
-        deliver(id, payload, sender, recipients)
+        deliver(id, payload, conv, recipients)
         return id
     }
 
-    private fun payloadFor(m: MessageEntity, conv: ConversationEntity, bytes: ByteArray?, poll: PollInfo? = null): Payload.Message {
-        val plain = plainPayloadFor(m, conv, bytes, poll)
+    private fun payloadFor(m: MessageEntity, conv: ConversationEntity, bytes: ByteArray?, poll: PollInfo? = null, file: FileOffer? = null): Payload.Message {
+        val plain = plainPayloadFor(m, conv, bytes, poll, file)
         // „Einmal ansehen“: das Medium in ein eigenes Feld, für ältere Versionen nur ein Hinweis.
         return ViewOnce.kindOf(m)?.let { ViewOnce.wrap(plain, it) } ?: plain
     }
 
-    private fun plainPayloadFor(m: MessageEntity, conv: ConversationEntity, bytes: ByteArray?, poll: PollInfo?): Payload.Message {
+    private fun plainPayloadFor(m: MessageEntity, conv: ConversationEntity, bytes: ByteArray?, poll: PollInfo?, file: FileOffer?): Payload.Message {
         val voice = m.kind == MessageKind.VOICE
         return Payload.Message(
             id = m.id,
@@ -700,6 +899,7 @@ class ChatRepository(
             imageWidth = m.mediaWidth,
             imageHeight = m.mediaHeight,
             replyTo = m.replyToId,
+            file = file.takeIf { m.kind == MessageKind.FILE },
             audio = bytes.takeIf { voice },
             audioDurationMs = if (voice) m.mediaDuration else 0,
             waveform = m.waveform.takeIf { voice },
@@ -782,7 +982,7 @@ class ChatRepository(
      */
     suspend fun forward(messageIds: List<String>, conversationIds: List<String>): ForwardResult {
         val source = messages.getMany(messageIds)
-            .filter { !it.deleted && it.kind in FORWARDABLE }
+            .filter { !it.deleted && it.kind in FORWARDABLE && !isUnsent(it) }
             .sortedBy { it.timestamp }
         var sent = 0
         var skipped = 0
@@ -858,27 +1058,14 @@ class ChatRepository(
         val f = db.files().get(m.fileId ?: return null) ?: throw IllegalStateException(Strings.get(R.string.data_error_file_gone))
         if (!f.complete) throw IllegalStateException(Strings.get(R.string.data_error_file_incomplete))
         val id = UUID.randomUUID().toString()
-        val thumb = media.read(m.mediaPath)
-        val offer = FileOffer(
-            fileId = f.fileId.hexToBytes(),
-            name = f.name,
-            mime = f.mime,
-            size = f.size,
-            chunkSize = f.chunkSize,
-            key = f.key,
-            hashes = f.hashes,
-            thumbnail = thumb,
-            width = m.mediaWidth,
-            height = m.mediaHeight,
-            durationMs = m.mediaDuration,
-        )
-        val thumbPath = thumb?.let { media.saveThumbnail(id, it) }
+        val offer = fileOfferFor(m) ?: throw IllegalStateException(Strings.get(R.string.data_error_file_gone))
+        val thumbPath = offer.thumbnail?.let { media.saveThumbnail(id, it) }
         return sendFileMessage(conv, id, offer, m.text, thumbPath, replyTo = null, forwarded = forwarded, album = album, timestamp = timestamp)
     }
 
     /** Medium einer Nachricht in der Galerie, unter „Recordings" oder in „Download" ablegen. Liefert den Ordner. */
     suspend fun saveMedia(messageId: String): String? = withContext(Dispatchers.IO) {
-        val m = messages.get(messageId)?.takeIf { !isViewOnce(it) } ?: return@withContext null
+        val m = messages.get(messageId)?.takeIf { !isViewOnce(it) && !isUnsent(it) } ?: return@withContext null
         val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date(m.timestamp))
         when (m.kind) {
             MessageKind.IMAGE -> m.mediaPath?.let { path ->
@@ -1109,6 +1296,7 @@ class ChatRepository(
     }
 
     suspend fun deleteForMe(ids: List<String>) {
+        ids.forEach { unsent.remove(it) }
         val list = messages.getMany(ids)
         reactions.deleteForMessages(ids)
         polls.deleteVotesForMessages(ids)
@@ -1318,26 +1506,90 @@ class ChatRepository(
         Broadcasts.masterIdOf(current)?.let { refreshBroadcastStatus(it) }
     }
 
-    /** Nachricht erneut versiegeln und verschicken (nach Ablauf). */
-    suspend fun retry(messageId: String) {
-        val m = messages.get(messageId) ?: return
-        if (!m.outgoing || m.deleted || m.kind == MessageKind.CALL || m.kind == MessageKind.SYSTEM || m.kind == MessageKind.FILE) return
-        // „Einmal ansehen“, dessen Medium schon gelöscht ist, lässt sich nicht mehr senden.
-        if (isViewOnce(m) && m.mediaPath == null) return
-        val conv = conversations.get(m.conversationId) ?: return
+    /**
+     * Fehlgeschlagene Nachricht erneut senden (Umschläge abgelaufen, zu groß, nie versiegelt) – mit derselben
+     * ID, damit niemand sie doppelt bekommt, und nur an die, bei denen sie noch nicht ankam. Scheiterte schon
+     * das Vorbereiten ([isUnsent]), wird das Medium neu vorbereitet, solange seine Quelle lesbar ist.
+     * false = geht nicht mehr (Medium oder Datei gelöscht, App seitdem neu gestartet, Chat verlassen).
+     */
+    suspend fun retry(messageId: String): Resend {
+        val m = messages.get(messageId) ?: return Resend.GONE
+        if (!m.outgoing || m.deleted || m.kind == MessageKind.CALL || m.kind == MessageKind.SYSTEM) return Resend.GONE
+        if (isUnsent(m)) {
+            val source = unsent.remove(m.id)?.takeIf { !it.gone } ?: return Resend.GONE
+            // Während des neuen Versuchs mit Uhr statt Ausrufezeichen.
+            messages.setStatus(m.id, MessageStatus.PENDING)
+            val sent = try {
+                source.again(m)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                unsent.putIfAbsent(m.id, source)
+                withContext(kotlinx.coroutines.NonCancellable) { messages.setStatus(m.id, MessageStatus.FAILED) }
+                throw e
+            } catch (e: Exception) {
+                // keepUnsent hat den Platzhalter schon wieder auf „fehlgeschlagen“ gesetzt.
+                null
+            }
+            // Chat verlassen oder Kontakt blockiert: Der Platzhalter bleibt fehlgeschlagen stehen.
+            if (sent == null) {
+                messages.get(m.id)?.takeIf { it.sentAt == 0L && it.status == MessageStatus.PENDING }?.let { messages.setStatus(it.id, MessageStatus.FAILED) }
+            }
+            return if (sent != null) Resend.SENT else Resend.FAILED
+        }
+        val conv = conversations.get(m.conversationId) ?: return Resend.GONE
         if (conv.type == ConversationType.BROADCAST) {
             // Rundnachricht: nur die Kopien noch einmal, die nicht ankamen.
-            copiesOf(m.id).filter { it.status == MessageStatus.FAILED }.forEach { retry(it.id) }
+            val results = copiesOf(m.id).filter { it.status == MessageStatus.FAILED }.map { retry(it.id) }
             refreshBroadcastStatus(m.id)
-            return
+            return when {
+                Resend.SENT in results -> Resend.SENT
+                Resend.FAILED in results -> Resend.FAILED
+                else -> Resend.GONE
+            }
         }
-        val payload = payloadFor(m, conv, media.read(m.mediaPath), polls.get(m.id)?.toInfo())
+        if (conv.type == ConversationType.GROUP && !conv.active) return Resend.GONE
+        if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return Resend.GONE
+        val payload = retryPayload(m, conv) ?: return Resend.GONE
+        val delivered = receipts.forMessage(m.id).filter { it.deliveredAt != null }.map { it.recipientKey }.toSet()
+        val targets = recipientsOf(conv).filter { it !in delivered }
         envelopes.deleteOwnForMessages(listOf(m.id))
-        receipts.deleteForMessages(listOf(m.id))
-        val sender = senderOf(conv) ?: return
+        receipts.deleteUndelivered(m.id)
+        if (targets.isEmpty()) {
+            if (delivered.isEmpty()) messages.setStatus(m.id, MessageStatus.READ) else refreshStatus(m.id)
+            return Resend.SENT
+        }
         messages.setStatus(m.id, MessageStatus.PENDING)
-        deliver(m.id, payload, sender, recipientsOf(conv))
+        val sent = deliver(m.id, payload, conv, targets)
+        // Kopie einer Rundnachricht: Sammelstatus des Originals nachziehen.
         Broadcasts.masterIdOf(m)?.let { refreshBroadcastStatus(it) }
+        return if (sent) Resend.SENT else Resend.FAILED
+    }
+
+    /** Ergebnis von [retry]: wieder unterwegs, erneut gescheitert oder nicht mehr möglich (Medium, Datei oder Chat weg). */
+    enum class Resend { SENT, FAILED, GONE }
+
+    /** Inhalt zum erneuten Senden; null, wenn das Medium nicht mehr da ist (z. B. „Einmal ansehen“ schon gelöscht). */
+    private suspend fun retryPayload(m: MessageEntity, conv: ConversationEntity): Payload.Message? = when (m.kind) {
+        MessageKind.IMAGE, MessageKind.VOICE -> media.read(m.mediaPath)?.let { payloadFor(m, conv, it) }
+        MessageKind.FILE -> fileOfferFor(m)?.let { payloadFor(m, conv, null, file = it) }
+        else -> payloadFor(m, conv, null, polls.get(m.id)?.toInfo())
+    }
+
+    /** Manifest einer vollständig vorhandenen Datei – zum Weiterleiten und erneuten Senden; null, wenn sie weg ist. */
+    private suspend fun fileOfferFor(m: MessageEntity): FileOffer? {
+        val f = db.files().get(m.fileId ?: return null)?.takeIf { it.complete && File(it.path).exists() } ?: return null
+        return FileOffer(
+            fileId = f.fileId.hexToBytes(),
+            name = f.name,
+            mime = f.mime,
+            size = f.size,
+            chunkSize = f.chunkSize,
+            key = f.key,
+            hashes = f.hashes,
+            thumbnail = media.read(m.mediaPath),
+            width = m.mediaWidth,
+            height = m.mediaHeight,
+            durationMs = m.mediaDuration,
+        )
     }
 
     // ---------------------------------------------------------------- Nachrichten (intern)
@@ -1751,13 +2003,12 @@ class ChatRepository(
             val quotes = master.replyToId?.let { Broadcasts.copiesByRecipient(messages.broadcastFamily(it)) }.orEmpty()
             for (r in targets) {
                 val direct = conversations.get(startChat(r)) ?: continue
-                val sender = senderOf(direct) ?: continue
                 val copy = Broadcasts.copyOf(master, r, direct.disappearingMs, quotes[r])
                 db.withWriteTransaction {
                     messages.insertIgnore(copy)
                     conversations.setLast(direct.id, copy.id, copy.timestamp)
                 }
-                deliver(copy.id, payload.copy(id = copy.id, replyTo = copy.replyToId, expiresInMs = direct.disappearingMs), sender, listOf(r))
+                deliver(copy.id, payload.copy(id = copy.id, replyTo = copy.replyToId, expiresInMs = direct.disappearingMs), direct, listOf(r))
             }
         }
         refreshBroadcastStatus(master.id)
@@ -1911,16 +2162,26 @@ class ChatRepository(
          */
         fun isViewOnce(m: MessageEntity): Boolean = m.viewOnce
 
-        fun isForwardable(m: MessageEntity) = !m.deleted && m.kind in FORWARDABLE && !isViewOnce(m)
+        fun isForwardable(m: MessageEntity) = !m.deleted && m.kind in FORWARDABLE && !isViewOnce(m) && !isUnsent(m)
 
         /** Markieren geht bei allem, was jemand geschrieben oder geschickt hat – nicht bei Hinweisen, Anrufen und „Einmal ansehen“. */
-        fun canStar(m: MessageEntity) = !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL && !isViewOnce(m)
+        fun canStar(m: MessageEntity) = !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL && !isViewOnce(m) && !isUnsent(m)
+
+        /**
+         * Platzhalter für ein Foto, Video oder eine Datei, deren Vorbereitung scheiterte ([keepUnsent]): eigene,
+         * fehlgeschlagene Nachricht, die nie versiegelt wurde (sentAt = 0). Ihr Bild ist nur eine Vorschau.
+         */
+        fun isUnsent(m: MessageEntity) = m.outgoing && m.sentAt == 0L && m.status == MessageStatus.FAILED
+
+        /** Fehlgeschlagen und noch nicht gelöscht – dann zeigt die Blase das rote Ausrufezeichen. */
+        fun isFailed(m: MessageEntity) = m.outgoing && !m.deleted && m.status == MessageStatus.FAILED &&
+            m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL
 
         /** Wie bei WhatsApp: eigene Texte und Bildunterschriften, bis 15 Minuten nach dem Senden. */
         const val EDIT_WINDOW_MS = 15 * 60_000L
 
         fun canEdit(m: MessageEntity, now: Long = System.currentTimeMillis()) =
-            m.outgoing && !m.deleted && !isViewOnce(m) && (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE) &&
+            m.outgoing && !m.deleted && !isViewOnce(m) && !isUnsent(m) && (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE) &&
                 now - m.timestamp in 0..EDIT_WINDOW_MS
 
         fun fallbackName(key: String) = "~" + key.take(8)

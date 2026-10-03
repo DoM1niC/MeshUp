@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Erneut senden: rotes Ausrufezeichen an fehlgeschlagenen Nachrichten -->
+    <string name="resend_not_sent">Nicht gesendet</string>
+    <plurals name="resend_title">
+        <item quantity="one">Nachricht nicht gesendet</item>
+        <item quantity="other">%d Teile nicht gesendet</item>
+    </plurals>
+    <plurals name="resend_text">
+        <item quantity="one">MeshUp konnte sie nicht senden. Erneut senden oder löschen? Gelöscht wird sie nur auf deinem Gerät.</item>
+        <item quantity="other">MeshUp konnte sie nicht senden. Erneut senden oder löschen? Gelöscht werden sie nur auf deinem Gerät.</item>
+    </plurals>
+    <plurals name="resend_impossible">
+        <item quantity="one">Erneut senden geht nicht mehr – das Medium ist nicht mehr da</item>
+        <item quantity="other">%d Teile lassen sich nicht mehr senden – das Medium ist nicht mehr da</item>
+    </plurals>
+    <plurals name="resend_failed_again">
+        <item quantity="one">Senden ist wieder fehlgeschlagen</item>
+        <item quantity="other">%d Teile ließen sich wieder nicht senden</item>
+    </plurals>
+</resources>

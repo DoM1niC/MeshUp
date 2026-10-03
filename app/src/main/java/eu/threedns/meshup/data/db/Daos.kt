@@ -751,6 +751,10 @@ interface ReceiptDao {
     @Query("DELETE FROM receipts WHERE messageId IN (:ids)")
     suspend fun deleteForMessages(ids: List<String>)
 
+    /** Erneut senden: Empfänger, bei denen die Nachricht noch nicht ankam, bekommen gleich neue Umschläge. */
+    @Query("DELETE FROM receipts WHERE messageId = :messageId AND deliveredAt IS NULL")
+    suspend fun deleteUndelivered(messageId: String)
+
     /** Ältere, zugestellte, aber noch nicht gelesene eigene Nachrichten an [recipientKey] in einem Chat. */
     @Query(
         """

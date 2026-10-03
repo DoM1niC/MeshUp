@@ -216,8 +216,12 @@ internal class DesktopApi(
             obj("sent" to result.sent, "skipped" to result.skipped, "reason" to result.reason)
         }
         "retry" -> {
-            repo.retry(messageOf(request))
-            obj()
+            // Wie in der App: dieselbe ID, nur an die, bei denen sie noch nicht ankam.
+            when (repo.retry(messageOf(request))) {
+                ChatRepository.Resend.SENT -> obj()
+                ChatRepository.Resend.FAILED -> fail(R.string.desktop_error_send_failed)
+                ChatRepository.Resend.GONE -> fail(R.string.desktop_error_file_missing)
+            }
         }
         "info" -> messageInfo(session, messageOf(request))
         "votes" -> pollVoters(session, messageOf(request))

@@ -49,7 +49,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
@@ -113,7 +113,6 @@ import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.files.TransferInfo
 import eu.threedns.meshup.data.db.MessageRow
-import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.StatusTicks
@@ -279,7 +278,8 @@ data class BubbleActions(
     val onTogglePlay: () -> Unit,
     val onSeek: (Float) -> Unit,
     val onSpeed: () -> Unit,
-    val onRetry: () -> Unit,
+    /** Rotes Ausrufezeichen an einer fehlgeschlagenen eigenen Nachricht: „Erneut senden“ oder „Löschen“. */
+    val onFailed: () -> Unit,
     val onCallBack: () -> Unit,
     /** Datei antippen: Video abspielen, Bild/Datei öffnen (oder laden). */
     val onFileOpen: () -> Unit = {},
@@ -426,17 +426,21 @@ fun MessageItem(
                 .offset { IntOffset(swipe.value.roundToInt(), 0) },
             horizontalArrangement = if (m.outgoing) Arrangement.End else Arrangement.Start,
         ) {
-            if (m.outgoing && m.status == MessageStatus.FAILED) {
+            // Wie bei WhatsApp: rotes Ausrufezeichen neben der Blase, Antippen fragt „Erneut senden“ oder „Löschen“.
+            // Beim Album zählt jeder fehlgeschlagene Teil.
+            val failed = ChatRepository.isFailed(m) || album?.any { ChatRepository.isFailed(it.message) } == true
+            if (failed) {
                 Icon(
-                    Icons.Filled.Refresh,
-                    stringResource(R.string.chat_resend),
+                    Icons.Filled.Error,
+                    stringResource(R.string.resend_not_sent),
                     tint = colors.missed,
                     modifier = Modifier
                         .align(Alignment.CenterVertically)
-                        .padding(end = 4.dp)
+                        .padding(end = 2.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = actions.onRetry)
-                        .padding(6.dp),
+                        .clickable(onClick = actions.onFailed)
+                        .padding(6.dp)
+                        .size(24.dp),
                 )
             }
             if (!m.outgoing && avatarGutter) {
@@ -1216,7 +1220,9 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
     val m = row.message
     val colors = MeshTheme.chat
     val mime = file?.mime ?: ""
-    val visual = (mime.startsWith("video/") || mime.startsWith("image/")) && m.mediaPath != null
+    // Nie vorbereitet (siehe ChatRepository.isUnsent): nur das Vorschaubild, falls es sich lesen ließ.
+    val unsent = file == null && ChatRepository.isUnsent(m)
+    val visual = (mime.startsWith("video/") || mime.startsWith("image/") || unsent) && m.mediaPath != null
     val downloading = file != null && !file.complete && file.wanted
     val fraction = if (file != null) file.haveCount.toFloat() / file.chunkCount.coerceAtLeast(1) else 0f
 
@@ -1258,7 +1264,8 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
-                    if (file != null && !file.complete && !file.own) transferText(file, transfer).takeIf { downloading } ?: Format.bytes(file.size)
+                    if (unsent) stringResource(R.string.resend_not_sent)
+                    else if (file != null && !file.complete && !file.own) transferText(file, transfer).takeIf { downloading } ?: Format.bytes(file.size)
                     else Format.bytes(file?.size ?: 0),
                     color = Color.White,
                     fontSize = 12.sp,
@@ -1305,6 +1312,7 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
                 Text(file?.name ?: stringResource(R.string.chat_file), color = colors.onBubble, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     when {
+                        unsent -> stringResource(R.string.resend_not_sent)
                         file == null -> ""
                         file.complete || file.own -> Format.bytes(file.size) + " · " + fileLabel(file.name, mime)
                         downloading -> stringResource(R.string.chat_file_progress_of, transferText(file, transfer), Format.bytes(file.size))

@@ -229,7 +229,7 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                                     m.mediaPath?.let { path -> container.voicePlayer.seek(m.id, fraction, path, m.mediaDuration) }
                                 },
                                 onSpeed = { container.voicePlayer.cycleSpeed() },
-                                onRetry = {},
+                                onFailed = {},
                                 onCallBack = {},
                                 onFileOpen = {
                                     if (files.firstOrNull { it.fileId == m.fileId }?.mime?.startsWith("video/") == true) {

@@ -108,10 +108,22 @@ class ScheduledMessages(
         return message.takeIf { dao.delete(id) > 0 }
     }
 
+    /**
+     * Scheitert schon das Senden selbst (nicht erst die Zustellung, die zeigt der Chat ohnehin als
+     * fehlgeschlagen), steht die Nachricht als fehlgeschlagen im Chat – mit „Erneut senden“ statt verloren.
+     * Geht nicht einmal das, kommt sie zurück in die Liste der geplanten.
+     */
     private suspend fun send(m: ScheduledMessageEntity): Boolean {
-        val id = runCatching { repo.sendText(m.conversationId, m.text, m.replyToId, keepDraft = true) }
-            .onFailure { Log.w(TAG, "Geplante Nachricht ließ sich nicht senden", it) }
-            .getOrNull()
+        val id = try {
+            repo.sendText(m.conversationId, m.text, m.replyToId, keepDraft = true)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Geplante Nachricht ließ sich nicht senden", e)
+            val kept = runCatching { repo.addFailedText(m.conversationId, m.text, m.replyToId) }.getOrNull()
+            if (kept == null) runCatching { dao.upsert(m) }.onFailure { Log.e(TAG, "Geplante Nachricht verloren", it) }
+            return kept != null
+        }
         // Chat weg, Gruppe verlassen oder Kontakt blockiert: dann geht sie nicht mehr raus.
         if (id == null) Log.i(TAG, "Geplante Nachricht für ${m.conversationId.take(8)} verworfen")
         return id != null

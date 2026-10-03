@@ -707,7 +707,18 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         }
     }
 
-    fun retry(id: String) = viewModelScope.launch { repo.retry(id) }
+    /**
+     * Fehlgeschlagene Nachrichten erneut senden (beim Album alle fehlgeschlagenen Teile). Läuft im App-Bereich
+     * weiter – ein Video wird dabei womöglich neu komprimiert. [onResult] bekommt, was nicht klappte.
+     */
+    fun retry(ids: List<String>, onResult: (failed: Int, gone: Int) -> Unit) {
+        c.appScope.launch {
+            val results = ids.map { repo.retry(it) }
+            val failed = results.count { it == eu.threedns.meshup.data.ChatRepository.Resend.FAILED }
+            val gone = results.count { it == eu.threedns.meshup.data.ChatRepository.Resend.GONE }
+            if (failed > 0 || gone > 0) withContext(Dispatchers.Main) { onResult(failed, gone) }
+        }
+    }
 
     /** Medien der Nachrichten speichern; liefert die Meldung für die Snackbar. */
     suspend fun saveMedia(ids: List<String>): String {

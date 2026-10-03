@@ -316,6 +316,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var listArea by remember { mutableStateOf<Rect?>(null) }
     var chatOrigin by remember { mutableStateOf(Offset.Zero) }
     var reactionBarHidden by remember { mutableStateOf(false) }
+    // Rotes Ausrufezeichen angetippt: fehlgeschlagene Nachricht(en) – beim Album alle fehlgeschlagenen Teile.
+    var failedIds by remember { mutableStateOf<List<String>?>(null) }
     var draftLoaded by rememberSaveable { mutableStateOf(false) }
     // Funkgerät (Push-to-Talk) über dem Eingabefeld.
     var radioOpen by rememberSaveable { mutableStateOf(false) }
@@ -982,11 +984,21 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 selection = selection + ids
                                                 reactionBarHidden = false
                                             },
-                                            onAlbumItem = { id -> if (selection.isNotEmpty()) toggle() else nav.open(MediaViewer(conversationId, id)) },
+                                            onAlbumItem = { id ->
+                                                val part = item.album?.firstOrNull { it.message.id == id }?.message
+                                                when {
+                                                    selection.isNotEmpty() -> toggle()
+                                                    // Nie vorbereitet: Es gibt nichts zu zeigen, nur „Erneut senden“ oder „Löschen“.
+                                                    part != null && eu.threedns.meshup.data.ChatRepository.isUnsent(part) -> failedIds = listOf(id)
+                                                    else -> nav.open(MediaViewer(conversationId, id))
+                                                }
+                                            },
                                             onReply = { if (!m.deleted && m.kind != MessageKind.CALL) replyTo = row },
                                             onImage = {
                                                 if (selection.isNotEmpty()) {
                                                     toggle()
+                                                } else if (eu.threedns.meshup.data.ChatRepository.isUnsent(m)) {
+                                                    failedIds = listOf(m.id)
                                                 } else if (m.mediaPath != null) {
                                                     nav.open(MediaViewer(conversationId, m.id))
                                                 }
@@ -996,14 +1008,21 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             onSeek = { vm.seek(row, it) },
                                             onSpeed = { vm.cycleSpeed() },
                                             // Beim Album alle fehlgeschlagenen Teile, nicht nur den ersten.
-                                            onRetry = {
-                                                val failed = item.album?.map { it.message }?.filter { it.status == MessageStatus.FAILED }?.map { it.id }
-                                                (failed ?: listOf(m.id)).forEach { vm.retry(it) }
+                                            onFailed = {
+                                                if (selection.isNotEmpty()) {
+                                                    toggle()
+                                                } else {
+                                                    failedIds = (item.album?.map { it.message } ?: listOf(m))
+                                                        .filter { eu.threedns.meshup.data.ChatRepository.isFailed(it) }.map { it.id }
+                                                        .ifEmpty { null }
+                                                }
                                             },
                                             onCallBack = { if (!isGroup) scope.launch { startCall(vm.wasVideoCall(m.id)) } else groupCallDialog = true },
                                             onFileOpen = {
                                                 if (selection.isNotEmpty()) {
                                                     selection = if (m.id in selection) selection - m.id else selection + m.id
+                                                } else if (eu.threedns.meshup.data.ChatRepository.isUnsent(m)) {
+                                                    failedIds = listOf(m.id)
                                                 } else {
                                                     m.fileId?.let { id -> openFile(id, fileStates[id], m.id) }
                                                 }
@@ -1460,6 +1479,26 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text(stringResource(R.string.chat_cancel)) } },
+        )
+    }
+
+    failedIds?.let { ids ->
+        FailedMessageDialog(
+            count = ids.size,
+            onResend = {
+                failedIds = null
+                vm.retry(ids) { failed, gone ->
+                    scope.launch {
+                        if (gone > 0) snackbar.showSnackbar(Strings.plural(R.plurals.resend_impossible, gone, gone))
+                        if (failed > 0) snackbar.showSnackbar(Strings.plural(R.plurals.resend_failed_again, failed, failed))
+                    }
+                }
+            },
+            onDelete = {
+                failedIds = null
+                vm.delete(ids, forEveryone = false)
+            },
+            onDismiss = { failedIds = null },
         )
     }
 

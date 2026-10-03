@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
@@ -28,11 +30,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.theme.MeshTheme
 
 /**
  * Album im Chat wie bei WhatsApp: zwei Bilder nebeneinander, drei als eins breit plus zwei,
@@ -110,6 +114,19 @@ private fun AlbumTile(row: MessageRow, modifier: Modifier, more: Int, onItem: (S
                 }
             }
         }
+        // Fehlgeschlagener Teil: kleines rotes Ausrufezeichen auf der Kachel (das große steht neben dem Album).
+        if (ChatRepository.isFailed(m) && more == 0) {
+            Icon(
+                Icons.Filled.Error,
+                null,
+                tint = MeshTheme.chat.missed,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .background(Color.White, CircleShape)
+                    .size(20.dp),
+            )
+        }
         if (more > 0) {
             Box(
                 Modifier
@@ -128,7 +145,7 @@ private fun AlbumTile(row: MessageRow, modifier: Modifier, more: Int, onItem: (S
 fun albumCandidate(row: MessageRow): Boolean {
     val m = row.message
     return m.albumId != null && !m.deleted && m.text.isNullOrBlank() &&
-        ((m.kind == MessageKind.IMAGE && m.mediaPath != null) || m.kind == MessageKind.FILE)
+        ((m.kind == MessageKind.IMAGE && (m.mediaPath != null || ChatRepository.isUnsent(m))) || m.kind == MessageKind.FILE)
 }
 
 /**
