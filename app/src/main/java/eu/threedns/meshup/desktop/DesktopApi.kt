@@ -1221,7 +1221,35 @@ internal class DesktopApi(
         private val KEY = Regex("^[0-9a-f]{64}$")
         private val UPLOAD_ID = Regex("^[0-9A-Za-z-]{8,64}$")
 
-        /** Fehler für den Computer; dessen Oberfläche zeigt den Text an. */
-        fun fail(@StringRes message: Int): Nothing = throw IllegalStateException(Strings.get(message))
+        /**
+         * Fehler für den Computer; dessen Oberfläche zeigt den Text an. Dazu ein fester Code (ab Stufe 4,
+         * siehe [DesktopProtocol]) – etwa UNKNOWN_REQUEST, daran erkennt der Computer eine zu alte App.
+         */
+        fun fail(@StringRes message: Int): Nothing = throw DesktopError(ERROR_CODES[message] ?: "FAILED", Strings.get(message))
+
+        /** Code je Fehlertext: Name der Ressource ohne „desktop_error_“, groß geschrieben (geprüft im Test). */
+        internal val ERROR_CODES: Map<Int, String> by lazy {
+            mapOf(
+                R.string.desktop_error_unknown_request to "UNKNOWN_REQUEST",
+                R.string.desktop_error_chat_missing to "CHAT_MISSING",
+                R.string.desktop_error_chat_not_found to "CHAT_NOT_FOUND",
+                R.string.desktop_error_contact_missing to "CONTACT_MISSING",
+                R.string.desktop_error_file_incomplete to "FILE_INCOMPLETE",
+                R.string.desktop_error_file_missing to "FILE_MISSING",
+                R.string.desktop_error_file_too_large to "FILE_TOO_LARGE",
+                R.string.desktop_error_image to "IMAGE",
+                R.string.desktop_error_maps_off to "MAPS_OFF",
+                R.string.desktop_error_message_missing to "MESSAGE_MISSING",
+                R.string.desktop_error_message_not_found to "MESSAGE_NOT_FOUND",
+                R.string.desktop_error_not_allowed to "NOT_ALLOWED",
+                R.string.desktop_error_no_text to "NO_TEXT",
+                R.string.desktop_error_phone_only to "PHONE_ONLY",
+                R.string.desktop_error_poll_invalid to "POLL_INVALID",
+                R.string.desktop_error_send_failed to "SEND_FAILED",
+                R.string.desktop_error_story_not_found to "STORY_NOT_FOUND",
+                R.string.desktop_error_upload to "UPLOAD",
+                R.string.desktop_error_voice to "VOICE",
+            )
+        }
     }
 }

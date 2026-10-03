@@ -1,0 +1,183 @@
+package eu.threedns.meshup.desktop
+
+import eu.threedns.meshup.R
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+
+/** Protokoll mit dem Computer: Hello, Absage, Fehlercodes – und dass ältere Gegenstellen weiter passen. */
+class DesktopProtocolTest {
+    @Test
+    fun helloCarriesLevelVersionAndPushNextToTheOldFields() {
+        val hello = DesktopProtocol.hello("Anna", null, "0.1.150", "https://push.example.org/upX?up=1")
+        // Felder, die ältere Computer lesen, unverändert.
+        assertEquals("Anna", hello.str("name"))
+        assertEquals(JsonNull, hello["secret"])
+        assertEquals(1, hello["version"]!!.jsonPrimitive.int)
+        assertEquals(1, hello["calls"]!!.jsonPrimitive.int)
+        // Neu ab Stufe 4.
+        assertEquals(4, hello["api"]!!.jsonPrimitive.int)
+        assertEquals(DesktopProtocol.API_LEVEL, hello.int("api"))
+        assertEquals("0.1.150", hello.str("appVersion"))
+        assertEquals("https://push.example.org/upX?up=1", hello.str("push"))
+
+        val pairing = DesktopProtocol.hello("Anna", "c2VjcmV0", "0.1.150", null)
+        assertEquals("c2VjcmV0", pairing.str("secret"))
+        assertEquals(JsonNull, pairing["push"])
+    }
+
+    @Test
+    fun rejectionFromTheComputer() {
+        val msg = { json: String -> Json.parseToJsonElement(json).jsonObject }
+        assertEquals("unknown-phone", DesktopProtocol.rejection(msg("""{"t":"rejected","reason":"unknown-phone"}""")))
+        assertEquals("not-paired", DesktopProtocol.rejection(msg("""{"t":"rejected","reason":"not-paired"}""")))
+        assertEquals("ohne Grund", DesktopProtocol.REFUSED, DesktopProtocol.rejection(msg("""{"t":"rejected"}""")))
+        assertNull(DesktopProtocol.rejection(msg("""{"t":"ping"}""")))
+        assertNull(DesktopProtocol.rejection(msg("""{"t":"event","e":"chats"}""")))
+    }
+
+    @Test
+    fun errorsCarryACodeForNewComputersAndTheTextForOldOnes() {
+        val e = DesktopProtocol.error(7, "Unbekannte Anfrage", "UNKNOWN_REQUEST")
+        assertEquals(7, e.int("id"))
+        assertEquals(false, e.bool("ok"))
+        assertEquals("Unbekannte Anfrage", e.str("error"))
+        assertEquals("UNKNOWN_REQUEST", e.str("code"))
+        assertFalse(DesktopProtocol.error(8, "kaputt", null).containsKey("code"))
+    }
+
+    @Test
+    fun errorCodesFollowTheResourceNames() {
+        val codes = DesktopApi.ERROR_CODES
+        assertEquals("UNKNOWN_REQUEST", codes[R.string.desktop_error_unknown_request])
+        // Jeder Code = Name der Ressource ohne „desktop_error_“, groß geschrieben.
+        val names = R.string::class.java.fields.associate { it.getInt(null) to it.name }
+        codes.forEach { (id, code) ->
+            val name = names.getValue(id)
+            assertTrue(name, name.startsWith("desktop_error_"))
+            assertEquals(name, name.removePrefix("desktop_error_").uppercase(), code)
+        }
+        // Was DesktopApi mit fail() wirft, hat einen Code.
+        val used = Regex("""fail\(R\.string\.(desktop_error_\w+)\)""").findAll(File("src/main/java/eu/threedns/meshup/desktop/DesktopApi.kt").readText())
+            .map { it.groupValues[1] }.toSet()
+        val coded = codes.keys.map { names.getValue(it) }.toSet()
+        assertEquals(emptySet<String>(), used - coded)
+    }
+
+    @Test
+    fun linkedDesktopsWithoutRejectionStillLoad() {
+        val json = Json { ignoreUnknownKeys = true }
+        // So schreibt eine ältere App die Liste.
+        val old = json.decodeFromString(LinkedDesktop.serializer(), """{"key":"ab","name":"Laptop","addresses":["10.0.0.2:47475"],"pairedAt":1,"lastSeen":2}""")
+        assertNull(old.rejection)
+        assertEquals(0L, old.rejectedAt)
+        // Ohne Absage bleibt das JSON wie bisher; mit Absage übergeht eine ältere App die neuen Felder.
+        assertFalse(json.encodeToString(LinkedDesktop.serializer(), old).contains("rejection"))
+        val rejected = old.copy(rejection = DesktopProtocol.REJECT_UNKNOWN_PHONE, rejectedAt = 99)
+        val again = json.decodeFromString(LinkedDesktop.serializer(), json.encodeToString(LinkedDesktop.serializer(), rejected))
+        assertEquals(rejected, again)
+    }
+}
+
+/** Lebenszeichen, Wartezeiten und Absage-Regeln. */
+class LinkTimingTest {
+    @Test
+    fun livenessCountsOnlyWhatComesFromTheComputer() {
+        val l = LinkLiveness(pingAfterMs = 25_000, deadAfterMs = 60_000, now = 0, minRate = 1000)
+        assertEquals(LinkLiveness.Action.NONE, l.check(1_000))
+        assertEquals(LinkLiveness.Action.PING, l.check(25_000))
+        l.sent(25_000, 20)
+        assertEquals(LinkLiveness.Action.NONE, l.check(25_001))
+        // Eigene Pings halten die Verbindung nicht am Leben: 60 s ohne alles vom Computer (+20 ms für 20 Byte).
+        l.sent(50_000, 20)
+        assertEquals(LinkLiveness.Action.NONE, l.check(60_039))
+        assertEquals(LinkLiveness.Action.DEAD, l.check(60_040))
+        l.received(60_050)
+        assertEquals(LinkLiveness.Action.NONE, l.check(60_051))
+        assertEquals(10_000, l.silentFor(70_050))
+    }
+
+    @Test
+    fun bigSendsExtendTheDeadlineProbesShortenIt() {
+        val l = LinkLiveness(pingAfterMs = 25_000, deadAfterMs = 60_000, now = 0, minRate = 32 * 1024)
+        l.sent(0, 4 * 1024 * 1024) // 4 MiB zum Computer: 128 s bei 32 KiB/s
+        assertTrue(l.check(100_000) != LinkLiveness.Action.DEAD)
+        assertEquals(LinkLiveness.Action.DEAD, l.check(188_000))
+
+        val p = LinkLiveness(pingAfterMs = 25_000, deadAfterMs = 60_000, now = 0)
+        p.probe(1_000, 4_000)
+        assertEquals(LinkLiveness.Action.NONE, p.check(4_999))
+        assertEquals("die Schleife wacht zur Frist auf", 4_000L, p.nextCheckIn(1_000))
+        assertEquals(LinkLiveness.Action.DEAD, p.check(5_000))
+        p.received(5_100)
+        assertEquals("Antwort hebt die Nachfrage auf", LinkLiveness.Action.NONE, p.check(9_000))
+        assertEquals("nächster Ping", 25_000 - 9_000L, p.nextCheckIn(9_000))
+    }
+
+    @Test
+    fun backoffDoublesUpToTheLimitAndStartsOverAfterANudge() {
+        val b = ReconnectBackoff(2_000, 60_000)
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 16_000L, 32_000L, 60_000L, 60_000L), List(7) { b.next() })
+        b.reset()
+        assertEquals(2_000L, b.next())
+    }
+
+    @Test
+    fun repeatedInstantClosesCountAsRejection() {
+        val q = QuickCloses(3)
+        assertFalse(q.record(accepted = false))
+        assertFalse(q.record(accepted = false))
+        assertTrue(q.record(accepted = false))
+        q.reset()
+        assertFalse(q.record(accepted = false))
+        assertFalse("eine echte Verbindung setzt zurück", q.record(accepted = true))
+        assertFalse(q.record(accepted = false))
+        assertFalse(q.record(accepted = false))
+    }
+
+    @Test
+    fun rejectedComputersAreRetriedRarely() {
+        val at = 1_000_000L
+        assertNull("nicht abgewiesen: sofort", LinkRetry.waitAfterRejection(null, 0, at))
+        assertEquals(LinkRetry.REJECTED_RETRY_MS, LinkRetry.waitAfterRejection(DesktopProtocol.REJECT_UNKNOWN_PHONE, at, at))
+        assertEquals(LinkRetry.REJECTED_RETRY_MS - 60_000, LinkRetry.waitAfterRejection(DesktopProtocol.REJECT_NOT_PAIRED, at, at + 60_000))
+        assertNull("dann ein neuer Versuch", LinkRetry.waitAfterRejection(DesktopProtocol.REJECT_UNKNOWN_PHONE, at, at + LinkRetry.REJECTED_RETRY_MS))
+        assertEquals(LinkRetry.REFUSED_RETRY_MS, LinkRetry.waitAfterRejection(DesktopProtocol.REFUSED, at, at))
+        assertNull("Uhr zurückgestellt: nicht ewig warten", LinkRetry.waitAfterRejection(DesktopProtocol.REFUSED, at, at - 5_000))
+    }
+}
+
+/** strings_desktoplink.xml: Englisch und Deutsch mit denselben Schlüsseln und Platzhaltern. */
+class DesktopLinkStringsTest {
+    private val en = load("values")
+    private val de = load("values-de")
+
+    @Test
+    fun sameKeysAndPlaceholders() {
+        assertEquals(en.keys, de.keys)
+        en.keys.forEach { assertTrue("$it ohne Präfix desktop_link_", it.startsWith("desktop_link_")) }
+        en.forEach { (name, text) -> assertEquals(name, placeholders(text), placeholders(de.getValue(name))) }
+        assertEquals("Dieser Computer ist jetzt mit einem anderen Handy gekoppelt", de["desktop_link_rejected_other"])
+        assertEquals("Mit Computer verbunden", de["desktop_link_notification"])
+    }
+
+    private fun placeholders(text: String) = Regex("""%(\d+\$)?[a-z]""").findAll(text).map { it.value }.sorted().toList()
+
+    private fun load(folder: String): Map<String, String> {
+        // Gradle führt Unit-Tests im Modulordner (app/) aus.
+        val root = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/res/$folder/strings_desktoplink.xml")).documentElement
+        val nodes = root.getElementsByTagName("string")
+        return (0 until nodes.length).map { nodes.item(it) as Element }.associate { it.getAttribute("name") to it.textContent.trim() }
+    }
+}

@@ -1,0 +1,177 @@
+package eu.threedns.meshup.desktop
+
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * Was Handy und Computer über die Verknüpfung vereinbaren – ohne Android, damit es sich testen lässt.
+ *
+ * Funktionsstufe („api“ im Hello), gleich wie desktop/src/renderer/phonecompat.js:
+ *  1. Chats lesen und schreiben (erste Desktop-Version)
+ *  2. Fotos, Videos, Dateien, Sprachnachrichten, Umfragen, Nachrichten bearbeiten, löschen und
+ *     weiterleiten, Chats verwalten, Gruppen, Kontakte, Suche, Status
+ *  3. Anrufe über den Computer (Hello „calls“: 1)
+ *  4. Fehler mit Code, Absage verstehen, Weckruf-Adresse im Hello, Lebenszeichen
+ *
+ * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
+ * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
+ * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
+ */
+internal object DesktopProtocol {
+    const val API_LEVEL = 4
+    const val VERSION = 1
+    const val CALLS = 1
+
+    /** Der Computer ist jetzt mit einem anderen Handy gekoppelt. */
+    const val REJECT_UNKNOWN_PHONE = "unknown-phone"
+
+    /** Der Computer hat gar kein Handy mehr (dort „Handy abmelden“). */
+    const val REJECT_NOT_PAIRED = "not-paired"
+
+    /** Kopplungscode abgelaufen oder schon verbraucht. */
+    const val REJECT_PAIRING_EXPIRED = "pairing-expired"
+
+    /** Ohne Absage, aber mehrmals gleich wieder getrennt (ältere Computer). */
+    const val REFUSED = "refused"
+
+    /** Hello für den Computer; [push] = eigene Push-Adresse zum Wecken, wenn Push an ist. */
+    fun hello(name: String, secret: String?, appVersion: String, push: String?): JsonObject = obj(
+        "name" to name,
+        "secret" to secret,
+        "version" to VERSION,
+        // Anrufe über den Computer (Protokoll in DesktopCalls).
+        "calls" to CALLS,
+        "api" to API_LEVEL,
+        "appVersion" to appVersion,
+        "push" to push,
+    )
+
+    /** Grund einer Absage des Computers; null, wenn [message] keine ist. */
+    fun rejection(message: JsonObject): String? =
+        if (message.str("t") == "rejected") message.str("reason")?.take(32)?.ifBlank { null } ?: REFUSED else null
+
+    /** Fehlerantwort; [code] lesen Computer ab Stufe 4, ältere zeigen nur [message]. */
+    fun error(id: Int, message: String, code: String?): JsonObject =
+        if (code == null) obj("id" to id, "ok" to false, "error" to message) else obj("id" to id, "ok" to false, "error" to message, "code" to code)
+}
+
+/** Fehler einer Anfrage mit festem Code für den Computer, z. B. UNKNOWN_REQUEST (siehe DesktopApi.fail). */
+internal class DesktopError(val code: String, message: String) : IllegalStateException(message)
+
+/** Der Computer hat die Verbindung abgewiesen ([DesktopProtocol.rejection]). */
+internal class DesktopRejected(val reason: String) : java.io.IOException("Abgewiesen: $reason")
+
+/**
+ * Lebenszeichen einer Verbindung zum Computer – reine Logik, Zeiten in ms. Tot ist die Verbindung,
+ * wenn vom Computer zu lange nichts kam ([deadAfterMs]); selbst senden wir spätestens nach
+ * [pingAfterMs] etwas (Ping – der Computer antwortet mit Pong, auch ältere). Große eigene Sendungen
+ * verlängern die Frist: Die Antwort steht dort hinter unseren Daten (gerechnet mit [minRate] Byte/s).
+ * [probe] verlangt eine schnelle Antwort, etwa wenn die App in den Vordergrund kommt.
+ */
+internal class LinkLiveness(
+    private val pingAfterMs: Long,
+    private val deadAfterMs: Long,
+    now: Long,
+    private val minRate: Long = MIN_RATE,
+) {
+    enum class Action { NONE, PING, DEAD }
+
+    private var lastReceived = now
+    private var lastSent = now
+    private var sentSince = 0L
+    private var probeUntil = 0L
+
+    @Synchronized
+    fun received(now: Long) {
+        lastReceived = now
+        sentSince = 0
+        probeUntil = 0
+    }
+
+    @Synchronized
+    fun sent(now: Long, bytes: Int) {
+        lastSent = now
+        sentSince += bytes
+    }
+
+    /** Antwort binnen [timeoutMs] verlangen, sonst gilt die Verbindung als tot. */
+    @Synchronized
+    fun probe(now: Long, timeoutMs: Long) {
+        val until = now + timeoutMs
+        if (probeUntil == 0L || until < probeUntil) probeUntil = until
+    }
+
+    @Synchronized
+    fun check(now: Long): Action {
+        val backlog = backlogMs()
+        return when {
+            probeUntil != 0L && now >= probeUntil + backlog -> Action.DEAD
+            now - lastReceived >= deadAfterMs + backlog -> Action.DEAD
+            now - lastSent >= pingAfterMs -> Action.PING
+            else -> Action.NONE
+        }
+    }
+
+    /** Wie lange bis zur nächsten fälligen Prüfung (ms, mindestens 0). */
+    @Synchronized
+    fun nextCheckIn(now: Long): Long {
+        val backlog = backlogMs()
+        var next = minOf(lastReceived + deadAfterMs + backlog, lastSent + pingAfterMs)
+        if (probeUntil != 0L) next = minOf(next, probeUntil + backlog)
+        return (next - now).coerceAtLeast(0)
+    }
+
+    /** So lange vom Computer nichts mehr (ms). */
+    @Synchronized
+    fun silentFor(now: Long): Long = now - lastReceived
+
+    private fun backlogMs(): Long = sentSince * 1000 / minRate
+
+    companion object {
+        const val MIN_RATE = 32L * 1024
+    }
+}
+
+/** Wartezeit bis zum nächsten Verbindungsversuch: verdoppelt sich bis [maxMs]; [reset] nach Erfolg oder Anstoß. */
+internal class ReconnectBackoff(private val minMs: Long, private val maxMs: Long) {
+    private var next = minMs
+
+    fun next(): Long = next.also { next = (next * 2).coerceAtMost(maxMs) }
+
+    fun reset() {
+        next = minMs
+    }
+}
+
+/**
+ * Ältere Computer schicken keine Absage: Wird die Verbindung mehrmals hintereinander gleich wieder
+ * geschlossen, ohne dass der Computer etwas geschickt hat, gilt das als Absage ([DesktopProtocol.REFUSED]).
+ */
+internal class QuickCloses(private val limit: Int = 3) {
+    private var count = 0
+
+    /** Sitzung zu Ende; [accepted] = der Computer hat etwas geschickt bzw. sie hielt eine Weile. true = abgewiesen. */
+    fun record(accepted: Boolean): Boolean {
+        count = if (accepted) 0 else count + 1
+        return count >= limit
+    }
+
+    fun reset() {
+        count = 0
+    }
+}
+
+/** Wann es nach einer Absage wieder versucht wird. */
+internal object LinkRetry {
+    /** Nach einer ausdrücklichen Absage nur noch selten – sofort wieder erst nach neuer Kopplung (QR-Code). */
+    const val REJECTED_RETRY_MS = 30 * 60_000L
+
+    /** Ohne Absage, nur sofort getrennt: etwas öfter – vielleicht war der Computer nur gestört. */
+    const val REFUSED_RETRY_MS = 10 * 60_000L
+
+    /** Noch so lange warten (ms) – oder null: jetzt versuchen. Zeiten in ms seit 1970. */
+    fun waitAfterRejection(reason: String?, rejectedAt: Long, now: Long): Long? {
+        if (reason == null) return null
+        val pause = if (reason == DesktopProtocol.REFUSED) REFUSED_RETRY_MS else REJECTED_RETRY_MS
+        return (rejectedAt + pause - now).takeIf { it > 0 && now >= rejectedAt }
+    }
+}

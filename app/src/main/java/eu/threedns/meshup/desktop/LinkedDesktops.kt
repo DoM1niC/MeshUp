@@ -26,6 +26,13 @@ data class LinkedDesktop(
     val lastSeen: Long = 0,
     /** Selbst vergebener Name; hat Vorrang vor dem, den der Computer meldet. */
     val customName: String? = null,
+    /**
+     * Der Computer weist dieses Handy ab (DesktopProtocol: "unknown-phone", "not-paired" oder
+     * "refused"); dann wird es nur noch selten versucht. Weg nach erfolgreicher Verbindung oder Kopplung.
+     */
+    val rejection: String? = null,
+    /** Wann zuletzt abgewiesen (ms seit 1970). */
+    val rejectedAt: Long = 0,
 ) {
     /** Kennung im mDNS-Eintrag des Desktops: SHA-256 des Schlüssels, erste 16 Hex-Zeichen. */
     val discoveryId: String get() = shortDiscoveryId(key)
@@ -75,11 +82,20 @@ class LinkedDesktopStore(private val settings: SettingsRepository) {
         list.map { if (it.key == key) it.copy(customName = name.trim().take(64).ifBlank { null }) else it }
     }
 
-    /** Erfolgreiche Verbindung: Adresse nach vorn, „zuletzt aktiv“ setzen. */
+    /** Erfolgreiche Verbindung: Adresse nach vorn, „zuletzt aktiv“ setzen, eine frühere Absage vergessen. */
     suspend fun touch(key: String, address: String) = update { list ->
         list.map { d ->
-            if (d.key != key) d else d.copy(addresses = (listOf(address) + d.addresses).distinct().take(8), lastSeen = System.currentTimeMillis())
+            if (d.key != key) {
+                d
+            } else {
+                d.copy(addresses = (listOf(address) + d.addresses).distinct().take(8), lastSeen = System.currentTimeMillis(), rejection = null, rejectedAt = 0)
+            }
         }
+    }
+
+    /** Der Computer weist dieses Handy ab ([LinkedDesktop.rejection]). */
+    suspend fun setRejection(key: String, reason: String) = update { list ->
+        list.map { if (it.key == key) it.copy(rejection = reason, rejectedAt = System.currentTimeMillis()) else it }
     }
 
     private suspend fun update(block: (List<LinkedDesktop>) -> List<LinkedDesktop>) {

@@ -1,10 +1,17 @@
 package eu.threedns.meshup.desktop
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.ContextCompat
+import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
@@ -15,18 +22,27 @@ import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.mesh.MeshEngine
+import eu.threedns.meshup.mesh.transport.defaultNetworkChanges
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -48,14 +64,22 @@ import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
  * Verbindet dieses Handy mit gekoppelten Computern (MeshUp Desktop). Chats bleiben hier;
  * der Desktop fragt sie über eine Noise-verschlüsselte Verbindung ab, sendet darüber und
  * bekommt Änderungen sofort mitgeteilt. Das Handy baut die Verbindung immer selbst auf:
- * zu den Adressen aus dem QR-Code oder zu dem, was die mDNS-Suche findet.
+ * zu den Adressen aus dem QR-Code oder zu dem, was die mDNS-Suche findet – alle gleichzeitig,
+ * die schnellste gewinnt.
+ *
+ * Gegen Standby und Netzwechsel: Lebenszeichen in beide Richtungen ([LinkLiveness]). Kommt die App
+ * in den Vordergrund, geht der Bildschirm an, wechselt das Netz oder kommt ein Weckruf ([nudge]),
+ * wird sofort neu verbunden bzw. die bestehende Verbindung geprüft. Weist der Computer das Handy ab
+ * (dort ist jetzt ein anderes gekoppelt), wird es nur noch selten versucht ([LinkedDesktop.rejection]).
  */
 class DesktopBridge(
     private val context: Context,
@@ -82,7 +106,19 @@ class DesktopBridge(
     private val discovered = ConcurrentHashMap<String, InetSocketAddress>()
     private val nsd: NsdManager? = context.getSystemService(NsdManager::class.java)
     private var discovery: NsdManager.DiscoveryListener? = null
+    private var discoveryStartedAt = 0L
     private val resolveLock = Mutex()
+
+    /** Hält die CPU im Standby kurz wach, bis ein Ping des Computers beantwortet ist. */
+    private val wakeLock: PowerManager.WakeLock? = context.getSystemService(PowerManager::class.java)
+        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MeshUp:desktop")
+        ?.apply { setReferenceCounted(false) }
+
+    /** Zählt die Anstöße ([nudge]); wartende Verbindungsversuche starten dann sofort. */
+    private val wakeups = MutableStateFlow(0L)
+
+    @Volatile
+    private var lastDisconnect = 0L
 
     private val _connected = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -94,6 +130,14 @@ class DesktopBridge(
     fun start() {
         scope.launch { api.cleanUploads() }
         scope.launch { store.devices.collect { sync(it) } }
+        // Netz gewechselt (anderes WLAN, Mobilfunk, neue Adresse): prüfen, neu suchen, sofort verbinden.
+        scope.launch { defaultNetworkChanges(context).collect { nudge(networkChanged = true) } }
+        // Bildschirm an: Das Handy lag vielleicht lange im Standby – gleich nachsehen.
+        val screenOn = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = nudge()
+        }
+        runCatching { ContextCompat.registerReceiver(context, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED) }
+            .onFailure { Log.w(TAG, "Bildschirm-Ereignisse nicht verfügbar", it) }
     }
 
     private fun sync(devices: List<LinkedDesktop>) {
@@ -107,15 +151,44 @@ class DesktopBridge(
     }
 
     /**
+     * Anstoß – App im Vordergrund, Bildschirm an, Netz gewechselt, Weckruf per Push: Wartende Versuche
+     * starten sofort und mit kurzen Abständen, bestehende Verbindungen werden mit einem Ping geprüft
+     * (keine Antwort binnen [PROBE_MS] → neu verbinden). Abgewiesene Computer bleiben außen vor.
+     */
+    fun nudge(networkChanged: Boolean = false) {
+        if (jobs.isEmpty()) return
+        if (networkChanged) discovered.clear()
+        // Die mDNS-Suche bleibt nach Netz- und Standby-Wechseln gern stehen: neu suchen, solange etwas fehlt.
+        if (networkChanged || _connected.value.size < jobs.size) restartDiscovery(force = networkChanged)
+        sessions.forEach { it.probe() }
+        wakeups.update { it + 1 }
+    }
+
+    /**
+     * Soll das Handy im Hintergrund wach bleiben (MeshController)? Solange ein Computer verbunden ist
+     * und noch [KEEP_AWAKE_MS] danach – kommt er kurz darauf wieder (Netzwechsel, Laptop kurz zu),
+     * ist die Verbindung gleich wieder da. Danach kann ein Computer das Handy per Push wecken.
+     */
+    fun keepAwake(): Boolean =
+        _connected.value.isNotEmpty() || (lastDisconnect != 0L && SystemClock.elapsedRealtime() - lastDisconnect < KEEP_AWAKE_MS)
+
+    /**
      * Koppelt einen Desktop über den gescannten QR-Code. Erfolgreich ist es erst, wenn der
-     * Desktop das Geheimnis angenommen und auf ein Ping geantwortet hat.
+     * Desktop das Geheimnis angenommen und auf ein Ping geantwortet hat. Alle Adressen aus dem
+     * Code werden gleichzeitig probiert.
      */
     suspend fun pair(p: DesktopPairing): Result<String> = withContext(Dispatchers.IO) {
+        var candidates = p.addresses.mapNotNull { a -> parseAddress(a)?.let { a to it } }
+        if (candidates.isEmpty()) return@withContext Result.failure(IOException(Strings.get(R.string.desktop_error_no_address)))
         var error: Exception? = null
-        for (a in p.addresses) {
-            val addr = parseAddress(a) ?: continue
+        while (candidates.isNotEmpty()) {
+            val (addr, socket) = firstReachable(candidates.map { it.second }) ?: break
+            val a = candidates.first { it.second == addr }.first
+            candidates = candidates.filter { it.second != addr }
             val link = try {
-                DesktopLink.connect(addr, identity, p.key, hello(p.secret))
+                closeOnCancel(socket) { DesktopLink.handshake(socket, identity, p.key, hello(p.secret)) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 error = e
                 continue
@@ -130,6 +203,7 @@ class DesktopBridge(
                 val buffered = ArrayList<JsonObject>()
                 while (true) {
                     val m = link.receive()
+                    DesktopProtocol.rejection(m)?.let { throw DesktopRejected(it) }
                     if (m.str("t") == "pong") break
                     buffered += m
                 }
@@ -140,15 +214,20 @@ class DesktopBridge(
                 pending[keyHex] = Pending(link, a, buffered)
                 val now = System.currentTimeMillis()
                 val customName = store.get(keyHex)?.customName
+                // Neu gekoppelt: eine frühere Absage ist damit vergessen.
                 store.upsert(LinkedDesktop(keyHex, name, (listOf(a) + p.addresses).distinct(), pairedAt = now, lastSeen = now, customName = customName))
+                wakeups.update { it + 1 }
                 return@withContext Result.success(name)
             } catch (e: Exception) {
                 watchdog.cancel()
                 link.close()
-                error = IOException(Strings.get(R.string.desktop_error_pairing_rejected), e)
+                val expired = e is DesktopRejected && e.reason == DesktopProtocol.REJECT_PAIRING_EXPIRED
+                error = IOException(Strings.get(if (expired) R.string.desktop_link_pairing_expired else R.string.desktop_error_pairing_rejected), e)
+                // Eine Absage gilt für alle Adressen.
+                if (e is DesktopRejected) break
             }
         }
-        Result.failure(error ?: IOException(Strings.get(R.string.desktop_error_no_address)))
+        Result.failure(error ?: IOException(Strings.get(R.string.settings_linked_unreachable)))
     }
 
     suspend fun unlink(key: String) {
@@ -156,59 +235,178 @@ class DesktopBridge(
     }
 
     private suspend fun runDevice(key: String) {
-        var backoff = MIN_BACKOFF_MS
+        val backoff = ReconnectBackoff(MIN_BACKOFF_MS, MAX_BACKOFF_MS)
+        val quickCloses = QuickCloses(QUICK_CLOSE_LIMIT)
+        var seen = wakeups.value
         while (currentCoroutineContext().isActive) {
             val device = store.get(key) ?: return
+            if (!pending.containsKey(key)) {
+                val wait = LinkRetry.waitAfterRejection(device.rejection, device.rejectedAt, System.currentTimeMillis())
+                if (wait != null) {
+                    // Abgewiesen: nur noch selten. Sofort erst nach neuer Kopplung; ohne ausdrückliche
+                    // Absage (ältere Computer) auch auf einen Anstoß hin.
+                    val onNudge = device.rejection == DesktopProtocol.REFUSED
+                    seen = waitForWakeup(wait, seen) { onNudge || pending.containsKey(key) }
+                    continue
+                }
+            }
             if (discovery == null) startDiscovery()
             val p = pending.remove(key) ?: connectAny(device)
             if (p == null) {
-                delay(backoff)
-                backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
+                seen = waitForWakeup(backoff.next(), seen)
                 continue
             }
-            backoff = MIN_BACKOFF_MS
-            store.touch(key, p.address)
-            _connected.update { it + (key to p.address) }
-            Log.i(TAG, "Desktop ${device.name} verbunden über ${p.address}")
+            val session = DesktopSession(p.link) { accepted(key, device.name, p.address, backoff) }
+            var rejection: String? = null
             try {
-                DesktopSession(p.link).run(p.buffered)
+                session.run(p.buffered)
+            } catch (e: DesktopRejected) {
+                rejection = e.reason
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.i(TAG, "Desktop ${device.name} getrennt: ${e.message}")
+                Log.i(TAG, "Desktop ${device.name} getrennt: ${e.message ?: e.javaClass.simpleName}")
             } finally {
                 p.link.close()
-                _connected.update { it - key }
+                if (session.accepted) {
+                    _connected.update { it - key }
+                    lastDisconnect = SystemClock.elapsedRealtime()
+                }
             }
-            delay(MIN_BACKOFF_MS)
+            if (rejection != null) {
+                Log.i(TAG, "Desktop ${device.name} weist dieses Handy ab: $rejection")
+                store.setRejection(key, rejection)
+                quickCloses.reset()
+            } else if (quickCloses.record(session.accepted)) {
+                Log.i(TAG, "Desktop ${device.name} trennt jedes Mal sofort – vermutlich mit anderem Handy gekoppelt")
+                store.setRejection(key, DesktopProtocol.REFUSED)
+                quickCloses.reset()
+            }
+            seen = waitForWakeup(if (session.accepted) RECONNECT_DELAY_MS else backoff.next(), seen)
         }
     }
 
-    private suspend fun connectAny(d: LinkedDesktop): Pending? = runInterruptible {
-        val candidates = (listOfNotNull(discovered[d.discoveryId]) + d.addresses.mapNotNull { parseAddress(it) })
-            .distinctBy { "${it.hostString}:${it.port}" }
-        for (addr in candidates) {
+    /** Der Computer hat die Verbindung angenommen (erstes Lebenszeichen). */
+    private fun accepted(key: String, name: String, address: String, backoff: ReconnectBackoff) {
+        backoff.reset()
+        _connected.update { it + (key to address) }
+        scope.launch { store.touch(key, address) }
+        Log.i(TAG, "Desktop $name verbunden über $address")
+    }
+
+    /**
+     * Wartet [ms] – kürzer, wenn seit [seen] ein Anstoß kam (und [ready] zutrifft). Liefert den
+     * aktuellen Stand der Anstöße für das nächste Warten.
+     */
+    private suspend fun waitForWakeup(ms: Long, seen: Long, ready: () -> Boolean = { true }): Long {
+        withTimeoutOrNull(ms) { wakeups.first { it != seen && ready() } }
+        return wakeups.value
+    }
+
+    private suspend fun connectAny(d: LinkedDesktop): Pending? {
+        var candidates = withContext(Dispatchers.IO) {
+            (listOfNotNull(discovered[d.discoveryId]) + d.addresses.mapNotNull { parseAddress(it) }).distinctBy { label(it) }
+        }
+        while (candidates.isNotEmpty()) {
+            val (addr, socket) = firstReachable(candidates) ?: return null
+            candidates = candidates - addr
             try {
-                val link = DesktopLink.connect(addr, identity, d.key.hexToBytes(), hello(null))
-                return@runInterruptible Pending(link, "${addr.hostString}:${addr.port}", emptyList())
+                val link = closeOnCancel(socket) { DesktopLink.handshake(socket, identity, d.key.hexToBytes(), hello(null)) }
+                return Pending(link, label(addr), emptyList())
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.d(TAG, "Desktop unter $addr nicht erreichbar: ${e.message}")
+                Log.d(TAG, "Desktop unter ${label(addr)}: ${e.message}")
             }
         }
-        null
+        return null
     }
 
-    private fun hello(secret: ByteArray?): JsonObject = JsonObject(
-        mapOf(
-            "name" to JsonPrimitive(settings.profile.value.name),
-            "secret" to (secret?.let { JsonPrimitive(DesktopPairing.encode(it)) } ?: JsonNull),
-            "version" to JsonPrimitive(1),
-            // Anrufe über den Computer (Protokoll in DesktopCalls).
-            "calls" to JsonPrimitive(1),
-        ),
+    /**
+     * Wählt alle Adressen gleichzeitig an, jede weitere [STAGGER_MS] später (die bevorzugte hat einen
+     * kleinen Vorsprung). Die erste Verbindung gewinnt, die anderen werden geschlossen – so kostet
+     * eine tote Adresse aus dem QR-Code keine Wartezeit mehr. null, wenn keine erreichbar ist.
+     */
+    private suspend fun firstReachable(addresses: List<InetSocketAddress>): Pair<InetSocketAddress, Socket>? = coroutineScope {
+        val winner = CompletableDeferred<Pair<InetSocketAddress, Socket>?>()
+        val lock = Any()
+        var decided = false
+        var won: Socket? = null
+        val attempts = addresses.mapIndexed { i, address ->
+            launch(Dispatchers.IO) {
+                delay(i * STAGGER_MS)
+                val socket = Socket()
+                try {
+                    closeOnCancel(socket) { socket.connect(address, DesktopLink.CONNECT_TIMEOUT_MS) }
+                } catch (e: CancellationException) {
+                    runCatching { socket.close() }
+                    throw e
+                } catch (e: Exception) {
+                    runCatching { socket.close() }
+                    Log.d(TAG, "Desktop unter ${label(address)} nicht erreichbar: ${e.message}")
+                    return@launch
+                }
+                val first = synchronized(lock) {
+                    if (decided) {
+                        false
+                    } else {
+                        decided = true
+                        won = socket
+                        true
+                    }
+                }
+                if (first) winner.complete(address to socket) else runCatching { socket.close() }
+            }
+        }
+        launch {
+            attempts.joinAll()
+            winner.complete(null)
+        }
+        var result: Pair<InetSocketAddress, Socket>? = null
+        try {
+            result = winner.await()
+            result
+        } finally {
+            val stray = synchronized(lock) {
+                decided = true
+                won.takeIf { result == null }
+            }
+            // Abgebrochen, nachdem eine Verbindung schon stand: auch die schließen.
+            stray?.let { runCatching { it.close() } }
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    /** Blockierende Arbeit an [socket]; wird die Coroutine abgebrochen, wird er geschlossen – das löst die Blockade. */
+    private suspend fun <T> closeOnCancel(socket: Socket, block: () -> T): T = coroutineScope {
+        val finished = AtomicBoolean(false)
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!finished.get()) runCatching { socket.close() }
+            }
+        }
+        try {
+            withContext(Dispatchers.IO) { block() }
+        } finally {
+            finished.set(true)
+            watcher.cancel()
+        }
+    }
+
+    private fun hello(secret: ByteArray?): JsonObject = DesktopProtocol.hello(
+        name = settings.profile.value.name,
+        secret = secret?.let { DesktopPairing.encode(it) },
+        appVersion = BuildConfig.VERSION_NAME,
+        // Mit „Push statt Dauer-Dienst“ kann der Computer das schlafende Handy wecken.
+        push = settings.settings.value.advertisedPushEndpoint,
     )
 
     // ---------------------------------------------------------------- mDNS
 
     @Suppress("DEPRECATION")
+    @Synchronized
     private fun startDiscovery() {
         val nsd = nsd ?: return
         if (discovery != null) return
@@ -220,7 +418,7 @@ class DesktopBridge(
             override fun onDiscoveryStopped(serviceType: String) = Unit
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 Log.d(TAG, "Desktop-Suche nicht möglich: $errorCode")
-                discovery = null
+                synchronized(this@DesktopBridge) { if (discovery === this) discovery = null }
             }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
             override fun onServiceLost(info: NsdServiceInfo) = Unit
@@ -229,6 +427,7 @@ class DesktopBridge(
             }
         }
         discovery = listener
+        discoveryStartedAt = SystemClock.elapsedRealtime()
         runCatching { nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
             .onFailure {
                 Log.d(TAG, "discoverServices", it)
@@ -236,10 +435,19 @@ class DesktopBridge(
             }
     }
 
+    @Synchronized
     private fun stopDiscovery() {
         val listener = discovery ?: return
         discovery = null
         runCatching { nsd?.stopServiceDiscovery(listener) }
+    }
+
+    /** Suche neu starten – ohne [force] höchstens alle [DISCOVERY_RESTART_MS]. */
+    @Synchronized
+    private fun restartDiscovery(force: Boolean) {
+        if (!force && discovery != null && SystemClock.elapsedRealtime() - discoveryStartedAt < DISCOVERY_RESTART_MS) return
+        stopDiscovery()
+        startDiscovery()
     }
 
     @Suppress("DEPRECATION")
@@ -262,16 +470,30 @@ class DesktopBridge(
         val id = info.attributes["k"]?.decodeToString()?.takeIf { it.length == 16 } ?: return@withLock
         val hosts = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses else listOfNotNull(info.host)
         val host = hosts.firstOrNull { it is Inet4Address } ?: hosts.firstOrNull() ?: return@withLock
-        discovered[id] = InetSocketAddress(host, info.port)
+        val found = InetSocketAddress(host, info.port)
+        val before = discovered.put(id, found)
+        // Neue Adresse eines Computers, zu dem gerade keine Verbindung besteht: gleich versuchen.
+        if (before != found && sessions.none { shortDiscoveryId(it.remoteKeyHex) == id }) wakeups.update { it + 1 }
     }
 
     // ---------------------------------------------------------------- Sitzung
 
-    /** Eine Verbindung zu einem Desktop: beantwortet Anfragen (siehe [DesktopApi]), schiebt Änderungen nach. */
-    private inner class DesktopSession(private val link: DesktopLink) : DesktopApi.Session {
+    /**
+     * Eine Verbindung zu einem Desktop: beantwortet Anfragen (siehe [DesktopApi]), schiebt Änderungen nach
+     * und hält Lebenszeichen ([LinkLiveness]). [onAccepted] einmal, sobald der Computer etwas geschickt hat
+     * oder die Verbindung [ACCEPT_GRACE_MS] hielt – ein abgewiesenes Handy kommt nie so weit.
+     */
+    private inner class DesktopSession(private val link: DesktopLink, private val onAccepted: () -> Unit) : DesktopApi.Session {
         private val avatars = ConcurrentHashMap<String, String>()
         override var openJob: Job? = null
         override val deviceName: String = link.remoteInfo.str("name")?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.desktop_default_name)
+        val remoteKeyHex: String = link.remoteKey.toHex()
+
+        private val acceptedOnce = AtomicBoolean(false)
+        val accepted: Boolean get() = acceptedOnce.get()
+
+        /** Weckt die Lebenszeichen-Schleife nach [probe]. */
+        private val kick = Channel<Unit>(Channel.CONFLATED)
 
         /** Bild-ID aus dem Dateinamen — der enthält den Hash und ändert sich mit dem Bild. */
         override fun register(path: String): String = File(path).name.also { avatars[it] = path }
@@ -280,20 +502,30 @@ class DesktopBridge(
 
         override suspend fun send(message: JsonObject) = withContext(Dispatchers.IO) { link.send(message) }
 
+        /** Lebt die Verbindung noch? Ping senden; kommt binnen [PROBE_MS] nichts zurück, wird neu verbunden. */
+        fun probe() {
+            link.liveness.probe(DesktopLink.now(), PROBE_MS)
+            scope.launch { runCatching { send(obj("t" to "ping")) } }
+            kick.trySend(Unit)
+        }
+
+        private fun accept() {
+            if (acceptedOnce.compareAndSet(false, true)) onAccepted()
+        }
+
         suspend fun run(buffered: List<JsonObject>) = coroutineScope {
             sessions += this@DesktopSession
             try {
+                launch {
+                    delay(ACCEPT_GRACE_MS)
+                    accept()
+                }
                 launch { api.pushChats(this@DesktopSession) }
                 launch { api.pushProfile(this@DesktopSession) }
                 launch { api.pushStories(this@DesktopSession) }
                 launch { api.pushCall(this@DesktopSession) }
                 launch { api.pushSos(this@DesktopSession) }
-                launch {
-                    while (isActive) {
-                        delay(PING_INTERVAL_MS)
-                        send(obj("t" to "ping"))
-                    }
-                }
+                launch { heartbeat() }
                 buffered.forEach { dispatch(this, it) }
                 while (true) {
                     val message = runInterruptible(Dispatchers.IO) { link.receive() }
@@ -305,9 +537,40 @@ class DesktopBridge(
             }
         }
 
+        /**
+         * Lebenszeichen: Ping, wenn wir lange nichts gesendet haben; kam vom Computer zu lange nichts
+         * (oder keine Antwort auf [probe]), ist die Verbindung tot – dann neu verbinden.
+         */
+        private suspend fun heartbeat() {
+            while (true) {
+                when (link.liveness.check(DesktopLink.now())) {
+                    LinkLiveness.Action.DEAD -> {
+                        link.close()
+                        throw IOException("Computer antwortet nicht mehr")
+                    }
+                    LinkLiveness.Action.PING -> send(obj("t" to "ping"))
+                    LinkLiveness.Action.NONE -> Unit
+                }
+                val wait = link.liveness.nextCheckIn(DesktopLink.now()).coerceIn(MIN_CHECK_MS, MAX_CHECK_MS)
+                withTimeoutOrNull(wait) { kick.receive() }
+            }
+        }
+
         private fun dispatch(scope: CoroutineScope, message: JsonObject) {
+            DesktopProtocol.rejection(message)?.let { throw DesktopRejected(it) }
+            accept()
             when (message.str("t")) {
-                "ping" -> scope.launch { send(obj("t" to "pong")) }
+                "ping" -> {
+                    // Im Standby weckt das Paket die CPU nur kurz – wach halten, bis die Antwort raus ist.
+                    wakeLock?.acquire(PONG_WAKE_MS)
+                    scope.launch {
+                        try {
+                            send(obj("t" to "pong"))
+                        } finally {
+                            runCatching { wakeLock?.release() }
+                        }
+                    }
+                }
                 "pong" -> Unit
                 // Ton und Bild eines Anrufs: sofort und der Reihe nach weiter.
                 "ca", "cv" -> api.callMedia(this, message)
@@ -323,7 +586,7 @@ class DesktopBridge(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                obj("id" to id, "ok" to false, "error" to (e.message ?: Strings.get(R.string.desktop_error_generic)))
+                DesktopProtocol.error(id, e.message ?: Strings.get(R.string.desktop_error_generic), (e as? DesktopError)?.code)
             }
             send(response)
         }
@@ -332,11 +595,33 @@ class DesktopBridge(
     companion object {
         private const val TAG = "DesktopBridge"
         private const val SERVICE_TYPE = "_meshup-desktop._tcp"
-        private const val MIN_BACKOFF_MS = 3_000L
+        private const val MIN_BACKOFF_MS = 2_000L
         private const val MAX_BACKOFF_MS = 60_000L
-        private const val PING_INTERVAL_MS = 30_000L
+
+        /** Nach einer beendeten Verbindung kurz warten, dann neu verbinden. */
+        private const val RECONNECT_DELAY_MS = 1_000L
         private const val CONFIRM_TIMEOUT_MS = 6_000L
         private const val RESOLVE_TIMEOUT_MS = 8_000L
+
+        /** Mehrere Adressen gleichzeitig: jede weitere so viel später, die bevorzugte hat einen kleinen Vorsprung. */
+        private const val STAGGER_MS = 250L
+
+        /** Nach einem Anstoß muss der Computer binnen dieser Zeit antworten, sonst wird neu verbunden. */
+        const val PROBE_MS = 4_000L
+
+        /** Als angenommen gilt die Verbindung nach dem ersten Lebenszeichen oder spätestens nach dieser Zeit. */
+        private const val ACCEPT_GRACE_MS = 3_000L
+
+        /** So oft hintereinander sofort getrennt → abgewiesen (ältere Computer ohne Absage). */
+        private const val QUICK_CLOSE_LIMIT = 3
+
+        /** So lange nach der letzten Verbindung zu einem Computer bleibt das Handy im Hintergrund wach. */
+        const val KEEP_AWAKE_MS = 5 * 60_000L
+
+        private const val DISCOVERY_RESTART_MS = 15_000L
+        private const val PONG_WAKE_MS = 2_000L
+        private const val MIN_CHECK_MS = 250L
+        private const val MAX_CHECK_MS = 30_000L
 
         fun parseAddress(text: String): InetSocketAddress? {
             val i = text.lastIndexOf(':')
@@ -346,6 +631,7 @@ class DesktopBridge(
             return runCatching { InetSocketAddress(text.substring(0, i).removeSurrounding("[", "]"), port) }.getOrNull()
         }
 
+        private fun label(address: InetSocketAddress): String = "${address.hostString}:${address.port}"
     }
 }
 

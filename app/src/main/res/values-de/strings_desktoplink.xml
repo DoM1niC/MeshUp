@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Verknüpfung mit dem Computer: Absage, Standby, Benachrichtigung -->
+    <string name="desktop_link_rejected_other">Dieser Computer ist jetzt mit einem anderen Handy gekoppelt</string>
+    <string name="desktop_link_rejected_unlinked">Dieser Computer hat dieses Handy abgemeldet</string>
+    <string name="desktop_link_refused">Der Computer lehnt die Verbindung immer wieder ab – vielleicht ist er jetzt mit einem anderen Handy gekoppelt</string>
+    <string name="desktop_link_relink_hint">Um ihn wieder mit diesem Handy zu nutzen, am Computer „Neu koppeln“ wählen und den Code scannen.</string>
+    <string name="desktop_link_remove">Entfernen</string>
+    <string name="desktop_link_status_rejected">Mit anderem Handy gekoppelt</string>
+    <string name="desktop_link_status_unlinked">Am Computer abgemeldet</string>
+    <string name="desktop_link_status_refused">Verbindung abgelehnt</string>
+    <string name="desktop_link_pairing_expired">Der Code ist abgelaufen – lass am Computer einen neuen anzeigen</string>
+    <string name="desktop_link_battery_title">Im Standby verbunden bleiben</string>
+    <string name="desktop_link_battery_text">Android kappt im Standby sonst gern die Verbindung zum Computer. Nimm MeshUp dafür von der Akku-Optimierung aus.</string>
+    <string name="desktop_link_battery_action">Ausnehmen</string>
+    <string name="desktop_link_push_hint">Push ist an: Schläft MeshUp, weckt der Computer das Handy, wenn er es braucht.</string>
+    <string name="desktop_link_notification">Mit Computer verbunden</string>
+</resources>

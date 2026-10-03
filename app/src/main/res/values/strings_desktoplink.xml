@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Verknüpfung mit dem Computer: Absage, Standby, Benachrichtigung -->
+    <string name="desktop_link_rejected_other">This computer is now linked to another phone</string>
+    <string name="desktop_link_rejected_unlinked">This computer has unlinked this phone</string>
+    <string name="desktop_link_refused">The computer keeps refusing the connection – it may now be linked to another phone</string>
+    <string name="desktop_link_relink_hint">To use it with this phone again, choose “Link again” on the computer and scan the code.</string>
+    <string name="desktop_link_remove">Remove</string>
+    <string name="desktop_link_status_rejected">Linked to another phone</string>
+    <string name="desktop_link_status_unlinked">Unlinked on the computer</string>
+    <string name="desktop_link_status_refused">Connection refused</string>
+    <string name="desktop_link_pairing_expired">The code has expired – show a new one on the computer</string>
+    <string name="desktop_link_battery_title">Stay connected while your phone sleeps</string>
+    <string name="desktop_link_battery_text">Android may cut the connection to your computer in standby. Exempt MeshUp from battery optimization to prevent that.</string>
+    <string name="desktop_link_battery_action">Exempt</string>
+    <string name="desktop_link_push_hint">Push is on: while MeshUp sleeps, your computer wakes your phone when it needs it.</string>
+    <string name="desktop_link_notification">Connected to computer</string>
+</resources>
