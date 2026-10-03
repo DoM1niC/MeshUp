@@ -51,7 +51,7 @@ const RELOAD_MS = MINUTE_MS;
 const MAX_BODY = 64 * 1024;
 
 const DEFAULT_LIMITS = {
-  perToken: 12, // Weckrufe je Token und Minute
+  perToken: 30, // Weckrufe je Token und Minute (ein klingelnder Anruf weckt alle 5 s, dazu Nachrichten)
   perIp: 120, // Anfragen je Adresse (IPv6: /64) und Minute – eine Gruppe mit vielen Mitgliedern passt
   total: 1200, // alle zusammen je Minute – schont das Kontingent bei Google
 };

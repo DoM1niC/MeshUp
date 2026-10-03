@@ -163,7 +163,7 @@ Ablauf wiederverwendet. Keine npm-Abhängigkeiten.
 | 502 | anderer Fehler bei Google |
 | 503 | kein Dienstkonto hinterlegt |
 
-**Begrenzungen** (`limits` in `src/fcm.js`, nur im Speicher): 12 Weckrufe je Token und Minute,
+**Begrenzungen** (`limits` in `src/fcm.js`, nur im Speicher): 30 Weckrufe je Token und Minute,
 120 Anfragen je Absenderadresse und Minute (IPv6 je /64; hinter Caddy aus `X-Real-IP`), 1200 je Minute
 insgesamt. Tokens: `[A-Za-z0-9_:.-]`, 20–1024 Zeichen.
 
