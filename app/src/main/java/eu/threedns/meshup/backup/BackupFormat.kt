@@ -3,12 +3,8 @@ package eu.threedns.meshup.backup
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.CryptoException
 import eu.threedns.meshup.crypto.KeyPair
-import org.bouncycastle.crypto.InvalidCipherTextException
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
-import org.bouncycastle.crypto.modes.ChaCha20Poly1305
-import org.bouncycastle.crypto.params.AEADParameters
 import org.bouncycastle.crypto.params.Argon2Parameters
-import org.bouncycastle.crypto.params.KeyParameter
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.IOException
@@ -46,6 +42,9 @@ import java.text.Normalizer
  *   Nonce = 4 Nullbytes ‖ i als u64 little-endian (wie Noise), AD = Flag.
  *   Alle Stücke außer dem letzten tragen genau S Byte Klartext; das letzte 0…S Byte.
  * ```
+ * ChaCha20-Poly1305 rechnet [ChunkAead] – über JCA (auf Android nativ) oder BouncyCastle, beide
+ * mit denselben Bytes.
+ *
  * Erkannt wird: falsches Passwort und veränderter Kopf (Kopf-MAC, noch vor dem ersten Stück),
  * veränderte, vertauschte, doppelte oder fehlende Stücke (Tag mit Zähler-Nonce), Abschneiden
  * (kein letztes Stück) und angehängte Daten (nach dem letzten Stück muss die Datei enden).
@@ -164,7 +163,9 @@ object BackupFormat {
             if (version == 1) {
                 // Version 1: Schlüssel direkt aus Argon2id, Passwort wie damals ohne Normalisierung.
                 val key = argon2id(String(password).toByteArray(Charsets.UTF_8), salt, kdf, wipeInput = true)
-                return Reader(source, ChunkCipher(key), chunkSize, strict = false)
+                val cipher = ChunkCipher(key)
+                key.fill(0)
+                return Reader(source, cipher, chunkSize, strict = false)
             }
             val eph = checkNotNull(ephemeral)
             val head = checkNotNull(header)
@@ -182,7 +183,9 @@ object BackupFormat {
                 dataKey.fill(0)
                 throw BackupException(BackupException.Reason.WRONG_PASSWORD)
             }
-            return Reader(source, ChunkCipher(dataKey), chunkSize, strict = true)
+            val cipher = ChunkCipher(dataKey)
+            dataKey.fill(0)
+            return Reader(source, cipher, chunkSize, strict = true)
         }
 
         /** Datei schließen, ohne zu entschlüsseln. */
@@ -222,6 +225,7 @@ object BackupFormat {
             System.arraycopy(Crypto.hmacSha256(headerKey, header.copyOf(MAC_OFFSET)), 0, header, MAC_OFFSET, 32)
             headerKey.fill(0)
             cipher = ChunkCipher(dataKey)
+            dataKey.fill(0)
             emit(header)
         }
 
@@ -254,11 +258,10 @@ object BackupFormat {
             sink.flush()
         }
 
+        /** Ein Schreibaufruf je Stück (Länge, Flag, Chiffretext) – bei SAF/FUSE zählt jeder Aufruf. */
         private fun seal(last: Boolean) {
             val flag = if (last) 1 else 0
-            val sealed = cipher.seal(flag, buffer, size)
-            emit(ByteBuffer.allocate(5).putInt(sealed.size).put(flag.toByte()).array())
-            emit(sealed)
+            emit(cipher.seal(flag, buffer, size, prefix = 5) { sealedSize, out -> ByteBuffer.wrap(out).putInt(sealedSize).put(flag.toByte()) })
             size = 0
         }
 
@@ -342,42 +345,42 @@ object BackupFormat {
         override fun close() = source.close()
     }
 
-    /** ChaCha20-Poly1305 mit Zähler-Nonce (4 Nullbytes ‖ u64 little-endian, wie Noise). */
+    /**
+     * ChaCha20-Poly1305 ([ChunkAead]) mit Zähler-Nonce (4 Nullbytes ‖ u64 little-endian, wie
+     * Noise). [key] wird kopiert; der Aufrufer kann ihn danach löschen.
+     */
     private class ChunkCipher(key: ByteArray) {
-        private val aead = ChaCha20Poly1305()
-        private val key = KeyParameter(key)
+        private val aead = ChunkAead.create(key)
         private val nonce = ByteArray(12)
         private var counter = 0L
 
-        private fun init(encrypt: Boolean, flag: Int) {
+        private fun nextNonce(): ByteArray {
             var c = counter
             for (i in 4 until 12) {
                 nonce[i] = (c and 0xff).toByte()
                 c = c ushr 8
             }
-            aead.init(encrypt, AEADParameters(key, TAG * 8, nonce, byteArrayOf(flag.toByte())))
+            return nonce
         }
 
-        fun seal(flag: Int, plain: ByteArray, len: Int): ByteArray {
-            init(true, flag)
-            val out = ByteArray(aead.getOutputSize(len))
-            var n = aead.processBytes(plain, 0, len, out, 0)
-            n += aead.doFinal(out, n)
+        /**
+         * Verschlüsselt [len] Byte aus [plain]. Mit [prefix] > 0 bleiben vorn so viele Byte frei,
+         * die [header] (Größe des Chiffretexts, Ausgabe) füllt – so geht das Stück in einem Stück raus.
+         */
+        fun seal(flag: Int, plain: ByteArray, len: Int, prefix: Int = 0, header: (Int, ByteArray) -> Unit = { _, _ -> }): ByteArray {
+            val sealedSize = len + TAG
+            val out = ByteArray(prefix + sealedSize)
+            val n = aead.seal(nextNonce(), byteArrayOf(flag.toByte()), plain, len, out, prefix)
             counter++
-            return if (n == out.size) out else out.copyOf(n)
+            check(n == sealedSize) { "Chiffretext $n statt $sealedSize Byte" }
+            header(sealedSize, out)
+            return out
         }
 
         fun open(flag: Int, sealed: ByteArray): ByteArray {
-            init(false, flag)
-            val out = ByteArray(aead.getOutputSize(sealed.size))
-            val n = try {
-                val written = aead.processBytes(sealed, 0, sealed.size, out, 0)
-                written + aead.doFinal(out, written)
-            } catch (e: InvalidCipherTextException) {
-                throw CryptoException("Authentifizierung fehlgeschlagen", e)
-            }
+            val plain = aead.open(nextNonce(), byteArrayOf(flag.toByte()), sealed)
             counter++
-            return if (n == out.size) out else out.copyOf(n)
+            return plain
         }
     }
 

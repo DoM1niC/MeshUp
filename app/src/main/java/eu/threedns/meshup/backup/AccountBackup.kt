@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -60,10 +61,11 @@ object AccountBackup {
     private const val DATASTORE = "datastore/settings.preferences_pb"
     const val EXTENSION = BackupNames.EXTENSION
 
-    /** Kontoübertragung; für Backups gelten die strengeren [BackupPassword]-Regeln. */
-    const val MIN_PASSWORD = 8
     private const val TAG = "AccountBackup"
     private const val BUFFER = 64 * 1024
+
+    /** Puffer zur Backup-Datei: wenige große Zugriffe – über SAF/FUSE kostet jeder einzelne. */
+    private const val IO_BUFFER = 1024 * 1024
 
     /** Immer dabei (klein): Profilbilder, Banner und Chat-Hintergrund. */
     private val PROFILE_DIRS = listOf("avatars", "banners", "wallpaper")
@@ -107,8 +109,22 @@ object AccountBackup {
     /** Ungefähre Größe der Kontoübertragung in Bytes (vor Kompression). */
     fun estimateSize(context: Context, includeMedia: Boolean): Long {
         val dirs = PROFILE_DIRS + if (includeMedia) MEDIA_DIRS else emptyList()
-        val db = context.getDatabasePath(DB_NAME)
-        return dirs.sumOf { dirSize(File(context.filesDir, it)) } + db.length() + File(db.path + "-wal").length()
+        return dirs.sumOf { dirSize(File(context.filesDir, it)) } + databaseSize(context)
+    }
+
+    /**
+     * Inhalt der Datenbank (benutzte Seiten) – etwa so groß wird der Schnappschuss, bevor er
+     * gepackt wird. Datei und WAL zusammen wären zu viel: das WAL hält Seiten oft mehrfach.
+     */
+    private fun databaseSize(context: Context): Long {
+        val dbFile = context.getDatabasePath(DB_NAME)
+        if (!dbFile.exists()) return 0
+        return runCatching {
+            SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING).use { db ->
+                fun pragma(name: String): Long = db.rawQuery("PRAGMA $name", null).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
+                (pragma("page_count") - pragma("freelist_count")) * pragma("page_size")
+            }
+        }.getOrElse { dbFile.length() + File(dbFile.path + "-wal").length() }
     }
 
     /** Größe mit allen Medien und wie viel davon Videos sind. */
@@ -178,7 +194,7 @@ object AccountBackup {
                     onProgress((done.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 0.99f))
                 }
             }
-            val writer = BackupFormat.writer(BufferedOutputStream(out, BUFFER), recipient)
+            val writer = BackupFormat.writer(BufferedOutputStream(out, IO_BUFFER), recipient)
             ZipOutputStream(writer).use { zip ->
                 zip.setLevel(Deflater.BEST_SPEED)
                 zip.putEntry("manifest.json", json.encodeToString(Manifest.serializer(), manifest).toByteArray())
@@ -304,7 +320,7 @@ object AccountBackup {
             val base = restoreDir(context).apply { deleteRecursively() }
             val staged = File(base, "staged").apply { mkdirs() }
             try {
-                val plain = BackupFormat.open(input).decrypt(password)
+                val plain = BackupFormat.open(BufferedInputStream(input, IO_BUFFER)).decrypt(password)
                 var manifest: Manifest? = null
                 var identity: ByteArray? = null
                 var pseudonyms: List<Pseudonym> = emptyList()

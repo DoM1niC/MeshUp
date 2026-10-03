@@ -134,12 +134,18 @@ class BackupManager(private val container: AppContainer) {
 
     /** Backup von Hand in die eben angelegte Datei [uri] (ACTION_CREATE_DOCUMENT). */
     fun startManual(uri: Uri) = startTracked {
-        run(automatic = false, notify = false) { recipient, options, progress -> writeDocument(uri, recipient, options, progress) }
+        val outcome = run(automatic = false, notify = false) { recipient, options, progress -> writeDocument(uri, recipient, options, progress) }
+        if (outcome == Outcome.BUSY) {
+            // Der Job sichert gerade: die eben angelegte, leere Datei nicht liegen lassen.
+            delete(uri)
+            _state.value = BackupState.Failed(automatic = false, message = Strings.get(R.string.backup_error_busy))
+        }
     }
 
     /** „Jetzt sichern“: ein automatisches Backup in den gewählten Ordner, sofort. */
     fun startAutomaticNow() = startTracked {
-        run(automatic = true, notify = false) { recipient, options, progress -> writeToFolder(recipient, options, progress) }
+        val outcome = run(automatic = true, notify = false) { recipient, options, progress -> writeToFolder(recipient, options, progress) }
+        if (outcome == Outcome.BUSY) _state.value = BackupState.Failed(automatic = true, message = Strings.get(R.string.backup_error_busy))
     }
 
     /** Laufendes Backup abbrechen; eine halb geschriebene Datei wird gelöscht. */
@@ -154,10 +160,21 @@ class BackupManager(private val container: AppContainer) {
 
     /**
      * Vom [BackupJobService]: sichern, wenn eingerichtet und fällig. [onFinished] bekommt, ob der
-     * JobScheduler es später erneut versuchen soll; bei Abbruch (Job gestoppt) kommt kein Aufruf.
+     * JobScheduler es später erneut versuchen soll – auch nach Abbruch (dann false; hat das System
+     * den Job selbst gestoppt, ignoriert es den Aufruf). Auch dieser Lauf lässt sich in der
+     * Oberfläche abbrechen.
      */
-    fun launchScheduled(onFinished: (retry: Boolean) -> Unit): Job = scope.launch(Dispatchers.IO) {
-        onFinished(runScheduled())
+    fun launchScheduled(onFinished: (retry: Boolean) -> Unit): Job {
+        val job = scope.launch(Dispatchers.IO) {
+            var retry = false
+            try {
+                retry = runScheduled()
+            } finally {
+                onFinished(retry)
+            }
+        }
+        if (current?.isActive != true) current = job
+        return job
     }
 
     private suspend fun runScheduled(): Boolean {
@@ -194,14 +211,17 @@ class BackupManager(private val container: AppContainer) {
         try {
             val recipient = prefs.recipient() ?: throw BackupFailure(Strings.get(R.string.backup_error_no_password), retry = false)
             val options = AccountBackup.Options(media = true, videos = prefs.current().includeVideos)
+            val started = System.currentTimeMillis()
             _state.value = BackupState.Running(automatic, 0f)
             if (notify) notifications.progress(0)
             val written = write(recipient, options) { p ->
                 _state.value = BackupState.Running(automatic, p)
                 if (notify) notifications.progress((p * 100).toInt())
             }
-            prefs.recordSuccess(written.name, written.bytes, automatic, System.currentTimeMillis())
-            Log.i(TAG, "Backup fertig: ${written.name}, ${written.bytes} Byte")
+            // Die Datei ist fertig: eintragen, auch wenn genau jetzt abgebrochen wird.
+            withContext(NonCancellable) { prefs.recordSuccess(written.name, written.bytes, automatic, System.currentTimeMillis()) }
+            val engine = if (ChunkAead.usesJca) "JCA" else "BouncyCastle"
+            Log.i(TAG, "Backup fertig: ${written.name}, ${written.bytes} Byte in ${(System.currentTimeMillis() - started) / 1000} s ($engine)")
             if (notify) notifications.cancel()
             // Ergebnisse von Job-Läufen zeigt die Oberfläche nicht als Dialog (nur „Letztes Backup“).
             _state.value = if (notify) BackupState.Idle else BackupState.Done(automatic, written.name, written.bytes)

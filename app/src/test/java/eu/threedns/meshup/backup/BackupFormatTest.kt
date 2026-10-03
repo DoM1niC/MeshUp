@@ -2,6 +2,7 @@ package eu.threedns.meshup.backup
 
 import eu.threedns.meshup.crypto.CipherState
 import eu.threedns.meshup.crypto.Crypto
+import eu.threedns.meshup.crypto.CryptoException
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
 import org.junit.Assert.assertArrayEquals
@@ -134,6 +135,57 @@ class BackupFormatTest {
         val composed = BackupFormat.recipientFor("Bär-Käse-Größe-2026".toCharArray(), fast)
         assertTrue(BackupFormat.matches("Bär-Käse-Größe-2026".toCharArray(), composed))
     }
+
+    @Test
+    fun jcaAndBouncyCastleGiveTheSameBytes() {
+        // Auf dem Handy rechnet JCA (Conscrypt), hier SunJCE – beide müssen BouncyCastle gleichen.
+        assertTrue("JCA-Umsetzung von ChaCha20-Poly1305 fehlt", ChunkAead.usesJca)
+        val key = random(32, seed = 5)
+        val ad = byteArrayOf(1)
+        for ((index, size) in listOf(0, 1, 1000, 64 * 1024).withIndex()) {
+            val nonce = ByteArray(12).also { it[4] = index.toByte() }
+            val plain = random(size, seed = 77)
+            val viaJca = ByteArray(size + 16)
+            val viaBc = ByteArray(size + 16)
+            assertEquals(size + 16, ChunkAead.create(key, preferJca = true).seal(nonce, ad, plain, size, viaJca, 0))
+            assertEquals(size + 16, ChunkAead.create(key, preferJca = false).seal(nonce, ad, plain, size, viaBc, 0))
+            assertArrayEquals("Größe $size", viaBc, viaJca)
+            assertArrayEquals(plain, ChunkAead.create(key, preferJca = false).open(nonce, ad, viaJca))
+            assertArrayEquals(plain, ChunkAead.create(key, preferJca = true).open(nonce, ad, viaBc))
+            // Verändert: beide lehnen ab.
+            val tampered = viaJca.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
+            for (jca in listOf(true, false)) {
+                try {
+                    ChunkAead.create(key, preferJca = jca).open(nonce, ad, tampered)
+                    fail("verändertes Stück angenommen (JCA = $jca)")
+                } catch (e: CryptoException) {
+                    // erwartet
+                }
+            }
+        }
+    }
+
+    @Test
+    fun chaCha20Poly1305MatchesRfc8439() {
+        // RFC 8439, Abschnitt 2.8.2 (AEAD-Testvektor).
+        val key = ByteArray(32) { (0x80 + it).toByte() }
+        val nonce = hex("070000004041424344454647")
+        val ad = hex("50515253c0c1c2c3c4c5c6c7")
+        val plain = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+            .toByteArray(Charsets.US_ASCII)
+        val expected = hex(
+            "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b" +
+                "1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc" +
+                "3ff4def08e4b7a9de576d26586cec64b6116" + "1ae10b594f09e26a7e902ecbd0600691",
+        )
+        for (jca in listOf(true, false)) {
+            val out = ByteArray(plain.size + 16)
+            ChunkAead.create(key, preferJca = jca).seal(nonce, ad, plain, plain.size, out, 0)
+            assertArrayEquals("JCA = $jca", expected, out)
+        }
+    }
+
+    private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
     @Test
     fun storedRecipientStillEncrypts() {
