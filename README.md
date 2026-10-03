@@ -157,6 +157,14 @@ Prüfsummen.
 - **Komprimieren vor dem Senden** in Niedrig (480p) / Mittel (720p) / Hoch (1080p) /
   Original: Bitrate wird aus Auflösung und Bildrate berechnet, die **Bildrate bleibt**
   (Media3 Transformer, H.264/AAC); geschätzte Dateigröße je Stufe vorab sichtbar
+- **Umwandeln, auch wenn man die App verlässt:** Dauert das Umwandeln eines Videos oder das
+  Vorbereiten einer großen Datei länger als zwei Sekunden, läuft es als Vordergrunddienst weiter
+  (ab Android 15 „Medienverarbeitung“, darunter „Datensynchronisierung“) – lautlose Benachrichtigung
+  „Video wird vorbereitet … 45 %“ mit Fortschrittsbalken, „2 von 5“ bei Alben und mehreren Videos,
+  **Abbrechen** (die Nachricht bleibt als „nicht gesendet“ mit „Erneut senden“); Antippen öffnet
+  den Chat mit derselben Fortschrittskarte. Kurze Clips, die gleich fertig sind, kommen ohne
+  Benachrichtigung aus. Teilen an mehrere Chats, Status-Videos und Videos vom Computer laufen unter
+  derselben Benachrichtigung; mit App-Sperre ohne Chat-Namen
 
 **Standort**
 - Aktuellen Standort oder **Live-Standort** (15 Minuten, 1 oder 8 Stunden) senden;
