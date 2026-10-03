@@ -447,12 +447,18 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
      */
     fun sendFiles(items: List<eu.threedns.meshup.share.SharedItem>, caption: String?, onError: (String) -> Unit) {
         if (items.isEmpty()) return
-        if (prepareJob?.isActive == true) {
-            onError(Strings.get(R.string.chat_wait_previous_file))
-            return
-        }
-        _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
+        // Zusammen mit Fotos/Videos geteilt: deren Vorbereitung (z. B. Komprimieren) läuft evtl. noch –
+        // die Dateien kommen danach dran, statt abgewiesen zu werden.
+        val previous = prepareJob?.takeIf { it.isActive }
+        if (previous == null) _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
         prepareJob = c.appScope.launch {
+            // „Abbrechen“ während des Wartens bricht auch die vorige Vorbereitung ab.
+            try {
+                previous?.join()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                previous?.cancel()
+                throw e
+            }
             try {
                 items.forEachIndexed { index, item ->
                     val step = if (items.size > 1) Strings.get(R.string.album_progress, index + 1, items.size) else Strings.get(R.string.chat_preparing)
