@@ -36,11 +36,18 @@ Prüfsummen.
 - **Medien speichern** in Galerie (Pictures/Movies/MeshUp), Recordings oder Download
 - **„Medien, Links und Doks"** je Chat
 - Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben
-  zum Einrasten; Wellenform, 1×/1,5×/2×, automatisches Weiterspielen
+  zum Einrasten; mitlaufende Wellenform beim Aufnehmen, 1×/1,5×/2×, automatisches Weiterspielen
+- **Wellenform aus dem echten Signal** (Spitzen je 50 ms, Pegel in dB, Rauschboden abgezogen,
+  64 Balken): Stille bleibt flach, leise und laute Stellen unterscheidbar; fließender Fortschritt,
+  Antippen und Ziehen spult. Fehlt sie (ältere Versionen) oder ist sie im alten Format, rechnet
+  die App sie aus der Tondatei nach (`audio/VoiceWaveform.kt`, am Computer `voicewave.js`)
 - **Ohrhörer-Modus:** Handy ans Ohr → Näherungssensor schaltet Bildschirm aus und die
   Wiedergabe springt eine Sekunde zurück auf die Hörmuschel
 - **Medien-Benachrichtigung** für Sprachnachrichten: anhalten, weiter und spulen – auch auf
   dem Sperrbildschirm und über Kopfhörer-Tasten; die Wiedergabe läuft beim Verlassen weiter
+- **Benachrichtigungen wie bei WhatsApp:** je Chat genau eine mit Name, rundem Profilbild und
+  den neuen Nachrichten (ab Android 11 als Unterhaltung), Antworten und „Als gelesen markieren“
+  direkt darin; eine Zusammenfassung erst, wenn mehrere Chats offen sind
 
 **Status (Stories)**
 - Fotos, Videos (bis 30 Sekunden, 720p) und Textstatus mit Hintergrundfarben und Schriften,
