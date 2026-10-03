@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
@@ -459,7 +460,8 @@ fun MessageItem(
                     }
                 }
             }
-            val forward = actions.onForward?.takeIf { forwardShortcut(row, file) }
+            // Nicht gesendet: erst „Erneut senden“, Weiterleiten erst danach (wie bei WhatsApp).
+            val forward = actions.onForward?.takeIf { forwardShortcut(row, file) && !failed }
             if (forward != null && m.outgoing) ForwardShortcut(forward, Modifier.align(Alignment.CenterVertically))
             val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text) else 0
             Column(
@@ -1073,6 +1075,16 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, onClick: () -> U
     ) {
         if (image != null) {
             Image(image, stringResource(R.string.chat_photo), contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        } else if (ChatRepository.isUnsent(m)) {
+            // Nie vorbereitet und ohne lesbares Vorschaubild: wenigstens zeigen, dass hier ein Foto hingehört.
+            Icon(
+                Icons.Outlined.BrokenImage,
+                null,
+                tint = MeshTheme.chat.metaIn,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(48.dp),
+            )
         }
         if (overlayMeta) {
             Box(

@@ -60,13 +60,14 @@ class ResendTest {
 
     @Test
     fun placeholderIsRecognisedOnlyWhileNeverSealed() {
-        // Vorbereiten gescheitert: nie versiegelt (sentAt = 0) und fehlgeschlagen.
+        // Vorbereiten gescheitert: nie versiegelt (sentAt = 0) – fehlgeschlagen oder im neuen Versuch (Uhr).
         assertTrue(ChatRepository.isUnsent(message(kind = MessageKind.IMAGE, sentAt = 0)))
+        assertTrue(ChatRepository.isUnsent(message(kind = MessageKind.FILE, sentAt = 0, status = MessageStatus.PENDING)))
         // Abgelaufen oder zu groß beim Versiegeln: echte Nachricht mit Inhalt.
         assertFalse(ChatRepository.isUnsent(message(kind = MessageKind.IMAGE)))
-        // Während des neuen Versuchs (Uhr) oder fremd: kein Platzhalter.
-        assertFalse(ChatRepository.isUnsent(message(kind = MessageKind.FILE, sentAt = 0, status = MessageStatus.PENDING)))
+        // Fremd oder gelöscht: kein Platzhalter.
         assertFalse(ChatRepository.isUnsent(message(kind = MessageKind.FILE, sentAt = 0, outgoing = false)))
+        assertFalse(ChatRepository.isUnsent(message(kind = MessageKind.FILE, sentAt = 0, deleted = true)))
     }
 
     @Test

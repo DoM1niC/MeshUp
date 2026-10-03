@@ -815,7 +815,7 @@ class ChatRepository(
         unsent[id] = Unsent(uri, again)
         val existing = messages.get(id)
         if (existing != null) {
-            // Auch der neue Versuch scheiterte: der Platzhalter bleibt.
+            // Auch der neue Versuch scheiterte: Der Platzhalter bleibt, wieder mit Ausrufezeichen statt Uhr.
             if (isUnsent(existing)) messages.setStatus(id, MessageStatus.FAILED)
             return
         }
@@ -1625,6 +1625,7 @@ class ChatRepository(
         val m = messages.get(messageId) ?: return Resend.GONE
         if (!m.outgoing || m.deleted || m.kind == MessageKind.CALL || m.kind == MessageKind.SYSTEM) return Resend.GONE
         if (isUnsent(m)) {
+            if (m.status != MessageStatus.FAILED) return Resend.SENT // läuft schon
             val source = unsent.remove(m.id)?.takeIf { !it.gone } ?: return Resend.GONE
             // Während des neuen Versuchs mit Uhr statt Ausrufezeichen.
             messages.setStatus(m.id, MessageStatus.PENDING)
@@ -2293,10 +2294,11 @@ class ChatRepository(
         fun canStar(m: MessageEntity) = !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL && !isViewOnce(m) && !isUnsent(m)
 
         /**
-         * Platzhalter für ein Foto, Video oder eine Datei, deren Vorbereitung scheiterte ([keepUnsent]): eigene,
-         * fehlgeschlagene Nachricht, die nie versiegelt wurde (sentAt = 0). Ihr Bild ist nur eine Vorschau.
+         * Platzhalter für ein Foto, Video oder eine Datei, deren Vorbereitung scheiterte ([keepUnsent]): eigene
+         * Nachricht, die nie versiegelt wurde (sentAt = 0) – fehlgeschlagen oder gerade im neuen Versuch (Uhr).
+         * Ihr Bild ist nur eine Vorschau.
          */
-        fun isUnsent(m: MessageEntity) = m.outgoing && m.sentAt == 0L && m.status == MessageStatus.FAILED
+        fun isUnsent(m: MessageEntity) = m.outgoing && m.sentAt == 0L && !m.deleted
 
         /** Fehlgeschlagen und noch nicht gelöscht – dann zeigt die Blase das rote Ausrufezeichen. */
         fun isFailed(m: MessageEntity) = m.outgoing && !m.deleted && m.status == MessageStatus.FAILED &&

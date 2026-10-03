@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,7 +93,11 @@ private fun AlbumTile(row: MessageRow, modifier: Modifier, more: Int, onItem: (S
             .background(Color.Black.copy(alpha = 0.08f))
             .clickable { onItem(m.id) },
     ) {
-        if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        if (image != null) {
+            Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        } else if (ChatRepository.isUnsent(m) && m.kind == MessageKind.IMAGE) {
+            Icon(Icons.Outlined.BrokenImage, null, tint = MeshTheme.chat.metaIn, modifier = Modifier.align(Alignment.Center).size(36.dp))
+        }
         if (m.kind == MessageKind.FILE) {
             Icon(
                 Icons.Filled.PlayCircle,
