@@ -22,9 +22,13 @@ import javax.crypto.spec.GCMParameterSpec
  * identity.bin hält den Kontoschlüssel A. Auf dem Hauptgerät ist er zugleich der Geräteschlüssel
  * (D0 = A, siehe [LocalIdentity]). Ein Zweitgerät hat statt identity.bin die Datei device.bin: seinen
  * Geräteschlüssel, genauso versiegelt, und davor A als öffentlichen Schlüssel – den privaten Teil von A
- * bekommt es nie.
+ * bekommt es nie, solange es Zweitgerät ist.
+ *
+ * Wechselt die Rolle (Mehrgeräte Phase 8: Hauptgerät übertragen bzw. übernehmen), tauscht devices.HandoverStore beim
+ * Start die Dateien über [RoleFiles] – erst die neue schreiben, dann die alte löschen. Bricht das mittendrin ab, gilt
+ * device.bin (Zweitgerät) und der nächste Start räumt auf.
  */
-class IdentityStore(private val context: Context) {
+class IdentityStore(private val context: Context) : eu.threedns.meshup.devices.RoleFiles {
     private val file = File(context.filesDir, IDENTITY_FILE)
     private val deviceFile = File(context.filesDir, DEVICE_FILE)
 
@@ -48,6 +52,28 @@ class IdentityStore(private val context: Context) {
     fun sealDevice(account: ByteArray, devicePrivateKey: ByteArray): ByteArray {
         require(account.size == 32)
         return byteArrayOf(DEVICE_FORMAT) + account + encrypt(devicePrivateKey)
+    }
+
+    override fun switchToPrimary(sealedAccount: ByteArray) {
+        writeAtomically(file, sealedAccount)
+        if (deviceFile.exists() && !deviceFile.delete()) error("device.bin nicht gelöscht")
+        Log.i(TAG, "Rolle gewechselt: Hauptgerät (identity.bin)")
+    }
+
+    override fun switchToSecondary(account: ByteArray, sealedDevice: ByteArray) {
+        require(account.size == 32)
+        writeAtomically(deviceFile, byteArrayOf(DEVICE_FORMAT) + account + sealedDevice)
+        if (file.exists() && !file.delete()) error("identity.bin nicht gelöscht")
+        Log.i(TAG, "Rolle gewechselt: Zweitgerät (device.bin), Kontoschlüssel gelöscht")
+    }
+
+    private fun writeAtomically(target: File, bytes: ByteArray) {
+        val tmp = File(target.path + ".tmp")
+        java.io.FileOutputStream(tmp).use {
+            it.write(bytes)
+            it.fd.sync()
+        }
+        if (!tmp.renameTo(target)) error("${target.name} nicht geschrieben")
     }
 
     fun loadOrCreate(): KeyPair {

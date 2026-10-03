@@ -43,6 +43,14 @@ object DeviceListRules {
     const val MAX_DESKTOP = 2
     const val MAX_REVOKED = 32
 
+    /**
+     * Version einer Liste, mit der ein Gerät Hauptgerät wird, ohne die neueste Liste sicher zu kennen (Phase 8: „Hauptgerät
+     * übernehmen“ aus dem Backup, Wiederherstellen eines Backups des Hauptgeräts): über [known] hinaus, mindestens die
+     * Uhrzeit in Sekunden. Gewöhnliche Änderungen zählen +1 – so überholt die neue Liste auch Versionen, die das alte
+     * Hauptgerät nach dem Backup noch signiert hat, und eine spätere Übernahme überholt eine frühere (Risiko R8).
+     */
+    fun takeoverVersion(known: Long, now: Long): Long = maxOf(known + 1, now / 1000)
+
     sealed interface Check {
         data class Valid(val list: VerifiedDeviceList) : Check
         data class Invalid(val reason: String) : Check

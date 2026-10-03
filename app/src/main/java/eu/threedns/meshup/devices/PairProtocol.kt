@@ -107,6 +107,34 @@ object PairProtocol {
          * gleich DONE, wenn nichts davon da ist.
          */
         const val FETCH = 10
+
+        /**
+         * Hauptgerät übertragen (Phase 8, Ablauf in [HandoverPrimary]): H = bisheriges Hauptgerät, N = Zweitgerät, das
+         * Hauptgerät wird. Nur über WLAN oder Bluetooth, alle Nachrichten mit der Kennung des Versuchs ([PairMessage.sid]).
+         * ```
+         * H → N  HANDOVER_OFFER   aktuelle Liste (N prüft: von A signiert, H ist ihr Hauptgerät, N steht darin)
+         * N → H  HANDOVER_ACCEPT  nach Rückfrage auf N
+         *        H erzeugt einen frischen Geräteschlüssel D′, signiert die neue Liste (A = Hauptgerät auf N, D′ Zweitgerät,
+         *        N's bisheriger Schlüssel widerrufen) und hält fest: PENDING
+         * H → N  HANDOVER_KEY     key = privater Kontoschlüssel, neue Liste, extra (Verzeichnis, Namen, Push von H)
+         * N → H  HANDOVER_STAGED  N hat A und die Liste sicher abgelegt (push = Push-Adresse von N)
+         *        H hält fest: COMMITTED – ab hier ist N Hauptgerät; H startet als Zweitgerät mit D′ neu
+         * H → N  HANDOVER_DONE    N startet mit A neu
+         * ```
+         * Reißt die Verbindung nach KEY ab, klärt das nächste Verbinden den Stand: HANDOVER_QUERY (von H: „hast du die
+         * Kopie?“, von N: „ich habe sie“), Antwort STAGED, DONE oder HANDOVER_ABORT (verwerfen bzw. „nichts hier“). Siehe
+         * [Handover.oldReply] und [Handover.newReply].
+         */
+        const val HANDOVER_OFFER = 20
+        const val HANDOVER_ACCEPT = 21
+        const val HANDOVER_KEY = 22
+        const val HANDOVER_STAGED = 23
+        const val HANDOVER_DONE = 24
+        const val HANDOVER_ABORT = 25
+        const val HANDOVER_QUERY = 26
+
+        /** Gehört zur Übertragung des Hauptgeräts. */
+        fun isHandover(t: Int): Boolean = t in HANDOVER_OFFER..HANDOVER_QUERY
     }
 
     /** Gründe für CANCEL – und für Fehler, die nur eine Seite bemerkt. */
@@ -219,6 +247,12 @@ data class PairMessage(
     val media: Int = 0,
     /** FETCH: Nachrichten, deren Fotos bzw. Sprachnachrichten in voller Größe fehlen (höchstens [PairProtocol.FETCH_MAX]). */
     val ids: List<String>? = null,
+    /** HANDOVER_KEY: privater Kontoschlüssel A (32 Byte) – nur über die verschlüsselte, direkte Verbindung. */
+    @ByteString val key: ByteArray? = null,
+    /** HANDOVER_KEY: Push-Adresse des bisherigen Hauptgeräts. HANDOVER_STAGED: die des neuen. */
+    val push: String? = null,
+    /** HANDOVER_KEY: was mit dem Hauptgerät wechselt ([HandoverExtras] als JSON). */
+    val extra: String? = null,
 ) {
     /** Die mitgeschickte Geräteliste, falls vorhanden. */
     fun list(): SignedDeviceList? = if (listBody != null && listSig != null) SignedDeviceList(listBody, listSig) else null

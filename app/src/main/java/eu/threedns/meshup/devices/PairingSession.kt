@@ -103,6 +103,17 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
         }
     }
 
+    /** Wie [awaitAny], aber nur Nachrichten des Versuchs [sid] (Übertragung des Hauptgeräts); andere werden übergangen. */
+    protected suspend fun awaitSid(peer: String, sid: ByteArray, types: Set<Int>, timeoutMs: Long): PairMessage {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000
+        while (true) {
+            val left = (deadline - System.nanoTime()) / 1_000_000
+            if (left <= 0) throw PairFailure(PairProtocol.Reason.TIMEOUT)
+            val m = awaitAny(peer, types, left)
+            if (m.sid?.contentEquals(sid) == true) return m
+        }
+    }
+
     /** Beendet von außen oder Verbindung zu [peer] weg. */
     protected fun checkDown(event: PairEvent, peer: String) {
         if (event !is PairEvent.Down) return

@@ -76,6 +76,11 @@ interface DeviceListStore {
  * Eigene Liste (Phase 2): Nur das Hauptgerät signiert sie ([addDevice], [removeDevice]). Zweitgeräte übernehmen neuere
  * Versionen von eigenen Geräten ([receive]); nennt die Liste dieses Gerät nicht mehr, ist es entfernt ([removed]).
  *
+ * Hauptgerät wechseln (Phase 8, siehe [Handover]): Liste für die Übertragung ([transferList]), Liste eines Geräts, das
+ * eben Hauptgerät geworden ist ([becomePrimary]), und eine neuere eigene Liste, die dieses Hauptgerät nicht signiert hat
+ * ([ownListGuard]: übertragen oder ersetzt). Ein Gerät, das eine ältere Liste seines Kontos nennt als die hier gespeicherte,
+ * bekommt sie zurück – so erfährt auch ein ersetztes Hauptgerät ohne Zweitgeräte über seine Kontakte davon.
+ *
  * Auf dem einzigen Gerät steht nur D0 = A als Hauptgerät in der Liste – Zustellung und Zuordnung bleiben dann
  * genau wie vor den Mehrgeräten.
  */
@@ -103,6 +108,9 @@ class DeviceLists(
     /** Wann ein Gerät zuletzt unsere Liste über die Verbindung bekam (gegen Dauerfragen). */
     private val served = ConcurrentHashMap<String, Long>()
 
+    /** Wann ein Gerät eines Kontakts zuletzt die Liste seines eigenen Kontos von hier zurückbekam (Phase 8). */
+    private val returned = ConcurrentHashMap<String, Long>()
+
     /** Die eigene, signierte Liste: auf dem Hauptgerät selbst signiert, auf einem Zweitgerät übernommen. */
     @Volatile
     var own: VerifiedDeviceList? = null
@@ -126,6 +134,15 @@ class DeviceLists(
     /** Irgendeine Liste wurde übernommen – die Zuordnung Gerät → Konto kann sich geändert haben (Anzeige verbundener Geräte). */
     @Volatile
     var onListsChanged: (() -> Unit)? = null
+
+    /**
+     * Phase 8: eine gültige, neuere eigene Liste, die nicht wie sonst übernommen wird. Auf dem Hauptgerät jede – es hat sie
+     * nicht selbst signiert: Die eigene Übertragung ist bestätigt, oder ein anderes Gerät hat übernommen (ersetzt). Auf einem
+     * Zweitgerät, bevor es sie übernimmt – die Liste einer laufenden Übertragung an dieses Gerät schließt diese ab, statt es
+     * als entfernt zu zeigen. true = erledigt, nicht als eigene übernehmen. Läuft unter der Sperre: kurz halten.
+     */
+    @Volatile
+    var ownListGuard: ((fromDevice: String, list: VerifiedDeviceList) -> Boolean)? = null
 
     private val _delivered = MutableSharedFlow<String>(extraBufferCapacity = 64)
 
@@ -247,14 +264,23 @@ class DeviceLists(
     }
 
     /**
-     * Die eigene Liste von außen. Das Hauptgerät signiert sie selbst und nimmt keine an (eine höhere Version hieße: ein
-     * zweites Hauptgerät, Risiko R8). Ein Zweitgerät übernimmt neuere Versionen von eigenen Geräten – auch vom
-     * Hauptgerät selbst (D0 = A) und von Geräten, die erst die neue Liste nennt.
+     * Die eigene Liste von außen. Das Hauptgerät signiert sie selbst und übernimmt keine: Eine gültige höhere Version hat ein
+     * anderes Gerät mit A signiert – nach der eigenen Übertragung oder weil es übernommen hat (Risiko R8). Das entscheidet
+     * [ownListGuard]; wer sie überbringt, ist egal (die Signatur zählt), oft ist es ein Kontakt. Ein Zweitgerät übernimmt
+     * neuere Versionen von eigenen Geräten – auch vom Hauptgerät selbst (D0 = A) und von Geräten, die erst die neue Liste
+     * nennt.
      */
     private suspend fun receiveOwn(fromDevice: String, signed: SignedDeviceList): Boolean {
         if (local.isPrimary) {
             val version = DeviceListCodec.decodeBody(signed.body)?.version ?: 0
-            if (version > ownVersion()) Log.w(TAG, "Eigene Geräteliste Version $version von ${fromDevice.take(8)} ignoriert – sie signiert nur dieses Hauptgerät")
+            if (version <= ownVersion()) return false
+            val list = (DeviceListRules.check(local.accountId, signed) as? DeviceListRules.Check.Valid)?.list
+            if (list == null) {
+                Log.w(TAG, "Eigene Geräteliste Version $version von ${fromDevice.take(8)} ungültig")
+                return false
+            }
+            Log.w(TAG, "Eigene Geräteliste Version $version von ${fromDevice.take(8)} – nicht von diesem Hauptgerät signiert")
+            ownListGuard?.invoke(fromDevice, list)
             return false
         }
         val list = when (val check = DeviceListRules.check(local.accountId, signed)) {
@@ -270,6 +296,7 @@ class DeviceLists(
             Log.w(TAG, "Eigene Geräteliste kam von fremdem Gerät ${fromDevice.take(8)}")
             return false
         }
+        if (list.version > ownVersion() && ownListGuard?.invoke(fromDevice, list) == true) return false
         if (apply(list) == null) return false
         own = list
         updateRemoved()
@@ -430,6 +457,53 @@ class DeviceLists(
         list
     }
 
+    // ---------------------------------------------------------------- Hauptgerät wechseln (Phase 8)
+
+    /**
+     * Hauptgerät: neue Liste für die Übertragung an das Zweitgerät [target] ([Handover.transferBody]) – signiert und
+     * geprüft, aber noch nicht übernommen: Dieses Gerät bleibt Hauptgerät, bis das Zielgerät die Kopie abgelegt hat.
+     * [newKey]/[newProof] = frischer Geräteschlüssel dieses Geräts mit Zustimmung. null = geht nicht.
+     */
+    suspend fun transferList(target: String, newKey: ByteArray, newProof: ByteArray): VerifiedDeviceList? = lock.withLock {
+        val account = local.account ?: return@withLock null
+        val current = own ?: return@withLock null
+        if (current.devices.none { it.key == target && !it.primary && !it.desktop }) return@withLock null
+        val body = DeviceListCodec.decodeBody(current.signed.body) ?: return@withLock null
+        val revoked = store.revokedOf(local.accountId).map { it.hexToBytes() }
+        val next = Handover.transferBody(body, target.hexToBytes(), newKey, newProof, clock(), revoked) ?: return@withLock null
+        when (val check = DeviceListRules.check(local.accountId, DeviceListCodec.sign(account.privateKey, next))) {
+            is DeviceListRules.Check.Valid -> check.list
+            is DeviceListRules.Check.Invalid -> {
+                Log.e(TAG, "Liste für die Übertragung ungültig: ${check.reason}")
+                null
+            }
+        }
+    }
+
+    /**
+     * Dieses Gerät ist eben Hauptgerät geworden, ohne die Liste von einem Hauptgerät zu bekommen – übernommen (aus einem
+     * Backup oder einer unbestätigten Übertragung) oder nach dem Wiederherstellen eines Backups des Hauptgeräts. Neue Liste
+     * mit A als Hauptgerät dieses Handys ([Handover.becomePrimaryBody]) und einer Version über alles Bekannte hinaus
+     * ([DeviceListRules.takeoverVersion]): [base] = Liste, auf der sie aufbaut, wenn sie neuer ist als die gespeicherte;
+     * [previous] = bisheriger Geräteschlüssel dieses Handys (fällt weg, gilt als widerrufen). null = nicht signiert.
+     */
+    suspend fun becomePrimary(base: SignedDeviceList?, previous: String?): VerifiedDeviceList? = lock.withLock {
+        val account = local.account ?: return@withLock null
+        val stored = own
+        val baseList = base?.let { (DeviceListRules.check(local.accountId, it) as? DeviceListRules.Check.Valid)?.list }
+        val start = listOfNotNull(stored, baseList).maxByOrNull { it.version }
+        val body = start?.let { DeviceListCodec.decodeBody(it.signed.body) }
+        val now = clock()
+        val addedAt = body?.devices?.firstOrNull { previous != null && it.key.toHex() == previous }?.addedAt
+            ?: body?.devices?.firstOrNull { it.key.contentEquals(local.accountKey) }?.addedAt
+            ?: now
+        val version = DeviceListRules.takeoverVersion(maxOf(start?.version ?: 0, store.list(local.accountId)?.version ?: 0), now)
+        val next = Handover.becomePrimaryBody(body, local.accountKey, ownKind, addedAt, previous?.takeIf { it != local.accountId }?.hexToBytes(), version, now)
+        val list = signOwn(account.privateKey, next) ?: return@withLock null
+        Log.i(TAG, "Dieses Gerät ist Hauptgerät: eigene Liste Version ${list.version} (${list.devices.size} Geräte)")
+        list
+    }
+
     /** Signiert, prüft und speichert eine neue Version der eigenen Liste. */
     private suspend fun signOwn(accountPrivateKey: ByteArray, body: DeviceListBody): VerifiedDeviceList? {
         val signed = DeviceListCodec.sign(accountPrivateKey, body)
@@ -549,20 +623,38 @@ class DeviceLists(
             return
         }
         if (store.contactBlocked(account) != false) return
-        if (hello.devices > versionOf(account)) {
-            Log.i(TAG, "Geräteliste von ${account.take(8)} angefragt (Version ${hello.devices}, gespeichert ${versionOf(account)})")
+        val stored = versionOf(account)
+        if (hello.devices > stored) {
+            Log.i(TAG, "Geräteliste von ${account.take(8)} angefragt (Version ${hello.devices}, gespeichert $stored)")
             send(peerKey, FrameType.DEVICES_REQUEST, ByteArray(0))
+        } else if (hello.devices in 1 until stored && (peerKey == account || accounts[peerKey] == account)) {
+            // Phase 8: Ein Gerät des Kontos nennt eine ältere Liste als die hier – etwa ein Hauptgerät, das ein anderes ersetzt
+            // hat. Die Liste gehört seinem Konto: zurückgeben, damit es davon erfährt (höchstens alle 30 s).
+            returnList(peerKey, account)
+        }
+    }
+
+    /** Die gespeicherte Liste von [account] an dessen eigenes Gerät [peerKey], das eine ältere kennt. */
+    private suspend fun returnList(peerKey: String, account: String) {
+        val entity = store.list(account) ?: return
+        val now = clock()
+        val last = returned[peerKey]
+        if (last != null && now - last in 0 until SERVE_INTERVAL_MS) return
+        returned[peerKey] = now
+        if (send(peerKey, FrameType.DEVICES, DeviceListCodec.encode(SignedDeviceList(entity.body, entity.signature)))) {
+            Log.i(TAG, "Geräteliste Version ${entity.version} an Gerät ${peerKey.take(8)} ihres Kontos zurückgegeben")
         }
     }
 
     /**
      * Verbunden mit einem (früheren) eigenen Gerät: Die ältere Seite holt die neuere Liste. Ein Zweitgerät fragt nach,
      * das Hauptgerät schickt sie von sich aus – auch an eben entfernte Geräte, die sonst nie erführen, dass sie raus sind.
+     * Nennt ein eigenes Gerät eine neuere als dieses Hauptgerät, fragt es ebenfalls (Phase 8: übertragen oder ersetzt).
      */
     private suspend fun ownLinkUp(peerKey: String, hello: Hello) {
         val mine = ownVersion()
         when {
-            hello.devices > mine && !local.isPrimary -> {
+            hello.devices > mine -> {
                 Log.i(TAG, "Eigene Geräteliste von ${peerKey.take(8)} angefragt (Version ${hello.devices}, hier $mine)")
                 send(peerKey, FrameType.DEVICES_REQUEST, ByteArray(0))
             }
