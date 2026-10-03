@@ -93,8 +93,12 @@ class BackupManager(private val container: AppContainer) {
     @Volatile
     private var percent = 0
 
-    /** Kennung dieses Kontos in den Dateinamen automatischer Backups (nicht die Kurz-ID). */
-    private val tag = BackupNames.tag(container.identity.publicKey)
+    /**
+     * Kennung in den Dateinamen automatischer Backups (nicht die Kurz-ID): je Gerät – auf dem Hauptgerät D0 = A wie
+     * bisher, auf einem Zweitgerät sein Geräteschlüssel. Zwei Geräte eines Kontos im selben Ordner räumen so nie die
+     * Backups des anderen weg (Entscheidung 12).
+     */
+    private val tag = BackupNames.tag(container.local.device.publicKey)
 
     init {
         scope.launch(Dispatchers.IO) {

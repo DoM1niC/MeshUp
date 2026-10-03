@@ -52,6 +52,11 @@ class Discovery(
     private val relay: RelayTransport,
     private val repository: ChatRepository,
     private val scope: CoroutineScope,
+    /**
+     * Mehrgeräte: Eintragen darf nur das Hauptgerät – der Node trägt für den Schlüssel der Verbindung ein, auf einem
+     * Zweitgerät wäre das sein Geräteschlüssel statt des Kontos. Nachschlagen geht von jedem Gerät.
+     */
+    private val mayRegister: Boolean = true,
 ) {
     /** Stand bei einem Node: eingetragene bzw. von anderen Schlüsseln belegte Prüfsummen, Ablauf. */
     data class NodeStatus(
@@ -157,7 +162,7 @@ class Discovery(
     /** Eintragung bei [node] auf den gewünschten Stand bringen: eintragen bzw. erneuern oder austragen. */
     private suspend fun reconcile(node: String) = nodeLocks.getOrPut(node) { Mutex() }.withLock {
         val s = settings.settings.value
-        val ids = s.discoveryIds
+        val ids = if (mayRegister) s.discoveryIds else emptyList()
         when {
             ids.isNotEmpty() -> register(node, ids)
             node in s.discoveryNodes -> remove(node)

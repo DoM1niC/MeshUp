@@ -19,6 +19,10 @@ import eu.threedns.meshup.crypto.toHex
  * Auf dem einzigen bzw. ersten Gerät gilt **D0 = A**: dasselbe Schlüsselpaar-Objekt in beiden Rollen –
  * Verbindungen, Umschläge, Kurz-ID, Mesh-Node und Push laufen Byte für Byte wie vor den Mehrgeräten,
  * auch gegenüber älteren App-Versionen.
+ *
+ * Ein **Zweitgerät** (gekoppelt, Phase 2) hat einen eigenen Geräteschlüssel D (device.bin, siehe [IdentityStore]) und
+ * kennt A nur öffentlich: Es kann keine Geräteliste signieren, steht aber in der Liste des Kontos – samt eigener
+ * Zustimmung (proof) – und nennt A im Hello, damit Gegenüber die Liste anfragen und das Gerät zuordnen.
  */
 class LocalIdentity private constructor(
     /** Öffentlicher Kontoschlüssel A (32 Byte). */
@@ -52,5 +56,15 @@ class LocalIdentity private constructor(
     companion object {
         /** Einziges bzw. erstes Gerät eines Kontos: D0 = A (aus identity.bin, siehe [IdentityStore]). */
         fun primary(keys: KeyPair): LocalIdentity = LocalIdentity(keys.publicKey, keys, keys)
+
+        /**
+         * Zweitgerät: Konto A nur öffentlich, eigener Geräteschlüssel (aus device.bin). Ohne privaten Kontoschlüssel –
+         * Listen signiert allein das Hauptgerät.
+         */
+        fun secondary(accountKey: ByteArray, device: KeyPair): LocalIdentity {
+            require(accountKey.size == 32) { "Kontoschlüssel muss 32 Byte lang sein" }
+            require(!accountKey.contentEquals(device.publicKey)) { "Zweitgerät mit dem Kontoschlüssel" }
+            return LocalIdentity(accountKey.copyOf(), null, device)
+        }
     }
 }

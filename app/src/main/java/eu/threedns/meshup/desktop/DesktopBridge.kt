@@ -88,7 +88,10 @@ import kotlin.coroutines.resume
  */
 class DesktopBridge(
     private val context: Context,
+    /** Noise-Schlüssel der Verbindung: der Schlüssel dieses Geräts (auf dem Hauptgerät D0 = Konto). */
     private val identity: KeyPair,
+    /** Das Konto als Hex (Profil am Computer). */
+    accountKey: String,
     private val settings: SettingsRepository,
     repo: ChatRepository,
     db: AppDatabase,
@@ -104,7 +107,7 @@ class DesktopBridge(
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
-    private val api = DesktopApi(context, identity, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier) { message ->
+    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier) { message ->
         sessions.forEach { runCatching { it.send(message) } }
     }
     private val jobs = ConcurrentHashMap<String, Job>()

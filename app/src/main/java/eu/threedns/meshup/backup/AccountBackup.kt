@@ -91,6 +91,14 @@ object AccountBackup {
         /** Klartext-Byte der Dateien (ab Format 2) – zum Prüfen des freien Speichers. */
         val bytes: Long = 0,
         val appVersion: String = "",
+        /**
+         * Mehrgeräte: Backup eines Zweitgeräts – ohne Kontoschlüssel (keys/identity.key fehlt), [device] = sein
+         * Geräteschlüssel. Wiederherstellen lässt es sich so nicht; das Gerät wird neu gekoppelt.
+         */
+        val secondary: Boolean = false,
+        val device: String = "",
+        /** Nur im Bereitstellungsordner: „pair“ = Daten vom Hauptgerät beim Koppeln (siehe devices.PairingArchive). */
+        val mode: String = "",
     )
 
     /** Was mitkommt: [media] = Fotos, Sprachnachrichten, Dateien; [videos] nur mit [media]. */
@@ -201,6 +209,8 @@ object AccountBackup {
                 videos = options.media && options.videos,
                 bytes = total,
                 appVersion = BuildConfig.VERSION_NAME,
+                secondary = !container.local.isPrimary,
+                device = if (container.local.isPrimary) "" else container.local.deviceId,
             )
             var done = 0L
             var reported = 0L
@@ -215,7 +225,8 @@ object AccountBackup {
             ZipOutputStream(writer).use { zip ->
                 zip.setLevel(Deflater.BEST_SPEED)
                 zip.putEntry("manifest.json", json.encodeToString(Manifest.serializer(), manifest).toByteArray())
-                zip.putEntry("keys/identity.key", container.identity.privateKey)
+                // Den Kontoschlüssel hat nur das Hauptgerät; ein Zweitgerät sichert ohne ihn (Entscheidung 12).
+                container.identity?.let { zip.putEntry("keys/identity.key", it.privateKey) }
                 zip.putEntry("keys/pseudonyms.json", json.encodeToString(ListSerializer(Pseudonym.serializer()), pseudonyms).toByteArray())
                 if (datastore.exists()) zip.putFile(DATASTORE, datastore, count)
                 dbFiles.forEach { (name, file) -> zip.putFile(name, file, count) }
@@ -369,6 +380,7 @@ object AccountBackup {
                     while (plain.read(buf) >= 0) continue
                 }
                 val m = manifest ?: throw incomplete(R.string.data_backup_no_manifest)
+                if (m.secondary && identity == null) throw incomplete(R.string.pair_backup_secondary)
                 val key = identity ?: throw incomplete(R.string.data_backup_no_key)
                 if (KeyPair.fromPrivate(key).publicKey.toHex() != m.publicKey) {
                     throw BackupException(BackupException.Reason.KEY_MISMATCH, Strings.get(R.string.data_backup_key_mismatch))

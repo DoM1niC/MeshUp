@@ -60,6 +60,22 @@ class HelloCompatTest {
     }
 
     @Test
+    fun accountOfASecondaryIsReadByNewAndSkippedByOlderVersions() {
+        val account = ByteArray(32) { (it + 1).toByte() }
+        val hello = Hello(name = "Eva", devices = 2, features = Hello.FEATURE_DEVICE_LISTS or Hello.FEATURE_MULTI_DEVICE, account = account)
+        val bytes = Codec.cbor.encodeToByteArray(Hello.serializer(), hello)
+        val old = oldCbor.decodeFromByteArray(OldHello.serializer(), bytes)
+        assertEquals("Eva", old.name)
+        val back = Codec.cbor.decodeFromByteArray(Hello.serializer(), bytes)
+        assertArrayEquals(account, back.account)
+        assertTrue(back.supports(Hello.FEATURE_MULTI_DEVICE))
+        // Hauptgeräte nennen kein Konto: das Feld fehlt auf dem Draht.
+        val primary = Codec.cbor.encodeToByteArray(Hello.serializer(), Hello(name = "Eva", devices = 2, features = hello.features))
+        assertEquals(null, Codec.cbor.decodeFromByteArray(Hello.serializer(), primary).account)
+        assertTrue(primary.size < bytes.size - 32)
+    }
+
+    @Test
     fun featuresRoundTrip() {
         val hello = Hello(name = "Dora", devices = 3, features = Hello.FEATURE_DEVICE_LISTS or 0x40)
         val back = Codec.cbor.decodeFromByteArray(Hello.serializer(), Codec.cbor.encodeToByteArray(Hello.serializer(), hello))

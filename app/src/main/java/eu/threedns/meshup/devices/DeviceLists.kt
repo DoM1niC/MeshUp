@@ -66,7 +66,7 @@ interface DeviceListStore {
  */
 class DeviceLists(
     private val store: DeviceListStore,
-    private val local: LocalIdentity,
+    val local: LocalIdentity,
     /** Art dieses Geräts (mesh.protocol.DeviceKind). */
     private val ownKind: Int,
     private val scope: CoroutineScope,

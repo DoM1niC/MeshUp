@@ -56,14 +56,15 @@ class AppContainer(val app: Application) {
     val identityStore = IdentityStore(app)
 
     /**
-     * Konto und dieses Gerät. Noch gibt es nur Hauptgeräte: D0 = A, ein Schlüssel in beiden Rollen wie vor
-     * den Mehrgeräten. Verbindungen, Umschläge, Kurz-ID im Funk, Mesh-Node und Push laufen über [LocalIdentity.device],
-     * Kontakte, Chats, Gruppen und Anzeige über das Konto.
+     * Konto und dieses Gerät. Auf dem Hauptgerät D0 = A, ein Schlüssel in beiden Rollen wie vor den Mehrgeräten; ein
+     * gekoppeltes Zweitgerät hat einen eigenen Geräteschlüssel und kennt A nur öffentlich. Verbindungen, Umschläge,
+     * Kurz-ID im Funk, Mesh-Node und Push laufen über [LocalIdentity.device], Kontakte, Chats, Gruppen und Anzeige über
+     * das Konto.
      */
-    val local: LocalIdentity = LocalIdentity.primary(identityStore.loadOrCreate())
+    val local: LocalIdentity = identityStore.loadLocal()
 
-    /** Kontoschlüssel samt privatem Teil (Hauptgerät): Backup, Kontoübertragung, Notruf-Bake. */
-    val identity: KeyPair = requireNotNull(local.account)
+    /** Kontoschlüssel samt privatem Teil – nur auf dem Hauptgerät (Backup, Kontoübertragung, Notruf-Bake), sonst null. */
+    val identity: KeyPair? = local.account
 
     /** Das Konto als Hex – Kontakt-ID, Chat-ID, Gruppenmitglied. */
     val myKey: String = local.accountId
@@ -174,7 +175,7 @@ class AppContainer(val app: Application) {
     )
 
     /** Freiwilliges Verzeichnis der Mesh-Nodes: über Telefonnummer/E-Mail finden und gefunden werden. */
-    val discovery = eu.threedns.meshup.discovery.Discovery(app, settings, relay, repository, appScope)
+    val discovery = eu.threedns.meshup.discovery.Discovery(app, settings, relay, repository, appScope, mayRegister = local.isPrimary)
 
     /** Wecken per Push (UnifiedPush/ntfy) statt Dauer-Dienst im Hintergrund. */
     val push = PushManager(app, settings, db, engine, appScope)
@@ -196,9 +197,11 @@ class AppContainer(val app: Application) {
 
     /** Notruf (SOS): an Notfallkontakte und – mit Erlaubnis – an alle Geräte in der Nähe. */
     val sosNotifications = eu.threedns.meshup.sos.SosNotifications(app, notifier)
-    val sos = eu.threedns.meshup.sos.SosManager(app, identity, engine, db, repository, outbox, settings, sosNotifications)
+    // Die Bake signiert das Konto; ein Zweitgerät hat A nicht privat und signiert mit seinem Geräteschlüssel (Gegenüber
+    // sehen dann den Namen aus der Bake – die Zuordnung zum Konto folgt mit den Anrufen in Phase 6).
+    val sos = eu.threedns.meshup.sos.SosManager(app, local.account ?: local.device, engine, db, repository, outbox, settings, sosNotifications)
         .also { sosRef = it }
-    val desktop = DesktopBridge(app, identity, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier)
+    val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier)
     val controller = MeshController(this)
 
     init {

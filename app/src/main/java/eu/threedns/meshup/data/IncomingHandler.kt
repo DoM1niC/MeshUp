@@ -81,7 +81,9 @@ class IncomingHandler(
             bannerHash = if (photoShared) p.bannerHash?.hexToBytes() else null,
             relay = settings.settings.value.relayEnabled,
             devices = devices.ownVersion(),
-            features = Hello.FEATURE_DEVICE_LISTS,
+            features = Hello.FEATURE_DEVICE_LISTS or Hello.FEATURE_MULTI_DEVICE,
+            // Zweitgerät: das Konto nennen, damit Kontakte die Liste anfragen und dieses Gerät zuordnen.
+            account = repo.identities.local.takeUnless { it.isPrimary }?.accountKey,
         )
     }
 
@@ -97,7 +99,7 @@ class IncomingHandler(
             about = if (outbox.visibleTo(account, privacy.aboutVisibility)) p.about else "",
             avatar = if (photo) media.read(p.avatarPath) else null,
             banner = if (photo) media.read(p.bannerPath) else null,
-            pushEndpoint = privacy.advertisedPushEndpoint?.takeIf { known },
+            pushEndpoint = outbox.accountPushEndpoint()?.takeIf { known },
         )
     }
 
@@ -165,7 +167,9 @@ class IncomingHandler(
         // Das Profil über die Verbindung ist immer vollständig und schon nach Datenschutz gefiltert:
         // fehlt das Bild, darf man es (nicht mehr) sehen.
         applyProfile(c, profile.name, profile.about, profile.avatar, profile.banner, complete = true)
-        storePushEndpoint(key, profile.pushEndpoint)
+        // Die Push-Adresse weckt das Konto – sie gilt nur vom Hauptgerät (D0 = A); ein Zweitgerät ersetzte sie sonst
+        // durch seine (Push je Gerät folgt mit Phase 3).
+        if (device == key) storePushEndpoint(key, profile.pushEndpoint)
     }
 
     /** [complete] = vollständiges Profil: fehlende Bilder bedeuten „entfernt" bzw. „nicht sichtbar". */
@@ -256,7 +260,7 @@ class IncomingHandler(
         when (content) {
             is Payload.Message -> if (!pseudonym || content.groupId != null) onMessage(senderKey, content, recipientKey)
             is Payload.ReadReceipt -> onReadReceipt(senderKey, content)
-            is Payload.Profile -> if (!pseudonym) onProfile(senderKey, content)
+            is Payload.Profile -> if (!pseudonym) onProfile(senderKey, content, fromPrimary = senderDevice == senderKey)
             is Payload.GroupUpdate -> onGroupUpdate(senderKey, content, recipientKey)
             is Payload.GroupLeave -> onGroupLeave(senderKey, content, recipientKey)
             is Payload.Delete -> onDelete(senderKey, content)
@@ -679,11 +683,12 @@ class IncomingHandler(
     private fun validCoordinates(lat: Double, lon: Double) =
         lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
-    private suspend fun onProfile(senderKey: String, p: Payload.Profile) {
+    /** [fromPrimary] = vom Hauptgerät des Kontos (D0 = A); nur dessen Push-Adresse gilt (siehe [onPeerProfile]). */
+    private suspend fun onProfile(senderKey: String, p: Payload.Profile, fromPrimary: Boolean) {
         val c = repo.ensureContact(senderKey, p.name)
         if (p.version > c.profileVersion || c.name.isBlank()) {
             applyProfile(c, p.name, p.about, p.avatar, p.banner, p.version)
-            storePushEndpoint(senderKey, p.pushEndpoint)
+            if (fromPrimary) storePushEndpoint(senderKey, p.pushEndpoint)
         }
         if (!p.intro) return
         if (c.saved) {

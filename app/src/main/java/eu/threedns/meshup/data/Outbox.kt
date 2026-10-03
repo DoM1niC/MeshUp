@@ -159,9 +159,18 @@ class Outbox(
             banner = if (photo) media.read(profile.bannerPath) else null,
             version = profile.version,
             intro = intro,
-            pushEndpoint = privacy.advertisedPushEndpoint,
+            pushEndpoint = accountPushEndpoint(),
             viaDirectory = intro && viaDirectory,
         )
+    }
+
+    /**
+     * Push-Adresse, die Kontakte zum Wecken des Kontos bekommen: auf dem Hauptgerät die eigene, auf einem Zweitgerät die
+     * des Hauptgeräts vom Koppeln – Kontakte merken sich je Konto nur eine (Push je Gerät folgt mit Phase 3).
+     */
+    fun accountPushEndpoint(): String? {
+        val privacy = settings.settings.value
+        return if (deviceLists.local.isPrimary) privacy.advertisedPushEndpoint else privacy.primaryPushEndpoint
     }
 
     /** Darf [key] etwas mit dieser Sichtbarkeit sehen? „Meine Kontakte" = gespeicherte Kontakte. */

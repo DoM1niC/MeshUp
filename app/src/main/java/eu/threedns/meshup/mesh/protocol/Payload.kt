@@ -393,6 +393,12 @@ data class Hello(
     val devices: Long = 0,
     /** Fähigkeiten als Bitfeld ([FEATURE_DEVICE_LISTS] …), 0 = keine bzw. ältere Version. */
     val features: Int = 0,
+    /**
+     * Mehrgeräte: Konto A, wenn dieses Gerät ein Zweitgerät ist (Geräteschlüssel ≠ A); auf Hauptgeräten fehlt es
+     * (D0 = A). Nur ein Hinweis: Kontakte von A fragen daraufhin die Geräteliste an ([devices] = deren Version) und
+     * ordnen das Gerät erst nach geprüfter Liste dem Konto zu.
+     */
+    val account: ByteArray? = null,
 ) {
     /** Kennt die Gegenseite [feature]? */
     fun supports(feature: Int): Boolean = features and feature == feature
@@ -405,6 +411,12 @@ data class Hello(
          * und die Mehrgeräte-Hülle [Payload.MultiDevice].
          */
         const val FEATURE_DEVICE_LISTS = 1
+
+        /**
+         * Mehrgeräte Phase 2: versteht die Absender-Hülle eines Zweitgeräts ([Payload.FromDevice]), die Abmeldung
+         * [Payload.DeviceLeave] und die Kopplung (FrameType.PAIR, PAIR_DATA).
+         */
+        const val FEATURE_MULTI_DEVICE = 2
     }
 }
 

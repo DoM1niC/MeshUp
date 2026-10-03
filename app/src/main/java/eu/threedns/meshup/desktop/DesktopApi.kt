@@ -10,9 +10,7 @@ import androidx.annotation.StringRes
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.VoiceAnalyzer
 import eu.threedns.meshup.audio.VoiceWaveform
-import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
-import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.Pins
@@ -79,7 +77,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class DesktopApi(
     private val context: Context,
-    private val identity: KeyPair,
+    /** Das Konto als Hex – so kennt der Computer „mich“ (auf einem Zweitgerät nicht dessen Geräteschlüssel). */
+    private val accountKey: String,
     private val myShortId: String,
     private val settings: SettingsRepository,
     private val repo: ChatRepository,
@@ -386,7 +385,7 @@ internal class DesktopApi(
         return obj(
             "name" to p.name,
             "about" to p.about,
-            "key" to identity.publicKey.toHex(),
+            "key" to accountKey,
             "shortId" to myShortId,
             "avatarId" to p.avatarPath?.let(session::register),
         )
