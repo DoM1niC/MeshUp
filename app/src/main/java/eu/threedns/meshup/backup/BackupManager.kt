@@ -190,7 +190,11 @@ class BackupManager(private val container: AppContainer) {
      */
     fun onJobTimedOut() {
         Log.w(TAG, "Automatisches Backup passte nicht in den Hintergrund-Job – wird im Vordergrund nachgeholt")
+        val stopped = scheduledJob
         scope.launch(Dispatchers.IO) {
+            // Erst den abgebrochenen Lauf aufräumen lassen (halbe Datei löschen) – dessen Ende nähme die
+            // Benachrichtigung sonst gleich wieder weg.
+            stopped?.join()
             prefs.setNeedsForeground(true)
             if (appVisible()) continueAutomatic() else notifications.needsForeground()
         }
