@@ -384,7 +384,8 @@ class VoiceMediaSession(
     companion object {
         private const val TAG = "VoiceMediaSession"
         const val CHANNEL_ID = "voice_playback"
-        const val NOTIFICATION_ID = 5
+        /** Eigene ID – 5 war schon die Zusammenfassung der Nachrichten, beide ersetzten sich gegenseitig. */
+        const val NOTIFICATION_ID = Notifier.ID_VOICE_PLAYBACK
         private const val REQUEST_OPEN_CHAT = 0x766F
         private const val CUSTOM_STOP = "stop"
         private const val SYNC_DELAY_MS = 300L

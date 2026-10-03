@@ -986,6 +986,9 @@ class Notifier(
         const val ID_SOS_RESPONSE = 9
         const val ID_SOS_RESPONSE_SUMMARY = 10
 
+        /** Wiedergabe von Sprachnachrichten: Medien-Benachrichtigung von VoiceMediaSession bzw. VoicePlaybackService. */
+        const val ID_VOICE_PLAYBACK = 20
+
         /** Eingehende Notrufe: je Notruf eine eigene Benachrichtigung ab hier (bis 204_095), ihre Zusammenfassungen ab 210_000. */
         const val ID_SOS_ALERT_BASE = 200_000
         private const val ID_SOS_ALERT_SUMMARY_BASE = 210_000
