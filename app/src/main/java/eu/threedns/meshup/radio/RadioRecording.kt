@@ -3,11 +3,10 @@ package eu.threedns.meshup.radio
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.media.MediaMuxer
-import eu.threedns.meshup.audio.VoiceRecorder
+import eu.threedns.meshup.audio.VoiceWaveform
 import java.io.File
 import java.io.IOException
 import java.nio.ByteOrder
-import kotlin.math.abs
 
 /**
  * Aufnahme eines Funkspruchs als Sprachnachricht: PCM (16 kHz mono) → Opus in Ogg, wie die normalen
@@ -86,18 +85,10 @@ object RadioRecording {
         return (pcm.size * 1000L / rate).toInt()
     }
 
-    /** Wellenform wie bei [VoiceRecorder]: Spitzenpegel je 100 ms, auf [VoiceRecorder.WAVEFORM_BARS] Balken. */
+    /** Wellenform wie bei [VoiceRecorder] ([VoiceWaveform]): Spitze je [VoiceWaveform.FRAME_MS] ms, auf [VoiceWaveform.BARS] Balken. */
     fun waveform(pcm: ShortArray, rate: Int = RadioAudio.RATE): ByteArray {
-        val step = rate / 10
-        val levels = ArrayList<Float>(pcm.size / step + 1)
-        var i = 0
-        while (i < pcm.size) {
-            var peak = 0
-            val end = minOf(pcm.size, i + step)
-            for (j in i until end) peak = maxOf(peak, abs(pcm[j].toInt()))
-            levels += VoiceRecorder.normalize(peak)
-            i = end
-        }
-        return VoiceRecorder.waveform(levels, VoiceRecorder.WAVEFORM_BARS)
+        val meter = VoiceWaveform.FrameMeter(rate)
+        for (s in pcm) meter.add(s / 32768f)
+        return VoiceWaveform.fromFrames(meter.frames())
     }
 }

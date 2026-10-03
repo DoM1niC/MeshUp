@@ -8,7 +8,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.ToneGenerator
 import android.util.Log
-import eu.threedns.meshup.audio.VoiceRecorder
+import eu.threedns.meshup.audio.VoiceWaveform
 import eu.threedns.meshup.call.Adpcm
 import eu.threedns.meshup.call.AudioStream
 import eu.threedns.meshup.call.CallAudio
@@ -98,7 +98,7 @@ class RadioAudio(private val context: Context) {
                 frames++
                 var peak = 0
                 for (v in buffer) peak = maxOf(peak, abs(v.toInt()))
-                _level.value = VoiceRecorder.normalize(peak)
+                _level.value = VoiceWaveform.liveLevel(peak / 32768f)
                 val block = Adpcm.encode(buffer, FRAME, state)
                 val packet = ByteArray(2 + block.size)
                 packet[0] = (seq shr 8).toByte()
