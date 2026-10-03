@@ -73,7 +73,7 @@ fun rememberAddressBookUi(active: Boolean, onMessage: (String) -> Unit): Address
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val sync by discovery.sync.collectAsStateWithLifecycle()
     val matches by discovery.matches.collectAsStateWithLifecycle()
-    val contacts by container.repository.allContacts().collectAsStateWithLifecycle(emptyList())
+    val contacts by remember { container.repository.allContacts() }.collectAsStateWithLifecycle(emptyList())
     val sent = remember { mutableStateListOf<String>() }
     val denied = stringResource(R.string.discovery_contacts_no_permission)
     val enable = rememberContactSyncEnabler { onMessage(denied) }

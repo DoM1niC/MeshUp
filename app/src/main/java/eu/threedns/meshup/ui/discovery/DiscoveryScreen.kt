@@ -194,10 +194,12 @@ private fun NodeSection(settings: AppSettings) {
         val st = status[node]
         val host = RelayTransport.parseNode(node)?.first ?: node
         val variant = MaterialTheme.colorScheme.onSurfaceVariant
+        val wanted = settings.discoveryIds.isNotEmpty()
         val (text, color) = when {
-            session == null -> stringResource(R.string.discovery_node_offline) to variant
+            session == null -> stringResource(if (wanted) R.string.discovery_node_offline else R.string.discovery_node_disconnected) to variant
             !session.directory -> stringResource(R.string.discovery_node_unsupported) to variant
-            st == null || st.working -> stringResource(R.string.discovery_node_working) to variant
+            st == null -> stringResource(if (wanted) R.string.discovery_node_working else R.string.discovery_node_idle) to variant
+            st.working -> stringResource(R.string.discovery_node_working) to variant
             st.noAnswer -> stringResource(R.string.discovery_node_no_answer) to variant
             st.limited -> stringResource(R.string.discovery_node_limited) to MaterialTheme.colorScheme.error
             st.full -> stringResource(R.string.discovery_node_full) to MaterialTheme.colorScheme.error

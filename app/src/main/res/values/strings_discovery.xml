@@ -51,6 +51,7 @@
     <string name="discovery_node_removed">Removed</string>
     <string name="discovery_node_unsupported">Doesn’t offer a directory</string>
     <string name="discovery_node_offline">Not connected – registers on the next connection</string>
+    <string name="discovery_node_disconnected">Not connected</string>
     <string name="discovery_node_idle">Nothing registered</string>
     <string name="discovery_nodes_disabled">Mesh nodes are turned off (Settings &gt; Connections).</string>
 
