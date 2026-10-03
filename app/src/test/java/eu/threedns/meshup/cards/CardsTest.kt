@@ -120,6 +120,11 @@ class CardsTest {
         assertEquals("📅 Termin", Cards.preview(MessageKind.EVENT, "", de))
         assertEquals("👤 Kontakt", Cards.preview(MessageKind.CONTACT, null, de))
         assertNull(Cards.preview(MessageKind.TEXT, "Hallo", de))
+        // Suchtreffer: alle Namen in einer Zeile, damit auch ein Treffer im zweiten Namen zu sehen ist.
+        assertEquals("👤 Max Mustermann, Zoë Weiß", Cards.searchText(MessageKind.CONTACT, "Max Mustermann\n Zoë Weiß \n"))
+        assertEquals("📅 Teamtreffen", Cards.searchText(MessageKind.EVENT, "Teamtreffen"))
+        assertEquals("Hallo", Cards.searchText(MessageKind.TEXT, "Hallo"))
+        assertNull(Cards.searchText(MessageKind.CONTACT, ""))
     }
 
     @Test

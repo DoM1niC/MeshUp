@@ -1288,7 +1288,7 @@ internal class DesktopApi(
             obj(
                 "id" to h.id,
                 "chat" to h.conversationId,
-                "text" to h.text,
+                "text" to Cards.searchText(h.kind, h.text),
                 "time" to h.timestamp,
                 "outgoing" to h.outgoing,
                 "group" to group,

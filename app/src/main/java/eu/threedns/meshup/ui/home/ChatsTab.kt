@@ -465,7 +465,7 @@ private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
         hit.type == ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(hit.title, hit.memberCount)
         else -> hit.peerAlias?.takeIf { it.isNotBlank() } ?: hit.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(hit.conversationId)
     }
-    val text = hit.text.orEmpty()
+    val text = eu.threedns.meshup.cards.Cards.searchText(hit.kind, hit.text).orEmpty()
     val q = query.trim()
     val at = text.indexOf(q, ignoreCase = true)
     // Ausschnitt rund um den Treffer, damit er auch in langen Nachrichten sichtbar ist.

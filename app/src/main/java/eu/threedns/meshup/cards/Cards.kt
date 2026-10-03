@@ -174,6 +174,16 @@ object Cards {
         label(kind, text, texts)?.let { (if (kind == MessageKind.CONTACT) "👤 " else "📅 ") + it }
 
     /**
+     * Text eines Suchtreffers: bei Karten alle Namen in einer Zeile („👤 Erika Musterfrau, Zoë Weiß“) bzw. „📅 Titel“ –
+     * anders als [preview] bleibt so auch ein Treffer im zweiten Namen sichtbar. Andere Nachrichten: der Text selbst.
+     */
+    fun searchText(kind: Int, text: String?): String? = when (kind) {
+        MessageKind.CONTACT -> text?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "👤 $it" }
+        MessageKind.EVENT -> text?.trim()?.takeIf { it.isNotEmpty() }?.let { "📅 $it" }
+        else -> text
+    }
+
+    /**
      * Lesbarer Text für ältere Versionen (und alles, was keine Karte kann), in der Sprache des Absenders: je Kontakt Name,
      * Firma, Nummern, E-Mail- und Postanschriften; beim Termin Titel, Zeit in seiner Zone (mit Kürzel), Ort,
      * Wiederholung und der Anfang der Beschreibung.

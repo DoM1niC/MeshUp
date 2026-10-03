@@ -577,7 +577,7 @@ interface MessageDao {
 
     @Query(
         """
-        SELECT m.id, m.conversationId, m.text, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
+        SELECT m.id, m.conversationId, m.text, m.kind, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS memberCount
         FROM messages m
         INNER JOIN conversations c ON c.id = m.conversationId
@@ -780,6 +780,8 @@ data class SearchHit(
     val id: String,
     val conversationId: String,
     val text: String?,
+    /** [MessageKind]: Karten zeigen ihre Namen bzw. den Titel mit Zeichen davor (cards.Cards.searchText). */
+    val kind: Int,
     val timestamp: Long,
     val outgoing: Boolean,
     val title: String?,
