@@ -58,7 +58,7 @@ data class ChatHeader(
     val typing: Boolean = false,
 )
 
-class ChatViewModel(private val c: AppContainer, val conversationId: String) : ViewModel() {
+class ChatViewModel(private val c: AppContainer, val conversationId: String) : ViewModel(), MediaPreviewSource {
     private val repo = c.repository
     val myKey = c.myKey
 
@@ -441,6 +441,46 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         }
     }
 
+    /**
+     * An MeshUp geteilte Dateien nacheinander senden, [caption] an der ersten. Läuft wie ein Album
+     * im App-Bereich weiter, auch wenn man den Chat verlässt.
+     */
+    fun sendFiles(items: List<eu.threedns.meshup.share.SharedItem>, caption: String?, onError: (String) -> Unit) {
+        if (items.isEmpty()) return
+        if (prepareJob?.isActive == true) {
+            onError(Strings.get(R.string.chat_wait_previous_file))
+            return
+        }
+        _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
+        prepareJob = c.appScope.launch {
+            try {
+                items.forEachIndexed { index, item ->
+                    val step = if (items.size > 1) Strings.get(R.string.album_progress, index + 1, items.size) else Strings.get(R.string.chat_preparing)
+                    _preparing.value = Preparing(step, 0f)
+                    repo.sendFile(
+                        conversationId,
+                        item.uri,
+                        caption?.trim()?.ifBlank { null }.takeIf { index == 0 },
+                        nameOverride = item.name,
+                        mimeOverride = item.mime,
+                    ) { _preparing.value = Preparing(step, it) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError(errorText(e))
+            } finally {
+                _preparing.value = null
+            }
+        }
+    }
+
+    private fun errorText(e: Exception): String = when (e) {
+        is eu.threedns.meshup.files.FileTooLargeException -> e.message ?: Strings.get(R.string.chat_file_too_large)
+        is IllegalStateException -> e.message ?: Strings.get(R.string.chat_not_possible)
+        else -> Strings.get(R.string.chat_send_failed, e.message ?: e::class.simpleName.toString())
+    }
+
     private fun runPreparing(onError: (String) -> Unit, block: suspend () -> Unit) {
         if (prepareJob?.isActive == true) {
             onError(Strings.get(R.string.chat_wait_previous_file))
@@ -453,13 +493,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onError(
-                    when (e) {
-                        is eu.threedns.meshup.files.FileTooLargeException -> e.message ?: Strings.get(R.string.chat_file_too_large)
-                        is IllegalStateException -> e.message ?: Strings.get(R.string.chat_not_possible)
-                        else -> Strings.get(R.string.chat_send_failed, e.message ?: e::class.simpleName.toString())
-                    },
-                )
+                onError(errorText(e))
             } finally {
                 _preparing.value = null
             }
@@ -482,11 +516,11 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     /** Datei auf dem Gerät ablegen; liefert die Meldung für die Snackbar. */
     suspend fun saveFile(fileId: String): String = eu.threedns.meshup.files.MediaExport.savedMessage(c.transfers.saveToDevice(fileId))
 
-    suspend fun probeVideo(uri: Uri): VideoInfo? = withContext(Dispatchers.IO) { c.compressor.probe(uri) }
+    override suspend fun probeVideo(uri: Uri): VideoInfo? = withContext(Dispatchers.IO) { c.compressor.probe(uri) }
 
-    suspend fun sizeOf(uri: Uri): Long = withContext(Dispatchers.IO) { c.compressor.sizeOf(uri) }
+    override suspend fun sizeOf(uri: Uri): Long = withContext(Dispatchers.IO) { c.compressor.sizeOf(uri) }
 
-    suspend fun thumbnail(uri: Uri, mime: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+    override suspend fun thumbnail(uri: Uri, mime: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
         c.compressor.thumbnail(uri, mime, 1080)?.first?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
     }
 

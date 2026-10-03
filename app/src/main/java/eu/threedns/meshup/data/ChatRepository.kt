@@ -781,7 +781,24 @@ class ChatRepository(
         }
     }
 
-    private suspend fun forwardFile(m: MessageEntity, conv: ConversationEntity): String? {
+    /**
+     * Eine eben gesendete Datei (Video, Original-Foto, Dokument) ohne „Weitergeleitet“ an einen
+     * weiteren Chat – beim Teilen an mehrere Chats. Wie beim Weiterleiten geht dasselbe
+     * P2P-Manifest mit; nichts wird neu komprimiert oder verschlüsselt.
+     */
+    suspend fun sendFileCopy(messageId: String, conversationId: String, album: AlbumInfo? = null, timestamp: Long? = null): String? {
+        val m = messages.get(messageId)?.takeIf { it.kind == MessageKind.FILE && !it.deleted } ?: return null
+        val conv = conversations.get(conversationId) ?: return null
+        return forwardFile(m, conv, forwarded = false, album = album, timestamp = timestamp)
+    }
+
+    private suspend fun forwardFile(
+        m: MessageEntity,
+        conv: ConversationEntity,
+        forwarded: Boolean = true,
+        album: AlbumInfo? = null,
+        timestamp: Long? = null,
+    ): String? {
         if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
@@ -803,7 +820,7 @@ class ChatRepository(
             durationMs = m.mediaDuration,
         )
         val thumbPath = thumb?.let { media.saveThumbnail(id, it) }
-        return sendFileMessage(conv, id, offer, m.text, thumbPath, replyTo = null, forwarded = true)
+        return sendFileMessage(conv, id, offer, m.text, thumbPath, replyTo = null, forwarded = forwarded, album = album, timestamp = timestamp)
     }
 
     /** Medium einer Nachricht in der Galerie, unter „Recordings" oder in „Download" ablegen. Liefert den Ordner. */

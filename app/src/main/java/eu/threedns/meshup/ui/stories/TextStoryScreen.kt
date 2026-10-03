@@ -51,14 +51,17 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.StoryPrivacySettings
 
-/** Textstatus wie bei WhatsApp: großer Text auf Farbe, Schrift und Farbe per Knopf wechseln. */
+/**
+ * Textstatus wie bei WhatsApp: großer Text auf Farbe, Schrift und Farbe per Knopf wechseln.
+ * [initialText] ist vorbelegt, etwa ein an MeshUp geteilter Text oder Link.
+ */
 @Composable
-fun TextStoryScreen() {
+fun TextStoryScreen(initialText: String = "") {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val vm: StoriesViewModel = viewModel { StoriesViewModel(container) }
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var text by rememberSaveable { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf(initialText.take(Stories.MAX_TEXT)) }
     var background by rememberSaveable { mutableIntStateOf(0) }
     var font by rememberSaveable { mutableIntStateOf(0) }
     val color = Stories.BACKGROUNDS[background % Stories.BACKGROUNDS.size]

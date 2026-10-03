@@ -80,8 +80,15 @@ import eu.threedns.meshup.ui.nav.SettingsPage
 import eu.threedns.meshup.desktop.DesktopPairing
 import eu.threedns.meshup.ui.nav.LinkedDevices
 import eu.threedns.meshup.ui.settings.LinkedDevicesScreen
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation3.runtime.NavKey
+import eu.threedns.meshup.share.ConversationShortcuts
+import eu.threedns.meshup.ui.nav.Share
+import eu.threedns.meshup.ui.share.ShareScreen
+import eu.threedns.meshup.ui.stories.rememberStoryPicker
 
-/** Was von außen hereinkommt: Benachrichtigung, Einladungslink, NFC-Tag. */
+/** Was von außen hereinkommt: Benachrichtigung, Einladungslink, NFC-Tag, Teilen, Widget. */
 sealed interface AppEvent {
     data class OpenChat(val conversationId: String) : AppEvent
     data class ContactLink(val card: ContactCard, val verified: Boolean) : AppEvent
@@ -93,6 +100,13 @@ sealed interface AppEvent {
 
     /** Notruf auslösen (Verknüpfung am App-Symbol, Benachrichtigung des eigenen Notrufs). */
     data object OpenSos : AppEvent
+
+    /** An MeshUp geteilt, während die App schon offen war: Zielauswahl obenauf. */
+    data class Share(val key: NavKey) : AppEvent
+
+    /** Schnellknöpfe im Widget. */
+    data object NewChat : AppEvent
+    data object NewStatus : AppEvent
 }
 
 class MainActivity : ComponentActivity() {
@@ -106,7 +120,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = container
-        if (savedInstanceState == null) handle(intent)
+        // Aus einer anderen App geteilt: Diese Activity läuft dann in deren Aufgabe und beginnt mit
+        // der Zielauswahl; nach dem Senden oder Abbrechen geht es zurück (Navigator.onExit).
+        val sharing = savedInstanceState == null && isShare(intent)
+        val shareStart = if (sharing) shareKeyOf(intent) else null
+        if (sharing && shareStart == null && container.settings.settings.value.onboarded) {
+            finish()
+            return
+        }
+        if (savedInstanceState == null && !sharing) handle(intent)
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
             val locked by container.appLock.locked.collectAsStateWithLifecycle()
@@ -114,8 +136,15 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalContainer provides container) {
                     // Nach dem Wiederherstellen eines Kontos fehlen die Berechtigungen auf diesem Gerät.
                     val restored = remember { eu.threedns.meshup.backup.AccountBackup.needsPermissions(this@MainActivity) }
+                    // Auch beim Teilen aus einer anderen App gilt die App-Sperre (eigene Activity in deren Aufgabe).
                     LockableContent(locked) {
-                        AppRoot(startOnboarding = !settings.onboarded || restored, events = events, onboardingStep = if (restored) 2 else 0)
+                        AppRoot(
+                            startOnboarding = !settings.onboarded || restored,
+                            events = events,
+                            onboardingStep = if (restored) 2 else 0,
+                            start = shareStart ?: Home,
+                            onExit = { finish() },
+                        )
                     }
                     if (locked) LockScreen(container.appLock)
                 }
@@ -155,8 +184,25 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    companion object {
-        const val ACTION_SOS = "eu.threedns.meshup.SOS"
+    private fun isShare(intent: Intent?): Boolean =
+        intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE
+
+    /**
+     * Teilen-Intent → Zielauswahl. Über „Als Status teilen“ (eigener Eintrag im Teilen-Menü) gleich
+     * in den Status-Editor, über Direct Share (Shortcut eines Chats) gleich in diesen Chat. Null,
+     * wenn MeshUp noch nicht eingerichtet ist oder nichts Brauchbares geteilt wurde.
+     */
+    private fun shareKeyOf(intent: Intent): NavKey? {
+        val container = (application as MeshUpApp).container
+        if (!container.settings.settings.value.onboarded) return null
+        val session = container.shareInbox.receive(intent)
+        if (session == null) {
+            Toast.makeText(this, R.string.share_nothing, Toast.LENGTH_SHORT).show()
+            return null
+        }
+        val status = intent.component?.className == STATUS_ALIAS
+        val target = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)?.let { ConversationShortcuts.conversationOf(it) }
+        return Share(session.id, status = status, target = target)
     }
 
     private fun handle(intent: Intent?) {
@@ -168,6 +214,9 @@ class MainActivity : ComponentActivity() {
             eu.threedns.meshup.backup.BackupNotifications.ACTION_OPEN_BACKUP ->
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenBackup)
             ACTION_SOS -> events.trySend(AppEvent.OpenSos)
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shareKeyOf(intent)?.let { events.trySend(AppEvent.Share(it)) }
+            ACTION_NEW_CHAT -> events.trySend(AppEvent.NewChat)
+            ACTION_NEW_STATUS -> events.trySend(AppEvent.NewStatus)
             // „Aktualisieren“ aus der Update-Benachrichtigung (nicht beim Wiederöffnen aus „Zuletzt verwendet“).
             eu.threedns.meshup.update.AppUpdater.ACTION_START_UPDATE ->
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) (application as MeshUpApp).container.updater.startUpdate()
@@ -187,30 +236,60 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    companion object {
+        /** Notruf auslösen (Verknüpfung am App-Symbol). */
+        const val ACTION_SOS = "eu.threedns.meshup.SOS"
+
+        /** Widget: „Neuer Chat“. */
+        const val ACTION_NEW_CHAT = "eu.threedns.meshup.NEW_CHAT"
+
+        /** Widget: neuer Status mit der Kamera. */
+        const val ACTION_NEW_STATUS = "eu.threedns.meshup.NEW_STATUS"
+
+        /** Eintrag „Als Status teilen“ im Teilen-Menü (activity-alias im Manifest). */
+        const val STATUS_ALIAS = "eu.threedns.meshup.ShareAsStatus"
+    }
 }
 
+/**
+ * [start] ist der unterste Eintrag: die Startseite oder – beim Teilen aus einer anderen App – die
+ * Zielauswahl. [onExit] schließt die Activity, wenn von dort zurückgegangen wird.
+ */
 @Composable
-private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboardingStep: Int = 0) {
-    val backStack = rememberNavBackStack(if (startOnboarding) Onboarding else Home)
-    val navigator = remember(backStack) { Navigator(backStack) }
+private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboardingStep: Int = 0, start: NavKey = Home, onExit: () -> Unit = {}) {
+    val backStack = rememberNavBackStack(if (startOnboarding) Onboarding else start)
+    val navigator = remember(backStack) { Navigator(backStack, onExit) }
     var pendingCard by remember { mutableStateOf<AppEvent.ContactLink?>(null) }
     var pendingInvite by remember { mutableStateOf<GroupInvite?>(null) }
 
-    LaunchedEffect(events) {
-        events.receiveAsFlow().collect { event ->
-            if (backStack.lastOrNull() == Onboarding) return@collect
-            when (event) {
-                is AppEvent.OpenChat -> navigator.openChat(event.conversationId)
-                is AppEvent.ContactLink -> pendingCard = event
-                is AppEvent.JoinLink -> pendingInvite = event.invite
-                is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
-                AppEvent.OpenBackup -> if (backStack.lastOrNull() !is eu.threedns.meshup.ui.nav.Backup) navigator.open(eu.threedns.meshup.ui.nav.Backup())
-                AppEvent.OpenSos -> if (backStack.lastOrNull() != eu.threedns.meshup.ui.nav.Sos) navigator.open(eu.threedns.meshup.ui.nav.Sos)
+    CompositionLocalProvider(LocalNavigator provides navigator) {
+        // Widget-Knopf „Status“: gleich die Kamera, danach der Status-Editor.
+        val context = LocalContext.current
+        val storyPicker = rememberStoryPicker(onError = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() })
+        LaunchedEffect(events) {
+            events.receiveAsFlow().collect { event ->
+                if (backStack.lastOrNull() == Onboarding) return@collect
+                when (event) {
+                    is AppEvent.OpenChat -> navigator.openChat(event.conversationId)
+                    is AppEvent.ContactLink -> pendingCard = event
+                    is AppEvent.JoinLink -> pendingInvite = event.invite
+                    is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
+                    AppEvent.OpenBackup -> if (backStack.lastOrNull() !is eu.threedns.meshup.ui.nav.Backup) navigator.open(eu.threedns.meshup.ui.nav.Backup())
+                    AppEvent.OpenSos -> if (backStack.lastOrNull() != eu.threedns.meshup.ui.nav.Sos) navigator.open(eu.threedns.meshup.ui.nav.Sos)
+                    is AppEvent.Share -> navigator.open(event.key)
+                    AppEvent.NewChat -> {
+                        navigator.resetTo(Home)
+                        navigator.open(NewChat())
+                    }
+                    AppEvent.NewStatus -> {
+                        navigator.resetTo(Home)
+                        storyPicker.takePhoto()
+                    }
+                }
             }
         }
-    }
 
-    CompositionLocalProvider(LocalNavigator provides navigator) {
         NavDisplay(
             backStack = backStack,
             onBack = { navigator.back() },
@@ -230,7 +309,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
             entryProvider = entryProvider {
                 entry<Onboarding> { OnboardingScreen(onboardingStep) }
                 entry<Home> { HomeScreen() }
-                entry<Chat> { ChatScreen(it.conversationId, it.search, it.jumpTo) }
+                entry<Chat> { ChatScreen(it.conversationId, it.search, it.jumpTo, it.share) }
                 entry<ContactInfo> { ContactInfoScreen(it.key) }
                 entry<GroupInfo> { GroupInfoScreen(it.groupId) }
                 entry<NewChat> { NewChatScreen(it.forCall) }
@@ -245,8 +324,8 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<eu.threedns.meshup.ui.nav.Starred> { eu.threedns.meshup.ui.chat.StarredMessagesScreen(it.conversationId) }
                 entry<eu.threedns.meshup.ui.nav.MediaViewer> { eu.threedns.meshup.ui.chat.MediaViewerScreen(it.conversationId, it.messageId) }
                 entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue) }
-                entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video) }
-                entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen() }
+                entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
+                entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }
                 entry<eu.threedns.meshup.ui.nav.StoryPrivacySettings> { eu.threedns.meshup.ui.stories.StoryPrivacyScreen() }
                 entry<Privacy> { PrivacyScreen() }
                 entry<eu.threedns.meshup.ui.nav.DiscoverySettings> { eu.threedns.meshup.ui.discovery.DiscoveryScreen() }
@@ -259,6 +338,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<eu.threedns.meshup.ui.nav.Sos> { eu.threedns.meshup.ui.sos.SosScreen() }
                 entry<eu.threedns.meshup.ui.nav.SosAlert> { eu.threedns.meshup.ui.sos.SosAlertScreen(it.id) }
                 entry<eu.threedns.meshup.ui.nav.EmergencySettings> { eu.threedns.meshup.ui.sos.EmergencySettingsScreen() }
+                entry<Share> { ShareScreen(it.session, it.status, it.target) }
             },
         )
         pendingInvite?.let { invite ->

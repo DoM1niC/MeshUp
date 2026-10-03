@@ -231,7 +231,7 @@ fun HomeScreen() {
             if (selection.isEmpty() && tab == Tab.UPDATES) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     SmallFloatingActionButton(
-                        onClick = { nav.open(TextStory) },
+                        onClick = { nav.open(TextStory()) },
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ) { Icon(Icons.Filled.Edit, stringResource(R.string.story_new_text)) }

@@ -124,7 +124,43 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="meshup" android:host="add" />
             </intent-filter>
+            <!-- An MeshUp teilen: Text und Links, Fotos, Videos, Audio und beliebige Dateien. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Direct Share: die letzten Chats direkt im Teilen-Menü (dynamische Shortcuts). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Eigener Eintrag „Als Status teilen“ im Teilen-Menü – nur für Fotos, Videos und Text. -->
+        <activity-alias
+            android:name=".ShareAsStatus"
+            android:exported="true"
+            android:label="@string/share_as_status"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Neustart nach dem Wiederherstellen eines Kontos (eigener Prozess). -->
         <activity

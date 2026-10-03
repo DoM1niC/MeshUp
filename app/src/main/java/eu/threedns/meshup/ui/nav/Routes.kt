@@ -12,9 +12,21 @@ data object Onboarding : NavKey
 @Serializable
 data object Home : NavKey
 
-/** Chat; [search] öffnet gleich die Suche, [jumpTo] springt zu einer Nachricht (Treffer der globalen Suche). */
+/**
+ * Chat; [search] öffnet gleich die Suche, [jumpTo] springt zu einer Nachricht (Treffer der globalen
+ * Suche), [share] übernimmt an MeshUp Geteiltes (Sitzung im ShareInbox) in den Sendedialog bzw. ins
+ * Eingabefeld.
+ */
 @Serializable
-data class Chat(val conversationId: String, val search: Boolean = false, val jumpTo: String? = null) : NavKey
+data class Chat(val conversationId: String, val search: Boolean = false, val jumpTo: String? = null, val share: String? = null) : NavKey
+
+/**
+ * „Teilen mit …“: an MeshUp Geteiltes ([session] im ShareInbox) an Chats oder als Status senden.
+ * [status] geht gleich in den Status-Editor („Als Status teilen“), [target] gleich in diesen Chat
+ * (Direct Share aus dem Teilen-Menü von Android).
+ */
+@Serializable
+data class Share(val session: String, val status: Boolean = false, val target: String? = null) : NavKey
 
 @Serializable
 data class ContactInfo(val key: String) : NavKey
@@ -101,13 +113,20 @@ data class Starred(val conversationId: String? = null) : NavKey
 @Serializable
 data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList()) : NavKey
 
-/** Status-Editor für ein Foto oder Video. */
+/** Ein weiteres Foto oder Video, das nach dem aktuellen in den Status-Editor kommt. */
 @Serializable
-data class StoryEditor(val uri: String, val video: Boolean) : NavKey
+data class StoryQueueItem(val uri: String, val video: Boolean)
 
-/** Textstatus schreiben. */
+/**
+ * Status-Editor für ein Foto oder Video; [queue] = weitere, die danach einzeln bearbeitet werden
+ * (mehrere geteilte Fotos), [caption] = vorbelegte Bildunterschrift.
+ */
 @Serializable
-data object TextStory : NavKey
+data class StoryEditor(val uri: String, val video: Boolean, val queue: List<StoryQueueItem> = emptyList(), val caption: String = "") : NavKey
+
+/** Textstatus schreiben; [text] vorbelegt (z. B. geteilter Text oder Link). */
+@Serializable
+data class TextStory(val text: String = "") : NavKey
 
 /** Wer meinen Status sieht. */
 @Serializable
@@ -125,13 +144,22 @@ data class SosAlert(val id: String) : NavKey
 @Serializable
 data object EmergencySettings : NavKey
 
-class Navigator(val backStack: NavBackStack<NavKey>) {
+/**
+ * [onExit] schließt die Activity, wenn der unterste Eintrag nicht die Startseite ist und
+ * zurückgegangen wird – etwa beim Teilen aus einer anderen App: Dann läuft MeshUp in deren
+ * Aufgabe, und nach dem Senden oder Abbrechen geht es zurück zu ihr.
+ */
+class Navigator(val backStack: NavBackStack<NavKey>, private val onExit: () -> Unit = {}) {
     fun open(key: NavKey) {
         backStack.add(key)
     }
 
     fun back() {
-        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        if (backStack.size > 1) {
+            backStack.removeAt(backStack.lastIndex)
+        } else if (backStack.lastOrNull().let { it != null && it != Home && it != Onboarding }) {
+            onExit()
+        }
     }
 
     /** Ersetzt den obersten Eintrag (z. B. Kontaktauswahl → Chat). */

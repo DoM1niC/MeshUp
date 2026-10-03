@@ -333,7 +333,7 @@ fun StoryAddSheet(picker: StoryPicker, onDismiss: () -> Unit) {
     val nav = LocalNavigator.current
     AttachmentSheet(
         options = listOf(
-            AttachOption(stringResource(R.string.story_new_text), Icons.Filled.Edit, AttachColors.Document) { nav.open(TextStory) },
+            AttachOption(stringResource(R.string.story_new_text), Icons.Filled.Edit, AttachColors.Document) { nav.open(TextStory()) },
             AttachOption(stringResource(R.string.story_take_photo), Icons.Filled.CameraAlt, AttachColors.Camera) { picker.takePhoto() },
             AttachOption(stringResource(R.string.story_record_video), Icons.Filled.Videocam, AttachColors.Audio) { picker.recordVideo() },
             AttachOption(stringResource(R.string.story_gallery), Icons.Filled.PhotoLibrary, AttachColors.Gallery) { picker.pickGallery() },

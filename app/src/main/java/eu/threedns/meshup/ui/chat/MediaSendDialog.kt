@@ -69,8 +69,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.VideoInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.ui.components.Format
 import java.util.Locale
@@ -90,9 +96,9 @@ import eu.threedns.meshup.R
 fun MediaSendDialog(
     items: List<PendingMedia>,
     initialQuality: MediaQuality,
-    vm: ChatViewModel,
+    source: MediaPreviewSource,
     onItemsChange: (List<PendingMedia>) -> Unit,
-    onAddMore: () -> Unit,
+    onAddMore: (() -> Unit)?,
     onDismiss: () -> Unit,
     onSend: (items: List<PendingMedia>, quality: MediaQuality, viewOnce: Boolean) -> Unit,
 ) {
@@ -110,8 +116,8 @@ fun MediaSendDialog(
     LaunchedEffect(originalBlocked) { if (originalBlocked && quality == MediaQuality.ORIGINAL) quality = MediaQuality.HIGH }
 
     LaunchedEffect(current.uri) {
-        originalSize = vm.sizeOf(current.uri)
-        if (current.video) info = vm.probeVideo(current.uri)
+        originalSize = source.sizeOf(current.uri)
+        if (current.video) info = source.probeVideo(current.uri)
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -121,7 +127,7 @@ fun MediaSendDialog(
                 .background(Color.Black),
         ) {
             HorizontalPager(pager, key = { items.getOrNull(it)?.uri?.toString() ?: it.toString() }, modifier = Modifier.fillMaxSize()) { p ->
-                items.getOrNull(p)?.let { PreviewPage(it, vm) }
+                items.getOrNull(p)?.let { PreviewPage(it, source) }
             }
             Row(
                 Modifier
@@ -181,7 +187,7 @@ fun MediaSendDialog(
                 ThumbnailStrip(
                     items = items,
                     selected = page,
-                    vm = vm,
+                    source = source,
                     onSelect = { scope.launch { pager.animateScrollToPage(it) } },
                     onAdd = onAddMore,
                 )
@@ -275,9 +281,9 @@ fun MediaSendDialog(
 
 /** Ein ausgewähltes Foto bzw. Video groß (Video mit Wiedergabe-Symbol). */
 @Composable
-private fun PreviewPage(item: PendingMedia, vm: ChatViewModel) {
+private fun PreviewPage(item: PendingMedia, source: MediaPreviewSource) {
     val preview by produceState<ImageBitmap?>(null, item.uri) {
-        value = vm.thumbnail(item.uri, if (item.video) "video/*" else "image/*")?.asImageBitmap()
+        value = source.thumbnail(item.uri, if (item.video) "video/*" else "image/*")?.asImageBitmap()
     }
     Box(Modifier.fillMaxSize()) {
         preview?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
@@ -296,11 +302,11 @@ private fun PreviewPage(item: PendingMedia, vm: ChatViewModel) {
 
 /** Miniaturen der Auswahl; die gezeigte ist umrandet, „+" holt weitere aus der Galerie. */
 @Composable
-private fun ThumbnailStrip(items: List<PendingMedia>, selected: Int, vm: ChatViewModel, onSelect: (Int) -> Unit, onAdd: () -> Unit) {
+private fun ThumbnailStrip(items: List<PendingMedia>, selected: Int, source: MediaPreviewSource, onSelect: (Int) -> Unit, onAdd: (() -> Unit)?) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         itemsIndexed(items, key = { _, it -> it.uri.toString() }) { index, item ->
             val thumb by produceState<ImageBitmap?>(null, item.uri) {
-                value = vm.thumbnail(item.uri, if (item.video) "video/*" else "image/*")?.asImageBitmap()
+                value = source.thumbnail(item.uri, if (item.video) "video/*" else "image/*")?.asImageBitmap()
             }
             Box(
                 Modifier
@@ -316,7 +322,7 @@ private fun ThumbnailStrip(items: List<PendingMedia>, selected: Int, vm: ChatVie
                 }
             }
         }
-        if (items.size < MAX_ALBUM_ITEMS) {
+        if (onAdd != null && items.size < MAX_ALBUM_ITEMS) {
             item {
                 Box(
                     Modifier
@@ -333,6 +339,26 @@ private fun ThumbnailStrip(items: List<PendingMedia>, selected: Int, vm: ChatVie
 
 /** Höchstens so viele Fotos/Videos auf einmal (wie bei WhatsApp). */
 const val MAX_ALBUM_ITEMS = 30
+
+/** Was der Sendedialog über die Auswahl wissen muss – vom Chat oder vom Teilen-Bildschirm. */
+interface MediaPreviewSource {
+    suspend fun sizeOf(uri: Uri): Long
+
+    suspend fun probeVideo(uri: Uri): VideoInfo?
+
+    suspend fun thumbnail(uri: Uri, mime: String): Bitmap?
+}
+
+/** Vorschauen direkt aus dem Kompressor – für den Sendedialog außerhalb eines Chats. */
+class CompressorPreviews(private val compressor: MediaCompressor) : MediaPreviewSource {
+    override suspend fun sizeOf(uri: Uri): Long = withContext(Dispatchers.IO) { compressor.sizeOf(uri) }
+
+    override suspend fun probeVideo(uri: Uri): VideoInfo? = withContext(Dispatchers.IO) { compressor.probe(uri) }
+
+    override suspend fun thumbnail(uri: Uri, mime: String): Bitmap? = withContext(Dispatchers.IO) {
+        compressor.thumbnail(uri, mime, 1080)?.first?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    }
+}
 
 /** Eine Stufe in der Qualitätswahl: Name und geschätzte Größe; die gewählte wird zur Pille. */
 @Composable

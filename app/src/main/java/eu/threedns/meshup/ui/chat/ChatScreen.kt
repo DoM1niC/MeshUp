@@ -220,7 +220,7 @@ private fun buildItems(rows: List<MessageRow>, isGroup: Boolean, unreadAtOpen: I
 }
 
 @Composable
-fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: String? = null) {
+fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: String? = null, share: String? = null) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
@@ -318,6 +318,29 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             draftLoaded = true
             vm.draft()?.let { if (field.text.isEmpty()) setText(it) }
         }
+    }
+    // An MeshUp Geteiltes: Fotos/Videos in den Sendedialog, Dateien zur Bestätigung, Text ins Eingabefeld.
+    var shareTaken by rememberSaveable { mutableStateOf(false) }
+    var sharedFiles by remember { mutableStateOf<SharedFiles?>(null) }
+    LaunchedEffect(share) {
+        if (share == null || shareTaken) return@LaunchedEffect
+        shareTaken = true
+        val content = container.shareInbox.session(share)?.await() ?: return@LaunchedEffect
+        val text = content.text
+        if (content.media.isNotEmpty()) {
+            pendingMedia = content.media.take(MAX_ALBUM_ITEMS).mapIndexed { i, item ->
+                PendingMedia(item.uri, item.kind == eu.threedns.meshup.share.ShareKind.VIDEO, caption = text.takeIf { i == 0 })
+            }
+        }
+        if (content.files.isNotEmpty()) sharedFiles = SharedFiles(content.files, text.takeIf { content.media.isEmpty() }.orEmpty())
+        if (content.isTextOnly && text != null) {
+            // Ein Entwurf bleibt erhalten, der geteilte Text kommt dahinter.
+            val before = field.text.ifBlank { vm.draft().orEmpty() }
+            val next = listOf(before, text).filter { it.isNotBlank() }.joinToString("\n")
+            setText(next)
+            vm.onTextChanged(next)
+        }
+        if (content.skipped > 0) snackbar.showSnackbar(Strings.plural(R.plurals.share_skipped, content.skipped, content.skipped))
     }
     // Neue Nachrichten, während der Chat offen ist, gelten sofort als gelesen – nicht aber unter der App-Sperre.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -1168,7 +1191,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             items = media,
             initialQuality = MediaQuality.entries.getOrElse(settings.mediaQuality) { MediaQuality.MEDIUM }
                 .let { if (anonymousName != null && it == MediaQuality.ORIGINAL) MediaQuality.HIGH else it },
-            vm = vm,
+            source = vm,
             onItemsChange = { pendingMedia = it },
             onAddMore = {
                 gallery.launch(
@@ -1191,6 +1214,23 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     }
                 }
                 pendingMedia = null
+            },
+        )
+    }
+
+    // Mit Fotos/Videos zusammen geteilte Dateien kommen nach dem Sendedialog.
+    sharedFiles?.takeIf { pendingMedia == null }?.let { shared ->
+        SharedFilesDialog(
+            files = shared.items,
+            initialCaption = shared.caption,
+            onDismiss = { sharedFiles = null },
+            onSend = { caption ->
+                sharedFiles = null
+                if (anonymousName != null) {
+                    scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
+                } else {
+                    vm.sendFiles(shared.items, caption) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+                }
             },
         )
     }

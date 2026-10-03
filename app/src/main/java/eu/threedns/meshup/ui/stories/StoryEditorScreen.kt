@@ -119,7 +119,13 @@ private enum class EditMode { NONE, TEXT, DRAW }
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun StoryEditorScreen(uriString: String, video: Boolean) {
+fun StoryEditorScreen(
+    uriString: String,
+    video: Boolean,
+    /** Weitere Fotos/Videos, die danach je in einem eigenen Editor folgen (mehrere geteilte). */
+    queue: List<eu.threedns.meshup.ui.nav.StoryQueueItem> = emptyList(),
+    initialCaption: String = "",
+) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val vm: StoriesViewModel = viewModel { StoriesViewModel(container) }
@@ -149,7 +155,7 @@ fun StoryEditorScreen(uriString: String, video: Boolean) {
     var editingId by remember { mutableStateOf<Int?>(null) }
     var nextId by remember { mutableIntStateOf(1) }
     var drawColor by remember { mutableIntStateOf(StoryOverlayStyle.COLORS[2]) }
-    var caption by remember { mutableStateOf("") }
+    var caption by remember { mutableStateOf(initialCaption) }
     var emojiPicker by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var mediaSize by remember { mutableStateOf(IntSize.Zero) }
@@ -169,7 +175,9 @@ fun StoryEditorScreen(uriString: String, video: Boolean) {
             val base = bitmap ?: return
             vm.postImage(renderStoryImage(base, list, lines), text)
         }
-        nav.back()
+        // Mehrere geteilte Fotos/Videos: das nächste im eigenen Editor, sonst zurück.
+        val next = queue.firstOrNull()
+        if (next != null) nav.replace(eu.threedns.meshup.ui.nav.StoryEditor(next.uri, next.video, queue.drop(1))) else nav.back()
     }
 
     Box(

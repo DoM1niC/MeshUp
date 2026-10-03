@@ -116,6 +116,12 @@ class AppContainer(val app: Application) {
     /** Nachrichten über das Teilen-Menü von Android an andere Apps. */
     val shareOut = eu.threedns.meshup.share.ShareOut(app, db) { transfers }
 
+    /** An MeshUp Geteiltes (Text, Fotos, Videos, Dateien) bis zum Senden. */
+    val shareInbox = eu.threedns.meshup.share.ShareInbox(app, appScope)
+
+    /** Teilen an mehrere Chats auf einmal – läuft im Hintergrund weiter. */
+    val shareSender = eu.threedns.meshup.share.ShareSender(app, repository, settings, shareInbox, appScope)
+
     val tcp = TcpTransport(app, engine) { settings.settings.value.manualPeers }
     val ble = BleTransport(app, engine)
 
