@@ -110,6 +110,11 @@ Prüfsummen.
   Emojis, Bildunterschrift – beim Senden ins Foto bzw. ins Video eingebrannt
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten; Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe
+- **Gefällt mir:** Herz neben „Antworten“ – antippen liked (rot, springt kurz auf), nochmal
+  nimmt es zurück; geht auch offline und wird nachgeschickt. Bei eigenen Status stehen in den
+  Aufrufen rote Herzen bei allen, denen er gefällt, oben die Zahl der Likes neben der der
+  Aufrufe – ohne eigene Benachrichtigung. Jede Änderung ist ein neuer „angesehen“-Umschlag mit
+  späterem Zeitpunkt, die letzte gewinnt; ältere Versionen zählen ein Like als Aufruf
 - Wer den Status sieht: Meine Kontakte, außer …, nur teilen mit …; Videos kommen P2P in Blöcken
 - Neue Kontakte sehen auch laufende Status von vor dem Hinzufügen (mit ihrer Restlaufzeit);
   gelöschte oder blockierte Kontakte verschwinden aus „Aktuelles"
@@ -260,7 +265,7 @@ Prüfsummen.
   weiterleiten; **Fotos, Videos und Dateien senden** (auswählen, hineinziehen oder **mit Strg+V
   aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
   Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Nachrichteninfo (Leiste rechts,
-  wie in der App), Status ansehen und posten,
+  wie in der App), Status ansehen, liken und posten,
   Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
   Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
   Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; Nachrichten planen

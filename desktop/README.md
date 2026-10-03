@@ -50,7 +50,8 @@ Was geht:
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
 - Neuer Chat mit Kontakten, **neue Gruppe**
-- **Status:** ansehen und beantworten, eigene Text- und Fotostatus posten, Aufrufe sehen
+- **Status:** ansehen, beantworten und liken (Herz neben „Antworten“), eigene Text- und
+  Fotostatus posten, Aufrufe samt Likes sehen
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im
   Chatkopf), Gruppenanrufe als Sprach- oder **Videoanruf** starten (Auswahl wie in der App) und
   laufenden **beitreten**, **Bildschirm teilen**, stumm, Kamera an/aus, **Gerät wechseln** –
@@ -316,8 +317,9 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
   - Dateien vom Computer: `upload` in Stücken (je ≤ 4 MiB, `{upload, name, offset, data}`), dann
     `sendMedia` (Fotos/Videos als Album in der gewählten Qualität, Dateien einzeln; läuft auf dem
     Handy weiter, Fortschritt als Ereignis), `sendVoice` (Opus in WebM → Ogg)
-  - Status: `stories`, `storyMedia`, `storySeen`, `storyReply`, `storyPost`, `storyDelete`,
-    `storyViews`
+  - Status: `stories` (eigene mit `views`/`likes`, fremde mit `liked`), `storyMedia`, `storySeen`,
+    `storyReply`, `storyPost`, `storyDelete`, `storyViews` (je Aufruf `liked`),
+    `storyLike {story, liked}`
   - Anrufe (nur mit `calls` ≥ 1 im Hello): `callStart {chat, video, members?}` (Gruppe: wer
     angerufen wird), `callAccept {camera}`, `callDecline`, `callHangUp`, `callJoin {chat}`,
     `callTake`, `callTransfer`, `callMute {muted}`, `callCamera {on, screen?}` (`screen` = der
