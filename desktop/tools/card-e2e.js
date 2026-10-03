@@ -231,14 +231,14 @@ async function main() {
     files.add('f1', { bytes: Buffer.from(FILE_VCARD), name: 'Tim Datei.vcf', mime: 'text/x-vcard', onPhone: true });
     const msg = (id, o) => ({ id, outgoing: false, sender: 'Lucas Brandt', senderKey: 'a1'.repeat(32), kind: 0, text: '', time: now, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], canStar: true, forwardable: true, ...o });
     const messages = [
-      msg('c1', { kind: 8, text: '👤 Erika Musterfrau\n📞 +49 170 1234567 (Mobil)', card: c.one, time: now - 30 * min }),
-      msg('c3', { kind: 8, outgoing: true, sender: 'Du', text: '👤 Max Mustermann …', card: c.three, time: now - 25 * min }),
-      msg('e1', { kind: 9, text: '📅 Teamtreffen\n🕒 Di., 6. Okt. 2026 · 08:00–09:00 (EDT)', card: c.event, time: now - 20 * min }),
-      msg('e2', { kind: 9, outgoing: true, sender: 'Du', text: '📅 Urlaub', card: c.holiday, time: now - 15 * min }),
+      msg('c1', { kind: 9, text: '👤 Erika Musterfrau\n📞 +49 170 1234567 (Mobil)', card: c.one, time: now - 30 * min }),
+      msg('c3', { kind: 9, outgoing: true, sender: 'Du', text: '👤 Max Mustermann …', card: c.three, time: now - 25 * min }),
+      msg('e1', { kind: 10, text: '📅 Teamtreffen\n🕒 Di., 6. Okt. 2026 · 08:00–09:00 (EDT)', card: c.event, time: now - 20 * min }),
+      msg('e2', { kind: 10, outgoing: true, sender: 'Du', text: '📅 Urlaub', card: c.holiday, time: now - 15 * min }),
       msg('f1', { kind: 5, file: files.json('f1'), card: c.file, time: now - 10 * min }),
-      msg('r1', { text: 'Danke für den Kontakt!', reply: { id: 'c1', kind: 8, text: '👤 Erika Musterfrau', sender: 'Lucas Brandt' }, time: now - 5 * min }),
+      msg('r1', { text: 'Danke für den Kontakt!', reply: { id: 'c1', kind: 9, text: '👤 Erika Musterfrau', sender: 'Lucas Brandt' }, time: now - 5 * min }),
       // Älteres Handy: Karten-Nachricht ohne „card“ – der Computer zeigt den Text.
-      msg('o1', { kind: 8, text: '👤 Alter Kontakt\n📞 +49 89 1', time: now - 2 * min }),
+      msg('o1', { kind: 9, text: '👤 Alter Kontakt\n📞 +49 89 1', time: now - 2 * min }),
     ];
     const demo = demoHandler();
     const rpcs = [];
