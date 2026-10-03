@@ -23,8 +23,42 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Status eines Kontakts für die Liste: alle aktuellen, ob noch ungesehene dabei sind, der neueste. */
-data class AuthorStories(val key: String, val stories: List<StoryEntity>, val unseen: Boolean, val latest: Long)
+/** Status eines Kontakts für die Liste: alle aktuellen, ob noch ungesehene dabei sind, der neueste, ob stummgeschaltet. */
+data class AuthorStories(val key: String, val stories: List<StoryEntity>, val unseen: Boolean, val latest: Long, val muted: Boolean = false)
+
+/** Abschnitte der Statusliste wie bei WhatsApp: neue, angesehene und ganz unten die stummgeschalteten. */
+data class StorySections(
+    val recent: List<AuthorStories> = emptyList(),
+    val viewed: List<AuthorStories> = emptyList(),
+    val muted: List<AuthorStories> = emptyList(),
+) {
+    /** Punkt am Tab „Aktuelles“: neue Status – stummgeschaltete zählen nicht. */
+    val hasNew: Boolean get() = recent.isNotEmpty()
+}
+
+/** Ordnung der Statusliste, ohne Android – für Tests. */
+object StoryLists {
+    /**
+     * Wie bei WhatsApp nur Status gespeicherter, nicht blockierter Kontakte ([visible]) – gelöschte verschwinden;
+     * je Verfasser, der mit dem neuesten Status zuerst. [muted]: stummgeschaltete Kontakte.
+     */
+    fun authors(stories: List<StoryEntity>, myKey: String, visible: Set<String>, muted: Set<String>): List<AuthorStories> =
+        stories.filter { it.authorKey != myKey && it.authorKey in visible }
+            .groupBy { it.authorKey }
+            .map { (key, own) -> AuthorStories(key, own.sortedBy { it.createdAt }, own.any { !it.viewed }, own.maxOf { it.createdAt }, key in muted) }
+            .sortedByDescending { it.latest }
+
+    /** Stummgeschaltete kommen – gesehen oder nicht – in ihren eigenen Abschnitt. */
+    fun sections(authors: List<AuthorStories>): StorySections = StorySections(
+        recent = authors.filter { it.unseen && !it.muted },
+        viewed = authors.filter { !it.unseen && !it.muted },
+        muted = authors.filter { it.muted },
+    )
+
+    /** Wer nach [key] automatisch weiterläuft: die übrigen neuen – stummgeschaltete nie. */
+    fun queueAfter(sections: StorySections, key: String): List<String> =
+        sections.recent.map { it.key }.dropWhile { it != key }.drop(1)
+}
 
 class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     private val repo = c.stories
@@ -56,14 +90,10 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     val savedContacts: StateFlow<List<ContactEntity>> =
         c.db.contacts().observeSaved().map { list -> list.filter { !it.blocked } }.state(emptyList())
 
-    /** Wie bei WhatsApp: nur Status gespeicherter, nicht blockierter Kontakte – gelöschte verschwinden. */
-    val authors: StateFlow<List<AuthorStories>> = combine(stories, savedContacts) { list, saved ->
-        val visible = saved.mapTo(HashSet()) { it.key }
-        list.filter { it.authorKey != myKey && it.authorKey in visible }
-            .groupBy { it.authorKey }
-            .map { (key, own) -> AuthorStories(key, own.sortedBy { it.createdAt }, own.any { !it.viewed }, own.maxOf { it.createdAt }) }
-            .sortedByDescending { it.latest }
-    }.state(emptyList())
+    /** Neue, angesehene und stummgeschaltete Status – nur von gespeicherten, nicht blockierten Kontakten. */
+    val sections: StateFlow<StorySections> = combine(stories, savedContacts, c.settings.settings) { list, saved, s ->
+        StoryLists.sections(StoryLists.authors(list, myKey, saved.mapTo(HashSet()) { it.key }, s.storyMuted))
+    }.state(StorySections())
 
     val contacts: StateFlow<Map<String, ContactEntity>> =
         c.repository.allContacts().map { list -> list.associateBy { it.key } }.state(emptyMap())
@@ -85,6 +115,9 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
 
     // Im App-Bereich: Das Like geht auch raus, wenn der Betrachter gleich danach schließt.
     fun setLiked(id: String, liked: Boolean) = c.appScope.launch { repo.setLiked(id, liked) }
+
+    /** Status eines Kontakts stummschalten bzw. wieder zeigen – rein lokal. */
+    fun setMuted(key: String, muted: Boolean) = c.appScope.launch { c.settings.setStoryMuted(key, muted) }
 
     fun reply(story: StoryEntity, text: String, onDone: (Boolean) -> Unit) = viewModelScope.launch {
         onDone(runCatching { c.repository.sendStoryReply(story.authorKey, story.id, text) }.getOrNull() != null)

@@ -144,6 +144,8 @@ const S = {
   sideMode: 'chats',
   searchHits: [],
   stories: null,
+  /** Abschnitt „Stummgeschaltet“ in der Statusliste aufgeklappt (Standard: zu). */
+  mutedStoriesOpen: false,
   contacts: null,
   contactQuery: '',
   quality: 'medium',

@@ -97,6 +97,8 @@ data class AppSettings(
     val storyPrivacy: Int = StoryPrivacy.CONTACTS,
     val storyExcept: Set<String> = emptySet(),
     val storyOnly: Set<String> = emptySet(),
+    /** Kontakte, deren Status stummgeschaltet sind – rein lokal, der Kontakt erfährt nichts davon. */
+    val storyMuted: Set<String> = emptySet(),
     /** Vorauswahl der Medienqualität beim Senden (Ordinal von MediaQuality). */
     val mediaQuality: Int = 1,
     // Datenschutz
@@ -222,6 +224,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val storyPrivacy = intPreferencesKey("story_privacy")
         val storyExcept = stringSetPreferencesKey("story_except")
         val storyOnly = stringSetPreferencesKey("story_only")
+        val storyMuted = stringSetPreferencesKey("story_muted")
         val mediaQuality = intPreferencesKey("media_quality")
         val photoVisibility = intPreferencesKey("privacy_photo")
         val aboutVisibility = intPreferencesKey("privacy_about")
@@ -294,6 +297,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         storyPrivacy = this[Keys.storyPrivacy] ?: StoryPrivacy.CONTACTS,
         storyExcept = this[Keys.storyExcept] ?: emptySet(),
         storyOnly = this[Keys.storyOnly] ?: emptySet(),
+        storyMuted = this[Keys.storyMuted] ?: emptySet(),
         mediaQuality = this[Keys.mediaQuality] ?: 1,
         profilePhotoVisibility = this[Keys.photoVisibility] ?: Visibility.EVERYONE,
         aboutVisibility = this[Keys.aboutVisibility] ?: Visibility.EVERYONE,
@@ -390,6 +394,12 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             StoryPrivacy.EXCEPT -> it[Keys.storyExcept] = keys
             StoryPrivacy.ONLY -> it[Keys.storyOnly] = keys
         }
+    }
+
+    /** Status von [key] stummschalten bzw. wieder normal zeigen (nur hier auf dem Gerät). */
+    suspend fun setStoryMuted(key: String, muted: Boolean) = edit {
+        val keys = it[Keys.storyMuted] ?: emptySet()
+        it[Keys.storyMuted] = if (muted) keys + key else keys - key
     }
 
     suspend fun setPushEnabled(v: Boolean) = edit {

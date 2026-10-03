@@ -553,15 +553,21 @@ function statusSidebar() {
   const authors = S.stories;
   const mine = authors?.find((a) => a.mine);
   const others = (authors || []).filter((a) => !a.mine);
-  const fresh = others.filter((a) => a.unseen);
-  const seen = others.filter((a) => !a.unseen);
+  // Wie in der App: Stummgeschaltete eingeklappt ganz unten, nicht bei den neuen oder angesehenen.
+  const muted = others.filter((a) => a.muted);
+  const fresh = others.filter((a) => a.unseen && !a.muted);
+  const seen = others.filter((a) => !a.unseen && !a.muted);
   const row = (a, label) =>
     h(
       'div',
-      { class: 'chat-row', onclick: () => openStoryViewer(a.key) },
+      { class: `chat-row${a.muted ? ' muted-story' : ''}`, onclick: () => openStoryViewer(a.key), oncontextmenu: (e) => storyRowMenu(e, a) },
       h('div', { class: `story-ring${a.unseen ? ' unseen' : ''}` }, avatar(a.avatarId, 44, a.name, a.key)),
       h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, label || a.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, chatTime(a.stories.at(-1).created)))),
     );
+  const toggleMuted = () => {
+    S.mutedStoriesOpen = !S.mutedStoriesOpen;
+    renderSidebar();
+  };
   return [
     h('div', { class: 'side-head sub' }, h('button', { class: 'icon-btn', title: t('back'), onclick: () => { S.sideMode = 'chats'; renderSidebar(); } }, icon('back')), h('h2', {}, t('status'))),
     h(
@@ -577,10 +583,13 @@ function statusSidebar() {
               h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, t('my_status'))), h('div', { class: 'line' }, h('span', { class: 'preview' }, mine ? t('status_count', { count: mine.stories.length }) : t('status_add_hint')))),
             ),
             h('div', { class: 'status-actions' }, h('button', { class: 'pill', onclick: () => textStatusDialog() }, icon('text'), t('text_status')), h('button', { class: 'pill', onclick: () => photoStatus() }, icon('image'), t('photo_status'))),
+            // h() glättet nur eine Ebene: die Zeilen ausbreiten, sonst stünde dort „[object HTMLDivElement]“.
             fresh.length ? h('div', { class: 'list-label' }, t('recent_updates')) : null,
-            fresh.map((a) => row(a)),
+            ...fresh.map((a) => row(a)),
             seen.length ? h('div', { class: 'list-label' }, t('viewed_updates')) : null,
-            seen.map((a) => row(a)),
+            ...seen.map((a) => row(a)),
+            muted.length ? h('button', { class: `list-label muted-toggle${S.mutedStoriesOpen ? ' open' : ''}`, 'aria-expanded': String(!!S.mutedStoriesOpen), onclick: toggleMuted }, t('muted_updates', { count: muted.length }), icon('down')) : null,
+            ...(S.mutedStoriesOpen ? muted.map((a) => row(a)) : []),
             !others.length ? h('div', { class: 'empty-list' }, t('no_status')) : null,
           ],
     ),
@@ -677,7 +686,10 @@ function openStoryViewer(authorKey) {
   closeFloating();
   // Status mit Ton: ein Video im Chat hält an (video.js).
   pauseVideos();
-  const authors = (S.stories || []).filter((a) => a.stories.length);
+  const all = (S.stories || []).filter((a) => a.stories.length);
+  // Stummgeschaltete laufen nicht automatisch nach den anderen; selbst geöffnet, zeigt der Betrachter nur diesen Kontakt.
+  const start = all.find((a) => a.key === authorKey);
+  const authors = start?.muted ? [start] : all.filter((a) => !a.muted);
   let ai = authors.findIndex((a) => a.key === authorKey);
   if (ai < 0) return;
   let si = Math.max(0, authors[ai].stories.findIndex((s) => !s.viewed));
@@ -883,6 +895,32 @@ function openStoryViewer(authorKey) {
   document.addEventListener('keydown', onKey, true);
   overlayRoot().append(overlay);
   show();
+}
+
+/** Rechtsklick auf einen Status in der Liste: Stummschalten bzw. Stummschaltung aufheben (rein lokal, wie am Handy). */
+function storyRowMenu(e, a) {
+  if (a.mine) return;
+  e.preventDefault();
+  closeFloating();
+  const label = a.muted ? t('unmute_status') : t('mute_status');
+  const item = h('button', { onclick: () => { closeFloating(); muteStoryDialog(a); } }, label);
+  placeNear(h('div', { class: 'menu' }, item), e.currentTarget, false);
+}
+
+function muteStoryDialog(a) {
+  dialog({
+    title: t(a.muted ? 'unmute_status_title' : 'mute_status_title', { name: a.name }),
+    text: t(a.muted ? 'unmute_status_text' : 'mute_status_text', { name: a.name }),
+    confirm: a.muted ? t('unmute_status') : t('mute_status'),
+    onConfirm: async () => {
+      try {
+        await api.rpc('storyMute', { key: a.key, muted: !a.muted });
+        loadStories();
+      } catch (err) {
+        toast(errorText(err));
+      }
+    },
+  });
 }
 
 /** Rotes Herz mit der Zahl der Likes (nichts bei keinem). */

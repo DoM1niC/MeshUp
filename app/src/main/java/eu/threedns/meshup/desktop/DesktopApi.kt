@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -272,6 +273,10 @@ internal class DesktopApi(
             stories.setLiked(story.id, request.bool("liked") != false)
             obj()
         }
+        "storyMute" -> {
+            settings.setStoryMuted(keyOf(request), request.bool("muted") != false)
+            obj()
+        }
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal" ->
             calls.handle(session, request)
         "sosAlerts" -> obj("alerts" to sosJson(session, sos.incoming().first()))
@@ -319,7 +324,8 @@ internal class DesktopApi(
 
     @OptIn(FlowPreview::class)
     suspend fun pushStories(session: Session) {
-        combine(stories.observeAll(), repo.savedContacts(), stories.observeOwnViews(), stories.observeMyLikes()) { _, _, _, _ -> Unit }
+        val muted = settings.settings.map { it.storyMuted }.distinctUntilChanged()
+        combine(stories.observeAll(), repo.savedContacts(), stories.observeOwnViews(), stories.observeMyLikes(), muted) { _, _, _, _, _ -> Unit }
             .drop(1)
             .debounce(PUSH_DEBOUNCE_MS)
             .collect { session.send(JsonObject(storiesJson(session) + event("stories"))) }
@@ -1173,6 +1179,7 @@ internal class DesktopApi(
         val saved = repo.savedContacts().first().filter { !it.blocked }.associateBy { it.key }
         val views = stories.observeOwnViews().first().groupBy { it.storyId }
         val myLikes = stories.observeMyLikes().first()
+        val muted = settings.settings.value.storyMuted
         val byAuthor = stories.observeAll().first()
             .filter { it.expiresAt > now && (it.authorKey == myKey || it.authorKey in saved) }
             .groupBy { it.authorKey }
@@ -1188,6 +1195,8 @@ internal class DesktopApi(
                     "name" to if (mine) profile.name else (c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.ifBlank { null } ?: ChatRepository.fallbackName(key)),
                     "avatarId" to (if (mine) profile.avatarPath else c?.avatarPath)?.let(session::register),
                     "unseen" to list.any { !it.viewed },
+                    // Stummgeschaltet: am Computer wie am Handy eingeklappt ganz unten (ältere Computer überlesen es).
+                    "muted" to (!mine && key in muted),
                     "stories" to JsonArray(
                         list.sortedBy { it.createdAt }.map { s ->
                             if (!mine) return@map storyJson(s, liked = s.id in myLikes)

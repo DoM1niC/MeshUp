@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.DonutLarge
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GroupAdd
@@ -227,6 +228,15 @@ fun ContactInfoScreen(key: String) {
                         repo.ensureDirectConversation(key)
                         repo.setMuted(key, muted)
                     }
+                }
+                // Status gibt es nur von gespeicherten Kontakten; stummschalten ist rein lokal.
+                if (contact?.saved == true) {
+                    InfoSwitch(
+                        Icons.Outlined.DonutLarge,
+                        stringResource(R.string.story_mute_status),
+                        stringResource(R.string.story_mute_status_subtitle),
+                        key in settings.storyMuted,
+                    ) { muted -> scope.launch { container.settings.setStoryMuted(key, muted) } }
                 }
                 InfoRow(Icons.Outlined.Lock, stringResource(R.string.contacts_encryption), stringResource(R.string.contacts_encryption_subtitle)) {
                     safetyDialog = true

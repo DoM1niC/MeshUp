@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,12 +30,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -78,17 +84,22 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import java.io.File
 import kotlin.math.min
 
-/** Tab „Aktuelles": eigener Status, neueste und angesehene Updates der Kontakte (wie bei WhatsApp). */
+/**
+ * Tab „Aktuelles": eigener Status, neueste und angesehene Updates der Kontakte (wie bei WhatsApp), ganz unten
+ * eingeklappt die stummgeschalteten. Langes Drücken auf einen Kontakt schaltet seine Status stumm bzw. wieder laut.
+ */
 @Composable
 fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
     val nav = LocalNavigator.current
     val mine by vm.mine.collectAsStateWithLifecycle()
-    val authors by vm.authors.collectAsStateWithLifecycle()
+    val sections by vm.sections.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
     val uploading by vm.uploading.collectAsStateWithLifecycle()
-    val recent = authors.filter { it.unseen }
-    val viewed = authors.filter { !it.unseen }
+    val recent = sections.recent
+    val viewed = sections.viewed
+    var mutedOpen by rememberSaveable { mutableStateOf(false) }
+    var muteTarget by remember { mutableStateOf<AuthorStories?>(null) }
     fun name(key: String) = contacts[key]?.displayName() ?: ("~" + key.take(8))
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 160.dp)) {
@@ -151,18 +162,27 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
         if (recent.isNotEmpty()) {
             item { SectionLabel(stringResource(R.string.story_recent)) }
             items(recent, key = { "r" + it.key }) { a ->
-                AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath) {
-                    nav.open(StoryViewer(a.key, recent.map { it.key }.dropWhile { it != a.key }.drop(1)))
+                AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath, onLongClick = { muteTarget = a }) {
+                    nav.open(StoryViewer(a.key, StoryLists.queueAfter(sections, a.key)))
                 }
             }
         }
         if (viewed.isNotEmpty()) {
             item { SectionLabel(stringResource(R.string.story_viewed)) }
             items(viewed, key = { "v" + it.key }) { a ->
-                AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath) { nav.open(StoryViewer(a.key)) }
+                AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath, onLongClick = { muteTarget = a }) { nav.open(StoryViewer(a.key)) }
             }
         }
-        if (authors.isEmpty()) {
+        // Stummgeschaltete: eingeklappt ganz unten; sie laufen nie automatisch nach den anderen.
+        if (sections.muted.isNotEmpty()) {
+            item(key = "muted") { MutedHeader(sections.muted.size, mutedOpen) { mutedOpen = !mutedOpen } }
+            if (mutedOpen) {
+                items(sections.muted, key = { "m" + it.key }) { a ->
+                    AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath, onLongClick = { muteTarget = a }) { nav.open(StoryViewer(a.key)) }
+                }
+            }
+        }
+        if (recent.isEmpty() && viewed.isEmpty() && sections.muted.isEmpty()) {
             item {
                 Text(
                     stringResource(R.string.story_empty),
@@ -172,6 +192,10 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
                 )
             }
         }
+    }
+
+    muteTarget?.let { a ->
+        MuteStoryDialog(name(a.key), a.muted, onConfirm = { vm.setMuted(a.key, !a.muted) }, onDismiss = { muteTarget = null })
     }
 }
 
@@ -185,13 +209,39 @@ private fun SectionLabel(text: String) {
     )
 }
 
+/** Überschrift „Stummgeschaltet“ zum Auf- und Zuklappen. */
 @Composable
-private fun AuthorRow(a: AuthorStories, name: String, avatarPath: String?, onClick: () -> Unit) {
+private fun MutedHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .clickable(onClick = onToggle)
+            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.story_muted_section, count),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            stringResource(if (open) R.string.story_collapse else R.string.story_expand),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AuthorRow(a: AuthorStories, name: String, avatarPath: String?, onLongClick: () -> Unit, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            // Stummgeschaltete blass wie bei WhatsApp.
+            .alpha(if (a.muted) 0.55f else 1f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StoryRingAvatar(avatarPath, name, a.key, a.stories.map { it.viewed }, 56.dp)
@@ -201,6 +251,26 @@ private fun AuthorRow(a: AuthorStories, name: String, avatarPath: String?, onCli
             Text(Format.listTime(a.latest), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/**
+ * Status eines Kontakts stummschalten bzw. wieder normal zeigen – mit kurzer Erklärung wie bei WhatsApp.
+ * [muted] = zurzeit stummgeschaltet. Auch im Betrachter (⋮).
+ */
+@Composable
+fun MuteStoryDialog(name: String, muted: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (muted) R.string.story_unmute_title else R.string.story_mute_title, name)) },
+        text = { Text(stringResource(if (muted) R.string.story_unmute_text else R.string.story_mute_text, name)) },
+        confirmButton = {
+            TextButton(onClick = {
+                onConfirm()
+                onDismiss()
+            }) { Text(stringResource(if (muted) R.string.story_unmute else R.string.story_mute)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.story_cancel)) } },
+    )
 }
 
 /** Farbverlauf ungesehener Status wie bei Instagram: von Gelb unten links über Orange und Pink zu Lila oben rechts. */

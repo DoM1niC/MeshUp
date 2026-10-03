@@ -54,6 +54,19 @@
     <string name="story_loading_video">Video wird geladen …</string>
     <string name="story_label">Status</string>
     <string name="story_you">Du</string>
+    <string name="story_menu">Menü</string>
+    <!-- Stummschalten -->
+    <string name="story_mute">Stummschalten</string>
+    <string name="story_unmute">Stummschaltung aufheben</string>
+    <string name="story_mute_title">Status von %1$s stummschalten?</string>
+    <string name="story_mute_text">Neue Status von %1$s erscheinen nicht mehr oben in der Liste. Ansehen kannst du sie weiterhin.</string>
+    <string name="story_unmute_title">Stummschaltung für %1$s aufheben?</string>
+    <string name="story_unmute_text">Neue Status von %1$s erscheinen wieder oben in der Liste.</string>
+    <string name="story_muted_section">Stummgeschaltet (%1$d)</string>
+    <string name="story_expand">Anzeigen</string>
+    <string name="story_collapse">Ausblenden</string>
+    <string name="story_mute_status">Status stummschalten</string>
+    <string name="story_mute_status_subtitle">Neue Status erscheinen nicht oben in der Liste</string>
     <!-- Editor -->
     <string name="story_caption_hint">Bildunterschrift hinzufügen …</string>
     <string name="story_text_tool">Text</string>

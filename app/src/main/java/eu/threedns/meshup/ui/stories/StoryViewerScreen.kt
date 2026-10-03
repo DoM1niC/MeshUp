@@ -38,9 +38,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -168,7 +171,11 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
     var typing by remember { mutableStateOf(false) }
     var showViews by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val paused = holding || typing || showViews || confirmDelete
+    var menu by remember { mutableStateOf(false) }
+    var confirmMute by remember { mutableStateOf(false) }
+    val paused = holding || typing || showViews || confirmDelete || menu || confirmMute
+    val authorName = contacts[author]?.displayName() ?: ("~" + author.take(8))
+    val muted = author in settings.storyMuted
     val progress = remember(current.id) { Animatable(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
 
@@ -270,7 +277,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
             }
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.story_close), tint = Color.White) }
-                val name = if (own) stringResource(R.string.story_you) else contacts[author]?.displayName() ?: ("~" + author.take(8))
+                val name = if (own) stringResource(R.string.story_you) else authorName
                 val avatar = if (own) profile.avatarPath else contacts[author]?.avatarPath
                 Avatar(avatar, 38.dp, name = if (own) profile.name else name, colorKey = author)
                 Spacer(Modifier.width(10.dp))
@@ -280,6 +287,19 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
                 }
                 if (own) {
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.story_delete), tint = Color.White) }
+                } else {
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), tint = Color.White) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(if (muted) R.string.story_unmute else R.string.story_mute)) },
+                                onClick = {
+                                    menu = false
+                                    confirmMute = true
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -389,6 +409,10 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (confirmMute) {
+        MuteStoryDialog(authorName, muted, onConfirm = { vm.setMuted(author, !muted) }, onDismiss = { confirmMute = false })
     }
 
     if (confirmDelete) {

@@ -105,7 +105,7 @@ fun HomeScreen() {
     val peers by vm.peers.collectAsStateWithLifecycle()
     val unread by vm.unreadChats.collectAsStateWithLifecycle()
     val storiesVm: StoriesViewModel = viewModel { StoriesViewModel(container) }
-    val storyAuthors by storiesVm.authors.collectAsStateWithLifecycle()
+    val storySections by storiesVm.sections.collectAsStateWithLifecycle()
     val liveLocations by vm.liveLocations.collectAsStateWithLifecycle()
     var storySheet by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.CHATS) }
@@ -223,8 +223,8 @@ fun HomeScreen() {
                         Tab.NEARBY -> peers.size.takeIf { it > 0 }
                         Tab.UPDATES, Tab.CALLS -> null
                     }
-                    // Neue Status: nur ein Punkt, wie bei WhatsApp.
-                    val dot = t == Tab.UPDATES && storyAuthors.any { it.unseen }
+                    // Neue Status: nur ein Punkt, wie bei WhatsApp – stummgeschaltete zählen nicht.
+                    val dot = t == Tab.UPDATES && storySections.hasNew
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t; selection = emptySet() },

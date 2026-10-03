@@ -54,6 +54,19 @@
     <string name="story_loading_video">Loading video…</string>
     <string name="story_label">Status</string>
     <string name="story_you">You</string>
+    <string name="story_menu">Menu</string>
+    <!-- Stummschalten -->
+    <string name="story_mute">Mute</string>
+    <string name="story_unmute">Unmute</string>
+    <string name="story_mute_title">Mute %1$s\'s status updates?</string>
+    <string name="story_mute_text">New status updates from %1$s won\'t appear at the top of the list anymore. You can still view them.</string>
+    <string name="story_unmute_title">Unmute %1$s\'s status updates?</string>
+    <string name="story_unmute_text">New status updates from %1$s will appear at the top of the list again.</string>
+    <string name="story_muted_section">Muted updates (%1$d)</string>
+    <string name="story_expand">Show</string>
+    <string name="story_collapse">Hide</string>
+    <string name="story_mute_status">Mute status updates</string>
+    <string name="story_mute_status_subtitle">New status updates don\'t appear at the top</string>
     <!-- Editor -->
     <string name="story_caption_hint">Add a caption…</string>
     <string name="story_text_tool">Text</string>

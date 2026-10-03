@@ -3854,6 +3854,30 @@ button.member-row:hover {
   border-style: dashed;
 }
 
+/* Stummgeschaltete Status: eigener, eingeklappter Abschnitt ganz unten, blass */
+.muted-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  color: var(--text-2);
+}
+
+.muted-toggle .icon {
+  width: 20px;
+  height: 20px;
+  transition: transform 0.15s;
+}
+
+.muted-toggle.open .icon {
+  transform: rotate(180deg);
+}
+
+.chat-row.muted-story {
+  opacity: 0.55;
+}
+
 .status-actions {
   display: flex;
   gap: 8px;
