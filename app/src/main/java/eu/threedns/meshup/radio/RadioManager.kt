@@ -142,7 +142,7 @@ class RadioManager(
 
     init {
         engine.radio = this
-        audio.onPlaybackDone = { sender, played -> scope.launch { onPlaybackDone(sender, played) } }
+        audio.onPlaybackDone = { sender, txId, played -> scope.launch { onPlaybackDone(sender, txId, played) } }
         // Anruf beginnt: Funk verstummt, eigenes Senden endet (die Aufnahme geht trotzdem raus).
         scope.launch {
             calls.state.map { it != null }.distinctUntilChanged().collect { inCall -> if (inCall) onCallStarted() }
@@ -331,7 +331,7 @@ class RadioManager(
         }
         // Erst abspielen, dann den Namen suchen – sonst gingen die ersten Tonpakete verloren.
         if (play) {
-            audio.startPlayback(peerKey)
+            audio.startPlayback(peerKey, signal.txId)
             audio.chirp(start = true)
         }
         setState(chatId) { it.copy(speaker = peerKey, speakerName = it.speakerName.takeIf { _ -> it.speaker == peerKey }, audible = play) }
@@ -359,7 +359,7 @@ class RadioManager(
             if (info.key != peerKey || !channel(info.chatId).onAudio(peerKey, txId)) return
             info
         }
-        if (info.playing && audio.receive(peerKey, packet)) info.frames++
+        if (info.playing && audio.receive(txId, packet)) info.frames++
     }
 
     private suspend fun onEnd(peerKey: String, chatId: String, signal: RadioSignal) {
@@ -371,15 +371,17 @@ class RadioManager(
             if (info.playing && expected > 0 && info.frames >= expected * HEARD_FRACTION && info.messageId != null) {
                 synchronized(heard) { heard[info.messageId] = System.currentTimeMillis() }
             }
-            if (info.playing) audio.finishPlayback()
+            if (info.playing) audio.finishPlayback(info.txId)
         }
         if (ended != null) setState(chatId) { it.copy(speaker = null, speakerName = null, audible = false) }
     }
 
     /** Wiedergabe zu Ende (ausgespielt oder abgebrochen). */
-    private fun onPlaybackDone(sender: String, played: Int) {
-        val info = synchronized(lock) { incoming.values.lastOrNull { it.key == sender && it.playing } } ?: return
+    private fun onPlaybackDone(sender: String, txId: String, played: Int) {
+        val info = synchronized(lock) { incoming[txId] }?.takeIf { it.playing } ?: return
         info.playing = false
+        // Spricht schon jemand Neues (derselbe gleich weiter), bleiben Hinweis und Ruhe.
+        if (synchronized(lock) { incoming.values.any { it.playing } }) return
         notifier.cancel(Notifier.ID_RADIO)
         // Regulär zu Ende (END kam): „Roger“-Ton wie beim Funkgerät.
         if (info.durationMs > 0) audio.chirp(start = false)
@@ -391,7 +393,7 @@ class RadioManager(
         val info = synchronized(lock) { incoming[txId] } ?: return
         if (info.playing) {
             info.playing = false
-            if (interrupt) audio.stopPlayback() else audio.finishPlayback()
+            if (interrupt) audio.stopPlayback() else audio.finishPlayback(info.txId)
             notifier.cancel(Notifier.ID_RADIO)
         }
         setState(info.chatId) { if (it.speaker == info.key) it.copy(speaker = null, speakerName = null, audible = false) else it }

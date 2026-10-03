@@ -116,56 +116,59 @@ class RadioAudio(private val context: Context) {
 
     // ---------------------------------------------------------------- Wiedergabe
 
-    @Volatile private var playing: String? = null
-    @Volatile private var stream: AudioStream? = null
-    @Volatile private var draining = false
+    /** Eine Wiedergabe: ein Funkspruch ([txId]) eines Absenders mit eigenem Jitterpuffer. */
+    private class Playback(val sender: String, val txId: String, val stream: AudioStream) {
+        @Volatile var draining = false
+    }
+
+    /** Die laufende Wiedergabe; jede neue ist ein neues Objekt – ein ausklingender Thread erkennt so, dass er nicht mehr gemeint ist. */
+    @Volatile private var current: Playback? = null
     private var playbackThread: Thread? = null
     private var focus: AudioFocusRequest? = null
 
-    /** Wird nach dem Ende der Wiedergabe von [playing] aufgerufen (Wiedergabe-Thread): Absender und gespielte Blöcke. */
-    @Volatile var onPlaybackDone: ((sender: String, playedFrames: Int) -> Unit)? = null
+    /** Nach dem Ende einer Wiedergabe (Wiedergabe-Thread): Absender, Funkspruch und gespielte Blöcke. */
+    @Volatile var onPlaybackDone: ((sender: String, txId: String, playedFrames: Int) -> Unit)? = null
 
     /** Gerade wiedergegebener Absender. */
-    val playingSender: String? get() = playing
+    val playingSender: String? get() = current?.sender
 
-    /** Neuer Funkspruch von [sender]: Wiedergabe starten (eine laufende endet sofort). */
-    fun startPlayback(sender: String) {
+    /** Neuer Funkspruch [txId] von [sender]: Wiedergabe starten (eine laufende endet sofort). */
+    fun startPlayback(sender: String, txId: String) {
         stopPlayback()
-        val s = AudioStream(jitter = JitterControl(minFrames = JITTER_MIN_FRAMES, maxFrames = JITTER_MAX_FRAMES))
-        stream = s
-        draining = false
-        playing = sender
+        val p = Playback(sender, txId, AudioStream(jitter = JitterControl(minFrames = JITTER_MIN_FRAMES, maxFrames = JITTER_MAX_FRAMES)))
+        current = p
         requestFocus()
-        playbackThread = thread(name = "radio-playback", priority = Thread.MAX_PRIORITY) { playback(sender, s) }
+        playbackThread = thread(name = "radio-playback", priority = Thread.MAX_PRIORITY) { playback(p) }
     }
 
-    /** Tonpaket `seq | ADPCM-Block` von [sender]; kommt im Netzwerk-Thread. false = gerade nicht wiedergegeben. */
-    fun receive(sender: String, packet: ByteArray): Boolean {
-        if (playing != sender) return false
-        stream?.receive(packet) ?: return false
+    /** Tonpaket `seq | ADPCM-Block` des Funkspruchs [txId]; kommt im Netzwerk-Thread. false = gerade nicht wiedergegeben. */
+    fun receive(txId: String, packet: ByteArray): Boolean {
+        val p = current?.takeIf { it.txId == txId } ?: return false
+        p.stream.receive(packet)
         return true
     }
 
-    /** Der Funkspruch ist zu Ende: noch Gepuffertes ausspielen, dann aufhören. */
-    fun finishPlayback() {
-        stream?.draining = true
-        draining = true
+    /** Der Funkspruch [txId] ist zu Ende: noch Gepuffertes ausspielen, dann aufhören. */
+    fun finishPlayback(txId: String? = null) {
+        val p = current ?: return
+        if (txId != null && p.txId != txId) return
+        p.stream.draining = true
+        p.draining = true
     }
 
     /** Sofort aufhören (Anruf beginnt, selbst drücken …). */
     fun stopPlayback() {
         val t = playbackThread
-        playing = null
+        current = null
         playbackThread = null
         if (t != null) {
             t.interrupt()
             runCatching { t.join(STOP_WAIT_MS) }
         }
-        stream = null
         abandonFocus()
     }
 
-    private fun playback(sender: String, s: AudioStream) {
+    private fun playback(p: Playback) {
         val minBuf = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val track = runCatching {
             AudioTrack.Builder()
@@ -182,16 +185,16 @@ class RadioAudio(private val context: Context) {
                 .build()
         }.getOrElse {
             Log.e(TAG, "Wiedergabe nicht möglich", it)
-            finished(sender, s)
+            finished(p)
             return
         }
         try {
             track.play()
-            while (playing == sender) {
-                val frame = s.next(WAIT_MS)
+            while (current === p) {
+                val frame = p.stream.next(WAIT_MS)
                 if (frame == null) {
                     // Nach dem Ende ist der Puffer leer: fertig.
-                    if (draining) break
+                    if (p.draining) break
                     Thread.sleep(5)
                     continue
                 }
@@ -203,18 +206,18 @@ class RadioAudio(private val context: Context) {
         } finally {
             runCatching { track.stop() }
             track.release()
-            finished(sender, s)
+            finished(p)
         }
     }
 
-    private fun finished(sender: String, s: AudioStream) {
-        Log.d(TAG, "Funk von ${sender.take(8)}: ${s.received} empfangen, ${s.played} gespielt, ${s.concealed} verdeckt")
-        if (playing == sender) {
-            playing = null
-            stream = null
+    private fun finished(p: Playback) {
+        val s = p.stream
+        Log.d(TAG, "Funk von ${p.sender.take(8)}: ${s.received} empfangen, ${s.played} gespielt, ${s.concealed} verdeckt")
+        if (current === p) {
+            current = null
             abandonFocus()
         }
-        runCatching { onPlaybackDone?.invoke(sender, s.played) }
+        runCatching { onPlaybackDone?.invoke(p.sender, p.txId, s.played) }
     }
 
     /** Kurzer Ton wie bei einem Funkgerät: [start] = Empfang beginnt, sonst Ende („Roger“). */
