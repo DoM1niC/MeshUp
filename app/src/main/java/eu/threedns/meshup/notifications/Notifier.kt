@@ -878,7 +878,10 @@ class Notifier(
         /**
          * Funk und Notruf je in einer eigenen Gruppe (wie die Chats, siehe NotificationGroups): Ohne Gruppe bündelt
          * Android sie ab zwei Benachrichtigungen der App automatisch mit anderen – ein Notruf verschwände so in einer
-         * Sammelbenachrichtigung „MeshUp“, „Anna spricht …“ unter der Dienst-Benachrichtigung.
+         * Sammelbenachrichtigung „MeshUp“, „Anna spricht …“ unter der Dienst-Benachrichtigung. Grenze: Ab Android 16
+         * fasst das System auch Gruppen ohne Zusammenfassung je Bereich zusammen, sobald zwei offen sind (im Emulator
+         * gesehen: Backup und Dienst als „Aggregate_SilentSection“); verhindern ließe sich das nur mit einer
+         * Zusammenfassung je Gruppe – Unterhaltungen (Chats) sind davon ausgenommen.
          */
         const val GROUP_RADIO = "eu.threedns.meshup.RADIO"
         const val GROUP_SOS_ACTIVE = "eu.threedns.meshup.SOS_ACTIVE"
