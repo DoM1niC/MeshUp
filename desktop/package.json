@@ -16,6 +16,7 @@
   },
   "scripts": {
     "start": "node tools/start.js",
+    "pretest": "install-electron",
     "test": "node --test",
     "serve": "node tools/serve.js",
     "dist": "electron-builder"
