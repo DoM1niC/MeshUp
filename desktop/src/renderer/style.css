@@ -3115,6 +3115,11 @@ body:has(.compose-row.recording) .toast {
   cursor: pointer;
 }
 
+/* Status-Zitat, dessen Status abgelaufen oder gelöscht ist */
+.quote.gone .q-text {
+  font-style: italic;
+}
+
 .quote .q-name .icon {
   width: 14px;
   height: 14px;

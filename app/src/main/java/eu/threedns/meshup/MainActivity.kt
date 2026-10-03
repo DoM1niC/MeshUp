@@ -329,7 +329,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<eu.threedns.meshup.ui.nav.Starred> { eu.threedns.meshup.ui.chat.StarredMessagesScreen(it.conversationId) }
                 entry<eu.threedns.meshup.ui.nav.MessageInfo> { eu.threedns.meshup.ui.chat.MessageInfoScreen(it.conversationId, it.messageId) }
                 entry<eu.threedns.meshup.ui.nav.MediaViewer> { eu.threedns.meshup.ui.chat.MediaViewerScreen(it.conversationId, it.messageId) }
-                entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue) }
+                entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId) }
                 entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
                 entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }
                 entry<eu.threedns.meshup.ui.nav.StoryPrivacySettings> { eu.threedns.meshup.ui.stories.StoryPrivacyScreen() }

@@ -894,6 +894,24 @@ function quoteThumb(m) {
   return el;
 }
 
+/**
+ * Zitat in einer Antwort auf einen Status. Wie in der App öffnet ein Klick den Status (storyId vom Handy, ältere
+ * Handys schicken es nicht – dann bleibt das Zitat, wie es war); ist er weg, steht „nicht mehr verfügbar“ da.
+ */
+function storyQuoteEl(m) {
+  const q = quoteEl({ sender: t('status'), text: m.storyGone ? t('status_unavailable') : t('status_reply') });
+  if (m.storyGone) q.classList.add('gone');
+  if (m.storyId) {
+    q.classList.add('clickable');
+    q.title = t('view_status');
+    q.onclick = (e) => {
+      e.stopPropagation();
+      openQuotedStory(m.storyId);
+    };
+  }
+  return q;
+}
+
 function senderEl(m) {
   return h('div', { class: 'sender', style: { color: senderColor(m.senderKey) } }, m.sender);
 }
@@ -1394,7 +1412,7 @@ function bubbleEl(m, showSender) {
   const bubble = h('div', { class: 'bubble' });
   if (showSender) bubble.append(senderEl(m));
   if (m.forwarded && !m.deleted) bubble.append(h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')));
-  if (m.story && !m.deleted) bubble.append(quoteEl({ sender: t('status'), text: t('status_reply') }));
+  if (m.story && !m.deleted) bubble.append(storyQuoteEl(m));
   if (m.reply && !m.deleted) {
     // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
     const target = m.reply.id ? S.msgs.find((x) => x.id === m.reply.id) : null;

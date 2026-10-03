@@ -53,6 +53,7 @@
     <string name="story_views_hidden">Lesebestätigungen sind aus – deshalb siehst du keine Aufrufe.</string>
     <string name="story_loading_video">Video wird geladen …</string>
     <string name="story_label">Status</string>
+    <string name="story_unavailable">Status nicht mehr verfügbar</string>
     <string name="story_you">Du</string>
     <string name="story_menu">Menü</string>
     <!-- Stummschalten -->

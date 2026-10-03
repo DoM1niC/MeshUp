@@ -128,10 +128,11 @@ import kotlinx.coroutines.withContext
  * Status ansehen wie bei WhatsApp: Balken oben je Status, rechts tippen = weiter, links = zurück,
  * halten = anhalten, nach unten wischen = schließen. Bei fremden Status unten „Antworten" und das
  * Herz zum Liken, bei eigenen die Aufrufe samt Likes. Danach geht es mit dem nächsten Kontakt aus
- * [queue] weiter.
+ * [queue] weiter. Aus dem Status-Zitat einer Antwort geöffnet, beginnt er bei [storyId] (ohne [queue]:
+ * nach dem letzten Status dieses Kontakts zurück in den Chat).
  */
 @Composable
-fun StoryViewerScreen(authorKey: String, queue: List<String>) {
+fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
@@ -152,9 +153,11 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>) {
     val own = author == vm.myKey
     var index by rememberSaveable(author) { mutableIntStateOf(-1) }
 
-    // Erst wenn die Liste da ist: bei fremden Status beim ersten ungesehenen beginnen.
+    // Erst wenn die Liste da ist: beim gewünschten Status (Zitat einer Antwort), sonst bei fremden beim ersten ungesehenen.
     LaunchedEffect(loaded != null, author) {
-        if (loaded != null && index < 0) index = if (own) 0 else firstUnseen(list)
+        if (loaded != null && index < 0) {
+            index = StoryQuotes.startIndex(list, storyId.takeIf { author == authorKey }, if (own) 0 else firstUnseen(list))
+        }
     }
     if (loaded == null || index < 0) {
         Box(Modifier.fillMaxSize().background(Color.Black))

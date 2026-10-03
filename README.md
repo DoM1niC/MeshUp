@@ -110,6 +110,9 @@ Prüfsummen.
   Emojis, Bildunterschrift – beim Senden ins Foto bzw. ins Video eingebrannt
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten; Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe
+- **Tipp auf das Status-Zitat** einer Antwort öffnet den Status genau dort – in beide Richtungen,
+  eigene mit Aufrufen und Likes, auch von stummgeschalteten Kontakten; zurück geht es in den Chat.
+  Ist er abgelaufen oder gelöscht, steht im Zitat „Status nicht mehr verfügbar“
 - **Gefällt mir:** Herz neben „Antworten“ – antippen liked (rot, springt kurz auf), nochmal
   nimmt es zurück; geht auch offline und wird nachgeschickt. Bei eigenen Status stehen in den
   Aufrufen rote Herzen bei allen, denen er gefällt, oben die Zahl der Likes neben der der

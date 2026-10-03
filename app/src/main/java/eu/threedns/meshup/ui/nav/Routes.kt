@@ -121,9 +121,12 @@ data class Starred(val conversationId: String? = null) : NavKey
 @Serializable
 data class MessageInfo(val conversationId: String, val messageId: String) : NavKey
 
-/** Status ansehen: die von [authorKey], danach die Verfasser aus [queue] (noch ungesehene). */
+/**
+ * Status ansehen: die von [authorKey], danach die Verfasser aus [queue] (noch ungesehene). [storyId]: bei genau
+ * diesem Status beginnen (Tipp auf das Status-Zitat einer Antwort).
+ */
 @Serializable
-data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList()) : NavKey
+data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList(), val storyId: String? = null) : NavKey
 
 /** Ein weiteres Foto oder Video, das nach dem aktuellen in den Status-Editor kommt. */
 @Serializable

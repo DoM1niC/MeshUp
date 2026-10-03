@@ -54,7 +54,8 @@ Was geht:
 - Neuer Chat mit Kontakten, **neue Gruppe**
 - **Status:** ansehen, beantworten und liken (Herz neben „Antworten“), eigene Text- und
   Fotostatus posten, Aufrufe samt Likes sehen; stummgeschaltete Kontakte eingeklappt ganz unten
-  (Rechtsklick auf einen Status: stummschalten bzw. aufheben)
+  (Rechtsklick auf einen Status: stummschalten bzw. aufheben). Klick auf das Status-Zitat einer
+  Antwort öffnet den Status genau dort (sonst „Status nicht mehr verfügbar“)
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im
   Chatkopf), Gruppenanrufe als Sprach- oder **Videoanruf** starten (Auswahl wie in der App) und
   laufenden **beitreten**, **Bildschirm teilen**, stumm, Kamera an/aus, **Gerät wechseln** –
@@ -245,6 +246,7 @@ node tools/sos-e2e.js --shots /tmp/shots   # Notrufe Ende zu Ende (Ports 47515 u
 node tools/video-e2e.js --shots build-test/shots  # Videos im Chat Ende zu Ende (Videos aus ffmpeg)
 node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # Umfragen: verwerfen?, Details live (Ports 47545, 9403)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild (Ports 47525, 9383)
+node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```
@@ -332,7 +334,8 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     Handy weiter, Fortschritt als Ereignis), `sendVoice` (Opus in WebM → Ogg)
   - Status: `stories` (eigene mit `views`/`likes`, fremde mit `liked`, je Kontakt `muted`),
     `storyMedia`, `storySeen`, `storyReply`, `storyPost`, `storyDelete`, `storyViews` (je Aufruf
-    `liked`), `storyLike {story, liked}`, `storyMute {key, muted}`
+    `liked`), `storyLike {story, liked}`, `storyMute {key, muted}`; Antworten auf einen Status
+    tragen in der Nachricht `storyId` und `storyGone` (abgelaufen, gelöscht oder nicht zu sehen)
   - Anrufe (nur mit `calls` ≥ 1 im Hello): `callStart {chat, video, members?}` (Gruppe: wer
     angerufen wird), `callAccept {camera}`, `callDecline`, `callHangUp`, `callJoin {chat}`,
     `callTake`, `callTransfer`, `callMute {muted}`, `callCamera {on, screen?}` (`screen` = der

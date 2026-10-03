@@ -1,0 +1,307 @@
+'use strict';
+
+/**
+ * Ende-zu-Ende-Test „Status-Zitat öffnet den Status“ am Computer ohne echtes Handy. Startet MeshUp unsichtbar und
+ * koppelt ein simuliertes Handy (phone-sim.js) mit einem Chat voller Antworten auf Status. Geprüft wird über das
+ * DevTools-Protokoll:
+ *
+ *  - eigene Antwort auf einen fremden Status: Klick aufs Zitat öffnet dessen Status genau dort (nicht beim ersten),
+ *    nach dem letzten Status dieses Kontakts zurück in den Chat – kein Weiterlaufen zu anderen,
+ *  - fremde Antwort auf meinen Status: öffnet meinen Status mit Aufrufen und Likes,
+ *  - stummgeschalteter Verfasser: öffnet trotzdem,
+ *  - abgelaufen bzw. gelöscht: Zitat „nicht mehr verfügbar“, Klick zeigt nur einen Hinweis; ebenso, wenn der Status
+ *    erst nach dem Anzeigen gelöscht wurde,
+ *  - Nachricht eines älteren Handys (ohne storyId): Zitat wie bisher, nicht anklickbar.
+ *
+ *   node tools/story-e2e.js --dir <absoluter Datenordner> [--port 47565] [--debug-port 9423] [--keep] [--shots <Ordner>]
+ */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { KeyPair } = require('../src/main/noise');
+const { connectPhone, parsePairing, demoHandler } = require('./phone-sim');
+
+const ROOT = path.join(__dirname, '..');
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : fallback;
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? '✔' : '✘'} ${name}${detail ? ` – ${detail}` : ''}`);
+  return !!ok;
+}
+
+async function waitFor(what, fn, timeout = 8000, interval = 50) {
+  const until = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (e) {
+      last = e;
+    }
+    if (Date.now() > until) throw new Error(`Zeitüberschreitung: ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
+    await sleep(interval);
+  }
+}
+
+/** Seite der Oberfläche über das DevTools-Protokoll (wie in poll-e2e.js). */
+class Page {
+  static async open(port) {
+    const target = await waitFor(
+      'Seite der Oberfläche',
+      async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && /index\.html$/.test(t.url)),
+      30000,
+      250,
+    );
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+    return new Page(ws);
+  }
+
+  constructor(ws) {
+    this.ws = ws;
+    this.next = 1;
+    this.pending = new Map();
+    this.problems = [];
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning')) {
+        this.problems.push(`${m.params.type}: ${m.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
+      } else if (m.method === 'Runtime.exceptionThrown') {
+        this.problems.push(`exception: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
+      }
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message));
+      else p.resolve(m.result);
+    };
+  }
+
+  send(method, params = {}) {
+    const id = this.next++;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+
+  async eval(expression) {
+    const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  }
+
+  async key(key, code = key) {
+    const vk = { Escape: 27, ArrowRight: 39 }[key] || 0;
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    await sleep(80);
+  }
+
+  async shot(dir, name, dark = false) {
+    if (!dir) return;
+    await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
+    await sleep(dark ? 400 : 250);
+    const r = await this.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(dir, `${name}${dark ? '-dunkel' : ''}.png`), Buffer.from(r.data, 'base64'));
+    if (dark) await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+/**
+ * Handy mit Status: Lucas hat zwei, ich einen; im Chat mit Lucas Antworten in beide Richtungen, eine auf einen
+ * abgelaufenen Status und eine von einem älteren Handy (nur „story“, ohne storyId).
+ */
+function storyPhone() {
+  const demo = demoHandler();
+  const now = Date.now();
+  const min = 60000;
+  const me = 'ab'.repeat(32);
+  const lucas = 'a1'.repeat(32);
+  const story = (id, o) => ({ id, kind: 2, text: '', background: '#0078D4', font: 0, w: 0, h: 0, ms: 0, created: now - 60 * min, expires: now + 20 * 60 * min, viewed: true, views: null, likes: null, liked: false, hasMedia: false, video: false, ...o });
+  const state = {
+    muted: false,
+    lucas: [story('lucas-0', { text: 'Morgens am See 🌅', background: '#1F7A72', created: now - 90 * min }), story('lucas-1', { text: 'Neues Fahrrad! 🚲', background: '#7B47B8', created: now - 30 * min })],
+    mine: [story('own-1', { text: 'Sonntag am See 🌊', background: '#B23A6B', views: 2, likes: 1 })],
+  };
+  const msg = (id, o) => ({ id, outgoing: false, sender: 'Lucas Brandt', senderKey: lucas, kind: 0, text: '', time: now, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], story: false, storyId: null, storyGone: null, ...o });
+  const messages = () => [
+    msg('r1', { outgoing: true, sender: 'Du', senderKey: me, text: 'Wow, wie schnell fährt das? 😄', time: now - 25 * min, story: true, storyId: 'lucas-1', storyGone: !state.lucas.some((s) => s.id === 'lucas-1') }),
+    msg('r2', { text: 'Da will ich auch hin!', time: now - 20 * min, story: true, storyId: 'own-1', storyGone: false }),
+    msg('r3', { outgoing: true, sender: 'Du', senderKey: me, text: 'Schöne Farben gestern', time: now - 15 * min, story: true, storyId: 'lucas-alt', storyGone: true }),
+    msg('r4', { text: 'Antwort von einer älteren Version', time: now - 10 * min, story: true }),
+  ];
+  const authors = () => [
+    { key: me, mine: true, name: 'Anna', avatarId: null, unseen: false, muted: false, stories: state.mine },
+    ...(state.lucas.length ? [{ key: lucas, mine: false, name: 'Lucas Brandt', avatarId: null, unseen: false, muted: state.muted, stories: state.lucas }] : []),
+  ];
+  const rpcs = [];
+  const handler = (req) => {
+    rpcs.push(req);
+    switch (req.t) {
+      case 'open':
+        if (req.chat === 'aa11') return { chat: req.chat, messages: messages() };
+        return demo(req);
+      case 'stories':
+        return { authors: authors() };
+      case 'storySeen':
+        return {};
+      case 'storyViews':
+        return { views: req.story === 'own-1' ? [{ key: lucas, name: 'Lucas Brandt', at: now - 20 * min, liked: true }, { key: 'c3'.repeat(32), name: 'Steven Burghardt', at: now - 40 * min, liked: false }] : [] };
+      default:
+        return demo(req);
+    }
+  };
+  return { handler, state, rpcs, messages };
+}
+
+async function main() {
+  const dir = arg('dir', null) || fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-story-e2e-'));
+  fs.mkdirSync(dir, { recursive: true });
+  const port = Number(arg('port', 47565));
+  const debugPort = Number(arg('debug-port', 9423));
+  const shots = arg('shots', null);
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const log = fs.createWriteStream(path.join(dir, 'electron.log'));
+  const env = { ...process.env, MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1', MESHUP_NO_UPDATE: '1', MESHUP_PRINT_PAIRING: '1', MESHUP_DATA_DIR: path.join(dir, 'data'), MESHUP_PORT: String(port) };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(require('electron'), [ROOT, `--remote-debugging-port=${debugPort}`, '--lang=de'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stderr.pipe(log);
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const pairing = new Promise((resolve, reject) => {
+    let text = '';
+    child.stdout.on('data', (d) => {
+      log.write(d);
+      text += d;
+      const m = /PAIRING (\S+)/.exec(text);
+      if (m) resolve(m[1]);
+    });
+    child.once('exit', (code) => reject(new Error(`Electron beendet (${code})`)));
+  });
+  let page = null;
+  let phone = null;
+  try {
+    const link = parsePairing(await pairing);
+    const sim = storyPhone();
+    phone = await connectPhone({
+      address: `127.0.0.1:${port}`,
+      desktopKey: link.key,
+      identity: KeyPair.generate(),
+      secret: link.secret,
+      name: 'Simuliertes Handy',
+      handler: sim.handler,
+      features: { calls: 1, api: 5, appVersion: '0.1.sim' },
+    });
+    page = await Page.open(debugPort);
+    await page.send('Runtime.enable');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
+    await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
+    await page.eval("openChat('aa11')");
+    await waitFor('Antworten im Chat', () => page.eval("document.querySelectorAll('.msg .quote').length === 4"));
+
+    const quote = (id) => `document.querySelector('.msg[data-id="${id}"] .quote')`;
+    const viewer = () => page.eval("(() => { const v = document.querySelector('.story-viewer'); if (!v) return null; const bars = [...v.querySelectorAll('.sv-bars span')]; return { who: v.querySelector('.sv-who b')?.textContent, text: v.querySelector('.sv-text')?.textContent, bars: bars.length, on: bars.findIndex((b) => b.classList.contains('on')), views: v.querySelector('.sv-views')?.textContent || null, like: !!v.querySelector('.sv-like') }; })()");
+    // Hinweise erscheinen im einen Element #toast (app.js toast()).
+    const toasts = () => page.eval("(() => { const t = document.getElementById('toast'); return t && !t.hidden ? [t.textContent] : []; })()");
+    const clearToasts = () => page.eval("(() => { const t = document.getElementById('toast'); if (t) { t.hidden = true; t.textContent = ''; } })()");
+
+    // ------------------------------------------------------------ Darstellung der Zitate
+    const quotes = await page.eval(
+      "['r1', 'r2', 'r3', 'r4'].map((id) => { const q = document.querySelector('.msg[data-id=\"' + id + '\"] .quote'); return { id, text: q.querySelector('.q-text').textContent, clickable: q.classList.contains('clickable'), gone: q.classList.contains('gone') }; })",
+    );
+    check('Verfügbare Status: Zitat anklickbar', quotes[0].clickable && quotes[1].clickable && !quotes[0].gone && !quotes[1].gone, JSON.stringify(quotes.slice(0, 2)));
+    check('Abgelaufener Status: „nicht mehr verfügbar“, trotzdem anklickbar (Hinweis)', quotes[2].gone && quotes[2].clickable && quotes[2].text === 'Status nicht mehr verfügbar', JSON.stringify(quotes[2]));
+    check('Älteres Handy ohne storyId: Zitat wie bisher, nicht anklickbar', !quotes[3].clickable && !quotes[3].gone && quotes[3].text === 'Statusmeldung', JSON.stringify(quotes[3]));
+    await page.eval(`${quote('r3')}.scrollIntoView({ block: 'center' })`);
+    await page.shot(shots, 'zitate');
+    await page.shot(shots, 'zitate', true);
+
+    // ------------------------------------------------------------ Eigene Antwort auf einen fremden Status
+    await page.eval(`${quote('r1')}.click()`);
+    let v = await waitFor('Betrachter offen', viewer);
+    check('Eigene Antwort: öffnet den Status von Lucas', v.who === 'Lucas Brandt', JSON.stringify(v));
+    check('… genau beim beantworteten (2. von 2), nicht beim ersten', v.bars === 2 && v.on === 1 && v.text === 'Neues Fahrrad! 🚲', JSON.stringify(v));
+    check('… mit Herz zum Liken', v.like);
+    // Anhalten, damit das Bildschirmfoto den Status zeigt (Druck auf die Bühne).
+    await page.eval("document.querySelector('.sv-stage').dispatchEvent(new PointerEvent('pointerdown'))");
+    await page.shot(shots, 'status-von-lucas');
+    await page.shot(shots, 'status-von-lucas', true);
+    await page.eval("document.querySelector('.sv-stage').dispatchEvent(new PointerEvent('pointerup', { clientX: 99999 }))");
+    // Das war der letzte Status von Lucas: weiter heißt zurück in den Chat (nicht zu meinem Status).
+    if (await page.eval("!!document.querySelector('.story-viewer')")) await page.key('ArrowRight');
+    await waitFor('Betrachter zu', async () => !(await page.eval("!!document.querySelector('.story-viewer')")), 3000);
+    check('Nach dem letzten Status zurück in den Chat, kein Weiterlaufen zu anderen', (await page.eval('S.open')) === 'aa11');
+
+    // ------------------------------------------------------------ Fremde Antwort auf meinen Status
+    await page.eval(`${quote('r2')}.click()`);
+    v = await waitFor('Betrachter offen', viewer);
+    check('Fremde Antwort: öffnet meinen Status mit Aufrufen und Likes', v.who === 'Mein Status' && v.text === 'Sonntag am See 🌊' && /2 Aufrufe/.test(v.views || '') && /1/.test((v.views || '').replace('2 Aufrufe', '')), JSON.stringify(v));
+    await page.eval("document.querySelector('.sv-stage').dispatchEvent(new PointerEvent('pointerdown'))");
+    await page.shot(shots, 'mein-status');
+    await page.key('Escape');
+    check('Escape schließt, der Chat bleibt offen', (await page.eval("!document.querySelector('.story-viewer') && S.open === 'aa11'")));
+
+    // ------------------------------------------------------------ Stummgeschaltet: öffnet trotzdem
+    sim.state.muted = true;
+    await page.eval(`${quote('r1')}.click()`);
+    v = await waitFor('Betrachter offen', viewer);
+    check('Stummgeschalteter Verfasser: öffnet trotzdem beim beantworteten Status', v.who === 'Lucas Brandt' && v.on === 1, JSON.stringify(v));
+    await page.key('Escape');
+    sim.state.muted = false;
+
+    // ------------------------------------------------------------ Abgelaufen bzw. gelöscht
+    await clearToasts();
+    await page.eval(`${quote('r3')}.click()`);
+    await waitFor('Hinweis', async () => (await toasts()).length > 0, 3000);
+    check('Abgelaufen: Hinweis statt Betrachter', JSON.stringify(await toasts()) === JSON.stringify(['Status nicht mehr verfügbar']) && !(await page.eval("!!document.querySelector('.story-viewer')")), JSON.stringify(await toasts()));
+    await page.shot(shots, 'nicht-mehr-verfuegbar');
+    await page.shot(shots, 'nicht-mehr-verfuegbar', true);
+
+    // Lucas löscht seinen Status, nachdem die Antwort schon angezeigt wurde: Klick fragt das Handy frisch.
+    sim.state.lucas = [];
+    await clearToasts();
+    await page.eval(`${quote('r1')}.click()`);
+    await waitFor('Hinweis', async () => (await toasts()).length > 0, 3000);
+    check('Erst danach gelöscht: Hinweis, kein Betrachter', (await toasts())[0] === 'Status nicht mehr verfügbar' && !(await page.eval("!!document.querySelector('.story-viewer')")));
+    // Mit der nächsten Nachrichtenliste vom Handy wird das Zitat als „nicht mehr verfügbar“ gezeigt.
+    phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages: sim.messages() });
+    await waitFor('Zitat aktualisiert', () => page.eval(`${quote('r1')}.classList.contains('gone')`), 3000);
+    check('… und das Zitat zeigt es mit der nächsten Liste an', (await page.eval(`${quote('r1')}.querySelector('.q-text').textContent`)) === 'Status nicht mehr verfügbar');
+
+    check('Für Zitate wurden nur Status, Ansichten und Gesehen angefragt', sim.rpcs.filter((r) => /^story/.test(r.t)).every((r) => ['stories', 'storySeen', 'storyViews', 'storyMedia'].includes(r.t)));
+    const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
+    check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
+  } finally {
+    phone?.close();
+    page?.close();
+    child.kill('SIGTERM');
+    const done = await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]);
+    if (!done) child.kill('SIGKILL');
+    log.end();
+    if (!process.argv.includes('--keep') && !arg('dir', null)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} Prüfungen bestanden`);
+  return failed.length ? 1 : 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e) => {
+    console.error('Abbruch:', e.message);
+    process.exit(2);
+  },
+);

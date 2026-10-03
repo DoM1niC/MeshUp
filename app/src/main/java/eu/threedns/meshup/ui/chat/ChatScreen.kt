@@ -149,6 +149,9 @@ import eu.threedns.meshup.ui.nav.SendLocation
 import eu.threedns.meshup.ui.nav.MediaGallery
 import eu.threedns.meshup.ui.nav.LocationView
 import eu.threedns.meshup.ui.nav.Forward
+import eu.threedns.meshup.ui.nav.StoryViewer
+import eu.threedns.meshup.ui.stories.StoryQuoteTarget
+import eu.threedns.meshup.ui.stories.StoryQuotes
 import androidx.compose.material.icons.automirrored.filled.Shortcut
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -992,7 +995,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         poll = polls[m.id],
                                         pollVotes = pollVotes[m.id].orEmpty(),
                                         pollPerson = pollPerson,
-                                        story = m.storyId?.let { stories[it] },
+                                        // Nur ein Status, den man noch öffnen kann; sonst zeigt das Zitat „nicht mehr verfügbar“.
+                                        story = m.storyId?.let { stories[it] }?.takeIf {
+                                            StoryQuotes.target(it, m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis()) is StoryQuoteTarget.Open
+                                        },
                                         onBounds = if (item.key == barKey) { bounds -> reportBubble(item.key, bounds) } else null,
                                         actions = BubbleActions(
                                             onClick = { if (selection.isNotEmpty()) toggle() },
@@ -1085,6 +1091,18 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                             snackbar.showSnackbar(Strings.get(R.string.vo_already_opened))
                                                         }
                                                     }
+                                                }
+                                            },
+                                            // Wie bei WhatsApp: den beantworteten Status öffnen (eigenen mit Aufrufen und Likes),
+                                            // solange es ihn gibt; zurück geht es wieder in den Chat.
+                                            onStoryQuote = {
+                                                val target = m.storyId?.let { id ->
+                                                    StoryQuotes.target(stories[id], m.outgoing, vm.myKey, peer?.blocked == true, System.currentTimeMillis())
+                                                }
+                                                when {
+                                                    selection.isNotEmpty() -> toggle()
+                                                    target is StoryQuoteTarget.Open -> nav.open(StoryViewer(target.authorKey, storyId = target.storyId))
+                                                    else -> scope.launch { snackbar.showSnackbar(Strings.get(R.string.story_unavailable)) }
                                                 }
                                             },
                                         ),

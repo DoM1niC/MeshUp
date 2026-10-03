@@ -725,6 +725,20 @@ async function loadStories() {
   if (S.sideMode === 'status') renderSidebar();
 }
 
+/**
+ * Klick auf das Status-Zitat einer Antwort: den Status frisch vom Handy holen und genau dort öffnen – eigene mit
+ * Aufrufen und Likes, auch von Stummgeschalteten. Abgelaufen, gelöscht oder nicht zu sehen: nur ein Hinweis.
+ */
+async function openQuotedStory(storyId) {
+  await loadStories();
+  const author = (S.stories || []).find((a) => a.stories.some((s) => s.id === storyId));
+  if (!author) {
+    toast(t('status_unavailable'));
+    return;
+  }
+  openStoryViewer(author.key, storyId);
+}
+
 function statusSidebar() {
   const authors = S.stories;
   const mine = authors?.find((a) => a.mine);
@@ -858,18 +872,21 @@ async function photoStatus() {
 }
 
 /** Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. */
-function openStoryViewer(authorKey) {
+function openStoryViewer(authorKey, storyId = null) {
   closeFloating();
   // Status mit Ton: ein Video im Chat hält an (video.js).
   pauseVideos();
   const all = (S.stories || []).filter((a) => a.stories.length);
   // Stummgeschaltete laufen nicht automatisch nach den anderen; selbst geöffnet, zeigt der Betrachter nur diesen Kontakt.
+  // Ebenso gezielt aus dem Zitat einer Antwort ([storyId]): nach dem letzten Status dieses Kontakts zurück in den Chat.
   const start = all.find((a) => a.key === authorKey);
-  const authors = start?.muted ? [start] : all.filter((a) => !a.muted);
+  const authors = start?.muted || storyId ? [start].filter(Boolean) : all.filter((a) => !a.muted);
   let ai = authors.findIndex((a) => a.key === authorKey);
   if (ai < 0) return;
   let si = Math.max(0, authors[ai].stories.findIndex((s) => !s.viewed));
   if (authors[ai].mine) si = 0;
+  const wanted = storyId ? authors[ai].stories.findIndex((s) => s.id === storyId) : -1;
+  if (wanted >= 0) si = wanted;
   let timer = null;
   let started = 0;
   let elapsed = 0;

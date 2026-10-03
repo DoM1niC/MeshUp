@@ -53,6 +53,7 @@
     <string name="story_views_hidden">Read receipts are off, so you can\'t see views.</string>
     <string name="story_loading_video">Loading video…</string>
     <string name="story_label">Status</string>
+    <string name="story_unavailable">Status update no longer available</string>
     <string name="story_you">You</string>
     <string name="story_menu">Menu</string>
     <!-- Stummschalten -->

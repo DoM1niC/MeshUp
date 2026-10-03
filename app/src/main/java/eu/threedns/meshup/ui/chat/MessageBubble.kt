@@ -306,6 +306,8 @@ data class BubbleActions(
     val onAlbumItem: (String) -> Unit = {},
     /** „Einmal ansehen“ antippen (eingehend, noch nicht geöffnet). */
     val onViewOnce: () -> Unit = {},
+    /** Status-Zitat einer Antwort antippen: den Status öffnen bzw. „nicht mehr verfügbar“. */
+    val onStoryQuote: () -> Unit = {},
 )
 
 @Composable
@@ -636,9 +638,10 @@ private fun Bubble(
                 Quote(row, myKey, outgoing, actions.onQuote)
             }
             if (m.storyId != null && !m.deleted) {
-                // Eingehende Antwort = auf meinen Status; eigene Antwort = auf den des Gegenübers.
-                val author = extras.story?.authorKey
-                StoryQuote(extras.story, outgoing, if (outgoing && author != null) extras.person(author).name else null)
+                // Eingehende Antwort = auf meinen Status; eigene Antwort = auf den des Gegenübers (Einzelchat:
+                // dessen Schlüssel ist die Chat-ID – so steht sein Name auch da, wenn der Status weg ist).
+                val author = extras.story?.authorKey ?: m.conversationId.takeIf { outgoing }
+                StoryQuote(extras.story, outgoing, if (outgoing && author != null) extras.person(author).name else null, actions.onStoryQuote)
             }
             when {
                 m.deleted -> Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1010,13 +1013,14 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
 
 /** Zitat eines Status über einer Antwort: „Du · Status" bzw. „Name · Status" mit Vorschau. */
 @Composable
-private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing: Boolean, authorName: String?) {
+private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing: Boolean, authorName: String?, onClick: () -> Unit) {
     val colors = MeshTheme.chat
     val accent = colors.unreadBadge
     val label = stringResource(R.string.story_label)
     val title = if (!outgoing) stringResource(R.string.chat_you) + " · " + label else authorName?.let { "$it · $label" } ?: label
+    // Ohne Status (abgelaufen, gelöscht, nicht zu sehen) wie bei WhatsApp: „nicht mehr verfügbar“.
     val preview = when {
-        story == null -> null
+        story == null -> stringResource(R.string.story_unavailable)
         !story.text.isNullOrBlank() && story.kind != eu.threedns.meshup.data.db.StoryKind.TEXT -> story.text
         story.kind == eu.threedns.meshup.data.db.StoryKind.TEXT -> story.text
         story.kind == eu.threedns.meshup.data.db.StoryKind.VIDEO -> "🎬 " + label
@@ -1028,7 +1032,8 @@ private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing:
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (outgoing) colors.quoteOut else colors.quoteIn),
+            .background(if (outgoing) colors.quoteOut else colors.quoteIn)
+            .clickable(onClick = onClick),
     ) {
         Box(
             Modifier
@@ -1042,7 +1047,16 @@ private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing:
                 .padding(horizontal = 8.dp, vertical = 5.dp),
         ) {
             Text(title, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (preview != null) Text(preview, color = colors.metaIn, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (preview != null) {
+                Text(
+                    preview,
+                    color = colors.metaIn,
+                    fontSize = 13.sp,
+                    fontStyle = if (story == null) FontStyle.Italic else FontStyle.Normal,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         when {
             story == null -> Unit

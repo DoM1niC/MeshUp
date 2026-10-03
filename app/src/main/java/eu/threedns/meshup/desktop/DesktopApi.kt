@@ -43,6 +43,8 @@ import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
 import eu.threedns.meshup.ui.components.PresenceText
+import eu.threedns.meshup.ui.stories.StoryQuoteTarget
+import eu.threedns.meshup.ui.stories.StoryQuotes
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -579,12 +581,17 @@ internal class DesktopApi(
         repo.voiceWaves.requestAll(rows.map { it.message })
         val pinned = repo.pinned(chat).first().filter { it.pinUntil > now }.mapTo(HashSet()) { it.message.id }
         val mayPin = repo.mayPin(chat)
+        // Antworten auf einen Status: Lässt er sich noch öffnen? Dieselbe Entscheidung wie im Chat am Handy.
+        val storyIds = rows.mapNotNullTo(HashSet()) { it.message.storyId }
+        val quoted = if (storyIds.isEmpty()) emptyMap() else stories.observeAll().first().filter { it.id in storyIds }.associateBy { it.id }
+        val peerBlocked = !group && conv?.peerKey?.let { db.contacts().get(it)?.blocked } == true
         // Die Liste kommt neueste zuerst; der Computer will sie chronologisch.
         return JsonArray(
             rows.reversed().map {
-                val id = it.message.id
-                val pins = PinState(id in pinned, mayPin && Pins.canPin(it.message))
-                messageJson(session, it, group, peerName, reactions[id].orEmpty(), files, polls[id], votes[id].orEmpty(), me, people, now, pins)
+                val m = it.message
+                val pins = PinState(m.id in pinned, mayPin && Pins.canPin(m))
+                val storyGone = m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
+                messageJson(session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone)
             },
         )
     }
@@ -605,6 +612,8 @@ internal class DesktopApi(
         people: Map<String, JsonObject>,
         now: Long,
         pins: PinState,
+        /** Antwort auf einen Status: true = abgelaufen, gelöscht oder nicht zu sehen; null = keine solche Antwort. */
+        storyGone: Boolean?,
     ): JsonObject {
         val m = row.message
         val sender = when {
@@ -682,6 +691,9 @@ internal class DesktopApi(
                 null
             },
             "story" to (m.storyId != null),
+            // Zum Öffnen des beantworteten Status am Computer; ältere Computer überlesen beides.
+            "storyId" to m.storyId,
+            "storyGone" to storyGone,
             "expires" to m.expiresAt,
             "starred" to (m.starredAt > 0),
             "canStar" to ChatRepository.canStar(m),
