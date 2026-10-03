@@ -80,7 +80,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -113,19 +112,12 @@ import eu.threedns.meshup.location.toFix
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.sos.SosGeo
-import eu.threedns.meshup.sos.SosService
 import eu.threedns.meshup.ui.components.Avatar
-import eu.threedns.meshup.ui.components.initialsOf
 import eu.threedns.meshup.ui.location.LocationMapPreview
-import eu.threedns.meshup.ui.location.MapMarker
-import eu.threedns.meshup.ui.location.MarkerKind
-import eu.threedns.meshup.ui.location.OsmMap
-import eu.threedns.meshup.ui.location.rememberOsmMapState
 import eu.threedns.meshup.ui.nav.EmergencySettings
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.SosAlert
-import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -262,8 +254,8 @@ private fun TriggerSos() {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             scope.launch {
                 val position = fix?.let { Triple(it.latitude, it.longitude, if (it.hasAccuracy()) it.accuracy else 0f) }
+                // Läuft im SosManager zu Ende (Notruf senden, Standort-Dienst starten), auch wenn diese Ansicht gleich wechselt.
                 container.sos.trigger(text, nearby, position)
-                if (provider.hasPermission()) SosService.start(context, System.currentTimeMillis())
                 sending = false
             }
         }
@@ -294,7 +286,10 @@ private fun TriggerSos() {
         }
         Spacer(Modifier.height(12.dp))
         SosCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.clickable { if (nearby) nearby = false else consent = true },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.sos_nearby_switch), style = MaterialTheme.typography.bodyLarge)
                     Text(
@@ -648,27 +643,22 @@ fun SosAlertContent(id: String, onClose: () -> Unit, onOpenChat: (String) -> Uni
             }
         }
         if (lat != null && lon != null) {
-            val chat = MeshTheme.chat
-            val initials = initialsOf(name)
-            val colors = initials?.let { chat.initials[Math.floorMod(alert.senderKey.hashCode(), chat.initials.size)] }
-            val markers = buildList {
-                add(
-                    MapMarker(
-                        id = alert.id,
-                        lat = lat,
-                        lon = lon,
-                        title = name,
-                        accuracy = alert.accuracy,
-                        live = !ended,
-                        faded = ended,
-                        initials = initials,
-                        initialsColors = colors?.let { it.first.toArgb() to it.second.toArgb() },
-                    ),
-                )
-                me?.let { add(MapMarker(ME, it.latitude, it.longitude, "", MarkerKind.SELF, accuracy = if (it.hasAccuracy()) it.accuracy else 0f)) }
-            }
-            val mapState = rememberOsmMapState(followId = alert.id)
-            OsmMap(markers, mapState, Modifier.fillMaxWidth().height(260.dp), firstView = setOf(alert.id))
+            // Kartenausschnitt mit Profilbild-Nadel (wie in der Standort-Blase); Antippen öffnet die Navigation.
+            // Bewusst kein interaktives MapView in der scrollenden Seite: Es zöge Gesten an sich und zeichnete über den Rand.
+            LocationMapPreview(
+                lat,
+                lon,
+                Modifier
+                    .fillMaxWidth()
+                    .height(240.dp)
+                    .clickable { openNavigation(context, lat, lon, name) },
+                zoom = 16,
+                avatarPath = contact?.avatarPath,
+                avatarName = name,
+                colorKey = alert.senderKey,
+                live = !ended,
+                faded = ended,
+            )
             Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 me?.let { mine ->
                     val distance = formatDistance(distanceMeters(mine.latitude, mine.longitude, lat, lon))
@@ -742,8 +732,6 @@ fun SosAlertContent(id: String, onClose: () -> Unit, onOpenChat: (String) -> Uni
         }
     }
 }
-
-private const val ME = "me"
 
 private val DIRECTIONS = intArrayOf(
     R.string.sos_dir_n, R.string.sos_dir_ne, R.string.sos_dir_e, R.string.sos_dir_se,

@@ -23,11 +23,13 @@ import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Notruf (SOS): auslösen, mit Standort aktualisieren, beenden – und empfangene Notrufe anzeigen,
@@ -78,6 +80,7 @@ class SosManager(
             runCatching { restoreOwn() }.onFailure { Log.w(TAG, "Eigenen Notruf wiederherstellen", it) }
             while (true) {
                 runCatching {
+                    closeStale()
                     dao.deleteOld(System.currentTimeMillis() - KEEP_MS)
                     dao.deleteOrphanResponses()
                 }
@@ -105,7 +108,11 @@ class SosManager(
      * Notruf auslösen: an die Notfallkontakte und – nur wenn [nearby] (ausdrücklich erlaubt) – an alle
      * Geräte in der Nähe. [position] = schon bekannter Standort (lat, lon, Genauigkeit). Liefert die ID.
      */
-    suspend fun trigger(text: String?, nearby: Boolean, position: Triple<Double, Double, Float>?): String = ownLock.withLock {
+    suspend fun trigger(text: String?, nearby: Boolean, position: Triple<Double, Double, Float>?): String = detached {
+        triggerNow(text, nearby, position)
+    }
+
+    private suspend fun triggerNow(text: String?, nearby: Boolean, position: Triple<Double, Double, Float>?): String = ownLock.withLock {
         dao.activeOwn()?.let { return@withLock it.id }
         val now = System.currentTimeMillis()
         val contacts = emergencyContacts()
@@ -128,6 +135,10 @@ class SosManager(
         dao.upsert(alert)
         send(alert, contacts)
         Log.i(TAG, "Notruf ${alert.id.take(8)} ausgelöst: ${contacts.size} Notfallkontakte" + if (nearby) ", Geräte in der Nähe" else "")
+        // Standort-Updates im Vordergrunddienst – ausgelöst wird aus der App, also im Vordergrund (Android-Vorgabe).
+        if (eu.threedns.meshup.location.LocationProvider(context).hasPermission()) {
+            withContext(Dispatchers.Main) { SosService.start(context, now) }
+        }
         alert.id
     }
 
@@ -149,7 +160,9 @@ class SosManager(
     }
 
     /** Notruf beenden: Alle Empfänger erfahren es, der Standort wird nicht mehr geteilt. */
-    suspend fun end() = ownLock.withLock {
+    suspend fun end() = detached { endNow() }
+
+    private suspend fun endNow() = ownLock.withLock {
         val a = dao.activeOwn() ?: return@withLock
         val now = System.currentTimeMillis()
         val ended = a.copy(seq = a.seq + 1, endedAt = now, updatedAt = now)
@@ -209,7 +222,7 @@ class SosManager(
     private suspend fun restoreOwn() {
         val a = dao.activeOwn() ?: return
         if (System.currentTimeMillis() - a.startedAt > MAX_DURATION_MS) {
-            end()
+            endNow()
             return
         }
         if (a.nearby) flood.originate(beaconOf(a, a.updatedAt))
@@ -221,6 +234,21 @@ class SosManager(
         }
 
     private fun myName(): String = settings.profile.value.name.ifBlank { ChatRepository.fallbackName(myKey) }
+
+    /**
+     * Empfangene Notrufe ohne Lebenszeichen schließen: Der Absender schickt laufend Stände (spätestens
+     * alle zwei Minuten); kommt [STALE_MS] lang nichts oder läuft er länger als [MAX_DURATION_MS], ging
+     * das Ende wohl verloren. Still, ohne Meldung – ein späterer Stand öffnet ihn wieder.
+     */
+    private suspend fun closeStale() = inLock.withLock {
+        val now = System.currentTimeMillis()
+        dao.activeIncoming()
+            .filter { now - it.updatedAt > STALE_MS || now - it.receivedAt > MAX_DURATION_MS }
+            .forEach {
+                dao.upsert(it.copy(endedAt = now))
+                notifications.cancelAlarm(it.id)
+            }
+    }
 
     // ---------------------------------------------------------------- Flutung
 
@@ -371,7 +399,9 @@ class SosManager(
     // ---------------------------------------------------------------- Antworten
 
     /** „Gesehen“ ([Payload.SosReply.SEEN]) bzw. „Ich komme“ ([Payload.SosReply.COMING]) an die Person in Not. */
-    suspend fun respond(id: String, kind: Int) {
+    suspend fun respond(id: String, kind: Int) = detached { respondNow(id, kind) }
+
+    private suspend fun respondNow(id: String, kind: Int) {
         if (kind != Payload.SosReply.SEEN && kind != Payload.SosReply.COMING) return
         val a = dao.get(id) ?: return
         if (a.own) return
@@ -408,6 +438,12 @@ class SosManager(
         Log.i(TAG, "Antwort ${r.kind} von ${senderKey.take(8)} auf meinen Notruf")
     }
 
+    /**
+     * Läuft im eigenen Scope zu Ende, auch wenn der Aufrufer abbricht: Die Oberfläche wechselt etwa
+     * beim Beenden sofort die Ansicht – ihr Scope endet, das Ende muss trotzdem hinaus.
+     */
+    private suspend fun <T> detached(block: suspend () -> T): T = scope.async { block() }.await()
+
     /** Höchstens [MAX_ENVELOPES_PER_MINUTE] Notruf-Umschläge je Absender und Minute. */
     @Synchronized
     private fun allowed(senderKey: String): Boolean {
@@ -435,7 +471,10 @@ class SosManager(
         private const val REPLY_TTL_MS = 6 * 3600_000L
         private const val RECENT_MS = 3600_000L
         private const val KEEP_MS = 7 * 24 * 3600_000L
-        private const val CLEANUP_MS = 3600_000L
+        private const val CLEANUP_MS = 5 * 60_000L
+
+        /** So lange ohne neuen Stand gilt ein empfangener Notruf als nicht mehr laufend. */
+        private const val STALE_MS = 2 * 3600_000L
         private const val MAX_ENVELOPES_PER_MINUTE = 20
 
         /** Steuerzeichen raus, auf [max] Zeichen kürzen; leer = null. */
