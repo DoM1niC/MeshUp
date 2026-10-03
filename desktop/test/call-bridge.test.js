@@ -3,7 +3,7 @@
 // Anrufe im Hauptprozess (src/main/call.js) mit nachgebautem Fenster, Sitzung und Benachrichtigung.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { CallBridge, ScreenPicker, VIDEO_BACKLOG } = require('../src/main/call');
+const { CallBridge, ScreenPicker, isWayland, screenChoice, VIDEO_BACKLOG } = require('../src/main/call');
 
 const TEXTS = {
   CALL_VOICE: 'Eingehender Sprachanruf',
@@ -161,7 +161,7 @@ test('Gruppenanruf: Benachrichtigung mit Anrufer; sichtbares Fenster mit Fokus b
 /** Bild wie nativeImage: leer oder mit JPEG/PNG. */
 const image = (empty) => ({ isEmpty: () => empty, toJPEG: () => Buffer.from('jpg'), toDataURL: () => 'data:image/png;base64,cG5n' });
 
-function picker(sources, { ask = true } = {}) {
+function picker(sources, { ask = true, wayland = false } = {}) {
   const asked = [];
   const p = new ScreenPicker({
     getSources: async () => {
@@ -173,6 +173,7 @@ function picker(sources, { ask = true } = {}) {
       asked.push(request);
       return ask;
     },
+    wayland,
   });
   const run = (request = { videoRequested: true, securityOrigin: 'file:///', frame: { url: 'file:///app/index.html' } }) =>
     new Promise((resolve) => {
@@ -227,6 +228,48 @@ test('Bildschirm teilen: mehrere Quellen – Auswahl in der Oberfläche, eigenes
 
   // Kein Fenster, das fragen könnte.
   assert.deepEqual(await picker(sources, { ask: false }).run(), {});
+});
+
+test('Wayland erkannt wie in WebRTC: Sitzung „wayland“ und WAYLAND_DISPLAY, nur unter Linux', () => {
+  assert.equal(isWayland({ XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' }, 'linux'), true);
+  assert.equal(isWayland({ XDG_SESSION_TYPE: 'wayland' }, 'linux'), false);
+  assert.equal(isWayland({ XDG_SESSION_TYPE: 'x11', WAYLAND_DISPLAY: 'wayland-0' }, 'linux'), false);
+  assert.equal(isWayland({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux'), false);
+  assert.equal(isWayland({ XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' }, 'win32'), false);
+});
+
+test('Bildschirm teilen: Entscheidung – Wayland nimmt die Wahl des Systems, sonst eigene Auswahl ab zwei', () => {
+  const screen = { id: 'screen:61:0', name: 'Bildschirm' };
+  const window = { id: 'window:61:0', name: 'Folien' };
+  const own = { id: 'window:7:0', name: 'MeshUp' };
+  // Wayland: Electron liefert nach dem Portal Bildschirm und Fenster – trotzdem keine zweite Auswahl.
+  assert.deepEqual(screenChoice([screen, window], null, true), { source: screen });
+  assert.deepEqual(screenChoice([window], null, true), { source: window });
+  assert.deepEqual(screenChoice([], null, true), { source: null });
+  // X11/Windows: eigene Auswahl ohne das eigene Fenster, eine Quelle gilt direkt.
+  assert.deepEqual(screenChoice([screen, own, window], own.id, false), { ask: [screen, window] });
+  assert.deepEqual(screenChoice([screen, own], own.id, false), { source: screen });
+  assert.deepEqual(screenChoice([own], own.id, false), { source: null });
+});
+
+test('Bildschirm teilen unter Wayland: zwei Quellen nach dem Portal – direkt geteilt, nie gefragt', async () => {
+  const sources = [
+    { id: 'window:61:0', name: 'Folien', thumbnail: image(true) },
+    { id: 'screen:61:0', name: 'Bildschirm', thumbnail: image(true) },
+  ];
+  const { asked, run } = picker(sources, { wayland: true });
+  assert.deepEqual(await run(), { video: { id: 'window:61:0', name: 'Folien' } });
+  assert.equal(asked.length, 0);
+  // Im Portal abgebrochen: nichts; fremde Seiten bekommen auch hier nichts.
+  assert.deepEqual(await picker([], { wayland: true }).run(), {});
+  assert.deepEqual(await picker(sources, { wayland: true }).run({ videoRequested: true, securityOrigin: 'https://example.org', frame: { url: 'https://example.org/' } }), {});
+  // Unter X11 dieselben Quellen: eigene Auswahl.
+  const x11 = picker(sources);
+  const pending = x11.run();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(x11.asked.length, 1);
+  x11.p.answer(x11.asked[0].id, 'screen:61:0');
+  assert.deepEqual(await pending, { video: { id: 'screen:61:0', name: 'Bildschirm' } });
 });
 
 test('Letzter Stand für ein neues Fenster, Dauer weitergezählt; beendet = keiner', async () => {

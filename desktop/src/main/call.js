@@ -15,7 +15,7 @@
  *    stehlen, blinken und eine Systembenachrichtigung (geklingelt wird in der Oberfläche).
  *  - Der letzte Stand bleibt hier: Ein neues Fenster (macOS) bekommt ihn mit state().
  *  - Bildschirm teilen: getDisplayMedia der Oberfläche landet in ScreenPicker – welcher
- *    Bildschirm bzw. welches Fenster, wählt der Nutzer.
+ *    Bildschirm bzw. welches Fenster, wählt der Nutzer (unter Wayland in der Auswahl des Systems).
  */
 const electron = require('electron');
 
@@ -152,22 +152,46 @@ class CallBridge {
 }
 
 /**
+ * Läuft MeshUp unter Wayland? Dann nimmt Chromium für desktopCapturer das PipeWire-Portal, also die
+ * Auswahl des Systems – erkannt wie in WebRTC (DesktopCapturer::IsRunningUnderWayland):
+ * XDG_SESSION_TYPE ist „wayland“ und WAYLAND_DISPLAY gesetzt.
+ */
+function isWayland(env = process.env, platform = process.platform) {
+  return platform === 'linux' && /^wayland/i.test(env.XDG_SESSION_TYPE || '') && !!env.WAYLAND_DISPLAY;
+}
+
+/**
+ * Was aus den Quellen von desktopCapturer wird: {source} = direkt teilen (null = nichts), {ask} =
+ * die eigene Auswahl mit diesen Quellen zeigen. Unter Wayland hat der Nutzer schon in der Auswahl
+ * des Systems gewählt – das gilt, auch wenn Electron danach zwei Quellen liefert (Bildschirm und
+ * Fenster); eine zweite Auswahl gibt es dort nie. Sonst (Windows, X11) ohne das eigene Fenster und
+ * gefragt, sobald mehr als eine Quelle bleibt.
+ */
+function screenChoice(sources, own, wayland) {
+  if (wayland) return { source: sources[0] || null };
+  const offered = sources.filter((s) => s.id !== own);
+  return offered.length > 1 ? { ask: offered } : { source: offered[0] || null };
+}
+
+/**
  * Bildschirm teilen (session.setDisplayMediaRequestHandler): Was soll getDisplayMedia liefern?
- * desktopCapturer.getSources() zeigt unter Wayland die Auswahl des Systems (Portal, PipeWire) und
- * liefert nur die gewählte Quelle – die gilt dann direkt. Unter Windows und X11 kommen alle
- * Bildschirme und Fenster; dann wählt man in der Oberfläche (call.js) mit Vorschaubildern. Das
- * eigene Fenster steht nicht zur Wahl, andere Seiten als die eigene Oberfläche bekommen nichts.
+ * desktopCapturer.getSources() zeigt unter Wayland die Auswahl des Systems (Portal, PipeWire); die
+ * dort gewählte Quelle gilt direkt. Unter Windows und X11 kommen alle Bildschirme und Fenster; dann
+ * wählt man in der Oberfläche (call.js) mit Vorschaubildern (screenChoice). Das eigene Fenster steht
+ * dort nicht zur Wahl, andere Seiten als die eigene Oberfläche bekommen nichts.
  */
 class ScreenPicker {
   /**
    * @param {{getSources: () => Promise<import('electron').DesktopCapturerSource[]>, ownSource: () => string|null,
-   *          ask: (request: {id: number, sources: object[]}) => boolean}} options
-   *   ask zeigt die Auswahl in der Oberfläche; false = geht gerade nicht (kein Fenster).
+   *          ask: (request: {id: number, sources: object[]}) => boolean, wayland?: boolean}} options
+   *   ask zeigt die Auswahl in der Oberfläche; false = geht gerade nicht (kein Fenster). wayland =
+   *   desktopCapturer zeigt die Auswahl des Systems (isWayland).
    */
-  constructor({ getSources, ownSource, ask }) {
+  constructor({ getSources, ownSource, ask, wayland = false }) {
     this.getSources = getSources;
     this.ownSource = ownSource;
     this.ask = ask;
+    this.wayland = wayland;
     this.next = 1;
     this.pending = new Map();
   }
@@ -188,15 +212,15 @@ class ScreenPicker {
       // Rahmen schon weg – dann zählt der Ursprung der Anfrage.
     }
     if (!request?.videoRequested || !origin.startsWith('file://')) return reply(null);
-    let sources;
+    let choice;
     try {
-      const own = this.ownSource();
-      sources = (await this.getSources()).filter((s) => s.id !== own);
+      choice = screenChoice(await this.getSources(), this.ownSource(), this.wayland);
     } catch (e) {
       console.warn('Bildschirm-Quellen nicht verfügbar:', e?.message || e);
       return reply(null);
     }
-    if (sources.length <= 1) return reply(sources[0] || null);
+    if (!choice.ask) return reply(choice.source);
+    const sources = choice.ask;
     const id = this.next++;
     const chosen = await new Promise((resolve) => {
       const timer = setTimeout(() => this.answer(id, null), PICK_TIMEOUT_MS);
@@ -232,4 +256,4 @@ function describeSource(s) {
   return { id: s.id, name: String(s.name || ''), screen: String(s.id).startsWith('screen:'), thumbnail: image(s.thumbnail, true), icon: image(s.appIcon, false) };
 }
 
-module.exports = { CallBridge, ScreenPicker, VIDEO_BACKLOG };
+module.exports = { CallBridge, ScreenPicker, isWayland, screenChoice, VIDEO_BACKLOG };

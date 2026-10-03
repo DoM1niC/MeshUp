@@ -171,8 +171,10 @@ kann (`calls` im Hello).
   (`callStart {chat, video, members}`; Videoanrufe mit höchstens vier, das Handy prüft nach),
   beigetreten wie bisher – ob mit Bild, sagt der Stand vom Handy.
 - **Bildschirm teilen** (1:1 und Gruppe): `getDisplayMedia` → `ScreenPicker` im Hauptprozess
-  (`session.setDisplayMediaRequestHandler`). Unter Wayland zeigt `desktopCapturer` die Auswahl
-  des Systems (PipeWire-Portal) und die gewählte Quelle gilt direkt; unter Windows und X11 wählt
+  (`session.setDisplayMediaRequestHandler`). Unter Wayland (`XDG_SESSION_TYPE=wayland` und
+  `WAYLAND_DISPLAY`, wie WebRTC) zeigt `desktopCapturer` die Auswahl des Systems (PipeWire-Portal)
+  und die gewählte Quelle gilt direkt – auch wenn Electron danach Bildschirm und Fenster liefert,
+  eine zweite, eigene Auswahl gibt es dort nie (`screenChoice`); unter Windows und X11 wählt
   man Bildschirm oder Fenster in einem eigenen Dialog mit Vorschaubildern (das MeshUp-Fenster
   selbst steht nicht zur Wahl), unter macOS 15+ in der Auswahl des Systems. Kodiert wird mit dem
   Bildschirm-Profil aus dem Kamera-Profil (640×480 → längere Seite 1280, 12 fps, 1,2 Mbit;

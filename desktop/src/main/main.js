@@ -17,7 +17,7 @@ const { advertise } = require('./mdns');
 const files = require('./files');
 const { AppTray } = require('./tray');
 const { startUpdater } = require('./updater');
-const { CallBridge, ScreenPicker } = require('./call');
+const { CallBridge, ScreenPicker, isWayland } = require('./call');
 const { SosBridge } = require('./sos');
 const { PhoneWaker, validEndpoint } = require('./wake');
 const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
@@ -526,12 +526,15 @@ function wireFiles() {
 
 /**
  * Bildschirm teilen in Videoanrufen: getDisplayMedia der Oberfläche → ScreenPicker (main/call.js).
- * Unter macOS 15+ nimmt Electron stattdessen die Auswahl des Systems und ruft den Handler gar nicht.
+ * Unter macOS 15+ nimmt Electron stattdessen die Auswahl des Systems und ruft den Handler gar nicht;
+ * unter Wayland zeigt desktopCapturer die des Systems, und die eigene Auswahl entfällt.
  */
 function wireScreenShare() {
   screens = new ScreenPicker({
     getSources: async () => FAKE_SCREENS || desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: true }),
     ownSource: () => (win && !win.isDestroyed() ? win.getMediaSourceId() : null),
+    // Die Testquellen kommen nie vom Portal – mit ihnen gibt es die eigene Auswahl auch unter Wayland.
+    wayland: !FAKE_SCREENS && isWayland(),
     ask: (request) => {
       if (!win || win.isDestroyed()) return false;
       win.webContents.send('screen-pick', request);
