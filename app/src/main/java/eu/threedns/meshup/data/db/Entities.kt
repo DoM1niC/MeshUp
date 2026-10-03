@@ -127,6 +127,15 @@ object MessageKind {
      * ältere Versionen, Stand in [MessageEntity.requestState], Ablauf in [MessageEntity.requestUntil].
      */
     const val LOCATION_REQUEST = 8
+
+    /**
+     * Geteilte Kontakte (Visitenkarten, siehe cards.Cards); text = ihre Namen, je Zeile einer (für Suche, Chatliste,
+     * Zitate), mediaPath = die vCard selbst.
+     */
+    const val CONTACT = 9
+
+    /** Geteilter Termin (siehe cards.Cards); text = Titel, mediaPath = die iCalendar-Datei. */
+    const val EVENT = 10
 }
 
 /** Stand einer Bitte um den Live-Standort ([MessageEntity.requestState]); abgelaufen ist eine offene nach requestUntil. */

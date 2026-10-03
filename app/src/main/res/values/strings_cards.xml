@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kontakte (Visitenkarten) und Termine teilen -->
+    <string name="card_attach_contact">Contact</string>
+    <string name="card_attach_event">Event</string>
+    <string name="card_contact">Contact</string>
+    <string name="card_event">Event</string>
+    <plurals name="card_contacts_label">
+        <item quantity="one">%1$s and %2$d other</item>
+        <item quantity="other">%1$s and %2$d others</item>
+    </plurals>
+    <plurals name="card_fallback_more_contacts">
+        <item quantity="one">… and %d more contact</item>
+        <item quantity="other">… and %d more contacts</item>
+    </plurals>
+    <string name="card_all_day">All day</string>
+    <string name="card_back">Back</string>
+    <string name="card_next">Next</string>
+    <string name="card_send">Send</string>
+    <string name="card_clear_search">Clear search</string>
+    <string name="card_send_failed">Couldn\'t send</string>
+    <string name="card_too_large">Too large for one message – try without photos or with fewer contacts</string>
+
+    <!-- Zugriff aufs Adressbuch bzw. den Kalender (erst beim Antippen gefragt) -->
+    <string name="card_allow">Allow access</string>
+    <string name="card_open_settings">Open settings</string>
+    <string name="card_contacts_permission_title">Access to your contacts</string>
+    <string name="card_contacts_permission_text">To share contacts, MeshUp needs access to your address book. It is only read on this device while you share – nothing is uploaded.</string>
+    <string name="card_contacts_blocked_text">Access was denied. You can allow it in the app settings under Permissions → Contacts.</string>
+    <string name="card_contacts_system_picker">Pick a single contact instead</string>
+    <string name="card_contacts_system_picker_hint">Uses your contacts app – name and one phone number, without permanent access</string>
+    <string name="card_events_permission_title">Access to your calendar</string>
+    <string name="card_events_permission_text">To share an event, MeshUp needs to read your calendar. It is only read on this device – nothing is uploaded.</string>
+    <string name="card_events_blocked_text">Access was denied. You can allow it in the app settings under Permissions → Calendar.</string>
+    <string name="card_no_app">No suitable app found</string>
+
+    <!-- Kontakte auswählen -->
+    <string name="card_contacts_title">Contacts to send</string>
+    <string name="card_contacts_search">Search name, number or email</string>
+    <plurals name="card_contacts_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <string name="card_contacts_empty">No contacts on this device</string>
+    <string name="card_no_match">No matches</string>
+    <string name="card_contacts_max">Up to %d contacts at once</string>
+    <string name="card_contacts_read_failed">Couldn\'t read the contact</string>
+    <string name="card_remove_selection">Remove %s</string>
+    <!-- Vorschau vor dem Senden: einzelne Felder abwählen -->
+    <plurals name="card_preview_title">
+        <item quantity="one">Send contact</item>
+        <item quantity="other">Send contacts</item>
+    </plurals>
+    <string name="card_preview_hint">Untick what you don\'t want to share.</string>
+    <string name="card_field_photo">Photo</string>
+    <string name="card_field_company">Company</string>
+    <string name="card_field_birthday">Birthday</string>
+    <string name="card_field_note">Note</string>
+
+    <!-- Termin auswählen -->
+    <string name="card_events_title">Event to send</string>
+    <string name="card_events_search">Search events</string>
+    <string name="card_events_empty">No upcoming events</string>
+    <string name="card_today">Today</string>
+    <string name="card_tomorrow">Tomorrow</string>
+    <string name="card_event_preview_title">Send event</string>
+    <string name="card_event_repeat_include">Include recurrence</string>
+    <string name="card_event_untitled">(No title)</string>
+
+    <!-- Karte im Chat und Details -->
+    <plurals name="card_more_fields">
+        <item quantity="one">+%d more</item>
+        <item quantity="other">+%d more</item>
+    </plurals>
+    <plurals name="card_contacts_count">
+        <item quantity="one">%d contact</item>
+        <item quantity="other">%d contacts</item>
+    </plurals>
+    <string name="card_add_contact">Add to contacts</string>
+    <string name="card_view_all">View all</string>
+    <string name="card_add_calendar">Add to calendar</string>
+    <string name="card_save_ics">Save as .ics</string>
+    <string name="card_save_vcf">Save as .vcf</string>
+    <string name="card_call">Call</string>
+    <string name="card_sms">Text message</string>
+    <string name="card_email">Send email</string>
+    <string name="card_map">Show on map</string>
+    <string name="card_open_link">Open</string>
+    <string name="card_write_meshup">Message on MeshUp</string>
+    <string name="card_details">Details</string>
+    <string name="card_unavailable">Card not available</string>
+    <string name="card_event_zone_hint">%1$s in %2$s</string>
+    <string name="card_no_calendar_app">No calendar app found – save as .ics instead?</string>
+    <string name="card_save">Save</string>
+
+    <!-- Arten von Nummern und Adressen -->
+    <string name="card_type_mobile">Mobile</string>
+    <string name="card_type_home">Home</string>
+    <string name="card_type_work">Work</string>
+    <string name="card_type_fax">Fax</string>
+    <string name="card_type_fax_home">Home fax</string>
+    <string name="card_type_fax_work">Work fax</string>
+    <string name="card_type_pager">Pager</string>
+    <string name="card_type_main">Main</string>
+    <string name="card_type_other">Other</string>
+    <string name="card_type_phone">Phone</string>
+    <string name="card_type_email">Email</string>
+    <string name="card_type_address">Address</string>
+    <string name="card_type_website">Website</string>
+
+    <!-- Wiederholung eines Termins -->
+    <string name="card_repeat_daily">Daily</string>
+    <string name="card_repeat_weekly">Weekly</string>
+    <string name="card_repeat_monthly">Monthly</string>
+    <string name="card_repeat_yearly">Yearly</string>
+    <plurals name="card_repeat_days">
+        <item quantity="one">Every day</item>
+        <item quantity="other">Every %d days</item>
+    </plurals>
+    <plurals name="card_repeat_weeks">
+        <item quantity="one">Every week</item>
+        <item quantity="other">Every %d weeks</item>
+    </plurals>
+    <plurals name="card_repeat_months">
+        <item quantity="one">Every month</item>
+        <item quantity="other">Every %d months</item>
+    </plurals>
+    <plurals name="card_repeat_years">
+        <item quantity="one">Every year</item>
+        <item quantity="other">Every %d years</item>
+    </plurals>
+    <string name="card_repeat_on">%1$s on %2$s</string>
+    <string name="card_repeat_until">%1$s until %2$s</string>
+    <plurals name="card_repeat_count">
+        <item quantity="one">%1$s, %2$d time</item>
+        <item quantity="other">%1$s, %2$d times</item>
+    </plurals>
+    <string name="card_repeat_custom">Repeats</string>
+</resources>

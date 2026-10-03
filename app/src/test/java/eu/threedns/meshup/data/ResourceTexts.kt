@@ -37,9 +37,9 @@ class ResourceTexts private constructor(private val locale: Locale, folder: Stri
     companion object {
         /**
          * Texte der Datenschicht, der Chat-Extras (Anpinnen, Einmal ansehen, geplante Nachrichten), der Broadcast-Listen, der
-         * Geräte und der Bitte um den Live-Standort.
+         * Geräte, der Bitte um den Live-Standort und der Karten.
          */
-        val FILES = listOf("strings_data.xml", "strings_chatextras.xml", "strings_broadcast.xml", "strings_devices.xml", "strings_locreq.xml")
+        val FILES = listOf("strings_data.xml", "strings_chatextras.xml", "strings_broadcast.xml", "strings_devices.xml", "strings_locreq.xml", "strings_cards.xml")
         val ENGLISH by lazy { ResourceTexts(Locale.ENGLISH, "values") }
         val GERMAN by lazy { ResourceTexts(Locale.GERMAN, "values-de") }
 

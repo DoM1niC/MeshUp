@@ -56,6 +56,13 @@ sealed class Payload {
          * Sie überlesen das Feld und zeigen eine gewöhnliche Textnachricht.
          */
         val locationRequest: LocationRequestInfo? = null,
+        /**
+         * Geteilte Kontakte als vCard (eine oder mehrere, siehe cards.VCard). [text] trägt dann eine lesbare Fassung
+         * (Name, Nummern …) – ältere Versionen überlesen das Feld und zeigen nur sie, neuere eine Visitenkarte.
+         */
+        val vcard: String? = null,
+        /** Geteilter Termin als iCalendar mit genau einem VEVENT (siehe cards.ICal); [text] wie bei [vcard]. */
+        val ics: String? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
