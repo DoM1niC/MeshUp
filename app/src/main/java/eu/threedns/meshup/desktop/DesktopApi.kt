@@ -1068,7 +1068,17 @@ internal class DesktopApi(
     private suspend fun fileChunk(request: JsonObject): JsonObject {
         val fileId = fileOf(request)
         val index = request.int("index") ?: 0
-        val bytes = withContext(Dispatchers.IO) { transfers.readPlain(fileId, index) } ?: fail(R.string.desktop_error_file_incomplete)
+        val bytes = withContext(Dispatchers.IO) {
+            // Spielt der Computer ein Video ab, das hier selbst noch lädt (wait): Block vorziehen und kurz auf ihn warten.
+            if (request.bool("wait") == true && transfers.size(fileId) > 0) {
+                transfers.setPlayhead(fileId, index.toLong() * transfers.chunkSize(fileId))
+                val until = System.currentTimeMillis() + CHUNK_WAIT_MS
+                while (!transfers.awaitChunk(fileId, index, CHUNK_WAIT_STEP_MS) && System.currentTimeMillis() < until) {
+                    // weiter warten, bis der Block da ist oder die Zeit um ist
+                }
+            }
+            transfers.readPlain(fileId, index)
+        } ?: fail(R.string.desktop_error_file_incomplete)
         return obj("index" to index, "data" to b64(bytes))
     }
 
@@ -1182,6 +1192,8 @@ internal class DesktopApi(
         private const val AROUND_MARGIN = 30
         private const val MAX_AROUND = 2000
         private const val MAX_MEDIA = 8 * 1024 * 1024
+        private const val CHUNK_WAIT_MS = 10_000L
+        private const val CHUNK_WAIT_STEP_MS = 500L
         private const val MAX_UPLOAD_CHUNK = 4 * 1024 * 1024
         private const val MAX_UPLOAD = 2L * 1024 * 1024 * 1024
         private const val UPLOAD_MAX_AGE_MS = 12 * 3600_000L
