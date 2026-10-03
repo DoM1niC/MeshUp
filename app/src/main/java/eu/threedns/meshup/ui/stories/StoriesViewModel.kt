@@ -142,7 +142,7 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
 
     fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?) = c.appScope.launch { post { repo.postVideo(uri, overlay, caption) } }
 
-    fun postText(text: String, background: Int, font: Int) = c.appScope.launch { post { repo.postText(text, background, font) } }
+    fun postText(text: String, background: Int, font: Int, textScale: Float) = c.appScope.launch { post { repo.postText(text, background, font, textScale) } }
 
     private suspend fun post(block: suspend () -> String?) {
         val ok = runCatching { block() }.onFailure { Log.w("Stories", "Senden fehlgeschlagen", it) }.getOrNull() != null

@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -78,6 +80,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
@@ -88,6 +91,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -241,7 +245,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 }
             }
             StoryKind.VIDEO -> StoryVideo(current, paused, onProgress = { scope.launch { progress.snapTo(it) } }, onEnd = { onNext() })
-            else -> TextStoryContent(current.text.orEmpty(), current.background, current.font)
+            else -> TextStoryContent(current.text.orEmpty(), current.background, current.font, current.textScale)
         }
 
         // Beim Antworten den Status abdunkeln, damit Text und Eingabe nicht übereinanderliegen.
@@ -559,25 +563,24 @@ private fun LikeCount(count: Int, color: Color) {
     }
 }
 
-/** Textstatus: großer Text mittig auf der gewählten Farbe. */
+/**
+ * Textstatus: großer Text mittig auf der gewählten Farbe, in der Größe aus dem Editor ([scale], 1 = automatisch) –
+ * mit derselben Schrift und demselben Rand wie dort. Hat ein Gerät weniger Platz, wird er kleiner statt abgeschnitten.
+ */
 @Composable
-fun TextStoryContent(text: String, background: Int, font: Int, modifier: Modifier = Modifier) {
-    Box(
+fun TextStoryContent(text: String, background: Int, font: Int, scale: Float = 1f, modifier: Modifier = Modifier) {
+    BoxWithConstraints(
         modifier
             .fillMaxSize()
             .background(Color(background)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text,
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            fontSize = textStorySize(text),
-            lineHeight = textStorySize(text) * 1.2f,
-            fontFamily = storyFont(font),
-            fontWeight = if (font == 0) FontWeight.Medium else FontWeight.Normal,
-            modifier = Modifier.padding(32.dp),
-        )
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val width = constraints.maxWidth - with(density) { (TextStoryLayout.PADDING_H * 2).roundToPx() }
+        val height = constraints.maxHeight - with(density) { (TextStoryLayout.RESERVED_V * 2).roundToPx() }
+        val shown = remember(text, font, scale, width, height) { TextStoryLayout.fit(measurer, text, font, scale, width, height) }
+        BasicText(text, style = TextStoryLayout.style(text, font, shown), modifier = Modifier.padding(horizontal = TextStoryLayout.PADDING_H))
     }
 }
 

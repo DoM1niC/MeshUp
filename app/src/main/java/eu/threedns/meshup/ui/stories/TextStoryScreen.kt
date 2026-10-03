@@ -1,6 +1,9 @@
 package eu.threedns.meshup.ui.stories
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -24,9 +28,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,11 +42,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,8 +63,8 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.StoryPrivacySettings
 
 /**
- * Textstatus wie bei WhatsApp: großer Text auf Farbe, Schrift und Farbe per Knopf wechseln.
- * [initialText] ist vorbelegt, etwa ein an MeshUp geteilter Text oder Link.
+ * Textstatus wie bei WhatsApp: großer Text auf Farbe, Schrift und Farbe per Knopf wechseln, Größe mit zwei Fingern
+ * (irgendwo auf der Fläche). [initialText] ist vorbelegt, etwa ein an MeshUp geteilter Text oder Link.
  */
 @Composable
 fun TextStoryScreen(initialText: String = "") {
@@ -64,7 +75,19 @@ fun TextStoryScreen(initialText: String = "") {
     var text by rememberSaveable { mutableStateOf(initialText.take(Stories.MAX_TEXT)) }
     var background by rememberSaveable { mutableIntStateOf(0) }
     var font by rememberSaveable { mutableIntStateOf(0) }
+    // Gewünschte Größe (Pinch); gezeigt und gesendet wird sie nur so groß, wie der Text auf die Fläche passt.
+    var textScale by rememberSaveable { mutableFloatStateOf(1f) }
+    var area by remember { mutableStateOf(IntSize.Zero) }
     val color = Stories.BACKGROUNDS[background % Stories.BACKGROUNDS.size]
+    val hint = stringResource(R.string.story_type_hint)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val shown = remember(text, hint, font, textScale, area) {
+        val width = area.width - with(density) { (TextStoryLayout.PADDING_H * 2).roundToPx() }
+        val height = area.height - with(density) { (TextStoryLayout.RESERVED_V * 2).roundToPx() }
+        TextStoryLayout.fit(measurer, text.ifEmpty { hint }, font, textScale, width, height)
+    }
+    val currentShown by rememberUpdatedState(shown)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -72,30 +95,19 @@ fun TextStoryScreen(initialText: String = "") {
         Modifier
             .fillMaxSize()
             .background(Color(color))
-            .imePadding(),
+            .imePadding()
+            .onSizeChanged { area = it }
+            // Vom gezeigten Maßstab aus: Wer über den Rand hinaus aufgezogen hat, wird beim Zusammenziehen sofort kleiner.
+            .pointerInput(Unit) { detectPinch { zoom -> textScale = Stories.textScale(currentShown * zoom) } },
     ) {
-        Box(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp)) {
+        Box(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = TextStoryLayout.PADDING_H)) {
             if (text.isEmpty()) {
-                Text(
-                    stringResource(R.string.story_type_hint),
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 38.sp,
-                    fontFamily = storyFont(font),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                BasicText(hint, style = TextStoryLayout.style(hint, font, shown, Color.White.copy(alpha = 0.6f)), modifier = Modifier.fillMaxWidth())
             }
             BasicTextField(
                 value = text,
                 onValueChange = { text = it.take(Stories.MAX_TEXT) },
-                textStyle = TextStyle(
-                    color = Color.White,
-                    fontSize = textStorySize(text),
-                    lineHeight = textStorySize(text) * 1.2f,
-                    fontFamily = storyFont(font),
-                    fontWeight = if (font == 0) FontWeight.Medium else FontWeight.Normal,
-                    textAlign = TextAlign.Center,
-                ),
+                textStyle = TextStoryLayout.style(text, font, shown),
                 cursorBrush = SolidColor(Color.White),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier
@@ -132,7 +144,7 @@ fun TextStoryScreen(initialText: String = "") {
             if (text.isNotBlank()) {
                 FloatingActionButton(
                     onClick = {
-                        vm.postText(text, color, font)
+                        vm.postText(text, color, font, shown)
                         nav.back()
                     },
                     containerColor = Color.White,
@@ -140,6 +152,28 @@ fun TextStoryScreen(initialText: String = "") {
                     modifier = Modifier.clip(CircleShape),
                 ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send)) }
             }
+        }
+    }
+}
+
+/**
+ * Zwei Finger irgendwo auf der Fläche: Schrift größer bzw. kleiner ([onZoom] je Schritt). Ein einzelner Finger bleibt
+ * beim Eingabefeld und den Knöpfen; sobald der zweite liegt, verbraucht die Geste alles schon im ersten Durchgang –
+ * dann setzt das Feld keinen Cursor und kein Knopf löst aus.
+ */
+private suspend fun PointerInputScope.detectPinch(onZoom: (Float) -> Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var pinching = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (!pinching && event.changes.count { it.pressed } >= 2) pinching = true
+            if (pinching) {
+                val zoom = event.calculateZoom()
+                if (zoom != 1f) onZoom(zoom)
+                event.changes.forEach { it.consume() }
+            }
+            if (event.changes.none { it.pressed }) break
         }
     }
 }
