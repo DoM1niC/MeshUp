@@ -740,6 +740,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
+                    // Kurze Chats wie bei WhatsApp von oben: Verschlüsselungshinweis oben, Nachrichten darunter.
+                    verticalArrangement = Arrangement.Top,
                     contentPadding = PaddingValues(vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
