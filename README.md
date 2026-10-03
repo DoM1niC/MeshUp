@@ -341,8 +341,13 @@ Prüfsummen.
 - **Push statt Dauer-Dienst** (UnifiedPush, z. B. mit der App ntfy und dem Server
   `https://push-gateway.messenger.3dns.eu`): Im Hintergrund schläft MeshUp; wer einem
   schlafenden Kontakt schreibt oder ihn anruft, schickt an dessen Push-Adresse einen
-  inhaltslosen Weckruf, das Gerät verbindet sich kurz und holt alles ab. Ohne Push-App läuft
-  wie bisher ein Vordergrunddienst; Anrufe und Live-Standort behalten ihren eigenen Dienst
+  inhaltslosen Weckruf, das Gerät verbindet sich kurz und holt alles ab. Ohne ntfy auf Wunsch
+  über **Firebase Cloud Messaging** (Einwilligung in der Einrichtung bzw. per Karte in der
+  Chatliste, abschaltbar; nur mit Google-Play-Diensten oder microG – ohne läuft MeshUp wie
+  bisher). Ohne Internet oder Mesh-Node weckt kein Push: dann läuft der Vordergrunddienst ganz
+  normal weiter, bis beides 45 s stabil da ist. Ganz ohne Push läuft wie bisher ein
+  Vordergrunddienst; Anrufe und Live-Standort behalten ihren eigenen Dienst
+  ([Einrichtung FCM](#push-über-firebase-cloud-messaging))
 - Feste Adressen (host:port) für Netze ohne Gerätesuche, z. B. VPN/Tailscale/WireGuard
 
 **Sprache**
@@ -385,7 +390,7 @@ und muss vorher deinstalliert werden.
 | Dateien | ChaCha20-Poly1305 je Block, SHA-256 je verschlüsseltem Block im Manifest; Manifest geht per Umschlag |
 | Mesh-Node | Steuerverbindung mit Noise_XX (Port 47480); Erreichbarkeit nur bei gegenseitigem Beobachten; Tunnel per Einmal-Token, darin die normale Geräteverbindung |
 | Verzeichnis | Nummer (E.164) bzw. E-Mail als Argon2id-Prüfsumme (8 MiB, 2 Durchläufe, festes Salz `MeshUp-directory/v1`), an den angemeldeten Schlüssel gebunden; wer zuerst einträgt, behält die Kennung, solange er erneuert (30 Tage); der Node speichert nur HMACs mit eigenem Geheimnis und begrenzt Abfragen je Schlüssel und Adresse |
-| Push | UnifiedPush-Adresse nur im verschlüsselten Profil an Kontakte; Weckruf ohne Inhalt und Absender; danach Verbindung über WLAN, Bluetooth oder Mesh-Node |
+| Push | Adresse (UnifiedPush bzw. `https://mesh-node1.3xd.eu/fcm/<FCM-Token>`) nur im verschlüsselten Profil an Kontakte; Weckruf ohne Inhalt und Absender (bei FCM eine Daten-Nachricht `{t:"wake"}` über den Mesh-Node); danach Verbindung über WLAN, Bluetooth oder Mesh-Node |
 | Backup | Argon2id (64 MiB, 3 Durchläufe, Salz je Passwort) → X25519-Backup-Schlüssel; je Datei ephemerer X25519-Schlüssel, HKDF-SHA256 → Kopf- und Datenschlüssel; Kopf mit HMAC-SHA256, Inhalt (ZIP) in Stücken zu 64 KiB mit ChaCha20-Poly1305, Zähler-Nonce, letztes Stück markiert – falsches Passwort, Manipulation, Vertauschen und Abschneiden fallen auf. Format in `backup/BackupFormat.kt` |
 | Funkgerät | Frames RADIO_SIGNAL (TALK/END, Vorrang wie Anruf-Signale) und RADIO_AUDIO (`txId \| seq \| ADPCM`, Vorrang wie Anrufton) über direkte Verbindungen; danach die Aufnahme als Opus-Sprachnachricht mit Funk-Kennzeichen |
 | Notruf | An Notfallkontakte als Inhalt `sos` im Umschlag; an Geräte in der Nähe als Frame SOS: Stand mit ID und Zähler, mit dem Identitätsschlüssel per XEdDSA signiert (nur die Hop-Zahl nicht), höchstens 8 Sprünge, je Verbindung und je Absender begrenzt |
@@ -456,6 +461,35 @@ Room 3, Media3 1.11, BouncyCastle 1.86. Einzige Ausnahme ist Material 3 1.5.0-al
 (statt 1.4.0 aus der BOM) für die M3-Expressive-Komponenten; es zieht Compose UI/Foundation
 1.13.0-alpha01 mit.
 
+### Push über Firebase Cloud Messaging
+
+Für Geräte ohne ntfy weckt MeshUp auf Wunsch über FCM. Den Weckruf an Google schickt der eigene
+Mesh-Node (`mesh-node1.3xd.eu`, siehe [relay/README.md](relay/README.md#fcm-weckrufe)); die App
+meldet dafür die Adresse `https://mesh-node1.3xd.eu/fcm/<FCM-Token>`. Einrichten:
+
+1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen (Analytics
+   nicht nötig) und zwei Android-Apps hinzufügen: **`eu.threedns.meshup`** (Debug, Release,
+   Nightly) und **`eu.threedns.meshup.peer`** (Test-Instanz „MeshUp B“). Unter Projekteinstellungen >
+   Cloud Messaging muss die „Firebase Cloud Messaging API (V1)“ aktiv sein (bei neuen Projekten
+   Standard).
+2. `google-services.json` herunterladen (nachdem beide Apps angelegt sind, enthält sie beide) und
+   als **`app/google-services.json`** ablegen und committen – sie ist kein Geheimnis: Firebase
+   beschreibt die Werte als öffentliche Kennungen, sie stehen ohnehin in jeder APK, und die
+   Nightly-CI baut so ohne weiteres Secret. Optional den API-Schlüssel in der Google-Cloud-Konsole
+   auf die beiden Paketnamen und die Signaturzertifikate beschränken.
+3. Projekteinstellungen > Dienstkonten > „Neuen privaten Schlüssel generieren“: Diese JSON ist
+   geheim – **nie committen**. Auf dem Router als `/etc/credstore/meshup-fcm.json` (root, 0600)
+   ablegen, den Node aktualisieren und die Caddy-Route einrichten
+   ([Schritte](relay/README.md#einrichten-auf-dem-router)).
+4. Ohne diese Dateien: Der Build läuft für alle Varianten (das Google-Services-Plugin wird nicht
+   genutzt; die App liest die JSON selbst). Fehlt die Datei oder darin der Paketname einer Variante,
+   gibt es dort kein FCM – keine Frage, kein Schalter; der Node antwortet mit 503. Ohne
+   Google-Play-Dienste fragt die App ebenfalls nicht und zeigt den Schalter ausgegraut.
+
+Zum Testen geht auch eine andere Datei: `MESHUP_GOOGLE_SERVICES_JSON=<pfad> ./gradlew assembleDebug`.
+Debug-Builds stellen FCM ohne Firebase-Projekt per adb nach (Token, Weckruf), siehe
+`app/src/debug/java/eu/threedns/meshup/push/FcmDebugReceiver.kt`.
+
 ### Testen mit zwei Instanzen
 
 `app-debug.apk` und `app-peer.apk` lassen sich auf demselben Gerät/Emulator
@@ -481,8 +515,14 @@ und `-t image/jpeg`). Die App-Shortcuts zeigt `adb shell cmd shortcut get-shortc
   MeshUp-Geräte im Mesh, über feste Adressen (z. B. VPN) oder über Mesh-Nodes im Internet.
   Ohne Mesh-Node müssen beide Geräte einander anders erreichen können.
 - **Mesh-Nodes und Push** sehen Metadaten: Der Node weiß, welche Schlüssel gerade verbunden
-  sind und wer wen beobachtet, der Push-Server, dass ein Gerät geweckt wird. Inhalte sehen
-  beide nicht. Beides lässt sich unter Einstellungen > Verbindungen abschalten.
+  sind und wer wen beobachtet, der Push-Server, dass ein Gerät geweckt wird – mit FCM also
+  Google (über das Token, ohne Absender) und der Mesh-Node, der den Weckruf weiterreicht.
+  Inhalte sieht niemand davon. Alles lässt sich unter Einstellungen > Verbindungen abschalten.
+- **Push im Schlaf ohne Netz:** Fällt das Internet weg, während MeshUp schläft, merkt Android
+  das einer eingefrorenen App nicht sofort; MeshUp sieht im Schlaf etwa alle 15 Minuten nach
+  (Android bündelt das, im Ruhemodus seltener). Den Vordergrunddienst aus dem Hintergrund zu
+  starten, erlaubt Android nur ohne Akku-Optimierung oder mit „Wecker und Erinnerungen“ –
+  ohne beides bleibt MeshUp dann bis zum nächsten Öffnen über WLAN/Bluetooth unerreichbar.
 - **Kontakte finden ohne SMS-Bestätigung:** Es gibt keinen SMS-Dienst – der Mesh-Node kann
   nicht prüfen, wem eine Nummer gehört. Wer eine Nummer zuerst verknüpft und erneuert, behält
   sie (andere erst nach 30 Tagen ohne Erneuerung); eine von Hand eingegebene Nummer, die nicht
@@ -548,7 +588,7 @@ app/src/main/java/eu/threedns/meshup/
   contact/     Kontaktkarte, Gruppeneinladung, NFC (HCE-Tag + Leser)
   discovery/   Kontakte finden: Nummer/E-Mail normalisieren, Argon2id, Verzeichnis der Nodes, Adressbuch
   notifications/  Benachrichtigungen, Aktionen, Boot
-  push/        Wecken per UnifiedPush (Anmeldung beim Verteiler, Weckrufe)
+  push/        Wecken per UnifiedPush oder FCM (Anmeldung, Weckrufe, Prüfung im Schlaf)
   share/       Teilen an MeshUp (Eingang, Zielauswahl, Senden an mehrere), Teilen nach außen, App-Shortcuts
   widget/      Startbildschirm-Widgets (Jetpack Glance) samt Auswahl des Chats
   update/      Update in der App (Nightly-Info, Download mit Prüfung, PackageInstaller-Session)

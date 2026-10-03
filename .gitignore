@@ -22,3 +22,7 @@ keystore.properties
 .DS_Store
 Thumbs.db
 *.log
+
+## Firebase: Der Dienstkonto-Schlüssel gehört nur auf den Mesh-Node (app/google-services.json darf ins Repo)
+*service-account*.json
+meshup-fcm.json
