@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -76,8 +75,9 @@ class WidgetSource(
     @OptIn(FlowPreview::class)
     fun start() {
         scope.launch {
-            // Der erste Stand nach dem Start ist der, den die Widgets ohnehin laden.
-            observe().distinctUntilChanged().drop(1).debounce(DEBOUNCE_MS).collect { updateAll() }
+            // Auch der erste Stand nach dem Start: Endete der Prozess kurz nach einer Änderung, holen
+            // die Widgets sie so nach.
+            observe().distinctUntilChanged().debounce(DEBOUNCE_MS).collect { updateAll() }
         }
         scope.launch { publishPreviews() }
     }
