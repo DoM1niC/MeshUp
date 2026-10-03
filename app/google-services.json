@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "403392557408",
+    "firebase_url": "https://threedns-de-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "threedns-de",
+    "storage_bucket": "threedns-de.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:403392557408:android:1e63f2fc302881727d6e05",
+        "android_client_info": {
+          "package_name": "eu.threedns.meshup"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "403392557408-vgsh999697u6i6p7l7g1c6oui4m9a1o2.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyChobdaRK6iOyo6LTd9Tg0UTji_ltUavhw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "403392557408-vgsh999697u6i6p7l7g1c6oui4m9a1o2.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
