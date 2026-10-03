@@ -22,8 +22,9 @@ Was geht:
 - Neuer Chat mit Kontakten, **neue Gruppe**
 - **Status:** ansehen und beantworten, eigene Text- und Fotostatus posten, Aufrufe sehen
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im
-  Chatkopf), Gruppenanrufe (nur Ton) starten und laufenden **beitreten**, stumm, Kamera an/aus,
-  **Gerät wechseln** – mitten im Anruf aufs Handy geben oder hierher holen (siehe Anrufe)
+  Chatkopf), Gruppenanrufe als Sprach- oder **Videoanruf** starten (Auswahl wie in der App) und
+  laufenden **beitreten**, **Bildschirm teilen**, stumm, Kamera an/aus, **Gerät wechseln** –
+  mitten im Anruf aufs Handy geben oder hierher holen (siehe Anrufe)
 - Tipp-Anzeige beim Gegenüber, Benachrichtigungen, Zähler am Symbol
 - **Symbol im Infobereich** (Windows, Linux): Klick zeigt bzw. verbirgt das Fenster, roter Punkt bei
   ungelesenen Nachrichten (Windows zusätzlich an der Taskleiste). Schließen lässt MeshUp dort weiter
@@ -115,21 +116,44 @@ kann (`calls` im Hello).
   Abbau von Überschuss in Sprechpausen) und wird gemischt; die Pegel zeigen, wer gerade spricht.
   Klingeln, Freizeichen (425 Hz wie in der App) und das Piepen beim Wiederverbinden werden mit
   WebAudio erzeugt.
-- **Bild** (`src/renderer/callvideo.js`, nur 1:1): Kamera → WebCodecs-H.264 (Constrained
-  Baseline, Annex B, Echtzeit) in der Größe des Profils (auf Vielfache von 16), SPS/PPS als
-  `config` getrennt wie MediaCodec in der App, Fragmente nach `VideoPackets.kt`. Empfangene
-  Fragmente setzt der VideoReassembler zusammen, der VideoDecoder dekodiert, gezeichnet wird mit
-  der Drehung des Senders; eigene Vorschau gespiegelt in der Ecke. Bitrate wie `CallVideo.kt`:
-  bei Stau (`callSlow`) oder verworfenem Bild auf 70 % (mindestens ein Viertel), danach langsam
-  wieder hoch; Schlüsselbild auf Anforderung höchstens einmal pro Sekunde, sonst alle 2 s.
+- **Bild** (`src/renderer/callvideo.js`, wie `VideoSender.kt`/`VideoReceiver.kt`): Ein Sender
+  für das eigene Bild – Kamera → WebCodecs-H.264 (Constrained Baseline, Annex B, Echtzeit) in der
+  Größe des Profils (auf Vielfache von 16), SPS/PPS als `config` getrennt wie MediaCodec in der
+  App, Fragmente nach `VideoPackets.kt`. Im Gruppen-Videoanruf geht dasselbe Bild einmal ans
+  Handy, das es an alle verteilt; das Profil schickt das Handy mit (der langsamste Weg
+  entscheidet: 480×360 bzw. über Mesh-Nodes 320×240). Empfangen wird je Absender (`k` aus `cv`)
+  mit eigenem VideoReassembler, Decoder und eigener Stau-Erkennung; Schlüsselbild bzw. „bitte
+  langsamer“ gehen per `callSignal {type, to}` an genau diesen Absender. Gezeichnet wird mit der
+  Drehung des Senders – Kamerabilder füllen die Fläche, geteilte Bildschirme (Flag Bit 2)
+  erscheinen ganz mit Rändern. Bitrate wie in der App: bei Stau (`callSlow`) oder verworfenem
+  Bild auf 70 % (mindestens ein Viertel), danach langsam wieder hoch; Schlüsselbild auf
+  Anforderung höchstens einmal pro Sekunde, sonst alle 2 s.
+- **Gruppen-Video** (`src/renderer/call.js`): Raster wie in der App – ich zuerst, dann wer drin
+  ist, je zwei Kacheln pro Reihe (4:3, so groß wie die Fläche hergibt); eine Kachel zeigt das Bild
+  oder Profilbild und Namen, beim Sprechen einen Ring, bei mir das Stumm-Symbol. Wer noch klingelt
+  oder verbindet, steht klein darunter. Gestartet wird über eine Auswahl wie `GroupCallDialog`
+  (`callStart {chat, video, members}`; Videoanrufe mit höchstens vier, das Handy prüft nach),
+  beigetreten wie bisher – ob mit Bild, sagt der Stand vom Handy.
+- **Bildschirm teilen** (1:1 und Gruppe): `getDisplayMedia` → `ScreenPicker` im Hauptprozess
+  (`session.setDisplayMediaRequestHandler`). Unter Wayland zeigt `desktopCapturer` die Auswahl
+  des Systems (PipeWire-Portal) und die gewählte Quelle gilt direkt; unter Windows und X11 wählt
+  man Bildschirm oder Fenster in einem eigenen Dialog mit Vorschaubildern (das MeshUp-Fenster
+  selbst steht nicht zur Wahl), unter macOS 15+ in der Auswahl des Systems. Kodiert wird mit dem
+  Bildschirm-Profil aus dem Kamera-Profil (640×480 → längere Seite 1280, 12 fps, 1,2 Mbit;
+  480×360 → 960/8/600 kbit; 320×240 → 720/6/300 kbit in 16-KiB-Fragmenten), Seitenverhältnis wie
+  die Quelle, Flag Bit 2, Drehung 0; steht der Bildschirm still, wird das letzte Bild nach 200 ms
+  wiederholt. Dazu `callCamera {on: true, screen: true}`; Beenden (Knopf, Hinweis „Du teilst
+  deinen Bildschirm · Teilen beenden“ oder von außen) schaltet zurück zur Kamera bzw. aus.
 - **Hauptprozess** (`src/main/call.js`): Ton und Bild gehen als einfache Nachrichten statt RPC
   zwischen Verbindung und Oberfläche (je Teilnehmer 50 Tonpakete pro Sekunde). Während eines
   Anrufs drosselt Chromium die Oberfläche nicht und das System schläft nicht ein; ein eingehender
   Anruf zeigt das versteckte Fenster ohne Fokus zu stehlen, lässt es blinken und meldet sich
-  als Systembenachrichtigung. Mikrofon und Kamera sind nur für die eigene Oberfläche freigegeben.
+  als Systembenachrichtigung. Mikrofon, Kamera und Bildschirm sind nur für die eigene Oberfläche
+  freigegeben.
 
 Die Formate müssen genau zu Android passen: `src/renderer/callcodec.js` enthält ADPCM,
-Jitterpuffer, Videofragmente, Reassembler, Stau-Erkennung und Bitratenregelung;
+Jitterpuffer, Videofragmente, Reassembler, Stau-Erkennung, Bitratenregelung und das
+Bildschirm-Profil;
 `test/call-codec.test.js` prüft sie gegen Vektoren, die `tools/call-vectors.js` aus den
 Kotlin-Quellen der App erzeugt (`test/call_vectors.json`).
 
@@ -148,15 +172,21 @@ npm test                                   # Noise, Kopplung, RPC, Updater, Anru
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats
 node tools/phone-sim.js '<Link>' --incoming --video  # … das nach 3 s per Video anruft (Echo)
+node tools/phone-sim.js '<Link>' --incoming --video --group  # … Gruppen-Videoanruf (Echo je Teilnehmer)
 node tools/call-e2e.js --shots /tmp/shots  # Anrufe Ende zu Ende: unsichtbares MeshUp + simuliertes Handy
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```
 
 `tools/call-e2e.js` startet MeshUp unsichtbar mit Kamera- und Mikrofon-Attrappe (Ports 47495 und
 9353, änderbar mit `--port`/`--debug-port`), koppelt ein simuliertes Handy mit `calls: 1` und
-spielt dessen CallManager: Anrufzustände, Ton als Sinus, Bild als H.264 aus ffmpeg. Geprüft wird
-an der Leitung und über das DevTools-Protokoll – was der Computer sendet (dekodierbarer Ton mit
-Pegel, Schlüsselbilder mit SPS/PPS), was er abspielt und zeichnet und ob er der Bedienung folgt.
+spielt dessen CallManager: Anrufzustände, Ton als Sinus, Bild als H.264 aus ffmpeg – im
+Gruppen-Videoanruf drei Absender mit je eigenem Strom. Geprüft wird an der Leitung und über das
+DevTools-Protokoll – was der Computer sendet (dekodierbarer Ton mit Pegel, Schlüsselbilder mit
+SPS/PPS, geteilter Bildschirm mit Flag Bit 2 in der Größe des Profils), was er abspielt und
+zeichnet (je Absender, geteilte Bildschirme eingepasst), wohin Signale gehen (`to`) und ob er
+der Bedienung folgt. Bildschirm teilen läuft dabei über Chromiums Testquelle statt eines echten
+Bildschirms (`MESHUP_FAKE_SCREEN=1`) und ohne `--use-fake-ui-for-media-stream` – so gehen
+Kamera, Mikrofon und Bildschirm durch die echten Freigaben der App.
 `tools/call-vectors.js` braucht ein JDK und den Kotlin-Compiler aus dem Gradle-Cache.
 
 Für Tests ohne sichtbares Fenster: `MESHUP_DATA_DIR` (eigener Datenordner),
@@ -164,7 +194,8 @@ Für Tests ohne sichtbares Fenster: `MESHUP_DATA_DIR` (eigener Datenordner),
 `MESHUP_EXTRA_ADDR` (zusätzliche Adresse im QR-Code), `MESHUP_PRINT_PAIRING=1` (Link
 ausgeben), `MESHUP_OPEN_CHAT=<id>` (Chat nach dem Verbinden öffnen), `MESHUP_HIDDEN=1`
 (Fenster nie zeigen, gezeichnet wird offscreen – zum Steuern über `--remote-debugging-port`),
-`MESHUP_NO_TRAY=1` (kein Symbol im Infobereich) sowie `MESHUP_NO_UPDATE=1` und
+`MESHUP_NO_TRAY=1` (kein Symbol im Infobereich), `MESHUP_FAKE_SCREEN=1` (Bildschirm teilen mit
+Testbild statt echtem Bildschirm, ohne Auswahl des Systems) sowie `MESHUP_NO_UPDATE=1` und
 `MESHUP_UPDATE_URL` (siehe Automatische Updates). Den Kopplungs-Link nimmt das Handy auch
 als Deep Link an (`adb shell am start -a android.intent.action.VIEW -d '<Link>'`).
 
@@ -195,14 +226,17 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     Handy weiter, Fortschritt als Ereignis), `sendVoice` (Opus in WebM → Ogg)
   - Status: `stories`, `storyMedia`, `storySeen`, `storyReply`, `storyPost`, `storyDelete`,
     `storyViews`
-  - Anrufe (nur mit `calls` ≥ 1 im Hello): `callStart {chat, video}`, `callAccept {camera}`,
-    `callDecline`, `callHangUp`, `callJoin {chat}`, `callTake`, `callTransfer`,
-    `callMute {muted}`, `callCamera {on}`, `callSignal {type}` (8 = Schlüsselbild, 9 = Bitrate
-    senken). Ton und Bild ohne `id`: `{t: "ca", d}` (u16 seq | ADPCM-Block) und `{t: "cv", f: […]}`
-    (alle Fragmente eines Bildes)
+  - Anrufe (nur mit `calls` ≥ 1 im Hello): `callStart {chat, video, members?}` (Gruppe: wer
+    angerufen wird), `callAccept {camera}`, `callDecline`, `callHangUp`, `callJoin {chat}`,
+    `callTake`, `callTransfer`, `callMute {muted}`, `callCamera {on, screen?}` (`screen` = der
+    geteilte Bildschirm statt der Kamera), `callSignal {type, to}` (8 = Schlüsselbild, 9 = Bitrate
+    senken; im Gruppenanruf an Absender `to`). Ton und Bild ohne `id`: `{t: "ca", d}` (u16 seq |
+    ADPCM-Block) und `{t: "cv", f: […]}` (alle Fragmente eines Bildes; geteilter Bildschirm mit
+    Flag Bit 2)
   - Ereignisse vom Handy: `{t: "event", e: "chats" | "messages" | "profile" | "stories" |
-    "progress", …}`; für Anrufe `call` (Stand oder `null`), `ca`/`cv` (Ton bzw. ein
-    Videofragment von Teilnehmer `k`), `callKeyframe`, `callSlow`, `callVideoDrop`
+    "progress", …}`; für Anrufe `call` (Stand oder `null`, mit `profile`, `screenSharing` und im
+    Gruppenanruf `participants[].camera`), `ca`/`cv` (Ton bzw. ein Videofragment von Teilnehmer
+    `k`, je Absender eigene Nummern), `callKeyframe`, `callSlow`, `callVideoDrop`
   Ping alle 30 s, nach 90 s Stille gilt die Verbindung als tot.
 - mDNS: `_meshup-desktop._tcp` mit TXT `k` = erste 16 Hex-Zeichen von SHA-256(Schlüssel).
 

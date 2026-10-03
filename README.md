@@ -159,10 +159,12 @@ Prüfsummen.
   weiterleiten; **Fotos, Videos und Dateien senden** (auswählen, hineinziehen oder **mit Strg+V
   aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
   Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Status ansehen und posten
-- **Anrufe am Computer:** Sprach- und Videoanrufe annehmen und selbst anrufen, Gruppenanrufen
-  (nur Ton) beitreten, stumm, Kamera an/aus, das Gerät mitten im Anruf wechseln (Handy ↔
-  Computer). Der Anruf läuft im Handy; der Computer ist Mikrofon, Lautsprecher, Kamera und
-  Bildschirm
+- **Anrufe am Computer:** Sprach- und Videoanrufe annehmen und selbst anrufen, Gruppenanrufe
+  als Sprach- oder Videoanruf starten (Auswahl, wer angerufen wird) und laufenden beitreten –
+  im Gruppen-Video ein Raster mit Kachel je Teilnehmer –, den **Bildschirm teilen** (ganzer
+  Bildschirm oder ein Fenster, unter Wayland über die Auswahl des Systems), stumm, Kamera an/aus,
+  das Gerät mitten im Anruf wechseln (Handy ↔ Computer). Der Anruf läuft im Handy; der Computer
+  ist Mikrofon, Lautsprecher, Kamera und Bildschirm
 - **Symbol im Infobereich** (Windows, Linux) mit Punkt bei Ungelesenen; Schließen lässt MeshUp
   im Hintergrund weiterlaufen
 - Kein Server: Das Handy verbindet sich im selben Netz (WLAN/VPN) Noise-verschlüsselt mit
