@@ -1,6 +1,8 @@
 package eu.threedns.meshup.audio
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -62,6 +64,7 @@ class MusicPlayer(
     private val sources: AudioSources,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val main = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
     private var ticker: Job? = null
 
@@ -215,19 +218,24 @@ class MusicPlayer(
     }
 
     /** Am Ende wie bei Sprachnachrichten: aufhören, die Blase steht wieder am Anfang. */
-    private fun finished() {
-        stop()
-    }
+    private fun finished() = stopLater()
 
     private fun failed(error: PlaybackException) {
         val s = _state.value
         Log.w(TAG, "Wiedergabe von ${s.fileId} fehlgeschlagen: ${error.errorCodeName}", error)
-        stop()
+        stopLater()
         val messageId = s.messageId ?: return
         val fileId = s.fileId ?: return
         val unsupported = error.errorCode in UNSUPPORTED
         if (unsupported) _unplayable.update { it + fileId }
         _errors.tryEmit(MusicError(messageId, fileId, unsupported, error.errorCodeName))
+    }
+
+    /** Aus einem Rückruf des Players heraus: erst danach freigeben – und nur, wenn inzwischen nichts Neues läuft. */
+    private fun stopLater() {
+        val ending = player
+        _state.update { it.copy(playing = false, buffering = false) }
+        main.post { if (player === ending) stop() }
     }
 
     private fun startTicker() {
