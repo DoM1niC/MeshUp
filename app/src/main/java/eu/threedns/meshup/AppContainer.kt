@@ -181,14 +181,19 @@ class AppContainer(val app: Application) {
     val tcp = TcpTransport(app, engine) { settings.settings.value.manualPeers }
     val ble = BleTransport(app, engine)
 
-    /** Mesh-Nodes: Kontakte über das Internet erreichen, wenn WLAN und Bluetooth nicht reichen. */
+    /**
+     * Mesh-Nodes: Kontakte über das Internet erreichen, wenn WLAN und Bluetooth nicht reichen. Beobachtet werden die
+     * Konten der Kontakte, alle ihre Geräte und die eigenen anderen Geräte (Mehrgeräte) – Tunnel gehen je Gerät.
+     */
     val relay = RelayTransport(
         local.device,
         engine,
         nodes = { settings.settings.value.meshNodes.toList() },
-        watchKeys = db.contacts().observeRelayWatch()
-            .map { keys -> keys.filterNot { identities.isMine(it) }.toSet() }
-            .distinctUntilChanged(),
+        watchKeys = combine(db.contacts().observeRelayWatch(), db.deviceLists().observeAllDevices()) { accounts, devices ->
+            eu.threedns.meshup.devices.DeviceRouting.watchKeys(accounts.toSet(), devices, local.accountId, local.deviceId) { key ->
+                identities.isMine(key) && !local.isOwnKey(key)
+            }
+        }.distinctUntilChanged(),
         // Ohne Status-Umschläge: an viele Kontakte zugleich würden sie das Anfragelimit des Nodes
         // aufbrauchen. Kontakte sind beobachtet und bekommen ihren Status, sobald beide am Node sind.
         wanted = db.envelopes().observeWakeRecipients().map { it.toSet() }.distinctUntilChanged(),
@@ -258,6 +263,7 @@ class AppContainer(val app: Application) {
         deviceLists.onOwnListChanged = deviceListDistribution::publish
         // Neue Liste: verbundene Geräte unter ihrem Konto zeigen.
         deviceLists.onListsChanged = { engine.refreshAccounts() }
+        if (!local.isPrimary) appScope.launch { runCatching { shareDevicePush() }.onFailure { Log.w("MeshUp", "Push-Adresse dieses Geräts", it) } }
         // Verknüpfte Geräte: „zuletzt aktiv“ der eigenen Geräte, solange sie verbunden sind.
         appScope.launch {
             engine.peers.collect { peers ->
@@ -343,6 +349,25 @@ class AppContainer(val app: Application) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Zweitgerät (Mehrgeräte): Push je Gerät. Die eigene Adresse geht in der Absender-Hülle an die Kontakte, bis jeder sie
+ * bestätigt hat – ändert sie sich (neues FCM-Token, anderer Verteiler), geht die neue wieder mit. Die Adresse des
+ * Hauptgeräts kennt dieses Gerät vom Koppeln, bis das Hauptgerät selbst eine neuere nennt.
+ */
+private suspend fun AppContainer.shareDevicePush() {
+    val primary = deviceLists.primaryDevice()
+    val known = settings.settings.value.primaryPushEndpoint
+    if (primary != null && known != null && db.pushEndpoints().get(primary) == null) {
+        db.pushEndpoints().upsert(eu.threedns.meshup.data.db.PushEndpointEntity(primary, local.accountId, known, System.currentTimeMillis()))
+    }
+    settings.settings.map { it.advertisedPushEndpoint }.distinctUntilChanged().collect { endpoint ->
+        if (endpoint.orEmpty() == settings.devicePushShared().orEmpty()) return@collect
+        db.deviceLists().resetAcks()
+        settings.setDevicePushShared(endpoint)
+        Log.i("MeshUp", "Push-Adresse dieses Geräts geändert – geht wieder an alle Kontakte")
     }
 }
 

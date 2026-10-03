@@ -92,12 +92,18 @@ class PushManager(
 
     // ---------------------------------------------------------------- Kontakte wecken
 
-    /** Push-Adressen der Kontakte – für Weckrufe ohne Datenbankzugriff. */
+    /**
+     * Push-Adressen je Gerät – für Weckrufe ohne Datenbankzugriff. Hauptgeräte der Kontakte unter ihrem Konto (D0 = A),
+     * Mehrgeräte: dazu die Zweitgeräte der Kontakte und die eigenen anderen Geräte, jedes mit seiner eigenen Adresse.
+     */
     private val endpoints: StateFlow<Map<String, String>> = db.contacts().observePushEndpoints()
-        .map { list -> list.associate { it.key to it.pushEndpoint } }
+        .map { list -> eu.threedns.meshup.devices.DeviceRouting.wakeTargets(list) }
         .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
-    /** Empfänger wartender Nachrichten, die gerade nicht verbunden, aber per Push weckbar sind. */
+    /**
+     * Geräte mit wartenden Nachrichten, die gerade nicht verbunden, aber per Push weckbar sind – je Gerät: Ein Konto mit
+     * mehreren Geräten wird auf jedem geweckt, für das etwas wartet.
+     */
     private val sleepers: StateFlow<Set<String>> = combine(
         db.envelopes().observeWakeRecipients(),
         engine.peers,
@@ -394,8 +400,10 @@ class PushManager(
                     true
                 }
                 404, 410 -> {
-                    // Adresse gibt es nicht mehr (bei FCM: Token abgemeldet); der Kontakt schickt mit seinem Profil eine neue.
+                    // Adresse gibt es nicht mehr (bei FCM: Token abgemeldet); der Kontakt schickt mit seinem Profil eine neue,
+                    // ein einzelnes Gerät mit seinem nächsten Umschlag bzw. über die Verbindung.
                     db.contacts().setPushEndpoint(key, null)
+                    db.pushEndpoints().delete(key)
                     false
                 }
                 else -> {

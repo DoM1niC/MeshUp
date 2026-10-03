@@ -245,6 +245,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val fcmEnabled = booleanPreferencesKey("fcm_enabled")
         val fcmAsked = booleanPreferencesKey("fcm_asked")
         val fcmTokenHeld = booleanPreferencesKey("fcm_token_held")
+        val devicePushShared = stringPreferencesKey("device_push_shared")
         val storyPrivacy = intPreferencesKey("story_privacy")
         val storyExcept = stringSetPreferencesKey("story_except")
         val storyOnly = stringSetPreferencesKey("story_only")
@@ -536,6 +537,13 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
 
     /** Gibt es ein FCM-Token, das beim Widerruf gelöscht werden muss? Nicht Teil von [settings]. */
     suspend fun fcmTokenHeld(): Boolean = store.data.first()[Keys.fcmTokenHeld] ?: false
+
+    /**
+     * Zweitgerät (Mehrgeräte): die eigene Push-Adresse, die zuletzt an alle Kontakte ging (in der Absender-Hülle, bis sie
+     * bestätigt ist). Ändert sie sich, geht die neue wieder mit; "" = keine.
+     */
+    suspend fun devicePushShared(): String? = store.data.first()[Keys.devicePushShared]
+    suspend fun setDevicePushShared(v: String?) = edit { it[Keys.devicePushShared] = v.orEmpty() }
     suspend fun setFcmTokenHeld(v: Boolean) = edit { it[Keys.fcmTokenHeld] = v }
     suspend fun setNotifications(v: Boolean) = edit { it[Keys.notifications] = v }
     suspend fun setTheme(v: Int) = edit { it[Keys.theme] = v }
