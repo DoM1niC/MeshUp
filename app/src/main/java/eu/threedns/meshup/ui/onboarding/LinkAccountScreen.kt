@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import eu.threedns.meshup.R
 import eu.threedns.meshup.devices.PairProtocol
 import eu.threedns.meshup.devices.PairingSecondary
@@ -226,7 +227,8 @@ private fun Intro(onStart: () -> Unit) {
 @Composable
 private fun CodeView(uri: String, name: String, step: PairingSecondary.State?) {
     val fg = Color(0xFF111B21).toArgb()
-    val image = remember(uri) { qrBitmap(uri, fg, android.graphics.Color.WHITE) }
+    // Ohne Bild in der Mitte reicht mittlere Fehlerkorrektur – gröbere Punkte, leichter zu scannen.
+    val image = remember(uri) { qrBitmap(uri, fg, android.graphics.Color.WHITE, ErrorCorrectionLevel.M) }
     Text(stringResource(R.string.link_scan_hint), textAlign = TextAlign.Center)
     Spacer(Modifier.height(20.dp))
     Box(

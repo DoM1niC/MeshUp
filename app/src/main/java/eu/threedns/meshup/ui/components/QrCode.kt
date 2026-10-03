@@ -27,9 +27,9 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
-fun qrBitmap(content: String, foreground: Int, background: Int): ImageBitmap {
+fun qrBitmap(content: String, foreground: Int, background: Int, correction: ErrorCorrectionLevel = ErrorCorrectionLevel.H): ImageBitmap {
     // Hohe Fehlerkorrektur, damit das Profilbild in der Mitte nicht stört.
-    val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H, EncodeHintType.MARGIN to 1)
+    val hints = mapOf(EncodeHintType.ERROR_CORRECTION to correction, EncodeHintType.MARGIN to 1)
     val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints)
     val bitmap = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
     for (y in 0 until matrix.height) {

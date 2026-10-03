@@ -318,7 +318,8 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         }.getOrDefault(emptyList())
     }
 
-    private fun deviceName(): String =
+    /** Name dieses Geräts, wie es sich beim Koppeln meldet (Gerätename aus den Android-Einstellungen, sonst Modell). */
+    fun deviceName(): String =
         PairCode.clean(runCatching { Settings.Global.getString(c.app.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull() ?: Build.MODEL)
             .ifBlank { Build.MODEL }
 

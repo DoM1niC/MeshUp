@@ -121,8 +121,11 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
     // Hauptgerät zuerst, dieses Gerät danach, sonst nach Aufnahme.
     val sorted = devices.sortedWith(compareByDescending<ListedDevice> { it.primary }.thenByDescending { it.key == local.deviceId }.thenBy { it.addedAt })
 
+    val ownName = remember { container.pairing.deviceName() }
+
     @Composable
     fun nameOf(d: ListedDevice): String = notes[d.key]?.displayName?.takeIf { it.isNotBlank() }
+        ?: ownName.takeIf { d.key == local.deviceId }
         ?: stringResource(R.string.devices_unnamed, d.key.take(8).uppercase())
 
     Text(
