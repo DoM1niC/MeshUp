@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 15
+const val DB_VERSION = 16
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -72,6 +72,15 @@ val MIGRATION_POLL_END = Migration(14, 15) { connection ->
     connection.execSQL("ALTER TABLE `polls` ADD COLUMN `closedAt` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 15 → 16: Schriftgröße von Textstatus (stories.textScale, 1 = automatisch nach Länge). Von Hand wie 11 → 12: eine
+ * neue Spalte mit Standardwert, vorhandene Status behalten ihre Größe (StoryTextScaleMigrationTest vergleicht sie mit
+ * den Schema-Dateien).
+ */
+val MIGRATION_STORY_TEXT_SCALE = Migration(15, 16) { connection ->
+    connection.execSQL("ALTER TABLE `stories` ADD COLUMN `textScale` REAL NOT NULL DEFAULT 1")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -127,7 +136,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
                 .setDriver(AndroidSQLiteDriver())
-                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END)
+                .addMigrations(MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE)
                 .build()
     }
 }

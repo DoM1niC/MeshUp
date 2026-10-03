@@ -91,12 +91,14 @@ class StoryRepository(
         return id
     }
 
-    suspend fun postText(text: String, background: Int, font: Int): String? {
+    /** Textstatus; [textScale]: Schriftgröße relativ zur automatischen (per Pinch gewählt, 1 = automatisch). */
+    suspend fun postText(text: String, background: Int, font: Int, textScale: Float = 1f): String? {
         val body = clean(text) ?: return null
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val bg = background.takeIf { it in Stories.BACKGROUNDS } ?: Stories.BACKGROUNDS.first()
         val f = font.coerceIn(0, Stories.FONTS - 1)
+        val scale = Stories.textScale(textScale)
         stories.insert(
             StoryEntity(
                 id = id,
@@ -105,13 +107,14 @@ class StoryRepository(
                 text = body,
                 background = bg,
                 font = f,
+                textScale = scale,
                 createdAt = now,
                 sentAt = now,
                 expiresAt = now + Stories.TTL_MS,
                 viewed = true,
             ),
         )
-        distribute(id, Payload.Story(id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS))
+        distribute(id, Payload.Story(id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS, textScale = scale))
         return id
     }
 
@@ -272,7 +275,7 @@ class StoryRepository(
 
     /** Umschlag-Inhalt eines eigenen Status mit der verbleibenden Laufzeit. */
     private suspend fun payloadOf(s: StoryEntity, remaining: Long): Payload.Story? = when (s.kind) {
-        StoryKind.TEXT -> Payload.Story(s.id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining)
+        StoryKind.TEXT -> Payload.Story(s.id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale)
         StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
             Payload.Story(s.id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining)
         }
@@ -344,6 +347,7 @@ class StoryRepository(
                 text = text,
                 background = s.background.takeIf { it in Stories.BACKGROUNDS } ?: Stories.BACKGROUNDS.first(),
                 font = s.font.coerceIn(0, Stories.FONTS - 1),
+                textScale = Stories.textScale(s.textScale),
                 mediaPath = mediaPath,
                 fileId = fileId,
                 width = s.width.coerceIn(0, 10_000),

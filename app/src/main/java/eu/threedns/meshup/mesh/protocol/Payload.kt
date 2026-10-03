@@ -196,6 +196,12 @@ sealed class Payload {
         val file: FileOffer? = null,
         val durationMs: Int = 0,
         val expiresInMs: Long,
+        /**
+         * Textstatus: Schriftgröße relativ zur automatischen nach Länge, per Pinch gewählt. 1 = automatisch und
+         * wird dann nicht kodiert (dieselben Bytes wie bisher); ältere Versionen überlesen das Feld und zeigen
+         * ihre automatische Größe.
+         */
+        val textScale: Float = 1f,
     ) : Payload()
 
     /**

@@ -20,6 +20,16 @@ object Stories {
     /** Schriften für Textstatus: normal, Serifen, fett. */
     const val FONTS = 3
 
+    /**
+     * Textstatus: Grenzen der per Pinch gewählten Schriftgröße, relativ zur automatischen nach Länge
+     * (1 = automatisch, wie bei älteren Versionen).
+     */
+    const val TEXT_SCALE_MIN = 0.5f
+    const val TEXT_SCALE_MAX = 4f
+
+    /** Schriftgröße eines Textstatus in den Grenzen; Unsinn (NaN, unendlich) wird zur automatischen. */
+    fun textScale(raw: Float): Float = if (raw.isFinite()) raw.coerceIn(TEXT_SCALE_MIN, TEXT_SCALE_MAX) else 1f
+
     /** Envelope-Kennung: Status-Umschläge wecken niemanden per Push. */
     fun envelopeTag(storyId: String) = "story:$storyId"
 

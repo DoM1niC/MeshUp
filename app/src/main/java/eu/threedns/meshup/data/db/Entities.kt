@@ -412,6 +412,8 @@ data class StoryEntity(
     /** Textstatus: Hintergrundfarbe (ARGB) und Schrift (siehe Stories.FONTS). */
     val background: Int = 0,
     val font: Int = 0,
+    /** Textstatus: Schriftgröße relativ zur automatischen (1 = automatisch, siehe Stories.textScale). */
+    @ColumnInfo(defaultValue = "1") val textScale: Float = 1f,
     /** Bild bzw. Vorschaubild eines Videos. */
     val mediaPath: String? = null,
     /** Video: P2P-Datei (siehe FileEntity). */
