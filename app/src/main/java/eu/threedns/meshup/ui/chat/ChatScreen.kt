@@ -509,9 +509,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ALBUM_ITEMS)) { uris ->
         if (uris.isNotEmpty()) {
-            val picked = uris.map { PendingMedia(it, vm.mimeOf(it).startsWith("video/")) }
-            // „+" im Dialog ergänzt die bisherige Auswahl samt Bildunterschriften.
-            pendingMedia = (pendingMedia.orEmpty() + picked).distinctBy { it.uri }.take(MAX_ALBUM_ITEMS)
+            scope.launch {
+                // Foto oder Video nach dem Inhalt, nicht nur nach dem gemeldeten Typ (bewegte Fotos).
+                val picked = uris.map { PendingMedia(it, vm.isVideo(it)) }
+                // „+" im Dialog ergänzt die bisherige Auswahl samt Bildunterschriften.
+                pendingMedia = (pendingMedia.orEmpty() + picked).distinctBy { it.uri }.take(MAX_ALBUM_ITEMS)
+            }
         }
     }
     val document = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1453,7 +1456,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             // Ein Foto/Video oder die Mehrfachauswahl: weiter wie aus der Galerie in den Sendedialog.
             onPick = { picked ->
                 attachSheet = false
-                pendingMedia = picked.map { PendingMedia(it.uri, it.video) }
+                // Videos laut Galerie noch am Inhalt prüfen: bewegte Fotos bleiben Fotos.
+                scope.launch { pendingMedia = picked.map { PendingMedia(it.uri, it.video && vm.isVideo(it.uri)) } }
             },
             onDismiss = { attachSheet = false },
         )

@@ -582,6 +582,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun mimeOf(uri: Uri): String = c.compressor.mimeOf(uri)
 
+    /** Foto oder Video nach dem Inhalt – bewegte Fotos meldet mancher Galerie-Anbieter als Video. */
+    suspend fun isVideo(uri: Uri): Boolean =
+        withContext(Dispatchers.IO) { c.compressor.kindOf(uri) == eu.threedns.meshup.files.MediaSniffer.Kind.VIDEO }
+
     val isAnonymous: Boolean get() = conversation.value?.selfKey != null
 
     fun saveDraft(text: String) {

@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import eu.threedns.meshup.R
 import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.files.MediaSniffer
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -216,7 +217,12 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
                 }
                 if (target.length() == 0L) throw IOException(Strings.get(R.string.files_error_empty))
                 val contentUri = FileProvider.getUriForFile(context, authority, target)
-                items += SharedItem(contentUri, name, mime, target.length(), ShareRules.kindOf(mime))
+                // Typ nach dem Inhalt, wenn er dem gemeldeten widerspricht: Bewegte Fotos meldet mancher Galerie-Anbieter
+                // als Video – sie gingen sonst als Video (umgewandelt der eingebettete Clip) statt als Foto.
+                val head = runCatching { target.inputStream().use(MediaSniffer::head) }.getOrNull()
+                val actual = MediaSniffer.contentMime(mime, head)
+                if (actual != mime) Log.i(TAG, "Geteilt als $mime, Inhalt ist $actual")
+                items += SharedItem(contentUri, name, actual, target.length(), ShareRules.kindOf(actual))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -575,7 +575,8 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return null
         if (conv.selfKey != null) throw IllegalStateException(Strings.get(R.string.data_error_anonymous_large_files))
         requireBroadcastTargets(conv)
-        val mime = mimeOverride ?: compressor.mimeOf(uri)
+        // Typ nach dem Inhalt, wenn er dem gemeldeten widerspricht – sonst hielte der Empfänger ein Foto für ein Video.
+        val mime = withContext(Dispatchers.IO) { compressor.contentMimeOf(uri, mimeOverride ?: compressor.mimeOf(uri)) }
         val name = FileTransfers.sanitizeName(friendlyName(nameOverride ?: compressor.nameOf(uri), mime))
         val size = compressor.sizeOf(uri)
         val thumb = withContext(Dispatchers.IO) { compressor.thumbnail(uri, mime) }
@@ -634,6 +635,19 @@ class ChatRepository(
         messageId: String? = null,
         onProgress: (String, Float) -> Unit = { _, _ -> },
     ): String? {
+        // Als Video gewählt, die Datei ist aber ein Foto (bewegtes Foto, falscher MIME des Anbieters): als Foto senden –
+        // umgewandelt würde der eingebettete Clip, und der Empfänger sähe statt des Fotos ein fremdes kurzes Video.
+        val head = withContext(Dispatchers.IO) { compressor.head(uri) }
+        if (head != null && eu.threedns.meshup.files.MediaSniffer.sniff(head) == eu.threedns.meshup.files.MediaSniffer.Kind.IMAGE) {
+            android.util.Log.i("ChatRepository", "Als Video gewählt, ist aber ein Foto – geht als Foto")
+            return if (quality == MediaQuality.ORIGINAL && !viewOnce) {
+                sendFile(conversationId, uri, caption, replyTo, album = album, timestamp = timestamp, messageId = messageId) {
+                    onProgress(Strings.get(R.string.data_progress_preparing), it)
+                }
+            } else {
+                sendImage(conversationId, uri, caption, replyTo, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, album, timestamp, viewOnce, messageId)
+            }
+        }
         val id = messageId ?: UUID.randomUUID().toString()
         return try {
             sendVideoNow(conversationId, uri, quality, caption, replyTo, album, timestamp, viewOnce, id, onProgress)

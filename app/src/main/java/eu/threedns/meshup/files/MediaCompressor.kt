@@ -166,6 +166,18 @@ class MediaCompressor(private val context: Context) {
         ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase())
         ?: "application/octet-stream"
 
+    /** Die ersten Bytes der Datei (für [MediaSniffer]); null, wenn sie sich nicht lesen lässt. Nicht auf dem Hauptthread. */
+    fun head(uri: Uri): ByteArray? = runCatching { context.contentResolver.openInputStream(uri)?.use(MediaSniffer::head) }.getOrNull()
+
+    /**
+     * Foto oder Video – nach den ersten Bytes, sonst nach dem gemeldeten MIME. Ein Bild-Kopf bleibt ein Bild, auch wenn
+     * der Anbieter „video/…“ sagt (bewegte Fotos). Nicht auf dem Hauptthread.
+     */
+    fun kindOf(uri: Uri): MediaSniffer.Kind? = MediaSniffer.resolve(mimeOf(uri), head(uri))
+
+    /** Gemeldeter MIME – außer der Inhalt widerspricht (etwa ein Foto, für das der Anbieter „video/…“ meldet). */
+    fun contentMimeOf(uri: Uri, claimed: String = mimeOf(uri)): String = MediaSniffer.contentMime(claimed, head(uri))
+
     fun probe(uri: Uri): VideoInfo? = runCatching {
         val r = MediaMetadataRetriever()
         try {
