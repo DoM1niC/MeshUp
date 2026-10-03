@@ -37,7 +37,9 @@ Was geht:
   (ältere App), wird sie hier aus der Tondatei nachgerechnet und gemerkt
 - **Umfragen** im Stil der App: abstimmen mit Auswahlkreisen, Profilbildern und Balken,
   Abstimmungsdetails mit Zeitpunkt (offen live: neue Stimmen erscheinen gleich), erstellen mit
-  umsortierbaren Optionen – eine angefangene fragt beim Schließen erst „Umfrage verwerfen?“
+  umsortierbaren Optionen – eine angefangene fragt beim Schließen erst „Umfrage verwerfen?“. Ab
+  Stufe 6 mit Laufzeit („Endet“, die Blase sperrt sich zum Ende nach der Uhr des Computers) und
+  „Umfrage beenden“ für eigene (Menü der Nachricht, Details); danach „Endergebnis“
 - Kartenausschnitt bei Standorten (vom Handy, wenn dort erlaubt)
 - Chatinfo rechts (Kontakt, Gruppe mit Mitgliedern und Admin-Aktionen), Suche im Chat und über
   alle Chats, stummschalten, anheften, Favoriten, selbstlöschende Nachrichten, leeren, löschen,
@@ -244,7 +246,7 @@ node tools/voice-e2e.js --shots /tmp/shots # Sprachnachrichten Ende zu Ende (Spr
 node tools/phone-sim.js '<Link>' --sos     # … das nach 2 s einen Notruf meldet (endet nach einer Minute)
 node tools/sos-e2e.js --shots /tmp/shots   # Notrufe Ende zu Ende (Ports 47515 und 9373)
 node tools/video-e2e.js --shots build-test/shots  # Videos im Chat Ende zu Ende (Videos aus ffmpeg)
-node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # Umfragen: verwerfen?, Details live (Ports 47545, 9403)
+node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # Umfragen: verwerfen?, Details live, Laufzeit, beenden (Ports 47545, 9403)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
@@ -325,7 +327,8 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     lädt, vorziehen und kurz darauf warten – zum Streamen; ältere Apps antworten sofort mit Fehler,
     dann fragt der Computer nach einer Sekunde wieder)
   - Schreiben: `send`, `react`, `read`, `played` (Sprachnachricht hier abgespielt), `typing`,
-    `edit`, `delete`, `forward`, `retry`, `poll`, `vote`, `chatSet` (anheften, stumm, Favorit,
+    `edit`, `delete`, `forward`, `retry`, `poll` (ab Stufe 6 mit `endsAt`), `vote`, `pollClose`
+    (eigene Umfrage beenden, Stufe 6), `chatSet` (anheften, stumm, Favorit,
     Selbstlöschen), `clearChat`, `deleteChat`, `block`, `startChat`, `createGroup`, `group`
     (umbenennen, hinzufügen, entfernen, Admin, verlassen), `broadcast` (Broadcast-Liste anlegen,
     umbenennen, Empfänger hinzufügen und entfernen, löschen), `download` (Datei aufs Handy laden)
@@ -393,7 +396,8 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
 - **Funktionsstufe** (`api` im Hello, `src/renderer/phonecompat.js`, `DesktopProtocol.kt`):
   1 Chats lesen und schreiben, 2 Fotos, Videos, Dateien, Sprachnachrichten, Umfragen, Bearbeiten,
   Chats verwalten, Gruppen, Kontakte, Suche, Status, 3 Anrufe (`calls`), 4 Fehlercodes, Absage,
-  Weckruf-Adresse, Lebenszeichen, 5 Broadcast-Listen (`broadcast`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
+  Weckruf-Adresse, Lebenszeichen, 5 Broadcast-Listen (`broadcast`), 6 Umfragen mit Laufzeit und
+  beenden (`poll` mit `endsAt`, `pollClose`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
   einmal mit einer Suche ohne Text nach (Stufe 2) – „Unbekannte Anfrage“ heißt Stufe 1. Ist die App
   auf dem Handy für eine Funktion zu alt, sagt das der Hinweis oben in der Chatliste (mit Version
   und Link zur Nightly), die Knöpfe sind gesperrt, und statt „Unbekannte Anfrage“ heißt es „Dafür

@@ -26,7 +26,11 @@ Prüfsummen.
   umsortieren), eine oder mehrere wählbar; in der Blase Auswahlkreise, Profilbilder der Wählenden
   und dicke Balken (eigene Wahl in der Akzentfarbe); „Stimmen ansehen" öffnet die
   Abstimmungsdetails mit Stern bei den meisten Stimmen und Zeitpunkt („vor 5 Min."); Stimmen
-  lassen sich ändern
+  lassen sich ändern. Laufzeit „Endet“ (Nie, 1 Stunde, 1 Tag, 3 Tage, 1 Woche oder eigenes Datum) und
+  „Umfrage beenden“ für die eigenen (Details oder Menü der Nachricht): Ab dem Ende stimmt kein Gerät
+  mehr ab (jedes nach seiner Uhr, „Beendet“), zum Ende schickt das Gerät des Erstellers von selbst den
+  Endstand – die anderen übernehmen ihn verbindlich („Endergebnis“), auch wenn unterwegs Stimmen
+  fehlten. Ältere Versionen zeigen die Umfrage wie bisher und verwerfen den Endstand still
 - **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten und großen Dateien an
   mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
 - **Suche** im Chat (mit Treffer-Navigation) und über alle Chats
