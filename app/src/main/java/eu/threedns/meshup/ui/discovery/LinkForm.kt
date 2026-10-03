@@ -146,11 +146,7 @@ fun LinkForm(onDone: () -> Unit, modifier: Modifier = Modifier, onSkip: (() -> U
             modifier = Modifier.fillMaxWidth(),
         )
         if (simReady) {
-            TextButton(onClick = readSim, modifier = Modifier.align(Alignment.Start)) {
-                Icon(Icons.Outlined.SimCard, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.discovery_phone_from_sim))
-            }
+            SimButton(readSim, Modifier.align(Alignment.Start))
         }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
@@ -200,6 +196,33 @@ fun LinkForm(onDone: () -> Unit, modifier: Modifier = Modifier, onSkip: (() -> U
         )
     }
 }
+
+/**
+ * „Nummer von der SIM übernehmen“; solange die Berechtigung fehlt, mit dem Hinweis, dass Android
+ * dafür nach „Telefon“ fragt (klingt nach mehr, als MeshUp damit tut).
+ */
+@Composable
+internal fun SimButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    Column(modifier) {
+        TextButton(onClick = onClick) {
+            Icon(Icons.Outlined.SimCard, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.discovery_phone_from_sim))
+        }
+        if (!PhoneInfo.canReadNumber(context)) {
+            Text(
+                stringResource(R.string.discovery_phone_permission_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
+            )
+        }
+    }
+}
+
+/** Nummer im Fließtext: geschützte Leer- und Bindestriche, damit sie nicht umbricht. */
+internal fun String.unbroken(): String = replace(' ', ' ').replace('-', '‑')
 
 /** Hinweis mit Schloss, klein und gedämpft. */
 @Composable
@@ -254,7 +277,7 @@ internal fun SimMismatchDialog(sim: String, entered: String, onConfirm: () -> Un
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.SimCard, null) },
         title = { Text(stringResource(R.string.discovery_sim_mismatch_title)) },
-        text = { Text(stringResource(R.string.discovery_sim_mismatch_text, sim, entered)) },
+        text = { Text(stringResource(R.string.discovery_sim_mismatch_text, sim.unbroken(), entered.unbroken())) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.discovery_sim_mismatch_confirm)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.discovery_cancel)) } },
     )

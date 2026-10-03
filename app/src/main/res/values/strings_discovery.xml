@@ -13,6 +13,7 @@
     <string name="discovery_phone">Phone number</string>
     <string name="discovery_phone_placeholder">+49 151 23456789</string>
     <string name="discovery_phone_from_sim">Use number from SIM</string>
+    <string name="discovery_phone_permission_hint">Android asks for “phone” access for this – MeshUp only reads your own number with it.</string>
     <string name="discovery_phone_unreadable">The SIM card doesn’t reveal its number – please type it in.</string>
     <string name="discovery_phone_invalid">Not a valid phone number. Add the country code if needed (+49 …).</string>
     <string name="discovery_email">Email address</string>
@@ -36,7 +37,7 @@
     <string name="discovery_findable">Findable by number and email</string>
     <string name="discovery_findable_summary">Mesh nodes keep checksums for people who have you in their contacts</string>
     <string name="discovery_remove_all">Remove number and email</string>
-    <string name="discovery_remove_all_text">MeshUp removes the checksums from the connected mesh nodes. Nodes that aren’t connected right now forget them after 30 days at the latest.</string>
+    <string name="discovery_remove_all_text">MeshUp removes the checksums from the mesh nodes – from nodes that aren’t connected right now on the next connection. Without renewal they forget them after 30 days anyway.</string>
     <string name="discovery_section_nodes">Mesh nodes</string>
     <string name="discovery_section_contacts">Address book</string>
     <string name="discovery_honest_note">Mesh nodes can’t check who a number belongs to. Whoever links a number first keeps it while renewing it; entries expire after 30 days without renewal. Found contacts are suggestions – the other person decides whether to add you, and the safety number shows whether it’s really them.</string>
@@ -66,10 +67,12 @@
     <string name="discovery_contacts_check_now">Check now</string>
     <string name="discovery_contacts_last_checked">Last checked %1$s</string>
     <string name="discovery_contacts_never">Not checked yet</string>
+    <string name="discovery_just_now">just now</string>
     <string name="discovery_contacts_reading">Reading address book …</string>
     <string name="discovery_contacts_hashing">Calculating checksums … %1$d of %2$d</string>
     <string name="discovery_contacts_asking">Asking the mesh node …</string>
     <string name="discovery_contacts_none">Nobody from your address book found yet.</string>
+    <string name="discovery_contacts_all_saved">Everyone found in your address book is already one of your contacts.</string>
     <string name="discovery_contacts_no_node">No mesh node with a directory is connected.</string>
     <string name="discovery_contacts_no_answer">The mesh node didn’t answer – try again later.</string>
     <string name="discovery_contacts_no_permission">Allow access to your contacts to find them.</string>

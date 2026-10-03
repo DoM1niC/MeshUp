@@ -145,6 +145,7 @@ fun LazyListScope.addressBookItems(ui: AddressBookUi) {
                     when {
                         running || failed != null -> syncText(sync, ui.lastSync, ui.found)
                         limited -> stringResource(R.string.discovery_contacts_limited)
+                        ui.found > 0 -> stringResource(R.string.discovery_contacts_all_saved)
                         else -> stringResource(R.string.discovery_contacts_none)
                     },
                     style = MaterialTheme.typography.bodyMedium,

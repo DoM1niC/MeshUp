@@ -13,6 +13,7 @@
     <string name="discovery_phone">Telefonnummer</string>
     <string name="discovery_phone_placeholder">+49 151 23456789</string>
     <string name="discovery_phone_from_sim">Nummer von der SIM übernehmen</string>
+    <string name="discovery_phone_permission_hint">Android fragt dafür nach Zugriff auf „Telefon“ – MeshUp liest damit nur deine eigene Nummer.</string>
     <string name="discovery_phone_unreadable">Die SIM-Karte verrät ihre Nummer nicht – bitte eintippen.</string>
     <string name="discovery_phone_invalid">Keine gültige Telefonnummer. Wenn nötig mit Ländervorwahl (+49 …).</string>
     <string name="discovery_email">E-Mail-Adresse</string>
@@ -36,7 +37,7 @@
     <string name="discovery_findable">Über Nummer und E-Mail auffindbar</string>
     <string name="discovery_findable_summary">Mesh-Nodes halten Prüfsummen für alle bereit, die dich im Adressbuch haben</string>
     <string name="discovery_remove_all">Nummer und E-Mail entfernen</string>
-    <string name="discovery_remove_all_text">MeshUp trägt die Prüfsummen bei den verbundenen Mesh-Nodes aus. Gerade nicht verbundene Nodes vergessen sie spätestens nach 30 Tagen.</string>
+    <string name="discovery_remove_all_text">MeshUp trägt die Prüfsummen bei den Mesh-Nodes aus – bei gerade nicht verbundenen beim nächsten Verbinden. Ohne Erneuerung vergessen sie sie ohnehin nach 30 Tagen.</string>
     <string name="discovery_section_nodes">Mesh-Nodes</string>
     <string name="discovery_section_contacts">Adressbuch</string>
     <string name="discovery_honest_note">Mesh-Nodes können nicht prüfen, wem eine Nummer gehört. Wer eine Nummer zuerst verknüpft, behält sie, solange er erneuert; ohne Erneuerung laufen Einträge nach 30 Tagen ab. Gefundene Kontakte sind Vorschläge – ob sie dich hinzufügen, entscheidet die Gegenseite, und die Sicherheitsnummer zeigt, ob es wirklich die Person ist.</string>
@@ -66,10 +67,12 @@
     <string name="discovery_contacts_check_now">Jetzt abgleichen</string>
     <string name="discovery_contacts_last_checked">Zuletzt abgeglichen %1$s</string>
     <string name="discovery_contacts_never">Noch nicht abgeglichen</string>
+    <string name="discovery_just_now">gerade eben</string>
     <string name="discovery_contacts_reading">Adressbuch wird gelesen …</string>
     <string name="discovery_contacts_hashing">Prüfsummen werden berechnet … %1$d von %2$d</string>
     <string name="discovery_contacts_asking">Mesh-Node wird gefragt …</string>
     <string name="discovery_contacts_none">Noch niemanden aus deinem Adressbuch gefunden.</string>
+    <string name="discovery_contacts_all_saved">Alle Gefundenen aus deinem Adressbuch sind schon in deinen Kontakten.</string>
     <string name="discovery_contacts_no_node">Kein Mesh-Node mit Verzeichnis verbunden.</string>
     <string name="discovery_contacts_no_answer">Der Mesh-Node hat nicht geantwortet – versuche es später noch einmal.</string>
     <string name="discovery_contacts_no_permission">Erlaube den Zugriff auf deine Kontakte, um sie zu finden.</string>

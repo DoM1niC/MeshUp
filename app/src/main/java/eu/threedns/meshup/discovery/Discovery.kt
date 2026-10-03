@@ -282,7 +282,7 @@ class Discovery(
     private data class Stored(val matches: List<DirectoryMatch>)
 
     private fun loadMatches(): List<DirectoryMatch> =
-        runCatching { json.decodeFromString<Stored>(matchesFile.readText()).matches }.getOrDefault(emptyList())
+        runCatching { json.decodeFromString(Stored.serializer(), matchesFile.readText()).matches }.getOrDefault(emptyList())
 
     /** Atomar: erst in eine temporäre Datei, dann umbenennen. */
     private fun saveMatches(list: List<DirectoryMatch>) {

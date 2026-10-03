@@ -141,10 +141,14 @@ object DiscoveryIds {
         }
     }
 
-    /** Wie viele Rechenwerke gleichzeitig: höchstens vier, einen Kern frei lassen, wenig Speicher → zwei. */
+    /**
+     * Wie viele Rechenwerke gleichzeitig: einen Kern frei lassen, höchstens vier – und zusammen
+     * höchstens ein Achtel des Heaps (je [MEMORY_KIB]), damit der Rest der App genug Luft hat.
+     */
     fun workerCount(cores: Int = Runtime.getRuntime().availableProcessors(), maxMemory: Long = Runtime.getRuntime().maxMemory()): Int {
         val byCores = (cores - 1).coerceIn(1, 4)
-        return if (maxMemory < 256L * 1024 * 1024) byCores.coerceAtMost(2) else byCores
+        val byMemory = (maxMemory / 8 / (MEMORY_KIB * 1024L)).toInt().coerceAtLeast(1)
+        return minOf(byCores, byMemory)
     }
 
     /** Prüfsummen für alle Eingaben, parallel; [onProgress] bekommt die Zahl der fertigen. */

@@ -99,7 +99,10 @@ class DiscoveryIdsTest {
         assertEquals(1, DiscoveryIds.workerCount(cores = 1, maxMemory = 512L shl 20))
         assertEquals(3, DiscoveryIds.workerCount(cores = 4, maxMemory = 512L shl 20))
         assertEquals(4, DiscoveryIds.workerCount(cores = 8, maxMemory = 512L shl 20))
-        assertEquals(2, DiscoveryIds.workerCount(cores = 8, maxMemory = 192L shl 20))
+        // Je Rechenwerk 8 MiB, zusammen höchstens ein Achtel des Heaps (192 MB beim 2-GB-Emulator → 3).
+        assertEquals(3, DiscoveryIds.workerCount(cores = 8, maxMemory = 192L shl 20))
+        assertEquals(2, DiscoveryIds.workerCount(cores = 8, maxMemory = 128L shl 20))
+        assertEquals(1, DiscoveryIds.workerCount(cores = 8, maxMemory = 32L shl 20))
     }
 }
 

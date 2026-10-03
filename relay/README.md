@@ -71,6 +71,9 @@ Kontaktanfrage schicken – die Gegenseite entscheidet wie bei jeder Anfrage von
 
 Die Kosten sind so gewählt, dass ein Handy die rund 500 Einträge eines Adressbuchs in wenigen
 Sekunden prüft (mehrere Kerne parallel), jede einzelne Prüfsumme aber Speicher und Zeit kostet.
+Gemessen im Emulator (4 Kerne, 2 GB, Release-Build, zweite App-Instanz läuft mit): 603 Kennungen
+in 5,5–6,3 s mit drei Rechenwerken; ART schafft dort ohne Debug-Modus rund 16 ms je Prüfsumme und
+Kern, Debug-Builds sind etwa dreimal langsamer.
 
 **Gespeichert** wird je Eintrag nur (siehe `src/directory.js`):
 

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.Phone
-import androidx.compose.material.icons.outlined.SimCard
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -204,7 +203,7 @@ private fun NodeSection(settings: AppSettings) {
             st.limited -> stringResource(R.string.discovery_node_limited) to MaterialTheme.colorScheme.error
             st.full -> stringResource(R.string.discovery_node_full) to MaterialTheme.colorScheme.error
             st.taken.isNotEmpty() -> st.taken.mapNotNull { labels[it] }.joinToString("\n") {
-                Strings.get(R.string.discovery_node_taken, it)
+                Strings.get(R.string.discovery_node_taken, it.unbroken())
             } to MaterialTheme.colorScheme.error
             st.registered.isNotEmpty() -> stringResource(R.string.discovery_node_registered, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(st.expires))) to MeshTheme.chat.online
             st.removed -> stringResource(R.string.discovery_node_removed) to variant
@@ -289,13 +288,7 @@ private fun PhoneDialog(current: String?, onDismiss: () -> Unit) {
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
                 )
-                if (remember { PhoneInfo.simReady(context) }) {
-                    TextButton(onClick = readSim) {
-                        Icon(Icons.Outlined.SimCard, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.discovery_phone_from_sim))
-                    }
-                }
+                if (remember { PhoneInfo.simReady(context) }) SimButton(readSim)
             }
         },
         confirmButton = {
@@ -427,7 +420,8 @@ internal fun syncText(sync: Discovery.Sync, lastSync: Long, found: Int): String 
     )
     else -> if (lastSync > 0) {
         val limited = (sync as? Discovery.Sync.Done)?.limited == true
-        stringResource(R.string.discovery_contacts_last_checked, relativeTime(lastSync)) + " · " +
+        val ago = if (System.currentTimeMillis() - lastSync < DateUtils.MINUTE_IN_MILLIS) stringResource(R.string.discovery_just_now) else relativeTime(lastSync)
+        stringResource(R.string.discovery_contacts_last_checked, ago) + " · " +
             pluralStringResource(R.plurals.discovery_contacts_found, found, found) +
             if (limited) "\n" + stringResource(R.string.discovery_contacts_limited) else ""
     } else {
