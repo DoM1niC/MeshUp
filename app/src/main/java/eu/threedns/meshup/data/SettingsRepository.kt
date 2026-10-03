@@ -177,15 +177,16 @@ data class AppSettings(
     val desktopKeepConnected: Boolean = true,
     /**
      * „Mehrgeräte (Vorschau)“: ein Konto auf mehreren Handys – Einrichtung „Mit bestehendem Konto verknüpfen“ und
-     * „Gerät hinzufügen“ für Handys. Ohne Zustellung je Gerät (Phase 3) ist ein Zweitgerät nur halb fertig, deshalb
-     * aus, außer in Debug-Builds; sonst im Entwickler-Bereich der Hilfe.
+     * „Gerät hinzufügen“ für Handys. Bis Kontakte, Profil und Einstellungen sich abgleichen (Phase 4), ist ein Zweitgerät
+     * nur halb fertig, deshalb aus, außer in Debug-Builds; sonst im Entwickler-Bereich der Hilfe.
      */
     val multiDevicePreview: Boolean = false,
     /** Entwickler-Bereich unter Hilfe sichtbar (in Debug-Builds immer). */
     val developerOptions: Boolean = false,
     /**
      * Zweitgerät: Push-Adresse des Hauptgeräts, wie sie beim Koppeln war. Sie steht in Profilen, die dieses Gerät an
-     * Kontakte schickt – sonst weckten sie das Zweitgerät statt des Hauptgeräts (Push je Gerät folgt mit Phase 3).
+     * Kontakte schickt (die übernehmen sie nur vom Hauptgerät), und weckt das Hauptgerät, bis es selbst eine neuere nennt.
+     * Die eigene Adresse dieses Geräts geht je Gerät in der Absender-Hülle mit (Push je Gerät, Phase 3).
      */
     val primaryPushEndpoint: String? = null,
 ) {

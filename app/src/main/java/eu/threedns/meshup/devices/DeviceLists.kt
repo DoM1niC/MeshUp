@@ -438,9 +438,8 @@ class DeviceLists(
     // ---------------------------------------------------------------- Von eigenen Geräten
 
     /**
-     * Inhalt von einem anderen eigenen Gerät (Umschlag, Absender gehört zum eigenen Konto). Phase 2 kennt nur die
-     * Geräteliste und die Abmeldung eines Zweitgeräts; den übrigen Abgleich (eigene Nachrichten, Lesestatus …) bringt
-     * Phase 3 hierher.
+     * Inhalt von einem anderen eigenen Gerät (Umschlag, Absender gehört zum eigenen Konto): hier die Geräteliste und die
+     * Abmeldung eines Zweitgeräts; den Abgleich eigener Nachrichten und die Brücke übernimmt data.OwnSync (Phase 3).
      */
     suspend fun onOwnDevicePayload(fromDevice: String, payload: Payload?) {
         when (payload) {
