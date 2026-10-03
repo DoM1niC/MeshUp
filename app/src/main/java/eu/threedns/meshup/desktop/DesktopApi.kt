@@ -39,8 +39,10 @@ import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.optionList
 import eu.threedns.meshup.data.shortIdOf
 import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.files.PreparationJobs
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.OrientedImages
+import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
@@ -980,15 +982,25 @@ internal class DesktopApi(
         val job = UUID.randomUUID().toString()
         scope.launch {
             var error: String? = null
+            // Uploads nicht gesendeter Teile: „Erneut senden“ braucht sie noch (weg nach 12 h bzw. beim nächsten Start).
+            val keep: MutableSet<File> = ConcurrentHashMap.newKeySet()
             try {
-                sendItems(chat, job, items, quality, request.str("replyTo"))
+                // Fotos allein sind gleich fertig; Videos, Originale und Dateien laufen unter dem Vordergrunddienst –
+                // hier oft aus dem Hintergrund, ob Android den Dienst dann zulässt, siehe MediaPreparation.
+                if (quality == MediaQuality.ORIGINAL || items.any { it.kind != "image" }) {
+                    repo.preparation.batch(PreparationProgress.Kind.MEDIA, chat, items.size) { batch ->
+                        sendItems(chat, job, items, quality, request.str("replyTo"), keep, batch)
+                    }
+                } else {
+                    sendItems(chat, job, items, quality, request.str("replyTo"), keep, null)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Senden vom Computer fehlgeschlagen", e)
                 error = e.message ?: Strings.get(R.string.desktop_error_send_failed)
             } finally {
-                items.forEach { it.file.parentFile?.deleteRecursively() }
+                items.filter { it.file !in keep }.forEach { it.file.parentFile?.deleteRecursively() }
                 lastProgress.remove(job)
                 broadcast(event("progress", "chat" to chat, "job" to job, "done" to true, "error" to error))
             }
@@ -996,40 +1008,73 @@ internal class DesktopApi(
         return obj("job" to job)
     }
 
-    private suspend fun sendItems(chat: String, job: String, items: List<Item>, quality: MediaQuality, replyTo: String?) {
+    private suspend fun sendItems(
+        chat: String,
+        job: String,
+        items: List<Item>,
+        quality: MediaQuality,
+        replyTo: String?,
+        keep: MutableSet<File>,
+        batch: PreparationJobs.Batch?,
+    ) {
         val visual = items.filter { it.kind == "image" || it.kind == "video" }
         val docs = items.filter { it !in visual }
         val albumId = if (visual.size > 1) UUID.randomUUID().toString() else null
         val start = System.currentTimeMillis()
         val total = items.size
+        val ordered = visual + docs
         var reply = replyTo
         var failed = 0
         var reason: String? = null
-        (visual + docs).forEachIndexed { index, item ->
-            val step = if (total > 1) Strings.get(R.string.album_progress, index + 1, total) else Strings.get(R.string.desktop_sending)
-            progress(chat, job, step, index.toFloat() / total)
-            val album = if (item in visual) albumId?.let { AlbumInfo(it, index) } else null
-            val time = album?.let { start + index }
-            val uri = Uri.fromFile(item.file)
-            val onProgress = { p: Float -> progress(chat, job, step, (index + p) / total) }
-            val id = try {
-                when {
-                    item.kind == "video" -> repo.sendVideo(chat, uri, quality, item.caption, reply, album, time) { label, p ->
-                        progress(chat, job, "$step · $label", (index + p) / total)
+        var next = 0
+        fun albumOf(item: Item, index: Int) = if (item in visual) albumId?.let { AlbumInfo(it, index) } else null
+        try {
+            ordered.forEachIndexed { index, item ->
+                next = index + 1
+                batch?.at(index)
+                val step = if (total > 1) Strings.get(R.string.album_progress, index + 1, total) else Strings.get(R.string.desktop_sending)
+                progress(chat, job, step, index.toFloat() / total)
+                val album = albumOf(item, index)
+                val time = album?.let { start + index }
+                val uri = Uri.fromFile(item.file)
+                val onProgress = { p: Float -> progress(chat, job, step, (index + p) / total) }
+                val messageId = UUID.randomUUID().toString()
+                val id = try {
+                    when {
+                        item.kind == "video" -> repo.sendVideo(chat, uri, quality, item.caption, reply, album, time, messageId = messageId) { label, p ->
+                            progress(chat, job, "$step · $label", (index + p) / total)
+                        }
+                        item.kind == "image" && quality != MediaQuality.ORIGINAL -> repo.sendImage(chat, uri, item.caption, reply, quality, album, time, messageId = messageId)
+                        else -> repo.sendFile(chat, uri, item.caption, reply, nameOverride = item.name, mimeOverride = item.mime, album = album, timestamp = time, messageId = messageId, onProgress = onProgress)
                     }
-                    item.kind == "image" && quality != MediaQuality.ORIGINAL -> repo.sendImage(chat, uri, item.caption, reply, quality, album, time)
-                    else -> repo.sendFile(chat, uri, item.caption, reply, nameOverride = item.name, mimeOverride = item.mime, album = album, timestamp = time, onProgress = onProgress)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    if (repo.canResend(messageId)) keep += item.file
+                    throw e
+                } catch (e: Exception) {
+                    // Wie in der App: ein gescheiterter Teil hält die übrigen nicht auf.
+                    Log.w(TAG, "Teil ${index + 1}/$total vom Computer nicht gesendet", e)
+                    reason = e.message
+                    null
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Wie in der App: ein gescheiterter Teil hält die übrigen nicht auf.
-                Log.w(TAG, "Teil ${index + 1}/$total vom Computer nicht gesendet", e)
-                reason = e.message
-                null
+                if (id == null) failed++ else reply = null
+                if (id == null && repo.canResend(messageId)) keep += item.file else item.file.parentFile?.deleteRecursively()
             }
-            if (id == null) failed++ else reply = null
-            item.file.parentFile?.deleteRecursively()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Abgebrochen („Abbrechen“ in der Benachrichtigung): Die übrigen Teile bleiben als „nicht gesendet“ an ihrem Platz.
+            withContext(kotlinx.coroutines.NonCancellable) {
+                ordered.withIndex().drop(next).forEach { (index, item) ->
+                    val kind = when {
+                        item.kind == "video" -> ChatRepository.PartKind.VIDEO
+                        item.kind == "image" && quality != MediaQuality.ORIGINAL -> ChatRepository.PartKind.IMAGE
+                        else -> ChatRepository.PartKind.FILE
+                    }
+                    val album = albumOf(item, index)
+                    runCatching {
+                        repo.keepUnsentPart(chat, Uri.fromFile(item.file), kind, quality, item.caption, null, album, album?.let { start + index }, item.name, item.mime)
+                    }.onSuccess { if (repo.canResend(it)) keep += item.file }
+                }
+            }
+            throw e
         }
         if (failed == total && total == 1) throw IllegalStateException(reason ?: Strings.get(R.string.desktop_error_send_failed))
         if (failed > 0) {
