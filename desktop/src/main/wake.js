@@ -8,7 +8,9 @@
  * „wake“, ohne Inhalt, den der Push-Server lesen könnte. Die Adresse kommt verschlüsselt im Hello.
  *
  * Sparsam: Der erste Weckruf geht sofort raus, weitere mit wachsenden Abständen, bis sich das Handy
- * wieder meldet (reset).
+ * wieder meldet (reset). Von selbst (Zeitgeber, Verbindungsverlust) nur so oft, wie GAPS_MS lang ist –
+ * hat das Handy den Computer etwa entfernt, wird es nicht ewig geweckt. Sitzt jemand am Computer
+ * (Fenster geholt, aufgewacht), geht es mit dem längsten Abstand weiter.
  */
 const GAPS_MS = Object.freeze([0, 60000, 2 * 60000, 5 * 60000, 10 * 60000, 30 * 60000]);
 const TIMEOUT_MS = 10000;
@@ -42,10 +44,12 @@ class PhoneWaker {
     this.last = null;
   }
 
-  /** Darf jetzt wieder geweckt werden? */
-  due() {
+  /** Darf jetzt wieder geweckt werden? user = jemand nutzt gerade den Computer. */
+  due(user = false) {
+    if (this.count === 0) return true;
+    if (!user && this.count >= GAPS_MS.length) return false;
     const gap = GAPS_MS[Math.min(this.count, GAPS_MS.length - 1)];
-    return this.count === 0 || this.now() - this.lastAt >= gap;
+    return this.now() - this.lastAt >= gap;
   }
 
   /** Das Handy hat sich gemeldet: Abstände von vorn. */
@@ -54,10 +58,13 @@ class PhoneWaker {
     this.last = null;
   }
 
-  /** Weckt, wenn es fällig ist. Liefert true/false (gesendet/fehlgeschlagen) oder null (nicht fällig, keine Adresse). */
-  async wake(endpoint) {
+  /**
+   * Weckt, wenn es fällig ist. Liefert true/false (gesendet/fehlgeschlagen) oder null (nicht fällig,
+   * keine Adresse). user: jemand nutzt gerade den Computer.
+   */
+  async wake(endpoint, { user = false } = {}) {
     const url = validEndpoint(endpoint);
-    if (!url || !this.fetch || !this.due()) return null;
+    if (!url || !this.fetch || !this.due(user)) return null;
     this.count++;
     this.lastAt = this.now();
     let ok = false;

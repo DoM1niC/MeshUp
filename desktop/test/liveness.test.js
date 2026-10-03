@@ -18,11 +18,13 @@ test('Lebenszeichen: Es zählt nur, was vom Handy kommt – eigene Pings halten 
   assert.equal(l.check(10000, 20000), null);
   now = 10000;
   assert.equal(l.check(10000, 20000), 'ping', 'nach 10 s ohne Senden: Ping');
+  l.pinged();
   l.sent(20);
   assert.equal(l.check(10000, 20000), null);
   now = 19999;
   assert.equal(l.check(10000, 20000), null);
   now = 20000;
+  l.pinged();
   l.sent(20);
   // Eigene Pings ändern nichts daran: 20 s ohne Antwort – plus 40 Byte bei 1000 B/s = 40 ms.
   assert.equal(l.check(10000, 20000), null);
@@ -30,6 +32,22 @@ test('Lebenszeichen: Es zählt nur, was vom Handy kommt – eigene Pings halten 
   assert.equal(l.check(10000, 20000), 'dead');
   l.received();
   assert.equal(l.check(10000, 20000), null, 'Antwort: wieder lebendig');
+});
+
+test('Lebenszeichen: Ping auch, wenn nur wir senden (Anruf) und vom Handy nichts kommt', () => {
+  let now = 0;
+  const l = new Liveness({ now: () => now });
+  // Wir schicken laufend Ton, das Handy schweigt.
+  for (now = 0; now < 10000; now += 20) l.sent(200);
+  assert.equal(l.check(10000, 20000), 'ping', 'nach 10 s ohne Empfang nachfragen');
+  l.pinged();
+  now += 20;
+  l.sent(200);
+  assert.equal(l.check(10000, 20000), null, 'nicht bei jedem Tick');
+  l.received();
+  now += 9000;
+  l.sent(200);
+  assert.equal(l.check(10000, 20000), null);
 });
 
 test('Lebenszeichen: große eigene Sendungen verlängern die Frist, Nachfrage verkürzt sie', () => {

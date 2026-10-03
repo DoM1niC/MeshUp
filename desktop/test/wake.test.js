@@ -60,6 +60,23 @@ test('Sparsam: wachsende Abstände, bis sich das Handy meldet', async () => {
   assert.equal(await waker.wake(url), true, 'nach dem Melden wieder sofort');
 });
 
+test('Von selbst nur begrenzt oft – sitzt jemand am Computer, alle 30 Minuten', async () => {
+  let now = 0;
+  const waker = new PhoneWaker({ now: () => now, fetch: async () => ({ status: 200 }) });
+  const url = 'https://push.example.org/up';
+  let automatic = 0;
+  for (let i = 0; i < 20; i++) {
+    if (await waker.wake(url)) automatic++;
+    now += 30 * 60000;
+  }
+  assert.equal(automatic, GAPS_MS.length, 'danach nicht mehr von selbst');
+  assert.equal(await waker.wake(url, { user: true }), true, 'Fenster geholt: doch wecken');
+  now += 60000;
+  assert.equal(await waker.wake(url, { user: true }), null, 'aber nicht öfter als alle 30 Minuten');
+  now += 30 * 60000;
+  assert.equal(await waker.wake(url, { user: true }), true);
+});
+
 test('Fehlschlag wird gemerkt, wirft aber nicht', async () => {
   const waker = new PhoneWaker({
     fetch: async () => {

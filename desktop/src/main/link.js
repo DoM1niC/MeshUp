@@ -137,9 +137,10 @@ function localAddresses(port) {
 /**
  * Lebenszeichen einer Verbindung, ohne Zeitgeber (die Uhr lässt sich für Tests ersetzen). Tot ist
  * die Verbindung, wenn vom Handy zu lange nichts kam – nicht, wenn wir selbst nichts gesendet haben.
- * Damit das Handy uns nicht für tot hält, senden wir spätestens nach pingMs selbst etwas (Ping; das
- * Handy antwortet mit Pong, auch ältere Apps). Große eigene Sendungen (Dateien ans Handy) verlängern
- * die Frist: Die Antwort steht dort in der Schlange hinter unseren Daten.
+ * Ein Ping (das Handy antwortet mit Pong, auch ältere Apps) geht raus, wenn wir pingMs lang nichts
+ * gesendet haben – damit das Handy uns nicht für tot hält – oder pingMs lang nichts bekommen haben,
+ * etwa während eines Anrufs, in dem nur wir Ton schicken. Große eigene Sendungen (Dateien ans Handy)
+ * verlängern die Frist: Die Antwort steht dort in der Schlange hinter unseren Daten.
  */
 class Liveness {
   /** @param {{now?: () => number, minRate?: number}} [options] */
@@ -149,6 +150,7 @@ class Liveness {
     const t = now();
     this.lastReceived = t;
     this.lastSent = t;
+    this.lastPing = t;
     this.sentSince = 0;
     this.probeUntil = 0;
   }
@@ -164,6 +166,11 @@ class Liveness {
   sent(bytes) {
     this.lastSent = this.now();
     this.sentSince += bytes;
+  }
+
+  /** Ein Ping ist raus. */
+  pinged() {
+    this.lastPing = this.now();
   }
 
   /** Jetzt eine Antwort verlangen: Kommt binnen ms nichts, gilt die Verbindung als tot. */
@@ -182,6 +189,7 @@ class Liveness {
     if (this.probeUntil && now >= this.probeUntil + backlog) return 'dead';
     if (now - this.lastReceived >= deadMs + backlog) return 'dead';
     if (now - this.lastSent >= pingMs) return 'ping';
+    if (now - this.lastReceived >= pingMs && now - this.lastPing >= pingMs) return 'ping';
     return null;
   }
 }
@@ -203,6 +211,8 @@ class Session extends EventEmitter {
     this.calls = 0;
     /** Funktionsstufe der App auf dem Handy (phonecompat.js); null = ältere App ohne Angabe. */
     this.api = null;
+    /** Hat das Handy die Stufe selbst gemeldet? Dann gilt sie – sonst ist sie erschlossen. */
+    this.apiReported = false;
     /** Version der App auf dem Handy, wenn sie sie meldet. */
     this.appVersion = null;
     /** Push-Adresse zum Wecken des Handys (wake.js), wenn es sie meldet. */
@@ -256,6 +266,11 @@ class Session extends EventEmitter {
   probe(ms = this.timing.probe) {
     if (this.closed) return;
     this.liveness.probe(ms);
+    this.ping();
+  }
+
+  ping() {
+    this.liveness.pinged();
     this.trySend({ t: 'ping' });
   }
 
@@ -270,7 +285,7 @@ class Session extends EventEmitter {
     const t = this.timing;
     const state = this.liveness.check(busy ? t.pingActive : t.pingIdle, busy ? t.deadActive : t.deadIdle);
     if (state === 'dead') this.close(linkError('SILENT', 'Das Handy antwortet nicht mehr'));
-    else if (state === 'ping') this.trySend({ t: 'ping' });
+    else if (state === 'ping') this.ping();
   }
 
   /**
@@ -315,10 +330,13 @@ class Session extends EventEmitter {
     return this.api;
   }
 
-  /** Das Handy kennt die Anfrage t nicht: Seine Stufe liegt darunter. */
+  /**
+   * Das Handy kennt die Anfrage t nicht: Seine Stufe liegt darunter. Eine selbst gemeldete Stufe bleibt –
+   * dann ging es um etwas innerhalb der Anfrage (z. B. eine neue Gruppenaktion).
+   */
   markOutdated(t) {
     const below = requiredLevel(t) - 1;
-    if (below < 1) return;
+    if (below < 1 || this.apiReported) return;
     const api = this.api == null ? below : Math.min(this.api, below);
     if (api === this.api) return;
     this.api = api;
@@ -346,6 +364,8 @@ class Session extends EventEmitter {
     if (m.t === 'ping') return this.trySend({ t: 'pong' });
     if (m.t === 'pong') return undefined;
     if (m.t === 'event') return this.emit('event', m);
+    // Das Handy hat diesen Computer abgemeldet (ab Stufe 4, sonst merkt er es erst beim nächsten Versuch).
+    if (m.t === 'unlinked') return this.emit('unlinked');
     if (typeof m.id === 'number' && this.pending.has(m.id)) {
       const p = this.pending.get(m.id);
       this.pending.delete(m.id);
@@ -416,7 +436,7 @@ function sendRejection(socket, cipher, reason) {
  * Lauscht auf Verbindungen vom Handy. Ereignisse: 'session' (neue Sitzung), 'paired'
  * (neues Handy gekoppelt), 'pairing' (neuer QR-Code), 'closed' (Sitzung beendet), 'rejected'
  * (Verbindung abgewiesen; bei einem Handy mit gültigem Handshake mit code 'REJECTED', reason und
- * phone {key, name}).
+ * phone {key, name}), 'unlinked' (das Handy hat diesen Computer abgemeldet).
  */
 class DesktopServer extends EventEmitter {
   /**
@@ -544,6 +564,7 @@ class DesktopServer extends EventEmitter {
     const session = new Session(socket, reader, ciphers, phoneKey, phoneName, { timing: this.timing });
     session.calls = Math.max(0, Math.floor(Number(hello.calls) || 0));
     session.api = levelOf(hello);
+    session.apiReported = Number.isInteger(hello.api) && hello.api >= 1;
     session.appVersion = typeof hello.appVersion === 'string' && hello.appVersion ? hello.appVersion.slice(0, 32) : null;
     session.push = typeof hello.push === 'string' ? hello.push.slice(0, 512) : null;
     const details = { push: session.push, appVersion: session.appVersion };
@@ -561,8 +582,13 @@ class DesktopServer extends EventEmitter {
       if (this.session === session) this.session = null;
       this.emit('closed', session, error);
     });
+    session.once('unlinked', () => {
+      if (this.store.phone?.key !== session.phoneKey) return;
+      this.unlink();
+      this.emit('unlinked', session);
+    });
     // Gleich ein Lebenszeichen: Das Handy weiß damit sofort, dass es angenommen ist.
-    session.trySend({ t: 'ping' });
+    session.ping();
     this.emit('session', session);
   }
 

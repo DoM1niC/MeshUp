@@ -338,20 +338,21 @@ function onUserActive() {
   if (session) {
     if (session.silentFor() > PROBE_AFTER_SILENCE_MS) session.probe();
   } else {
-    wakePhone();
+    wakePhone({ user: true });
   }
 }
 
 /** Weckt das Handy per Push, wenn es nach delay ms noch nicht verbunden ist (nur mit Push-Adresse). */
-function wakeSoon(delay) {
+function wakeSoon(delay, user = false) {
   clearTimeout(wakeTimer);
-  wakeTimer = setTimeout(wakePhone, delay);
+  wakeTimer = setTimeout(() => wakePhone({ user }), delay);
   wakeTimer.unref?.();
 }
 
-async function wakePhone() {
+/** user: jemand nutzt gerade den Computer – dann auch nach den automatischen Versuchen (wake.js). */
+async function wakePhone({ user = false } = {}) {
   if (!server || server.session || !store.phone?.push) return;
-  const sent = await waker.wake(store.phone.push);
+  const sent = await waker.wake(store.phone.push, { user });
   if (sent === null) return;
   console.log(sent ? 'Weckruf ans Handy gesendet' : 'Weckruf ans Handy fehlgeschlagen');
   pushState();
@@ -594,8 +595,9 @@ async function start() {
   // Nach dem Ruhezustand: Ist die Verbindung noch da? Sonst gleich wecken.
   powerMonitor.on('resume', () => {
     if (server.session) server.session.probe();
-    else wakeSoon(3000);
+    else wakeSoon(3000, true);
   });
+  server.on('unlinked', (session) => console.log(`${session.phoneName || 'Das Handy'} hat diesen Computer abgemeldet`));
   mdns = advertise({
     name: `MeshUp ${os.hostname().replace(/\.local$/, '')}`,
     port: server.port,
@@ -626,7 +628,7 @@ async function start() {
   });
   ipcMain.handle('wake-phone', async () => {
     waker.reset();
-    await wakePhone();
+    await wakePhone({ user: true });
     return state();
   });
   ipcMain.on('open-external', (_e, url) => openExternal(String(url)));

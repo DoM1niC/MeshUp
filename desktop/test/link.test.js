@@ -203,7 +203,7 @@ test('Ältere App: Stufe per Nachfrage, „Unbekannte Anfrage“ wird zu OUTDATE
 
   // Ab Stufe 4 mit Code; unbekannte Codes behalten den Text des Handys.
   const stage4 = (req) => {
-    if (req.t === 'neu') throw Object.assign(new Error('Unbekannte Anfrage'), { code: 'UNKNOWN_REQUEST' });
+    if (req.t === 'neu' || req.t === 'group') throw Object.assign(new Error('Unbekannte Anfrage'), { code: 'UNKNOWN_REQUEST' });
     throw Object.assign(new Error('Chat nicht gefunden'), { code: 'CHAT_NOT_FOUND' });
   };
   sessionPromise = once(server, 'session');
@@ -211,8 +211,28 @@ test('Ältere App: Stufe per Nachfrage, „Unbekannte Anfrage“ wird zu OUTDATE
   session = await sessionPromise;
   await assert.rejects(session.request('neu', {}), (e) => e.code === 'OUTDATED');
   assert.equal(session.api, 4, 'unbekannte Anfrage ohne Stufe ändert nichts');
+  await assert.rejects(session.request('group', { action: 'neueAktion' }), (e) => e.code === 'OUTDATED');
+  assert.equal(session.api, 4, 'selbst gemeldete Stufe bleibt (es ging um etwas innerhalb der Anfrage)');
   await assert.rejects(session.request('open', { chat: 'x' }), (e) => e.code === 'CHAT_NOT_FOUND' && e.message === 'Chat nicht gefunden');
   phone.close();
+});
+
+test('Meldet das Handy den Computer ab, vergisst er es', async (t) => {
+  const { server, store } = setup();
+  await server.start();
+  t.after(() => server.stop());
+  const first = server.pairing().uri;
+  const pairing = parsePairing(first);
+  const sessionPromise = once(server, 'session');
+  const phone = await connectPhone({ address: `127.0.0.1:${server.port}`, desktopKey: pairing.key, identity: KeyPair.generate(), secret: pairing.secret, features: { api: 4 } });
+  await sessionPromise;
+  const sessionUri = server.pairing().uri;
+  const unlinked = once(server, 'unlinked');
+  phone.send({ t: 'unlinked' });
+  await unlinked;
+  await phone.closed;
+  assert.equal(store.phone, null);
+  assert.notEqual(server.pairing().uri, sessionUri, 'neuer Code zum Koppeln');
 });
 
 test('Abmelden vergisst das Handy und erneuert den QR-Code', async (t) => {
