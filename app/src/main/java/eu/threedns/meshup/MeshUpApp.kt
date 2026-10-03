@@ -27,6 +27,9 @@ class MeshUpApp : Application() {
         val movedFrom = runCatching { AccountBackup.applyPending(this) }
             .onFailure { android.util.Log.e("MeshUp", "Konto-Import fehlgeschlagen", it) }
             .getOrNull()
+        // Mehrgeräte: Hauptgerät übertragen bzw. übernommen – die Identitätsdateien wechseln, bevor jemand sie liest.
+        runCatching { eu.threedns.meshup.devices.HandoverManager.applyIdentity(this) }
+            .onFailure { android.util.Log.e("MeshUp", "Rollenwechsel des Geräts fehlgeschlagen", it) }
         container = AppContainer(this)
         if (movedFrom != null) {
             container.appScope.launch { container.settings.rewriteProfilePaths(movedFrom, filesDir.absolutePath) }

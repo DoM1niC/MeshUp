@@ -279,6 +279,13 @@ class MeshEngine(
     var running = false
         private set
 
+    /**
+     * Mehrgeräte Phase 8: Dieses Gerät darf sich nicht mehr verbinden – es wurde als Hauptgerät ersetzt (ein anderes Gerät
+     * benutzt denselben Schlüssel) oder gibt die Rolle gerade ab und startet gleich neu. [start] tut dann nichts.
+     */
+    @Volatile
+    var blocked = false
+
     fun registerTransport(transport: Transport) {
         transports += transport
     }
@@ -287,7 +294,7 @@ class MeshEngine(
 
     @Synchronized
     fun start() {
-        if (running) return
+        if (running || blocked) return
         running = true
         Log.i(TAG, "Start, Kurz-ID $myShortId")
         applyTransportSettings()

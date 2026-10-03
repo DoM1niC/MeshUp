@@ -212,6 +212,12 @@ class AppContainer(val app: Application) {
      */
     val pairing = eu.threedns.meshup.devices.PairingManager(this)
 
+    /**
+     * Mehrgeräte Phase 8: Hauptgerät übertragen, übernehmen (aus dem Backup) und ersetzt werden – samt Rollenwechsel beim
+     * ersten Start danach.
+     */
+    val handover = eu.threedns.meshup.devices.HandoverManager(this)
+
     /** Mehrgeräte: geänderte eigene Geräteliste sofort an Kontakte, Gruppenmitglieder und eigene Geräte. */
     private val deviceListDistribution = eu.threedns.meshup.devices.DeviceListDistribution(deviceLists, db, outbox, { engineRef }, appScope)
 
@@ -285,16 +291,22 @@ class AppContainer(val app: Application) {
         identities.onIdentity = { engine.addIdentity(it) }
         repository.onSentWithoutPreview = latePreviews::add
         repository.onMessagesDeleted = { conv, ids -> appScope.launch { notifier.onMessagesDeleted(conv, ids) } }
-        runBlocking {
+        // Phase 8: neuere eigene Listen, die nicht dieses Gerät signiert hat (übertragen, übernommen, ersetzt).
+        deviceLists.ownListGuard = handover::guard
+        val handoverChanged = runBlocking {
             identities.load()
             // Geräte vor dem ersten Verbindungsaufbau zuordnen können; das Hello nennt die eigene Liste.
             deviceLists.load()
             deviceLists.ensureOwn()
             // Erster Start nach dem Koppeln: neue Liste mit diesem Gerät und die Konto-Einstellungen des Hauptgeräts.
             eu.threedns.meshup.devices.PairingArchive.applyPending(this@AppContainer, ownDeviceNotes)
+            // Erster Start nach einem Wechsel des Hauptgeräts bzw. dem Wiederherstellen eines Backups des Hauptgeräts.
+            runCatching { handover.applyAtStart() }.onFailure { Log.e("MeshUp", "Wechsel des Hauptgeräts nicht übernommen", it) }.getOrDefault(false)
         }
         engine.pairing = pairing
         deviceLists.onOwnListChanged = deviceListDistribution::publish
+        // Neue eigene Liste nach einem Wechsel des Hauptgeräts: gleich an Kontakte und die eigenen Geräte.
+        if (handoverChanged) deviceLists.own?.let { deviceListDistribution.publish(it, emptySet()) }
         // Neue Liste: verbundene Geräte unter ihrem Konto zeigen.
         deviceLists.onListsChanged = { engine.refreshAccounts() }
         if (!local.isPrimary) appScope.launch { runCatching { shareDevicePush() }.onFailure { Log.w("MeshUp", "Push-Adresse dieses Geräts", it) } }

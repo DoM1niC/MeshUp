@@ -44,6 +44,11 @@ class MeshService : LifecycleService() {
             }.isSuccess
             if (fallback) Log.w(TAG, "Vordergrunddienst ohne Medienwiedergabe: ${e.message}") else Log.e(TAG, "Vordergrunddienst nicht möglich", e)
         }
+        // Mehrgeräte: als Hauptgerät ersetzt – keine Verbindungen mehr, also auch kein Dienst.
+        if (container.engine.blocked) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!started) {
             started = true
             container.engine.start()

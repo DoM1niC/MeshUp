@@ -63,6 +63,10 @@ class OwnDeviceNotes(private val settings: SettingsRepository) {
     /** Entferntes Gerät vergessen. */
     suspend fun forget(key: String) = settings.updateOwnDevicesJson { text -> encode(decode(text) - key) }
 
+    /** Alle Angaben auf einmal umschreiben (Phase 8: nach einer Übertragung gehören Schlüssel zu anderen Handys). */
+    suspend fun transform(block: (Map<String, OwnDeviceNote>) -> Map<String, OwnDeviceNote>) =
+        settings.updateOwnDevicesJson { text -> encode(block(decode(text))) }
+
     private suspend fun update(key: String, block: (OwnDeviceNote) -> OwnDeviceNote) {
         settings.updateOwnDevicesJson { text ->
             val map = decode(text).toMutableMap()

@@ -629,6 +629,45 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         it[Keys.discoveryAsked] = true
     }
 
+    /**
+     * Mehrgeräte Phase 8: Was mit dem Hauptgerät wechselt und nicht in der Kopplung steckt – das Verzeichnis (eintragen
+     * darf nur das Hauptgerät; der Node vergisst Einträge ohne Erneuerung) und die Namen der eigenen Geräte.
+     */
+    fun handoverExtras(names: Map<String, String>): eu.threedns.meshup.devices.HandoverExtras {
+        val s = settings.value
+        return eu.threedns.meshup.devices.HandoverExtras(
+            discoverable = s.discoverable,
+            discoveryPhone = s.discoveryPhone,
+            discoveryEmail = s.discoveryEmail,
+            discoveryPhoneId = s.discoveryPhoneId,
+            discoveryEmailId = s.discoveryEmailId,
+            discoveryNodes = s.discoveryNodes,
+            names = names,
+        )
+    }
+
+    /**
+     * Dieses Gerät ist Hauptgerät geworden (Phase 8): Verzeichnis vom bisherigen übernehmen ([extras]; null = wie es ist),
+     * dessen Push-Adresse vergessen (Hauptgerät ist jetzt dieses) und eine neue Profilversion – so bekommen Kontakte die
+     * Push-Adresse dieses Geräts als die des Kontos.
+     */
+    suspend fun becamePrimary(extras: eu.threedns.meshup.devices.HandoverExtras?) = edit {
+        it.remove(Keys.primaryPush)
+        if (extras != null) {
+            it[Keys.discoverable] = extras.discoverable
+            setOrRemove(it, Keys.discoveryPhone, extras.discoveryPhone)
+            setOrRemove(it, Keys.discoveryPhoneId, extras.discoveryPhoneId.takeIf { extras.discoveryPhone != null })
+            setOrRemove(it, Keys.discoveryEmail, extras.discoveryEmail)
+            setOrRemove(it, Keys.discoveryEmailId, extras.discoveryEmailId.takeIf { extras.discoveryEmail != null })
+            it[Keys.discoveryNodes] = (it[Keys.discoveryNodes] ?: emptySet()) + extras.discoveryNodes
+            it[Keys.discoveryAsked] = true
+        }
+        bumpProfile(it)
+    }
+
+    /** Bisheriges Hauptgerät, jetzt Zweitgerät (Phase 8): Push-Adresse des neuen Hauptgeräts [push] (weckt es, wie beim Koppeln). */
+    suspend fun becameSecondary(push: String?) = edit { setOrRemove(it, Keys.primaryPush, push) }
+
     suspend fun setDiscoverable(v: Boolean) = edit { it[Keys.discoverable] = v }
     suspend fun setDiscoveryAsked() = edit { it[Keys.discoveryAsked] = true }
 

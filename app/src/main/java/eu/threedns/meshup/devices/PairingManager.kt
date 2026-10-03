@@ -189,6 +189,8 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
             FrameType.PAIR_DATA -> PairProtocol.parseData(body)?.let { (offset, bytes) -> PairEvent.Data(peerKey, offset, bytes) }
             else -> null
         } ?: return
+        // Phase 8: Übertragung des Hauptgeräts (eigene Nachrichtentypen; CANCEL, solange sie mit diesem Gerät läuft).
+        if (event is PairEvent.Message && c.handover.claims(peerKey, event.message)) return
         // Nachladen mit einem eigenen Gerät (Phase 5a) läuft neben einer Kopplung, getrennt nach Gerät.
         fetches[peerKey]?.let {
             it.deliver(event)
@@ -371,6 +373,12 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
             if (result is PairingPrimary.State.Done) {
                 c.ownDeviceNotes.setName(code.deviceKey, result.name)
                 Log.i(TAG, "Gerät ${result.name} gekoppelt (${if (result.confirmed) "bestätigt" else "ohne Bestätigung"})")
+                // Risiko R5: Ohne Backup des Hauptgeräts ließe sich die Liste nach seinem Verlust nicht mehr ändern – gleich
+                // sichern, wenn automatische Backups eingerichtet sind; sonst weist die Oberfläche darauf hin.
+                if (c.backups.settings.value.autoReady) {
+                    Log.i(TAG, "Backup des Hauptgeräts nach dem Koppeln")
+                    withContext(Dispatchers.Main) { c.backups.startAutomaticNow() }
+                }
             }
             return null
         }
