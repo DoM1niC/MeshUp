@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall */
+/* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall, pauseVideos */
 
 /*
  * Anrufe am Computer. Der Anruf läuft im CallManager des Handys (Signalisierung, Verbindung,
@@ -538,6 +538,8 @@ function onCallUpdate(call) {
     // Gerät gewechselt bzw. angenommen: hier groß, auf dem Handy nur die Leiste.
     CALL.expanded = !!call.here;
   }
+  // Klingelt es hier oder kommt der Anruf hierher, halten Videos mit Ton an (video.js).
+  if (call && call.phase !== 'ended' && CALL.expanded && (!prev || prev.id !== call.id || prev.here !== call.here)) pauseVideos();
   if (call?.here && CALL.screen?.stream) {
     // Ein Stand von vor callCamera kann noch unterwegs sein; beim Teilen zählt, was hier gesendet wird.
     call.cameraOn = false;

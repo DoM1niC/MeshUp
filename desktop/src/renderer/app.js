@@ -1,6 +1,6 @@
 'use strict';
 /* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall,
-   showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar, openSendMenu */
+   showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar, openSendMenu, videoBox, sweepVideos, pauseVideos */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -78,6 +78,10 @@ const ICONS = {
   star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
   schedule: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
+  volume: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+  fullscreen: 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z',
+  fullscreenExit: 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z',
+  replay: 'M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z',
 };
 
 const LOGO =
@@ -724,8 +728,27 @@ function metaEl(m, onImage = false) {
   return h('span', { class: `meta${onImage ? ' on-image' : ''}` }, star, edited + fmtTime.format(m.time), m.outgoing && !m.deleted ? tickIcon(m.status) : null);
 }
 
-function quoteEl(reply) {
-  return h('div', { class: 'quote' }, h('div', { class: 'q-name' }, reply.sender || ''), h('div', { class: 'q-text' }, reply.text || ''));
+/** Zitat; thumb (quoteThumb) zeigt rechts ein kleines Vorschaubild wie in der App. */
+function quoteEl(reply, thumb = null) {
+  const main = [h('div', { class: 'q-name' }, reply.sender || ''), h('div', { class: 'q-text' }, reply.text || '')];
+  if (!thumb) return h('div', { class: 'quote' }, main);
+  return h('div', { class: 'quote with-thumb' }, h('div', { class: 'q-main' }, main), thumb);
+}
+
+/** Vorschaubild für ein Zitat, wenn die zitierte Nachricht ein Foto oder Video ist (sonst null). */
+function quoteThumb(m) {
+  if (!m || m.deleted) return null;
+  const video = m.kind === KIND.FILE && isVideoFile(m);
+  if (!video && !(m.kind === KIND.IMAGE && m.image)) return null;
+  const img = h('img', { alt: '' });
+  const el = h('div', { class: `q-thumb${video ? ' video' : ''}` }, img, video ? icon('play') : null);
+  if (video && !m.file?.thumb) return el;
+  (video ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
+    .then((url) => {
+      img.src = url;
+    })
+    .catch(() => {});
+  return el;
 }
 
 function senderEl(m) {
@@ -886,6 +909,8 @@ async function voiceAudio(m) {
   a.playbackRate = S.voiceSpeed;
   S.audio = { id: m.id, el: a, ms: m.voice?.ms || 0 };
   a.onplay = () => {
+    // Nie zwei Tonquellen zugleich: Videos mit Ton halten an (video.js).
+    pauseVideos();
     syncAllVoice();
     startVoiceLoop();
   };
@@ -1080,26 +1105,9 @@ function fileEl(m) {
   );
 }
 
+/** Video in der Blase: Vorschaubild, Klick spielt dort ab (video.js). */
 function videoEl(m) {
-  const f = m.file || {};
-  const ratio = f.w > 0 && f.h > 0 ? Math.min(1.9, Math.max(0.6, f.w / f.h)) : 16 / 9;
-  const img = h('img', { alt: '' });
-  const pct = Math.round(phoneProgress(f) * 100);
-  const badge = f.complete ? icon('play') : f.wanted ? h('span', { class: 'pct' }, `${pct}%`) : icon('download');
-  const box = h(
-    'div',
-    {
-      class: 'image video',
-      style: { width: '330px', maxWidth: '100%', aspectRatio: String(ratio) },
-      title: f.complete ? t('play') : f.wanted ? t('phone_loading', { pct }) : t('download_to_phone'),
-      onclick: () => (f.complete ? openViewer(m.id) : f.wanted ? null : fetchToPhone(m)),
-    },
-    img,
-    h('div', { class: 'play-badge' }, badge),
-    h('div', { class: 'video-meta' }, icon('video'), h('span', {}, [f.ms ? duration(f.ms) : '', f.size ? bytes(f.size) : ''].filter(Boolean).join(' · '))),
-  );
-  if (f.thumb) loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }).then((url) => { img.src = url; }).catch(() => {});
-  return box;
+  return videoBox(m);
 }
 
 function locationEl(m) {
@@ -1208,7 +1216,10 @@ function bubbleEl(m, showSender) {
   if (m.forwarded && !m.deleted) bubble.append(h('div', { class: 'forwarded' }, icon('forward'), t('forwarded')));
   if (m.story && !m.deleted) bubble.append(quoteEl({ sender: t('status'), text: t('status_reply') }));
   if (m.reply && !m.deleted) {
-    const q = quoteEl(m.reply);
+    // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
+    const target = m.reply.id ? S.msgs.find((x) => x.id === m.reply.id) : null;
+    const thumb = quoteThumb(target);
+    const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target) } : m.reply, thumb);
     if (m.reply.id) {
       q.classList.add('clickable');
       q.title = t('jump_to_message');
@@ -1273,12 +1284,16 @@ function groupable(m) {
   return m && !m.system && m.kind !== KIND.CALL;
 }
 
-/** Album-Kachel: Foto oder Video, Klick öffnet die Vollbildansicht an dieser Stelle. */
+/**
+ * Album-Kachel: Foto oder Video, Klick öffnet die Vollbildansicht an dieser Stelle – Videos spielen
+ * dort gleich ab (fehlt eins noch auf dem Handy, lädt es es und die Ansicht wartet).
+ */
 function albumTile(m, more) {
   const img = h('img', { alt: '' });
   const video = m.kind === KIND.FILE;
-  const tile = h('div', { class: 'tile', 'data-mid': m.id, onclick: () => (video && !m.file?.complete ? fetchToPhone(m) : openViewer(m.id)) }, img);
+  const tile = h('div', { class: 'tile', 'data-mid': m.id, onclick: () => openViewer(m.id) }, img);
   if (video) tile.append(h('div', { class: 'play-badge small' }, m.file?.complete ? icon('play') : icon('download')));
+  if (video && m.file?.ms && !more) tile.append(h('span', { class: 'tile-dur' }, duration(m.file.ms)));
   if (more) tile.append(h('div', { class: 'more' }, `+${more}`));
   const p = video ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
   p?.then((url) => { img.src = url; }).catch(() => {});
@@ -1354,7 +1369,11 @@ function renderMessages(toBottom = false) {
   if (!box) return;
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const fromBottom = box.scrollHeight - box.scrollTop;
+  // Ein laufendes Video wird dabei nur umgehängt (videoBox) – den Fokus nimmt es mit (Leertaste).
+  const focused = document.activeElement;
   box.replaceChildren(...messageEls());
+  if (focused !== document.activeElement && focused?.isConnected && box.contains(focused)) focused.focus({ preventScroll: true });
+  sweepVideos();
   if (toBottom || nearBottom) box.scrollTop = box.scrollHeight;
   else box.scrollTop = box.scrollHeight - fromBottom;
   S.atBottom = toBottom || nearBottom;
@@ -1515,7 +1534,7 @@ function renderComposer() {
     top = h(
       'div',
       { class: 'reply-bar' },
-      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo) }),
+      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo) }, quoteThumb(S.replyTo)),
       h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
     );
   }
@@ -1571,6 +1590,7 @@ function replyText(m) {
   if (m.kind === KIND.VOICE && m.voice?.radio) return `📻 ${t('radio_message')}`;
   if (m.kind === KIND.VOICE) return `🎤 ${t('voice_message', { duration: duration(m.voice?.ms) })}`;
   if (m.kind === KIND.LOCATION) return `📍 ${t('location')}`;
+  if (m.kind === KIND.FILE && isVideoFile(m)) return `🎥 ${m.text || t('video')}`;
   if (m.kind === KIND.FILE) return `📎 ${m.file?.name || t('file')}`;
   return m.text || '';
 }

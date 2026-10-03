@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
-   renderStarredPanel, renderScheduledPanel */
+   renderStarredPanel, renderScheduledPanel, pauseVideos */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt bzw. Gruppe mit
@@ -671,6 +671,8 @@ async function photoStatus() {
 /** Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. */
 function openStoryViewer(authorKey) {
   closeFloating();
+  // Status mit Ton: ein Video im Chat hält an (video.js).
+  pauseVideos();
   const authors = (S.stories || []).filter((a) => a.stories.length);
   let ai = authors.findIndex((a) => a.key === authorKey);
   if (ai < 0) return;

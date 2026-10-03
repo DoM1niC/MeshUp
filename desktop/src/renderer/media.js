@@ -1,5 +1,6 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave */
+/* global api, S, h, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
+   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -279,6 +280,8 @@ function onTransfer(ev) {
     else S.downloads.set(key, ev.total > 0 ? ev.received / ev.total : 0);
     for (const el of document.querySelectorAll(`[data-dl="${CSS.escape(key)}"]`)) el.style.width = `${Math.round((S.downloads.get(key) || 0) * 100)}%`;
     for (const el of document.querySelectorAll(`[data-dl-wrap="${CSS.escape(key)}"]`)) el.hidden = !S.downloads.has(key);
+    // Ladekreis und Ladeanzeige der Videos (video.js).
+    videoTransfer(ev);
   }
 }
 
@@ -365,8 +368,13 @@ function galleryItems() {
   return S.msgs.filter((m) => !m.deleted && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime))));
 }
 
+/**
+ * Vollbild zum Durchblättern; Videos spielen darin mit derselben Leiste wie in der Blase (video.js) –
+ * kommt eins aus der Blase, läuft es an derselben Stelle weiter und beim Schließen dort weiter.
+ */
 function openViewer(messageId) {
   closeFloating();
+  document.querySelector('.viewer')?.closeViewer?.();
   document.querySelector('.viewer')?.remove();
   let list = galleryItems();
   let index = Math.max(0, list.findIndex((m) => m.id === messageId));
@@ -379,16 +387,26 @@ function openViewer(messageId) {
   const overlay = h('div', { class: 'viewer', onclick: (e) => { if (e.target === overlay || e.target === body) close(); } }, h('div', { class: 'v-head' }, info, tools), body, prev, next);
 
   function close() {
-    overlay.querySelector('video')?.pause();
+    leaveViewerVideo(true);
     overlay.remove();
     document.removeEventListener('keydown', onKey, true);
   }
+  overlay.closeViewer = close;
 
   function onKey(e) {
-    if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowLeft') go(-1);
-    else if (e.key === 'ArrowRight') go(1);
-    else return;
+    const onSeekBar = !!e.target.closest?.('.vp-seek');
+    // Escape verlässt erst das echte Vollbild eines Videos, dann die Ansicht.
+    if (e.key === 'Escape') {
+      if (!videoEscape()) close();
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && onSeekBar) {
+      return; // auf der Leiste spulen die Pfeile
+    } else if (e.key === 'ArrowLeft') {
+      go(-1);
+    } else if (e.key === 'ArrowRight') {
+      go(1);
+    } else if (!(e.key === ' ' && !e.target.closest?.('button') && toggleViewerVideo())) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
   }
@@ -406,7 +424,8 @@ function openViewer(messageId) {
   function show() {
     current = list[index];
     const m = current;
-    overlay.querySelector('video')?.pause();
+    // Weitergeblättert: ein Video von vorhin hält an (und geht zurück in seine Blase).
+    leaveViewerVideo(false);
     prev.hidden = index === 0;
     next.hidden = index === list.length - 1;
     info.replaceChildren(h('b', {}, senderOf(m)), h('span', {}, fmtTime.format(m.time)));
@@ -418,14 +437,7 @@ function openViewer(messageId) {
       body.replaceChildren(img);
       loadMedia(m.id, { message: m.id }).then((url) => { if (current === m) img.src = url; }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
     } else {
-      const wait = h('div', { class: 'v-msg' }, h('div', { class: 'spinner' }), h('span', {}, t('loading_video')), downloadBar({ message: m.id }));
-      body.replaceChildren(wait);
-      api.mediaFile({ message: m.id }, m.file?.name || 'video.mp4')
-        .then(({ url }) => {
-          if (current !== m) return;
-          body.replaceChildren(h('video', { src: url, controls: true, autoplay: true }));
-        })
-        .catch((err) => { if (current === m) body.replaceChildren(h('div', { class: 'v-msg' }, errorText(err))); });
+      body.replaceChildren(viewerVideo(m));
     }
   }
 

@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer,
-   renderMessages, openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned */
+   renderMessages, openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -184,7 +184,7 @@ async function infoDialog(m) {
       ),
     ),
   );
-  simpleDialog(t('message_info'), [h('div', { class: 'info-quote' }, quoteEl({ sender: t('you'), text: replyText(m) })), ...(rows.length ? rows : [h('p', {}, t('no_receipts'))])]);
+  simpleDialog(t('message_info'), [h('div', { class: 'info-quote' }, quoteEl({ sender: t('you'), text: replyText(m) }, quoteThumb(m))), ...(rows.length ? rows : [h('p', {}, t('no_receipts'))])]);
 }
 
 async function reactorsDialog(m) {
