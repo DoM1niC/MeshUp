@@ -74,7 +74,10 @@ class VoiceMediaSession(
         val earpiece: Boolean,
     )
 
-    /** [art]: Profilfoto bzw. Cover (Hintergrund des System-Players); [icon]: Foto, Cover oder Initialen. */
+    /**
+     * [art]: Profilfoto bzw. Cover (Hintergrund des System-Players); [icon]: Foto, Cover oder Initialen. [tagged]: false,
+     * solange die Tags einer Tondatei fehlen (sie lädt noch) – sind sie da, wird neu beschrieben.
+     */
     private class Info(
         val conversationId: String,
         val title: String,
@@ -82,6 +85,7 @@ class VoiceMediaSession(
         val album: String?,
         val art: Bitmap?,
         val icon: Bitmap?,
+        val tagged: Boolean = true,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -193,6 +197,9 @@ class VoiceMediaSession(
         if (newItem) {
             current = key
             describe(key, s)
+        } else if (info?.tagged == false && s.fileId?.let { tags.cached(it) } != null) {
+            // Die Tondatei ist inzwischen ganz da und gelesen: Titel, Interpret und Cover nachtragen.
+            describe(key, s)
         }
         if (newItem || s.earpiece != reportedEarpiece) {
             reportedEarpiece = s.earpiece
@@ -301,8 +308,9 @@ class VoiceMediaSession(
         val title = AudioFiles.title(read?.title, s.fileName)
         val from = chatName(m, conv)?.let { "${senderName(m, conv)} · $it" } ?: senderName(m, conv)
         val subtitle = listOfNotNull(AudioFiles.artist(read?.artist, read?.albumArtist), from).joinToString(" · ")
-        val art = read?.cover ?: m.mediaPath?.let { square(it) }
-        return Info(m.conversationId, title, subtitle, read?.album?.trim()?.takeIf { it.isNotEmpty() }, art, art ?: noteIcon())
+        // Ohne Cover die Note – auch als Bild des System-Players (aus dem kleinen Symbol würde es dort pixelig).
+        val art = read?.cover ?: m.mediaPath?.let { square(it) } ?: noteIcon()
+        return Info(m.conversationId, title, subtitle, read?.album?.trim()?.takeIf { it.isNotEmpty() }, art, art, tagged = read != null)
     }
 
     private suspend fun senderName(m: MessageEntity, conv: ConversationEntity?): String {
@@ -478,23 +486,31 @@ class VoiceMediaSession(
     private fun initials(name: String?, colorKey: String): Bitmap? {
         val text = initialsOf(name) ?: return null
         val (bg, fg) = InitialsLight[Math.floorMod(colorKey.hashCode(), InitialsLight.size)]
-        return glyph(text, bg.toArgb(), fg.toArgb(), if (text.length > 1) 0.38f else 0.46f)
-    }
-
-    /** Musik ohne Cover: Note auf der Markenfarbe, wie in der Blase. */
-    private fun noteIcon(): Bitmap = glyph("♪", BRAND_COLOR, android.graphics.Color.WHITE, 0.56f)
-
-    private fun glyph(text: String, background: Int, foreground: Int, scale: Float): Bitmap {
         val out = Bitmap.createBitmap(ART_SIZE, ART_SIZE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        canvas.drawColor(background)
+        canvas.drawColor(bg.toArgb())
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = foreground
-            textSize = ART_SIZE * scale
+            color = fg.toArgb()
+            textSize = ART_SIZE * if (text.length > 1) 0.38f else 0.46f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(text, ART_SIZE / 2f, ART_SIZE / 2f - (paint.descent() + paint.ascent()) / 2, paint)
+        return out
+    }
+
+    /** Musik ohne Cover: weiße Note (Material „music_note“) auf der Markenfarbe, scharf auch als großes Bild. */
+    private fun noteIcon(): Bitmap {
+        val size = NOTE_SIZE
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(BRAND_COLOR)
+        val path = androidx.core.graphics.PathParser.createPathFromPathData(NOTE_PATH)
+        // Pfad im 24er-Raster, mittig auf gut der Hälfte der Fläche.
+        val scale = size * 0.55f / 24f
+        canvas.translate((size - 24f * scale) / 2f, (size - 24f * scale) / 2f)
+        canvas.scale(scale, scale)
+        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE })
         return out
     }
 
@@ -508,6 +524,8 @@ class VoiceMediaSession(
         private const val SYNC_DELAY_MS = 300L
         private const val JUMP_MS = 700L
         private const val ART_SIZE = 256
+        private const val NOTE_SIZE = 512
+        private const val NOTE_PATH = "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"
         private const val BRAND_COLOR = 0xFF0078D4.toInt()
         private const val ACTIONS = SessionState.ACTION_PLAY or SessionState.ACTION_PAUSE or
             SessionState.ACTION_PLAY_PAUSE or SessionState.ACTION_SEEK_TO or SessionState.ACTION_STOP

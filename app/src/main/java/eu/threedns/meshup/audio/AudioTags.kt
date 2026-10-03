@@ -88,7 +88,7 @@ class AudioTagReader(private val transfers: FileTransfers) {
     /** Schon gelesen? */
     fun cached(fileId: String): AudioTags? = cache.get(fileId)
 
-    /** Tags der fertigen Datei – gemerkt oder jetzt gelesen; null, wenn sie sich nicht lesen lassen. */
+    /** Tags der fertigen Datei – gemerkt oder jetzt gelesen; null, wenn sie (noch) nicht ganz da ist oder sich nicht lesen lässt. */
     suspend fun read(fileId: String): AudioTags? {
         cache.get(fileId)?.let { return it }
         if (fileId in failed) return null
@@ -124,7 +124,8 @@ class AudioTagReader(private val transfers: FileTransfers) {
 
     private fun load(fileId: String): AudioTags? {
         val size = transfers.size(fileId)
-        if (size <= 0) return null
+        // Noch nicht ganz da: nichts lesen und nichts als „unlesbar“ merken – später noch einmal.
+        if (size <= 0 || !transfers.isComplete(fileId)) return null
         val r = MediaMetadataRetriever()
         return try {
             val chunks = transfers.chunkSize(fileId)

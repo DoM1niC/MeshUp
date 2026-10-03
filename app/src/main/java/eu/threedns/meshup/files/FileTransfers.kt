@@ -322,6 +322,9 @@ class FileTransfers(
 
     fun mime(fileId: String): String = loadBlocking(fileId)?.meta?.mime ?: "application/octet-stream"
 
+    /** Alle Blöcke da (oder eigene Datei)? */
+    fun isComplete(fileId: String): Boolean = loadBlocking(fileId)?.complete == true
+
     /** Der Player braucht diese Stelle: Blöcke ab hier haben Vorrang. */
     fun setPlayhead(fileId: String, position: Long) {
         val a = loadBlocking(fileId) ?: return

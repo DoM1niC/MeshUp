@@ -79,6 +79,7 @@ internal fun AudioSendDialog(uri: Uri, chatTitle: String, load: suspend (Uri) ->
                             val artist = AudioFiles.artist(p.tags?.artist, p.tags?.albumArtist)
                             Text(
                                 AudioFiles.title(p.tags?.title, p.name),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
