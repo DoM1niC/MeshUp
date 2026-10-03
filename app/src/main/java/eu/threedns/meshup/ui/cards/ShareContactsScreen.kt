@@ -98,6 +98,7 @@ import eu.threedns.meshup.cards.ContactCard
 import eu.threedns.meshup.cards.DeviceContact
 import eu.threedns.meshup.cards.DeviceContacts
 import eu.threedns.meshup.ui.chat.CardAvatar
+import eu.threedns.meshup.ui.chat.birthdayText
 import eu.threedns.meshup.ui.chat.rememberTexts
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -296,7 +297,8 @@ private fun filterContacts(all: List<DeviceContact>, query: String): List<Device
     }
 }
 
-private fun fold(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+private fun fold(s: String): String =
+    Normalizer.normalize(s.lowercase().replace("ß", "ss"), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
 
 private fun openAppSettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }
@@ -512,7 +514,7 @@ private fun ContactsPreview(cards: List<ContactCard>, onBack: () -> Unit, onSend
                                 FieldToggle(Icons.Filled.Business, it, stringResource(R.string.card_field_company), "org" !in set) { toggle(index, "org") }
                             }
                             c.urls.forEachIndexed { i, f -> FieldToggle(Icons.Filled.Link, f.value, Cards.urlLabel(f, texts), "u$i" !in set) { toggle(index, "u$i") } }
-                            c.birthday?.let { FieldToggle(Icons.Filled.Cake, it, stringResource(R.string.card_field_birthday), "bday" !in set) { toggle(index, "bday") } }
+                            c.birthday?.let { FieldToggle(Icons.Filled.Cake, birthdayText(it), stringResource(R.string.card_field_birthday), "bday" !in set) { toggle(index, "bday") } }
                         }
                     }
                 }

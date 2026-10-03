@@ -54,7 +54,9 @@ object DeviceContacts {
     suspend fun list(context: Context): List<DeviceContact> = withContext(Dispatchers.IO) {
         if (!canRead(context)) return@withContext emptyList()
         val resolver = context.contentResolver
-        val details = HashMap<Long, MutableList<String>>()
+        // Je Kontakt erst die Nummern, dann die E-Mail-Adressen (die erste steht unter dem Namen).
+        val phones = HashMap<Long, MutableList<String>>()
+        val emails = HashMap<Long, MutableList<String>>()
         runCatching {
             resolver.query(
                 ContactsContract.Data.CONTENT_URI,
@@ -65,10 +67,13 @@ object DeviceContacts {
             )?.use { c ->
                 while (c.moveToNext()) {
                     val value = c.getString(2)?.trim().orEmpty()
-                    if (value.isNotEmpty()) details.getOrPut(c.getLong(0)) { mutableListOf() } += value
+                    if (value.isEmpty()) continue
+                    val target = if (c.getString(1) == CommonDataKinds.Phone.CONTENT_ITEM_TYPE) phones else emails
+                    target.getOrPut(c.getLong(0)) { mutableListOf() } += value
                 }
             }
         }.onFailure { Log.w(TAG, "Nummern nicht lesbar", it) }
+        val details = (phones.keys + emails.keys).associateWith { phones[it].orEmpty() + emails[it].orEmpty() }
         runCatching {
             resolver.query(
                 ContactsContract.Contacts.CONTENT_URI,
@@ -158,6 +163,7 @@ object DeviceContacts {
      * diesen einen Eintrag – Name und die gewählte Nummer.
      */
     suspend fun picked(context: Context, uri: Uri): ContactCard? = withContext(Dispatchers.IO) {
+        Log.i(TAG, "Aus der Kontakte-App gewählt: $uri")
         runCatching {
             context.contentResolver.query(
                 uri,
@@ -166,7 +172,10 @@ object DeviceContacts {
                 null,
                 null,
             )?.use { c ->
-                if (!c.moveToFirst()) return@use null
+                if (!c.moveToFirst()) {
+                    Log.w(TAG, "Gewählter Kontakt: keine Zeile")
+                    return@use null
+                }
                 val number = c.getString(1)?.trim().orEmpty()
                 val name = c.getString(0)?.trim()?.ifEmpty { null } ?: number.ifEmpty { return@use null }
                 val type = c.getInt(2)

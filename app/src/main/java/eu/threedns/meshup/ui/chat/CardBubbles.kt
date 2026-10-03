@@ -326,7 +326,7 @@ private fun ContactBubble(row: MessageRow, contacts: List<ContactCard>, meta: Bo
             if (single) {
                 CardAvatar(first.photo, first.formattedName, 48.dp)
             } else {
-                StackedAvatars(contacts.take(3), 40.dp)
+                StackedAvatars(contacts.take(3), 40.dp, ring = if (row.message.outgoing) colors.bubbleOut else colors.bubbleIn)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -421,10 +421,9 @@ internal fun CardAvatar(photo: ByteArray?, name: String, size: Dp, modifier: Mod
     }
 }
 
-/** Mehrere Kontakte: Fotos bzw. Initialen überlappend, wie bei WhatsApp. */
+/** Mehrere Kontakte: Fotos bzw. Initialen überlappend, wie bei WhatsApp; [ring] = Farbe der Blase. */
 @Composable
-private fun StackedAvatars(contacts: List<ContactCard>, size: Dp) {
-    val ring = MeshTheme.chat.bubbleIn
+private fun StackedAvatars(contacts: List<ContactCard>, size: Dp, ring: Color) {
     val step = size * 0.45f
     Box(Modifier.width(size + step * (contacts.size - 1)).height(size)) {
         contacts.forEachIndexed { i, c ->
@@ -558,7 +557,8 @@ private fun ContactDetailsSheet(contacts: List<ContactCard>, source: CardSource,
     val container = LocalContainer.current
     val texts = rememberTexts()
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    // Inhaltsfarbe ausdrücklich: Im Farbschema der App gleicht surfaceContainer surfaceVariant (sonst grauer Text).
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
         LazyColumn(Modifier.navigationBarsPadding()) {
             if (contacts.size > 1) {
                 item {
@@ -673,7 +673,7 @@ private fun ContactDetails(c: ContactCard, texts: TextSource, onChat: () -> Unit
 
 /** „1990-01-31“ → „31. Januar 1990“, ohne Jahr „--01-31“ → „31. Januar“. */
 @Composable
-private fun birthdayText(raw: String): String {
+internal fun birthdayText(raw: String): String {
     val locale = LocalConfiguration.current.locales[0]
     return remember(raw, locale) {
         runCatching {
@@ -729,7 +729,7 @@ internal fun EventDetailsSheet(event: CalendarEvent, source: CardSource?, onDism
     fun add() {
         if (!addToCalendar(context, event)) noCalendar = true
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(
             Modifier
                 .navigationBarsPadding()
