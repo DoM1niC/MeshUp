@@ -138,8 +138,9 @@ internal fun AudioFileContent(row: MessageRow, file: FileStatus, transfer: Trans
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            val openWith = actions.onFileOpenWith
             when {
-                broken -> AudioButton(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.music_open_with), accent, onClick = actions.onFileOpenWith)
+                broken && openWith != null -> AudioButton(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.music_open_with), accent, onClick = openWith)
                 complete -> AudioButton(
                     if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     stringResource(if (playing) R.string.chat_pause else R.string.chat_play),
@@ -202,8 +203,8 @@ internal fun AudioFileContent(row: MessageRow, file: FileStatus, transfer: Trans
             if (downloading) {
                 SmallAction(Icons.Filled.Close, stringResource(R.string.chat_download_pause), meta, actions.onFileToggle)
             } else if (complete) {
-                SmallAction(Icons.Outlined.SaveAlt, stringResource(R.string.chat_save), meta, actions.onFileSave)
-                SmallAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.music_open_with), meta, actions.onFileOpenWith)
+                actions.onFileSave?.let { SmallAction(Icons.Outlined.SaveAlt, stringResource(R.string.chat_save), meta, it) }
+                actions.onFileOpenWith?.let { SmallAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.music_open_with), meta, it) }
             }
             if (m.text.isNullOrBlank()) {
                 Spacer(Modifier.width(4.dp))

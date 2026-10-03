@@ -303,9 +303,9 @@ data class BubbleActions(
     val onFileOpen: () -> Unit = {},
     /** Download starten bzw. anhalten. */
     val onFileToggle: () -> Unit = {},
-    /** Tondatei: in „Musik“ speichern bzw. mit einer anderen App öffnen (AudioBubble.kt). */
-    val onFileSave: () -> Unit = {},
-    val onFileOpenWith: () -> Unit = {},
+    /** Tondatei: in „Musik“ speichern bzw. mit einer anderen App öffnen (AudioBubble.kt); null = keine Knöpfe. */
+    val onFileSave: (() -> Unit)? = null,
+    val onFileOpenWith: (() -> Unit)? = null,
     /** Linkvorschau antippen. */
     val onLink: (String) -> Unit = {},
     /** Standort antippen (Karte öffnen). */

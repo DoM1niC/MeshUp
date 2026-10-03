@@ -246,16 +246,27 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                                 onImage = { if (m.mediaPath != null) nav.open(MediaViewer(conversationId, m.id)) },
                                 onQuote = {},
                                 onTogglePlay = {
-                                    m.mediaPath?.let { path ->
-                                        // Hier nur diese eine – nicht wie im Chat danach die nächste.
-                                        container.voicePlayer.onCompleted = null
-                                        container.voicePlayer.toggle(m.id, path, m.mediaDuration)
+                                    val audioFile = m.fileId?.takeIf { m.kind == MessageKind.FILE }
+                                    if (audioFile != null) {
+                                        // Tondatei (Audio-Blase): über den Musik-Player.
+                                        container.musicPlayer.toggle(m.id, audioFile, files.firstOrNull { it.fileId == audioFile }?.name, m.mediaDuration)
+                                    } else {
+                                        m.mediaPath?.let { path ->
+                                            // Hier nur diese eine – nicht wie im Chat danach die nächste.
+                                            container.voicePlayer.onCompleted = null
+                                            container.voicePlayer.toggle(m.id, path, m.mediaDuration)
+                                        }
                                     }
                                 },
                                 onSeek = { fraction ->
-                                    m.mediaPath?.let { path -> container.voicePlayer.seek(m.id, fraction, path, m.mediaDuration) }
+                                    val audioFile = m.fileId?.takeIf { m.kind == MessageKind.FILE }
+                                    if (audioFile != null) {
+                                        container.musicPlayer.seek(m.id, audioFile, files.firstOrNull { it.fileId == audioFile }?.name, fraction, m.mediaDuration)
+                                    } else {
+                                        m.mediaPath?.let { path -> container.voicePlayer.seek(m.id, fraction, path, m.mediaDuration) }
+                                    }
                                 },
-                                onSpeed = { container.voicePlayer.cycleSpeed() },
+                                onSpeed = { if (m.kind == MessageKind.FILE) container.musicPlayer.cycleSpeed() else container.voicePlayer.cycleSpeed() },
                                 onFailed = {},
                                 onCallBack = {},
                                 onFileOpen = {
