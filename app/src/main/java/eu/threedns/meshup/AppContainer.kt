@@ -537,20 +537,25 @@ class MeshController(private val c: AppContainer) {
     /**
      * Ein Computer hat sich verbunden: Im Hintergrund wach bleiben, solange er verbunden ist. Kam die Verbindung
      * ohne Weckruf zustande (Netzwechsel, Prüfung im Schlaf), verweigert Android den Dienst aus dem Hintergrund –
-     * dann startet ihn ein exakter Wecker ([onWakeAlarm]); bis dahin läuft die Engine.
+     * dann startet ihn ein exakter Wecker ([onWakeAlarm]).
      */
     fun onDesktopConnected() {
         if (foreground || !sleepsInBackground) return
         holdForDesktop()
     }
 
-    /** Dienst für einen Computer – aus dem Hintergrund notfalls über einen exakten Wecker, bis dahin nur die Engine. */
+    /**
+     * Dienst für einen Computer – aus dem Hintergrund notfalls über einen exakten Wecker. Geht beides nicht, kappt
+     * Android die Verbindung nach Sekunden (Hintergrund ohne Dienst); der Computer merkt das und weckt das Handy
+     * per Push, dann darf der Dienst starten. Nur die Engine zu starten brächte nichts – und hielte die Prüfung im
+     * Schlaf an, die nur bei schlafender Engine nachsieht.
+     */
     private fun holdForDesktop() {
-        if (!MeshService.start(c.app)) {
-            if (WakeAlarm.schedule(c.app)) Log.i(TAG, "Dienst für den Computer aus dem Hintergrund verweigert – starte ihn über einen exakten Wecker")
-            c.engine.start()
+        when {
+            MeshService.start(c.app) -> stayAwake(0)
+            WakeAlarm.schedule(c.app) -> Log.i(TAG, "Dienst für den Computer aus dem Hintergrund verweigert – starte ihn über einen exakten Wecker")
+            else -> Log.i(TAG, "Dienst für den Computer aus dem Hintergrund verweigert – er weckt das Handy per Push, sobald die Verbindung abreißt")
         }
-        stayAwake(0)
     }
 
     fun onBoot() {
@@ -619,8 +624,8 @@ class MeshController(private val c: AppContainer) {
     fun onWakeAlarm() {
         val s = c.settings.settings.value
         if (!s.onboarded || foreground) return
-        // Verbundener Computer: den Dienst nachholen – auch ohne „Im Hintergrund erreichbar“ und bei laufender Engine.
-        val desktop = c.desktop.connected.value.isNotEmpty() && sleepsInBackground
+        // Computer verbunden bzw. eben gefunden: den Dienst nachholen – auch ohne „Im Hintergrund erreichbar“ und bei laufender Engine.
+        val desktop = sleepsInBackground && c.desktop.keepAwake()
         if (!desktop && (!s.runInBackground || !asleep)) return
         if (!MeshService.start(c.app)) c.engine.start()
         stayAwake(0)

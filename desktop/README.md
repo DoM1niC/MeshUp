@@ -423,10 +423,12 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   „Verbunden“, „Verbindet …“ bzw. „Nicht erreichbar seit 14:52“. „Zuletzt“ ist das letzte Lebenszeichen
   des Computers (gespeichert beim Verbinden, alle 5 Minuten und beim Trennen).
 - **Zurück im Netz ohne Weckruf** (Handy): Wechselt das WLAN, versucht es die laufende App sofort.
-  Schläft sie im Push-Modus und hat Android sie eingefroren, sieht die Prüfung im Schlaf (etwa alle
+  Schläft sie im Push-Modus, friert Android sie nach etwa einer Minute ein; dann kommt der
+  Netzwechsel-Rückruf nicht an (im Emulator gemessen). Darum sieht die Prüfung im Schlaf (etwa alle
   15 Minuten, siehe `BackgroundWake.kt`) 10 s lang nach. Steht die Verbindung, startet der Dienst – aus
-  dem Hintergrund über einen exakten Wecker („Wecker und Erinnerungen“); ohne den läuft die App, bis
-  Android sie einfriert, dann weckt der Computer sie per Push, weil sie verstummt.
+  dem Hintergrund über einen exakten Wecker („Wecker und Erinnerungen“). Ohne den kappt Android die
+  Verbindung nach Sekunden (Hintergrund ohne Dienst); der Computer merkt das und weckt das Handy per
+  Push, dann darf der Dienst starten.
 - **Weckruf** (`src/main/wake.js`): Mit „Push statt Dauer-Dienst“ meldet das Handy im Hello seine
   Push-Adresse (`push`). Ist es nicht verbunden, schickt der Computer einen Weckruf wie die App an
   Kontakte – kurz nach dem Start und nach einem Verlust, nach dem Ruhezustand, beim Holen des
