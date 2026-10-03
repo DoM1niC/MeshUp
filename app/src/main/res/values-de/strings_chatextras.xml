@@ -13,4 +13,26 @@
     <string name="star_none">Keine</string>
     <!-- „Anna ▸ Freunde“: Absender ▸ Chat -->
     <string name="star_route">%1$s ▸ %2$s</string>
+
+    <!-- Angepinnte Nachrichten (für alle im Chat) -->
+    <string name="pin_action">Anpinnen</string>
+    <string name="pin_unpin">Lösen</string>
+    <string name="pin_dialog_title">Wie lange anpinnen?</string>
+    <string name="pin_dialog_text">Alle im Chat sehen die Nachricht oben. Du kannst sie jederzeit wieder lösen.</string>
+    <string name="pin_bar_label">Angepinnte Nachricht</string>
+    <string name="pin_bar_count">Angepinnte Nachricht %1$d von %2$d</string>
+    <string name="pin_bar_more">Optionen zur angepinnten Nachricht</string>
+    <string name="pin_go_to">Zur Nachricht</string>
+    <string name="pin_until">Angepinnt bis %1$s</string>
+    <string name="pin_sys_you">Du hast eine Nachricht angepinnt.</string>
+    <string name="pin_sys_other">%1$s hat eine Nachricht angepinnt.</string>
+    <string name="pin_failed">Diese Nachricht lässt sich hier nicht anpinnen.</string>
+    <string name="pin_policy_title">Nachrichten anpinnen</string>
+    <string name="pin_policy_all">Alle Mitglieder</string>
+    <string name="pin_policy_admins">Nur Admins</string>
+    <string name="pin_policy_text">Wer darf in dieser Gruppe Nachrichten anpinnen? Admins dürfen es immer.</string>
+    <string name="pin_policy_sys_admins_you">Du hast festgelegt, dass nur Admins Nachrichten anpinnen dürfen.</string>
+    <string name="pin_policy_sys_all_you">Du hast festgelegt, dass alle Mitglieder Nachrichten anpinnen dürfen.</string>
+    <string name="pin_policy_sys_admins_other">%1$s hat festgelegt, dass nur Admins Nachrichten anpinnen dürfen.</string>
+    <string name="pin_policy_sys_all_other">%1$s hat festgelegt, dass alle Mitglieder Nachrichten anpinnen dürfen.</string>
 </resources>

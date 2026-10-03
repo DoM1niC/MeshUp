@@ -76,6 +76,7 @@ class ChatRepository(
     private val envelopes = db.envelopes()
     private val reactions = db.reactions()
     private val polls = db.polls()
+    private val pins = db.pins()
 
     /** Rechnet fehlende oder alte Wellenformen von Sprachnachrichten aus der Tondatei nach. */
     val voiceWaves = eu.threedns.meshup.audio.VoiceWaveforms(messages)
@@ -806,6 +807,60 @@ class ChatRepository(
         if (targets.isNotEmpty()) messages.setStarred(targets, if (starred) System.currentTimeMillis() else 0)
     }
 
+    // ---------------------------------------------------------------- Angepinnte Nachrichten
+
+    /** Angepinnte Nachrichten eines Chats, neueste zuerst (abgelaufene blendet die Oberfläche aus). */
+    fun pinned(conversationId: String): Flow<List<eu.threedns.meshup.data.db.PinnedRow>> = pins.observe(conversationId)
+
+    /** Darf ich in diesem Chat anpinnen bzw. lösen? (siehe [Pins.mayPin]) */
+    suspend fun mayPin(conversationId: String): Boolean {
+        val conv = conversations.get(conversationId) ?: return false
+        if (conv.type != ConversationType.GROUP) return conv.peerKey?.let { contacts.get(it)?.blocked } != true
+        if (!conv.active) return false
+        val me = groups.members(conv.id).firstOrNull { it.memberKey == selfOf(conv) } ?: return false
+        return Pins.mayPin(group = true, member = true, admin = me.admin, adminsOnly = conv.pinAdminsOnly)
+    }
+
+    /**
+     * Nachricht für alle im Chat anpinnen ([durationMs] aus [Pins.DURATIONS]) bzw. lösen (0). Beim
+     * vierten Pin fällt der älteste weg – die anderen tun beim Empfang dasselbe. false = nicht erlaubt.
+     */
+    suspend fun setPinned(messageId: String, durationMs: Long): Boolean {
+        val m = messages.get(messageId) ?: return false
+        if (durationMs > 0 && (durationMs > Pins.MAX_DURATION_MS || !Pins.canPin(m))) return false
+        val conv = conversations.get(m.conversationId) ?: return false
+        if (!mayPin(conv.id)) return false
+        val now = System.currentTimeMillis()
+        val me = selfOf(conv)
+        val existing = pins.get(m.id)
+        if (durationMs <= 0 && (existing == null || existing.until <= now)) return true
+        val at = maxOf(now, (existing?.changedAt ?: 0) + 1)
+        db.withWriteTransaction {
+            if (durationMs > 0) {
+                Pins.displaced(pins.active(conv.id, now), m.id).forEach { pins.upsert(it.copy(until = 0, changedAt = at)) }
+                pins.upsert(eu.threedns.meshup.data.db.PinEntity(m.id, conv.id, me, now, now + durationMs, at))
+            } else {
+                pins.upsert(existing!!.copy(byKey = me, until = 0, changedAt = at))
+            }
+        }
+        if (durationMs > 0) addSystemMessage(conv.id, Pins.pinnedText(null), me, refersTo = m.id)
+        val sender = senderOf(conv) ?: return true
+        // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — die anderen kennen nur die ID.
+        val payload = Payload.Pin(m.id.substringBefore('~'), durationMs.coerceAtLeast(0), conv.id.takeIf { conv.type == ConversationType.GROUP }, at)
+        val ids = recipientsOf(conv).map { outbox.seal(it, payload, sender = sender) }
+        outbox.announce(ids)
+        return true
+    }
+
+    /** Gruppen: ob nur Admins anpinnen dürfen. Ändern dürfen das nur Admins; alle sehen einen Hinweis. */
+    suspend fun setPinAdminsOnly(groupId: String, adminsOnly: Boolean) {
+        val conv = conversations.get(groupId) ?: return
+        if (conv.type != ConversationType.GROUP || !conv.active || conv.pinAdminsOnly == adminsOnly || !isAdmin(groupId)) return
+        conversations.upsert(conv.copy(pinAdminsOnly = adminsOnly, groupVersion = nextVersion(conv)))
+        addSystemMessage(groupId, Pins.policyText(null, adminsOnly))
+        broadcastGroup(groupId)
+    }
+
     // ---------------------------------------------------------------- Selbstlöschende Nachrichten & Favoriten
 
     suspend fun setDisappearing(conversationId: String, ms: Long) {
@@ -857,6 +912,7 @@ class ChatRepository(
         reactions.deleteForMessages(ids)
         polls.deleteVotesForMessages(ids)
         polls.deleteForMessages(ids)
+        pins.deleteForMessages(ids)
         envelopes.deleteOwnForMessages(ids)
         receipts.deleteForMessages(ids)
         messages.delete(ids)
@@ -939,6 +995,7 @@ class ChatRepository(
         reactions.deleteForConversation(conversationId)
         polls.deleteVotesForConversation(conversationId)
         polls.deleteForConversation(conversationId)
+        pins.deleteForConversation(conversationId)
         val files = messages.fileIds(conversationId)
         messages.deleteConversation(conversationId)
         deleteUnreferencedFiles(files)
@@ -1027,7 +1084,8 @@ class ChatRepository(
         return inserted
     }
 
-    suspend fun addSystemMessage(conversationId: String, text: String, senderKey: String = "") {
+    /** Hinweis im Verlauf; [refersTo] = Nachricht, zu der ein Antippen springt (z. B. „… hat angepinnt“). */
+    suspend fun addSystemMessage(conversationId: String, text: String, senderKey: String = "", refersTo: String? = null) {
         val now = System.currentTimeMillis()
         val m = MessageEntity(
             id = UUID.randomUUID().toString(),
@@ -1036,6 +1094,7 @@ class ChatRepository(
             outgoing = false,
             kind = MessageKind.SYSTEM,
             text = text,
+            replyToId = refersTo,
             timestamp = now,
             sentAt = now,
             status = MessageStatus.READ,
@@ -1302,6 +1361,7 @@ class ChatRepository(
             banned = bans.map { GroupMember(it.memberKey.hexToBytes(), it.name) },
             avatarHash = conv.avatarHash?.hexToBytes(),
             bannerHash = conv.bannerHash?.hexToBytes(),
+            pinAdminsOnly = conv.pinAdminsOnly,
         )
         val adminKeys = members.filter { it.admin }.map { it.memberKey }.toSet()
         val avatarBytes = media.read(conv.avatarPath)

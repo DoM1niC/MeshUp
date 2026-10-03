@@ -69,6 +69,8 @@ data class ConversationEntity(
     val avatarHash: String? = null,
     val bannerPath: String? = null,
     val bannerHash: String? = null,
+    /** Gruppen: Nachrichten anpinnen dürfen nur Admins (sonst alle Mitglieder, der Standard). */
+    @ColumnInfo(defaultValue = "0") val pinAdminsOnly: Boolean = false,
 )
 
 @Entity(tableName = "group_members", primaryKeys = ["groupId", "memberKey"])
@@ -179,6 +181,25 @@ data class MessageEntity(
     @ColumnInfo(defaultValue = "0") val albumIndex: Int = 0,
     /** Markiert (Stern, nur auf diesem Gerät): seit wann; 0 = nicht markiert. */
     @ColumnInfo(defaultValue = "0") val starredAt: Long = 0,
+)
+
+/**
+ * Angepinnte Nachricht – gilt für alle im Chat, höchstens drei zugleich. Gelöste bleiben mit
+ * [until] = 0 stehen: [changedAt] ordnet Änderungen, damit eine verspätete ältere die neuere nicht
+ * überholt. Die Nachricht selbst muss (noch) nicht da sein – kommt sie später, erscheint sie oben.
+ */
+@Entity(tableName = "pins", indices = [Index("conversationId")])
+data class PinEntity(
+    @PrimaryKey val messageId: String,
+    val conversationId: String,
+    /** Wer angepinnt bzw. zuletzt gelöst hat. */
+    val byKey: String,
+    /** Lokale Zeit des Anpinnens – danach ordnet die Leiste (neueste zuerst). */
+    val pinnedAt: Long,
+    /** Lokales Ende; 0 = gelöst. */
+    val until: Long,
+    /** Uhr dessen, der zuletzt etwas geändert hat. */
+    val changedAt: Long,
 )
 
 /** Reaktion (Emoji) einer Person auf eine Nachricht — höchstens eine je Person und Nachricht. */

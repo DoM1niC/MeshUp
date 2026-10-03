@@ -66,6 +66,17 @@ data class StarredRow(
     val fileMime: String?,
 )
 
+/** Angepinnte Nachricht für die Leiste oben im Chat: mit Absender und (bei Dateien) Name und Typ. */
+data class PinnedRow(
+    @Embedded val message: MessageEntity,
+    val pinnedAt: Long,
+    val pinUntil: Long,
+    val pinnedBy: String,
+    val senderName: String?,
+    val fileName: String?,
+    val fileMime: String?,
+)
+
 @Dao
 interface ContactDao {
     @Query("SELECT * FROM contacts WHERE `key` = :key")
@@ -534,6 +545,44 @@ interface PollDao {
 
     @Query("DELETE FROM poll_votes WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
     suspend fun deleteVotesForConversation(conversationId: String)
+}
+
+@Dao
+interface PinDao {
+    @Query("SELECT * FROM pins WHERE messageId = :messageId")
+    suspend fun get(messageId: String): PinEntity?
+
+    @Upsert
+    suspend fun upsert(pin: PinEntity)
+
+    /** Laufende Pins eines Chats (auch zu Nachrichten, die noch fehlen), neueste zuerst. */
+    @Query("SELECT * FROM pins WHERE conversationId = :conversationId AND until > :now ORDER BY pinnedAt DESC")
+    suspend fun active(conversationId: String, now: Long): List<PinEntity>
+
+    /**
+     * Angepinnte Nachrichten eines Chats für die Leiste, neueste zuerst. Abgelaufene filtert die
+     * Oberfläche nach der Uhr; die Nachricht muss in genau diesem Chat liegen.
+     */
+    @Query(
+        """
+        SELECT m.*, p.pinnedAt AS pinnedAt, p.until AS pinUntil, p.byKey AS pinnedBy,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName, f.name AS fileName, f.mime AS fileMime
+        FROM pins p
+        INNER JOIN messages m ON m.id = p.messageId AND m.conversationId = p.conversationId
+        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
+        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
+        LEFT JOIN files f ON f.fileId = m.fileId
+        WHERE p.conversationId = :conversationId AND p.until > 0 AND m.deleted = 0
+        ORDER BY p.pinnedAt DESC
+        """,
+    )
+    fun observe(conversationId: String): Flow<List<PinnedRow>>
+
+    @Query("DELETE FROM pins WHERE messageId IN (:ids)")
+    suspend fun deleteForMessages(ids: List<String>)
+
+    @Query("DELETE FROM pins WHERE conversationId = :conversationId")
+    suspend fun deleteForConversation(conversationId: String)
 }
 
 /** Treffer der Textsuche über alle Chats. */

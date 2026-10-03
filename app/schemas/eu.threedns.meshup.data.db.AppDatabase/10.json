@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "1caa5c9bef615d1e2a108d3e655b76fd",
+    "identityHash": "5772c46b4a7e779fc436a42f24151bed",
     "entities": [
       {
         "tableName": "contacts",
@@ -108,7 +108,7 @@
       },
       {
         "tableName": "conversations",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` INTEGER NOT NULL, `peerKey` TEXT, `title` TEXT, `createdAt` INTEGER NOT NULL, `lastActivity` INTEGER NOT NULL, `lastMessageId` TEXT, `unreadCount` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `muted` INTEGER NOT NULL, `draft` TEXT, `groupVersion` INTEGER NOT NULL, `active` INTEGER NOT NULL, `selfKey` TEXT, `inviteSecret` TEXT, `disappearingMs` INTEGER NOT NULL DEFAULT 0, `favorite` INTEGER NOT NULL DEFAULT 0, `avatarPath` TEXT, `avatarHash` TEXT, `bannerPath` TEXT, `bannerHash` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` INTEGER NOT NULL, `peerKey` TEXT, `title` TEXT, `createdAt` INTEGER NOT NULL, `lastActivity` INTEGER NOT NULL, `lastMessageId` TEXT, `unreadCount` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `muted` INTEGER NOT NULL, `draft` TEXT, `groupVersion` INTEGER NOT NULL, `active` INTEGER NOT NULL, `selfKey` TEXT, `inviteSecret` TEXT, `disappearingMs` INTEGER NOT NULL DEFAULT 0, `favorite` INTEGER NOT NULL DEFAULT 0, `avatarPath` TEXT, `avatarHash` TEXT, `bannerPath` TEXT, `bannerHash` TEXT, `pinAdminsOnly` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -227,6 +227,13 @@
             "fieldPath": "bannerHash",
             "columnName": "bannerHash",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "pinAdminsOnly",
+            "columnName": "pinAdminsOnly",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1275,11 +1282,70 @@
             "viewerKey"
           ]
         }
+      },
+      {
+        "tableName": "pins",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`messageId` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `byKey` TEXT NOT NULL, `pinnedAt` INTEGER NOT NULL, `until` INTEGER NOT NULL, `changedAt` INTEGER NOT NULL, PRIMARY KEY(`messageId`))",
+        "fields": [
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "conversationId",
+            "columnName": "conversationId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "byKey",
+            "columnName": "byKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pinnedAt",
+            "columnName": "pinnedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "until",
+            "columnName": "until",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "changedAt",
+            "columnName": "changedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "messageId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_pins_conversationId",
+            "unique": false,
+            "columnNames": [
+              "conversationId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pins_conversationId` ON `${TABLE_NAME}` (`conversationId`)"
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1caa5c9bef615d1e2a108d3e655b76fd')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5772c46b4a7e779fc436a42f24151bed')"
     ]
   }
 }

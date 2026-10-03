@@ -1,6 +1,6 @@
 'use strict';
 /* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot, callLayerOpen, minimizeCall,
-   showStarred, starredSidebar, refreshStarred */
+   showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -76,6 +76,7 @@ const ICONS = {
   add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
   text: 'M2.5 4v3h5v12h3V7h5V4h-13zm19 5h-9v3h3v7h3v-7h3V9z',
   star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+  pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
 };
 
 const LOGO =
@@ -134,6 +135,10 @@ const S = {
   quality: 'medium',
   recording: null,
   lastTyping: 0,
+  // Chat-Extras (extras.js): angepinnte Nachrichten des offenen Chats.
+  pins: [],
+  pinIndex: 0,
+  canPin: false,
 };
 
 // ------------------------------------------------------------------ Hilfsfunktionen
@@ -630,9 +635,12 @@ function renderConversation() {
   );
   // Laufender Gruppenanruf: Hinweis mit „Beitreten“ (call.js).
   const join = h('div', { id: 'call-join' }, ...[joinBanner(chat)].filter(Boolean));
+  // Angepinnte Nachrichten (extras.js).
+  const pinBar = h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
   const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
-  conv.replaceChildren(head, join, messages, toBottom, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), composer());
+  conv.replaceChildren(head, join, pinBar, messages, toBottom, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), composer());
+  renderPinBar();
   if (!conv.dataset.drop) {
     conv.dataset.drop = '1';
     wireDrop(conv);
@@ -1375,6 +1383,9 @@ async function openChat(id) {
     S.replyTo = null;
     S.editing = null;
     S.chatSearch = { query: '', hits: [] };
+    S.pins = [];
+    S.pinIndex = 0;
+    S.canPin = false;
     renderChatList();
     renderConversation();
   }
@@ -1384,6 +1395,7 @@ async function openChat(id) {
     if (S.open !== id) return;
     S.msgs = r.messages;
     S.hasMore = r.messages.length >= PAGE;
+    applyChatExtras(r);
     renderMessages(true);
   } catch (e) {
     toast(errorText(e));
@@ -1649,6 +1661,7 @@ function onEvent(m) {
   else if (m.e === 'messages' && m.chat === S.open) {
     mergeLatest(m.messages);
     renderMessages();
+    applyChatExtras(m);
     markRead();
     // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
     if (S.sideMode === 'starred') refreshStarred();

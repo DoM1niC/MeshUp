@@ -28,6 +28,7 @@ const val DB_VERSION = 10
         PollVoteEntity::class,
         StoryEntity::class,
         StoryViewEntity::class,
+        PinEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -47,6 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun reactions(): ReactionDao
     abstract fun polls(): PollDao
     abstract fun stories(): StoryDao
+    abstract fun pins(): PinDao
 
     companion object {
         fun create(context: Context): AppDatabase =

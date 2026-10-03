@@ -82,6 +82,11 @@ sealed class Payload {
         val avatar: ByteArray? = null,
         val bannerHash: ByteArray? = null,
         val banner: ByteArray? = null,
+        /**
+         * Wer Nachrichten anpinnen darf: true = nur Admins, false = alle Mitglieder. null = der Admin
+         * hat eine ältere Version, die die Einstellung nicht kennt – dann bleibt sie, wie sie ist.
+         */
+        val pinAdminsOnly: Boolean? = null,
     ) : Payload()
 
     /** Bitte um Aufnahme über einen Einladungslink — geht an einen Admin. */
@@ -185,6 +190,16 @@ sealed class Payload {
     @Serializable
     @SerialName("timer")
     data class ChatTimer(val groupId: String? = null, val disappearingMs: Long) : Payload()
+
+    /**
+     * Nachricht für alle im Chat angepinnt ([durationMs] > 0: so lange ab Empfang) bzw. gelöst
+     * ([durationMs] = 0). In Gruppen dürfen das Admins immer, die anderen nur, wenn die Gruppe es
+     * erlaubt. [at] (Uhr des Absenders) ordnet Änderungen. Ältere Versionen kennen den Typ nicht und
+     * verwerfen ihn – andere Nachrichten berührt das nicht.
+     */
+    @Serializable
+    @SerialName("pin")
+    data class Pin(val messageId: String, val durationMs: Long, val groupId: String? = null, val at: Long) : Payload()
 }
 
 @Serializable

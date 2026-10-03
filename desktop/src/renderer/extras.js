@@ -1,9 +1,9 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead */
+/* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull */
 
 /*
- * Chat-Extras am Computer: markierte Nachrichten (Stern). Was erlaubt ist, rechnet das Handy aus
- * (canStar); hier wird nur angezeigt und weitergegeben.
+ * Chat-Extras am Computer: markierte Nachrichten (Stern) und angepinnte Nachrichten. Was erlaubt
+ * ist, rechnet das Handy aus (canStar, canPin); hier wird nur angezeigt und weitergegeben.
  */
 
 // ------------------------------------------------------------------ Markierte Nachrichten
@@ -73,4 +73,106 @@ function starredRows(list, withChat) {
       h('div', { class: 'starred-bubble' }, h('span', { class: 'starred-text' }, m.text || ''), h('span', { class: 'starred-meta' }, icon('star'), fmtTime.format(m.time))),
     ),
   );
+}
+
+// ------------------------------------------------------------------ Angepinnte Nachrichten
+
+/** Dauern wie in der App: 24 Stunden, 7 Tage (vorgewählt), 30 Tage. */
+const PIN_DURATIONS = [
+  { ms: 24 * 3600000, key: 'pin_24h' },
+  { ms: 7 * 24 * 3600000, key: 'pin_7d' },
+  { ms: 30 * 24 * 3600000, key: 'pin_30d' },
+];
+
+/** Stand aus „open“ bzw. dem Ereignis „messages“ übernehmen. */
+function applyChatExtras(r) {
+  S.pins = Array.isArray(r.pins) ? r.pins : [];
+  S.canPin = !!r.canPin;
+  if (!S.pins.length) S.pinIndex = 0;
+  renderPinBar();
+}
+
+/**
+ * Leiste oben im Chat wie in der App: ein Strich je Pin, Absender und Vorschau; ein Klick springt zur
+ * Nachricht und zeigt danach die nächste. Lösen nur, wenn man darf.
+ */
+function renderPinBar() {
+  const bar = document.getElementById('pin-bar');
+  if (!bar) return;
+  const pins = S.pins || [];
+  if (!pins.length) {
+    bar.replaceChildren();
+    bar.hidden = true;
+    return;
+  }
+  const index = Math.min(S.pinIndex || 0, pins.length - 1);
+  const p = pins[index];
+  const label = pins.length > 1 ? t('pinned_n_of', { n: index + 1, total: pins.length }) : t('pinned_message');
+  const segments = h('div', { class: 'pin-segments' }, pins.map((_, i) => h('i', { class: i === index ? 'on' : '' })));
+  const open = () => {
+    jumpTo(S.open, p.id);
+    if (pins.length > 1) {
+      S.pinIndex = (index + 1) % pins.length;
+      renderPinBar();
+    }
+  };
+  const unpin = S.canPin
+    ? h('button', { class: 'icon-btn small', title: t('unpin'), onclick: (e) => { e.stopPropagation(); setPinned({ id: p.id }, false); } }, icon('close'))
+    : null;
+  bar.hidden = false;
+  bar.replaceChildren(
+    h(
+      'div',
+      { class: 'pin-bar-inner', title: `${t('jump_to_message')} · ${t('pinned_until', { time: fmtFull.format(p.until) })}`, onclick: open },
+      segments,
+      h('span', { class: 'pin-icon' }, icon('pin')),
+      h('div', { class: 'pin-main' }, h('div', { class: 'pin-label' }, label), h('div', { class: 'pin-text' }, `${p.sender}: ${p.text || ''}`)),
+      unpin,
+    ),
+  );
+}
+
+/** Anpinnen (mit Dauer-Auswahl wie in der App) bzw. lösen. */
+function setPinned(m, pin) {
+  if (!pin) {
+    api.rpc('unpin', { message: m.id }).catch((e) => toast(errorText(e)));
+    return;
+  }
+  let choice = PIN_DURATIONS[1].ms;
+  const options = PIN_DURATIONS.map((d) =>
+    h(
+      'label',
+      { class: 'radio-row' },
+      h('input', { type: 'radio', name: 'pin-duration', checked: d.ms === choice, onchange: () => { choice = d.ms; } }),
+      h('span', {}, t(d.key)),
+    ),
+  );
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog', role: 'dialog' },
+      h('h3', {}, t('pin_how_long')),
+      h('p', {}, t('pin_how_long_text')),
+      h('div', { class: 'radio-list' }, options),
+      h(
+        'div',
+        { class: 'buttons' },
+        h('button', { onclick: () => overlay.remove() }, t('cancel')),
+        h(
+          'button',
+          {
+            onclick: () => {
+              overlay.remove();
+              S.pinIndex = 0;
+              api.rpc('pin', { message: m.id, duration: choice }).catch((e) => toast(errorText(e)));
+            },
+          },
+          t('pin'),
+        ),
+      ),
+    ),
+  );
+  overlayRoot().append(overlay);
 }

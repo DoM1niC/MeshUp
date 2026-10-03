@@ -1364,9 +1364,9 @@ private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
     }
 }
 
-/** Datums-Chip („Heute", „Gestern" …) und Systemhinweise. */
+/** Datums-Chip („Heute", „Gestern" …) und Systemhinweise; [onClick] z. B. zur angepinnten Nachricht. */
 @Composable
-fun CenterChip(text: String, system: Boolean = false) {
+fun CenterChip(text: String, system: Boolean = false, onClick: (() -> Unit)? = null) {
     val colors = MeshTheme.chat
     Box(
         Modifier
@@ -1382,7 +1382,9 @@ fun CenterChip(text: String, system: Boolean = false) {
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier
                 .widthIn(max = 320.dp)
-                .background(if (system) colors.systemChip else colors.dateChip, RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (system) colors.systemChip else colors.dateChip)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         )
     }

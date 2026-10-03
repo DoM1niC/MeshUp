@@ -4477,3 +4477,108 @@ body.has-call-bar #root {
   width: 44px;
   height: 44px;
 }
+
+/* ------------------------------------------------------------ Chat-Extras: angepinnte Nachrichten */
+
+.pin-bar {
+  flex: none;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(11, 20, 26, 0.06);
+  position: relative;
+  z-index: 1;
+}
+
+.pin-bar[hidden] {
+  display: none;
+}
+
+.pin-bar-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px 6px 16px;
+  cursor: pointer;
+}
+
+.pin-bar-inner:hover {
+  background: var(--hover);
+}
+
+.pin-segments {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 36px;
+  width: 3px;
+  flex: none;
+}
+
+.pin-segments i {
+  flex: 1;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.3;
+}
+
+.pin-segments i.on,
+.pin-segments i:only-child {
+  opacity: 1;
+}
+
+.pin-icon {
+  display: inline-grid;
+  color: var(--accent);
+  flex: none;
+}
+
+.pin-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.pin-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.pin-label {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pin-text {
+  color: var(--text-2);
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.radio-list {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 8px;
+}
+
+.radio-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.radio-row:hover {
+  background: var(--hover);
+}
+
+.radio-row input {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}

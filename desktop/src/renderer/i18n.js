@@ -326,6 +326,18 @@
     no_starred: 'No starred messages',
     no_starred_hint: 'Star a message from its menu to find it here again quickly.',
     starred_route: '{sender} ▸ {chat}',
+
+    // Angepinnte Nachrichten
+    pin: 'Pin',
+    unpin: 'Unpin',
+    pinned_message: 'Pinned message',
+    pinned_n_of: 'Pinned message {n} of {total}',
+    pinned_until: 'pinned until {time}',
+    pin_how_long: 'How long should it stay pinned?',
+    pin_how_long_text: 'Everyone in the chat sees the message at the top. You can unpin it at any time.',
+    pin_24h: '24 hours',
+    pin_7d: '7 days',
+    pin_30d: '30 days',
   };
 
   const de = {
@@ -642,6 +654,18 @@
     no_starred: 'Keine markierten Nachrichten',
     no_starred_hint: 'Markiere eine Nachricht über ihr Menü, um sie hier schnell wiederzufinden.',
     starred_route: '{sender} ▸ {chat}',
+
+    // Angepinnte Nachrichten
+    pin: 'Anpinnen',
+    unpin: 'Lösen',
+    pinned_message: 'Angepinnte Nachricht',
+    pinned_n_of: 'Angepinnte Nachricht {n} von {total}',
+    pinned_until: 'angepinnt bis {time}',
+    pin_how_long: 'Wie lange anpinnen?',
+    pin_how_long_text: 'Alle im Chat sehen die Nachricht oben. Du kannst sie jederzeit wieder lösen.',
+    pin_24h: '24 Stunden',
+    pin_7d: '7 Tage',
+    pin_30d: '30 Tage',
   };
 
   const system = String(navigator.language || 'en');

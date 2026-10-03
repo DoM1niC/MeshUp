@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer,
-   renderMessages, openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred */
+   renderMessages, openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -32,6 +32,7 @@ function openMessageMenu(m, anchor, point) {
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m)));
   }
   if (m.canStar) items.push(menuButton(m.starred ? t('unstar') : t('star'), 'star', () => setStarred(m, !m.starred)));
+  if (m.canPin) items.push(menuButton(m.pinned ? t('unpin') : t('pin'), 'pin', () => setPinned(m, !m.pinned)));
   if (m.forwardable) items.push(menuButton(t('forward'), 'forward', () => forwardDialog([m])));
   if (m.canEdit) items.push(menuButton(t('edit'), 'edit', () => startEdit(m)));
   if (m.poll) items.push(menuButton(t('view_votes'), 'poll', () => votersDialog(m)));

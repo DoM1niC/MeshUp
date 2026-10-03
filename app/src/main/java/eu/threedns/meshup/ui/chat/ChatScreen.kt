@@ -247,6 +247,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val polls by vm.polls.collectAsStateWithLifecycle()
     val pollVotes by vm.pollVotes.collectAsStateWithLifecycle()
     val stories by vm.stories.collectAsStateWithLifecycle()
+    val pins by vm.pins.collectAsStateWithLifecycle()
+    // Welche angepinnte Nachricht die Leiste gerade zeigt; Antippen springt hin und rückt weiter.
+    var pinIndex by rememberSaveable { mutableStateOf(0) }
+    var pinDialogFor by remember { mutableStateOf<String?>(null) }
     var createPoll by remember { mutableStateOf(false) }
     var pollDetailsFor by remember { mutableStateOf<String?>(null) }
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
@@ -566,10 +570,23 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         }
                         val info = selected.size == 1 && selected[0].message.outgoing && selected[0].message.kind != MessageKind.CALL
                         val editable = selected.size == 1 && eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
-                        if (savable.isNotEmpty() || info || editable) {
+                        val pinnable = selected.size == 1 && vm.canPin && eu.threedns.meshup.data.Pins.canPin(selected[0].message)
+                        if (savable.isNotEmpty() || info || editable || pinnable) {
                             Box {
                                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
+                                    if (pinnable) {
+                                        val target = selected[0].message.id
+                                        val pinned = pins.any { it.message.id == target }
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(if (pinned) R.string.pin_unpin else R.string.pin_action)) },
+                                            onClick = {
+                                                selectionMenu = false
+                                                selection = emptySet()
+                                                if (pinned) vm.setPinned(target, 0) else pinDialogFor = target
+                                            },
+                                        )
+                                    }
                                     if (editable) {
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.chat_edit)) },
@@ -757,6 +774,25 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         }
                     }
                 }
+                AnimatedVisibility(
+                    visible = pins.isNotEmpty(),
+                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                ) {
+                    val shown = pinIndex.coerceIn(0, (pins.size - 1).coerceAtLeast(0))
+                    PinnedBar(
+                        pins = pins,
+                        index = shown,
+                        myKey = vm.selfKey,
+                        canUnpin = vm.canPin,
+                        onOpen = { row ->
+                            scope.launch { scrollTo(row.message.id, flash = true) }
+                            // Wie bei WhatsApp: nach dem Sprung zeigt die Leiste die nächste (ältere) angepinnte.
+                            if (pins.size > 1) pinIndex = (shown + 1) % pins.size
+                        },
+                        onUnpin = { row -> vm.setPinned(row.message.id, 0) },
+                    )
+                }
                 LazyColumn(
                     state = listState,
                     reverseLayout = true,
@@ -778,7 +814,13 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     selection = if (ids.any { it in selection }) selection - ids.toSet() else selection + ids
                                 }
                                 if (m.kind == MessageKind.SYSTEM) {
-                                    CenterChip(m.text ?: "", system = true)
+                                    // „… hat eine Nachricht angepinnt“: Antippen springt zur Nachricht.
+                                    val target = m.replyToId
+                                    CenterChip(
+                                        m.text ?: "",
+                                        system = true,
+                                        onClick = target?.let { id -> { scope.launch { scrollTo(id, flash = true) } } },
+                                    )
                                 } else {
                                     MessageItem(
                                         row = row,
@@ -1231,6 +1273,18 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
 
     infoFor?.let { row -> MessageInfoDialog(vm, row) { infoFor = null } }
+
+    pinDialogFor?.let { id ->
+        PinDurationDialog(
+            onPin = { ms ->
+                pinDialogFor = null
+                vm.setPinned(id, ms) { ok ->
+                    if (ok) pinIndex = 0 else scope.launch { snackbar.showSnackbar(Strings.get(R.string.pin_failed)) }
+                }
+            },
+            onDismiss = { pinDialogFor = null },
+        )
+    }
 }
 
 @Composable

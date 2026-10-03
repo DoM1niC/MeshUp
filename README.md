@@ -25,6 +25,11 @@ Prüfsummen.
 - **Markierte Nachrichten** (Stern, nur auf dem eigenen Gerät): im Nachrichtenmenü markieren
   oder die Markierung entfernen, kleiner Stern an der Blase; Übersicht „Markierte Nachrichten"
   im Hauptmenü und je Chat in der Chat- bzw. Gruppeninfo – Antippen springt zur Nachricht
+- **Angepinnte Nachrichten** für alle im Chat: im Nachrichtenmenü für 24 Stunden, 7 oder 30 Tage
+  anpinnen (bis zu drei, eine vierte löst die älteste ab), Leiste oben im Chat – Antippen springt
+  hin und zeigt danach die nächste, Lösen über ⋮ bzw. das Menü; Hinweis im Verlauf. In Gruppen
+  dürfen Admins immer anpinnen, die anderen je nach Einstellung in der Gruppeninfo (Standard: alle).
+  Ältere Versionen ignorieren angepinnte Nachrichten einfach
 - **Linkvorschau:** der Absender lädt Titel, Beschreibung und Bild der Seite und schickt
   sie mit — Empfänger rufen die Seite nie selbst ab
 - **Selbstlöschende Nachrichten** (24 Stunden, 7 oder 90 Tage) je Chat, Standard für neue Chats
@@ -174,7 +179,8 @@ Prüfsummen.
   weiterleiten; **Fotos, Videos und Dateien senden** (auswählen, hineinziehen oder **mit Strg+V
   aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
   Sprachnachrichten aufnehmen, Umfragen, Gruppen, Suche, Chatinfo, Status ansehen und posten,
-  Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo)
+  Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
+  Nachrichten anpinnen und lösen (Leiste oben im Chat)
 - **Anrufe am Computer:** Sprach- und Videoanrufe annehmen und selbst anrufen, Gruppenanrufe
   als Sprach- oder Videoanruf starten (Auswahl, wer angerufen wird) und laufenden beitreten –
   im Gruppen-Video ein Raster mit Kachel je Teilnehmer –, den **Bildschirm teilen** (ganzer

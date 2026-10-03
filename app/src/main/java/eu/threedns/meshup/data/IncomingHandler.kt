@@ -228,6 +228,7 @@ class IncomingHandler(
             is Payload.Story -> if (!pseudonym) stories.receive(senderKey, decoded)
             is Payload.StoryView -> if (!pseudonym) stories.receiveView(senderKey, decoded)
             is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, decoded)
+            is Payload.Pin -> onPin(senderKey, decoded, recipientKey)
         }
     }
 
@@ -510,6 +511,46 @@ class IncomingHandler(
         repo.addSystemMessage(conv.id, ChatRepository.timerText(repo.displayName(senderKey), t.disappearingMs), senderKey)
     }
 
+    /**
+     * Angepinnt bzw. gelöst: im Einzelchat vom Gegenüber, in Gruppen von Mitgliedern – ist die Gruppe
+     * auf Admins beschränkt, nur von Admins. Ältere Änderungen überholen neuere nicht; beim vierten
+     * Pin fällt wie beim Absender der älteste weg. Fehlt die Nachricht noch, gilt der Pin trotzdem –
+     * die Leiste zeigt ihn, sobald sie ankommt.
+     */
+    private suspend fun onPin(senderKey: String, p: Payload.Pin, self: String) {
+        if (!MESSAGE_ID.matches(p.messageId)) return
+        val now = System.currentTimeMillis()
+        val until = Pins.untilFor(p.durationMs, now) ?: return
+        var anonymousName: String? = null
+        val conv = if (p.groupId == null) {
+            if (self != myKey) return
+            conversations.get(senderKey)?.takeIf { it.type == ConversationType.DIRECT } ?: return
+        } else {
+            val group = groupFor(p.groupId, self) ?: return
+            val member = groups.members(group.id).firstOrNull { it.memberKey == senderKey } ?: return
+            if (!Pins.mayPin(group = true, member = true, admin = member.admin, adminsOnly = group.pinAdminsOnly)) return
+            if (member.anonymous) anonymousName = anonymousLabel(member.name)
+            group
+        }
+        val local = messages.get(p.messageId)
+        if (local != null && (local.conversationId != conv.id || (until > 0 && !Pins.canPin(local)))) return
+        val pinDao = db.pins()
+        val existing = pinDao.get(p.messageId)
+        if (existing != null && existing.conversationId != conv.id) return
+        if (!Pins.isNewer(existing, p.at)) return
+        when {
+            until > 0 -> {
+                Pins.displaced(pinDao.active(conv.id, now), p.messageId).forEach { pinDao.upsert(it.copy(until = 0, changedAt = p.at)) }
+                pinDao.upsert(eu.threedns.meshup.data.db.PinEntity(p.messageId, conv.id, senderKey, now, until, p.at))
+                val who = anonymousName ?: repo.displayName(senderKey)
+                repo.addSystemMessage(conv.id, Pins.pinnedText(who), senderKey, refersTo = p.messageId)
+            }
+            existing != null -> pinDao.upsert(existing.copy(byKey = senderKey, until = 0, changedAt = p.at))
+            // Gelöst, bevor wir vom Anpinnen erfahren haben: merken, damit ein verspätetes Anpinnen nicht mehr greift.
+            else -> pinDao.upsert(eu.threedns.meshup.data.db.PinEntity(p.messageId, conv.id, senderKey, now, 0, p.at))
+        }
+    }
+
     /** Push-Adresse eines Kontakts merken (nur gültige https-Adressen; null = keine mehr). */
     private suspend fun storePushEndpoint(key: String, endpoint: String?) {
         val valid = eu.threedns.meshup.push.PushManager.validEndpoint(endpoint)
@@ -587,6 +628,8 @@ class IncomingHandler(
             avatarHash = avatarHash,
             bannerPath = bannerPath,
             bannerHash = bannerHash,
+            // Ältere Admins kennen die Einstellung nicht (null): dann bleibt sie, wie sie ist.
+            pinAdminsOnly = u.pinAdminsOnly ?: existing?.pinAdminsOnly ?: false,
         )
         conversations.upsert(conv)
         groups.deleteAll(u.groupId)
@@ -620,6 +663,9 @@ class IncomingHandler(
         if (existing.avatarHash != conv.avatarHash) {
             val icon = if (conv.avatarHash != null) R.string.data_sys_group_icon_changed else R.string.data_sys_group_icon_removed
             repo.addSystemMessage(u.groupId, Strings.get(icon, by), senderKey)
+        }
+        if (existing.pinAdminsOnly != conv.pinAdminsOnly) {
+            repo.addSystemMessage(u.groupId, Pins.policyText(by, conv.pinAdminsOnly), senderKey)
         }
         val added = newMembers.keys - oldKeys
         val removed = oldKeys - newMembers.keys

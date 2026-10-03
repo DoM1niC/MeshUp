@@ -85,6 +85,7 @@ import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.ImageViewer
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
@@ -306,6 +307,7 @@ fun GroupInfoScreen(groupId: String) {
     var confirmLeave by remember { mutableStateOf(false) }
     var inviteDialog by remember { mutableStateOf<GroupInvite?>(null) }
     var confirmBan by remember { mutableStateOf<GroupMemberEntity?>(null) }
+    var pinPolicyDialog by remember { mutableStateOf(false) }
     // Gruppenbild/-banner: wählen, zuschneiden und sofort an alle Mitglieder verteilen (nur Admins).
     val picker = rememberImagePicker { shape, bitmap ->
         scope.launch {
@@ -411,6 +413,14 @@ fun GroupInfoScreen(groupId: String) {
                     stringResource(R.string.star_title),
                     if (starred > 0) "$starred" else stringResource(R.string.star_none),
                 ) { nav.open(eu.threedns.meshup.ui.nav.Starred(groupId)) }
+                // Wer anpinnen darf: ändern können es nur Admins, sehen alle.
+                val adminsOnly = conversation?.pinAdminsOnly == true
+                eu.threedns.meshup.ui.contacts.InfoRow(
+                    Icons.Outlined.PushPin,
+                    stringResource(R.string.pin_policy_title),
+                    stringResource(if (adminsOnly) R.string.pin_policy_admins else R.string.pin_policy_all),
+                    onClick = if (iAmAdmin) ({ pinPolicyDialog = true }) else null,
+                )
             }
             item {
                 Section(title = pluralStringResource(R.plurals.group_member_count, members.size, members.size)) {
@@ -630,6 +640,16 @@ fun GroupInfoScreen(groupId: String) {
                 }) { Text(stringResource(R.string.group_leave_confirm), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.group_cancel)) } },
+        )
+    }
+    if (pinPolicyDialog) {
+        eu.threedns.meshup.ui.chat.PinPolicyDialog(
+            adminsOnly = conversation?.pinAdminsOnly == true,
+            onSelect = { adminsOnly ->
+                pinPolicyDialog = false
+                scope.launch { repo.setPinAdminsOnly(groupId, adminsOnly) }
+            },
+            onDismiss = { pinPolicyDialog = false },
         )
     }
 }

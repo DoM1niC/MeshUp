@@ -25,6 +25,8 @@ Was geht:
   blockieren, Gruppe verlassen
 - **Markierte Nachrichten:** Stern im Nachrichtenmenü setzen oder entfernen; alle markierten über
   das Menü ⋮, die eines Chats in der Chatinfo – ein Klick springt zur Nachricht
+- **Angepinnte Nachrichten:** Leiste oben im Chat (Klick springt hin, × löst), anpinnen für
+  24 Stunden, 7 oder 30 Tage und lösen im Nachrichtenmenü – erlaubt ist, was das Handy erlaubt
 - Neuer Chat mit Kontakten, **neue Gruppe**
 - **Status:** ansehen und beantworten, eigene Text- und Fotostatus posten, Aufrufe sehen
 - **Anrufe:** Sprach- und Videoanrufe annehmen, ablehnen und selbst anrufen (Knöpfe im

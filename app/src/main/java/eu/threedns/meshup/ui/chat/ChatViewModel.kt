@@ -145,6 +145,35 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun setStarred(ids: List<String>, starred: Boolean) = viewModelScope.launch { repo.setStarred(ids, starred) }
 
+    // ---------------------------------------------------------------- Angepinnte Nachrichten
+
+    /** Uhr für abgelaufene Pins – sie verschwinden ohne neue Daten aus der Leiste. */
+    private val clock = kotlinx.coroutines.flow.flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(PIN_CLOCK_MS)
+        }
+    }
+
+    /** Laufende angepinnte Nachrichten, neueste zuerst. */
+    val pins: StateFlow<List<eu.threedns.meshup.data.db.PinnedRow>> =
+        combine(repo.pinned(conversationId), clock) { list, now -> list.filter { it.pinUntil > now } }.state(emptyList())
+
+    /** Darf ich hier anpinnen und lösen? Gruppen können das auf Admins beschränken. */
+    val canPin: Boolean
+        get() {
+            val conv = conversation.value ?: return false
+            if (conv.type != ConversationType.GROUP) return peer.value?.blocked != true
+            if (!conv.active) return false
+            val me = members.value.firstOrNull { it.memberKey == selfKey } ?: return false
+            return eu.threedns.meshup.data.Pins.mayPin(group = true, member = true, admin = me.admin, adminsOnly = conv.pinAdminsOnly)
+        }
+
+    /** Anpinnen ([durationMs] > 0) bzw. lösen (0); [onResult] false = nicht erlaubt. */
+    fun setPinned(messageId: String, durationMs: Long, onResult: (Boolean) -> Unit = {}) = viewModelScope.launch {
+        onResult(repo.setPinned(messageId, durationMs))
+    }
+
     fun editMessage(messageId: String, text: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
         onResult(repo.editMessage(messageId, text))
     }
@@ -626,6 +655,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     companion object {
         private const val PAGE = 150
         private const val RECORDING_SIGNAL_MS = 3_000L
+        private const val PIN_CLOCK_MS = 30_000L
     }
 }
 

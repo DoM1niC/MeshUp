@@ -13,4 +13,26 @@
     <string name="star_none">None</string>
     <!-- „Anna ▸ Freunde“: Absender ▸ Chat -->
     <string name="star_route">%1$s ▸ %2$s</string>
+
+    <!-- Angepinnte Nachrichten (für alle im Chat) -->
+    <string name="pin_action">Pin</string>
+    <string name="pin_unpin">Unpin</string>
+    <string name="pin_dialog_title">How long should it stay pinned?</string>
+    <string name="pin_dialog_text">Everyone in the chat sees the message at the top. You can unpin it at any time.</string>
+    <string name="pin_bar_label">Pinned message</string>
+    <string name="pin_bar_count">Pinned message %1$d of %2$d</string>
+    <string name="pin_bar_more">Options for the pinned message</string>
+    <string name="pin_go_to">Go to message</string>
+    <string name="pin_until">Pinned until %1$s</string>
+    <string name="pin_sys_you">You pinned a message.</string>
+    <string name="pin_sys_other">%1$s pinned a message.</string>
+    <string name="pin_failed">This message can\'t be pinned here.</string>
+    <string name="pin_policy_title">Pin messages</string>
+    <string name="pin_policy_all">All members</string>
+    <string name="pin_policy_admins">Only admins</string>
+    <string name="pin_policy_text">Who can pin messages in this group? Admins always can.</string>
+    <string name="pin_policy_sys_admins_you">You changed this group\'s settings to allow only admins to pin messages.</string>
+    <string name="pin_policy_sys_all_you">You changed this group\'s settings to allow all members to pin messages.</string>
+    <string name="pin_policy_sys_admins_other">%1$s changed this group\'s settings to allow only admins to pin messages.</string>
+    <string name="pin_policy_sys_all_other">%1$s changed this group\'s settings to allow all members to pin messages.</string>
 </resources>

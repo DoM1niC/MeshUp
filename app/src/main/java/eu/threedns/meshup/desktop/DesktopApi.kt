@@ -14,6 +14,7 @@ import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.choiceSet
@@ -133,6 +134,15 @@ internal class DesktopApi(
             obj()
         }
         "starred" -> starredJson(request.str("chat"))
+        "pin" -> {
+            val ms = request.long("duration") ?: Pins.DEFAULT_DURATION
+            if (ms !in Pins.DURATIONS || !repo.setPinned(messageOf(request), ms)) fail(R.string.desktop_error_not_allowed)
+            obj()
+        }
+        "unpin" -> {
+            if (!repo.setPinned(messageOf(request), 0)) fail(R.string.desktop_error_not_allowed)
+            obj()
+        }
         "read" -> {
             repo.markRead(chatOf(request))
             obj()
@@ -368,19 +378,44 @@ internal class DesktopApi(
         val initial = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
         session.openJob = scope.launch {
             combine(
-                repo.messages(conv.id, n),
-                repo.reactions(conv.id),
-                db.files().observeForConversation(conv.id),
-                repo.polls(conv.id),
-                repo.pollVotes(conv.id),
-            ) { _, _, _, _, _ -> Unit }
+                listOf<kotlinx.coroutines.flow.Flow<Any?>>(
+                    repo.messages(conv.id, n),
+                    repo.reactions(conv.id),
+                    db.files().observeForConversation(conv.id),
+                    repo.polls(conv.id),
+                    repo.pollVotes(conv.id),
+                    repo.pinned(conv.id),
+                    repo.conversation(conv.id),
+                ),
+            ) { Unit }
                 .drop(1)
                 .debounce(PUSH_DEBOUNCE_MS)
                 .collect {
-                    session.send(event("messages", "chat" to conv.id, "messages" to messagesJson(session, conv.id, repo.messages(conv.id, n).first())))
+                    val messages = messagesJson(session, conv.id, repo.messages(conv.id, n).first())
+                    session.send(JsonObject(event("messages", "chat" to conv.id, "messages" to messages) + chatExtrasJson(conv.id)))
                 }
         }
-        return obj("chat" to conv.id, "messages" to initial)
+        return JsonObject(obj("chat" to conv.id, "messages" to initial) + chatExtrasJson(conv.id))
+    }
+
+    /** Was zum offenen Chat außer den Nachrichten gehört: angepinnte Nachrichten und ob man anpinnen darf. */
+    private suspend fun chatExtrasJson(chat: String): JsonObject {
+        val now = System.currentTimeMillis()
+        val pins = repo.pinned(chat).first().filter { it.pinUntil > now }
+        return obj(
+            "canPin" to repo.mayPin(chat),
+            "pins" to JsonArray(
+                pins.map { p ->
+                    val m = p.message
+                    obj(
+                        "id" to m.id,
+                        "sender" to if (m.outgoing) Strings.get(R.string.data_you) else (p.senderName ?: ChatRepository.fallbackName(m.senderKey)),
+                        "text" to messagePreview(m, p.fileName),
+                        "until" to p.pinUntil,
+                    )
+                },
+            ),
+        )
     }
 
     private suspend fun more(session: Session, chat: String, before: Long, limit: Int): JsonObject {
@@ -409,14 +444,20 @@ internal class DesktopApi(
         val now = System.currentTimeMillis()
         // Fehlt einer Sprachnachricht die Wellenform, rechnet das Handy sie nach; sie kommt mit der nächsten Liste.
         repo.voiceWaves.requestAll(rows.map { it.message })
+        val pinned = repo.pinned(chat).first().filter { it.pinUntil > now }.mapTo(HashSet()) { it.message.id }
+        val mayPin = repo.mayPin(chat)
         // Die Liste kommt neueste zuerst; der Computer will sie chronologisch.
         return JsonArray(
             rows.reversed().map {
                 val id = it.message.id
-                messageJson(session, it, group, peerName, reactions[id].orEmpty(), files, polls[id], votes[id].orEmpty(), me, now)
+                val pins = PinState(id in pinned, mayPin && Pins.canPin(it.message))
+                messageJson(session, it, group, peerName, reactions[id].orEmpty(), files, polls[id], votes[id].orEmpty(), me, now, pins)
             },
         )
     }
+
+    /** Angepinnt? Und darf man selbst diese Nachricht anpinnen bzw. lösen? */
+    private class PinState(val pinned: Boolean, val canPin: Boolean)
 
     private fun messageJson(
         session: Session,
@@ -429,6 +470,7 @@ internal class DesktopApi(
         votes: List<PollVoteEntity>,
         me: String?,
         now: Long,
+        pins: PinState,
     ): JsonObject {
         val m = row.message
         val sender = when {
@@ -501,6 +543,8 @@ internal class DesktopApi(
             "expires" to m.expiresAt,
             "starred" to (m.starredAt > 0),
             "canStar" to ChatRepository.canStar(m),
+            "pinned" to pins.pinned,
+            "canPin" to pins.canPin,
             "canEdit" to ChatRepository.canEdit(m, now),
             "canRevoke" to (m.outgoing && !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL),
             "forwardable" to (!m.deleted && m.kind in FORWARDABLE),

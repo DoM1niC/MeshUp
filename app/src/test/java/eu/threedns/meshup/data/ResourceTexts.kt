@@ -7,7 +7,7 @@ import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * [TextSource] aus den echten Ressourcendateien (strings_data.xml) – für Unit-Tests ohne Context.
+ * [TextSource] aus den echten Ressourcendateien ([FILES]) – für Unit-Tests ohne Context.
  * Formatiert wie Android (String.format mit der Sprache) und wählt Pluralformen nach den Regeln für
  * Deutsch und Englisch: „one“ nur bei genau 1.
  */
@@ -17,12 +17,13 @@ class ResourceTexts private constructor(private val locale: Locale, folder: Stri
 
     init {
         // Gradle führt Unit-Tests im Modulordner (app/) aus.
-        val root = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-            .parse(File("src/main/res/$folder/$FILE")).documentElement
-        strings = root.elements("string").associate { it.getAttribute("name") to unescape(it.textContent) }
-        plurals = root.elements("plurals").associate { p ->
-            p.getAttribute("name") to p.elements("item").associate { it.getAttribute("quantity") to unescape(it.textContent) }
-        }
+        val roots = FILES.map { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/$folder/$it")).documentElement }
+        strings = roots.flatMap { root -> root.elements("string").map { it.getAttribute("name") to unescape(it.textContent) } }.toMap()
+        plurals = roots.flatMap { root ->
+            root.elements("plurals").map { p ->
+                p.getAttribute("name") to p.elements("item").associate { it.getAttribute("quantity") to unescape(it.textContent) }
+            }
+        }.toMap()
     }
 
     override fun get(id: Int, vararg args: Any): String =
@@ -34,7 +35,8 @@ class ResourceTexts private constructor(private val locale: Locale, folder: Stri
     }
 
     companion object {
-        const val FILE = "strings_data.xml"
+        /** Texte der Datenschicht und der Chat-Extras (Anpinnen, Einmal ansehen, geplante Nachrichten). */
+        val FILES = listOf("strings_data.xml", "strings_chatextras.xml")
         val ENGLISH by lazy { ResourceTexts(Locale.ENGLISH, "values") }
         val GERMAN by lazy { ResourceTexts(Locale.GERMAN, "values-de") }
 
