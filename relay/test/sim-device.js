@@ -79,11 +79,13 @@ class SimDevice extends EventEmitter {
       socket.once('connect', r);
       socket.once('error', j);
     });
-    return this.attach(socket, true);
+    return this.attach(socket, true, 'lan');
   }
 
-  async attach(socket, initiator) {
+  async attach(socket, initiator, kind = 'relay') {
     const link = await SecureLink.handshake(socket, { identity: this.keys, hello: this.hello(), initiator });
+    link.medium = kind === 'lan' ? 2 : 0;
+    link.seq = this.linkSeq = (this.linkSeq || 0) + 1;
     this.links.add(link);
     link.on('close', () => {
       this.links.delete(link);
@@ -100,9 +102,23 @@ class SimDevice extends EventEmitter {
     return link;
   }
 
+  /**
+   * Die Verbindung, über die das Gerät sendet. Bei Doppelten (Gerät und Gateway bauen zugleich einen Tunnel auf) wählt
+   * es wie die App (MeshEngine.prefer) und das Gateway: bessere Technik (LAN vor Mesh-Node), sonst die, deren Initiator
+   * den kleineren Schlüssel hat, sonst die neuere. Die weichende schließt das Gateway.
+   */
   get link() {
-    for (const l of this.links) if (!l.closed) return l;
-    return null;
+    let best = null;
+    for (const l of this.links) if (!l.closed && (!best || this.prefer(l, best))) best = l;
+    return best;
+  }
+
+  prefer(a, b) {
+    if (a.medium !== b.medium) return a.medium > b.medium;
+    const aInit = a.initiator ? this.key : a.remoteKeyHex;
+    const bInit = b.initiator ? this.key : b.remoteKeyHex;
+    if (aInit !== bInit) return aInit < bInit;
+    return a.seq > b.seq;
   }
 
   onFrame(link, type, body) {

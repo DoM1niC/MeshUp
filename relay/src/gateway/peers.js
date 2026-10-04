@@ -14,8 +14,9 @@
  *
  * In jedem Strom läuft SecureLink (Noise XX Ende-zu-Ende Gerät ↔ Gateway). Doppelte Verbindungen zu einem Gerät löst das
  * Gateway nach derselben Regel auf wie die App (MeshEngine.prefer): bessere Technik (LAN vor Mesh-Node), sonst die, deren
- * Initiator den kleineren Schlüssel hat, sonst die neuere – nachdem geprüft ist, dass die alte noch antwortet. Lebenszeichen
- * wie in der App: PING alle 20 s, nach 70 s Stille ist die Verbindung tot.
+ * Initiator den kleineren Schlüssel hat, sonst die neuere – nachdem geprüft ist, dass die alte noch antwortet; was das Gerät
+ * währenddessen über die neue schickt, wird noch gelesen. Lebenszeichen wie in der App: PING alle 20 s, nach 70 s Stille ist
+ * die Verbindung tot.
  */
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
@@ -54,6 +55,13 @@ class Session {
 
   get usable() {
     return !this.link.closed;
+  }
+
+  /** Frames lesen – höchstens einmal je Verbindung. */
+  start() {
+    if (this.started) return;
+    this.started = true;
+    this.link.start();
   }
 
   get lastReceived() {
@@ -252,11 +260,13 @@ class Peers extends EventEmitter {
       return null;
     }
     const session = new Session(link, kind);
+    // Schon vor der Entscheidung über Doppelte: Was über eine weichende Verbindung noch ankommt, stammt vom selben,
+    // geprüften Gerät (siehe register).
+    link.on('frame', (type, body) => this.onFrame(session, type, body));
     const kept = await this.register(session);
     if (!kept) return null;
-    link.on('frame', (type, body) => this.onFrame(session, type, body));
     link.on('close', () => this.unregister(session));
-    link.start();
+    session.start();
     this.log(`Verbunden mit ${session.hello.name || '?'} (${session.key.slice(0, 8)}) über ${kind === 'lan' ? 'LAN' : 'Mesh-Node'}`);
     this.emit('session', session);
     return session;
@@ -276,6 +286,10 @@ class Peers extends EventEmitter {
   async register(s) {
     const old = this.sessions.get(s.key);
     if (old && old.usable && !this.prefer(s, old)) {
+      // Während der Prüfung schon lesen: Das Gerät hält die neue Verbindung womöglich für die gültige, bis es die andere
+      // sieht (es hat sie als Erstes fertig), und schickt darüber – NET_WATCH, Tippen und andere einmalige Frames gingen
+      // sonst ungelesen mit ihr verloren.
+      s.start();
       // Lebt die bestehende überhaupt noch? Sonst übernimmt die neue (MeshEngine.probeRivals).
       if (await this.isAlive(old)) {
         s.close();

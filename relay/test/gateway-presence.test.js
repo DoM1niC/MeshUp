@@ -134,7 +134,7 @@ test('Online-Status: „schaut hin“ der Geräte → net.cmd presence, net.pres
 
   // 3) D1 öffnet denselben Chat: kein neues presence an, aber D1 bekommt den bekannten Stand sofort.
   watch(d1, chatId, true);
-  await until(() => fromD1.length === 2, 6000, 'bekannter Stand für D1');
+  await until(() => fromD1.length === 2, 3000, 'bekannter Stand für D1');
   assert.equal(fromD1[1].online, true);
   assert.equal(fromA.length, 1);
   await wait(100);

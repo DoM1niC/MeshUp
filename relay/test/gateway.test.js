@@ -17,6 +17,7 @@ const { KeyPair } = require('../src/noise');
 const { Relay } = require('../src/relay');
 const { Gateway } = require('../src/gateway/gateway');
 const payload = require('../src/mesh/payload');
+const { FrameType } = require('../src/mesh/securelink');
 const devicelist = require('../src/mesh/devicelist');
 const { FakeBridge, SERVER } = require('./fake-bridge');
 const { SimDevice, signedList, APP_FEATURES, NETWORKS } = require('./sim-device');
@@ -170,6 +171,29 @@ test('Text über den Mesh-Node und über LAN (Kompatibilitätsmodus), Zustellsta
   const viaLan = a.send(ctx.B, text('@Dominic P2-Test: über LAN'));
   await viaLan.acked;
   assert.equal(ctx.bridge.sent.at(-1).inner.text, 'P2-Test: über LAN');
+});
+
+test('Doppelte Verbindung: Was über die weichende noch ankommt, liest das Gateway, solange es die bestehende prüft', async (t) => {
+  const ctx = await setup(t, { listen: true });
+  const { chatId } = ctx.bridge.setupDm();
+  const a = device(ctx, { name: 'Anna' });
+  await pair(ctx, a);
+  await until(() => Object.keys(ctx.gw.state.data.chats).length === 1, 3000, 'Chat im Spiegel');
+  await a.connectLan(ctx.gw.peers.lanPort);
+  await until(() => ctx.gw.peers.session(a.key)?.kind === 'lan' && a.links.size === 1, 3000, 'nur noch LAN');
+  // Ein zweiter Tunnel über den Mesh-Node: Für das Gateway weicht er der LAN-Verbindung (erst nachdem sie auf PING
+  // geantwortet hat). Das Gerät schickt sofort darüber – wie eine App, die den Tunnel als Erstes fertig hat.
+  const typing = [];
+  ctx.bridge.on('notify', (m) => m.t === 'net.typing' && typing.push(m.b));
+  const relayLink = new Promise((resolve) => a.once('link', resolve));
+  a.connectTo(ctx.B);
+  const l = await relayLink;
+  assert.equal(l.medium, 0);
+  l.send(FrameType.NET_SIGNAL, payload.encodeClass('NetSignal', { chatId, typing: true, user: null, recording: false, timeoutMs: 0 }));
+  await until(() => l.closed, 8000, 'weichende Verbindung geschlossen');
+  await until(() => typing.length === 1, 3000, 'Tippen über die weichende Verbindung');
+  assert.equal(typing[0].chatId, chatId);
+  assert.equal(ctx.gw.peers.session(a.key).kind, 'lan');
 });
 
 test('Fan-out an alle Geräte, Zweitgerät sendet über die Absender-Hülle, widerrufenes Gerät wird abgewiesen', async (t) => {
