@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -543,21 +544,28 @@ private val AvatarGutter = 36.dp
 @Composable
 private fun NetMediaProblem(problem: eu.threedns.meshup.networks.Networks.MediaProblem, onRequest: (() -> Unit)?) {
     val colors = MeshTheme.chat
-    Row(
+    Column(
         Modifier
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .widthIn(max = 300.dp)
             .background(colors.dateChip, RoundedCornerShape(10.dp))
-            .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 2.dp),
     ) {
-        Icon(Icons.Filled.CloudOff, null, tint = colors.onDateChip, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(problem.text, fontSize = 12.sp, color = colors.onDateChip, modifier = Modifier.weight(1f, fill = false))
-        when {
-            problem.requesting -> CircularProgressIndicator(Modifier.padding(8.dp).size(16.dp), strokeWidth = 2.dp, color = colors.onDateChip)
-            problem.code == "media_expired" && onRequest != null ->
-                TextButton(onClick = onRequest) { Text(stringResource(R.string.net_media_request), fontSize = 12.sp) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.CloudOff, null, tint = colors.onDateChip, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(problem.text, fontSize = 12.sp, color = colors.onDateChip)
+            if (problem.requesting) {
+                Spacer(Modifier.width(8.dp))
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.onDateChip)
+            }
+        }
+        if (problem.code == "media_expired" && onRequest != null && !problem.requesting) {
+            TextButton(onClick = onRequest, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)) {
+                Text(stringResource(R.string.net_media_request), fontSize = 13.sp)
+            }
+        } else {
+            Spacer(Modifier.height(4.dp))
         }
     }
 }

@@ -105,16 +105,28 @@ class ConversationShortcuts(private val context: Context, private val db: AppDat
     private class Peer(val name: String, val avatarPath: String?)
 
     private fun ChatListRow.peerKey(byKey: Map<String, eu.threedns.meshup.data.db.ContactEntity>): Peer? =
-        conversation.peerKey?.let { key -> byKey[key]?.let { Peer(it.displayName(), it.avatarPath) } ?: Peer(ChatRepository.fallbackName(key), null) }
+        conversation.peerKey?.let { key ->
+            // Netz-Chat: Name laut Bridge, Bild des Kontakts im Netz (ext_contacts, in peerAvatar).
+            if (eu.threedns.meshup.networks.NetIds.isExternal(key)) return@let Peer(conversation.title ?: ChatRepository.fallbackName(key), peerAvatar)
+            byKey[key]?.let { Peer(it.displayName(), it.avatarPath) } ?: Peer(ChatRepository.fallbackName(key), null)
+        }
 
     private fun specOf(conv: ConversationEntity, peer: Peer?): ShortcutSpec {
-        val group = conv.type == ConversationType.GROUP
+        // Netz-Gruppen (ohne Gegenüber) wie Gruppen; Netz-Einzelchats mit dem Namen laut Bridge.
+        val network = conv.type == ConversationType.NETWORK
+        val group = conv.type == ConversationType.GROUP || (network && conv.peerKey == null)
+        val title = when {
+            network && !conv.title.isNullOrBlank() -> conv.title
+            group -> conv.title?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.data_group)
+            else -> peer?.name ?: ChatRepository.fallbackName(conv.peerKey.orEmpty())
+        }
         return ShortcutSpec(
             conversationId = conv.id,
-            title = if (group) conv.title?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.data_group) else peer?.name ?: ChatRepository.fallbackName(conv.peerKey.orEmpty()),
+            title = title,
             avatarPath = if (group) conv.avatarPath else peer?.avatarPath,
             group = group,
-            peerKey = conv.peerKey.takeIf { !group },
+            // x:-IDs sind keine MeshUp-Personen.
+            peerKey = conv.peerKey.takeIf { !group && !network },
         )
     }
 
@@ -169,7 +181,8 @@ class ConversationShortcuts(private val context: Context, private val db: AppDat
         if (conv.selfKey != null || (conv.type == ConversationType.GROUP && !conv.active)) return null
         val contact = conv.peerKey?.let { db.contacts().get(it) }
         if (conv.type == ConversationType.DIRECT && (conv.peerKey == null || contact?.blocked == true)) return null
-        val spec = specOf(conv, conv.peerKey?.let { key -> Peer(contact?.displayName() ?: ChatRepository.fallbackName(key), contact?.avatarPath) })
+        val ext = conv.peerKey?.takeIf { eu.threedns.meshup.networks.NetIds.isExternal(it) }?.let { db.net().extContact(it) }
+        val spec = specOf(conv, conv.peerKey?.let { key -> Peer(contact?.displayName() ?: ext?.name ?: ChatRepository.fallbackName(key), contact?.avatarPath ?: ext?.avatarPath) })
         mutex.withLock {
             if (spec.id !in published) {
                 withContext(Dispatchers.IO) {

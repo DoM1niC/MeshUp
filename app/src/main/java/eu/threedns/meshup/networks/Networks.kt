@@ -342,6 +342,8 @@ class Networks(
                 runCatching { transfers().startDownload(fileId) }
             } else {
                 _mediaProblems.update { it + (fileId to MediaProblem(r.error?.code ?: "internal", mediaErrorText(r.error))) }
+                // Nicht mehr auf dem Server: nicht weiter fragen, bis jemand „Beim Handy nachfordern“ wählt.
+                if (r.error?.code == "media_expired") runCatching { transfers().pauseDownload(fileId) }
             }
             return
         }
@@ -1037,6 +1039,22 @@ class Networks(
         }
     }
 
+    /**
+     * Datei ganz da: Ein Bild aus einem Netz-Chat ohne Vorschaubild (etwa aus dem Verlauf) bekommt eine Vorschau aus der
+     * Datei – dann zeigt die Blase es als Bild statt als Dokument.
+     */
+    suspend fun onFileComplete(fileId: String) {
+        val f = db.files().get(fileId)?.takeIf { it.mime.startsWith("image/") } ?: return
+        val m = messages.get(f.messageId ?: return)?.takeIf { it.kind == MessageKind.FILE && it.mediaPath == null && !it.deleted } ?: return
+        if (conversations.get(m.conversationId)?.type != ConversationType.NETWORK) return
+        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val bitmap = eu.threedns.meshup.files.OrientedImages.decode(transfers().decryptedCopy(fileId), PREVIEW_SIDE) ?: return@withContext null
+            java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+        } ?: return
+        val path = media.saveThumbnail(m.id, bytes)
+        if (net.setPreviewPath(m.id, path) == 0) media.delete(path)
+    }
+
     /** Medium, das der Server des Netzes nicht mehr hat, beim Handy nachfordern (NetCommand „media_request“). */
     fun requestMedia(fileId: String) {
         scope.launch {
@@ -1238,5 +1256,6 @@ class Networks(
         private const val MAX_ABOUT = 700
         private const val MAX_THUMBNAIL = 200 * 1024
         private const val WAVEFORM_MAX = 128
+        private const val PREVIEW_SIDE = 1280
     }
 }

@@ -1645,6 +1645,10 @@ interface NetDao {
     @Query("UPDATE conversations SET avatarPath = :path WHERE id = :id AND type = 3")
     suspend fun setChatAvatarPath(id: String, path: String?)
 
+    /** Vorschau eines Bildes, das ohne Vorschaubild kam und jetzt ganz da ist (Datei-Angebot aus einem Netz-Chat). */
+    @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND mediaPath IS NULL AND deleted = 0")
+    suspend fun setPreviewPath(id: String, path: String): Int
+
     /** Einzelchat mit einem Kontakt im Netz (x:-ID), falls es ihn gibt. */
     @Query("SELECT * FROM conversations WHERE type = 3 AND peerKey = :peer LIMIT 1")
     suspend fun chatWith(peer: String): ConversationEntity?

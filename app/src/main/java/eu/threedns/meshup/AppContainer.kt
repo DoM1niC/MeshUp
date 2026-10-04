@@ -420,10 +420,11 @@ class AppContainer(val app: Application) {
         appScope.launch { runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) } }
         // Lange Sprachnachrichten kommen als Datei: vollständig geladen, werden sie zur abspielbaren Tondatei –
         // beim Start auch die, deren Blöcke fertig wurden, während die App nicht lief. Musik ganz da: Eine
-        // Benachrichtigung, die sie zeigt, bekommt Titel und Interpret.
+        // Benachrichtigung, die sie zeigt, bekommt Titel und Interpret. Bilder aus Netz-Chats ohne Vorschaubild bekommen eine.
         transfers.onComplete = { fileId ->
             appScope.launch { runCatching { repository.materializeVoices(fileId) }.onFailure { Log.w("MeshUp", "Sprachnachricht", it) } }
             appScope.launch { runCatching { notifier.onFileComplete(fileId) }.onFailure { Log.w("MeshUp", "Benachrichtigung", it) } }
+            appScope.launch { runCatching { networks.onFileComplete(fileId) }.onFailure { Log.w("MeshUp", "Vorschau aus dem Netz", it) } }
         }
         appScope.launch { runCatching { repository.materializeVoices() }.onFailure { Log.w("MeshUp", "Sprachnachrichten", it) } }
         // Geplante Nachrichten: nach dem Senden kurz verbinden; beim Start Verpasstes senden und den Wecker stellen.
