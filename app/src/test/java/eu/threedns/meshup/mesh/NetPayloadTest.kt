@@ -189,7 +189,37 @@ class NetPayloadTest {
         assertEquals(0L, (roundTrip(Payload.NetGhost(ghost, "whatsapp")) as Payload.NetGhost).infoAt)
     }
 
+    /**
+     * Nachrichteninfo in Netz-Chats: Das Gateway stempelt net-ack mit „at“ (wann die Bridge es meldete – das Netz nennt für
+     * Zustellungen keine Zeit). Ohne „at“ (älteres Gateway) gilt 0; eine ältere App überliest das Feld.
+     */
+    @Test
+    fun netAckCarriesTheGatewayTime() {
+        val ack = Payload.NetAck(chat, true, eventId = "\$e:bridge.meshup.invalid", deliveredTo = listOf(ghost), at = 1_700_000_000_123)
+        assertEquals(ack, roundTrip(ack))
+        // Schlüssel „at“ als CBOR-Text: Kopf 0x62 („b“, Länge 2) + „at“.
+        assertTrue(String(Codec.encodePayload(ack), Charsets.ISO_8859_1).contains("bat"))
+        assertEquals(0L, (roundTrip(Payload.NetAck(chat, true)) as Payload.NetAck).at)
+        val old = Cbor { ignoreUnknownKeys = true }
+        val legacy = old.decodeFromByteArray(LegacyAck.serializer(), Codec.encodePayload(ack)) as LegacyAck.NetAck
+        assertEquals(listOf(ghost), legacy.deliveredTo)
+    }
+
     private fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+
+    /** NetAck, wie ihn eine ältere Version kannte (ohne „at“) – für [netAckCarriesTheGatewayTime]. */
+    @Serializable
+    sealed class LegacyAck {
+        @Serializable
+        @SerialName("net-ack")
+        data class NetAck(
+            val chatId: String,
+            val ok: Boolean,
+            val txn: String? = null,
+            val eventId: String? = null,
+            val deliveredTo: List<String> = emptyList(),
+        ) : LegacyAck()
+    }
 
     /** Nachbau der Payload-Hierarchie einer älteren Version (nur ein Typ) – für [olderVersionsDropNetPayloadsSilently]. */
     @Serializable

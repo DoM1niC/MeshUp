@@ -762,7 +762,10 @@ sealed class Payload {
         val delivered: Boolean = false,
     ) : Payload()
 
-    /** Bridge → Geräte: Ergebnis einer Sendung ([txn] aus [NetSend]); [deliveredTo] = beim Netz zugestellt an. */
+    /**
+     * Bridge → Geräte: Ergebnis einer Sendung ([txn] aus [NetSend]); [deliveredTo] = beim Netz zugestellt an. [at] = wann das
+     * Gateway die Meldung von der Bridge bekam (das Netz nennt für Zustellungen keine Zeit); 0 = älteres Gateway.
+     */
     @Serializable
     @SerialName("net-ack")
     data class NetAck(
@@ -772,6 +775,7 @@ sealed class Payload {
         val eventId: String? = null,
         val error: NetError? = null,
         val deliveredTo: List<String> = emptyList(),
+        val at: Long = 0,
     ) : Payload()
 
     /** Bridge → Geräte: ein Stück Verlauf eines Chats. */

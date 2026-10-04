@@ -1133,12 +1133,14 @@ class Gateway {
         await this.onNetEvent(b);
         break;
       case 'net.receipt':
-        this.deliver({ forNet: { $type: 'net-rr', chatId: b.chatId, reader: b.reader, upTo: b.upTo, at: b.at || 0, delivered: !!b.delivered }, forCompat: null, kind: 'net' });
+        // Ohne Zeit der Bridge gilt, wann sie sich meldete – die Geräte bekommen es vielleicht erst viel später.
+        this.deliver({ forNet: { $type: 'net-rr', chatId: b.chatId, reader: b.reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered }, forCompat: null, kind: 'net' });
         this.compat.onReceipt(b);
         break;
       case 'net.ack':
         this.deliver({
-          forNet: { $type: 'net-ack', chatId: b.chatId, ok: !!b.ok, txn: b.txn ?? null, eventId: b.eventId ?? null, error: translate.netError(b.error), deliveredTo: b.deliveredTo || [] },
+          // „at“: Zustellungen nennen im Netz keine Zeit – die Nachrichteninfo zeigt, wann die Bridge sie meldete.
+          forNet: { $type: 'net-ack', chatId: b.chatId, ok: !!b.ok, txn: b.txn ?? null, eventId: b.eventId ?? null, error: translate.netError(b.error), deliveredTo: b.deliveredTo || [], at: b.at || Date.now() },
           forCompat: null,
           kind: 'net',
         });

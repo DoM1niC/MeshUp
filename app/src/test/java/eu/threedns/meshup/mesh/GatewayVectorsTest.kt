@@ -314,6 +314,8 @@ class GatewayVectorsTest {
         add(payload("net-rr", Payload.NetReceipt("!c:bridge.meshup.invalid", "@whatsapp_x:bridge.meshup.invalid", "\$echo:bridge.meshup.invalid", t0 + 7)))
         add(payload("net-ack", Payload.NetAck("!c:bridge.meshup.invalid", ok = true, txn = "m-2", eventId = "\$echo:bridge.meshup.invalid", deliveredTo = listOf("@whatsapp_x:bridge.meshup.invalid"))))
         add(payload("net-ack-error", Payload.NetAck("!c:bridge.meshup.invalid", ok = false, txn = "m-3", error = NetError("too_old", "Bearbeiten nur 15 min", false))))
+        // Zustellung ohne txn, vom Gateway mit der Zeit gestempelt (Nachrichteninfo).
+        add(payload("net-ack-delivered", Payload.NetAck("!c:bridge.meshup.invalid", ok = true, eventId = "\$echo:bridge.meshup.invalid", deliveredTo = listOf("@whatsapp_x:bridge.meshup.invalid"), at = t0 + 4_000)))
         add(payload("net-bf", Payload.NetBackfill("!c:bridge.meshup.invalid", listOf(event, event.copy(eventId = "\$e2:bridge.meshup.invalid", silent = true)), more = true)))
         add(payload("net-send", Payload.NetSend("!c:bridge.meshup.invalid", "m-2", Codec.encodePayload(Payload.Message("m-2", t0, text = "Antwort", replyTo = text.id)))))
         add(payload("net-read", Payload.NetRead("!c:bridge.meshup.invalid", text.id, t0 + 8)))

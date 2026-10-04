@@ -461,10 +461,21 @@ test('Geräte mit Net*-Payloads: NetPair, Schnappschuss, NetEvent, NetSend mit E
   const msg = { $type: 'msg', id: 'txn-net-1', sentAt: Date.now(), text: 'P2-Test: NetSend' };
   a.send(ctx.B, { $type: 'net-send', chatId, txn: msg.id, inner: payload.encodePayload(msg) });
   await until(() => ctx.bridge.sent.some((s) => s.txn === 'txn-net-1'), 3000, 'net.send');
+  const sentAt = Date.now();
   for (const d of [a, d1]) {
-    await d.waitFor((p) => p.$type === 'net-ack' && p.txn === 'txn-net-1' && p.ok, 4000, `NetAck an ${d.name}`);
+    const ack = await d.waitFor((p) => p.$type === 'net-ack' && p.txn === 'txn-net-1' && p.ok, 4000, `NetAck an ${d.name}`);
+    // Mit der Zeit des Gateways (die Bridge nennt keine) – für „Zugestellt“ in der Nachrichteninfo.
+    assert.ok(ack.payload.at >= sentAt - 1000 && ack.payload.at <= Date.now(), `at ${ack.payload.at}`);
     await d.waitFor((p) => p.$type === 'net-ev' && p.txn === 'txn-net-1' && p.fromMe, 4000, `Echo an ${d.name}`);
   }
+  // Zustellung ohne Zeit von der Bridge: ebenso gestempelt; Lesebestätigung mit der Zeit des Netzes bleibt, wie sie ist.
+  ctx.bridge.emitDurable('net.ack', { chatId, eventId: '$zugestellt:bridge.meshup.invalid', ok: true, deliveredTo: [ghostId] });
+  const delivered = await a.waitFor((p) => p.$type === 'net-ack' && p.eventId === '$zugestellt:bridge.meshup.invalid', 4000, 'Zustellung');
+  assert.deepEqual(delivered.payload.deliveredTo, [ghostId]);
+  assert.ok(delivered.payload.at >= sentAt - 1000);
+  ctx.bridge.emitDurable('net.receipt', { chatId, reader: ghostId, upTo: '$zugestellt:bridge.meshup.invalid', at: 1_700_000_000_000 });
+  const read = await a.waitFor((p) => p.$type === 'net-rr' && p.upTo === '$zugestellt:bridge.meshup.invalid', 4000, 'Lesebestätigung');
+  assert.equal(read.payload.at, 1_700_000_000_000);
   // Gelesen auf A → an die Bridge und als NetReceipt an D1.
   a.send(ctx.B, { $type: 'net-read', chatId, eventId: ev, at: Date.now() });
   await until(() => ctx.bridge.requests.some((q) => q.t === 'net.read' && q.b.eventId === ev), 3000, 'net.read');
