@@ -176,7 +176,7 @@ interface ConversationDao {
         SELECT c.*,
           m.text AS lastText, m.kind AS lastKind, m.outgoing AS lastOutgoing, m.status AS lastStatus,
           m.deleted AS lastDeleted, m.senderKey AS lastSenderKey,
-          COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS lastSenderName,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xs.name) AS lastSenderName,
           p.name AS peerName, p.alias AS peerAlias, p.avatarPath AS peerAvatar, p.saved AS peerSaved,
           f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
           m.viewOnce AS lastViewOnce, m.radio AS lastRadio,
@@ -186,7 +186,9 @@ interface ConversationDao {
         LEFT JOIN files f ON f.fileId = m.fileId
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
         LEFT JOIN group_members gm ON gm.groupId = c.id AND gm.memberKey = m.senderKey
+        LEFT JOIN ext_contacts xs ON xs.id = m.senderKey
         LEFT JOIN contacts p ON p.`key` = c.peerKey
+        WHERE c.type != 3 OR (c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))
         ORDER BY c.pinned DESC, c.lastActivity DESC
         """,
     )
@@ -317,10 +319,10 @@ interface MessageDao {
     @Query(
         """
         SELECT m.*,
-          COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xc.name) AS senderName,
           r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
           r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
-          COALESCE(rc.alias, NULLIF(rc.name, ''), rgm.name) AS replySenderName, r.viewOnce AS replyViewOnce,
+          COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
           r.fileId AS replyFileId
         FROM messages m
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
@@ -328,6 +330,8 @@ interface MessageDao {
         LEFT JOIN messages r ON r.id = m.replyToId
         LEFT JOIN contacts rc ON rc.`key` = r.senderKey
         LEFT JOIN group_members rgm ON rgm.groupId = m.conversationId AND rgm.memberKey = r.senderKey
+        LEFT JOIN ext_contacts xc ON xc.id = m.senderKey
+        LEFT JOIN ext_contacts rxc ON rxc.id = r.senderKey
         WHERE m.conversationId = :conversationId
         ORDER BY m.timestamp DESC
         LIMIT :limit
@@ -339,10 +343,10 @@ interface MessageDao {
     @Query(
         """
         SELECT m.*,
-          COALESCE(sc.alias, NULLIF(sc.name, ''), gm.name) AS senderName,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xc.name) AS senderName,
           r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
           r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
-          COALESCE(rc.alias, NULLIF(rc.name, ''), rgm.name) AS replySenderName, r.viewOnce AS replyViewOnce,
+          COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
           r.fileId AS replyFileId
         FROM messages m
         LEFT JOIN contacts sc ON sc.`key` = m.senderKey
@@ -350,6 +354,8 @@ interface MessageDao {
         LEFT JOIN messages r ON r.id = m.replyToId
         LEFT JOIN contacts rc ON rc.`key` = r.senderKey
         LEFT JOIN group_members rgm ON rgm.groupId = m.conversationId AND rgm.memberKey = r.senderKey
+        LEFT JOIN ext_contacts xc ON xc.id = m.senderKey
+        LEFT JOIN ext_contacts rxc ON rxc.id = r.senderKey
         WHERE m.id = :id
         """,
     )
@@ -1492,4 +1498,113 @@ interface PseudonymDeviceDao {
 
     @Query("DELETE FROM pseudonym_devices WHERE pseudonym = :pseudonym")
     suspend fun deleteAll(pseudonym: String)
+}
+
+/**
+ * Netze über eine Bridge (Plan „MeshUp-Bridges“ §5.5): gekoppelte Bridges, ihre Logins, Kontakte in den Netzen und was
+ * Netz-Chats brauchen (Sendungen über ihre Kennung finden, Haken und Lesestand bis zu einer Nachricht).
+ */
+@Dao
+interface NetDao {
+    @Query("SELECT * FROM bridges ORDER BY createdAt")
+    fun observeBridges(): Flow<List<BridgeEntity>>
+
+    @Query("SELECT * FROM bridges ORDER BY createdAt")
+    suspend fun bridges(): List<BridgeEntity>
+
+    @Query("SELECT * FROM bridges WHERE `key` = :key")
+    suspend fun bridge(key: String): BridgeEntity?
+
+    /** Ist eine Bridge gekoppelt? Erst dann zeigt die Chatliste Netz-Chats, Plakette und Filter. */
+    @Query("SELECT EXISTS(SELECT 1 FROM bridges WHERE pairedAt > 0)")
+    fun observeAnyPaired(): Flow<Boolean>
+
+    @Upsert
+    suspend fun upsertBridge(bridge: BridgeEntity)
+
+    @Query("DELETE FROM bridges WHERE `key` = :key")
+    suspend fun deleteBridge(key: String)
+
+    @Query("SELECT * FROM net_logins ORDER BY network, loginId")
+    fun observeLogins(): Flow<List<NetLoginEntity>>
+
+    @Query("SELECT * FROM net_logins WHERE bridgeKey = :bridgeKey")
+    suspend fun logins(bridgeKey: String): List<NetLoginEntity>
+
+    @Query("SELECT * FROM net_logins WHERE bridgeKey = :bridgeKey AND loginId = :loginId")
+    suspend fun login(bridgeKey: String, loginId: String): NetLoginEntity?
+
+    @Upsert
+    suspend fun upsertLogin(login: NetLoginEntity)
+
+    @Query("DELETE FROM net_logins WHERE bridgeKey = :bridgeKey")
+    suspend fun deleteLogins(bridgeKey: String)
+
+    @Query("SELECT * FROM ext_contacts WHERE id = :id")
+    suspend fun extContact(id: String): ExtContactEntity?
+
+    @Query("SELECT * FROM ext_contacts WHERE id = :id")
+    fun observeExtContact(id: String): Flow<ExtContactEntity?>
+
+    @Query("SELECT * FROM ext_contacts WHERE id IN (:ids)")
+    suspend fun extContacts(ids: List<String>): List<ExtContactEntity>
+
+    @Upsert
+    suspend fun upsertExtContact(contact: ExtContactEntity)
+
+    @Query("DELETE FROM ext_contacts WHERE bridgeKey = :bridgeKey")
+    suspend fun deleteExtContacts(bridgeKey: String)
+
+    /** Netz-Chats einer Bridge. */
+    @Query("SELECT * FROM conversations WHERE type = 3 AND bridgeKey = :bridgeKey")
+    suspend fun chats(bridgeKey: String): List<ConversationEntity>
+
+    /** Netze mit mindestens einem Chat einer gekoppelten Bridge (für den Filter der Chatliste). */
+    @Query(
+        "SELECT DISTINCT network FROM conversations WHERE type = 3 AND network IS NOT NULL AND (netKind IS NULL OR netKind NOT IN ('status', 'space')) " +
+            "AND bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0)",
+    )
+    fun observeChatNetworks(): Flow<List<String>>
+
+    /** Eigene Sendung über ihre Kennung (Payload.NetSend.txn) – vor und nach der Bestätigung durch die Bridge. */
+    @Query("SELECT * FROM messages WHERE netTxn = :txn LIMIT 1")
+    suspend fun byTxn(txn: String): MessageEntity?
+
+    // Neue ID für eine eigene Sendung (Ereignis-ID der Bridge), samt allem, was auf sie verweist.
+    @Query("UPDATE messages SET id = :new WHERE id = :old")
+    suspend fun rekeyMessage(old: String, new: String)
+
+    @Query("UPDATE messages SET replyToId = :new WHERE replyToId = :old")
+    suspend fun rekeyReplies(old: String, new: String)
+
+    @Query("UPDATE conversations SET lastMessageId = :new WHERE lastMessageId = :old")
+    suspend fun rekeyLast(old: String, new: String)
+
+    @Query("UPDATE OR IGNORE reactions SET messageId = :new WHERE messageId = :old")
+    suspend fun rekeyReactions(old: String, new: String)
+
+    @Query("UPDATE OR IGNORE pins SET messageId = :new WHERE messageId = :old")
+    suspend fun rekeyPins(old: String, new: String)
+
+    @Query("DELETE FROM reactions WHERE messageId = :old")
+    suspend fun deleteReactionsOf(old: String)
+
+    /** Zustand einer eigenen Sendung vorrücken (nie zurück; eine spätere Bestätigung hebt „fehlgeschlagen“ auf). */
+    @Query("UPDATE messages SET status = :status, netError = NULL WHERE id = :id AND outgoing = 1 AND (status < :status OR status = 4)")
+    suspend fun advance(id: String, status: Int): Int
+
+    @Query("UPDATE messages SET status = 4, netError = :error WHERE id = :id AND outgoing = 1 AND status < 2")
+    suspend fun fail(id: String, error: String): Int
+
+    /** Gelesen beim Gegenüber: eigene Nachrichten eines Netz-Chats bis einschließlich [upTo] (Zeit der Nachricht). */
+    @Query("UPDATE messages SET status = 3, netError = NULL WHERE conversationId = :conversationId AND outgoing = 1 AND timestamp <= :upTo AND (status < 3 OR status = 4) AND deleted = 0")
+    suspend fun readUpTo(conversationId: String, upTo: Long): Int
+
+    /** Auf einem anderen eigenen Gerät (bzw. im Netz) gelesen: eingegangene bis einschließlich [upTo]. Liefert die Anzahl. */
+    @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND timestamp <= :upTo")
+    suspend fun markReadUpTo(conversationId: String, upTo: Long): Int
+
+    /** Neueste eingegangene Nachricht eines Chats – bis zu ihr meldet „gelesen“ an die Bridge. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND kind != 2 ORDER BY timestamp DESC LIMIT 1")
+    suspend fun newestIncoming(conversationId: String): MessageEntity?
 }

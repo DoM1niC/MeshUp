@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 21
+const val DB_VERSION = 22
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -156,6 +156,41 @@ val MIGRATION_PSEUDONYM_DEVICES = Migration(20, 21) { connection ->
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_pseudonym_devices_deliveryKey` ON `pseudonym_devices` (`deliveryKey`)")
 }
 
+/**
+ * 21 → 22: Netze über eine Bridge (Plan „MeshUp-Bridges“ §5.5) – gekoppelte Bridges (bridges), ihre Logins (net_logins) und
+ * Kontakte in den Netzen (ext_contacts); Netz-Chats in conversations (network, bridgeKey, remoteChatId, netKind, parentId,
+ * capabilities, ConversationType.NETWORK), Sendungen über die Bridge in messages (netTxn mit Index, netError) und Status
+ * aus Netzen (stories.network). Von Hand wie 18 → 19: neue, leere Tabellen und neue Spalten ohne Wert; bestehende Daten
+ * bleiben unberührt (NetworksMigrationTest vergleicht mit den Schema-Dateien). In sich geschlossen, damit sie sich beim
+ * Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_NETWORKS = Migration(21, 22) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `bridges` (`key` TEXT NOT NULL, `name` TEXT NOT NULL, `addresses` TEXT NOT NULL, `ownerAccount` TEXT NOT NULL, " +
+            "`remoteOwner` TEXT NOT NULL, `pairedAt` INTEGER NOT NULL, `version` TEXT NOT NULL, `gateway` TEXT NOT NULL, `upstream` TEXT NOT NULL, `sourceUrl` TEXT NOT NULL, " +
+            "`networks` TEXT NOT NULL, `features` TEXT NOT NULL, `connected` INTEGER NOT NULL, `lastSeen` INTEGER NOT NULL, `pairError` TEXT, " +
+            "`createdAt` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `net_logins` (`bridgeKey` TEXT NOT NULL, `loginId` TEXT NOT NULL, `network` TEXT NOT NULL, `remoteName` TEXT, " +
+            "`remoteProfile` TEXT, `state` TEXT NOT NULL, `stateError` TEXT, `stateMessage` TEXT, `phoneLastSeen` INTEGER NOT NULL, " +
+            "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`bridgeKey`, `loginId`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `ext_contacts` (`id` TEXT NOT NULL, `bridgeKey` TEXT NOT NULL, `network` TEXT NOT NULL, `remoteUserId` TEXT NOT NULL, " +
+            "`name` TEXT, `avatar` TEXT, `identifiers` TEXT NOT NULL, `isBot` INTEGER NOT NULL, `linkedContactKey` TEXT, `updatedAt` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`id`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_ext_contacts_bridgeKey` ON `ext_contacts` (`bridgeKey`)")
+    for (column in listOf("network", "bridgeKey", "remoteChatId", "netKind", "parentId", "capabilities")) {
+        connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `$column` TEXT")
+    }
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `netTxn` TEXT")
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `netError` TEXT")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_netTxn` ON `messages` (`netTxn`)")
+    connection.execSQL("ALTER TABLE `stories` ADD COLUMN `network` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -188,6 +223,9 @@ val MIGRATION_PSEUDONYM_DEVICES = Migration(20, 21) { connection ->
         OwnClockEntity::class,
         OwnPendingEntity::class,
         PseudonymDeviceEntity::class,
+        BridgeEntity::class,
+        NetLoginEntity::class,
+        ExtContactEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -215,6 +253,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun ownRelays(): OwnRelayDao
     abstract fun ownState(): OwnStateDao
     abstract fun pseudonymDevices(): PseudonymDeviceDao
+    abstract fun net(): NetDao
 
     companion object {
         fun create(context: Context): AppDatabase =
@@ -223,7 +262,7 @@ abstract class AppDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
                     MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
-                    MIGRATION_PSEUDONYM_DEVICES,
+                    MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS,
                 )
                 .build()
     }

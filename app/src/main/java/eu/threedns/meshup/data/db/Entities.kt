@@ -49,6 +49,13 @@ object ConversationType {
      * geht als gewöhnliche Direktnachricht an jeden einzeln (siehe [eu.threedns.meshup.data.Broadcasts]).
      */
     const val BROADCAST = 2
+
+    /**
+     * Chat in einem anderen Netz über eine gekoppelte Bridge (Plan „MeshUp-Bridges“ §5.5): ID `x:<b8>:<raum>`
+     * ([eu.threedns.meshup.networks.NetIds]), Teilnehmer sind `x:`-IDs ([ExtContactEntity]) – keine Schlüssel. Gesendet wird
+     * nie an sie, sondern als Payload.NetSend an die Bridge ([ConversationEntity.bridgeKey]).
+     */
+    const val NETWORK = 3
 }
 
 @Entity(tableName = "conversations", indices = [Index("lastActivity")])
@@ -83,9 +90,24 @@ data class ConversationEntity(
     val bannerHash: String? = null,
     /** Gruppen: Nachrichten anpinnen dürfen nur Admins (sonst alle Mitglieder, der Standard). */
     @ColumnInfo(defaultValue = "0") val pinAdminsOnly: Boolean = false,
+    /** Netz-Chat ([ConversationType.NETWORK]): Netz der Bridge, etwa „whatsapp“ – sonst null. */
+    val network: String? = null,
+    /** Netz-Chat: die Bridge (Schlüssel B, Hex), über die er läuft. */
+    val bridgeKey: String? = null,
+    /** Netz-Chat: ID des Chats bei der Bridge („!…:bridge.meshup.invalid“) – dorthin gehen Sendungen. */
+    val remoteChatId: String? = null,
+    /** Netz-Chat: Art laut Bridge (dm, group, status, channel, space). */
+    val netKind: String? = null,
+    /** Netz-Chat: übergeordneter Chat (Community, Space) als App-ID, sonst null. */
+    val parentId: String? = null,
+    /** Netz-Chat: Fähigkeiten laut Bridge als JSON-Text (Bearbeiten, Reaktionen …, siehe networks.NetCaps). */
+    val capabilities: String? = null,
 )
 
-/** Mitglieder einer Gruppe – bei einer Broadcast-Liste ihre Empfänger (nie Admin, nie anonym). */
+/**
+ * Mitglieder einer Gruppe – bei einer Broadcast-Liste ihre Empfänger (nie Admin, nie anonym). In Netz-Chats
+ * ([ConversationType.NETWORK]) sind es die Teilnehmer laut Bridge: `x:`-IDs bzw. das eigene Konto.
+ */
 @Entity(tableName = "group_members", primaryKeys = ["groupId", "memberKey"])
 data class GroupMemberEntity(
     val groupId: String,
@@ -163,11 +185,12 @@ object MessageStatus {
 
 @Entity(
     tableName = "messages",
-    indices = [Index(value = ["conversationId", "timestamp"]), Index("senderKey"), Index("broadcastId")],
+    indices = [Index(value = ["conversationId", "timestamp"]), Index("senderKey"), Index("broadcastId"), Index("netTxn")],
 )
 data class MessageEntity(
     @PrimaryKey val id: String,
     val conversationId: String,
+    /** Konto bzw. Pseudonym des Absenders; in Netz-Chats eine `x:`-ID (networks.NetIds) oder das eigene Konto. */
     val senderKey: String,
     val outgoing: Boolean,
     val kind: Int,
@@ -243,6 +266,14 @@ data class MessageEntity(
      * Gerät (bzw. kein Live-Standort).
      */
     val liveDevice: String? = null,
+    /**
+     * Netz-Chats: eigene Sendung über die Bridge – ihre Kennung (Payload.NetSend.txn, die ursprüngliche Nachrichten-ID).
+     * Bestätigt die Bridge sie, trägt die Nachricht die Ereignis-ID der Bridge als [id]; über [netTxn] findet sie sich
+     * trotzdem. Auch von anderen eigenen Geräten gesendete tragen sie (aus dem Echo). Sonst null.
+     */
+    val netTxn: String? = null,
+    /** Netz-Chats: warum die Bridge die Sendung abgelehnt hat (Text der Bridge bzw. Fehlercode); null = kein Fehler. */
+    val netError: String? = null,
 )
 
 /**
@@ -504,6 +535,8 @@ data class StoryEntity(
     val expiresAt: Long,
     /** Fremder Status schon angesehen. */
     val viewed: Boolean = false,
+    /** Status aus einem anderen Netz über eine Bridge: das Netz (etwa „whatsapp“), [authorKey] ist dann eine `x:`-ID. */
+    val network: String? = null,
 )
 
 /**
@@ -719,4 +752,89 @@ data class PseudonymDeviceEntity(
     val deviceKey: String,
     val sealedPrivateKey: ByteArray? = null,
     val addedAt: Long,
+)
+
+/**
+ * Netze über eine Bridge (Plan „MeshUp-Bridges“ §5.5–5.7): eine Bridge B, die man über ihren Kopplungslink
+ * (meshup://bridge?k&s&a&n&v=1) gekoppelt hat. B ist ein gewöhnlicher Kontakt des Kontos (kein Gerät, steht nie in der
+ * eigenen Geräteliste); nur von Bridges in dieser Tabelle nimmt die App Net*-Payloads an. [pairedAt] = 0, solange die
+ * Kopplung läuft (NetPair verschickt, noch keine Antwort).
+ */
+@Entity(tableName = "bridges")
+data class BridgeEntity(
+    /** Schlüssel B (Hex). */
+    @PrimaryKey val key: String,
+    /** Name aus dem Kopplungslink bzw. Profil der Bridge. */
+    val name: String,
+    /** Adressen aus dem Kopplungslink (host:port, durch Komma getrennt). */
+    val addresses: String = "",
+    /** Konto, das gekoppelt hat (eigenes Konto). */
+    val ownerAccount: String,
+    /** Wie die Bridge den Besitzer nennt („@a_…:bridge.meshup.invalid“, aus NetHello); leer = unbekannt. */
+    val remoteOwner: String = "",
+    /** Kopplung bestätigt (eigene Uhr); 0 = läuft noch bzw. abgelehnt ([pairError]). */
+    val pairedAt: Long = 0,
+    /** Version von meshup-bridge laut NetHello; leer = noch nie verbunden. */
+    val version: String = "",
+    /** Version des Gateways. */
+    val gateway: String = "",
+    /** Netzbibliotheken der Bridge (Modul → Version) als JSON-Objekt. */
+    val upstream: String = "{}",
+    /** Quellcode der Bridge (AGPL §13). */
+    val sourceUrl: String = "",
+    /** Netze der Bridge (Payload NetNetwork) als JSON-Liste. */
+    val networks: String = "[]",
+    /** Optionale Teile des Bridge-Links, die beide Seiten können, als JSON-Liste. */
+    val features: String = "[]",
+    /** Das Gateway ist gerade mit der Bridge verbunden (laut letztem NetHello). */
+    val connected: Boolean = false,
+    /** Zuletzt etwas von der Bridge gehört (eigene Uhr). */
+    val lastSeen: Long = 0,
+    /** Kopplung abgelehnt: Grund laut Bridge. */
+    val pairError: String? = null,
+    val createdAt: Long,
+)
+
+/** Ein Login einer Bridge in einem Netz (Payload.NetState), etwa das WhatsApp-Konto des Nutzers. */
+@Entity(tableName = "net_logins", primaryKeys = ["bridgeKey", "loginId"])
+data class NetLoginEntity(
+    val bridgeKey: String,
+    val loginId: String,
+    val network: String,
+    /** Name im Netz (z. B. Telefonnummer oder Profilname). */
+    val remoteName: String? = null,
+    /** Kennung im Netz (Telefonnummer, Benutzername), soweit bekannt. */
+    val remoteProfile: String? = null,
+    /** Zustand laut Bridge: CONNECTED, CONNECTING, TRANSIENT_DISCONNECT, BAD_CREDENTIALS, LOGGED_OUT, wa-phone-offline … */
+    val state: String,
+    /** Fehlercode zum Zustand (z. B. wa-logged-out, wa-temporary-ban). */
+    val stateError: String? = null,
+    /** Menschenlesbarer Text der Bridge zum Zustand. */
+    val stateMessage: String? = null,
+    /** Handy im Netz zuletzt gesehen (Zeitpunkt der Meldung „Handy offline“, sonst 0). */
+    val phoneLastSeen: Long = 0,
+    /** Zeitpunkt des Zustands laut Bridge bzw. eigene Uhr. */
+    val updatedAt: Long,
+)
+
+/**
+ * Ein Kontakt in einem anderen Netz („Ghost“, Payload.NetGhost) – keine MeshUp-Identität, kein Schlüssel, keine
+ * Sicherheitsnummer. [id] = `x:<b8>:<netz>:<id>` (networks.NetIds).
+ */
+@Entity(tableName = "ext_contacts", indices = [Index("bridgeKey")])
+data class ExtContactEntity(
+    @PrimaryKey val id: String,
+    val bridgeKey: String,
+    val network: String,
+    /** ID des Ghosts bei der Bridge („@netz_…:bridge.meshup.invalid“). */
+    val remoteUserId: String,
+    val name: String? = null,
+    /** Bild bei der Bridge (Medien-URI, kommt später); null = keins. */
+    val avatar: String? = null,
+    /** Kennungen im Netz als JSON-Liste, etwa „tel:+49…“. */
+    val identifiers: String = "[]",
+    val isBot: Boolean = false,
+    /** Verknüpfter MeshUp-Kontakt (später: „auch auf MeshUp – sicher schreiben“); null = keiner. */
+    val linkedContactKey: String? = null,
+    val updatedAt: Long,
 )
