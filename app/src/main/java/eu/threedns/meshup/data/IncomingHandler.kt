@@ -848,12 +848,14 @@ class IncomingHandler(
         val now = System.currentTimeMillis()
         reactions.upsert(eu.threedns.meshup.data.db.ReactionEntity(m.id, senderKey, r.emoji, minOf(r.at, now)))
         if (m.outgoing && existing?.emoji != r.emoji && activeConversation.value != conv.id && !quiet) {
+            // Ohne Markierungszeichen der Formatierung (*fett* …) – Benachrichtigungen zeigen sie nie.
             val preview = when (m.kind) {
-                MessageKind.IMAGE -> m.text ?: Strings.get(R.string.data_photo)
+                MessageKind.IMAGE -> m.text?.let(eu.threedns.meshup.util.TextFormat::plain) ?: Strings.get(R.string.data_photo)
                 MessageKind.VOICE -> Strings.get(R.string.data_voice_message)
                 MessageKind.LOCATION -> Strings.get(R.string.data_location)
                 MessageKind.FILE -> m.text ?: Strings.get(R.string.data_file)
                 MessageKind.CONTACT, MessageKind.EVENT -> Cards.preview(m.kind, m.text, AppTexts).orEmpty()
+                MessageKind.TEXT -> eu.threedns.meshup.util.TextFormat.plain(m.text ?: "")
                 else -> m.text ?: ""
             }
             notifier.notifyReaction(conv.id, senderKey, r.emoji, preview, m.id)

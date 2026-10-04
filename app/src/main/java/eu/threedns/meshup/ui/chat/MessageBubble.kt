@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -93,15 +94,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -189,22 +186,11 @@ class BubbleShape(private val outgoing: Boolean, private val tail: Boolean) : Sh
 
 fun senderColor(key: String, palette: List<Color>): Color = palette[(key.hashCode() and 0x7fffffff) % palette.size]
 
-/** Links im Text anklickbar machen — auch „3dns.eu“ oder „www.…“ ohne Schema (siehe [LinkFinder]). */
-fun linkify(text: String, linkColor: Color): AnnotatedString = buildAnnotatedString {
-    var last = 0
-    for (link in LinkFinder.findAll(text)) {
-        if (link.start < last) continue
-        append(text.substring(last, link.start))
-        withLink(
-            LinkAnnotation.Url(
-                link.url,
-                TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
-            ),
-        ) { append(text.substring(link.start, link.end)) }
-        last = link.end
-    }
-    append(text.substring(last))
-}
+/**
+ * Nachrichtentext in der Blase: wie bei WhatsApp formatiert (siehe [formatted]), Links anklickbar – auch „3dns.eu“
+ * oder „www.…“ ohne Schema (siehe [LinkFinder]).
+ */
+fun bubbleText(text: String, linkColor: Color, onBubble: Color): AnnotatedString = formatted(text, linkColor, onBubble.copy(alpha = 0.08f))
 
 /**
  * Text und Zeit/Häkchen wie bei WhatsApp: passt die Zeit noch in die letzte
@@ -217,7 +203,15 @@ fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Un
     Layout(
         modifier = modifier,
         content = {
-            Text(text, color = color, fontSize = 16.sp, lineHeight = 21.sp, onTextLayout = { layoutRef[0] = it })
+            Text(
+                text,
+                color = color,
+                fontSize = 16.sp,
+                lineHeight = 21.sp,
+                onTextLayout = { layoutRef[0] = it },
+                // Zitatzeilen („> …“) mit senkrechtem Strich davor.
+                modifier = Modifier.drawBehind { drawQuoteBars(text, layoutRef[0], color.copy(alpha = 0.35f)) },
+            )
             meta()
         },
     ) { measurables, constraints ->
@@ -698,7 +692,7 @@ private fun Bubble(
                     ImageContent(row, isImageOnly, actions.onImage)
                     if (!isImageOnly) {
                         TextWithMeta(
-                            linkify(m.text ?: "", colors.tickRead).highlighted(highlight, mark),
+                            bubbleText(m.text ?: "", colors.tickRead, colors.onBubble).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
                             modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
@@ -720,7 +714,7 @@ private fun Bubble(
                     if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions)
                     if (!m.text.isNullOrBlank()) {
                         TextWithMeta(
-                            linkify(m.text, colors.tickRead).highlighted(highlight, mark),
+                            bubbleText(m.text, colors.tickRead, colors.onBubble).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
                             modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
@@ -749,7 +743,7 @@ private fun Bubble(
                 else -> {
                     if (m.linkUrl != null) LinkCard(row, actions.onLink)
                     TextWithMeta(
-                        linkify(m.text ?: "", colors.tickRead).highlighted(highlight, mark),
+                        bubbleText(m.text ?: "", colors.tickRead, colors.onBubble).highlighted(highlight, mark),
                         colors.onBubble,
                         meta = { MessageMeta(row) },
                         modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
@@ -784,15 +778,18 @@ private fun ReactionChip(reactions: List<ReactionEntity>, onClick: () -> Unit, m
     }
 }
 
-/** Suchtreffer im Text farbig hinterlegen (ohne Groß-/Kleinschreibung). */
+/**
+ * Suchtreffer im (angezeigten) Text farbig hinterlegen, ohne Groß-/Kleinschreibung – steht die Suche so nicht da,
+ * dann ohne Markierungszeichen („*fett*“ findet das fett angezeigte „fett“).
+ */
 private fun AnnotatedString.highlighted(query: String?, color: Color): AnnotatedString {
     val q = query?.trim().orEmpty()
     if (q.isEmpty()) return this
     val ranges = mutableListOf<IntRange>()
-    var start = text.indexOf(q, ignoreCase = true)
-    while (start >= 0) {
-        ranges += start until start + q.length
-        start = text.indexOf(q, start + q.length, ignoreCase = true)
+    var hit = eu.threedns.meshup.util.TextFormat.find(text, q)
+    while (hit != null) {
+        ranges += hit.start until hit.end
+        hit = eu.threedns.meshup.util.TextFormat.find(text, q, hit.end)
     }
     if (ranges.isEmpty()) return this
     return buildAnnotatedString {
@@ -1046,7 +1043,9 @@ private fun Quote(row: MessageRow, myKey: String, outgoing: Boolean, onClick: ()
                 .padding(horizontal = 8.dp, vertical = 5.dp),
         ) {
             Text(name, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(preview, color = colors.metaIn, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Text und Bildunterschriften formatiert wie in der Blase (ohne Markierungen).
+            val format = formatsText(row.replyKind) && row.replyDeleted != true && !replyViewOnce
+            Text(previewText(preview, format), color = colors.metaIn, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (row.replyKind == MessageKind.IMAGE && row.replyMediaPath != null && !replyViewOnce) {
             val thumb = rememberLocalImage(row.replyMediaPath, 160)
@@ -1095,7 +1094,8 @@ private fun StoryQuote(story: eu.threedns.meshup.data.db.StoryEntity?, outgoing:
             Text(title, color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (preview != null) {
                 Text(
-                    preview,
+                    // Status-Text formatiert wie bei WhatsApp.
+                    previewText(preview, format = story?.text?.isNotBlank() == true),
                     color = colors.metaIn,
                     fontSize = 13.sp,
                     fontStyle = if (story == null) FontStyle.Italic else FontStyle.Normal,

@@ -343,12 +343,13 @@ class Notifier(
         }
         for (m in unread) {
             val viewOnce = eu.threedns.meshup.data.ViewOnce.kindOf(m)
-            val text = when {
+            val text: CharSequence = when {
                 // „Einmal ansehen“: nur die Art, kein Dateiname.
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.PHOTO -> "📷 " + Strings.get(R.string.vo_preview_photo)
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VIDEO -> "🎬 " + Strings.get(R.string.vo_preview_video)
                 viewOnce == eu.threedns.meshup.data.ViewOnce.Kind.VOICE -> "🎤 " + Strings.get(R.string.vo_preview_voice)
-                m.kind == MessageKind.IMAGE -> "📷 " + (m.text ?: Strings.get(R.string.data_photo))
+                // Text und Bildunterschriften formatiert wie im Chat, ohne Markierungszeichen.
+                m.kind == MessageKind.IMAGE -> notificationText("📷 " + (m.text ?: Strings.get(R.string.data_photo)))
                 m.kind == MessageKind.VOICE -> if (m.radio) {
                     "📻 " + Strings.get(R.string.radio_message_duration, formatDuration(m.mediaDuration / 1000))
                 } else {
@@ -365,6 +366,7 @@ class Notifier(
                 m.kind == MessageKind.LOCATION_REQUEST -> eu.threedns.meshup.data.LocationRequests.preview(m.outgoing)
                 m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT ->
                     eu.threedns.meshup.cards.Cards.preview(m.kind, m.text, eu.threedns.meshup.data.AppTexts).orEmpty()
+                m.kind == MessageKind.TEXT -> notificationText(m.text ?: "")
                 else -> m.text ?: ""
             }
             // null = vom Nutzer selbst (MessagingStyle zeigt dann „Du“ mit eigenem Bild).

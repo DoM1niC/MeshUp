@@ -350,7 +350,7 @@ private fun StarredContent(row: StarredRow) {
         else -> null to (m.text ?: "")
     }
     if (icon == null) {
-        StarredText(label)
+        StarredText(label, format = m.kind == MessageKind.TEXT)
         return
     }
     Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -361,13 +361,13 @@ private fun StarredContent(row: StarredRow) {
     if (m.kind == MessageKind.FILE && !m.text.isNullOrBlank()) StarredText(m.text)
 }
 
+/** Text bzw. Bildunterschrift wie in der Blase formatiert ([format] = false: Beschriftungen wie Umfragefragen). */
 @Composable
-private fun StarredText(text: String) {
-    Text(
-        text,
+private fun StarredText(text: String, format: Boolean = true) {
+    FormattedText(
+        if (format) formattedText(text) else androidx.compose.ui.text.AnnotatedString(text),
         color = MeshTheme.chat.onBubble,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
+        style = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
         maxLines = 8,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp),

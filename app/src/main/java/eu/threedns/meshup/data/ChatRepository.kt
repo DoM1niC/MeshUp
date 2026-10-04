@@ -126,12 +126,12 @@ class ChatRepository(
     fun pollVotes(conversationId: String): Flow<List<PollVoteEntity>> = polls.observeVotesForConversation(conversationId)
     /** Suche in allen Chats – samt .vcf/.ics, die als Datei kamen, nach den Namen bzw. dem Titel darin ([cardFileHits]). */
     fun searchAll(query: String): Flow<List<eu.threedns.meshup.data.db.SearchHit>> =
-        messages.searchAll(likePattern(query)).map { hits -> CardFileSearch.merge(hits, cardFileHits(null, query), SEARCH_ALL_LIMIT) }
+        messages.searchAll(likePattern(query), plainLikePattern(query)).map { hits -> CardFileSearch.merge(hits, cardFileHits(null, query), SEARCH_ALL_LIMIT) }
 
     /** Treffer der Textsuche in einem Chat (IDs, neueste zuerst) – auch .vcf/.ics als Datei nach den Namen darin. */
     suspend fun search(conversationId: String, query: String): List<String> {
         if (query.isBlank()) return emptyList()
-        val ids = messages.search(conversationId, likePattern(query))
+        val ids = messages.search(conversationId, likePattern(query), plainLikePattern(query))
         val known = ids.toHashSet()
         val cards = cardFileHits(conversationId, query).filter { it.id !in known }
         if (cards.isEmpty()) return ids
@@ -2935,6 +2935,13 @@ class ChatRepository(
 
         fun likePattern(query: String): String =
             "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+        /**
+         * LIKE-Muster ohne Markierungszeichen der Formatierung (TextFormat.searchable) – für den Vergleich mit dem Text ohne
+         * sie: „fett kursiv“ findet „*fett* _kursiv_“. Bleibt ohne sie nichts übrig („*“), dasselbe wie [likePattern].
+         */
+        fun plainLikePattern(query: String): String =
+            eu.threedns.meshup.util.TextFormat.searchable(query).trim().takeIf { it.isNotEmpty() }?.let(::likePattern) ?: likePattern(query)
 
         /** Wählbare Dauern für selbstlöschende Nachrichten. */
         val TIMER_OPTIONS = listOf(0L, 24 * 3600_000L, 7 * 24 * 3600_000L, 90 * 24 * 3600_000L)

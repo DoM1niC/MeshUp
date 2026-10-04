@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
@@ -78,6 +79,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -148,6 +150,12 @@ fun ChatInputBar(
     val cancelThreshold = with(density) { 110.dp.toPx() }
     val lockThreshold = with(density) { 90.dp.toPx() }
     val callbacks by rememberUpdatedState(record)
+    // Formatierung wie bei WhatsApp: Live-Vorschau (Markierungen schwächer) und Formate im Menü der Textauswahl.
+    val currentField by rememberUpdatedState(field)
+    val currentOnFieldChange by rememberUpdatedState(onFieldChange)
+    val formatActions = rememberFormatActions()
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val formatting = remember(onSurface) { FormatVisualTransformation(onSurface.copy(alpha = 0.4f), onSurface.copy(alpha = 0.08f)) }
 
     Row(
         Modifier
@@ -194,8 +202,10 @@ fun ChatInputBar(
                                     imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
                                 ),
                                 keyboardActions = KeyboardActions(onSend = { onSend() }),
+                                visualTransformation = formatting,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .appendTextContextMenuComponents { formatItems(formatActions, { currentField }, { currentOnFieldChange(it) }) }
                                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                             )
                         }
@@ -394,9 +404,9 @@ private fun RecordingIndicator(elapsed: Long) {
     Text(Format.duration(elapsed.toInt()), fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
 }
 
-/** Zitat über dem Eingabefeld beim Antworten. */
+/** Zitat über dem Eingabefeld beim Antworten; [format]: Text bzw. Bildunterschrift wie in der Blase formatiert. */
 @Composable
-fun ReplyPreview(name: String, text: String, accent: Color, onClose: () -> Unit) {
+fun ReplyPreview(name: String, text: String, accent: Color, onClose: () -> Unit, format: Boolean = false) {
     Row(
         Modifier
             .padding(start = 6.dp, end = 6.dp, top = 6.dp)
@@ -417,7 +427,7 @@ fun ReplyPreview(name: String, text: String, accent: Color, onClose: () -> Unit)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Text(name, color = accent, fontSize = 13.sp, maxLines = 1)
-            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2)
+            Text(previewText(text, format), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.chat_reply_cancel), Modifier.size(18.dp)) }
     }
@@ -447,7 +457,7 @@ fun EditPreview(original: String, accent: Color, onClose: () -> Unit) {
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Text(stringResource(R.string.chat_edit_message), color = accent, fontSize = 13.sp, maxLines = 1)
-            Text(original, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2)
+            Text(previewText(original), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.chat_edit_cancel), Modifier.size(18.dp)) }
     }

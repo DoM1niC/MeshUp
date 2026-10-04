@@ -1350,6 +1350,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     },
                                     accent = if (r.message.outgoing) colors.unreadBadge else senderColor(r.message.senderKey, colors.senderNames),
                                     onClose = { replyTo = null },
+                                    format = formatsText(r.message.kind),
                                 )
                             }
                         },

@@ -660,9 +660,16 @@ interface MessageDao {
     @Query("SELECT id FROM messages WHERE expiresAt > 0 AND expiresAt <= :now")
     suspend fun expiredIds(now: Long): List<String>
 
-    /** Textsuche in einem Chat, neueste zuerst. [pattern] ist ein LIKE-Muster mit Backslash als Escape. */
-    @Query("SELECT id FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND (text LIKE :pattern ESCAPE '\\' OR linkTitle LIKE :pattern ESCAPE '\\') ORDER BY timestamp DESC LIMIT 500")
-    suspend fun search(conversationId: String, pattern: String): List<String>
+    /**
+     * Textsuche in einem Chat, neueste zuerst. [pattern] ist ein LIKE-Muster mit Backslash als Escape, [plain] dasselbe ohne
+     * Markierungszeichen der Formatierung – verglichen mit dem Text ohne sie (*fett* _kursiv_ ~durch~ `code`).
+     */
+    @Query(
+        "SELECT id FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND (text LIKE :pattern ESCAPE '\\' " +
+            "OR REPLACE(REPLACE(REPLACE(REPLACE(text, '*', ''), '_', ''), '~', ''), '`', '') LIKE :plain ESCAPE '\\' " +
+            "OR linkTitle LIKE :pattern ESCAPE '\\') ORDER BY timestamp DESC LIMIT 500",
+    )
+    suspend fun search(conversationId: String, pattern: String, plain: String): List<String>
 
     /** Wie viele Nachrichten sind neuer als [id]? (Position in der Liste, neueste zuerst) */
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND timestamp > (SELECT timestamp FROM messages WHERE id = :id)")
@@ -675,11 +682,12 @@ interface MessageDao {
         FROM messages m
         INNER JOIN conversations c ON c.id = m.conversationId
         LEFT JOIN contacts p ON p.`key` = c.peerKey
-        WHERE m.deleted = 0 AND m.text LIKE :pattern ESCAPE '\'
+        WHERE m.deleted = 0 AND (m.text LIKE :pattern ESCAPE '\'
+          OR REPLACE(REPLACE(REPLACE(REPLACE(m.text, '*', ''), '_', ''), '~', ''), '`', '') LIKE :plain ESCAPE '\')
         ORDER BY m.timestamp DESC LIMIT 100
         """,
     )
-    fun searchAll(pattern: String): Flow<List<SearchHit>>
+    fun searchAll(pattern: String, plain: String): Flow<List<SearchHit>>
 
     /**
      * Fertige bzw. eigene .vcf- und .ics-Dateien (nach Endung bzw. Typ grob vorgewählt, bis [maxBytes]) – für die Suche

@@ -162,7 +162,7 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
                 // Bildunterschrift wie bei WhatsApp über der Antwortleiste.
                 viewer?.message?.text?.takeIf { it.isNotBlank() }?.let { caption ->
                     Text(
-                        caption,
+                        previewText(caption),
                         color = Color.White,
                         fontSize = 15.sp,
                         maxLines = 4,

@@ -327,7 +327,8 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
         ) {
             if (current.kind != StoryKind.TEXT && !current.text.isNullOrBlank()) {
                 Text(
-                    current.text,
+                    // Bildunterschrift formatiert wie bei WhatsApp (mittig: ohne Einzüge).
+                    eu.threedns.meshup.ui.chat.previewText(current.text),
                     color = Color.White,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyLarge,
@@ -582,8 +583,11 @@ fun TextStoryContent(text: String, background: Int, font: Int, scale: Float = 1f
         val density = LocalDensity.current
         val width = constraints.maxWidth - with(density) { (TextStoryLayout.PADDING_H * 2).roundToPx() }
         val height = constraints.maxHeight - with(density) { (TextStoryLayout.RESERVED_V * 2).roundToPx() }
-        val shown = remember(text, font, scale, width, height) { TextStoryLayout.fit(measurer, text, font, scale, width, height) }
-        BasicText(text, style = TextStoryLayout.style(text, font, shown), modifier = Modifier.padding(horizontal = TextStoryLayout.PADDING_H))
+        // Formatiert wie bei WhatsApp (mittig: ohne Einzüge und Zitatstriche), gemessen ohne die Markierungen.
+        val formatted = eu.threedns.meshup.ui.chat.previewText(text)
+        val plain = formatted.text
+        val shown = remember(plain, font, scale, width, height) { TextStoryLayout.fit(measurer, plain, font, scale, width, height) }
+        BasicText(formatted, style = TextStoryLayout.style(plain, font, shown), modifier = Modifier.padding(horizontal = TextStoryLayout.PADDING_H))
     }
 }
 

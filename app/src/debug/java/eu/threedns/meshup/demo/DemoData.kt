@@ -143,6 +143,37 @@ class DemoData(private val c: AppContainer) {
         Log.i(TAG, "Demo-IDs: " + ids.entries.joinToString(" ") { "${it.key}=${it.value}" })
     }
 
+    /**
+     * Eine Nachricht mit allen Formaten wie bei WhatsApp (fett, kursiv, durchgestrichen, Code, Monospace, Zitat, Listen,
+     * Link) von Lena, dazu eine formatierte Antwort – für Bildschirmfotos der Formatierung. Braucht die Demodaten.
+     */
+    suspend fun formatSample(lang: String) {
+        de = !lang.startsWith("en")
+        people.forEach { keys[it.slot] = demoKey(it.slot) }
+        val lena = key("lena")
+        if (db.conversations().get(lena) == null) {
+            Log.w(TAG, "Formatbeispiel: erst Demodaten anlegen")
+            return
+        }
+        val now = System.currentTimeMillis()
+        val sample = demoId("format/$now")
+        val text = tr(
+            "*Packliste* fürs Wochenende 🏕️\n- _Zelt_ und Schlafsack\n- ~Gaskocher~ Spirituskocher\n1. Treffpunkt `Gleis 4`, *7:30 Uhr*\n" +
+                "> Wetter: _sonnig_, nachts 8 °C\n```Route: B12 → Seeufer```\nMehr unter *3dns.eu*",
+            "*Packing list* for the weekend 🏕️\n- _Tent_ and sleeping bag\n- ~Gas stove~ spirit stove\n1. Meet at `platform 4`, *7:30 am*\n" +
+                "> Weather: _sunny_, 8 °C at night\n```Route: B12 → lakeside```\nMore at *3dns.eu*",
+        )
+        // Ungelesen – die Benachrichtigung zeigt sie formatiert, ohne Markierungszeichen.
+        message(lena, lena, now - 2 * minute, text = text, read = false) { it.copy(id = sample) }
+        val reply = demoId("format/$now/reply")
+        message(lena, null, now - minute, text = tr("*Super!* Ich bring ~Kaffee~ _Tee_ mit.", "*Great!* I'll bring ~coffee~ _tea_."), status = MessageStatus.READ) {
+            it.copy(id = reply, replyToId = sample)
+        }
+        db.conversations().setLast(lena, reply, now - minute)
+        c.notifier.notifyConversation(lena)
+        Log.i(TAG, "Formatbeispiel angelegt: lena=$lena")
+    }
+
     /** Merkdatei: die zweite Instanz der letzten Runde – ihr Chat gehört zu den Demodaten. */
     private val peerFile = media.stateFile("demo-peer")
 

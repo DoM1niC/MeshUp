@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
  *                                                              ihrem Log oder 64 Hex-Zeichen) – für Anrufe
  *   adb shell am broadcast $D --es cmd theme --es theme light   nur das Design umstellen
  *   adb shell am broadcast $D --es cmd desktop-name --es name "Laptop"   verknüpfte Computer umbenennen
+ *   adb shell am broadcast $D --es cmd format --es lang de      Nachricht mit allen Formaten bei Lena (nach den Demodaten)
  *   adb shell am broadcast $D --es cmd clear                    Demodaten entfernen
  *
  * Gleich nach der Installation ist die App „gestoppt“ – dann zusätzlich `-f 0x20` (auch gestoppte Pakete).
@@ -43,6 +44,7 @@ class DemoDataReceiver : BroadcastReceiver() {
                         demo.seed(intent.getStringExtra("lang") ?: "de", peer, theme)
                     }
                     "theme" -> theme?.let { container.settings.setTheme(it) }
+                    "format" -> demo.formatSample(intent.getStringExtra("lang") ?: "de")
                     "desktop-name" -> {
                         // Verknüpfte Computer umbenennen (sonst steht der echte Rechnername im Bildschirmfoto).
                         val store = LinkedDesktopStore(container.settings)

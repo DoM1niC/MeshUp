@@ -299,7 +299,7 @@ private fun ScheduledRow(item: ScheduledMessageEntity, onSendNow: () -> Unit, on
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(2.dp))
-            Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            FormattedText(formattedText(item.text), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onSendNow) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.sched_send_now)) }
         Box {

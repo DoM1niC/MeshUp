@@ -116,7 +116,8 @@ object WidgetTexts {
             return texts.get(if (row.lastOutgoing == true) R.string.home_you_deleted_message else R.string.home_message_deleted)
         }
         val body = when (kind) {
-            MessageKind.IMAGE -> "📷 " + (row.lastText ?: texts.get(R.string.home_photo))
+            // Text und Bildunterschriften ohne Markierungszeichen der Formatierung (Widgets können nicht formatieren).
+            MessageKind.IMAGE -> "📷 " + (row.lastText?.let(eu.threedns.meshup.util.TextFormat::plain) ?: texts.get(R.string.home_photo))
             MessageKind.VOICE -> "🎤 " + texts.get(R.string.home_voice_message)
             // „🎬 Name“, „🎵 Titel“ (ohne Tags der Dateiname), „📎 Name“.
             MessageKind.FILE -> eu.threedns.meshup.data.FilePreview.of(row.lastText, row.lastFileName, row.lastFileMime, texts).line
@@ -125,6 +126,7 @@ object WidgetTexts {
             MessageKind.LOCATION_REQUEST -> eu.threedns.meshup.data.LocationRequests.preview(row.lastOutgoing == true, texts)
             MessageKind.CALL -> "📞 " + row.lastText.orEmpty()
             MessageKind.CONTACT, MessageKind.EVENT -> eu.threedns.meshup.cards.Cards.preview(kind, row.lastText, texts).orEmpty()
+            MessageKind.TEXT -> eu.threedns.meshup.util.TextFormat.plain(row.lastText.orEmpty())
             else -> row.lastText.orEmpty()
         }.oneLine()
         val isGroup = row.conversation.type == ConversationType.GROUP

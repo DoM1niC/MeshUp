@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Textformatierung wie bei WhatsApp: Einträge im Menü der Textauswahl im Eingabefeld -->
+    <string name="format_bold">Fett</string>
+    <string name="format_italic">Kursiv</string>
+    <string name="format_strike">Durchgestrichen</string>
+    <string name="format_mono">Monospace</string>
+</resources>

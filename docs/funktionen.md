@@ -50,6 +50,17 @@ Prüfsummen.
   nicht – dann gilt die eigene Angabe, ohne beides steht nichts da)
 - Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten;
   beim Scrollen schwebt oben das Datum der obersten Nachricht (wie bei Element X, auch am Computer)
+- **Textformatierung wie bei WhatsApp**, mit derselben Auszeichnung: `*fett*`, `_kursiv_`,
+  `~durchgestrichen~`, ```` ```Monospace``` ```` (auch über Zeilen), `` `Code` ``, Zeilen mit „> “ als
+  Zitat, „- “ bzw. „* “ als Aufzählung, „1. “ als nummerierte Liste. Markierungen gelten nur an
+  Wortgrenzen (nicht in „2*3*4“ oder „snake_case_name“) und nicht über Zeilen (außer ```), lassen sich
+  verschachteln und sind in der Blase, in Zitaten und Vorschauen ausgeblendet; Links bleiben
+  anklickbar. Im Eingabefeld formatiert eine Live-Vorschau mit schwächeren Markierungen,
+  Fett/Kursiv/Durchgestrichen/Monospace stehen im Menü der Textauswahl (am Computer Strg+B/I,
+  Strg+Umschalt+X/M und eine kleine Leiste). Benachrichtigungen zeigen keine Markierungen, die Suche
+  findet Text auch ohne sie, Kopieren nimmt den Klartext samt Markierungen. Die Zeichen stehen als
+  Klartext in der Nachricht – ältere Versionen zeigen sie einfach (`util/TextFormat.kt`, am Computer
+  `textformat.js`, gemeinsame Testfälle in `app/src/test/resources/text_format_cases.json`)
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp

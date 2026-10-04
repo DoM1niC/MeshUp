@@ -80,6 +80,7 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import eu.threedns.meshup.data.db.SearchHit
@@ -116,7 +117,8 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
             ChatFilter.GROUPS -> row.conversation.type == ConversationType.GROUP
         }
         val q = query.trim()
-        matchesFilter && (q.isEmpty() || row.title().contains(q, ignoreCase = true) || row.lastText?.contains(q, ignoreCase = true) == true)
+        // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
+        matchesFilter && (q.isEmpty() || row.title().contains(q, ignoreCase = true) || row.lastText?.let { eu.threedns.meshup.util.TextFormat.matches(it, q) } == true)
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
@@ -435,7 +437,9 @@ private fun Preview(row: ChatListRow) {
             eu.threedns.meshup.cards.Cards.label(row.lastKind, row.lastText, eu.threedns.meshup.ui.chat.rememberTexts()).orEmpty()
         else -> row.lastText ?: ""
     }
-    Text(text, color = variant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // Text und Bildunterschriften wie bei WhatsApp formatiert (ohne Markierungen).
+    val format = row.lastDeleted != true && eu.threedns.meshup.ui.chat.formatsText(row.lastKind)
+    Text(eu.threedns.meshup.ui.chat.previewText(text, format), color = variant, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -470,20 +474,25 @@ private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
         hit.type == ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(hit.title, hit.memberCount)
         else -> hit.peerAlias?.takeIf { it.isNotBlank() } ?: hit.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(hit.conversationId)
     }
-    val text = eu.threedns.meshup.cards.Cards.searchText(hit.kind, hit.text).orEmpty()
+    // Text und Bildunterschriften formatiert wie in der Blase; gesucht wird im angezeigten Text (auch ohne Markierungen).
+    val shown = eu.threedns.meshup.ui.chat.previewText(
+        eu.threedns.meshup.cards.Cards.searchText(hit.kind, hit.text).orEmpty(),
+        eu.threedns.meshup.ui.chat.formatsText(hit.kind),
+    )
     val q = query.trim()
-    val at = text.indexOf(q, ignoreCase = true)
+    val at = eu.threedns.meshup.util.TextFormat.find(shown.text, q)?.start ?: -1
     // Ausschnitt rund um den Treffer, damit er auch in langen Nachrichten sichtbar ist.
-    val snippet = if (at > 40) "…" + text.substring(at - 30) else text
+    val snippet = if (at > 40) AnnotatedString("…") + shown.subSequence(at - 30, shown.length) else shown
     // „Du: …“ — der Ausschnitt steht am Ende, die Länge des Präfixes hängt von der Sprache ab.
-    val line = if (hit.outgoing) stringResource(R.string.home_search_you, snippet) else snippet
+    val line = if (hit.outgoing) stringResource(R.string.home_search_you, snippet.text) else snippet.text
     val highlighted = buildAnnotatedString {
-        append(line)
         val base = line.length - snippet.length
-        var i = snippet.indexOf(q, ignoreCase = true)
-        while (q.isNotEmpty() && i >= 0) {
-            addStyle(SpanStyle(color = MeshTheme.chat.unreadBadge, fontWeight = FontWeight.SemiBold), base + i, base + i + q.length)
-            i = snippet.indexOf(q, i + q.length, ignoreCase = true)
+        append(line.substring(0, base))
+        append(snippet)
+        var found = eu.threedns.meshup.util.TextFormat.find(snippet.text, q)
+        while (found != null) {
+            addStyle(SpanStyle(color = MeshTheme.chat.unreadBadge, fontWeight = FontWeight.SemiBold), base + found.start, base + found.end)
+            found = eu.threedns.meshup.util.TextFormat.find(snippet.text, q, found.end)
         }
     }
     Row(

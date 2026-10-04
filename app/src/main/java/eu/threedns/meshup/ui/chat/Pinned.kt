@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,12 +78,14 @@ fun PinnedBar(
     val label = if (pins.size > 1) stringResource(R.string.pin_bar_count, index + 1, pins.size) else stringResource(R.string.pin_bar_label)
     val sender = if (m.outgoing || m.senderKey == myKey) stringResource(R.string.chat_you) else row.senderName ?: ("~" + m.senderKey.take(8))
     val preview = pinPreview(row)
+    // Text und Bildunterschriften formatiert wie in der Blase; vorgelesen ohne Markierungen.
+    val shown = previewText(preview, formatsText(m.kind))
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp, shadowElevation = 1.dp) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clickable { onOpen(row) }
-                .semantics { contentDescription = "$label: $sender: $preview" }
+                .semantics { contentDescription = "$label: $sender: ${shown.text}" }
                 .padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -93,7 +96,10 @@ fun PinnedBar(
             Column(Modifier.weight(1f)) {
                 Text(label, color = accent, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(
-                    "$sender: $preview",
+                    buildAnnotatedString {
+                        append("$sender: ")
+                        append(shown)
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp,
                     lineHeight = 18.sp,
