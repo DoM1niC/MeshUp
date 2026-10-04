@@ -57,6 +57,10 @@
     <string name="chat_menu_mute">Stummschalten</string>
     <string name="chat_menu_unmute">Stummschaltung aufheben</string>
     <string name="chat_menu_clear">Chat leeren</string>
+    <string name="chat_call_back_title">%1$s anrufen?</string>
+    <string name="chat_call_back_voice">Sprachanruf starten.</string>
+    <string name="chat_call_back_video">Videoanruf starten.</string>
+    <string name="chat_call_back_confirm">Anrufen</string>
     <string name="chat_menu_block">Blockieren</string>
     <string name="chat_menu_unblock">Freigeben</string>
 

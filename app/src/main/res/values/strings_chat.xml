@@ -57,6 +57,10 @@
     <string name="chat_menu_mute">Mute</string>
     <string name="chat_menu_unmute">Unmute</string>
     <string name="chat_menu_clear">Clear chat</string>
+    <string name="chat_call_back_title">Call %1$s?</string>
+    <string name="chat_call_back_voice">Start a voice call.</string>
+    <string name="chat_call_back_video">Start a video call.</string>
+    <string name="chat_call_back_confirm">Call</string>
     <string name="chat_menu_block">Block</string>
     <string name="chat_menu_unblock">Unblock</string>
 

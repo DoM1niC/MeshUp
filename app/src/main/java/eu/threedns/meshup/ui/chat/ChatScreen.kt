@@ -321,6 +321,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var attachSheet by remember { mutableStateOf(false) }
     var timerDialog by remember { mutableStateOf(false) }
     var groupCallDialog by remember { mutableStateOf(false) }
+    // Rückfragen: Rückruf aus dem Verlauf (true = Video), Blockieren, Chat leeren.
+    var callBackVideo by remember { mutableStateOf<Boolean?>(null) }
+    var confirmBlock by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     var emojiPickerFor by remember { mutableStateOf<String?>(null) }
     var reactionsFor by remember { mutableStateOf<String?>(null) }
     // Reaktionsleiste an der lange gedrückten Nachricht: Lage der Blase (mit Schlüssel des Eintrags),
@@ -1032,11 +1036,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         onClick = { menu = false; vm.setMuted(conversation?.muted != true) },
                                     )
                                 }
-                                DropdownMenuItem(text = { Text(stringResource(R.string.chat_menu_clear)) }, onClick = { menu = false; vm.clearChat() })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.chat_menu_clear)) }, onClick = { menu = false; confirmClear = true })
                                 if (!isGroup && !isBroadcast && !isNetwork) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(if (peer?.blocked == true) R.string.chat_menu_unblock else R.string.chat_menu_block)) },
-                                        onClick = { menu = false; vm.setBlocked(peer?.blocked != true) },
+                                        onClick = { menu = false; if (peer?.blocked == true) vm.setBlocked(false) else confirmBlock = true },
                                     )
                                 }
                             }
@@ -1066,7 +1070,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     .imePadding(),
             ) {
                 if (!isGroup && peer != null && peer?.saved == false && peer?.blocked == false) {
-                    UnknownBanner(onAdd = { vm.addContact() }, onBlock = { vm.setBlocked(true) })
+                    UnknownBanner(onAdd = { vm.addContact() }, onBlock = { confirmBlock = true })
                 }
                 anonymousName?.let { AnonymousBanner(it) }
                 RadioSpeakingBanner(conversationId)
@@ -1207,7 +1211,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                             .ifEmpty { null }
                                                     }
                                                 },
-                                                onCallBack = { if (!isGroup) scope.launch { startCall(vm.wasVideoCall(m.id)) } else groupCallDialog = true },
+                                                onCallBack = { if (!isGroup) scope.launch { callBackVideo = vm.wasVideoCall(m.id) } else groupCallDialog = true },
                                                 onFileOpen = {
                                                     if (selection.isNotEmpty()) {
                                                         selection = if (m.id in selection) selection - m.id else selection + m.id
@@ -1771,6 +1775,51 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 vm.setDisappearing(ms)
             },
             onDismiss = { timerDialog = false },
+        )
+    }
+
+    callBackVideo?.let { video ->
+        AlertDialog(
+            onDismissRequest = { callBackVideo = null },
+            title = { Text(stringResource(R.string.chat_call_back_title, header.title)) },
+            text = { Text(stringResource(if (video) R.string.chat_call_back_video else R.string.chat_call_back_voice)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    callBackVideo = null
+                    startCall(video)
+                }) { Text(stringResource(R.string.chat_call_back_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { callBackVideo = null }) { Text(stringResource(R.string.contacts_cancel)) } },
+        )
+    }
+
+    if (confirmBlock) {
+        AlertDialog(
+            onDismissRequest = { confirmBlock = false },
+            title = { Text(stringResource(R.string.contacts_block_title, header.title)) },
+            text = { Text(stringResource(R.string.contacts_block_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBlock = false
+                    vm.setBlocked(true)
+                }) { Text(stringResource(R.string.contacts_block), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text(stringResource(R.string.contacts_cancel)) } },
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.contacts_clear_chat_title)) },
+            text = { Text(stringResource(R.string.contacts_clear_chat_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    vm.clearChat()
+                }) { Text(stringResource(R.string.contacts_clear_chat), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.contacts_cancel)) } },
         )
     }
 
