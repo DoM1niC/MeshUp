@@ -357,11 +357,19 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     /** Ungelesene beim Öffnen — für den Trenner „N ungelesene Nachrichten". */
     var unreadAtOpen: Int = 0
         private set
+
+    /**
+     * Älteste davon: Über ihr steht der Trenner – fest, auch wenn im offenen Chat weitere ankommen (sonst rückte er mit
+     * jeder neuen Nachricht nach unten, vor die neueste).
+     */
+    var firstUnreadAtOpen: String? = null
+        private set
     private val unreadKnown = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     init {
         viewModelScope.launch {
             unreadAtOpen = runCatching { repo.getConversation(conversationId)?.unreadCount }.getOrNull() ?: 0
+            if (unreadAtOpen > 0) firstUnreadAtOpen = runCatching { repo.oldestUnreadId(conversationId) }.getOrNull()
             unreadKnown.complete(Unit)
         }
     }

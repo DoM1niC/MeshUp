@@ -194,11 +194,12 @@ private sealed interface ChatItem {
 /** So lange leuchtet eine Nachricht nach dem Hinspringen auf. */
 private const val FLASH_MS = 1_400L
 
-/** Liste von neu nach alt (reverseLayout): Datums-Chips und Trenner stehen *nach* der Nachricht. */
-private fun buildItems(rows: List<MessageRow>, isGroup: Boolean, unreadAtOpen: Int, complete: Boolean): List<ChatItem> {
+/**
+ * Liste von neu nach alt (reverseLayout): Datums-Chips und Trenner stehen *nach* der Nachricht. Der Trenner
+ * „[unreadAtOpen] ungelesene Nachrichten“ steht über [firstUnreadId], der ältesten beim Öffnen ungelesenen.
+ */
+private fun buildItems(rows: List<MessageRow>, isGroup: Boolean, unreadAtOpen: Int, firstUnreadId: String?, complete: Boolean): List<ChatItem> {
     val out = ArrayList<ChatItem>(rows.size + 16)
-    val unreadIncoming = rows.filter { !it.message.outgoing && it.message.kind != MessageKind.SYSTEM }
-    val firstUnreadId = if (unreadAtOpen > 0) unreadIncoming.getOrNull(unreadAtOpen - 1)?.message?.id else null
     val groupable = { x: eu.threedns.meshup.data.db.MessageEntity? ->
         x != null && x.kind != MessageKind.SYSTEM && x.kind != MessageKind.CALL
     }
@@ -431,7 +432,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Bis die erste Seite da ist, bleibt die Liste leer. Sonst merkt sie sich den Hinweis zur
     // Verschlüsselung als Anker und springt nach dem Laden ganz nach oben statt zum Neuesten.
     val items = remember(messages, isGroup, netGroup, complete, loaded) {
-        if (loaded) buildItems(messages, isGroup || netGroup, vm.unreadAtOpen, complete) else emptyList()
+        if (loaded) buildItems(messages, isGroup || netGroup, vm.unreadAtOpen, vm.firstUnreadAtOpen, complete) else emptyList()
     }
     val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
 

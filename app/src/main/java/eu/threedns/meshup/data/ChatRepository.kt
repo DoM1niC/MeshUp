@@ -1842,6 +1842,10 @@ class ChatRepository(
         }
     }
 
+    /** Älteste ungelesene eingegangene Nachricht eines Chats (ohne Hinweise) – über ihr steht der Trenner „N ungelesene“. */
+    suspend fun oldestUnreadId(conversationId: String): String? =
+        messages.unread(conversationId).filter { it.kind != MessageKind.SYSTEM }.minByOrNull { it.timestamp }?.id
+
     /**
      * Eingehende Nachrichten als gelesen markieren und ggf. Lesebestätigungen schicken. [notificationShown] = der Chat
      * zeigte beim Öffnen eine Benachrichtigung (Mehrgeräte: ohne Ungelesenes verschwindet sie trotzdem überall).
