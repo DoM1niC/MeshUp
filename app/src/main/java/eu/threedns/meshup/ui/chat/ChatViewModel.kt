@@ -838,6 +838,17 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         updatePreview(text)
         // Tipp-Signale laufen über direkte Verbindungen mit der Hauptidentität — als Pseudonym nie senden.
         if (conversation.value?.selfKey != null || !c.settings.settings.value.typingIndicators) return
+        // Netz-Chat: als NET_SIGNAL an die Bridge (die Teilnehmer sind keine MeshUp-Geräte).
+        conversation.value?.takeIf { it.type == ConversationType.NETWORK }?.let { conv ->
+            val now = System.currentTimeMillis()
+            if (text.isNotEmpty() && now - lastTypingSent > 3000) {
+                lastTypingSent = now
+                c.networks.sendTyping(conv, true)
+            } else if (text.isEmpty() && lastTypingSent > 0) {
+                stopTyping()
+            }
+            return
+        }
         val recipients = recipients()
         if (recipients.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -852,6 +863,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     private fun stopTyping() {
         if (lastTypingSent == 0L || conversation.value?.selfKey != null) return
         lastTypingSent = 0
+        conversation.value?.takeIf { it.type == ConversationType.NETWORK }?.let { conv ->
+            c.networks.sendTyping(conv, false)
+            return
+        }
         c.engine.sendTyping(recipients(), groupId(), false)
     }
 

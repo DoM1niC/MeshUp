@@ -106,7 +106,6 @@
     <string name="net_home_footer">MeshUp-Nachrichten sind Ende-zu-Ende-verschlüsselt; Chats über deine Bridge bis zur Bridge</string>
     <string name="net_chat_notice">Über %1$s: Die MeshUp-Verschlüsselung reicht bis zu deiner Bridge. Tippe für Details.</string>
     <string name="net_channel_read_only">Kanal – nur lesen</string>
-    <string name="net_read_only">Schreiben in Netz-Chats folgt</string>
     <string name="net_info_contact">Kontaktinfo</string>
     <string name="net_info_group">Gruppeninfo</string>
     <plurals name="net_info_members">

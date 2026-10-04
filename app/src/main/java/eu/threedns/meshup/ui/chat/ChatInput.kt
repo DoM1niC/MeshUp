@@ -134,6 +134,8 @@ fun ChatInputBar(
     onVoiceViewOnce: ((Boolean) -> Unit)? = null,
     /** Langer Druck auf Senden (mit Text): Menü mit „Senden planen“. */
     onSchedule: (() -> Unit)? = null,
+    /** Nur Text (Netz-Chats über eine Bridge, bis Medien dort gehen): keine Anhänge, keine Kamera, keine Aufnahme. */
+    textOnly: Boolean = false,
 ) {
     val colors = MeshTheme.chat
     val text = field.text
@@ -209,12 +211,12 @@ fun ChatInputBar(
                                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                             )
                         }
-                        if (!editing) {
+                        if (!editing && !textOnly) {
                             IconButton(onClick = onAttach) {
                                 Icon(Icons.Outlined.AttachFile, stringResource(R.string.chat_attach), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if (text.isEmpty() && !editing) {
+                        if (text.isEmpty() && !editing && !textOnly) {
                             IconButton(onClick = onCamera) {
                                 Icon(Icons.Outlined.CameraAlt, stringResource(R.string.chat_camera), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -295,7 +297,7 @@ fun ChatInputBar(
                 }
             }
 
-            val showSend = text.isNotBlank() || recordMode == RecordMode.LOCKED || editing
+            val showSend = text.isNotBlank() || recordMode == RecordMode.LOCKED || editing || textOnly
             // Planen nur für Text aus dem Eingabefeld – nicht beim Bearbeiten und nicht für Aufnahmen.
             val canSchedule = onSchedule != null && text.isNotBlank() && !editing && recordMode == RecordMode.IDLE
             var sendMenu by remember { mutableStateOf(false) }

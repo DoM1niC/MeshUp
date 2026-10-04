@@ -19,12 +19,13 @@ import eu.threedns.meshup.ui.theme.MeshTheme
  * allen). [count] > 1 beim Album mit mehreren fehlgeschlagenen Teilen.
  */
 @Composable
-fun FailedMessageDialog(count: Int, onResend: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+fun FailedMessageDialog(count: Int, onResend: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit, reason: String? = null) {
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Filled.Error, null, tint = MeshTheme.chat.missed) },
         title = { Text(pluralStringResource(R.plurals.resend_title, count, count)) },
-        text = { Text(pluralStringResource(R.plurals.resend_text, count)) },
+        // Netz-Chats: der Grund laut Bridge (z. B. „nicht im Netz angemeldet“) statt des allgemeinen Hinweises.
+        text = { Text(reason ?: pluralStringResource(R.plurals.resend_text, count)) },
         confirmButton = { TextButton(onClick = onResend) { Text(stringResource(R.string.chat_resend)) } },
         dismissButton = {
             TextButton(onClick = onDelete) { Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) }

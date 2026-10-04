@@ -106,7 +106,6 @@
     <string name="net_home_footer">MeshUp messages are end-to-end encrypted; chats via your bridge up to the bridge</string>
     <string name="net_chat_notice">Via %1$s: MeshUp’s encryption reaches up to your bridge. Tap for details.</string>
     <string name="net_channel_read_only">Channel – read only</string>
-    <string name="net_read_only">Writing in network chats is coming</string>
     <string name="net_info_contact">Contact info</string>
     <string name="net_info_group">Group info</string>
     <plurals name="net_info_members">

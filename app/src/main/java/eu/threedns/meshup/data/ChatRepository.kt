@@ -1301,8 +1301,11 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return null
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
-        // Netz-Chat: Senden über die Bridge folgt (P4) – bis dahin nichts, statt still nur hier zu speichern.
-        if (conv.type == ConversationType.NETWORK) return null
+        // Netz-Chat: über die Bridge (bisher nur Text; Medien, Standort und Umfragen kommen später).
+        if (conv.type == ConversationType.NETWORK) {
+            if (kind != MessageKind.TEXT || attachment != null) return null
+            return networks?.sendText(conv, text.orEmpty(), replyTo, extras.id, keepDraft = extras.keepDraft)
+        }
         // Broadcast-Liste: nur, wenn jemand sie bekommt – Umfragen und Live-Standorte gibt es dort nicht.
         val broadcast = conv.type == ConversationType.BROADCAST
         val targets = if (broadcast) broadcastTargets(conv) else emptyList()
@@ -1617,8 +1620,10 @@ class ChatRepository(
         if (conv.type == ConversationType.GROUP && !conv.active) return
         // In einer Broadcast-Liste sähe niemand die Reaktion – reagiert wird im Einzelchat.
         if (conv.type == ConversationType.BROADCAST) return
-        // Netz-Chat: Reaktionen über die Bridge folgen (P4).
-        if (conv.type == ConversationType.NETWORK) return
+        if (conv.type == ConversationType.NETWORK) {
+            networks?.react(conv, m, emoji)
+            return
+        }
         val me = selfOf(conv)
         val existing = reactions.get(messageId, me)
         // Logische Uhr: nie früher als die letzte bekannte Änderung – auch wenn sie von einem eigenen Gerät mit vorgehender Uhr kam.
@@ -1820,6 +1825,12 @@ class ChatRepository(
         }
         messages.markRead(conversationId)
         val conv = conversations.get(conversationId) ?: return
+        // Netz-Chat: „gelesen bis …“ an die Bridge – sie spiegelt es an die anderen eigenen Geräte und (mit
+        // Lesebestätigungen) ins Netz. Lesebestätigungen an x:-Absender gehen nie als Umschlag.
+        if (conv.type == ConversationType.NETWORK) {
+            networks?.markRead(conv, unread)
+            return
+        }
         // Mehrgeräte: Die eigenen anderen Geräte erfahren es auch ohne Lesebestätigungen – dort gilt der Chat dann ebenso
         // als gelesen, und seine Benachrichtigung verschwindet.
         syncChatOf(conv)?.let { chat ->
@@ -1886,9 +1897,13 @@ class ChatRepository(
         val own = (requested + copies).distinctBy { it.id }.filter { it.outgoing && !it.deleted && it.kind != MessageKind.SYSTEM }
         if (own.isEmpty()) return
         val all = mutableListOf<String>()
-        // Netz-Chats: Löschen über die Bridge folgt (P4) – bis dahin nicht hier allein.
+        // Netz-Chats: an die Bridge; gelöscht zeigt sie die Nachricht erst mit dem Echo (bzw. sofort, wenn die Bridge fehlt).
         val types = own.map { it.conversationId }.distinct().associateWith { conversations.get(it)?.type }
-        val mesh = own.filter { m -> types[m.conversationId] != ConversationType.NETWORK }
+        val (network, mesh) = own.partition { m -> types[m.conversationId] == ConversationType.NETWORK }
+        network.groupBy { it.conversationId }.forEach { (convId, list) ->
+            val conv = conversations.get(convId) ?: return@forEach
+            networks?.delete(conv, list)
+        }
         if (mesh.isEmpty()) return
         mesh.groupBy { it.conversationId }.forEach { (convId, list) ->
             val conv = conversations.get(convId) ?: return@forEach
@@ -1924,8 +1939,9 @@ class ChatRepository(
     suspend fun editMessage(id: String, newText: String): Boolean {
         val m = messages.get(id) ?: return false
         val text = newText.trim().take(MAX_TEXT)
-        // Netz-Chat: Bearbeiten über die Bridge folgt (P4).
-        if (conversations.get(m.conversationId)?.type == ConversationType.NETWORK) return false
+        // Netz-Chat: Zeitfenster laut Fähigkeiten des Chats (networks.NetCaps), gesendet wird an die Bridge.
+        val network = conversations.get(m.conversationId)?.takeIf { it.type == ConversationType.NETWORK }
+        if (network != null) return text.isNotEmpty() && text != m.text && networks?.edit(network, m, text) == true
         if (!canEdit(m) || text.isEmpty() || text == m.text) return false
         val conv = conversations.get(m.conversationId) ?: return false
         val now = System.currentTimeMillis()
@@ -2159,7 +2175,8 @@ class ChatRepository(
         }
         if (conv.type == ConversationType.GROUP && !conv.active) return Resend.GONE
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return Resend.GONE
-        if (conv.type == ConversationType.NETWORK) return Resend.GONE
+        // Netz-Chat: dieselbe Sendung noch einmal an die Bridge (sie erkennt Wiederholungen an der Kennung).
+        if (conv.type == ConversationType.NETWORK) return if (networks?.resend(m) == true) Resend.SENT else Resend.FAILED
         val payload = retryPayload(m, conv) ?: return Resend.GONE
         val delivered = receipts.forMessage(m.id).filter { it.deliveredAt != null }.map { it.recipientKey }.toSet()
         val targets = recipientsOf(conv).filter { it !in delivered }

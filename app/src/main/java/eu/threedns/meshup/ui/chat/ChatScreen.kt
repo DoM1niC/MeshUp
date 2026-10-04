@@ -776,7 +776,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         }
                         val info = !isNetwork && selected.size == 1 && selected[0].message.outgoing && !selected[0].message.deleted &&
                             selected[0].message.kind != MessageKind.CALL
-                        val editable = selected.size == 1 && !isNetwork && eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
+                        val editable = selected.size == 1 && if (isNetwork) {
+                            selected[0].message.let { m -> m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != eu.threedns.meshup.data.db.MessageStatus.PENDING && netCaps.canEdit(m.sentAt) }
+                        } else {
+                            eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
+                        }
                         val pinnable = selected.size == 1 && vm.canPin && eu.threedns.meshup.data.Pins.canPin(selected[0].message)
                         // Eigene, noch offene Umfrage: „Umfrage beenden“.
                         val closable = selected.size == 1 && selected[0].message.kind == MessageKind.POLL &&
@@ -1325,8 +1329,6 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     // Netz-Chats: verlassene Gruppen und Kanäle (nur lesen) – geschrieben wird dort im Netz selbst.
                     isNetwork && conversation?.active == false -> BottomNotice(stringResource(R.string.chat_not_member_notice)) {}
                     isNetwork && conversation?.netKind == "channel" -> BottomNotice(stringResource(R.string.net_channel_read_only)) {}
-                    // Schreiben in Netz-Chats folgt (P4).
-                    isNetwork -> BottomNotice(stringResource(R.string.net_read_only)) {}
                     else -> ChatInputBar(
                         field = field,
                         onFieldChange = {
@@ -1409,6 +1411,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         voiceViewOnce = voiceViewOnce,
                         onVoiceViewOnce = { voiceViewOnce = it },
                         onSchedule = { scheduleDraft = field.text to replyTo?.message?.id },
+                        textOnly = isNetwork,
                         record = RecordCallbacks(
                             onStart = {
                                 voiceViewOnce = false
@@ -1487,7 +1490,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             AnchoredReactionBar(
                 visible = selectedMessage != null && !reactionBarHidden && bubbleOnScreen && !selectedMessage.deleted &&
                     selectedMessage.kind != MessageKind.SYSTEM && selectedMessage.kind != MessageKind.CALL &&
-                    !(isGroup && conversation?.active == false) && !isBroadcast && !isNetwork,
+                    !(isGroup && conversation?.active == false) && !isBroadcast && (!isNetwork || netCaps.reaction),
                 bubble = {
                     barBubble?.takeIf { barKey == null || it.first == barKey }?.second?.translate(-chatOrigin)
                 },
@@ -1767,7 +1770,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     if (deleteDialog) {
         val selected = messages.filter { it.message.id in selection }
         val canForAll = selected.isNotEmpty() && selected.all {
-            it.message.outgoing && !it.message.deleted && it.message.kind != MessageKind.CALL && it.message.kind != MessageKind.SYSTEM && !isNetwork
+            it.message.outgoing && !it.message.deleted && it.message.kind != MessageKind.CALL && it.message.kind != MessageKind.SYSTEM &&
+                // Netz-Chats: nur im Zeitfenster laut Fähigkeiten (bei WhatsApp 48 Stunden).
+                (!isNetwork || netCaps.canDelete(it.message.sentAt))
         }
         AlertDialog(
             onDismissRequest = { deleteDialog = false },
@@ -1810,6 +1815,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 vm.delete(ids, forEveryone = false)
             },
             onDismiss = { failedIds = null },
+            reason = messages.firstOrNull { it.message.id in ids && it.message.netError != null }?.message?.netError,
         )
     }
 
