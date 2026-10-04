@@ -18,6 +18,14 @@ Was geht:
   sie über das Handy **erneut** (beim Album alle nicht gesendeten Teile) oder löscht sie. Rechts neben
   dem Eingabefeld wie bei Element X: leer ein schlichtes Mikrofon, sobald Text da ist der runde
   Senden-Knopf (blendet kurz ein; Rechtsklick: „Senden planen“); der Entwurf bleibt je Chat erhalten
+- **Emojis** wie bei Element bzw. Discord: Der Smiley-Knopf öffnet eine Auswahl mit Suche (Name, Kurzcode und
+  Suchbegriffe, englisch und deutsch), Kategorien als Leiste (Klick springt hin, beim Scrollen hervorgehoben),
+  „Zuletzt verwendet“ nach Häufigkeit und Aktualität, wählbarer Hautfarbe und unten Name und `:kurzcode:` zum
+  Emoji unter der Maus; Tastatur: Tab, Pfeiltasten, Enter, Esc. Im Eingabefeld schlägt `:` plus zwei Zeichen
+  am Wortanfang passende Emojis vor (`:bee` → 🐝 `:bee:`, 🍺 `:beer:`, 🍻 `:beers:`, 🪲 `:beetle:` …; ↑/↓, Enter
+  oder Tab, Esc – Enter sendet dann nicht), `:bee:` wird sofort zu 🐝 (Strg+Z holt den Kurzcode zurück); nicht
+  in URLs oder Uhrzeiten wie 12:30. Auch beim Bearbeiten, im Text-Status und in Antworten auf einen Status.
+  Reagieren mit jedem Emoji über „+“ neben den schnellen Reaktionen (siehe [Emojis](#emojis))
 - **Fotos, Videos und Dateien senden** – auswählen, hineinziehen oder mit **Strg+V aus der
   Zwischenablage einfügen** (Bildschirmfotos, Bilder aus dem Browser, im Dateimanager kopierte
   Dateien). Vorschau mit Bildunterschrift und Qualität wie in der App; mehrere werden ein Album
@@ -295,6 +303,38 @@ Felder wie in `DesktopApi.sosJson`) und beantwortet `sosAlerts` (Stand beim Verb
 
 Ältere Handy-Versionen kennen `sosAlerts` nicht – die Oberfläche zeigt dann einfach nichts.
 
+## Emojis
+
+Auswahl und Vorschläge stehen in `src/renderer/emojipicker.js`, Suche, Ranking, das `:`-Muster und „Zuletzt
+verwendet“ ohne DOM in `src/renderer/emoji.js` (Unit-Tests in `test/emoji.test.js`), die Daten in
+`src/renderer/emojidata.js`. Dieselben Dateien laufen im Browser (Teil von `app.js`).
+
+- **Daten:** `tools/build-emoji.js` erzeugt `emojidata.js` (eingecheckt, 277 KiB, gzip 84 KiB) aus
+  [emojibase-data](https://emojibase.dev) (devDependency, 17.0.0 = Unicode Emoji 17.0): je Emoji die
+  vollqualifizierte Form wie `emoji-test.txt` (👍 ohne U+FE0F, wie in den schnellen Reaktionen), Gruppe,
+  Emoji-Version, Name englisch und deutsch, Kurzcodes wie Slack (iamcal), GitHub und emojibase (`:bee:`,
+  `:thumbsup:`/`:+1:`, `:joy:`, `:flag_de:`), Suchbegriffe (CLDR-Annotationen) englisch und deutsch und die
+  fünf Hautfarben. Die CLDR-Kurzcodes (`:thumbs_up:`, `:daumen_hoch:`, `:biene:`) leitet `emoji.js` aus den
+  Namen ab; Umlaute zählen auch ohne („kafer“ findet den Marienkäfer).
+- **Gruppen** wie bei WhatsApp: Smileys & Menschen, Tiere & Natur, Essen & Trinken, Aktivitäten, Reisen &
+  Orte, Gegenstände, Symbole, Flaggen – davor „Zuletzt verwendet“ (bis 32, Nutzungen mit 14 Tagen
+  Halbwertszeit; gemerkt wird die gelbe Grundform, die gewählte Hautfarbe kommt beim Anzeigen dazu). Beides
+  und die Hautfarbe liegen im localStorage (`emojiRecent`, `emojiSkin`), im Browser löscht „Abmelden“ sie mit.
+- **Nur, was die Schrift kann:** In den Daten steht alles bis Emoji 17.0. Beim ersten Öffnen prüft die
+  Oberfläche je Emoji-Version ab 11.0 ein neues Emoji auf einer Canvas (in Farbe und als ein Zeichen?) und
+  blendet neuere Versionen aus; Hautfarben, die erst später kamen (🤝 ab 14.0), fallen auf die gelbe Form
+  zurück. Eine feste Grenze passte nirgends: Noto Color Emoji unter Linux ist meist aktuell (2.051 kennt
+  17.0), Segoe UI Emoji unter Windows 11 hinkt ein bis zwei Versionen hinterher, Windows 10 bleibt bei 12
+  bis 13 – fest auf 13 begrenzt fehlte unter Linux viel, fest auf 17 zeigte Windows leere Kästchen.
+- **Ranking** der Suche und der Vorschläge: exakter Kurzcode, Kurzcode beginnt so (kürzere zuerst), Teil
+  eines Kurzcodes (`:lady_beetle:` bei „bee“), Wort im Namen, Suchbegriff, ab 4 Zeichen auch mitten im Namen
+  („Marienkäfer“); innerhalb gleich guter Treffer zuletzt Verwendete zuerst.
+- **`:`-Muster:** vor dem `:` nur Textanfang, Leerraum, öffnende Klammer bzw. Anführung oder ein Emoji
+  (`:bee::bee:` hintereinander), danach mindestens 2 Zeichen aus Buchstaben, Ziffern, `_`, `+`, `-` – so
+  bleiben `https://…`, `12:30` und `Wort:Wort` stumm. Eingefügt wird per `insertText` (Strg+Z, Entwurf und
+  Senden-Knopf wie beim Tippen); nur der getippte schließende `:` ersetzt, Einfügen aus der Zwischenablage
+  nicht.
+
 ## Sprache
 
 Die Oberfläche folgt der Systemsprache: Deutsch, wenn das System auf Deutsch steht, sonst
@@ -397,7 +437,7 @@ lokalen Netz nicht findet. Ein Schalter in der Oberfläche fehlt noch.
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build, kein „null“ als Text in der Oberfläche
+npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build, kein „null“ als Text in der Oberfläche, Emoji-Suche und „:“-Muster
 npm run build:web                          # MeshUp im Browser bauen (→ ../site/web)
 node tools/web-e2e.js --shots /tmp/shots   # MeshUp im Browser Ende zu Ende: lokaler Mesh-Node, Seite mit CSP, simuliertes Handy über den Node
 node tools/web-live.js                     # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy (Emulator: Mesh-Node 10.0.2.2:47580)
@@ -424,6 +464,8 @@ node tools/dayfloat-e2e.js --dir "$PWD/build-test/dayfloat" --shots build-test/s
 node tools/composer-e2e.js --dir "$PWD/build-test/composer" --shots build-test/shots  # Mikrofon ↔ Senden-Knopf wie bei Element X: Tippen, Emoji, Senden, Entwurf, Bearbeiten (Ports 47595, 9453)
 node tools/format-e2e.js --dir "$PWD/build-test/format" --shots build-test/shots  # Formatierung wie bei WhatsApp: Blase, Zitat, Chatliste, Strg+B/I/Umschalt+X/M, Formatleiste, Benachrichtigung ohne Markierungen, XSS als Text (Ports 47615, 9473)
 node tools/desktopentry-e2e.js --dir "$PWD/build-test/desktopentry" --shots build-test/shots  # App-Menü unter Linux: unsichtbar wie aus einer AppImage (Attrappe, XDG_DATA_HOME im Testordner) – .desktop-Datei, Symbole, Schalter im ⋮-Menü, zweiter Start, Abschalten (Ports 47625, 9483)
+node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)
+node tools/build-emoji.js                  # src/renderer/emojidata.js aus emojibase-data neu erzeugen (nach einem Update; --check prüft nur)
 node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
@@ -637,3 +679,37 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
 
 Gespeichert wird nur der eigene Schlüssel (wenn möglich über den Schlüsselbund des Systems
 verschlüsselt) und welches Handy gekoppelt ist – keine Chats.
+
+## Lizenzhinweise (NOTICE)
+
+Die Emoji-Daten in `src/renderer/emojidata.js` (und damit im `app.js` von MeshUp im Browser) stammen aus
+emojibase-data; dessen Namen und Suchbegriffe aus dem Unicode CLDR. Beide Hinweise stehen auch im Kopf der Datei.
+
+emojibase-data (https://emojibase.dev):
+
+```
+MIT License
+
+Copyright (c) 2017-2019 Miles Johnson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Unicode CLDR (https://cldr.unicode.org): Unicode License v3 (SPDX `Unicode-3.0`), Copyright © 1991-2025
+Unicode, Inc. – der vollständige Text steht im Kopf von `src/renderer/emojidata.js`.

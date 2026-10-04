@@ -8,9 +8,9 @@
  *
  *   node tools/web-e2e.js [--dir <Datenordner>] [--http-port 47490] [--debug-port 9390] [--keep] [--shots <Ordner>]
  *
- * Geprüft: Kopplung per QR-Inhalt über den Node, Chatliste, Senden und Empfangen, Sprachanruf (AudioWorklet aus dem
- * Web-Build unter der CSP, Ton hin und als Echo zurück, Mikrofon von Chromium simuliert), Bild, Datei und Sprachnachricht
- * (Menü „Speichern unter …“, Ogg/Opus aus ffmpeg) herunterladen,
+ * Geprüft: Kopplung per QR-Inhalt über den Node, Chatliste, Senden und Empfangen, Emoji-Auswahl und „:“-Vorschläge,
+ * Sprachanruf (AudioWorklet aus dem Web-Build unter der CSP, Ton hin und als Echo zurück, Mikrofon von Chromium simuliert),
+ * Bild, Datei und Sprachnachricht (Menü „Speichern unter …“, Ogg/Opus aus ffmpeg) herunterladen,
  * Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da (ohne Geheimnis), zweiter Tab
  * („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel).
  */
@@ -158,6 +158,25 @@ async function main() {
     await waitFor('Empfangene Nachricht', () => page.eval(`document.querySelector('#messages')?.textContent.includes('Antwort vom Handy 📱') || [...document.querySelectorAll('.msg')].some((m) => m.textContent.includes('Antwort vom Handy 📱'))`));
     check('Empfangen: Nachricht vom Handy erscheint', true);
     await page.shot(shots && path.join(shots, 'web-3-chat.png'));
+
+    // Emoji-Auswahl und „:“-Vorschläge aus dem Web-Build (Daten in app.js, „Zuletzt verwendet“ im localStorage).
+    const sentBeforeEmoji = sent.length;
+    await page.eval(`document.querySelector('.compose-box .icon-btn').click()`);
+    await waitFor('Emoji-Auswahl', () => page.eval(`!!document.querySelector('.emoji-panel .ep-cell')`), 3000);
+    const emojiTabs = await page.eval(`document.querySelectorAll('.emoji-panel .ep-tab').length`);
+    await page.eval(`(() => { document.querySelector('.ep-section[data-key="people"] .ep-cell').click(); closeFloating(); document.getElementById('input').focus(); })()`);
+    await page.send('Input.insertText', { text: ' :bee' });
+    const firstSuggestion = await waitFor('Vorschläge', () => page.eval(`document.querySelector('.emoji-suggest .es-item')?.textContent`), 3000);
+    for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+    await sleep(200);
+    const emojiValue = await page.eval(`document.getElementById('input').value`);
+    const emojiRecent = await page.eval(`localStorage.getItem('emojiRecent') || ''`);
+    check(
+      'Emoji-Auswahl und „:bee“ → Enter → 🐝 (ohne Senden)',
+      emojiTabs >= 8 && firstSuggestion.startsWith('🐝:bee:') && emojiValue === '😀 🐝' && sent.length === sentBeforeEmoji && emojiRecent.includes('🐝'),
+      JSON.stringify({ emojiTabs, firstSuggestion, emojiValue, sent: sent.length - sentBeforeEmoji }),
+    );
+    await page.eval(`(() => { const i = document.getElementById('input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 
     // Sprachanruf wie am Computer: AudioWorklet (callcodec.js, callworklet.js aus dem Web-Build), Ton ans Handy, Echo zurück.
     const audioIn = [];

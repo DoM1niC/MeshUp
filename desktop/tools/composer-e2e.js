@@ -322,8 +322,8 @@ async function main() {
 
     // ------------------------------------------------------------ Emoji aus dem Feld
     await page.eval(`document.querySelector('.compose-box .icon-btn').click()`);
-    await waitFor('Emoji-Feld', () => page.eval(`!!document.querySelector('.emoji-panel button')`), 3000);
-    const emoji = await page.eval(`(() => { const b = document.querySelector('.emoji-panel button'); b.click(); return b.textContent; })()`);
+    await waitFor('Emoji-Feld', () => page.eval(`!!document.querySelector('.emoji-panel .ep-cell')`), 3000);
+    const emoji = await page.eval(`(() => { const b = document.querySelector('.emoji-panel .ep-cell'); b.click(); return b.textContent; })()`);
     await page.eval('closeFloating()');
     await settle();
     const withEmoji = await get();

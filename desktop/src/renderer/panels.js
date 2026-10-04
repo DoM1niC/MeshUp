@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
-   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat */
+   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -793,6 +793,7 @@ function textStatusDialog() {
   let bg = STORY_BACKGROUNDS[0];
   let font = 0;
   const text = h('textarea', { class: 'story-text-input', maxlength: '700', placeholder: t('type_status') });
+  attachEmojiSuggest(text);
   const preview = h('div', { class: 'story-preview' }, text);
   const apply = () => {
     preview.style.background = bg;
@@ -1076,6 +1077,8 @@ function openStoryViewer(authorKey, storyId = null) {
           }
         },
       });
+      // „:“-Vorschläge wie im Eingabefeld; bei offener Liste übernimmt Enter, statt zu senden.
+      attachEmojiSuggest(input, { box: () => input.parentNode || input });
       foot.replaceChildren(h('div', { class: 'sv-reply' }, input, send, like));
       if (!s.viewed) {
         s.viewed = true;

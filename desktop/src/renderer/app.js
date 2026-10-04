@@ -2,7 +2,7 @@
 /* global MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
-   musicEl, isAudioFile, pauseMusic, musicPreview */
+   musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -16,14 +16,6 @@ const KIND = { TEXT: 0, IMAGE: 1, SYSTEM: 2, VOICE: 3, CALL: 4, FILE: 5, LOCATIO
 const STATUS = { PENDING: 0, SENT: 1, DELIVERED: 2, READ: 3, FAILED: 4 };
 const PAGE = 80;
 const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-const EMOJIS = (
-  '😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 ' +
-  '😑 😶 😏 😒 🙄 😬 😮‍💨 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 ' +
-  '😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 💀 💩 🤡 👻 👽 🤖 😺 🙈 ' +
-  '👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐️ 👋 🤝 🙏 👏 🙌 👐 🤲 💪 🫶 ✍️ 💅 👀 🧠 🫡 🤷 🤦 ' +
-  '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❤️‍🔥 💕 💞 💓 💗 💯 🔥 ✨ ⭐ 🌟 💫 🎉 🎊 🎁 🎂 🍻 🥂 🍾 ☕ 🍕 🍔 🍟 ' +
-  '⚽ 🏀 🎮 🎵 🎶 📷 📍 🚗 ✈️ 🚀 🏖️ ⛰️ 🌈 ☀️ 🌙 ⚡ ✅ ❌ ⚠️ ❓ ❗ 💡 📌 🔒 🕒 📅 💬 👑 🇩🇪 🇦🇹 🇨🇭 🇸🇪'
-).split(' ');
 
 // Farben wie in der App (Theme.kt), Auswahl über Java-hashCode – gleiche Farbe wie auf dem Handy.
 const NAMES_LIGHT = ['#1f7aec', '#d62976', '#00a884', '#e26a00', '#8e44ad', '#009de2', '#c0392b', '#2e8b57'];
@@ -395,9 +387,10 @@ function closeFloating() {
   document.querySelectorAll('.msg.menu-open').forEach((el) => el.classList.remove('menu-open'));
 }
 
+/** el fest neben anchor (Element oder schon gemessenes Rechteck, etwa von einem inzwischen geschlossenen Menü). */
 function placeNear(el, anchor, above = true) {
   document.body.append(el);
-  const a = anchor.getBoundingClientRect();
+  const a = anchor instanceof Element ? anchor.getBoundingClientRect() : anchor;
   const r = el.getBoundingClientRect();
   let left = Math.min(Math.max(8, a.left + a.width / 2 - r.width / 2), window.innerWidth - r.width - 8);
   let top = above ? a.top - r.height - 8 : a.bottom + 6;
@@ -1545,12 +1538,15 @@ function openReactions(m, anchor) {
           title: emoji === mine ? t('remove_reaction') : t('react'),
           onclick: () => {
             closeFloating();
+            if (emoji !== mine) emojiUsed(emoji);
             api.rpc('react', { message: m.id, emoji: emoji === mine ? null : emoji }).catch((e) => toast(errorText(e)));
           },
         },
         emoji,
       ),
     ),
+    // Wie bei WhatsApp: „+“ öffnet die ganze Emoji-Auswahl (emojipicker.js).
+    h('button', { class: 'more', title: t('emoji_more'), 'aria-label': t('emoji_more'), onclick: (e) => { e.stopPropagation(); openReactionPicker(m, anchor); } }, icon('add')),
   );
   anchor.closest('.msg')?.classList.add('menu-open');
   placeNear(pop, anchor, true);
@@ -1881,6 +1877,8 @@ function renderComposer() {
   const box = document.getElementById('composer');
   if (!box) return;
   const connected = S.app.connected;
+  // Vorschläge gehören zum bisherigen Feld; das neue zeigt sie, sobald es den Fokus hat.
+  hideEmojiSuggest();
   if (S.recording && S.recording.chat === S.open) {
     box.replaceChildren(recordingBar());
     return;
@@ -1920,6 +1918,8 @@ function renderComposer() {
     },
   });
   input.value = S.editing ? S.editing.text || '' : S.drafts.get(S.open) || '';
+  // „:“-Vorschläge (emojipicker.js): ↑/↓, Enter/Tab und Esc gehen bei offener Liste dorthin – Enter sendet dann nicht.
+  attachEmojiSuggest(input, { box: () => input.closest('.compose-box') || input });
   const emojiBtn = h('button', { class: 'icon-btn', title: t('emoji'), disabled: !connected }, icon('emoji'));
   emojiBtn.onclick = (e) => {
     e.stopPropagation();
@@ -1976,6 +1976,7 @@ function renderComposer() {
   if (keepFocus && connected) {
     input.focus();
     input.setSelectionRange(...caret);
+    updateEmojiSuggest(input);
   }
   requestAnimationFrame(() => autosize(input));
 }
@@ -2125,37 +2126,6 @@ function replyText(m) {
 function autosize(el) {
   el.style.height = 'auto';
   el.style.height = `${Math.min(140, el.scrollHeight)}px`;
-}
-
-function toggleEmojiPanel(input) {
-  const existing = document.querySelector('.emoji-panel');
-  closeFloating();
-  if (existing) return;
-  const panel = h(
-    'div',
-    { class: 'emoji-panel', onclick: (e) => e.stopPropagation() },
-    EMOJIS.map((emoji) =>
-      h(
-        'button',
-        {
-          onclick: () => {
-            // Inzwischen neu gezeichnet (etwa nach einem Ereignis vom Handy)? Dann ins aktuelle Feld.
-            const field = input.isConnected ? input : document.getElementById('input');
-            if (!field) return;
-            const start = field.selectionStart ?? field.value.length;
-            const end = field.selectionEnd ?? field.value.length;
-            field.value = field.value.slice(0, start) + emoji + field.value.slice(end);
-            field.selectionStart = field.selectionEnd = start + emoji.length;
-            field.focus();
-            // Wie getippt: Höhe, „tippt …“ und Senden-Knopf statt Mikrofon.
-            field.dispatchEvent(new Event('input'));
-          },
-        },
-        emoji,
-      ),
-    ),
-  );
-  document.getElementById('conversation')?.append(panel);
 }
 
 async function send() {
