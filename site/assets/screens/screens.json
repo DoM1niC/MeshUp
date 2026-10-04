@@ -1,0 +1,454 @@
+[
+  {
+    "file": "android-call-dark-de.webp",
+    "gerät": "android",
+    "szene": "call",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Ende-zu-Ende-verschlüsselter Videoanruf direkt von Gerät zu Gerät (dunkles Design)",
+    "alt_en": "MeshUp on Android: end-to-end encrypted video call directly between devices (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js).",
+      "Kamerabild: virtuelle Szene des Android-Emulators (Android SDK)"
+    ]
+  },
+  {
+    "file": "android-call-dark-en.webp",
+    "gerät": "android",
+    "szene": "call",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Ende-zu-Ende-verschlüsselter Videoanruf direkt von Gerät zu Gerät (dunkles Design)",
+    "alt_en": "MeshUp on Android: end-to-end encrypted video call directly between devices (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js).",
+      "Kamerabild: virtuelle Szene des Android-Emulators (Android SDK)"
+    ]
+  },
+  {
+    "file": "android-chat-dark-de.webp",
+    "gerät": "android",
+    "szene": "chat",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Einzelchat mit Foto, Sprachnachricht mit Wellenform, Antwort mit Zitat, Reaktionen und Lesebestätigungen (dunkles Design)",
+    "alt_en": "MeshUp on Android: one-to-one chat with a photo, a voice message with waveform, a quoted reply, reactions and read receipts (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-chat-dark-en.webp",
+    "gerät": "android",
+    "szene": "chat",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Einzelchat mit Foto, Sprachnachricht mit Wellenform, Antwort mit Zitat, Reaktionen und Lesebestätigungen (dunkles Design)",
+    "alt_en": "MeshUp on Android: one-to-one chat with a photo, a voice message with waveform, a quoted reply, reactions and read receipts (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-chat-light-de.webp",
+    "gerät": "android",
+    "szene": "chat",
+    "theme": "light",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Einzelchat mit Foto, Sprachnachricht mit Wellenform, Antwort mit Zitat, Reaktionen und Lesebestätigungen (helles Design)",
+    "alt_en": "MeshUp on Android: one-to-one chat with a photo, a voice message with waveform, a quoted reply, reactions and read receipts (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-chat-light-en.webp",
+    "gerät": "android",
+    "szene": "chat",
+    "theme": "light",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Einzelchat mit Foto, Sprachnachricht mit Wellenform, Antwort mit Zitat, Reaktionen und Lesebestätigungen (helles Design)",
+    "alt_en": "MeshUp on Android: one-to-one chat with a photo, a voice message with waveform, a quoted reply, reactions and read receipts (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-chats-dark-de.webp",
+    "gerät": "android",
+    "szene": "chats",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Chatliste mit Einzel- und Gruppenchats, Profilbildern, ungelesenen Nachrichten und angehefteten Chats (dunkles Design)",
+    "alt_en": "MeshUp on Android: chat list with direct and group chats, profile pictures, unread messages and pinned chats (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-chats-dark-en.webp",
+    "gerät": "android",
+    "szene": "chats",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Chatliste mit Einzel- und Gruppenchats, Profilbildern, ungelesenen Nachrichten und angehefteten Chats (dunkles Design)",
+    "alt_en": "MeshUp on Android: chat list with direct and group chats, profile pictures, unread messages and pinned chats (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-chats-light-de.webp",
+    "gerät": "android",
+    "szene": "chats",
+    "theme": "light",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Chatliste mit Einzel- und Gruppenchats, Profilbildern, ungelesenen Nachrichten und angehefteten Chats (helles Design)",
+    "alt_en": "MeshUp on Android: chat list with direct and group chats, profile pictures, unread messages and pinned chats (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-chats-light-en.webp",
+    "gerät": "android",
+    "szene": "chats",
+    "theme": "light",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Chatliste mit Einzel- und Gruppenchats, Profilbildern, ungelesenen Nachrichten und angehefteten Chats (helles Design)",
+    "alt_en": "MeshUp on Android: chat list with direct and group chats, profile pictures, unread messages and pinned chats (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-devices-dark-de.webp",
+    "gerät": "android",
+    "szene": "devices",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: verknüpfte Geräte – MeshUp am Computer ist direkt mit dem Handy verbunden (dunkles Design)",
+    "alt_en": "MeshUp on Android: linked devices – MeshUp on the computer is connected directly to the phone (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-devices-dark-en.webp",
+    "gerät": "android",
+    "szene": "devices",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: verknüpfte Geräte – MeshUp am Computer ist direkt mit dem Handy verbunden (dunkles Design)",
+    "alt_en": "MeshUp on Android: linked devices – MeshUp on the computer is connected directly to the phone (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-group-dark-de.webp",
+    "gerät": "android",
+    "szene": "group",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Gruppenchat mit Umfrage, geteiltem Kontakt und Reaktionen (dunkles Design)",
+    "alt_en": "MeshUp on Android: group chat with a poll, a shared contact card and reactions (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-group-dark-en.webp",
+    "gerät": "android",
+    "szene": "group",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Gruppenchat mit Umfrage, geteiltem Kontakt und Reaktionen (dunkles Design)",
+    "alt_en": "MeshUp on Android: group chat with a poll, a shared contact card and reactions (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-group-light-de.webp",
+    "gerät": "android",
+    "szene": "group",
+    "theme": "light",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Gruppenchat mit Umfrage, geteiltem Kontakt und Reaktionen (helles Design)",
+    "alt_en": "MeshUp on Android: group chat with a poll, a shared contact card and reactions (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-group-light-en.webp",
+    "gerät": "android",
+    "szene": "group",
+    "theme": "light",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Gruppenchat mit Umfrage, geteiltem Kontakt und Reaktionen (helles Design)",
+    "alt_en": "MeshUp on Android: group chat with a poll, a shared contact card and reactions (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-location-dark-de.webp",
+    "gerät": "android",
+    "szene": "location",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Live-Standort eines Kontakts auf der OpenStreetMap-Karte (dunkles Design)",
+    "alt_en": "MeshUp on Android: a contact's live location on an OpenStreetMap map (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js).",
+      "Kartendaten © OpenStreetMap-Mitwirkende, ODbL (openstreetmap.org/copyright)"
+    ]
+  },
+  {
+    "file": "android-location-dark-en.webp",
+    "gerät": "android",
+    "szene": "location",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Live-Standort eines Kontakts auf der OpenStreetMap-Karte (dunkles Design)",
+    "alt_en": "MeshUp on Android: a contact's live location on an OpenStreetMap map (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js).",
+      "Kartendaten © OpenStreetMap-Mitwirkende, ODbL (openstreetmap.org/copyright)"
+    ]
+  },
+  {
+    "file": "android-offline-dark-de.webp",
+    "gerät": "android",
+    "szene": "offline",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Nachrichteninfo zeigt den Zustellweg je Empfänger – über Bluetooth, WLAN oder über andere Geräte weitergereicht, ohne Server (dunkles Design)",
+    "alt_en": "MeshUp on Android: message info shows how it reached each recipient – via Bluetooth, Wi-Fi or relayed by other devices, without any server (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-offline-dark-en.webp",
+    "gerät": "android",
+    "szene": "offline",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Nachrichteninfo zeigt den Zustellweg je Empfänger – über Bluetooth, WLAN oder über andere Geräte weitergereicht, ohne Server (dunkles Design)",
+    "alt_en": "MeshUp on Android: message info shows how it reached each recipient – via Bluetooth, Wi-Fi or relayed by other devices, without any server (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-security-dark-de.webp",
+    "gerät": "android",
+    "szene": "security",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Sicherheitsnummer zum Prüfen der Ende-zu-Ende-Verschlüsselung (dunkles Design)",
+    "alt_en": "MeshUp on Android: safety number for verifying end-to-end encryption (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-security-dark-en.webp",
+    "gerät": "android",
+    "szene": "security",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Sicherheitsnummer zum Prüfen der Ende-zu-Ende-Verschlüsselung (dunkles Design)",
+    "alt_en": "MeshUp on Android: safety number for verifying end-to-end encryption (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-status-dark-de.webp",
+    "gerät": "android",
+    "szene": "status",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Status eines Kontakts mit Foto und Bildunterschrift (dunkles Design)",
+    "alt_en": "MeshUp on Android: a contact's status update with photo and caption (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "android-status-dark-en.webp",
+    "gerät": "android",
+    "szene": "status",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 1080,
+    "höhe": 2340,
+    "alt_de": "MeshUp auf Android: Status eines Kontakts mit Foto und Bildunterschrift (dunkles Design)",
+    "alt_en": "MeshUp on Android: a contact's status update with photo and caption (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "desktop-chat-dark-de.webp",
+    "gerät": "desktop",
+    "szene": "chat",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 2400,
+    "höhe": 1500,
+    "alt_de": "MeshUp am Computer: Chatliste und Gespräch mit Foto, Sprachnachricht und Antwort (dunkles Design)",
+    "alt_en": "MeshUp on the computer: chat list and conversation with a photo, a voice message and a reply (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "desktop-chat-dark-en.webp",
+    "gerät": "desktop",
+    "szene": "chat",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 2400,
+    "höhe": 1500,
+    "alt_de": "MeshUp am Computer: Chatliste und Gespräch mit Foto, Sprachnachricht und Antwort (dunkles Design)",
+    "alt_en": "MeshUp on the computer: chat list and conversation with a photo, a voice message and a reply (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "desktop-chat-light-de.webp",
+    "gerät": "desktop",
+    "szene": "chat",
+    "theme": "light",
+    "sprache": "de",
+    "breite": 2400,
+    "höhe": 1500,
+    "alt_de": "MeshUp am Computer: Chatliste und Gespräch mit Foto, Sprachnachricht und Antwort (helles Design)",
+    "alt_en": "MeshUp on the computer: chat list and conversation with a photo, a voice message and a reply (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "desktop-chat-light-en.webp",
+    "gerät": "desktop",
+    "szene": "chat",
+    "theme": "light",
+    "sprache": "en",
+    "breite": 2400,
+    "höhe": 1500,
+    "alt_de": "MeshUp am Computer: Chatliste und Gespräch mit Foto, Sprachnachricht und Antwort (helles Design)",
+    "alt_en": "MeshUp on the computer: chat list and conversation with a photo, a voice message and a reply (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "desktop-group-dark-de.webp",
+    "gerät": "desktop",
+    "szene": "group",
+    "theme": "dark",
+    "sprache": "de",
+    "breite": 2400,
+    "höhe": 1500,
+    "alt_de": "MeshUp am Computer: Gruppenchat mit Umfrage und Visitenkarte, daneben die Gruppeninfo mit den Mitgliedern (dunkles Design)",
+    "alt_en": "MeshUp on the computer: group chat with a poll and a contact card, next to the group info with its members (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "desktop-group-dark-en.webp",
+    "gerät": "desktop",
+    "szene": "group",
+    "theme": "dark",
+    "sprache": "en",
+    "breite": 2400,
+    "höhe": 1500,
+    "alt_de": "MeshUp am Computer: Gruppenchat mit Umfrage und Visitenkarte, daneben die Gruppeninfo mit den Mitgliedern (dunkles Design)",
+    "alt_en": "MeshUp on the computer: group chat with a poll and a contact card, next to the group info with its members (dark theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "desktop-group-light-de.webp",
+    "gerät": "desktop",
+    "szene": "group",
+    "theme": "light",
+    "sprache": "de",
+    "breite": 2400,
+    "höhe": 1500,
+    "alt_de": "MeshUp am Computer: Gruppenchat mit Umfrage und Visitenkarte, daneben die Gruppeninfo mit den Mitgliedern (helles Design)",
+    "alt_en": "MeshUp on the computer: group chat with a poll and a contact card, next to the group info with its members (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  },
+  {
+    "file": "desktop-group-light-en.webp",
+    "gerät": "desktop",
+    "szene": "group",
+    "theme": "light",
+    "sprache": "en",
+    "breite": 2400,
+    "höhe": 1500,
+    "alt_de": "MeshUp am Computer: Gruppenchat mit Umfrage und Visitenkarte, daneben die Gruppeninfo mit den Mitgliedern (helles Design)",
+    "alt_en": "MeshUp on the computer: group chat with a poll and a contact card, next to the group info with its members (light theme)",
+    "quellen": [
+      "Alle Personen, Chats und Bilder sind erfunden bzw. selbst gemalt (DemoData.kt, desktop/tools/screens-paint.js)."
+    ]
+  }
+]
