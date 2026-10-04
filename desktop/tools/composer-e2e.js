@@ -446,6 +446,18 @@ async function main() {
     await page.clear();
     await settle();
 
+    // ------------------------------------------------------------ Höhe nach dem Senden
+    const height = () => page.eval(`document.getElementById('input').getBoundingClientRect().height`);
+    const single = await height();
+    await page.type('Zeile 1\nZeile 2\nZeile 3\nZeile 4');
+    await settle();
+    const tall = await height();
+    await page.key('Enter', 13);
+    await waitFor('gesendet und geleert', () => page.eval(`document.getElementById('input').value === ''`), 3000);
+    await settle();
+    const after = await height();
+    check('Mehrzeilig gesendet: Eingabefeld wieder einzeilig', tall > single + 20 && Math.abs(after - single) < 2, `${Math.round(single)} → ${Math.round(tall)} → ${Math.round(after)} px`);
+
     // ------------------------------------------------------------ Ohne Bewegung
     await page.emulate({ reduce: true });
     await settle();

@@ -2578,6 +2578,8 @@ function renderComposer() {
     box._top = topSig;
     composerChanged();
     const input = document.getElementById('input');
+    // Inhalt kann sich geändert haben (nach dem Senden geleert, Entwurf, Bearbeiten beendet): Höhe neu anpassen.
+    if (input) autosize(input);
     if (refocus && input && connected) input.focus({ preventScroll: true });
     return;
   }
@@ -2829,6 +2831,7 @@ async function send() {
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;
   input.value = '';
+  autosize(input);
   S.drafts.delete(chat);
   S.replyTo = null;
   stopTyping();
