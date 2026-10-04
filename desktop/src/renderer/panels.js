@@ -1259,13 +1259,14 @@ function openStoryViewer(authorKey, storyId = null) {
           { class: 'sv-who' },
           h('b', {}, a.mine ? t('my_status') : a.name),
           // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“; eigene, die
-          // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“.
+          // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“ – bei zwei eigenen
+          // Logins des Netzes mit der Nummer (netAccount, „· …2414“).
           h(
             'span',
             {},
             chatTime(s.created),
             s.network && !a.mine ? netBadge(s) : null,
-            a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}` : null,
+            a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}${s.netAccount ? ` · ${s.netAccount}` : ''}` : null,
             a.mine && !s.network && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null,
           ),
         ),

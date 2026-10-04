@@ -1845,6 +1845,8 @@ class ChatRepository(
     suspend fun setFavorite(conversationId: String, favorite: Boolean) {
         conversations.setFavorite(conversationId, favorite)
         ownState?.chatChanged(conversationId, favorite = favorite)
+        // Netz-Chat (Bridge-Link 1.6): wenn möglich auch in den Favoriten des Netzes; sonst bleibt er Favorit nur hier.
+        conversations.get(conversationId)?.takeIf { it.type == ConversationType.NETWORK }?.let { networks?.setChatFavorite(it, favorite) }
     }
 
     /**
@@ -1870,8 +1872,11 @@ class ChatRepository(
     /**
      * Eingehende Nachrichten als gelesen markieren und ggf. Lesebestätigungen schicken. [notificationShown] = der Chat
      * zeigte beim Öffnen eine Benachrichtigung (Mehrgeräte: ohne Ungelesenes verschwindet sie trotzdem überall).
+     * [clearNetMarker]: War ein Netz-Chat nur als ungelesen markiert, die Markierung auch im Netz aufheben.
      */
-    suspend fun markRead(conversationId: String, notificationShown: Boolean = false) {
+    suspend fun markRead(conversationId: String, notificationShown: Boolean = false, clearNetMarker: Boolean = true) {
+        // Vorher: War der Netz-Chat als ungelesen markiert (etwa am Handy, Bridge-Link 1.6)?
+        val before = if (clearNetMarker) conversations.get(conversationId)?.takeIf { it.type == ConversationType.NETWORK } else null
         // In einem Zug: Was zwischen Abfrage und Markieren ankommt (etwa beim Mitlesen, LiveRead), wäre sonst gelesen, ohne
         // dass es jemand bestätigt.
         val unread = db.withWriteTransaction {
@@ -1880,6 +1885,8 @@ class ChatRepository(
             if (list.isNotEmpty()) messages.markRead(conversationId)
             list
         }
+        // Als ungelesen markiert (Zähler über den ungelesenen Nachrichten): Lesen hebt die Markierung auch im Netz auf.
+        if (before != null && eu.threedns.meshup.networks.NetChatState.hasMarker(before.unreadCount, unread.size)) networks?.clearMarkedUnread(before)
         if (unread.isEmpty()) {
             if (notificationShown) ownState?.seenHere(conversationId)
             return
@@ -2174,7 +2181,8 @@ class ChatRepository(
     suspend fun setMarkedUnread(conversationId: String, unread: Boolean): Boolean {
         // Broadcast-Listen: Dort kommt nichts herein.
         val conv = conversations.get(conversationId)?.takeIf { it.type != ConversationType.BROADCAST } ?: return false
-        if (unread) conversations.markUnread(conversationId) else markRead(conversationId)
+        // Als gelesen: Dem Netz gibt diese Funktion selbst Bescheid (unten), nicht markRead noch einmal.
+        if (unread) conversations.markUnread(conversationId) else markRead(conversationId, clearNetMarker = false)
         // Als gelesen: dem Netz nur Bescheid geben, wenn der Chat hier als ungelesen galt.
         if (conv.type != ConversationType.NETWORK || (!unread && conv.unreadCount == 0)) return true
         val ok = networks?.setChatMarkedUnread(conv, unread) == true

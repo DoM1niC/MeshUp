@@ -1778,6 +1778,9 @@ internal class DesktopApi(
         val ext = db.net().extContacts(byAuthor.keys.filter { NetIds.isExternal(it) }).associateBy { it.id }
         val net = repo.networks
         val profile = settings.profile.value
+        // Eigene, im Netz gepostet (status.own), bei zwei eigenen Logins des Netzes: über welche Nummer (Status-Chat je Login).
+        val accounts = byAuthor[myKey].orEmpty().filter { it.network != null }.mapNotNull { it.netChatId }.distinct()
+            .associateWith { net?.loginLabel(it) }
         val authors = byAuthor.entries
             .sortedWith(compareByDescending<Map.Entry<String, List<StoryEntity>>> { it.key == myKey }.thenByDescending { e -> e.value.maxOf { it.createdAt } })
             .map { (key, list) ->
@@ -1805,7 +1808,10 @@ internal class DesktopApi(
                             if (!mine) return@map storyJson(s, liked = s.id in myLikes, netLabel = s.network?.let { net?.displayName(it) })
                             val seenBy = views[s.id].orEmpty()
                             // Eigener, im Netz gepostet (status.own): network und netLabel wie bei Kontakten dort.
-                            storyJson(s, views = seenBy.size, likes = seenBy.count { it.liked }, netLabel = s.network?.let { net?.displayName(it) })
+                            storyJson(
+                                s, views = seenBy.size, likes = seenBy.count { it.liked }, netLabel = s.network?.let { net?.displayName(it) },
+                                netAccount = s.network?.let { accounts[s.netChatId] },
+                            )
                         },
                     ),
                 )
@@ -1820,9 +1826,16 @@ internal class DesktopApi(
 
     /**
      * Eigene Status mit Zahl der Aufrufe und Likes ([views], [likes]), fremde mit dem eigenen Like ([liked]); Status aus einem
-     * anderen Netz (P6) mit [netLabel] und ohne Likes.
+     * anderen Netz (P6) mit [netLabel] und ohne Likes; eigene, im Netz gepostet, bei zwei eigenen Logins mit [netAccount].
      */
-    private fun storyJson(s: StoryEntity, views: Int? = null, likes: Int? = null, liked: Boolean = false, netLabel: String? = null): JsonObject = obj(
+    private fun storyJson(
+        s: StoryEntity,
+        views: Int? = null,
+        likes: Int? = null,
+        liked: Boolean = false,
+        netLabel: String? = null,
+        netAccount: String? = null,
+    ): JsonObject = obj(
         "id" to s.id,
         "kind" to s.kind,
         "text" to s.text,
@@ -1846,6 +1859,8 @@ internal class DesktopApi(
         "canLike" to (s.network == null),
         // Eigener Status, der auch ins Netz einer Bridge ging (P6) – bzw. dort gepostet wurde (status.own, dann mit network).
         "alsoNet" to (s.netChatId != null),
+        // Dort gepostet bei zwei eigenen Logins des Netzes: über welche Nummer („…2414“); ältere Computer überlesen es.
+        "netAccount" to netAccount,
     )
 
     private suspend fun storyOf(request: JsonObject): StoryEntity =

@@ -104,6 +104,13 @@ data class ConversationEntity(
     val capabilities: String? = null,
     /** Netz-Chat: im Netz archiviert (MeshUp selbst kennt kein Archiv – nur der Stand bei WhatsApp & Co.). */
     @ColumnInfo(defaultValue = "0") val netArchived: Boolean = false,
+    /** Netz-Chat: Login der Bridge, über den er läuft (bei WhatsApp die eigene Nummer) – aus NetChat bzw. NetEvent. */
+    val netLogin: String? = null,
+    /**
+     * Netz-Chat: zuletzt gemeldeter Favoriten-Stand im Netz (Bridge-Link 1.6). Nur eine Änderung dort ändert [favorite] –
+     * so bleiben Favoriten, die nur in MeshUp gesetzt sind (oder das Netz nicht übernehmen konnte), bestehen.
+     */
+    @ColumnInfo(defaultValue = "0") val netFavorite: Boolean = false,
 )
 
 /**

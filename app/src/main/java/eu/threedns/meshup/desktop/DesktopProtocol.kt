@@ -42,7 +42,9 @@ import kotlinx.serialization.json.JsonObject
  *     („vote“) gehen über die Bridge, Kontakte und Termine kommen als Karten (Arten 9 und 10) wie sonst.
  *     Ohne neue Stufe (nur zusätzliche Felder): eigene Status, die im Netz selbst gepostet wurden (Bridge-Link 1.5, status.own,
  *     etwa am Handy in WhatsApp), stehen unter den eigenen mit `network` und `netLabel` („In … gepostet“);
- *     „storyDelete“ antwortet bei Status im Netz mit `netDeleted` (false: dort nicht gelöscht).
+ *     „storyDelete“ antwortet bei Status im Netz mit `netDeleted` (false: dort nicht gelöscht). Ebenso ohne neue Stufe
+ *     (Bridge-Link 1.6): Bei zwei eigenen Logins desselben Netzes trägt ein solcher Status `netAccount` – über welche Nummer
+ *     („…2414“, „In … gepostet · …2414“); fehlt bei nur einem Login.
  * 13. Online-Status in Netz-Chats (Bridge-Link 1.4): Netz-Einzelchats tragen in `status` „online“ bzw. „zuletzt online …“
  *     (übersetzt wie bei MeshUp-Kontakten; fehlt = unbekannt, verborgen oder der Austausch ist aus), `chatInfo` ebenso
  *     `status`. Der Computer meldet mit `{t: "netWatch", chat, watching}`, dass er gerade in einen Netz-Chat schaut

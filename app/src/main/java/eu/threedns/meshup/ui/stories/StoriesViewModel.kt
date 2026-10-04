@@ -186,6 +186,9 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     /** Name eines Netzes für die Plakette „über …“. */
     fun networkName(network: String?): String = c.networks.displayName(network)
 
+    /** Eigener, im Netz gepostet (status.own): über welche eigene Nummer – nur bei mehreren Logins des Netzes, sonst null. */
+    suspend fun netAccount(story: StoryEntity): String? = if (story.network == null) null else c.networks.loginLabel(story.netChatId)
+
     init {
         // Profilbilder der Kontakte in anderen Netzen, die in der Statusliste stehen, nachholen.
         viewModelScope.launch {

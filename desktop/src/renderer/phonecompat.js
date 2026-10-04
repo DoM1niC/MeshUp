@@ -30,7 +30,7 @@
  *      Standort, Umfragen und Karten in Netz-Chats: Umfragen erstellen (ohne Laufzeit) und abstimmen, location mit
  *      inNetwork (Beginn eines Live-Standorts, den nur die App des Netzes weiterführt), Name und Anschrift im Text
  *      Ohne neue Stufe: eigene Status, die im Netz selbst gepostet wurden (status.own), mit network/netLabel („In …
- *      gepostet“); „storyDelete“ antwortet dann mit netDeleted
+ *      gepostet“); „storyDelete“ antwortet dann mit netDeleted; bei zwei eigenen Logins des Netzes netAccount („· …2414“)
  *  13  Online-Status in Netz-Chats: status an Netz-Einzelchats und in chatInfo („online“, „zuletzt online …“), Anfrage
  *      „netWatch“ {chat, watching} – der Computer meldet, dass er (Fenster fokussiert) in einen Netz-Chat schaut
  *  14  Menü zum Chat in der Chatliste (chatmenu.js): „chatUnread“ {chat, unread} – als ungelesen bzw. gelesen markieren

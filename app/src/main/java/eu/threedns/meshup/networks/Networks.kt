@@ -111,6 +111,13 @@ import java.util.concurrent.ConcurrentHashMap
  * Dann ist man im Netz „online“ (wie bei WhatsApp Web – das Handy zeigt so lange keine WhatsApp-Benachrichtigungen) und
  * sieht den Online-Status des Gegenübers ([presence], Frame NET_PRESENCE, nur im Speicher). Abschaltbar
  * ([AppSettings.netPresence]); wer seinen Online-Status in MeshUp niemandem zeigt, zeigt ihn auch dort nicht.
+ *
+ * Chat-Zustand aus dem Netz (Bridge-Link 1.6): „im Netz als ungelesen markiert“ (etwa am Handy) gilt wie „Als ungelesen
+ * markieren“ in MeshUp (Zähler mindestens 1, [ChatRepository.setMarkedUnread]); Lesen nimmt es zurück, auch im Netz
+ * ([clearMarkedUnread]). Favoriten des Netzes (favorites.v1) führt [onChat] mit den MeshUp-Favoriten zusammen: Eine
+ * Änderung im Netz gilt auch hier, eine Änderung hier geht – wenn die Bridge es kann – ins Netz ([setChatFavorite]). Der
+ * Login eines Chats
+ * ([ConversationEntity.netLogin]) zeigt bei zwei eigenen Logins, über welche Nummer ein Status gepostet wurde.
  */
 class Networks(
     private val db: AppDatabase,
@@ -465,6 +472,8 @@ class Networks(
         val peer = c.dmWith?.takeIf { dm }?.let { NetIds.ghost(b.key, c.network, it) }
         val local = c.userLocal
         val muted = local?.mutedUntil?.let { it == -1L || it > now }
+        // Favorit im Netz (Bridge-Link 1.6): nur eine Änderung dort zählt – null = Bridge kennt die Favoriten nicht.
+        val netFavorite = local?.favorite
         val conv = (existing ?: ConversationEntity(id = id, type = ConversationType.NETWORK, createdAt = now, lastActivity = 0)).copy(
             type = ConversationType.NETWORK,
             peerKey = peer,
@@ -481,6 +490,9 @@ class Networks(
             muted = muted ?: false,
             pinned = local?.pinned ?: false,
             netArchived = local?.archived ?: false,
+            netLogin = c.login?.takeIf { it.isNotBlank() } ?: existing?.netLogin,
+            netFavorite = netFavorite ?: existing?.netFavorite ?: false,
+            favorite = NetChatState.favorite(existing?.favorite ?: false, existing?.netFavorite ?: false, netFavorite),
         )
         val members = c.members.filter { it.membership == "join" }.take(MAX_MEMBERS).map { m ->
             val key = if (NetIds.isOwner(m.id, b.remoteOwner)) myKey else NetIds.ghost(b.key, c.network, m.id)
@@ -490,6 +502,14 @@ class Networks(
             conversations.upsert(conv)
             db.groups().deleteAll(id)
             if (members.isNotEmpty()) db.groups().upsertAll(members)
+            // Im Netz als ungelesen markiert (etwa am Handy, Bridge-Link 1.6): wie „Als ungelesen markieren“ hier – der Chat
+            // zählt als ungelesen (mindestens 1), bis man ihn liest. Im Netz aufgehoben: nur diese Markierung zurücknehmen
+            // (Zähler zurück auf die ungelesenen Nachrichten), echtes Ungelesenes bleibt.
+            if (local?.markedUnread == true) {
+                conversations.markUnread(id)
+            } else if (NetChatState.hasMarker(conv.unreadCount, messages.unread(id).size)) {
+                conversations.recountUnread(id)
+            }
         }
         // Teilnehmer, die die Bridge (noch) nicht als Ghost gemeldet hat: wenigstens mit dem Namen aus der Mitgliederliste.
         for (m in c.members.take(MAX_MEMBERS)) {
@@ -565,6 +585,8 @@ class Networks(
     private suspend fun onEvent(b: BridgeEntity, ev: Payload.NetEvent, backfill: Boolean) {
         val convId = NetIds.chat(b.key, ev.chatId)
         val conv = conversations.get(convId)?.takeIf { it.type == ConversationType.NETWORK } ?: placeholderChat(b, ev, convId)
+        // Login nachtragen, solange NetChat ihn noch nicht genannt hat (etwa der Status-Chat, der sich selten ändert).
+        if (conv.netLogin == null && !ev.login.isNullOrBlank()) net.fillNetLogin(conv.id, ev.login)
         val sender = senderOf(b, ev, conv.network.orEmpty())
         val inner = ev.inner?.let { runCatching { Codec.decodePayload(it) }.getOrNull() }
         if (conv.netKind == NetStories.KIND_STATUS || inner is Payload.Story) {
@@ -1597,13 +1619,50 @@ class Networks(
     suspend fun setChatMarkedUnread(conv: ConversationEntity, unread: Boolean): Boolean =
         chatSetting(conv, "mark_unread", buildJsonObject { put("chatId", conv.remoteChatId); put("unread", unread) })
 
-    private suspend fun chatSetting(conv: ConversationEntity, cmd: String, args: JsonObject): Boolean {
+    /**
+     * Beim Lesen eines Netz-Chats, der als ungelesen markiert war (etwa am Handy, [NetChatState.hasMarker]): die Markierung
+     * auch im Netz aufheben, im Hintergrund und ohne Hinweis (scheitert es, kommt sie mit dem nächsten NetChat wieder).
+     */
+    fun clearMarkedUnread(conv: ConversationEntity) {
+        if (conv.type != ConversationType.NETWORK) return
+        scope.launch { chatSetting(conv, "mark_unread", buildJsonObject { put("chatId", conv.remoteChatId); put("unread", false) }, quiet = true) }
+    }
+
+    /**
+     * Über welche eigene Nummer ein Netz-Chat läuft (etwa der Status-Chat eines eigenen Status „In WhatsApp gepostet“) – nur
+     * bei mehreren Logins desselben Netzes an der Bridge, sonst null (siehe [NetChatState.loginLabel]).
+     */
+    suspend fun loginLabel(netChatId: String?): String? {
+        val conv = conversations.get(netChatId ?: return null)?.takeIf { it.type == ConversationType.NETWORK } ?: return null
+        val bridge = conv.bridgeKey ?: return null
+        return NetChatState.loginLabel(conv.netLogin, conv.network, net.logins(bridge))
+    }
+
+    /** Kann die Bridge dieses Chats Favoriten im Netz ändern (Bridge-Link 1.6, favorites.v1)? */
+    suspend fun supportsFavorites(bridgeKey: String?): Boolean = bridgeKey?.let { net.bridge(it) }?.let { FAVORITES in featuresOf(it) } == true
+
+    /**
+     * MeshUp-Favorit eines Netz-Chats auch im Netz setzen (NetCommand „favorite“). Kann die Bridge es nicht (noch keine
+     * vollständige Liste, älteres Netz), bleibt es ein Favorit nur in MeshUp – ohne Hinweis, [onChat] lässt ihn stehen. Im
+     * Hintergrund: Der MeshUp-Favorit gilt sofort.
+     */
+    fun setChatFavorite(conv: ConversationEntity, favorite: Boolean) {
+        val bridge = conv.bridgeKey ?: return
+        val chat = conv.remoteChatId ?: return
+        scope.launch {
+            if (!supportsFavorites(bridge)) return@launch
+            val r = command(bridge, "favorite", buildJsonObject { put("chatId", chat); put("favorite", favorite) })
+            if (r?.ok != true) Log.i(TAG, "Favorit für ${conv.id.take(16)} nur in MeshUp: ${r?.error?.code ?: "keine Antwort"}")
+        }
+    }
+
+    private suspend fun chatSetting(conv: ConversationEntity, cmd: String, args: JsonObject, quiet: Boolean = false): Boolean {
         val bridge = conv.bridgeKey ?: return false
         if (conv.remoteChatId == null) return false
         val r = command(bridge, cmd, args)
         if (r?.ok == true) return true
         val text = Strings.get(R.string.net_setting_failed, resultError(r))
-        _problems.tryEmit(Problem(conv.id, text))
+        if (!quiet) _problems.tryEmit(Problem(conv.id, text))
         Log.w(TAG, "Netz-Einstellung $cmd für ${conv.id.take(16)} nicht übernommen: ${r?.error?.code ?: "keine Antwort"}")
         return false
     }
@@ -1718,6 +1777,9 @@ class Networks(
 
         /** Feature des Bridge-Links für den Online-Status (1.4): NET_WATCH und NET_PRESENCE. */
         const val PRESENCE = "presence.v1"
+
+        /** Feature des Bridge-Links für die Favoriten des Netzes (1.6): NetUserLocal.favorite, NetCommand „favorite“. */
+        const val FAVORITES = "favorites.v1"
 
         /** „Schaut hin“ so oft wiederholen (das Gateway lässt es nach 75 s ohne Wiederholung fallen). */
         private const val WATCH_REPEAT_MS = 30_000L

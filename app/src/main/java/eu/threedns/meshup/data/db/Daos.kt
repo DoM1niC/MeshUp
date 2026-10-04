@@ -1772,6 +1772,10 @@ interface NetDao {
     @Query("UPDATE conversations SET netArchived = :archived WHERE id = :id AND type = 3")
     suspend fun setNetArchived(id: String, archived: Boolean)
 
+    /** Login eines Netz-Chats nachtragen (aus einem NetEvent), solange NetChat ihn noch nicht genannt hat. */
+    @Query("UPDATE conversations SET netLogin = :login WHERE id = :id AND type = 3 AND netLogin IS NULL")
+    suspend fun fillNetLogin(id: String, login: String)
+
     /** Älteste Nachricht eines Chats (für „ältere nachladen“ beim Hochscrollen). */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind != 2 ORDER BY timestamp ASC LIMIT 1")
     suspend fun oldest(conversationId: String): MessageEntity?

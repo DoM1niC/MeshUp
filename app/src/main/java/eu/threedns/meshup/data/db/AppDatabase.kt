@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 24
+const val DB_VERSION = 25
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -218,6 +218,18 @@ val MIGRATION_NET_STORIES = Migration(23, 24) { connection ->
     connection.execSQL("ALTER TABLE `stories` ADD COLUMN `netEventId` TEXT")
 }
 
+/**
+ * 24 → 25: Chat-Zustand aus dem Netz (Bridge-Link 1.6) – Login eines Netz-Chats (conversations.netLogin, etwa für „In
+ * WhatsApp gepostet · Nummer“ bei zwei eigenen Logins) und der zuletzt gemeldete Favoriten-Stand im Netz (netFavorite).
+ * „Im Netz als ungelesen markiert“ braucht keine Spalte (Zähler wie „Als ungelesen markieren“). Nur neue Spalten
+ * (NetChatStateMigrationTest vergleicht mit den Schema-Dateien); in sich geschlossen, damit sie sich beim Zusammenführen
+ * umnummerieren lässt.
+ */
+val MIGRATION_NET_CHAT_STATE = Migration(24, 25) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netLogin` TEXT")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netFavorite` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -290,6 +302,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
                     MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
+                    MIGRATION_NET_CHAT_STATE,
                 )
                 .build()
     }

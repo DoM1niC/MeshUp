@@ -68,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -353,8 +354,11 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                             // Eigener Status, im Netz selbst gepostet (status.own, etwa am Handy in WhatsApp).
                             own && network != null -> {
                                 Spacer(Modifier.width(8.dp))
+                                // Zwei eigene Logins in diesem Netz: über welche Nummer („In WhatsApp gepostet · …2414“).
+                                val account by produceState<String?>(null, current.id) { value = vm.netAccount(current) }
                                 Text(
-                                    stringResource(R.string.story_posted_in_net, vm.networkName(network)),
+                                    account?.let { stringResource(R.string.story_posted_in_net_account, vm.networkName(network), it) }
+                                        ?: stringResource(R.string.story_posted_in_net, vm.networkName(network)),
                                     color = Color.White.copy(alpha = 0.8f),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
