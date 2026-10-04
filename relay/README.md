@@ -333,14 +333,17 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   Nachrichten werden erst in die Warteschlangen übernommen, dann bestätigt (`ack`); nach Abbrüchen
   wiederholt die Bridge ab `lastSeq`, bei neuer Instanz oder Lücke holt das Gateway einen Schnappschuss.
   Sendungen sind über `txn` (= Nachrichten-ID) idempotent und überstehen einen Neustart (`state.json`).
-- Geräte mit `Hello.FEATURE_NETWORKS` (32, ab der App mit Bridge-Unterstützung, P3) bekommen die neuen
-  Payloads `NetHello`, `NetState`, `NetChat`, `NetGhost`, `NetEvent` (Inhalt = vorhandener Payload, ID =
-  Ereignis-ID), `NetReceipt`, `NetAck`, `NetBackfill`, `NetLoginStep`, `NetResult` und Tippen als Frame
-  `NET_SIGNAL` (0x32), neue Geräte einen Schnappschuss; zurück kommen `NetSend`, `NetRead` (gespiegelt an die
+- Geräte mit `Hello.FEATURE_NETWORKS` (32, die App nennt es seit der Bridge-Unterstützung, P3) bekommen die
+  neuen Payloads `NetHello` (mit `owner`, der Besitzer-ID der Bridge), `NetState`, `NetChat`, `NetGhost`,
+  `NetEvent` (Inhalt = vorhandener Payload, ID = Ereignis-ID), `NetReceipt`, `NetAck`, `NetBackfill`,
+  `NetLoginStep`, `NetResult` und Tippen als Frame `NET_SIGNAL` (0x32), neue Geräte einen Schnappschuss; die
+  Kopplung bestätigt ihnen `NetResult("net-pair")` statt der Begrüßung als Text; zurück kommen `NetSend`, `NetRead` (gespiegelt an die
   anderen eigenen Geräte), `NetLogin*`, `NetCommand`, `NetPair`, `NetUnpair` (Schema: `Payload.kt`).
   Ältere Apps kennen die Typen nicht, verwerfen sie still und quittieren trotzdem – sie bekommen sie
   ohnehin nicht (zum Prüfen: `--net-devices all`).
 - Medien gehen in dieser Stufe noch nicht über die Bridge (P5); sie erscheinen als Beschreibung.
+- Die App-Seite (Verbundene Netze, Login-Renderer, Netz-Chats, Weiche für `x:`-IDs) beschreibt
+  [docs/netze.md](../docs/netze.md).
 
 ### Kompatibilitätsmodus (Übergang bis zur App mit Bridge-Unterstützung)
 
