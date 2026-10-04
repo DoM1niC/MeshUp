@@ -93,6 +93,8 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.PersonAddAlt
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import eu.threedns.meshup.ui.components.limitTo
+import eu.threedns.meshup.ui.components.prefilled
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
@@ -629,10 +631,11 @@ fun GroupInfoScreen(groupId: String) {
         )
     }
     if (rename) {
-        var value by remember { mutableStateOf(conversation?.title ?: "") }
+        // Cursor am Ende des bisherigen Namens, nicht davor.
+        var value by remember { mutableStateOf(prefilled(conversation?.title ?: "")) }
         fun save() {
             if (!rename) return
-            scope.launch { repo.renameGroup(groupId, value) }
+            scope.launch { repo.renameGroup(groupId, value.text) }
             rename = false
         }
         AlertDialog(
@@ -641,7 +644,7 @@ fun GroupInfoScreen(groupId: String) {
             text = {
                 OutlinedTextField(
                     value = value,
-                    onValueChange = { value = it.take(64) },
+                    onValueChange = { value = it.limitTo(64) },
                     singleLine = true,
                     // Enter bzw. der Haken der Bildschirmtastatur speichert wie „Speichern“.
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),

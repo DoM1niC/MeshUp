@@ -18,6 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +81,8 @@ import eu.threedns.meshup.lock.LockPrompt
 import eu.threedns.meshup.mesh.ConnectedPeer
 import eu.threedns.meshup.mesh.protocol.DeviceKind
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.limitTo
+import eu.threedns.meshup.ui.components.prefilled
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
@@ -215,24 +220,30 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
     }
     rename?.let { key ->
         val d = sorted.firstOrNull { it.key == key }
-        var name by remember(key) { mutableStateOf(notes[key]?.displayName.orEmpty()) }
+        // Cursor am Ende des bisherigen Namens, nicht davor.
+        var name by remember(key) { mutableStateOf(prefilled(notes[key]?.displayName.orEmpty())) }
+        fun save() {
+            if (rename == null) return
+            rename = null
+            if (d != null) scope.launch { container.ownDeviceNotes.rename(key, name.text) }
+        }
         AlertDialog(
             onDismissRequest = { rename = null },
             title = { Text(stringResource(R.string.settings_linked_rename_title)) },
             text = {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it.take(PairCode.MAX_NAME) },
+                    onValueChange = { name = it.limitTo(PairCode.MAX_NAME) },
                     singleLine = true,
                     label = { Text(stringResource(R.string.settings_linked_device_name)) },
                     supportingText = notes[key]?.name?.takeIf { it.isNotBlank() }?.let { { Text(stringResource(R.string.settings_linked_rename_hint, it)) } },
+                    // Enter bzw. der Haken der Bildschirmtastatur speichert wie „Speichern“.
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    rename = null
-                    if (d != null) scope.launch { container.ownDeviceNotes.rename(key, name) }
-                }) { Text(stringResource(R.string.settings_save)) }
+                TextButton(onClick = { save() }) { Text(stringResource(R.string.settings_save)) }
             },
             dismissButton = { TextButton(onClick = { rename = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )

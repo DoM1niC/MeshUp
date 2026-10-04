@@ -35,6 +35,8 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.ImageEdit
 import eu.threedns.meshup.ui.components.CropShape
+import eu.threedns.meshup.ui.components.limitTo
+import eu.threedns.meshup.ui.components.prefilled
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import kotlinx.coroutines.launch
@@ -45,8 +47,9 @@ fun EditProfileScreen() {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val profile by container.settings.profile.collectAsStateWithLifecycle()
-    var name by remember { mutableStateOf(profile.name) }
-    var about by remember { mutableStateOf(profile.about) }
+    // Cursor jeweils am Ende des bisherigen Texts, nicht davor.
+    var name by remember { mutableStateOf(prefilled(profile.name)) }
+    var about by remember { mutableStateOf(prefilled(profile.about)) }
     var avatar by remember { mutableStateOf<ImageEdit>(ImageEdit.Keep) }
     var banner by remember { mutableStateOf<ImageEdit>(ImageEdit.Keep) }
     var saving by remember { mutableStateOf(false) }
@@ -64,10 +67,10 @@ fun EditProfileScreen() {
                     if (saving) {
                         LoadingIndicator(Modifier.padding(horizontal = 8.dp))
                     } else {
-                        TextButton(enabled = name.isNotBlank(), onClick = {
+                        TextButton(enabled = name.text.isNotBlank(), onClick = {
                             saving = true
                             scope.launch {
-                                container.repository.updateProfile(name, about, avatar, banner)
+                                container.repository.updateProfile(name.text, about.text, avatar, banner)
                                 nav.back()
                             }
                         }) { Text(stringResource(R.string.settings_save)) }
@@ -94,7 +97,7 @@ fun EditProfileScreen() {
             Column(Modifier.padding(20.dp)) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it.take(ChatRepository.MAX_NAME) },
+                    onValueChange = { name = it.limitTo(ChatRepository.MAX_NAME) },
                     label = { Text(stringResource(R.string.settings_profile_name)) },
                     singleLine = true,
                     supportingText = { Text(stringResource(R.string.settings_profile_name_info)) },
@@ -103,10 +106,10 @@ fun EditProfileScreen() {
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = about,
-                    onValueChange = { about = it.take(ChatRepository.MAX_ABOUT) },
+                    onValueChange = { about = it.limitTo(ChatRepository.MAX_ABOUT) },
                     label = { Text(stringResource(R.string.settings_profile_about)) },
                     placeholder = { Text(stringResource(R.string.settings_profile_about_placeholder)) },
-                    supportingText = { Text("${about.length}/${ChatRepository.MAX_ABOUT}") },
+                    supportingText = { Text("${about.text.length}/${ChatRepository.MAX_ABOUT}") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))

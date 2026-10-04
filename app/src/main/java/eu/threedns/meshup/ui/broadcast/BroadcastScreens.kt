@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -62,6 +64,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,6 +79,8 @@ import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import eu.threedns.meshup.ui.components.limitTo
+import eu.threedns.meshup.ui.components.prefilled
 import eu.threedns.meshup.ui.contacts.InfoRow
 import eu.threedns.meshup.ui.contacts.PillAction
 import eu.threedns.meshup.ui.contacts.SectionLabel
@@ -395,24 +401,31 @@ fun BroadcastInfoScreen(broadcastId: String) {
     }
 
     if (rename) {
-        var value by remember { mutableStateOf(conversation?.title.orEmpty()) }
+        // Cursor am Ende des bisherigen Namens, nicht davor.
+        var value by remember { mutableStateOf(prefilled(conversation?.title.orEmpty())) }
+        fun save() {
+            // Nur einmal, auch wenn Enter gehalten oder doppelt gedrückt wird.
+            if (!rename) return
+            rename = false
+            scope.launch { repo.renameBroadcast(broadcastId, value.text) }
+        }
         AlertDialog(
             onDismissRequest = { rename = false },
             title = { Text(stringResource(R.string.bc_rename)) },
             text = {
                 OutlinedTextField(
                     value = value,
-                    onValueChange = { value = it.take(ChatRepository.MAX_NAME) },
+                    onValueChange = { value = it.limitTo(ChatRepository.MAX_NAME) },
                     label = { Text(stringResource(R.string.bc_name)) },
                     supportingText = { Text(stringResource(R.string.bc_name_auto, Broadcasts.title(null, members.size))) },
                     singleLine = true,
+                    // Enter (Hardware-Tastatur) bzw. der Haken der Bildschirmtastatur speichert wie „Speichern“ – wie beim Gruppennamen.
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    rename = false
-                    scope.launch { repo.renameBroadcast(broadcastId, value) }
-                }) { Text(stringResource(R.string.bc_save)) }
+                TextButton(onClick = { save() }) { Text(stringResource(R.string.bc_save)) }
             },
             dismissButton = { TextButton(onClick = { rename = false }) { Text(stringResource(R.string.bc_cancel)) } },
         )

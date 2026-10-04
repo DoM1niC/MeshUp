@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -76,6 +78,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +93,8 @@ import eu.threedns.meshup.desktop.LinkPresence
 import eu.threedns.meshup.desktop.LinkedDesktop
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.QrScanner
+import eu.threedns.meshup.ui.components.limitTo
+import eu.threedns.meshup.ui.components.prefilled
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
@@ -344,24 +349,30 @@ fun LinkedDevicesScreen(pairUri: String?) {
         )
     }
     rename?.let { d ->
-        var name by remember(d.key) { mutableStateOf(d.displayName) }
+        // Cursor am Ende des bisherigen Namens, nicht davor.
+        var name by remember(d.key) { mutableStateOf(prefilled(d.displayName)) }
+        fun save() {
+            if (rename == null) return
+            rename = null
+            scope.launch { bridge.store.rename(d.key, name.text) }
+        }
         AlertDialog(
             onDismissRequest = { rename = null },
             title = { Text(stringResource(R.string.settings_linked_rename_title)) },
             text = {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it.take(64) },
+                    onValueChange = { name = it.limitTo(64) },
                     singleLine = true,
                     label = { Text(stringResource(R.string.settings_linked_device_name)) },
                     supportingText = { Text(stringResource(R.string.settings_linked_rename_hint, d.name)) },
+                    // Enter bzw. der Haken der Bildschirmtastatur speichert wie „Speichern“.
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    rename = null
-                    scope.launch { bridge.store.rename(d.key, name) }
-                }) { Text(stringResource(R.string.settings_save)) }
+                TextButton(onClick = { save() }) { Text(stringResource(R.string.settings_save)) }
             },
             dismissButton = { TextButton(onClick = { rename = null }) { Text(stringResource(R.string.settings_cancel)) } },
         )

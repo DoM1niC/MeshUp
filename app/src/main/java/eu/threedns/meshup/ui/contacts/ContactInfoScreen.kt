@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -79,6 +81,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -113,6 +116,8 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import eu.threedns.meshup.ui.components.limitTo
+import eu.threedns.meshup.ui.components.prefilled
 
 /** Kontaktinfo im Stil von WhatsApp: großes Bild, Aktionen als Pillen, flache Liste. */
 @Composable
@@ -339,7 +344,13 @@ fun ContactInfoScreen(key: String) {
     }
 
     if (rename) {
-        var value by remember { mutableStateOf(contact?.alias ?: contact?.name ?: "") }
+        // Cursor am Ende des bisherigen Namens, nicht davor.
+        var value by remember { mutableStateOf(prefilled(contact?.alias ?: contact?.name ?: "")) }
+        fun save() {
+            if (!rename) return
+            scope.launch { repo.renameContact(key, value.text) }
+            rename = false
+        }
         AlertDialog(
             onDismissRequest = { rename = false },
             title = { Text(stringResource(R.string.contacts_edit_name)) },
@@ -347,14 +358,18 @@ fun ContactInfoScreen(key: String) {
                 Column {
                     Text(stringResource(R.string.contacts_only_visible_to_you), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = value, onValueChange = { value = it.take(64) }, singleLine = true)
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { value = it.limitTo(64) },
+                        singleLine = true,
+                        // Enter bzw. der Haken der Bildschirmtastatur speichert wie „Speichern“.
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { save() }),
+                    )
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    scope.launch { repo.renameContact(key, value) }
-                    rename = false
-                }) { Text(stringResource(R.string.contacts_save)) }
+                TextButton(onClick = { save() }) { Text(stringResource(R.string.contacts_save)) }
             },
             dismissButton = { TextButton(onClick = { rename = false }) { Text(stringResource(R.string.contacts_cancel)) } },
         )
