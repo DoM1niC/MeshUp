@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -83,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -99,6 +101,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -483,6 +486,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 ReplyBar(
                     liked = likedNow,
                     emoticons = settings.emoticons,
+                    enterToSend = settings.enterToSend,
                     // Status aus einem anderen Netz: kein Herz – das Netz kennt keine Reaktionen auf Status.
                     canLike = current.network == null,
                     onLike = { vm.setLiked(current.id, !likedNow) },
@@ -608,12 +612,30 @@ private fun Modifier.pointerInputs(
         },
     )
 
-/** Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. */
+/**
+ * Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. Mit
+ * [enterToSend] („Enter zum Senden“) sendet Enter wie im Chat – die Senden-Taste der Bildschirmtastatur und Enter einer
+ * Hardware-Tastatur (Umschalt+Enter bricht um, Strg+Enter sendet immer).
+ */
 @Composable
-private fun ReplyBar(liked: Boolean, emoticons: Boolean, canLike: Boolean, onLike: () -> Unit, onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
+private fun ReplyBar(
+    liked: Boolean,
+    emoticons: Boolean,
+    enterToSend: Boolean,
+    canLike: Boolean,
+    onLike: () -> Unit,
+    onFocus: (Boolean) -> Unit,
+    onSend: (String) -> Unit,
+) {
     // Emoticons wie „:)“ beim Tippen zu Emojis (wie im Eingabefeld des Chats, ohne Neustart der Tastatur).
     val typing = rememberEmoticonTyping(emoticons)
     val text = typing.state.text
+    fun send() {
+        if (typing.state.text.isBlank()) return
+        onSend(typing.finish())
+        typing.set("")
+    }
+    val enterKeys = eu.threedns.meshup.ui.chat.rememberEnterKeyHandler(typing, enterToSend) { send() }
     Row(
         Modifier
             .fillMaxWidth()
@@ -633,19 +655,21 @@ private fun ReplyBar(liked: Boolean, emoticons: Boolean, canLike: Boolean, onLik
                 inputTransformation = typing.inputTransformation,
                 textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                 cursorBrush = SolidColor(Color.White),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
+                ),
+                onKeyboardAction = if (enterToSend) KeyboardActionHandler { send() } else null,
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onPreviewKeyEvent(enterKeys)
                     .onFocusChanged { onFocus(it.isFocused) },
             )
         }
         Spacer(Modifier.width(8.dp))
         if (text.isNotBlank()) {
-            IconButton(onClick = {
-                onSend(typing.finish())
-                typing.set("")
-            }) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), tint = Color.White) }
+            IconButton(onClick = { send() }) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), tint = Color.White) }
         } else if (canLike) {
             LikeButton(liked, onLike)
         }

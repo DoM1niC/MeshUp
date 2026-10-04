@@ -74,6 +74,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -158,6 +159,8 @@ fun ChatInputBar(
     val onSurface = MaterialTheme.colorScheme.onSurface
     val formatting = remember(onSurface) { FormatOutputTransformation(onSurface.copy(alpha = 0.4f), onSurface.copy(alpha = 0.08f)) }
     val currentOnSend by rememberUpdatedState(onSend)
+    // Hardware-Tastatur: Enter sendet bzw. speichert (Einstellung „Enter zum Senden“), Umschalt+Enter bricht um, Strg+Enter sendet.
+    val enterKeys = rememberEnterKeyHandler(input, enterToSend) { currentOnSend() }
 
     Row(
         Modifier
@@ -205,11 +208,12 @@ fun ChatInputBar(
                                     capitalization = KeyboardCapitalization.Sentences,
                                     imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
                                 ),
-                                // Nur die Senden-Taste der Tastatur (Einstellung „Enter zum Senden“); sonst Zeilenumbruch.
+                                // Senden-Taste der Bildschirmtastatur (Einstellung „Enter zum Senden“); sonst Zeilenumbruch.
                                 onKeyboardAction = if (enterToSend) KeyboardActionHandler { currentOnSend() } else null,
                                 outputTransformation = formatting,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .onPreviewKeyEvent(enterKeys)
                                     .appendTextContextMenuComponents { formatItems(formatActions, input) }
                                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                             )
