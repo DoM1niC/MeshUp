@@ -21,8 +21,9 @@ const cbor = require('../mesh/cbor');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 0;
-const FEATURES = ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1'];
+const MINOR = 1;
+/** media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle). */
+const FEATURES = ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'media.request', 'ghost.info', 'cmd.chat'];
 const MAX_FRAME = 4 * 1024 * 1024;
 const ABSOLUTE_MAX_FRAME = 16 * 1024 * 1024;
 const DURABLE = new Set(['net.state', 'net.chat', 'net.chat.gone', 'net.ghost', 'net.event', 'net.receipt', 'net.ack', 'net.backfill']);
@@ -198,6 +199,7 @@ class BridgeLink extends EventEmitter {
       }
       case 'media.chunk': {
         const p = this.pending.get(msg.re);
+        if (p?.idle) p.timer.refresh();
         p?.onChunk?.(b);
         return;
       }
@@ -277,8 +279,11 @@ class BridgeLink extends EventEmitter {
     }
   }
 
-  /** Anfrage mit id; liefert result.data oder wirft LinkError (code, retryable). */
-  request(t, body = {}, { timeoutMs = REQUEST_TIMEOUT_MS, onChunk = null } = {}) {
+  /**
+   * Anfrage mit id; liefert result.data oder wirft LinkError (code, retryable). idle: Die Frist beginnt mit jedem
+   * media.chunk neu (große Medien).
+   */
+  request(t, body = {}, { timeoutMs = REQUEST_TIMEOUT_MS, onChunk = null, idle = false } = {}) {
     if (!this.connected) return Promise.reject(new LinkError({ code: 'network_error', message: 'Bridge nicht verbunden', retryable: true }));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -287,7 +292,7 @@ class BridgeLink extends EventEmitter {
         reject(new LinkError({ code: 'timeout', message: `${t}: keine Antwort`, retryable: true }));
       }, timeoutMs);
       timer.unref?.();
-      this.pending.set(id, { resolve, reject, timer, onChunk });
+      this.pending.set(id, { resolve, reject, timer, onChunk, idle });
       this.sendRaw({ t, id, b: body });
     });
   }

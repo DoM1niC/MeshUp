@@ -24,6 +24,8 @@
  *   --net-devices auto|all  Net*-Payloads nur an Geräte mit Hello.FEATURE_NETWORKS (Standard) bzw. an alle (Prüfung,
  *                           dass ältere Apps sie still verwerfen)
  *   --control <pfad>        Steuer-Socket für pair/status (Standard <data>/control.sock; systemd: /run/meshup-gateway/control.sock)
+ *   --media-max <MiB>       Medien-Speicher für Netz-Chats (Standard 2048; das am längsten Ungenutzte fliegt zuerst)
+ *   --media-ttl <Tage>      ungenutzte Medien so lange behalten (Standard 14; danach erneut von der Bridge)
  */
 const fs = require('node:fs');
 const net = require('node:net');
@@ -77,6 +79,8 @@ function options(args) {
     netDevices: opt(args, 'net-devices', 'auto') === 'all' ? 'all' : 'auto',
     wakeInsecure: !!opt(args, 'wake-insecure', false) && opt(args, 'wake-insecure', false) !== 'off',
     control: path.resolve(opt(args, 'control', path.join(dataDir, 'control.sock'))),
+    mediaMaxBytes: Math.max(64, Number(opt(args, 'media-max', 2048)) || 2048) * 1024 * 1024,
+    mediaTtlMs: Math.max(1, Number(opt(args, 'media-ttl', 14)) || 14) * 24 * 3600 * 1000,
   };
 }
 

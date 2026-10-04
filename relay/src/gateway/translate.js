@@ -9,8 +9,9 @@
  *  - Richtung Bridge: NetSend.inner (Message, Edit, Delete, Reaction, ChatTimer) → NetContent.
  *  - Kompatibilitätsmodus (Übergang bis P3): ein Ereignis als Textzeile „[WA] Name: Text“ für Apps ohne Net*-Payloads.
  *
- * Medien gehen in P2 noch nicht über (P5: media.get/media.put, inline bis ≈ 600 KiB, sonst FileOffer) – sie erscheinen als
- * Beschreibung („📷 Bild – Bildunterschrift“).
+ * Medien (P5): Was gateway.js für ein Medium vorbereitet hat (inline: image/audio, sonst file = FileOffer; media.js), setzt
+ * contentToPayload in die Nachricht; die Beschreibung („📷 Bild – Bildunterschrift“) bleibt der Rückfall, wenn es nicht
+ * ging, und die Fassung für den Kompatibilitätsmodus. Richtung Bridge beschreibt mediaToContent, was hochgeladen wurde.
  */
 
 const LABELS = { whatsapp: 'WA', signal: 'Signal', telegram: 'TG', discord: 'Discord' };
@@ -95,15 +96,17 @@ function describeContent(c) {
 }
 
 /**
- * NetContent eines Ereignisses → MeshUp-Payload für NetEvent.inner, oder {notice}. ev = net.event-Inhalt.
+ * NetContent eines Ereignisses → MeshUp-Payload für NetEvent.inner, oder {notice}. ev = net.event-Inhalt; prepared = die
+ * vorbereiteten Medienfelder der Nachricht (image/imageWidth/imageHeight, audio/audioDurationMs/waveform bzw. file) oder
+ * null – dann steht das Medium als Beschreibung im Text.
  * @returns {{inner: object|null, notice: {kind: string, text: string}|null}}
  */
-function contentToPayload(ev) {
+function contentToPayload(ev, prepared = null) {
   const c = ev.inner || { type: 'unsupported' };
   switch (c.type) {
     case 'msg': {
-      const text = messageText(c);
-      const msg = { $type: 'msg', id: ev.eventId, sentAt: ev.at, text: text || null };
+      const text = prepared ? c.text || '' : messageText(c);
+      const msg = { $type: 'msg', id: ev.eventId, sentAt: ev.at, text: text || null, ...(prepared || {}) };
       if (c.replyTo) msg.replyTo = c.replyTo;
       if (c.forwarded) msg.forwarded = true;
       if (c.expiresInMs) msg.expiresInMs = c.expiresInMs;
@@ -137,19 +140,30 @@ class Unsupported extends Error {
   }
 }
 
-/** Payload eines Geräts (NetSend.inner bzw. Kompatibilitätsmodus) → NetContent; wirft Unsupported. */
-function payloadToContent(p) {
+/** Trägt die Nachricht ein Medium, das erst hochgeladen werden muss (Bild, Sprachnachricht, Datei)? */
+function hasMedia(p) {
+  return p.$type === 'msg' && !!(p.image || p.audio || p.file);
+}
+
+/**
+ * Payload eines Geräts (NetSend.inner bzw. Kompatibilitätsmodus) → NetContent; wirft Unsupported. uploaded = das Medium,
+ * wie es bei der Bridge liegt ({uri, kind, mime, name, size, w, h, durationMs, voice, waveform}), wenn die Nachricht eins
+ * trägt (gateway.js lädt es vorher hoch).
+ */
+function payloadToContent(p, uploaded = null) {
   switch (p.$type) {
     case 'msg': {
-      if (p.image || p.audio || p.file || p.viewOnce || p.album) throw new Unsupported('Medien gehen noch nicht über die Bridge (kommt mit P5)');
+      if (p.viewOnce) throw new Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      if (hasMedia(p) && !uploaded) throw new Unsupported('Medium nicht hochgeladen');
       if (p.poll) throw new Unsupported('Umfragen gehen noch nicht über die Bridge');
       const c = { type: 'msg' };
       if (p.text) c.text = p.text;
       if (p.replyTo) c.replyTo = p.replyTo;
       if (p.forwarded) c.forwarded = true;
       if (p.expiresInMs) c.expiresInMs = p.expiresInMs;
-      if (p.location) c.location = { lat: p.location.lat, lon: p.location.lon };
-      if (!c.text && !c.location) throw new Unsupported('Leere Nachricht');
+      if (p.location && !uploaded) c.location = { lat: p.location.lat, lon: p.location.lon };
+      if (uploaded) c.media = stripEmpty(uploaded);
+      if (!c.text && !c.location && !c.media) throw new Unsupported('Leere Nachricht');
       return c;
     }
     case 'edit':
@@ -195,7 +209,39 @@ function netChat(c) {
 }
 
 function netGhost(g) {
-  return { $type: 'net-ghost', ghostId: g.ghostId, network: g.network || '', name: g.name ?? null, avatar: g.avatar ?? null, identifiers: g.identifiers || [], isBot: !!g.isBot };
+  return {
+    $type: 'net-ghost',
+    ghostId: g.ghostId,
+    network: g.network || '',
+    name: g.name ?? null,
+    avatar: g.avatar ?? null,
+    identifiers: g.identifiers || [],
+    isBot: !!g.isBot,
+    about: g.about || null,
+    aboutAt: g.aboutAt || 0,
+    business: g.business || null,
+    lastSeen: g.lastSeen || 0,
+    infoAt: g.infoAt || 0,
+  };
+}
+
+/** Felder ohne Wert weglassen (der Bridge-Link schreibt optionale Felder nicht). */
+function stripEmpty(o) {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== 0 && v !== false && !(Buffer.isBuffer(v) && !v.length)));
+}
+
+const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+/** Art eines Mediums aus MIME und Kontext: image (jpeg/png/webp), video, audio (voice) oder file. */
+function mediaKindFor(mime, { voice = false, gifAsVideo = false, videoConvert = false } = {}) {
+  const m = String(mime || '').toLowerCase().split(';')[0].trim();
+  if (IMAGE_MIMES.has(m)) return 'image';
+  if (m === 'image/gif') return gifAsVideo ? 'video' : 'file';
+  if (m === 'video/mp4' || m === 'video/3gpp') return 'video';
+  if (m === 'video/webm' || m === 'video/quicktime') return videoConvert ? 'video' : 'file';
+  if (voice && (m === 'audio/ogg' || m === 'audio/opus')) return 'audio';
+  if (['audio/aac', 'audio/mp4', 'audio/mpeg', 'audio/amr', 'audio/ogg'].includes(m)) return 'audio';
+  return 'file';
 }
 
 function netState(s) {
@@ -209,6 +255,7 @@ function netState(s) {
     remoteName: s.remoteName ?? null,
     phone: s.phone ?? null,
     at: s.at || 0,
+    phoneLastSeen: s.phoneLastSeen || 0,
   };
 }
 
@@ -241,6 +288,9 @@ module.exports = {
   messageText,
   contentToPayload,
   payloadToContent,
+  hasMedia,
+  mediaKindFor,
+  stripEmpty,
   netChat,
   netGhost,
   netState,

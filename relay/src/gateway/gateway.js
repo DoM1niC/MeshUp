@@ -21,6 +21,10 @@
  *    das Gateway nur von A und den Geräten seiner gültig signierten Liste etwas an; Widerrufene werden abgewiesen.
  *  - **Bridge-Link** (bridgelink.js): alle dauerhaften Nachrichten werden erst in die Warteschlangen übernommen, dann
  *    bestätigt; der Spiegel der Chats, Ghosts und Logins (state.json) dient dem Schnappschuss für neue Geräte.
+ *  - **Medien** (media.js, P5): kleine Bilder und Sprachnachrichten in der Nachricht, große als Datei-Angebot auf Abruf
+ *    aus dem eigenen Speicher (FILE_*-Frames); Medien der Geräte lädt das Gateway wie ein Empfänger und reicht sie per
+ *    media.put an die Bridge. Profil- und Gruppenbilder auf Anfrage (NetCommand „avatar“).
+ *  - **Verlauf** (net.backfill): still, in Umschläge geteilt; der Fortschritt geht als NetSync an verbundene Geräte.
  */
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -37,6 +41,8 @@ const { Waker } = require('./waker');
 const { JsonFile, SeenStore, loadIdentity, ensureDir } = require('./store');
 const translate = require('./translate');
 const { Compat } = require('./compat');
+const { MediaStore, INLINE_MAX, THUMB_MAX } = require('./media');
+const fs = require('node:fs');
 
 const VERSION = '0.1.0';
 /** Was das Gateway im Hello und in Hüllen nennt: Gerätelisten, Absender-Hülle (mdd), Push-Adressen je Gerät. */
@@ -58,6 +64,20 @@ const BACKFILL_BUDGET = 512 * 1024;
  * fängt wieder von vorn an.
  */
 const REWAKE_MS = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000, 60 * 60 * 1000];
+/** Kleine Medien holt das Gateway sofort (Inline); so lange wartet es darauf, sonst wird es ein Datei-Angebot. */
+const INLINE_FETCH_MS = 25000;
+const THUMB_FETCH_MS = 10000;
+/** Probleme mit einem Medium (NetResult „file:<id>“) und der Fortschritt des Verlaufs sind nur kurz interessant. */
+const SHORT_TTL_MS = 10 * 60 * 1000;
+/** Fortschritt des Verlaufs: höchstens so oft an die Geräte; ohne neuen Verlauf so lange gilt er als fertig. */
+const SYNC_EVERY_MS = 2000;
+const SYNC_IDLE_MS = 20000;
+/** Ein Medium vom Gerät: so lange darf das Hochladen dauern, bevor die Sendung scheitert. */
+const UPLOAD_DEADLINE_MS = 24 * 3600 * 1000;
+/** Ursprüngliche Medien eigener Sendungen (für das Echo an die anderen Geräte) so lange aufheben. */
+const SENT_MEDIA_TTL_MS = 3 * 24 * 3600 * 1000;
+/** Ohne Größe vom Netz holt das Gateway ein Medium höchstens bis zu dieser Größe gleich ganz (sonst Beschreibung). */
+const UNKNOWN_SIZE_MAX = 64 * 1024 * 1024;
 
 const newId = () => crypto.randomUUID();
 
@@ -97,6 +117,7 @@ class Gateway {
     st.held ??= {};
     st.outbox ??= {};
     st.compat ??= {};
+    st.sentMedia ??= {};
     this.queue = new EnvelopeQueue({ dir: path.join(o.dataDir, 'queue'), secret: this.identity.privateKey, now: this.now, log: this.log });
     this.waker = new Waker({
       fetch: o.fetch,
@@ -108,6 +129,20 @@ class Gateway {
       onGone: (device) => this.owner.setPush(device, null),
     });
     this.compat = new Compat(this, st.compat, { enabled: !!o.compat });
+    this.media = new MediaStore({
+      dir: path.join(o.dataDir, 'media'),
+      bridge: () => this.bridge,
+      maxBytes: o.mediaMaxBytes,
+      ttlMs: o.mediaTtlMs,
+      now: this.now,
+      log: this.log,
+      sendFrame: (device, type, body) => this.peers.send(device, type, body),
+      onProblem: (device, fileId, error) =>
+        this.deliver({ forNet: { $type: 'net-result', id: `file:${fileId}`, ok: false, error: translate.netError(error) }, forCompat: null, only: [device], ttl: SHORT_TTL_MS, kind: 'net' }),
+    });
+    /** Fortschritt des Verlaufs (NetSync): Chats mit Verlauf seit Beginn, fertige, Nachrichten. */
+    this.sync = { chats: new Set(), done: new Set(), messages: 0, lastAt: 0, sentAt: 0, active: false, timer: null };
+    this.sweeps = 0;
     this.peers = new Peers({
       identity: this.identity,
       hello: () => this.hello(),
@@ -170,6 +205,8 @@ class Gateway {
     this.bridge?.start();
     this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
     this.sweeper.unref?.();
+    this.mediaTicker = setInterval(() => this.media.tick(), 5000);
+    this.mediaTicker.unref?.();
     this.log(`MeshUp-Gateway ${VERSION} „${this.name}“, Schlüssel ${this.myKey}`);
     this.log(this.owner.bound ? `Besitzer ${this.owner.account.slice(0, 12)} mit ${this.owner.devices().length} Gerät(en)` : 'Noch kein Besitzer – koppeln mit: meshup-gateway pair');
     if (this.peers.lanPort) this.log(`LAN: ${this.o.listen} (Port ${this.peers.lanPort})`);
@@ -178,6 +215,9 @@ class Gateway {
 
   async stop() {
     clearInterval(this.sweeper);
+    clearInterval(this.mediaTicker);
+    clearTimeout(this.sync.timer);
+    this.media.flush();
     this.peers.stop();
     this.bridge?.stop();
     this.waker.close();
@@ -397,6 +437,7 @@ class Gateway {
       // Linkprofil anfragen: Es trägt die Push-Adresse dieses Geräts (die App schickt sie nur Kontakten).
       s.send(FrameType.PROFILE_REQUEST);
       if (this.speaksNet(device) && !this.owner.info(device)?.snapshotAt) this.sendSnapshot(device);
+      this.media.onSession(device);
     }
     this.flushDevice(device);
     // Quittungen der letzten Zeit (MeshEngine.onLinkUp, Schritt 3): Ging eine verloren, weil die Verbindung gerade
@@ -413,6 +454,7 @@ class Gateway {
   }
 
   onSessionClosed(s) {
+    this.media.onSessionClosed(s.key);
     // Wartet noch etwas Weckendes, gleich wecken (das Gerät schläft vermutlich ein) – Übergebenes nur nach REWAKE_MS.
     if (this.owner.isOwnerDevice(s.key)) this.wake(s.key, s.since);
   }
@@ -464,6 +506,20 @@ class Gateway {
         if (signed) this.receiveList(signed, s.key);
         break;
       }
+      case FrameType.FILE_QUERY:
+      case FrameType.FILE_HAVE:
+      case FrameType.FILE_REQUEST:
+      case FrameType.FILE_CHUNK:
+        if (!this.owner.isOwnerDevice(s.key) || body.length < 2) break;
+        try {
+          if (type === FrameType.FILE_QUERY) this.media.onQuery(s.key, body);
+          else if (type === FrameType.FILE_REQUEST) this.media.onRequest(s.key, body);
+          else if (type === FrameType.FILE_HAVE) this.media.onHave(s.key, body);
+          else this.media.onChunk(s.key, body);
+        } catch (err) {
+          this.log(`Datei-Frame ${type} von ${s.key.slice(0, 8)}: ${err.message}`);
+        }
+        break;
       case FrameType.NET_SIGNAL: {
         if (!this.owner.isOwnerDevice(s.key) || !this.bridge?.connected) break;
         try {
@@ -729,7 +785,10 @@ class Gateway {
         } catch {
           args = {};
         }
-        this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id);
+        // Medien und Profilbilder macht das Gateway selbst (es hält Speicher und Angebote); alles andere die Bridge.
+        if (p.cmd === 'avatar') this.cmdAvatar(sender, p.id, args);
+        else if (p.cmd === 'media_request') this.cmdMediaRequest(sender, p.id, args);
+        else this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id);
         return 'ack';
       }
       default:
@@ -760,16 +819,165 @@ class Gateway {
     );
   }
 
-  /** NetSend eines Geräts mit Net*-Payloads → net.send; das Ergebnis kommt als net.ack und Echo von der Bridge. */
+  /**
+   * NetSend eines Geräts mit Net*-Payloads → net.send; das Ergebnis kommt als net.ack und Echo von der Bridge. Trägt die
+   * Nachricht ein Medium, wird es vorher hochgeladen (uploadMedia) – die Sendung wartet so lange in der Ausgangsliste.
+   */
   async netSend(sender, p) {
-    let content;
+    let content = null;
     try {
-      content = translate.payloadToContent(payload.decodePayload(p.inner));
+      const inner = payload.decodePayload(p.inner);
+      if (inner.viewOnce) throw new translate.Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      if (!translate.hasMedia(inner)) content = translate.payloadToContent(inner);
     } catch (err) {
       this.deliver({ forNet: { $type: 'net-ack', chatId: p.chatId, ok: false, txn: p.txn, error: { code: err.code || 'bad_request', message: err.message, retryable: false } }, forCompat: null });
       return;
     }
-    this.queueSend(p.txn, p.chatId, content, { login: p.login ?? undefined, device: sender });
+    if (content) {
+      this.queueSend(p.txn, p.chatId, content, { login: p.login ?? undefined, device: sender });
+      return;
+    }
+    if (this.state.data.outbox[p.txn]) return; // schon unterwegs (doppelt angekommen)
+    this.log(`Sendung ${String(p.txn).slice(0, 8)} mit Medium von Gerät ${String(sender).slice(0, 8)} – wird hochgeladen`);
+    this.state.data.outbox[p.txn] = { chatId: p.chatId, content: null, inner: Buffer.from(p.inner).toString('base64'), login: p.login ?? undefined, device: sender, at: this.now(), tries: 0, stage: 'media' };
+    this.state.save();
+    this.uploadMedia(p.txn);
+  }
+
+  /**
+   * Medium einer Sendung zur Bridge bringen: Bild bzw. Sprachnachricht aus der Nachricht, Datei-Angebote vom Gerät laden
+   * (media.js), dann media.put in Blöcken. Danach geht die Sendung mit der URI der Bridge raus (trySend).
+   */
+  async uploadMedia(txn) {
+    const o = this.state.data.outbox[txn];
+    if (!o || o.stage !== 'media' || this.uploading?.has(txn) || !this.bridge?.connected) return;
+    this.uploading ??= new Set();
+    this.uploading.add(txn);
+    let plain = null;
+    try {
+      const inner = payload.decodePayload(Buffer.from(o.inner, 'base64'));
+      const ffmpeg = (this.state.data.bridge?.networks || []).some((n) => n.caps?.ffmpeg);
+      let uploaded;
+      if (inner.image) {
+        const mime = sniffImage(inner.image);
+        uploaded = await this.putMedia(inner.image, { name: `foto${extOf(mime)}`, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth, h: inner.imageHeight });
+      } else if (inner.audio) {
+        uploaded = await this.putMedia(inner.audio, { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: inner.audioDurationMs, waveform: inner.waveform });
+      } else {
+        const offer = inner.file;
+        if (this.now() - o.at > UPLOAD_DEADLINE_MS) throw Object.assign(new Error('Die Datei kam nicht rechtzeitig vom Gerät'), { code: 'timeout' });
+        plain = await this.media.receiveOffer(o.device, offer);
+        const voice = inner.audioDurationMs > 0 && String(offer.mime).startsWith('audio/');
+        const kind = translate.mediaKindFor(offer.mime, { voice, gifAsVideo: ffmpeg, videoConvert: ffmpeg });
+        uploaded = await this.putMedia(plain.path, {
+          name: offer.name,
+          mime: voice ? 'audio/ogg; codecs=opus' : offer.mime,
+          kind,
+          w: offer.width,
+          h: offer.height,
+          durationMs: voice ? inner.audioDurationMs : offer.durationMs,
+          voice,
+          waveform: voice ? inner.waveform : null,
+          gif: offer.mime === 'image/gif' && kind === 'video',
+        });
+        this.media.adoptUpload(offer);
+      }
+      o.content = translate.payloadToContent(inner, uploaded);
+      o.stage = 'send';
+      // Für das Echo an die anderen eigenen Geräte: die Nachricht, wie dieses Gerät sie geschickt hat (dieselbe Datei).
+      this.state.data.sentMedia[txn] = { inner: o.inner, at: this.now() };
+      this.state.save();
+      this.log(`Medium für ${String(txn).slice(0, 8)} bei der Bridge (${uploaded.kind}, ${uploaded.size} Byte)`);
+      this.uploading.delete(txn);
+      this.trySend(txn);
+    } catch (err) {
+      this.uploading.delete(txn);
+      if (err.retryable && this.now() - o.at < UPLOAD_DEADLINE_MS) {
+        this.log(`Medium für ${String(txn).slice(0, 8)}: ${err.message} – später erneut`);
+        return;
+      }
+      delete this.state.data.outbox[txn];
+      this.state.save();
+      this.log(`Medium für ${String(txn).slice(0, 8)} gescheitert: ${err.message}`);
+      this.deliver({ forNet: { $type: 'net-ack', chatId: o.chatId, ok: false, txn, error: { code: err.code || 'internal', message: err.message, retryable: false } }, forCompat: null });
+    } finally {
+      if (plain) this.media.releasePlain(plain.path);
+    }
+  }
+
+  /** Bytes bzw. eine Datei per media.put/media.chunk zur Bridge; liefert die Beschreibung für NetContent.media. */
+  async putMedia(source, meta) {
+    const isFile = typeof source === 'string';
+    const size = isFile ? fs.statSync(source).size : source.length;
+    const put = await this.bridge.request('media.put', { name: meta.name, mime: meta.mime, size });
+    const uploadId = put?.uploadId;
+    if (!uploadId) throw Object.assign(new Error('Die Bridge nahm den Upload nicht an'), { code: 'internal', retryable: true });
+    const CHUNK = 256 * 1024;
+    let uri = null;
+    const fd = isFile ? fs.openSync(source, 'r') : null;
+    try {
+      for (let offset = 0; offset < size; offset += CHUNK) {
+        const len = Math.min(CHUNK, size - offset);
+        let data;
+        if (isFile) {
+          data = Buffer.alloc(len);
+          fs.readSync(fd, data, 0, len, offset);
+        } else {
+          data = Buffer.from(source.subarray(offset, offset + len));
+        }
+        const last = offset + len >= size;
+        const r = await this.bridge.request('media.chunk', { uploadId, offset, data, ...(last ? { last: true } : {}) }, { timeoutMs: 60000 });
+        if (last) uri = r?.uri;
+      }
+    } finally {
+      if (fd != null) fs.closeSync(fd);
+    }
+    if (!uri) throw Object.assign(new Error('Die Bridge lieferte keine URI'), { code: 'internal', retryable: true });
+    return translate.stripEmpty({
+      uri,
+      kind: meta.kind,
+      mime: meta.mime,
+      name: meta.name,
+      size,
+      w: meta.w || 0,
+      h: meta.h || 0,
+      durationMs: meta.durationMs || 0,
+      voice: !!meta.voice,
+      gif: !!meta.gif,
+      waveform: meta.waveform?.length ? Buffer.from(meta.waveform) : null,
+    });
+  }
+
+  /** NetCommand „avatar“: Profil- bzw. Gruppenbild aus dem Speicher des Gateways bzw. von der Bridge (Base64 im NetResult). */
+  async cmdAvatar(device, replyId, args) {
+    const reply = (ok, data, error) =>
+      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device], ttl: SHORT_TTL_MS, kind: 'net' });
+    const uri = String(args.uri || '');
+    if (!uri.startsWith('mxc://')) return reply(false, null, { code: 'bad_request', message: 'uri fehlt' });
+    try {
+      const { bytes, mime } = await this.media.avatar(uri);
+      reply(true, { uri, mime: mime || sniffImage(bytes), image: bytes.toString('base64') });
+    } catch (err) {
+      reply(false, { uri }, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
+    }
+  }
+
+  /** NetCommand „media_request“: Medium, das der Netz-Server nicht mehr hat, beim Handy nachfordern. */
+  async cmdMediaRequest(device, replyId, args) {
+    const reply = (ok, data, error) =>
+      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device], ttl: SHORT_TTL_MS, kind: 'net' });
+    const fileId = String(args.fileId || '');
+    if (!/^[0-9a-f]{32}$/.test(fileId)) return reply(false, null, { code: 'bad_request', message: 'fileId fehlt' });
+    try {
+      await this.media.request(fileId);
+      reply(true, { fileId, state: 'ok' });
+      // Alle Geräte, die schon danach gefragt hatten, erfahren es: „wieder da“.
+      for (const d of this.owner.devices()) {
+        if (d !== device) this.deliver({ forNet: { $type: 'net-result', id: `file:${fileId}`, ok: true, data: JSON.stringify({ state: 'ok' }) }, forCompat: null, only: [d], ttl: SHORT_TTL_MS, kind: 'net' });
+      }
+    } catch (err) {
+      reply(false, { fileId }, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
+    }
   }
 
   /** Sendung an die Bridge, dauerhaft bis zur Antwort; ist die Bridge weg, beim Wiederverbinden erneut (txn macht es idempotent). */
@@ -783,6 +991,10 @@ class Gateway {
   trySend(txn) {
     const o = this.state.data.outbox[txn];
     if (!o || !this.bridge?.connected || o.inFlight) return;
+    if (o.stage === 'media') {
+      this.uploadMedia(txn);
+      return;
+    }
     o.inFlight = true;
     o.tries += 1;
     this.bridge
@@ -874,7 +1086,7 @@ class Gateway {
         break;
       }
       case 'net.event':
-        this.onNetEvent(b);
+        await this.onNetEvent(b);
         break;
       case 'net.receipt':
         this.deliver({ forNet: { $type: 'net-rr', chatId: b.chatId, reader: b.reader, upTo: b.upTo, at: b.at || 0, delivered: !!b.delivered }, forCompat: null, kind: 'net' });
@@ -889,15 +1101,16 @@ class Gateway {
         this.compat.onAck(b);
         break;
       case 'net.backfill':
-        this.onBackfill(b);
+        await this.onBackfill(b);
         break;
       default:
         break;
     }
   }
 
-  netEventPayload(ev) {
-    const { inner, notice } = translate.contentToPayload(ev);
+  /** NetEvent für die Geräte; prepared = vorbereitete Medienfelder (prepareMedia) oder null. */
+  netEventPayload(ev, prepared = null) {
+    const { inner, notice } = translate.contentToPayload(ev, prepared);
     return {
       $type: 'net-ev',
       chatId: ev.chatId,
@@ -908,20 +1121,122 @@ class Gateway {
       login: ev.login ?? null,
       fromMe: !!ev.fromMe,
       txn: ev.txn ?? null,
-      inner: inner ? payload.encodePayload(inner) : null,
+      // Medien als Byte-String: Alle Apps mit Net*-Payloads lesen ihn (MediaBytesSerializer), er ist halb so groß.
+      inner: inner ? payload.encodePayload(inner, payload.BYTE_STRINGS) : null,
       notice,
       silent: !!ev.silent,
     };
   }
 
-  onNetEvent(ev) {
+  /**
+   * Medium eines Netz-Ereignisses vorbereiten (P5): Bilder, Sticker und Sprachnachrichten bis 600 KiB holt das Gateway sofort
+   * und legt sie in die Nachricht; alles andere – und im Verlauf alles – wird ein Datei-Angebot, geladen erst, wenn ein
+   * Gerät es annimmt. null = als Beschreibung (kein Medium, animierter Sticker, Größe unbekannt im Verlauf).
+   */
+  async prepareMedia(ev, { backfill = false } = {}) {
+    const c = ev.inner;
+    const m = c && (c.type === 'msg' || c.type === 'story') ? c.media : null;
+    if (!m?.uri) return null;
+    // Echo einer eigenen Sendung: die Nachricht so, wie das Gerät sie geschickt hat – dieselbe Datei für alle Geräte.
+    if (ev.fromMe && ev.txn && this.state.data.sentMedia[ev.txn]) return sentMediaFields(this.state.data.sentMedia[ev.txn]);
+    const mime = String(m.mime || '').toLowerCase();
+    const kind = m.kind || 'file';
+    if (mime === 'video/lottie+json' || mime === 'application/was') return null; // animierte Sticker: nur Beschreibung
+    const voice = kind === 'audio' && (!!m.voice || mime.startsWith('audio/ogg'));
+    const picture = (kind === 'image' || kind === 'sticker') && /^image\/(jpeg|png|webp)/.test(mime);
+    const meta = {
+      uri: m.uri,
+      name: m.name || defaultMediaName(kind, mime),
+      mime: m.mime || defaultMime(kind),
+      size: Number(m.size) || 0,
+      width: m.w || 0,
+      height: m.h || 0,
+      durationMs: m.durationMs || 0,
+      chatId: ev.chatId,
+      eventId: ev.eventId,
+    };
+    const voiceFields = voice ? { audioDurationMs: meta.durationMs, ...(m.waveform?.length ? { waveform: Buffer.from(m.waveform) } : {}) } : {};
+    let expired = null;
+    if ((picture || voice) && !backfill && (!meta.size || meta.size <= INLINE_MAX)) {
+      try {
+        const { bytes } = await this.media.fetchBytes(m.uri, { max: INLINE_MAX, timeoutMs: INLINE_FETCH_MS });
+        if (voice) return { audio: bytes, ...voiceFields };
+        return { image: bytes, imageWidth: meta.width, imageHeight: meta.height };
+      } catch (err) {
+        this.log(`Medium ${ev.eventId.slice(0, 10)} nicht inline (${err.code}: ${err.message}) – als Datei-Angebot`);
+        if (err.code === 'media_expired') expired = { code: err.code, message: err.message, retryable: false };
+        if (err.code === 'too_large' && !meta.size) meta.size = 0;
+      }
+    }
+    if (!meta.size) {
+      // Ohne Größe kein Angebot auf Abruf (die Blöcke stehen im Angebot): im Verlauf als Beschreibung, sonst ganz holen.
+      if (backfill || expired) return null;
+      try {
+        const { bytes, mime: got } = await this.media.fetchBytes(m.uri, { max: UNKNOWN_SIZE_MAX, timeoutMs: 120000 });
+        const thumb = await this.thumbnail(m);
+        return { file: this.media.offerBytes({ ...meta, mime: got || meta.mime }, bytes, thumb), ...voiceFields };
+      } catch (err) {
+        this.log(`Medium ${ev.eventId.slice(0, 10)} ohne Größe nicht geholt: ${err.message}`);
+        return null;
+      }
+    }
+    const thumb = await this.thumbnail(m);
+    const offer = this.media.offerRemote(meta, thumb);
+    if (expired) {
+      const e = this.media.entry(Buffer.from(offer.fileId).toString('hex'));
+      e.state = 'expired';
+      e.error = expired;
+      this.media.save();
+    }
+    return { file: offer, ...voiceFields };
+  }
+
+  /** Vorschaubild eines Mediums (klein, aus dem Blob-Speicher der Bridge) oder null. */
+  async thumbnail(m) {
+    if (!m.thumb) return null;
+    try {
+      const { bytes } = await this.media.fetchBytes(m.thumb, { max: THUMB_MAX, timeoutMs: THUMB_FETCH_MS });
+      return bytes.length ? bytes : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async onNetEvent(ev) {
     const silent = !!ev.silent || st(this).chats[ev.chatId]?.kind === 'status';
-    this.deliver({ forNet: this.netEventPayload(ev), forCompat: null, wake: !silent && !ev.fromMe, kind: 'net' });
+    let prepared = null;
+    try {
+      prepared = await this.prepareMedia(ev);
+    } catch (err) {
+      this.log(`Medium von ${String(ev.eventId).slice(0, 10)}: ${err.message} – als Beschreibung`);
+    }
+    let p = this.netEventPayload(ev, prepared);
+    if (prepared && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) {
+      // Zu groß für einen Umschlag (Bild am Rand der Grenze): als Datei-Angebot.
+      try {
+        prepared = await this.prepareMedia(ev, { backfill: true });
+      } catch {
+        prepared = null;
+      }
+      p = this.netEventPayload(ev, prepared);
+    }
+    this.deliver({ forNet: p, forCompat: null, wake: !silent && !ev.fromMe, kind: 'net' });
     this.compat.onEvent(ev, silent);
   }
 
-  onBackfill(b) {
-    const events = (b.events || []).map((ev) => this.netEventPayload(ev));
+  async onBackfill(b) {
+    const events = [];
+    for (const ev of b.events || []) {
+      let prepared = null;
+      try {
+        // Im Verlauf nichts sofort holen: alles wird ein Angebot auf Abruf, damit WhatsApp nicht alles auf einmal zieht.
+        prepared = await this.prepareMedia(ev, { backfill: true });
+      } catch {
+        prepared = null;
+      }
+      events.push(this.netEventPayload(ev, prepared));
+    }
+    if (b.forward) this.noteSync(b.chatId, events.length, !b.more);
     // In Stücke teilen, damit ein Umschlag nicht zu groß wird; der Verlauf weckt nie.
     let chunk = [];
     let size = 0;
@@ -938,6 +1253,51 @@ class Gateway {
       size += n;
     }
     if (chunk.length) flush(!!b.more);
+  }
+
+  /**
+   * Verlauf eines Chats kam an: Fortschritt merken und – höchstens alle 2 s – als NetSync an die verbundenen Geräte („Verlauf
+   * wird übertragen … 12 von 40 Chats“). Ohne neuen Verlauf für 20 s gilt die Übertragung als fertig (active: false).
+   */
+  noteSync(chatId, messages, done) {
+    const s = this.sync;
+    const now = this.now();
+    if (!s.active) {
+      s.chats.clear();
+      s.done.clear();
+      s.messages = 0;
+      s.active = true;
+      s.sentAt = 0;
+    }
+    s.chats.add(chatId);
+    if (done) s.done.add(chatId);
+    s.messages += messages;
+    s.lastAt = now;
+    if (now - s.sentAt >= SYNC_EVERY_MS) this.sendSync();
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => this.syncIdle(), this.o.syncIdleMs || SYNC_IDLE_MS);
+    s.timer.unref?.();
+  }
+
+  syncIdle() {
+    const s = this.sync;
+    if (!s.active) return;
+    if (this.now() - s.lastAt < (this.o.syncIdleMs || SYNC_IDLE_MS)) {
+      s.timer = setTimeout(() => this.syncIdle(), this.o.syncIdleMs || SYNC_IDLE_MS);
+      s.timer.unref?.();
+      return;
+    }
+    s.active = false;
+    this.sendSync();
+  }
+
+  sendSync() {
+    const s = this.sync;
+    s.sentAt = this.now();
+    const visible = Object.values(this.state.data.chats).filter((c) => c.kind !== 'status' && c.kind !== 'space').length;
+    const p = { $type: 'net-sync', active: s.active, chats: Math.max(visible, s.chats.size), chatsDone: s.done.size, messages: s.messages, at: s.sentAt };
+    const connected = this.owner.devices().filter((d) => this.peers.hasSession(d) && this.speaksNet(d));
+    if (connected.length) this.deliver({ forNet: p, forCompat: null, only: connected, ttl: SHORT_TTL_MS, kind: 'sync' });
   }
 
   onBridgeVolatile(msg) {
@@ -967,6 +1327,11 @@ class Gateway {
     // Schlafende Geräte mit Weckendem: erneut wecken (Waker begrenzt auf 30 s, Übergebenes nur nach REWAKE_MS).
     for (const d of this.owner.devices()) if (!this.peers.hasSession(d)) this.wake(d);
     for (const txn of Object.keys(this.state.data.outbox)) this.trySend(txn);
+    for (const [txn, m] of Object.entries(this.state.data.sentMedia)) {
+      if (now - (m.at || 0) > SENT_MEDIA_TTL_MS) delete this.state.data.sentMedia[txn];
+    }
+    // Medien-Speicher: Ablauf und Größe alle zehn Minuten.
+    if (++this.sweeps % 10 === 0) this.media.sweep();
   }
 
   status() {
@@ -991,6 +1356,7 @@ class Gateway {
       chats: Object.keys(st.chats).length,
       ghosts: Object.keys(st.ghosts).length,
       compat: this.compat.enabled,
+      media: this.media.stats(),
       pairing: this.pairing.active,
       peers: this.peers.stats(),
       wake: this.waker.counts,
@@ -1008,6 +1374,42 @@ function nonEmpty(map) {
 
 function stripUndefined(obj) {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined && v !== null));
+}
+
+/** Bildformat an den ersten Bytes (die App schickt Fotos als JPEG, Sticker bzw. Bildschirmfotos auch als PNG/WebP). */
+function sniffImage(bytes) {
+  const b = Buffer.from(bytes || []);
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length >= 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp';
+  if (b.length >= 6 && b.subarray(0, 3).toString('latin1') === 'GIF') return 'image/gif';
+  return 'image/jpeg';
+}
+
+function extOf(mime) {
+  return { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'audio/ogg': '.ogg' }[String(mime).split(';')[0]] || '';
+}
+
+function defaultMime(kind) {
+  return { image: 'image/jpeg', sticker: 'image/webp', video: 'video/mp4', audio: 'audio/ogg' }[kind] || 'application/octet-stream';
+}
+
+/** Dateiname, wenn das Netz keinen nennt. */
+function defaultMediaName(kind, mime) {
+  const ext = extOf(mime) || extOf(defaultMime(kind));
+  return { image: 'Bild', sticker: 'Sticker', video: 'Video', audio: 'Audio' }[kind] ? `${{ image: 'Bild', sticker: 'Sticker', video: 'Video', audio: 'Audio' }[kind]}${ext}` : `Datei${ext}`;
+}
+
+/** Medienfelder der Nachricht, wie das eigene Gerät sie geschickt hat (für das Echo an die anderen eigenen Geräte). */
+function sentMediaFields(sent) {
+  try {
+    const m = payload.decodePayload(Buffer.from(sent.inner, 'base64'));
+    const out = {};
+    for (const k of ['image', 'imageWidth', 'imageHeight', 'audio', 'audioDurationMs', 'waveform', 'file']) if (m[k] != null && m[k] !== 0) out[k] = m[k];
+    return Object.keys(out).length ? out : null;
+  } catch {
+    return null;
+  }
 }
 
 module.exports = { Gateway, VERSION, FEATURES };

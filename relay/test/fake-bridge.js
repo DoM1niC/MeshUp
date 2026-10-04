@@ -32,6 +32,19 @@ class FakeBridge extends EventEmitter {
     this.hellos = [];
     this.failSend = null; // {code, message, retryable} → net.ack ok:false
     this.autoAck = true;
+    this.media = new Map(); // uri → {bytes, mime, expired}
+    this.uploads = new Map(); // uploadId → {name, mime, size, parts}
+    this.uploaded = []; // fertige Uploads {uri, name, mime, bytes}
+    this.mediaGets = []; // media.get-Anfragen (uri, offset, request, noRequest)
+    this.features = ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat'];
+    this.caps = { ffmpeg: false };
+  }
+
+  /** Ein Medium, das die Bridge per media.get liefert (expired: nur mit request: true). Liefert die URI. */
+  addMedia(bytes, mime, { expired = false, uri = null } = {}) {
+    const u = uri || `mxc://${SERVER}/d${crypto.randomBytes(9).toString('base64url')}`;
+    this.media.set(u, { bytes: Buffer.from(bytes), mime, expired });
+    return u;
   }
 
   listen() {
@@ -96,15 +109,15 @@ class FakeBridge extends EventEmitter {
           t: 'hello',
           b: {
             proto: 1,
-            minor: 0,
-            features: ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style'],
+            minor: 1,
+            features: this.features,
             maxFrame: 4194304,
             ...(resyncNeeded ? { resyncNeeded: true } : {}),
             bridge: {
               version: 'v0.1.0-test',
               sourceUrl: 'https://example.invalid/meshup-bridge',
               upstream: { 'go.mau.fi/mautrix-whatsapp': 'v0.2609.0' },
-              networks: [{ id: 'whatsapp', displayName: 'WhatsApp', loginFlows: [{ id: 'phone', name: 'Pairing code' }] }],
+              networks: [{ id: 'whatsapp', displayName: 'WhatsApp', loginFlows: [{ id: 'phone', name: 'Pairing code' }], caps: this.caps }],
               instance: this.instance,
               ...(oldest ? { oldestSeq: oldest, latestSeq: this.seq } : {}),
               owner: this.owner,
@@ -157,6 +170,45 @@ class FakeBridge extends EventEmitter {
       }
       case 'net.cmd':
         return result({ echo: b.cmd });
+      case 'media.get': {
+        this.mediaGets.push(b);
+        const m = this.media.get(b.uri);
+        if (!m) return result(undefined, { code: 'no_such_event', message: 'unknown media' });
+        if (m.expired && !b.request) return result(undefined, { code: 'media_expired', message: 'Media is no longer available' });
+        if (m.expired && b.request) m.expired = false; // „vom Handy nachgefordert“
+        const CH = 256 * 1024;
+        let offset = b.offset || 0;
+        let first = true;
+        do {
+          const data = m.bytes.subarray(offset, offset + CH);
+          const last = offset + data.length >= m.bytes.length;
+          this.write(socket, { t: 'media.chunk', re: msg.id, b: { offset, data, ...(last ? { last: true } : {}), ...(first ? { mime: m.mime, size: m.bytes.length } : {}) } });
+          first = false;
+          offset += data.length;
+        } while (offset < m.bytes.length);
+        return result({ size: offset });
+      }
+      case 'media.put': {
+        const uploadId = crypto.randomBytes(12).toString('hex');
+        this.uploads.set(uploadId, { name: b.name, mime: b.mime, size: b.size, parts: [], got: 0 });
+        return result({ uploadId });
+      }
+      case 'media.chunk': {
+        const up = this.uploads.get(b.uploadId);
+        if (!up) return result(undefined, { code: 'bad_request', message: 'unknown uploadId' });
+        if (b.offset !== up.got) return result(undefined, { code: 'bad_request', message: 'unexpected offset', retryable: true });
+        up.parts.push(Buffer.from(b.data));
+        up.got += b.data.length;
+        if (!b.last) return result({ received: up.got });
+        this.uploads.delete(b.uploadId);
+        const bytes = Buffer.concat(up.parts);
+        if (bytes.length !== up.size) return result(undefined, { code: 'bad_request', message: 'size mismatch' });
+        const uri = `mxc://${SERVER}/u${crypto.randomBytes(8).toString('hex')}`;
+        this.media.set(uri, { bytes, mime: up.mime, expired: false });
+        this.uploaded.push({ uri, name: up.name, mime: up.mime, bytes });
+        this.emit('upload', { uri, name: up.name, mime: up.mime, bytes });
+        return result({ uri });
+      }
       default:
         return result();
     }

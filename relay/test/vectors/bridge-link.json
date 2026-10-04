@@ -3,7 +3,7 @@
     "name": "hello-gateway",
     "type": "hello",
     "comment": "erstes hello des Gateways (noch keine Instanz bekannt)",
-    "hex": "a26162a6656d696e6f72006570726f746f0165746f6b656e6673336372337466636c69656e74746d65736875702d676174657761792f302e312e3068666561747572657382686d656469612e7631686c6f67696e2e7631686d61784672616d651a0040000061746568656c6c6f",
+    "hex": "a26162a6656d696e6f72016570726f746f0165746f6b656e6673336372337466636c69656e74746d65736875702d676174657761792f302e312e3068666561747572657382686d656469612e7631686c6f67696e2e7631686d61784672616d651a0040000061746568656c6c6f",
     "decoded": {
       "b": {
         "client": "meshup-gateway/0.1.0",
@@ -12,7 +12,7 @@
           "login.v1"
         ],
         "maxFrame": 4194304,
-        "minor": 0,
+        "minor": 1,
         "proto": 1,
         "token": "s3cr3t"
       },
@@ -23,7 +23,7 @@
     "name": "hello-bridge",
     "type": "hello",
     "comment": "Antwort der Bridge mit NetHello",
-    "hex": "a26162a6656d696e6f72006570726f746f0166627269646765a8656f776e6572782140615f30303030303030303a6272696467652e6d65736875702e696e76616c69646776657273696f6e6676302e312e3068696e7374616e636578203066316532643363346235613639373838373936613562346333643265316630686e6574776f726b7381a36269646877686174736170706a6c6f67696e466c6f777382a2626964627172646e616d65625152a26269646570686f6e65646e616d656c50616972696e6720636f64656b646973706c61794e616d6568576861747341707068757073747265616da1781a676f2e6d61752e66692f6d6175747269782d7768617473617070782776302e323630392e312d302e32303236303933303136333431342d613033323565373664663333696c61746573745365711839696f6c64657374536571182969736f7572636555726c782968747470733a2f2f6769742e33646e732e65752f646f6d316e69632f6d65736875702d62726964676568666561747572657385686d656469612e76316b6261636b66696c6c2e7631686c6f67696e2e763166636d642e76316b73746f72792e7374796c65686d61784672616d651a004000006c726573796e634e6565646564f561746568656c6c6f",
+    "hex": "a26162a6656d696e6f72016570726f746f0166627269646765a8656f776e6572782140615f30303030303030303a6272696467652e6d65736875702e696e76616c69646776657273696f6e6676302e312e3068696e7374616e636578203066316532643363346235613639373838373936613562346333643265316630686e6574776f726b7381a36269646877686174736170706a6c6f67696e466c6f777382a2626964627172646e616d65625152a26269646570686f6e65646e616d656c50616972696e6720636f64656b646973706c61794e616d6568576861747341707068757073747265616da1781a676f2e6d61752e66692f6d6175747269782d7768617473617070782776302e323630392e312d302e32303236303933303136333431342d613033323565373664663333696c61746573745365711839696f6c64657374536571182969736f7572636555726c782968747470733a2f2f6769742e33646e732e65752f646f6d316e69632f6d65736875702d62726964676568666561747572657388686d656469612e76316b6261636b66696c6c2e7631686c6f67696e2e763166636d642e76316b73746f72792e7374796c656d6d656469612e726571756573746a67686f73742e696e666f68636d642e63686174686d61784672616d651a004000006c726573796e634e6565646564f561746568656c6c6f",
     "decoded": {
       "b": {
         "bridge": {
@@ -58,10 +58,13 @@
           "backfill.v1",
           "login.v1",
           "cmd.v1",
-          "story.style"
+          "story.style",
+          "media.request",
+          "ghost.info",
+          "cmd.chat"
         ],
         "maxFrame": 4194304,
-        "minor": 0,
+        "minor": 1,
         "proto": 1,
         "resyncNeeded": true
       },
@@ -575,6 +578,370 @@
       },
       "re": 6,
       "t": "media.chunk"
+    }
+  },
+  {
+    "name": "net-event-image",
+    "type": "net.event",
+    "comment": "1.1: Bild über Direct Media mit Maßen und Vorschaubild",
+    "hex": "a36162a66261741b000001a1055021a065696e6e6572a364746578747042696c64756e746572736368726966746474797065636d7367656d65646961a861681904b061771906406375726978206d78633a2f2f6272696467652e6d65736875702e696e76616c69642f64496d67646b696e6465696d616765646d696d656a696d6167652f6a706567646e616d656862696c642e6a70676473697a651a0012207f657468756d6278226d78633a2f2f6272696467652e6d65736875702e696e76616c69642f755468756d6266636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e744964781a24696d673a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e74637365711847",
+    "decoded": {
+      "b": {
+        "at": 1791090500000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$img:bridge.meshup.invalid",
+        "inner": {
+          "media": {
+            "h": 1200,
+            "kind": "image",
+            "mime": "image/jpeg",
+            "name": "bild.jpg",
+            "size": 1187967,
+            "thumb": "mxc://bridge.meshup.invalid/uThumb",
+            "uri": "mxc://bridge.meshup.invalid/dImg",
+            "w": 1600
+          },
+          "text": "Bildunterschrift",
+          "type": "msg"
+        },
+        "network": "whatsapp",
+        "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "seq": 71,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-event-video",
+    "type": "net.event",
+    "comment": "1.1: Video (GIF als mp4 mit gif)",
+    "hex": "a36162a66261741b000001a10550258865696e6e6572a26474797065636d7367656d65646961a961681902d0617719050063676966f56375726978206d78633a2f2f6272696467652e6d65736875702e696e76616c69642f64566964646b696e6465766964656f646d696d6569766964656f2f6d7034646e616d6569766964656f2e6d70346473697a651a064000006a6475726174696f6e4d7319ee4866636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e744964781a247669643a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e74637365711848",
+    "decoded": {
+      "b": {
+        "at": 1791090501000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$vid:bridge.meshup.invalid",
+        "inner": {
+          "media": {
+            "durationMs": 61000,
+            "gif": true,
+            "h": 720,
+            "kind": "video",
+            "mime": "video/mp4",
+            "name": "video.mp4",
+            "size": 104857600,
+            "uri": "mxc://bridge.meshup.invalid/dVid",
+            "w": 1280
+          },
+          "type": "msg"
+        },
+        "network": "whatsapp",
+        "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "seq": 72,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-event-file",
+    "type": "net.event",
+    "comment": "1.1: Datei",
+    "hex": "a36162a66261741b000001a10550297065696e6e6572a26474797065636d7367656d65646961a56375726978206d78633a2f2f6272696467652e6d65736875702e696e76616c69642f64506466646b696e646466696c65646d696d656f6170706c69636174696f6e2f706466646e616d656c526563686e756e672e7064666473697a6519bc5566636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e744964781b2466696c653a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e74637365711849",
+    "decoded": {
+      "b": {
+        "at": 1791090502000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$file:bridge.meshup.invalid",
+        "inner": {
+          "media": {
+            "kind": "file",
+            "mime": "application/pdf",
+            "name": "Rechnung.pdf",
+            "size": 48213,
+            "uri": "mxc://bridge.meshup.invalid/dPdf"
+          },
+          "type": "msg"
+        },
+        "network": "whatsapp",
+        "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "seq": 73,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-event-sticker",
+    "type": "net.event",
+    "comment": "1.1: Sticker (webp)",
+    "hex": "a36162a66261741b000001a105502d5865696e6e6572a36474797065636d7367656d65646961a6616819020061771902006375726978206d78633a2f2f6272696467652e6d65736875702e696e76616c69642f6453746b646b696e6467737469636b6572646d696d656a696d6167652f776562706473697a6519520867737469636b6572f566636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e744964781a2473746b3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e7463736571184a",
+    "decoded": {
+      "b": {
+        "at": 1791090503000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$stk:bridge.meshup.invalid",
+        "inner": {
+          "media": {
+            "h": 512,
+            "kind": "sticker",
+            "mime": "image/webp",
+            "size": 21000,
+            "uri": "mxc://bridge.meshup.invalid/dStk",
+            "w": 512
+          },
+          "sticker": true,
+          "type": "msg"
+        },
+        "network": "whatsapp",
+        "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "seq": 74,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-state-phone",
+    "type": "net.state",
+    "comment": "1.1: Zustand mit phoneLastSeen",
+    "hex": "a36162a76261741b000001a105488080656c6f67696e6d343933353031373637323431346570686f6e656e2b3439333530313736373234313465737461746569434f4e4e4543544544676e6574776f726b6877686174736170706a72656d6f74654e616d656e2b343933353031373637323431346d70686f6e654c6173745365656e1b000001a105393e406174696e65742e737461746563736571184b",
+    "decoded": {
+      "b": {
+        "at": 1791090000000,
+        "login": "4935017672414",
+        "network": "whatsapp",
+        "phone": "+4935017672414",
+        "phoneLastSeen": 1791089000000,
+        "remoteName": "+4935017672414",
+        "state": "CONNECTED"
+      },
+      "seq": 75,
+      "t": "net.state"
+    }
+  },
+  {
+    "name": "net-ghost-info",
+    "type": "net.ghost",
+    "comment": "1.1: Kontakt mit Info-Text, Unternehmen und zuletzt online",
+    "hex": "a36162aa646e616d6567446f6d696e69636561626f75747748616c6c6f2c20696368206e75747a65204d65736855706661766174617278236d78633a2f2f6272696467652e6d65736875702e696e76616c69642f6441766174617266696e666f41741b000001a10551a8406761626f757441741b0000019e704488006767686f7374496478334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676e6574776f726b68776861747361707068627573696e6573736433444e53686c6173745365656e1b000001a10529fc006b6964656e74696669657273817074656c3a2b34393335303134343034346174696e65742e67686f737463736571184c",
+    "decoded": {
+      "b": {
+        "about": "Hallo, ich nutze MeshUp",
+        "aboutAt": 1780000000000,
+        "avatar": "mxc://bridge.meshup.invalid/dAvatar",
+        "business": "3DNS",
+        "ghostId": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+        "identifiers": [
+          "tel:+49350144044"
+        ],
+        "infoAt": 1791090600000,
+        "lastSeen": 1791088000000,
+        "name": "Dominic",
+        "network": "whatsapp"
+      },
+      "seq": 76,
+      "t": "net.ghost"
+    }
+  },
+  {
+    "name": "media-get-request",
+    "type": "media.get",
+    "comment": "1.1: Medium beim Handy nachfordern",
+    "hex": "a36162a26375726978206d78633a2f2f6272696467652e6d65736875702e696e76616c69642f645669646772657175657374f56174696d656469612e67657462696407",
+    "decoded": {
+      "b": {
+        "request": true,
+        "uri": "mxc://bridge.meshup.invalid/dVid"
+      },
+      "id": 7,
+      "t": "media.get"
+    }
+  },
+  {
+    "name": "media-get-no-request",
+    "type": "media.get",
+    "comment": "1.1: abgelaufen melden statt nachfordern",
+    "hex": "a36162a36375726978206d78633a2f2f6272696467652e6d65736875702e696e76616c69642f64566964666f66667365741a00040000696e6f52657175657374f56174696d656469612e67657462696408",
+    "decoded": {
+      "b": {
+        "noRequest": true,
+        "offset": 262144,
+        "uri": "mxc://bridge.meshup.invalid/dVid"
+      },
+      "id": 8,
+      "t": "media.get"
+    }
+  },
+  {
+    "name": "result-media-expired",
+    "type": "result",
+    "comment": "1.1: Medium nicht mehr auf dem Server",
+    "hex": "a36162a2626f6bf4656572726f72a264636f64656d6d656469615f65787069726564676d65737361676578356d65646961206973206e6f206c6f6e67657220617661696c61626c65206f6e20746865206e6574776f726b27732073657276657273617466726573756c7462726508",
+    "decoded": {
+      "b": {
+        "error": {
+          "code": "media_expired",
+          "message": "media is no longer available on the network's servers"
+        },
+        "ok": false
+      },
+      "re": 8,
+      "t": "result"
+    }
+  },
+  {
+    "name": "media-put",
+    "type": "media.put",
+    "comment": "Upload ankündigen",
+    "hex": "a36162a3646d696d656a696d6167652f6a706567646e616d6568666f746f2e6a70676473697a651a000800006174696d656469612e70757462696409",
+    "decoded": {
+      "b": {
+        "mime": "image/jpeg",
+        "name": "foto.jpg",
+        "size": 524288
+      },
+      "id": 9,
+      "t": "media.put"
+    }
+  },
+  {
+    "name": "media-chunk-upload",
+    "type": "media.chunk",
+    "comment": "Upload-Block (Gateway → Bridge)",
+    "hex": "a36162a4646461746142ffd9646c617374f5666f66667365741a000400006875706c6f61644964781861316232633364346535663661376238633964306531663261746b6d656469612e6368756e6b6269640a",
+    "decoded": {
+      "b": {
+        "data": "/9k=",
+        "last": true,
+        "offset": 262144,
+        "uploadId": "a1b2c3d4e5f6a7b8c9d0e1f2"
+      },
+      "id": 10,
+      "t": "media.chunk"
+    }
+  },
+  {
+    "name": "net-send-voice",
+    "type": "net.send",
+    "comment": "Anfrage: Sprachnachricht (PTT) nach dem Upload",
+    "hex": "a36162a36374786e71376132622d6d65736875702d766f69636565696e6e6572a26474797065636d7367656d65646961a86375726978216d78633a2f2f6272696467652e6d65736875702e696e76616c69642f7530663165646b696e6465617564696f646d696d6576617564696f2f6f67673b20636f646563733d6f707573646e616d6569766f6963652e6f67676473697a6519454265766f696365f56877617665666f726d440028ff0c6a6475726174696f6e4d73190bbe66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646174686e65742e73656e646269640b",
+    "decoded": {
+      "b": {
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "inner": {
+          "media": {
+            "durationMs": 3006,
+            "kind": "audio",
+            "mime": "audio/ogg; codecs=opus",
+            "name": "voice.ogg",
+            "size": 17730,
+            "uri": "mxc://bridge.meshup.invalid/u0f1e",
+            "voice": true,
+            "waveform": "ACj/DA=="
+          },
+          "type": "msg"
+        },
+        "txn": "7a2b-meshup-voice"
+      },
+      "id": 11,
+      "t": "net.send"
+    }
+  },
+  {
+    "name": "net-cmd-backfill",
+    "type": "net.cmd",
+    "comment": "1.1: ältere Nachrichten nachladen",
+    "hex": "a36162a263636d64686261636b66696c6c6461726773a166636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646174676e65742e636d646269640c",
+    "decoded": {
+      "b": {
+        "args": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid"
+        },
+        "cmd": "backfill"
+      },
+      "id": 12,
+      "t": "net.cmd"
+    }
+  },
+  {
+    "name": "net-cmd-mute",
+    "type": "net.cmd",
+    "comment": "1.1: stumm bis (-1 = immer, 0 = aus)",
+    "hex": "a36162a263636d64646d7574656461726773a265756e74696c2066636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646174676e65742e636d646269640d",
+    "decoded": {
+      "b": {
+        "args": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "until": -1
+        },
+        "cmd": "mute"
+      },
+      "id": 13,
+      "t": "net.cmd"
+    }
+  },
+  {
+    "name": "net-cmd-pin",
+    "type": "net.cmd",
+    "comment": "1.1: Chat anheften",
+    "hex": "a36162a263636d646370696e6461726773a266636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646670696e6e6564f56174676e65742e636d646269640e",
+    "decoded": {
+      "b": {
+        "args": {
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+          "pinned": true
+        },
+        "cmd": "pin"
+      },
+      "id": 14,
+      "t": "net.cmd"
+    }
+  },
+  {
+    "name": "net-cmd-archive",
+    "type": "net.cmd",
+    "comment": "1.1: Chat archivieren",
+    "hex": "a36162a263636d6467617263686976656461726773a266636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964686172636869766564f56174676e65742e636d646269640f",
+    "decoded": {
+      "b": {
+        "args": {
+          "archived": true,
+          "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid"
+        },
+        "cmd": "archive"
+      },
+      "id": 15,
+      "t": "net.cmd"
+    }
+  },
+  {
+    "name": "net-cmd-ghost-info",
+    "type": "net.cmd",
+    "comment": "1.1: Kontakt-Info abfragen",
+    "hex": "a36162a263636d646a67686f73745f696e666f6461726773a16767686f7374496478334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c69646174676e65742e636d6462696410",
+    "decoded": {
+      "b": {
+        "args": {
+          "ghostId": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+        },
+        "cmd": "ghost_info"
+      },
+      "id": 16,
+      "t": "net.cmd"
+    }
+  },
+  {
+    "name": "result-backfill",
+    "type": "result",
+    "comment": "1.1: Antwort auf backfill",
+    "hex": "a36162a2626f6bf56464617461a16773746172746564f5617466726573756c746272650c",
+    "decoded": {
+      "b": {
+        "data": {
+          "started": true
+        },
+        "ok": true
+      },
+      "re": 12,
+      "t": "result"
     }
   }
 ]

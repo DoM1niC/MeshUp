@@ -190,6 +190,7 @@ const PAYLOADS = {
     f('remoteName', 'string', null),
     f('phone', 'string', null),
     f('at', 'long', 0),
+    f('phoneLastSeen', 'long', 0),
   ],
   'net-login': [
     f('process', 'string'),
@@ -233,6 +234,11 @@ const PAYLOADS = {
     f('avatar', 'string', null),
     f('identifiers', 'list:string', []),
     f('isBot', 'bool', false),
+    f('about', 'string', null),
+    f('aboutAt', 'long', 0),
+    f('business', 'string', null),
+    f('lastSeen', 'long', 0),
+    f('infoAt', 'long', 0),
   ],
   'net-ev': null, // = CLASSES.NetEvent, unten
   'net-rr': [f('chatId', 'string'), f('reader', 'string'), f('upTo', 'string'), f('at', 'long', 0), f('delivered', 'bool', false)],
@@ -249,6 +255,7 @@ const PAYLOADS = {
   'net-read': [f('chatId', 'string'), f('eventId', 'string'), f('at', 'long', 0)],
   'net-cmd': [f('id', 'string'), f('cmd', 'string'), f('args', 'string', null)],
   'net-result': [f('id', 'string'), f('ok', 'bool'), f('error', 'NetError', null), f('data', 'string', null)],
+  'net-sync': [f('active', 'bool'), f('chats', 'int', 0), f('chatsDone', 'int', 0), f('messages', 'long', 0), f('at', 'long', 0)],
   'net-pair': [f('secret', 'bytes'), f('name', 'string', '')],
   'net-unpair': [f('at', 'long')],
 };
@@ -311,6 +318,8 @@ function writeValue(w, type, value, opts) {
     case 'bytes':
       return w.bstr(Buffer.from(value));
     case 'intbytes':
+      // ByteArray ohne @ByteString liest kotlinx nur als Zahlenliste.
+      return writeIntBytes(w, Buffer.from(value));
     case 'media':
       return opts.byteStrings ? w.bstr(Buffer.from(value)) : writeIntBytes(w, Buffer.from(value));
     case 'map': {
@@ -346,16 +355,21 @@ function writeClass(w, fields, obj, opts, name = '?') {
 }
 
 const KOTLINX = { definite: false, encodeDefaults: false, byteStrings: false };
+/**
+ * Wie KOTLINX, aber Medienfelder als CBOR-Byte-String (MediaBytesSerializer Schritt 2): Alle Apps mit Net*-Payloads lesen
+ * beides; ein Umschlag fasst so ~760 KB Mediendaten statt ~420 KB (Bilder und Sprachnachrichten bis 600 KiB inline).
+ */
+const BYTE_STRINGS = { ...KOTLINX, byteStrings: true };
 
 /** Payload {$type, …Felder} → CBOR wie Codec.encodePayload ($type = @SerialName, etwa "msg" oder "net-ev"). */
-function encodePayload(payload) {
+function encodePayload(payload, opts = KOTLINX) {
   const type = payload.$type;
   const fields = PAYLOADS[type];
   if (!fields) throw new UnknownPayload(`Unbekannter Payload-Typ ${type}`);
   const w = new Writer();
   w.startArray();
   w.text(type);
-  writeClass(w, fields, payload, KOTLINX, type);
+  writeClass(w, fields, payload, opts, type);
   w.end();
   return w.result();
 }
@@ -460,6 +474,7 @@ module.exports = {
   writeClass,
   readClass,
   UnknownPayload,
+  BYTE_STRINGS,
   PAYLOADS,
   CLASSES,
   REQUIRED,
