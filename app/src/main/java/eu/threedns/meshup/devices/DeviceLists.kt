@@ -627,6 +627,71 @@ class DeviceLists(
         scope.launch { frame(peerKey, type, body) }
     }
 
+    override fun onDuplicateLink(peerKey: String, hello: Hello, send: (type: Int, body: ByteArray) -> Boolean) {
+        scope.launch { duplicateLinkUp(peerKey, hello, send) }
+    }
+
+    override fun onDuplicateFrame(peerKey: String, type: Int, body: ByteArray, send: (type: Int, body: ByteArray) -> Boolean) {
+        scope.launch { duplicateFrame(peerKey, type, body, send) }
+    }
+
+    /** Wann eine Liste zuletzt über eine zweite Verbindung (Schlüssel und genannte Version) zurückging – gegen Dauerschleifen. */
+    private val duplicateReturned = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Phase 8/5b: Zwei Geräte mit demselben Schlüssel [peerKey] – die zweite Verbindung (gleich wieder getrennt) nennt eine
+     * andere Version der Liste ihres Kontos als die bestehende. Nennt sie eine ältere als die hier gespeicherte, geht die
+     * gespeicherte genau über diese Verbindung zurück (so erfährt ein ersetztes Hauptgerät davon, auch wenn ein Kontakt seine
+     * Verbindung neben der des neuen Hauptgeräts für überflüssig hält); nennt sie eine neuere, wird sie dort angefragt.
+     */
+    suspend fun duplicateLinkUp(peerKey: String, hello: Hello, send: (type: Int, body: ByteArray) -> Boolean) {
+        if (!hello.supports(Hello.FEATURE_DEVICE_LISTS) || hello.devices <= 0) return
+        val claimed = hello.account?.takeIf { it.size == 32 }?.toHex()
+        val known = accountOf(peerKey)
+        val account = if (known != peerKey) known else claimed ?: peerKey
+        if (account == local.accountId || store.contactBlocked(account) != false) return
+        val stored = versionOf(account)
+        if (hello.devices > stored) {
+            Log.i(TAG, "Zweite Verbindung zu ${peerKey.take(8)} nennt Liste ${hello.devices} (gespeichert $stored) – angefragt")
+            send(FrameType.DEVICES_REQUEST, ByteArray(0))
+        } else if (hello.devices < stored && (peerKey == account || accounts[peerKey] == account)) {
+            val entity = store.list(account) ?: return
+            val key = "$peerKey:${hello.devices}"
+            val now = clock()
+            val last = duplicateReturned[key]
+            if (last != null && now - last in 0 until SERVE_INTERVAL_MS) return
+            duplicateReturned[key] = now
+            if (send(FrameType.DEVICES, DeviceListCodec.encode(SignedDeviceList(entity.body, entity.signature)))) {
+                Log.i(TAG, "Geräteliste Version ${entity.version} über die zweite Verbindung an ${peerKey.take(8)} (nennt ${hello.devices}) zurückgegeben")
+            }
+        }
+    }
+
+    /**
+     * Gerätelisten-Frame über eine solche zweite Verbindung. Eine neuere Liste übernehmen und dann auch dem Gerät der
+     * bestehenden Verbindung zurückgeben – es nannte die ältere (ein ersetztes Hauptgerät erfährt so davon).
+     */
+    suspend fun duplicateFrame(peerKey: String, type: Int, body: ByteArray, send: (type: Int, body: ByteArray) -> Boolean) {
+        when (type) {
+            FrameType.DEVICES -> {
+                val signed = DeviceListCodec.decode(body) ?: return
+                val account = DeviceListCodec.decodeBody(signed.body)?.account?.takeIf { it.size == 32 }?.toHex() ?: return
+                val before = versionOf(account)
+                if (!receive(peerKey, signed) || versionOf(account) <= before) return
+                if (peerKey == account || accounts[peerKey] == account) {
+                    returned.remove(peerKey)
+                    returnList(peerKey, account)
+                }
+            }
+            FrameType.DEVICES_REQUEST -> {
+                val mine = own ?: return
+                val account = accountOf(peerKey)
+                if (account != local.accountId && store.contactBlocked(account) != false) return
+                send(FrameType.DEVICES, DeviceListCodec.encode(mine.signed))
+            }
+        }
+    }
+
     /**
      * Hello nennt eine neuere Liste als die gespeicherte: anfragen (nur bei Kontakten und eigenen Geräten). Ein
      * Zweitgerät nennt sein Konto im Hello ([Hello.account]) – so fragt man auch bei einem noch unbekannten Gerät die

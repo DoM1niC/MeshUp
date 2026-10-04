@@ -153,6 +153,16 @@ interface DeviceListHandler {
 
     /** Ein Gerätelisten-Frame von [peerKey]; kommt im Netzwerk-Thread. */
     fun onDevicesFrame(peerKey: String, type: Int, body: ByteArray)
+
+    /**
+     * Mehrgeräte Phase 8/5b: Eine zweite Verbindung zu [peerKey] wird gleich als überflüssig getrennt, nennt aber im Hello eine
+     * andere Version der Liste ihres Kontos als die bestehende – also zwei Geräte mit demselben Schlüssel (ein Hauptgerät, das
+     * ein anderes ersetzt hat). Vorher die Listen vergleichen: [send] geht genau an diese Verbindung, nicht an die bestehende.
+     */
+    fun onDuplicateLink(peerKey: String, hello: Hello, send: (type: Int, body: ByteArray) -> Boolean) = Unit
+
+    /** Gerätelisten-Frame über eine solche zweite Verbindung (siehe [onDuplicateLink]). */
+    fun onDuplicateFrame(peerKey: String, type: Int, body: ByteArray, send: (type: Int, body: ByteArray) -> Boolean) = Unit
 }
 
 /** Mehrgeräte: Kopplung eines neuen Geräts über eine direkte Verbindung (FrameType.PAIR und PAIR_DATA). */
@@ -427,8 +437,14 @@ class MeshEngine(
         }
         val session = Session(nextId.getAndIncrement(), link, kind)
         probeRivals(session)
-        if (!register(session)) {
+        val rival = register(session)
+        if (rival != null) {
             result?.complete(key)
+            // Nennt die überflüssige Verbindung eine andere Liste ihres Kontos als die bestehende, sind es zwei Geräte mit
+            // demselben Schlüssel (Phase 8: ersetzt). Erst die Listen vergleichen, sonst erführe das ersetzte nie davon – mit
+            // nur einem Gerät nennen beide Verbindungen dieselbe Version, dann bleibt es beim sofortigen Trennen.
+            val other = rival.hello.devices != session.hello.devices && session.hello.supports(Hello.FEATURE_DEVICE_LISTS)
+            if (other && devices != null) compareListsThenClose(session, rival) else session.close()
             return
         }
         result?.complete(key)
@@ -436,16 +452,18 @@ class MeshEngine(
         run(session)
     }
 
-    /** Duplikate auflösen; beide Seiten treffen dieselbe Entscheidung. */
-    private fun register(new: Session): Boolean {
+    /**
+     * Duplikate auflösen; beide Seiten treffen dieselbe Entscheidung. null = [new] gilt; sonst die bestehende Verbindung, der
+     * [new] weicht – [new] schließt dann der Aufrufer.
+     */
+    private fun register(new: Session): Session? {
         val toClose = mutableListOf<Session>()
         synchronized(sessionLock) {
             for (old in sessions.values.filter { it.key == new.key }) {
                 if (prefer(new, old)) {
                     toClose += old
                 } else {
-                    new.close()
-                    return false
+                    return old
                 }
             }
             toClose.forEach { sessions.remove(it.id) }
@@ -458,7 +476,60 @@ class MeshEngine(
         toClose.forEach { it.close() }
         runCatching { sos?.onSosPeerUp(new.key, new.kind) }.onFailure { Log.w(TAG, "Notrufe an neue Verbindung", it) }
         publishPeers()
-        return true
+        return null
+    }
+
+    /**
+     * Überflüssige Verbindung [s] (die bestehende [rival] bleibt), die eine andere Version der Liste ihres Kontos nennt: kurz
+     * ([LIST_CHECK_MS]) nur für den Vergleich der Gerätelisten offen halten – keine Umschläge, nicht unter den verbundenen
+     * Geräten, Antworten nur auf PING und Gerätelisten –, dann trennen.
+     */
+    private suspend fun compareListsThenClose(s: Session, rival: Session) {
+        val handler = devices ?: return s.close()
+        Log.i(TAG, "Zweite Verbindung zu ${s.shortId} nennt Liste ${s.hello.devices}, die bestehende ${rival.hello.devices} – erst die Listen vergleichen")
+        val send: (Int, ByteArray) -> Boolean = { type, body ->
+            if (s.closed) {
+                false
+            } else {
+                s.send(type, body)
+                true
+            }
+        }
+        val writer = scope.launch {
+            try {
+                for (o in s.outgoing) {
+                    s.dequeued(o)
+                    val body = o.body ?: runCatching { o.supplier?.invoke() }.getOrNull() ?: continue
+                    runInterruptible { s.link.send(o.type, body) }
+                    o.onSent?.let { runCatching { it() } }
+                }
+            } catch (e: Exception) {
+                s.close()
+            }
+        }
+        val timer = scope.launch {
+            delay(LIST_CHECK_MS)
+            s.close()
+        }
+        try {
+            runCatching { handler.onDuplicateLink(s.key, s.hello, send) }
+            withContext(Dispatchers.IO) {
+                while (!s.closed) {
+                    val frame = s.link.receive()
+                    when (frame.type) {
+                        FrameType.PING -> s.send(FrameType.PONG)
+                        FrameType.DEVICES_REQUEST, FrameType.DEVICES -> handler.onDuplicateFrame(s.key, frame.type, frame.body, send)
+                        else -> Unit
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            if (!s.closed) Log.d(TAG, "Listenvergleich mit ${s.shortId} beendet: ${e.message}")
+        } finally {
+            timer.cancel()
+            writer.cancel()
+            s.close()
+        }
     }
 
     private fun prefer(a: Session, b: Session): Boolean {
@@ -1279,6 +1350,9 @@ class MeshEngine(
     companion object {
         private const val TAG = "Mesh"
         private const val HANDSHAKE_TIMEOUT_MS = 20_000L
+
+        /** So lange bleibt eine überflüssige Verbindung offen, die eine andere Geräteliste nennt (Listenvergleich). */
+        private const val LIST_CHECK_MS = 8_000L
         private const val KEEPALIVE_MS = 20_000L
         private const val LINK_TIMEOUT_MS = 70_000L
         private const val LIVENESS_TICK_MS = 2_000L
