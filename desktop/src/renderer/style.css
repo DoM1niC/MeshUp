@@ -2740,56 +2740,127 @@ body:has(.compose-row.recording) .toast {
 }
 
 /*
- * Sprachnachricht mit Wellenform wie in der App: runder Tonal-Knopf, schmale runde Balken, gespielter
- * Teil in der Akzentfarbe (fließend über --p, je Bild gesetzt), Rest deckend zwischen Blase und Schrift.
+ * Sprachnachricht wie bei WhatsApp (und in der App): Profilbild mit Mikrofon (eigene links, fremde rechts), großes
+ * Dreieck ohne Kreis, Wellenform mit Positions-Punkt über die übrige Breite (gespielter Teil fließend über --p, je Bild
+ * gesetzt; Rest deckend zwischen Blase und Schrift), darunter Dauer links, Uhrzeit und Haken rechts. Beim Abspielen
+ * ersetzt die Tempo-Pille das Bild. Mikrofon und Punkt sind grün, solange eine eingehende ungehört ist; das Mikrofon
+ * eigener ist grau, bis alle Empfänger sie abgespielt haben (.heard) – sonst in der Akzentfarbe (bei WhatsApp blau).
  */
 .voice {
   --p: 0;
+  --voice-new: #1daa61;
+  --voice-bubble: var(--bubble-in);
   --wave-played: var(--accent);
-  --wave-rest: color-mix(in srgb, var(--text) 30%, var(--bubble-in));
-  display: flex;
+  --wave-rest: color-mix(in srgb, var(--text) 30%, var(--voice-bubble));
+  --voice-mic: var(--tick-read);
+  --voice-control: color-mix(in srgb, var(--text-2) 70%, var(--text));
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 48px;
+  grid-template-rows: 36px auto;
+  grid-template-areas:
+    "play wave side"
+    ". foot side";
+  column-gap: 6px;
   align-items: center;
-  gap: 10px;
-  min-width: 280px;
-  padding: 4px 2px 2px;
+  width: 316px;
+  max-width: 100%;
+  min-width: 240px;
+  padding: 3px 0 0;
 }
 
+/* Eigene: Bild links. */
 .msg.out .voice {
-  --wave-rest: color-mix(in srgb, var(--text) 30%, var(--bubble-out));
+  --voice-bubble: var(--bubble-out);
+  --voice-mic: var(--tick);
+  grid-template-columns: 48px 36px minmax(0, 1fr);
+  grid-template-areas:
+    "side play wave"
+    "side . foot";
+}
+
+.msg.out .voice.heard {
+  --voice-mic: var(--tick-read);
+}
+
+.voice.unplayed {
+  --wave-played: var(--voice-new);
+  --voice-mic: var(--voice-new);
+}
+
+@media (prefers-color-scheme: dark) {
+  .voice {
+    --voice-new: #21c063;
+  }
+}
+
+.voice .v-side {
+  grid-area: side;
+  position: relative;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+}
+
+.voice .v-photo {
+  position: relative;
+  width: 48px;
+  height: 48px;
+}
+
+/* Mikrofon außen unten am Bild; der Rand in der Blasenfarbe hebt es vom Foto ab. */
+.voice .v-mic {
+  position: absolute;
+  bottom: -3px;
+  right: -5px;
+  display: grid;
+  color: var(--voice-mic);
+  filter: drop-shadow(1px 0 0 var(--voice-bubble)) drop-shadow(-1px 0 0 var(--voice-bubble)) drop-shadow(0 1px 0 var(--voice-bubble))
+    drop-shadow(0 -1px 0 var(--voice-bubble));
+  pointer-events: none;
+}
+
+.msg.out .voice .v-mic {
+  right: auto;
+  left: -5px;
+}
+
+.voice .v-mic .icon {
+  width: 20px;
+  height: 20px;
 }
 
 .voice .play {
-  flex: none;
-  width: 42px;
-  height: 42px;
+  grid-area: play;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: var(--wave-played);
-  background: color-mix(in srgb, var(--wave-played) 14%, transparent);
-  transition: background 0.15s, transform 0.15s;
+  color: var(--voice-control);
+  transition: color 0.15s, transform 0.15s;
 }
 
 .voice .play:hover {
-  background: color-mix(in srgb, var(--wave-played) 22%, transparent);
+  color: var(--text);
 }
 
 .voice .play:active {
-  transform: scale(0.94);
+  transform: scale(0.92);
+}
+
+.voice .play:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .voice .play .icon {
-  width: 26px;
-  height: 26px;
+  width: 36px;
+  height: 36px;
 }
 
-.voice .v-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: 6px;
+.voice .wave {
+  grid-area: wave;
 }
 
 .wave {
@@ -2815,6 +2886,7 @@ body:has(.compose-row.recording) .toast {
   pointer-events: none;
 }
 
+/* Schmale runde Striche; leise Stellen bleiben Punkte wie bei WhatsApp. */
 .wave-bars i {
   flex: 1 1 0;
   max-width: 3px;
@@ -2832,25 +2904,18 @@ body:has(.compose-row.recording) .toast {
   background: var(--wave-played);
 }
 
+/* Der Punkt steht wie bei WhatsApp immer da – vor dem Abspielen am Anfang. */
 .wave .knob {
   position: absolute;
   top: 50%;
-  left: clamp(6px, calc(var(--p) * 100%), calc(100% - 6px));
-  width: 12px;
-  height: 12px;
-  margin: -6px 0 0 -6px;
+  left: clamp(6.5px, calc(var(--p) * 100%), calc(100% - 6.5px));
+  width: 13px;
+  height: 13px;
+  margin: -6.5px 0 0 -6.5px;
   border-radius: 50%;
   background: var(--wave-played);
-  opacity: 0;
-  transform: scale(0.5);
-  transition: opacity 0.15s, transform 0.15s;
+  transition: transform 0.15s;
   pointer-events: none;
-}
-
-.voice.active .wave .knob,
-.voice.dragging .wave .knob {
-  opacity: 1;
-  transform: scale(1);
 }
 
 .voice.dragging .wave .knob {
@@ -2858,43 +2923,49 @@ body:has(.compose-row.recording) .toast {
 }
 
 .voice .v-foot {
+  grid-area: foot;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 16px;
+  margin-top: -1px;
 }
 
 .voice .dur {
-  font-size: 12px;
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Noch nicht angehört: Punkt nach der Dauer wie bei Telegram (in der App färbt sich das Mikrofon). */
-.voice.unplayed:not(.active) .dur::after {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-left: 6px;
-  border-radius: 50%;
-  background: var(--wave-played);
-  vertical-align: 1px;
+.voice .v-foot .meta {
+  position: static;
+  margin-left: auto;
 }
 
+/* Tempo-Pille statt des Bilds, solange sie spielt. */
 .voice .speed {
   display: none;
-  padding: 0 7px;
+  min-width: 40px;
+  padding: 0 8px;
   border-radius: 99px;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 700;
-  line-height: 17px;
-  color: var(--on-accent);
-  background: var(--wave-played);
+  line-height: 26px;
+  color: #fff;
+  background: color-mix(in srgb, var(--text) 45%, var(--voice-bubble));
 }
 
-.voice.active .speed {
+.voice.playing .speed {
   display: inline-block;
+}
+
+.voice.playing .v-photo {
+  display: none;
 }
 
 /*

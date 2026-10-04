@@ -513,7 +513,9 @@ als Deep Link).
 `tools/voice-e2e.js` (Ports 47535, 9393 und 9394) nimmt als Mikrofon eine Sprachaufnahme
 (`--audio`, sonst espeak-ng oder Töne aus ffmpeg) und zeigt Sprachnachrichten mit neuer, alter
 (48 Balken) und ohne Wellenform. Geprüft wird, dass alte und fehlende nach dem Laden der Tondatei
-genau so nachgerechnet werden wie unter Node, der Fortschritt je Bild läuft, Ziehen spult und die
+genau so nachgerechnet werden wie unter Node, die Blase wie bei WhatsApp aufgebaut ist (Breite, Profilbild links bzw.
+rechts, Dauer und Uhrzeit darunter, Farbe des Mikrofons je Zustand samt `voice.heard`, Tempo-Pille statt des Bilds,
+Gruppe mit Initialen der Absender), der Fortschritt je Bild läuft, Ziehen spult und die
 gesendete Wellenform zur gesendeten Aufnahme passt; dazu `played` beim ersten Abspielen einer
 ungehörten Nachricht und das rote Ausrufezeichen nicht gesendeter Nachrichten (`retry`, Löschen),
 „Speichern unter …“ im Menü (gleiche Bytes, gültiges Ogg/Opus laut ffprobe, Name wie in der App, Funkspruch ja,

@@ -594,6 +594,8 @@ internal class DesktopApi(
                     repo.pollVotes(conv.id),
                     repo.pinned(conv.id),
                     repo.conversation(conv.id),
+                    // Eine eigene Sprachnachricht wurde abgespielt (nur die Quittung ändert sich).
+                    repo.heardVoice(conv.id),
                     scheduler.observe(conv.id),
                     // Neu gelesen, ob ein Video Ton hat (file.audio).
                     videoAudio.changes,
@@ -670,6 +672,8 @@ internal class DesktopApi(
         // Fehlt einer Sprachnachricht die Wellenform, rechnet das Handy sie nach; sie kommt mit der nächsten Liste.
         repo.voiceWaves.requestAll(rows.map { it.message })
         val pinned = repo.pinned(chat).first().filter { it.pinUntil > now }.mapTo(HashSet()) { it.message.id }
+        // Eigene Sprachnachrichten, die alle Empfänger abgespielt haben: blaues Mikrofon wie in der App.
+        val heard = repo.heardVoice(chat).first()
         val mayPin = repo.mayPin(chat)
         // Antworten auf einen Status: Lässt er sich noch öffnen? Dieselbe Entscheidung wie im Chat am Handy.
         val storyIds = rows.mapNotNullTo(HashSet()) { it.message.storyId }
@@ -689,7 +693,7 @@ internal class DesktopApi(
                 val m = it.message
                 val pins = PinState(m.id in pinned, mayPin && Pins.canPin(m))
                 val storyGone = m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
-                messageJson(session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone, peerBlocked, cards[m.id], cardTexts[m.id])
+                messageJson(session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone, peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard)
             },
         )
     }
@@ -718,6 +722,8 @@ internal class DesktopApi(
         card: JsonObject? = null,
         /** Karten-Nachricht: lesbarer Text für Computer, die keine Karten kennen. */
         cardText: String? = null,
+        /** Eigene Sprachnachricht, die alle Empfänger abgespielt haben. */
+        heard: Boolean = false,
     ): JsonObject {
         val m = row.message
         val sender = when {
@@ -748,8 +754,16 @@ internal class DesktopApi(
             "viewOnce" to viewOnce?.let { obj("kind" to it.name.lowercase(Locale.ROOT), "opened" to (m.viewedAt > 0), "ms" to m.mediaDuration) },
             "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null && viewOnce == null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
             "voice" to if (m.kind == MessageKind.VOICE && viewOnce == null) {
-                // ready = false: lange Sprachnachricht (als Datei), die das Handy noch lädt.
-                obj("ms" to m.mediaDuration, "waveform" to m.waveform?.let(::b64), "played" to m.played, "radio" to m.radio, "ready" to (m.mediaPath != null))
+                // ready = false: lange Sprachnachricht (als Datei), die das Handy noch lädt. heard: eigene, von allen
+                // Empfängern abgespielt (blaues Mikrofon); ältere Computer überlesen das.
+                obj(
+                    "ms" to m.mediaDuration,
+                    "waveform" to m.waveform?.let(::b64),
+                    "played" to m.played,
+                    "heard" to (m.outgoing && heard),
+                    "radio" to m.radio,
+                    "ready" to (m.mediaPath != null),
+                )
             } else {
                 null
             },

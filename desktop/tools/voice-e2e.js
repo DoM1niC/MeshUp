@@ -274,10 +274,17 @@ async function main() {
       { ...base, id: 'v-new', outgoing: false, time: now - 600000, voice: voice(fresh, false) },
       { ...base, id: 'v-old', outgoing: false, time: now - 540000, voice: voice(legacy, true) },
       { ...base, id: 'v-none', outgoing: false, time: now - 480000, voice: voice(null, true) },
-      { ...base, id: 'v-out', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 420000, voice: voice(fresh, true) },
+      // Eigene, die Lucas schon abgespielt hat (heard): blaues Mikrofon; die nicht gesendete darunter bleibt grau.
+      { ...base, id: 'v-out', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 420000, voice: { ...voice(fresh, true), heard: true } },
       // Nicht gesendet (Status 4): rotes Ausrufezeichen mit „Erneut senden“ und „Löschen“.
       { ...base, id: 'v-fail', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 360000, status: 4, voice: voice(fresh, true), canRevoke: true },
       { ...base, id: 't-fail', kind: 0, text: 'Bin gleich da!', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 300000, status: 4, canRevoke: true },
+    ];
+    // Gruppe: Sprachnachrichten zweier Absender (Profilbild bzw. Initialen) und eine eigene, die noch nicht alle hörten.
+    const groupMessages = [
+      { ...base, id: 'g-mia', outgoing: false, sender: 'Mia Keller', senderKey: 'c3'.repeat(32), time: now - 200000, voice: voice(fresh, false) },
+      { ...base, id: 'g-lucas', outgoing: false, time: now - 150000, voice: voice(fresh, true) },
+      { ...base, id: 'g-out', outgoing: true, sender: 'Du', senderKey: 'ab'.repeat(32), time: now - 100000, status: 3, voice: { ...voice(fresh, true), heard: false } },
     ];
     const anonMessages = [];
     const media = [];
@@ -289,6 +296,7 @@ async function main() {
     const pushMessages = () => setTimeout(() => phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages }), 100);
     const chats = [
       { id: 'aa11', title: 'Lucas Brandt', group: false, peerKey: PEER, avatarId: null, lastText: '🎤 Sprachnachricht', lastKind: 3, lastOutgoing: true, lastStatus: 3, lastTime: now - 420000, unread: 0, muted: false, pinned: false, favorite: false, online: true, status: 'online', typing: false, active: true, admin: false },
+      { id: 'grp1', title: 'Wandergruppe', group: true, avatarId: null, lastText: '🎤 Sprachnachricht', lastKind: 3, lastOutgoing: true, lastStatus: 3, lastTime: now - 100000, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false, active: true, admin: false },
       // Anonyme Gruppe: als Pseudonym, ohne Dateien – Sprachnachrichten höchstens 3 Minuten.
       { id: 'anon1', title: 'Bergwacht anonym', group: true, avatarId: null, lastText: 'Fuchs: Wer ist dabei?', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 900000, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false, active: true, admin: false, anonymous: true },
     ];
@@ -299,7 +307,7 @@ async function main() {
         case 'chats':
           return { chats };
         case 'open':
-          return { chat: req.chat, messages: req.chat === 'aa11' ? messages : anonMessages };
+          return { chat: req.chat, messages: req.chat === 'aa11' ? messages : req.chat === 'grp1' ? groupMessages : anonMessages };
         case 'more':
           return { chat: req.chat, messages: [] };
         case 'media':
@@ -393,14 +401,57 @@ async function main() {
     await page.shot(shots, 'chat');
     await page.shot(shots, 'chat', true);
 
+    // ---------------------------------------------------------------- Aufbau wie bei WhatsApp
+    const micColor = (id) => page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="${id}"] .v-mic')).color`);
+    const layout = await page.eval(`(() => {
+      const box = (id, sel) => {
+        const r = document.querySelector('.voice[data-voice-id="' + id + '"] ' + sel).getBoundingClientRect();
+        return { x: r.x, r: r.right, y: r.y, b: r.bottom };
+      };
+      const parts = (id) => ({ side: box(id, '.v-side'), play: box(id, '.play'), wave: box(id, '.wave'), dur: box(id, '.dur'), meta: box(id, '.v-foot .meta') });
+      return {
+        widths: ['v-new', 'v-old', 'v-out'].map((id) => document.querySelector('.msg[data-id="' + id + '"] .bubble').getBoundingClientRect().width),
+        out: parts('v-out'),
+        inc: parts('v-new'),
+        photos: document.querySelectorAll('.voice .v-photo .avatar').length,
+        voices: document.querySelectorAll('.voice').length,
+        knob: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .knob')).opacity,
+        speed: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .speed')).display,
+        state: [document.querySelector('.voice[data-voice-id="v-new"] .v-photo').getAttribute('aria-label'), document.querySelector('.voice[data-voice-id="v-out"] .v-photo').getAttribute('aria-label')],
+      };
+    })()`);
+    check('Blase so breit wie bei WhatsApp (300–345 px)', layout.widths.every((w) => w >= 300 && w <= 345), layout.widths.map((w) => w.toFixed(0)).join(', '));
+    const { out, inc } = layout;
+    check('Eigene: Profilbild links, Dreieck, Wellenform', out.side.r <= out.play.x + 1 && out.play.r <= out.wave.x + 1);
+    check('Fremde: Dreieck, Wellenform, Profilbild rechts', inc.play.r <= inc.wave.x + 1 && inc.wave.r <= inc.side.x + 1);
+    check('Darunter Dauer links (unter der Wellenform), Uhrzeit und Haken rechts', out.dur.y >= out.wave.b - 2 && Math.abs(out.dur.x - out.wave.x) < 2 && out.meta.r > out.dur.r && Math.abs(out.meta.r - out.wave.r) < 3);
+    check('Profilbild an jeder Sprachnachricht', layout.photos === layout.voices, `${layout.photos} von ${layout.voices}`);
+    check('Punkt auf der Wellenform schon vor dem Abspielen, Tempo-Pille erst beim Abspielen', layout.knob === '1' && layout.speed === 'none');
+    const mics = { neu: await micColor('v-new'), gehört: await micColor('v-old'), abgespielt: await micColor('v-out'), offen: await micColor('v-fail') };
+    check(
+      'Mikrofon: grün ungehört, blau abgespielt (auch eigene), grau bei eigenen ohne Abspielen',
+      mics.neu === 'rgb(29, 170, 97)' && mics.gehört === 'rgb(0, 120, 212)' && mics.abgespielt === mics.gehört && mics.offen === 'rgb(134, 150, 160)',
+      JSON.stringify(mics),
+    );
+    check('Zustand für Bildschirmleser am Profilbild', layout.state[0] === 'Noch nicht abgespielt' && layout.state[1] === 'Abgespielt', JSON.stringify(layout.state));
+    await page.shot(shots, 'blasen');
+    await page.shot(shots, 'blasen', true);
+
     // ---------------------------------------------------------------- Abspielen
     const unplayed = (id) => page.eval(`document.querySelector('.voice[data-voice-id="${id}"]').classList.contains('unplayed')`);
-    check('Ungehörte Sprachnachricht mit Punkt, gehörte ohne', (await unplayed('v-new')) && !(await unplayed('v-old')) && !(await unplayed('v-out')));
+    check('Ungehörte Sprachnachricht markiert (grünes Mikrofon), gehörte nicht', (await unplayed('v-new')) && !(await unplayed('v-old')) && !(await unplayed('v-out')));
     await page.click('.voice[data-voice-id="v-new"] .play');
     await waitFor('spielt', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-new"].playing')`), 5000);
     await waitFor('„played“ am Handy', () => played.length > 0, 3000).catch(() => false);
     check('Abspielen meldet dem Handy „played“ (dort gehört)', JSON.stringify(played) === '["v-new"]', JSON.stringify(played));
-    check('… der Punkt ist sofort weg', !(await unplayed('v-new')));
+    check('… das Mikrofon wird sofort blau', !(await unplayed('v-new')) && (await micColor('v-new')) === 'rgb(0, 120, 212)', await micColor('v-new'));
+    const pill = await page.eval(`(() => {
+      const el = document.querySelector('.voice[data-voice-id="v-new"]');
+      const r = el.querySelector('.speed').getBoundingClientRect();
+      const side = el.querySelector('.v-side').getBoundingClientRect();
+      return [getComputedStyle(el.querySelector('.speed')).display, getComputedStyle(el.querySelector('.v-photo')).display, r.x >= side.x - 1 && r.right <= side.right + 1];
+    })()`);
+    check('Tempo-Pille ersetzt beim Abspielen das Profilbild', pill[0] !== 'none' && pill[1] === 'none' && pill[2], JSON.stringify(pill));
     await sleep(800);
     const frames = await page.eval(`new Promise((resolve) => {
       const el = document.querySelector('.voice[data-voice-id="v-new"]');
@@ -454,6 +505,26 @@ async function main() {
     await waitFor('angehalten', () => page.eval(`!document.querySelector('.voice.playing')`), 3000);
     await sleep(300);
     check('„played“ nur einmal und nur für die ungehörte', JSON.stringify(played) === '["v-new"]' && !(await unplayed('v-new')), JSON.stringify(played));
+    check(
+      '… angehalten wieder das Profilbild',
+      await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .v-photo')).display !== 'none' && getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .speed')).display === 'none'`),
+    );
+
+    // ---------------------------------------------------------------- Gruppe
+    await page.eval(`openChat('grp1')`);
+    await waitFor('Sprachnachrichten der Gruppe', () => page.eval(`document.querySelectorAll('.voice').length === 3`), 10000);
+    await sleep(400);
+    const group = await page.eval(`[...document.querySelectorAll('.voice')].map((el) => [el.dataset.voiceId, el.querySelector('.v-photo .avatar').textContent, getComputedStyle(el.querySelector('.v-mic')).color])`);
+    check(
+      'Gruppe: Initialen bzw. Bild des Absenders, eigene grau, bis alle sie gehört haben',
+      group[0][1] === 'MK' && group[1][1] === 'LB' && group[2][2] === 'rgb(134, 150, 160)' && group[0][2] === 'rgb(29, 170, 97)',
+      JSON.stringify(group),
+    );
+    await page.shot(shots, 'gruppe');
+    await page.shot(shots, 'gruppe', true);
+    await page.eval(`openChat('aa11')`);
+    await waitFor('Sprachnachrichten', () => page.eval(`document.querySelectorAll('.voice').length >= 4`), 10000);
+    await sleep(300);
 
     // ---------------------------------------------------------------- Nicht gesendet
     const marks = () => page.eval(`[...document.querySelectorAll('.msg .failed-mark')].map((b) => b.closest('.msg').dataset.id)`);
