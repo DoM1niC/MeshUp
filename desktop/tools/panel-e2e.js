@@ -306,7 +306,8 @@ async function menuToggles(page) {
     await page.eval(click);
     const opened = await page.eval(`!!document.querySelector(${JSON.stringify(menu)})`);
     await page.eval(click);
-    const closed = await page.eval("!document.querySelector('.menu, .popover')");
+    // Ein schließendes Menü blendet noch kurz aus (.leaving) – es zählt nicht mehr als offen.
+    const closed = await page.eval("!document.querySelector('.menu:not(.leaving), .popover:not(.leaving)')");
     await page.eval(click);
     const again = await page.eval(`!!document.querySelector(${JSON.stringify(menu)})`);
     check(`${label}: Klick öffnet, nächster Klick schließt, dritter öffnet wieder`, opened && closed && again, `${opened} / ${closed} / ${again}`);
