@@ -50,8 +50,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     ACTION_REPLY -> {
                         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()
-                        if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text)
+                        // Wer antwortet, hat gelesen (wie bei WhatsApp): Lesebestätigung, sofern an – vor der Antwort, damit
+                        // beim Absender erst die Haken blau werden und dann die Antwort kommt.
                         container.repository.markRead(conversationId)
+                        if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text)
                         // Stehen lassen und die eigene Antwort zeigen – so kann man direkt weiterschreiben.
                         container.notifier.notifyReplied(conversationId)
                     }

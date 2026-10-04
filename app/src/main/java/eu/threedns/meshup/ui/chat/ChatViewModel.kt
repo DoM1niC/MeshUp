@@ -368,6 +368,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun onVisible() {
         c.activeConversation.value = conversationId
+        visible = true
+        updateLiveRead()
         // Mehrgeräte: Zeigte der Chat eine Benachrichtigung, verschwindet sie auch auf den anderen eigenen Geräten.
         val shown = c.notifier.showing(conversationId)
         c.notifier.cancelConversation(conversationId)
@@ -380,7 +382,43 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     fun onHidden() {
         if (c.activeConversation.value == conversationId) c.activeConversation.value = null
+        visible = false
+        updateLiveRead()
         stopTyping()
+    }
+
+    // ---------------------------------------------------------------- Mitlesen (LiveRead)
+
+    /** Chat zu sehen (zwischen onVisible und onHidden, also RESUMED). */
+    private var visible = false
+
+    /** Die Liste steht unten und rückt bei neuen Nachrichten selbst vor (ChatScreen). */
+    private var following = true
+
+    /** Sieht man den Chat und steht unten? Dann gilt Neues gleich als gelesen. */
+    private val reading = MutableStateFlow(false)
+
+    /** Die Liste meldet, ob man unten steht ([eu.threedns.meshup.data.LiveRead.follows]). */
+    fun setFollowing(follows: Boolean) {
+        following = follows
+        updateLiveRead()
+    }
+
+    private fun updateLiveRead() {
+        val on = visible && following
+        c.liveRead.setReading(conversationId, on)
+        reading.value = on
+    }
+
+    init {
+        // Wieder unten (oder zurück im Chat), während Ungelesenes da ist – etwa angekommen, als man weiter oben las: jetzt
+        // gelesen und bestätigt. Was ankommt, während man schon unten steht, erledigt der Empfang selbst (LiveRead.READ).
+        viewModelScope.launch {
+            unreadKnown.await()
+            combine(reading, conversation.map { (it?.unreadCount ?: 0) > 0 }) { on, unread -> on && unread }
+                .distinctUntilChanged()
+                .collect { if (it) c.liveRead.readSoon(conversationId) }
+        }
     }
 
     fun loadMore() {

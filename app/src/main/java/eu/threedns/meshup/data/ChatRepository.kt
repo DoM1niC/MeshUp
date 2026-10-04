@@ -1847,13 +1847,18 @@ class ChatRepository(
      * zeigte beim Öffnen eine Benachrichtigung (Mehrgeräte: ohne Ungelesenes verschwindet sie trotzdem überall).
      */
     suspend fun markRead(conversationId: String, notificationShown: Boolean = false) {
-        val unread = messages.unread(conversationId)
-        conversations.clearUnread(conversationId)
+        // In einem Zug: Was zwischen Abfrage und Markieren ankommt (etwa beim Mitlesen, LiveRead), wäre sonst gelesen, ohne
+        // dass es jemand bestätigt.
+        val unread = db.withWriteTransaction {
+            val list = messages.unread(conversationId)
+            conversations.clearUnread(conversationId)
+            if (list.isNotEmpty()) messages.markRead(conversationId)
+            list
+        }
         if (unread.isEmpty()) {
             if (notificationShown) ownState?.seenHere(conversationId)
             return
         }
-        messages.markRead(conversationId)
         val conv = conversations.get(conversationId) ?: return
         // Netz-Chat: „gelesen bis …“ an die Bridge – sie spiegelt es an die anderen eigenen Geräte und (mit
         // Lesebestätigungen) ins Netz. Lesebestätigungen an x:-Absender gehen nie als Umschlag.

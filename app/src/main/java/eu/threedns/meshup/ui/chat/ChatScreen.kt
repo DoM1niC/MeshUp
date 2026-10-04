@@ -115,9 +115,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.data.displayName
@@ -402,10 +400,19 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             shareFiles?.let { container.shareInbox.release(it) }
         }
     }
-    // Neue Nachrichten, während der Chat offen ist, gelten sofort als gelesen – nicht aber unter der App-Sperre.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(messages.firstOrNull()?.message?.id) {
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) vm.onVisible()
+    // Unten in der Liste? Dann rückt sie bei neuen Nachrichten selbst vor, und die gelten gleich als gelesen (LiveRead; nur
+    // solange der Chat zu sehen ist – nicht unter der App-Sperre). Neu bestimmt nur, wenn unten ein anderer Eintrag steht:
+    // Eine neue Nachricht unter dem sichtbaren Bereich verschiebt bloß die Nummern, nicht den Stand.
+    var following by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        var bottomKey: Any? = null
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.key to it.index } }
+            .collect { bottom ->
+                if (bottom == null || bottom.first == bottomKey) return@collect
+                bottomKey = bottom.first
+                following = eu.threedns.meshup.data.LiveRead.follows(bottom.second)
+                vm.setFollowing(following)
+            }
     }
 
     val isGroup = conversation?.type == ConversationType.GROUP
@@ -521,7 +528,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 if (last >= items.size - 3 && !vm.canLoadMore) vm.loadOlderFromNetwork()
             }
     }
-    // Nach dem eigenen Senden nach unten springen — und bei neuen Nachrichten, wenn man schon unten ist.
+    // Nach dem eigenen Senden nach unten springen — und bei neuen Nachrichten, wenn man schon unten ist (dann gelesen).
     // Die erste Seite beim Öffnen positioniert der Effekt oben.
     var newestSeen by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(messages.firstOrNull()?.message?.id) {
@@ -529,7 +536,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         val previous = newestSeen
         newestSeen = newest.id
         if (previous == null) return@LaunchedEffect
-        if (newest.outgoing || listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
+        if (newest.outgoing || following) listState.animateScrollToItem(0)
     }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1539,9 +1546,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 modifier = Modifier.matchParentSize(),
             )
 
-            val showJump by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
+            // Weiter oben im Verlauf: Pfeil nach unten, mit der Zahl der inzwischen angekommenen (noch ungelesenen) Nachrichten.
             AnimatedVisibility(
-                visible = showJump,
+                visible = !following,
                 enter = scaleIn() + fadeIn(),
                 exit = scaleOut() + fadeOut(),
                 modifier = Modifier

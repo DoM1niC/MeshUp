@@ -56,6 +56,8 @@ class IncomingHandler(
     private val outbox: Outbox,
     private val notifier: Notifier,
     private val activeConversation: StateFlow<String?>,
+    /** Mitlesen im offenen Chat: Neues gilt gleich als gelesen und wird gebündelt bestätigt. */
+    private val liveRead: LiveRead,
     private val transfers: () -> FileTransfers,
     private val presence: AppPresence,
     private val stories: StoryRepository,
@@ -641,7 +643,9 @@ class IncomingHandler(
             repo.ensureDirectConversation(senderKey)
         }
 
-        val active = activeConversation.value == conv.id
+        // Chat offen: keine Benachrichtigung. Steht man dort unten in der Liste, gilt sie gleich als gelesen – gespeichert wird
+        // sie trotzdem erst ungelesen (ohne Zähler), damit markRead sie findet und dem Absender bestätigt (LiveRead).
+        val arrival = liveRead.arrival(conv.id)
         // Große Datei: Manifest übernehmen. In anonymen Gruppen kein automatischer Download —
         // die Blöcke liefen über Verbindungen mit der Hauptidentität.
         val fileId = m.file?.let { offer ->
@@ -717,7 +721,7 @@ class IncomingHandler(
             timestamp = timestamp,
             sentAt = m.sentAt,
             status = MessageStatus.DELIVERED,
-            read = active || heardLive || ahead.read,
+            read = heardLive || ahead.read,
             forwarded = m.forwarded,
             linkUrl = link?.url,
             linkTitle = link?.title?.take(MAX_LINK_TITLE),
@@ -740,7 +744,7 @@ class IncomingHandler(
         )
         if (entity.text == null && mediaPath == null && fileId == null && location == null) return false
         var stored = entity
-        val countUnread = !active && !heardLive && !ahead.read
+        val countUnread = arrival != LiveRead.Arrival.READ && !heardLive && !ahead.read
         if (!repo.insertIncoming(stored, countUnread = countUnread)) {
             val existing = messages.get(m.id)
             // Gleiche ID von einem anderen Absender: nicht verwerfen (sonst könnte ein Mitglied
@@ -776,11 +780,15 @@ class IncomingHandler(
             ownState?.arrived(m.id, own = false)
         }
         if (stored.id != m.id) android.util.Log.w(TAG, "Nachrichten-ID ${m.id} doppelt vergeben, gespeichert als ${stored.id}")
-        if (active) {
-            repo.markRead(conv.id)
-            // Angekommen, während der Chat hier offen ist: gelesen – auch auf den anderen eigenen Geräten.
-            if (!ahead.read) ownState?.readHere(conv, listOf(stored.id))
-            return false
+        when (arrival) {
+            // Mitgelesen: gleich gelesen und gebündelt bestätigt – auch an die anderen eigenen Geräte (markRead).
+            LiveRead.Arrival.READ -> {
+                if (!stored.read) liveRead.readSoon(conv.id)
+                return false
+            }
+            // Offen, aber man liest weiter oben: ungelesen ohne Benachrichtigung, bis man wieder unten ist (ChatViewModel).
+            LiveRead.Arrival.SILENT -> return false
+            LiveRead.Arrival.NOTIFY -> Unit
         }
         val notifies = eu.threedns.meshup.devices.GapItems.notifies(heardLive, readElsewhere = ahead.read, catchUp = quiet)
         if (notifies && notify) notifier.notifyConversation(conv.id)

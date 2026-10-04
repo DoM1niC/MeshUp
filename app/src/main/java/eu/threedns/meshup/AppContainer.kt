@@ -112,7 +112,7 @@ class AppContainer(val app: Application) {
     /** Verschlüsselte Backups: von Hand und automatisch in einen gewählten Ordner. */
     val backups = eu.threedns.meshup.backup.BackupManager(this)
 
-    /** Gerade geöffneter Chat — dort gibt es keine Benachrichtigung, sondern sofort „gelesen". */
+    /** Gerade geöffneter Chat — dort gibt es keine Benachrichtigung; steht man unten, gilt Neues sofort als gelesen ([liveRead]). */
     val activeConversation = MutableStateFlow<String?>(null)
 
     val identities = Identities(local, db, identityStore)
@@ -141,6 +141,13 @@ class AppContainer(val app: Application) {
     private lateinit var sosRef: eu.threedns.meshup.sos.SosManager
     val repository = ChatRepository(db, identities, settings, media, outbox, compressor, mediaExport, mediaPrep) { transfersRef }
 
+    /** Mitlesen im offenen Chat: Neues gilt gleich als gelesen und wird gebündelt bestätigt (wie bei WhatsApp). */
+    val liveRead = eu.threedns.meshup.data.LiveRead(
+        activeConversation,
+        interactive = { app.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false },
+        scope = appScope,
+    ) { repository.markRead(it) }
+
     /** Linkvorschauen, die beim Senden noch nicht fertig waren, hinterher nachreichen. */
     private val latePreviews = eu.threedns.meshup.data.LatePreviews(repository, settings, appScope)
 
@@ -162,7 +169,7 @@ class AppContainer(val app: Application) {
     val pseudonymFanout = eu.threedns.meshup.data.PseudonymFanout(db, identities, outbox, deviceLists, media.stateFile("pseudonym-outbox"), appScope)
     val pseudonymDevices = eu.threedns.meshup.data.PseudonymDevices(db, identities, repository, media, deviceLists, pseudonymFanout, { engineRef }, appScope)
     private val incoming = IncomingHandler(
-        db, repository, settings, media, outbox, notifier, activeConversation, { transfersRef }, presence, stories,
+        db, repository, settings, media, outbox, notifier, activeConversation, liveRead, { transfersRef }, presence, stories,
         radioHeard = { id -> ::radioRef.isInitialized && radioRef.heardLive(id) },
         sos = { if (::sosRef.isInitialized) sosRef else null },
         devices = deviceLists,
@@ -198,7 +205,7 @@ class AppContainer(val app: Application) {
      * Netze über eine Bridge (Plan „MeshUp-Bridges“): Kopplung, Logins, Netz-Chats. Unauffällig – ohne gekoppelte Bridge
      * zeigt die App davon nichts.
      */
-    val networks = eu.threedns.meshup.networks.Networks(db, repository, outbox, notifier, settings, { engineRef }, activeConversation, appScope, media, { transfers }, stories)
+    val networks = eu.threedns.meshup.networks.Networks(db, repository, outbox, notifier, settings, { engineRef }, liveRead, appScope, media, { transfers }, stories)
         // Status in beide Richtungen über eine Bridge (P6): eigene auch ins Netz, „gesehen“ für die von dort.
         .also { stories.net = it }
 

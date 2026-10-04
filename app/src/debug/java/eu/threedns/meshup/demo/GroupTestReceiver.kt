@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
  *   am broadcast $T --es cmd join --es link '<meshup://…>' --es name Cara [--ez anonymous true]
  *   am broadcast $T --es cmd send --es chat <id> --es text Hallo
  *   am broadcast $T --es cmd relay --ez on false           keine fremden Umschläge mitnehmen (Reihenfolge erzwingen)
- *   am broadcast $T --es cmd dump --es chat <id>           Mitglieder und Nachrichten ins Log
+ *   am broadcast $T --es cmd dump --es chat <id>           Mitglieder und Nachrichten (mit Häkchen-Status) ins Log
  *
  * Über `adb shell` laufen die Argumente durch die Shell des Geräts: Links (mit &) und Texte mit Leerzeichen in einfache
  * Anführungszeichen setzen. Gestoppte Instanzen (`am force-stop`) startet `-f 0x20` wieder – zum Beobachten einer
@@ -78,7 +78,7 @@ class GroupTestReceiver : BroadcastReceiver() {
                         Log.i(TAG, "conv=${conv?.id} title=${conv?.title} version=${conv?.groupVersion} active=${conv?.active} self=${conv?.selfKey?.take(8)}")
                         c.db.groups().members(chat).forEach { Log.i(TAG, "member ${it.memberKey.take(8)} '${it.name}' admin=${it.admin} anon=${it.anonymous}") }
                         c.repository.messages(chat, 50).first().reversed().map { it.message }.forEach {
-                            Log.i(TAG, "msg ${it.id.take(8)} from=${it.senderKey.take(8)} out=${it.outgoing} read=${it.read} kind=${it.kind} '${it.text}'")
+                            Log.i(TAG, "msg ${it.id.take(8)} from=${it.senderKey.take(8)} out=${it.outgoing} read=${it.read} status=${it.status} kind=${it.kind} '${it.text}'")
                         }
                     }
                     else -> Log.w(TAG, "Unbekannter Befehl")

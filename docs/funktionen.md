@@ -38,7 +38,10 @@ Prüfsummen.
 ### Nachrichten
 
 - Einzel- und Gruppenchats, Antworten (wischen), Löschen für mich/alle, Kopieren
-- Häkchen wie gewohnt: 🕓 wartet · ✓ an ein Gerät übergeben · ✓✓ zugestellt · blaue ✓✓ gelesen
+- Häkchen wie gewohnt: 🕓 wartet · ✓ an ein Gerät übergeben · ✓✓ zugestellt · blaue ✓✓ gelesen –
+  auch sofort, wenn die Nachricht in einen offenen Chat kommt und man dort unten in der Liste steht
+  (wie bei WhatsApp; auch in Gruppen und Netz-Chats); liest man weiter oben, zählt der Pfeil nach
+  unten die neuen, bis man wieder unten ist. Wer aus der Benachrichtigung antwortet, hat gelesen
 - **Nachrichteninfo** wie bei WhatsApp: die Nachricht als Blase auf dem Chat-Hintergrund, darunter
   „Gelesen“ und „Zugestellt“ mit Zeitpunkt („vor 53 Minuten“), bei Sprachnachrichten „Abgespielt“,
   bei „Einmal ansehen“ „Geöffnet“; in Gruppen je Mitglied („Gelesen von“, „Zugestellt an“, „Noch

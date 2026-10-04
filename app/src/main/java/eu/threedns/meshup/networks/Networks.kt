@@ -8,6 +8,7 @@ import eu.threedns.meshup.cards.CardPhotos
 import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.IncomingHandler
+import eu.threedns.meshup.data.LiveRead
 import eu.threedns.meshup.data.MediaFiles
 import eu.threedns.meshup.data.Outbox
 import eu.threedns.meshup.data.NetStatusSink
@@ -102,7 +103,8 @@ class Networks(
     private val notifier: Notifier,
     private val settings: SettingsRepository,
     private val engine: () -> MeshEngine,
-    private val activeConversation: StateFlow<String?>,
+    /** Mitlesen im offenen Chat: Neues gilt gleich als gelesen, „gelesen bis …“ geht gebündelt an die Bridge. */
+    private val liveRead: LiveRead,
     private val scope: CoroutineScope,
     private val media: MediaFiles,
     private val transfers: () -> FileTransfers,
@@ -649,8 +651,9 @@ class Networks(
         // von einem anderen eigenen Gerät) – dann zeigt die Blase das Status-Zitat statt eines Zitats.
         val story = m.replyTo?.let { stories.byNetEvent(it) }
         val fromMe = sender == myKey
-        val active = activeConversation.value == conv.id
-        val read = fromMe || backfill || active
+        // Wie in MeshUp-Chats (LiveRead): Mitgelesenes erst ungelesen (ohne Zähler) speichern, damit markRead es bestätigt.
+        val arrival = liveRead.arrival(conv.id)
+        val read = fromMe || backfill
         val timestamp = timeOf(ev.at, now)
         val entity = MessageEntity(
             id = ev.eventId,
@@ -702,7 +705,7 @@ class Networks(
         db.withWriteTransaction {
             if (messages.insertIgnore(entity) != -1L) {
                 inserted = true
-                if (!read) conversations.incrementUnread(conv.id)
+                if (!read && arrival != LiveRead.Arrival.READ) conversations.incrementUnread(conv.id)
                 if (pollOptions != null) db.polls().insert(PollEntity(entity.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple))
             }
             // Verlauf kommt nicht unbedingt in der richtigen Reihenfolge: zuletzt ist die neueste Nachricht.
@@ -716,10 +719,12 @@ class Networks(
         if (voice || voiceFile) repo.voiceWaves.request(entity)
         if (voiceFile) repo.materializeVoices(fileId)
         if (fromMe) return
-        if (active && !backfill) {
-            repo.markRead(conv.id)
-        } else if (!quiet) {
-            notifier.notifyConversation(conv.id)
+        when {
+            // Mitgelesen: gleich gelesen – „gelesen bis …“ (NetRead) gebündelt an die Bridge, sofern Lesebestätigungen an sind.
+            !backfill && arrival == LiveRead.Arrival.READ -> liveRead.readSoon(conv.id)
+            // Offen, aber man liest weiter oben: ungelesen ohne Benachrichtigung.
+            !backfill && arrival == LiveRead.Arrival.SILENT -> Unit
+            !quiet -> notifier.notifyConversation(conv.id)
         }
     }
 

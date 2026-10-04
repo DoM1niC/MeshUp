@@ -141,13 +141,6 @@ class OwnState(
         if (hasOthers()) events.timer(conversationId)
     }
 
-    /** Hier gelesen, ohne dass markRead etwas fand – etwa angekommen, während der Chat offen war. */
-    suspend fun readHere(conv: ConversationEntity, ids: List<String>) {
-        if (ids.isEmpty() || !hasOthers()) return
-        val chat = messageChatOf(conv) ?: return
-        send(chat, Payload.ReadReceipt(ids, System.currentTimeMillis()))
-    }
-
     /**
      * Chat hier geöffnet, während er eine Benachrichtigung zeigte, aber ohne Ungelesenes (etwa nur eine Reaktion auf eine
      * eigene Nachricht): Auch auf den anderen Geräten verschwindet sie. „Gelesen“ ohne Nachrichten – Phase 3 ändert damit
