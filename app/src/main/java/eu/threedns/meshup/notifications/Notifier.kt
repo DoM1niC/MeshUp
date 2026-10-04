@@ -326,9 +326,12 @@ class Notifier(
             .setConversationTitle(if (isGroup) title else null)
             .setGroupConversation(isGroup)
         val persons = HashMap<String, Person>()
+        // Namen wie im Chat: Kontakt, sonst der Name aus dem Gruppenstand – anonyme Mitglieder sind bewusst keine Kontakte.
+        val memberNames = if (isGroup) db.groups().members(conversationId).associate { it.memberKey to it.name } else emptyMap()
         suspend fun person(key: String): Person = persons.getOrPut(key) {
             val contact = db.contacts().get(key)
-            val name = contact?.displayName() ?: ChatRepository.fallbackName(key)
+            val name = contact?.alias?.ifBlank { null } ?: contact?.name?.ifBlank { null } ?: memberNames[key]?.ifBlank { null }
+                ?: ChatRepository.fallbackName(key)
             Person.Builder()
                 .setKey(key)
                 .setName(name)
