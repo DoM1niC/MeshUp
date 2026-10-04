@@ -186,6 +186,9 @@
     <string name="desktop_error_voice">Sprachnachricht konnte nicht umgewandelt werden</string>
     <string name="desktop_error_maps_off">Kartenausschnitte sind am Handy ausgeschaltet</string>
     <string name="desktop_error_image">Bild konnte nicht gelesen werden</string>
+    <!-- Menü zum Chat in der Chatliste (Funktionsstufe 15) -->
+    <string name="desktop_error_chat_not_allowed">Bei diesem Chat nicht möglich</string>
+    <string name="desktop_error_net_setting">Im Netz nicht übernommen – bitte später noch einmal versuchen</string>
     <string name="desktop_sending">Wird vom Computer gesendet …</string>
 
     <!-- Standort und Karten -->

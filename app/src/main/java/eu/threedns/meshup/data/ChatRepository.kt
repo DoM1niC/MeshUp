@@ -2165,6 +2165,24 @@ class ChatRepository(
             if (networks?.setChatMuted(conv, muted) == false) conversations.setMuted(conversationId, !muted)
         }
     }
+
+    /**
+     * Als ungelesen markieren ([unread]) bzw. als gelesen – wie bei WhatsApp: Ein als ungelesen markierter Chat zählt als
+     * ungelesen (mindestens 1), bis man ihn öffnet bzw. liest. Nur auf diesem Gerät; Netz-Chats auch im Netz (NetCommand
+     * „mark_unread“) – scheitert das, gilt wieder der alte Stand. false = im Netz nicht übernommen.
+     */
+    suspend fun setMarkedUnread(conversationId: String, unread: Boolean): Boolean {
+        // Broadcast-Listen: Dort kommt nichts herein.
+        val conv = conversations.get(conversationId)?.takeIf { it.type != ConversationType.BROADCAST } ?: return false
+        if (unread) conversations.markUnread(conversationId) else markRead(conversationId)
+        // Als gelesen: dem Netz nur Bescheid geben, wenn der Chat hier als ungelesen galt.
+        if (conv.type != ConversationType.NETWORK || (!unread && conv.unreadCount == 0)) return true
+        val ok = networks?.setChatMarkedUnread(conv, unread) == true
+        // Zurück auf den Stand der Nachrichten (was inzwischen hereinkam, bleibt ungelesen).
+        if (!ok && unread && conv.unreadCount == 0) conversations.recountUnread(conversationId)
+        return ok
+    }
+
     suspend fun saveDraft(conversationId: String, draft: String?) =
         conversations.setDraft(conversationId, draft?.ifBlank { null })
 

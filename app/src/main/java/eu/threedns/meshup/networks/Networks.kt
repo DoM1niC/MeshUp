@@ -1545,6 +1545,10 @@ class Networks(
         return ok
     }
 
+    /** Im Netz als ungelesen markieren bzw. die Markierung aufheben (NetCommand „mark_unread“, seit Bridge-Link 1.1). */
+    suspend fun setChatMarkedUnread(conv: ConversationEntity, unread: Boolean): Boolean =
+        chatSetting(conv, "mark_unread", buildJsonObject { put("chatId", conv.remoteChatId); put("unread", unread) })
+
     private suspend fun chatSetting(conv: ConversationEntity, cmd: String, args: JsonObject): Boolean {
         val bridge = conv.bridgeKey ?: return false
         if (conv.remoteChatId == null) return false

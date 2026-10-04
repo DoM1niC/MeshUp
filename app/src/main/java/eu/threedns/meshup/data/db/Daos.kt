@@ -236,6 +236,10 @@ interface ConversationDao {
     @Query("UPDATE conversations SET unreadCount = (SELECT COUNT(*) FROM messages WHERE conversationId = :id AND outgoing = 0 AND read = 0) WHERE id = :id")
     suspend fun recountUnread(id: String)
 
+    /** Als ungelesen markieren (Menü der Chatliste am Computer, App): mindestens 1, bis der Chat gelesen wird. */
+    @Query("UPDATE conversations SET unreadCount = 1 WHERE id = :id AND unreadCount = 0")
+    suspend fun markUnread(id: String)
+
     @Query("UPDATE conversations SET pinned = :pinned WHERE id = :id")
     suspend fun setPinned(id: String, pinned: Boolean)
 

@@ -95,8 +95,14 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
         ids.forEach { c.repository.deleteChat(it) }
     }
 
+    /** Als gelesen markieren – ein als ungelesen markierter Netz-Chat auch im Netz (ChatRepository.setMarkedUnread). */
     fun markRead(ids: Collection<String>) = viewModelScope.launch {
-        ids.forEach { c.repository.markRead(it) }
+        ids.forEach { c.repository.setMarkedUnread(it, false) }
+    }
+
+    /** Als ungelesen markieren, wie bei WhatsApp (und im Menü der Chatliste am Computer); Netz-Chats auch im Netz. */
+    fun markUnread(ids: Collection<String>) = viewModelScope.launch {
+        ids.forEach { c.repository.setMarkedUnread(it, true) }
     }
 
     /** Das Konto hinter einem verbundenen Gerät als Kontakt (Mehrgeräte: nie den Geräteschlüssel eines Zweitgeräts). */

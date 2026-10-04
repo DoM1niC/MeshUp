@@ -33,6 +33,10 @@
  *      gepostet“); „storyDelete“ antwortet dann mit netDeleted
  *  13  Online-Status in Netz-Chats: status an Netz-Einzelchats und in chatInfo („online“, „zuletzt online …“), Anfrage
  *      „netWatch“ {chat, watching} – der Computer meldet, dass er (Fenster fokussiert) in einen Netz-Chat schaut
+ *  15  Menü zum Chat in der Chatliste (chatmenu.js): „chatUnread“ {chat, unread} – als ungelesen bzw. gelesen markieren
+ *      (Netz-Chats auch im Netz), „netArchive“ {chat, archived} – Netz-Chat im Netz archivieren bzw. zurückholen; an
+ *      Netz-Chats netArchived. Ältere Handys: „Als ungelesen markieren“ und „Archivieren“ ausgegraut, „Als gelesen
+ *      markieren“ geht dann über „read“
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -42,7 +46,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 13;
+  const API_LEVEL = 15;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -57,6 +61,7 @@
   const LEVEL_6 = 'pollClose';
   const LEVEL_7 = 'locationRequest locationShare locationDecline';
   const LEVEL_13 = 'netWatch';
+  const LEVEL_15 = 'chatUnread netArchive';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -67,6 +72,7 @@
       ...LEVEL_6.split(' ').map((t) => [t, 6]),
       ...LEVEL_7.split(' ').map((t) => [t, 7]),
       ...LEVEL_13.split(' ').map((t) => [t, 13]),
+      ...LEVEL_15.split(' ').map((t) => [t, 15]),
     ]),
   );
 
@@ -91,6 +97,8 @@
     netStatus: 12,
     netPolls: 12,
     netPresence: 13,
+    markUnread: 15,
+    netArchive: 15,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

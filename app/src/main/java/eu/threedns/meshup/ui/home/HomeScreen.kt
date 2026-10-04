@@ -170,6 +170,18 @@ fun HomeScreen() {
                                         selection = emptySet()
                                     },
                                 )
+                                // Wie bei WhatsApp (und im Menü der Chatliste am Computer): nur, wenn keiner der gewählten
+                                // Chats schon Ungelesenes hat; Broadcast-Listen nie (dort kommt nichts herein).
+                                if (selected.isNotEmpty() && selected.none { it.conversation.unreadCount > 0 || it.conversation.type == eu.threedns.meshup.data.db.ConversationType.BROADCAST }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.home_mark_unread)) },
+                                        onClick = {
+                                            more = false
+                                            vm.markUnread(selection)
+                                            selection = emptySet()
+                                        },
+                                    )
+                                }
                             }
                         }
                     },

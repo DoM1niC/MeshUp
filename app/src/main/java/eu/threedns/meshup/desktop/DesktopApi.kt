@@ -297,6 +297,9 @@ internal class DesktopApi(
             obj()
         }
         "chatSet" -> chatSet(request)
+        // Stufe 15: Menü zum Chat in der Chatliste (DesktopChatActions).
+        DesktopChatActions.UNREAD -> markUnread(request)
+        DesktopChatActions.NET_ARCHIVE -> netArchive(request)
         "clearChat" -> {
             repo.clearChat(chatOf(request))
             obj()
@@ -569,6 +572,8 @@ internal class DesktopApi(
             "network" to c.network?.takeIf { network },
             "netLabel" to (if (network) repo.networks?.displayName(c.network) else null),
             "netKind" to c.netKind?.takeIf { network },
+            // Stufe 15: im Netz archiviert (Menü der Chatliste); MeshUp zeigt den Chat trotzdem.
+            "netArchived" to (if (network) c.netArchived else null),
             "disappearing" to c.disappearingMs,
             "active" to c.active,
             "admin" to (c.id in admin),
@@ -1389,6 +1394,26 @@ internal class DesktopApi(
         return obj()
     }
 
+    /** Als ungelesen bzw. gelesen markieren (Stufe 15); gelesen: Die Benachrichtigung auf dem Handy verschwindet. */
+    private suspend fun markUnread(request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
+        if (!DesktopChatActions.canMarkUnread(conv.type)) fail(R.string.desktop_error_chat_not_allowed)
+        val unread = request.bool("unread") != false
+        val ok = repo.setMarkedUnread(conv.id, unread)
+        if (!unread) notifier.cancelConversation(conv.id)
+        if (!ok) fail(R.string.desktop_error_net_setting)
+        return obj()
+    }
+
+    /** Netz-Chat im Netz archivieren bzw. zurückholen (Stufe 15) – wie der Schalter in der Netz-Info der App. */
+    private suspend fun netArchive(request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
+        if (!DesktopChatActions.canArchive(conv.type)) fail(R.string.desktop_error_chat_not_allowed)
+        val networks = repo.networks ?: fail(R.string.desktop_error_net_setting)
+        if (!networks.setChatArchived(conv, request.bool("archived") != false)) fail(R.string.desktop_error_net_setting)
+        return obj()
+    }
+
     private suspend fun chatInfo(session: Session, chat: String): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         if (conv.type == ConversationType.NETWORK) return netChatInfo(session, conv)
@@ -1807,6 +1832,7 @@ internal class DesktopApi(
             mapOf(
                 R.string.desktop_error_unknown_request to "UNKNOWN_REQUEST",
                 R.string.desktop_error_chat_missing to "CHAT_MISSING",
+                R.string.desktop_error_chat_not_allowed to "CHAT_NOT_ALLOWED",
                 R.string.desktop_error_chat_not_found to "CHAT_NOT_FOUND",
                 R.string.desktop_error_contact_missing to "CONTACT_MISSING",
                 R.string.desktop_error_file_incomplete to "FILE_INCOMPLETE",
@@ -1820,6 +1846,7 @@ internal class DesktopApi(
                 R.string.desktop_error_maps_off to "MAPS_OFF",
                 R.string.desktop_error_message_missing to "MESSAGE_MISSING",
                 R.string.desktop_error_message_not_found to "MESSAGE_NOT_FOUND",
+                R.string.desktop_error_net_setting to "NET_SETTING",
                 R.string.desktop_error_not_allowed to "NOT_ALLOWED",
                 R.string.desktop_error_no_text to "NO_TEXT",
                 R.string.desktop_error_phone_only to "PHONE_ONLY",
