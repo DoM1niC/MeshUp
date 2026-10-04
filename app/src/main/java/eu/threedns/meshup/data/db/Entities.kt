@@ -125,6 +125,12 @@ data class GroupMemberEntity(
     val admin: Boolean,
     /** Über ein Pseudonym beigetreten — kein Profil, nur in der Gruppe erreichbar. */
     val anonymous: Boolean = false,
+    /**
+     * Netz-Gruppe: Zeit der neuesten Nachricht des Chats, als der Beitritt bekannt wurde – für eigene Nachrichten bis dahin
+     * zählt das Mitglied beim „gelesen von allen“ nicht ([eu.threedns.meshup.networks.NetReceipts.joinedAt]). 0 = von Anfang
+     * an bzw. unbekannt; in MeshUp-Gruppen immer 0.
+     */
+    @ColumnInfo(defaultValue = "0") val joinedAt: Long = 0,
 )
 
 /** Gesperrte Mitglieder einer Gruppe; Beitrittsanfragen von ihnen werden abgelehnt. */

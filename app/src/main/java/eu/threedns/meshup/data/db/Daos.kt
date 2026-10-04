@@ -1174,6 +1174,44 @@ interface ReceiptDao {
     @Query("SELECT MAX(timestamp) FROM messages WHERE conversationId = :conversationId AND senderKey = :sender AND outgoing = 0 AND timestamp <= :upTo")
     suspend fun netLastFrom(conversationId: String, sender: String, upTo: Long): Long?
 
+    /**
+     * Netz-Gruppe: Zeiten der eigenen Nachrichten bis einschließlich [upTo], die noch nicht blau sind (wie [NetDao.readUpTo]:
+     * auch ausstehende und fehlgeschlagene), ohne Hinweise und Anrufe, neueste zuerst.
+     */
+    @Query(
+        """
+        SELECT timestamp FROM messages
+        WHERE conversationId = :conversationId AND outgoing = 1 AND deleted = 0 AND kind NOT IN (2, 4)
+          AND (status < 3 OR status = 4) AND timestamp <= :upTo
+        ORDER BY timestamp DESC LIMIT :limit
+        """,
+    )
+    suspend fun netUnreadOwn(conversationId: String, upTo: Long, limit: Int): List<Long>
+
+    /** Netz-Gruppe: Zahl der Mitglieder, die beim „gelesen von allen“ zählen können (ohne [excluded]). */
+    @Query("SELECT COUNT(*) FROM group_members WHERE groupId = :conversationId AND memberKey NOT IN (:excluded)")
+    suspend fun netGroupCounted(conversationId: String, excluded: List<String>): Int
+
+    /**
+     * Netz-Gruppe: Fehlt bei der eigenen Nachricht von [timestamp] noch jemand? Es zählt jedes Mitglied außer [excluded]
+     * (eigenes Konto, eigene weitere Nummern), das beim Senden schon dabei war (joinedAt vor ihr); gelesen hat, wer sie oder
+     * eine spätere eigene Nachricht gelesen hat – das Netz meldet „gelesen bis …“. Hört beim ersten auf, der fehlt.
+     */
+    @Query(
+        """
+        SELECT EXISTS (
+          SELECT 1 FROM group_members g
+          WHERE g.groupId = :conversationId AND g.joinedAt < :timestamp AND g.memberKey NOT IN (:excluded)
+            AND NOT EXISTS (
+              SELECT 1 FROM messages m INNER JOIN receipts r ON r.messageId = m.id
+              WHERE m.conversationId = :conversationId AND m.outgoing = 1 AND m.timestamp >= :timestamp
+                AND r.recipientKey = g.memberKey AND r.readAt IS NOT NULL
+            )
+        )
+        """,
+    )
+    suspend fun netGroupUnread(conversationId: String, timestamp: Long, excluded: List<String>): Boolean
+
     /** Eigene Netz-Sendung trägt jetzt die Ereignis-ID der Bridge: Bestätigungen ziehen mit (Doppelte fallen weg). */
     @Query("UPDATE OR IGNORE receipts SET messageId = :new WHERE messageId = :old")
     suspend fun rekey(old: String, new: String)
@@ -1668,6 +1706,14 @@ interface NetDao {
 
     @Query("DELETE FROM ext_contacts WHERE bridgeKey = :bridgeKey")
     suspend fun deleteExtContacts(bridgeKey: String)
+
+    /** Kontakte einer Bridge mit der Kennung [identifier] (etwa „tel:+49…“) in ihrer Liste. */
+    @Query("SELECT id FROM ext_contacts WHERE bridgeKey = :bridgeKey AND instr(identifiers, '\"' || :identifier || '\"') > 0")
+    suspend fun extContactsWithIdentifier(bridgeKey: String, identifier: String): List<String>
+
+    /** Zeit der neuesten Nachricht eines Chats (null = noch keine). */
+    @Query("SELECT MAX(timestamp) FROM messages WHERE conversationId = :conversationId")
+    suspend fun newestTimestamp(conversationId: String): Long?
 
     /** Netz-Chats einer Bridge. */
     @Query("SELECT * FROM conversations WHERE type = 3 AND bridgeKey = :bridgeKey")

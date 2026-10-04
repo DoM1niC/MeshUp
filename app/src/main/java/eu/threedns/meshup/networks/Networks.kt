@@ -500,8 +500,11 @@ class Networks(
         }
         db.withWriteTransaction {
             conversations.upsert(conv)
+            // Seit wann jemand zählt, wenn eigene Nachrichten erst blau werden, sobald alle gelesen haben (NetReceipts).
+            val previous = db.groups().members(id).associate { it.memberKey to it.joinedAt }
+            val joined = NetReceipts.joinedAt(previous, members.map { it.memberKey }, mark = net.newestTimestamp(id) ?: 0)
             db.groups().deleteAll(id)
-            if (members.isNotEmpty()) db.groups().upsertAll(members)
+            if (members.isNotEmpty()) db.groups().upsertAll(members.map { it.copy(joinedAt = joined[it.memberKey] ?: 0) })
             // Im Netz als ungelesen markiert (etwa am Handy, Bridge-Link 1.6): wie „Als ungelesen markieren“ hier – der Chat
             // zählt als ungelesen (mindestens 1), bis man ihn liest. Im Netz aufgehoben: nur diese Markierung zurücknehmen
             // (Zähler zurück auf die ungelesenen Nachrichten), echtes Ungelesenes bleibt.
@@ -874,9 +877,34 @@ class Networks(
             recordReceipt(b, conv, r, m, delivered = true)
         } else if (settings.settings.value.readReceipts) {
             // Wie bei MeshUp: Wer selbst keine Lesebestätigungen sendet, sieht auch keine.
-            net.readUpTo(conv.id, m.timestamp)
             recordReceipt(b, conv, r, m, delivered = false)
+            // Einzelchat: blau, sobald das Gegenüber gelesen hat; Gruppe: erst, wenn alle gelesen haben.
+            if (conv.peerKey == null) groupReadUpTo(b, conv, m.timestamp) else net.readUpTo(conv.id, m.timestamp)
         }
+    }
+
+    /**
+     * Netz-Gruppe nach einer Lesebestätigung (bis [upTo]): eigene Nachrichten blau, soweit alle gelesen haben, die beim
+     * Senden schon dabei waren – ohne einen selbst und eigene weitere Nummern ([NetReceipts.newestReadByAll]). Kennt die
+     * App keine Mitglieder, wie bisher: gelesen, sobald einer gelesen hat.
+     */
+    private suspend fun groupReadUpTo(b: BridgeEntity, conv: ConversationEntity, upTo: Long) {
+        val pending = receipts.netUnreadOwn(conv.id, upTo, NetReceipts.MAX_MESSAGES)
+        if (pending.isEmpty()) return
+        val excluded = ownKeys(b)
+        if (receipts.netGroupCounted(conv.id, excluded) == 0) {
+            net.readUpTo(conv.id, upTo)
+            return
+        }
+        NetReceipts.newestReadByAll(pending) { t -> !receipts.netGroupUnread(conv.id, t, excluded) }?.let { net.readUpTo(conv.id, it) }
+    }
+
+    /** Man selbst bei einer Bridge: das eigene Konto und eigene weitere Nummern (andere Logins desselben Besitzers) als x:-IDs. */
+    private suspend fun ownKeys(b: BridgeEntity): List<String> {
+        val logins = net.logins(b.key)
+        val ghosts = NetReceipts.ownLoginGhosts(logins).map { (network, ghostId) -> NetIds.ghost(b.key, network, ghostId) }
+        val byPhone = NetReceipts.ownPhoneIdentifiers(logins).flatMap { net.extContactsWithIdentifier(b.key, it) }
+        return (listOf(myKey) + ghosts + byPhone).distinct()
     }
 
     /**

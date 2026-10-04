@@ -1,6 +1,7 @@
 package eu.threedns.meshup.networks
 
 import eu.threedns.meshup.data.db.MessageStatus
+import eu.threedns.meshup.data.db.NetLoginEntity
 import eu.threedns.meshup.data.db.ReceiptEntity
 
 /**
@@ -35,6 +36,66 @@ object NetReceipts {
 
     /** Zeitpunkt einer Bestätigung: die gemeldete Zeit, wenn sie plausibel ist, sonst die Ankunft ([now]). */
     fun timeOf(at: Long, now: Long): Long = at.takeIf { it in 1..now } ?: now
+
+    // ---------------------------------------------------------------- Gruppen: blau erst, wenn alle gelesen haben
+
+    /*
+     * Wie bei WhatsApp werden die Haken einer eigenen Nachricht in einer Netz-Gruppe erst blau, wenn alle gelesen haben –
+     * alle Mitglieder laut Bridge (group_members) außer einem selbst und eigenen weiteren Nummern, und nur die, die beim
+     * Senden schon dabei waren. Wer keine Lesebestätigungen schickt, hält das Blau auf (bei WhatsApp ebenso). Bis dahin
+     * bleibt der Stand, wie er ist („gesendet“; Zustellungen meldet die Bridge in Gruppen nicht).
+     */
+
+    /**
+     * Seit wann die Mitglieder [members] einer Netz-Gruppe zählen: Wer schon da war, behält seinen Wert ([previous]); wer neu
+     * dazukommt, zählt erst für eigene Nachrichten nach [mark] – der Zeit der neuesten Nachricht des Chats, als der Beitritt
+     * bekannt wurde (die Bridge liefert der Reihe nach, auch an ein Gerät, das eine Weile offline war; die Uhrzeit beim
+     * Empfang wäre dort zu spät). Kannte die App noch keine Mitglieder (neuer Chat, erster Abgleich), zählen alle von
+     * Anfang an (0).
+     */
+    fun joinedAt(previous: Map<String, Long>, members: Collection<String>, mark: Long): Map<String, Long> =
+        members.associateWith { if (previous.isEmpty()) 0L else previous[it] ?: mark }
+
+    /**
+     * Zeit der neuesten der noch nicht blauen eigenen Nachrichten ([pending]), die alle gelesen haben – bis zu ihr wird alles
+     * blau; null = keine. [readByAll] prüft eine Nachricht. Wer eine Nachricht gelesen hat, hat auch die früheren gelesen
+     * (das Netz meldet „gelesen bis …“), und wer erst später dazukam, zählt für die früheren nicht: Von allen gelesen sind
+     * immer die älteren. Darum genügt eine Suche durch Halbieren – bei [MAX_MESSAGES] Nachrichten höchstens 8 Prüfungen.
+     */
+    suspend fun newestReadByAll(pending: List<Long>, readByAll: suspend (Long) -> Boolean): Long? {
+        val times = pending.distinct().sortedDescending()
+        var lo = 0
+        var hi = times.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (readByAll(times[mid])) hi = mid else lo = mid + 1
+        }
+        return times.getOrNull(lo)
+    }
+
+    /**
+     * Eigene weitere Nummern bei einer Bridge – weitere Logins desselben Besitzers, etwa ein zweites WhatsApp: Netz und
+     * Ghost-ID, unter der sie in Gruppen des anderen Logins erscheinen („@whatsapp_49…:bridge.meshup.invalid“; die Login-ID
+     * ist die Netz-ID). Sie zählen beim „gelesen von allen“ nicht mit.
+     */
+    fun ownLoginGhosts(logins: List<NetLoginEntity>): List<Pair<String, String>> =
+        logins.filter { it.loginId.isNotBlank() && it.network.isNotBlank() }
+            .map { it.network to "@${it.network.lowercase()}_${it.loginId}:${NetIds.SERVER}" }
+            .filter { NetIds.isGhostId(it.second) }
+            .distinct()
+
+    /**
+     * Dieselben Logins als Telefonnummer, wie sie in der Kennungsliste eines Ghosts steht („tel:+49…“) – für Gruppen, in
+     * denen die eigene weitere Nummer unter einer anderen ID (etwa „lid-…“) erscheint. Aus der Nummer des Logins bzw. einer
+     * Login-ID aus Ziffern.
+     */
+    fun ownPhoneIdentifiers(logins: List<NetLoginEntity>): List<String> =
+        logins.flatMap { listOfNotNull(it.remoteProfile, it.loginId) }
+            .filter { PHONE.matches(it.trim()) }
+            .map { "tel:+" + it.filter(Char::isDigit) }
+            .distinct()
+
+    private val PHONE = Regex("\\+?[0-9][0-9 ()./-]{5,30}")
 
     /** Stand der Sendung bei der Bridge. */
     enum class State { SENDING, SENT, FAILED }

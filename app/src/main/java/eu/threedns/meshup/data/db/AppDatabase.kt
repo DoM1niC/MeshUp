@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 25
+const val DB_VERSION = 26
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -230,6 +230,16 @@ val MIGRATION_NET_CHAT_STATE = Migration(24, 25) { connection ->
     connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netFavorite` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 25 → 26: Netz-Gruppen – seit wann ein Mitglied zählt (group_members.joinedAt), damit die Haken einer eigenen Nachricht
+ * wie bei WhatsApp erst blau werden, wenn alle gelesen haben, die beim Senden schon dabei waren. Nur eine neue Spalte
+ * (NetMemberJoinedMigrationTest vergleicht mit den Schema-Dateien); in sich geschlossen, damit sie sich beim
+ * Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_NET_MEMBER_JOINED = Migration(25, 26) { connection ->
+    connection.execSQL("ALTER TABLE `group_members` ADD COLUMN `joinedAt` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -302,7 +312,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
                     MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
-                    MIGRATION_NET_CHAT_STATE,
+                    MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED,
                 )
                 .build()
     }
