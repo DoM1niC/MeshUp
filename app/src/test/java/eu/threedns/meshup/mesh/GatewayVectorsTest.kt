@@ -27,8 +27,10 @@ import eu.threedns.meshup.mesh.protocol.NetLoginFlow
 import eu.threedns.meshup.mesh.protocol.NetMember
 import eu.threedns.meshup.mesh.protocol.NetNetwork
 import eu.threedns.meshup.mesh.protocol.NetNotice
+import eu.threedns.meshup.mesh.protocol.NetPresence
 import eu.threedns.meshup.mesh.protocol.NetSignal
 import eu.threedns.meshup.mesh.protocol.NetUserLocal
+import eu.threedns.meshup.mesh.protocol.NetWatch
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.mesh.protocol.PollInfo
 import eu.threedns.meshup.mesh.protocol.PresenceSignal
@@ -391,6 +393,16 @@ class GatewayVectorsTest {
         add(entry("typing", TypingSignal.serializer(), typing, Codec.cbor.encodeToByteArray(TypingSignal.serializer(), typing)))
         val presence = PresenceSignal(true, 1234)
         add(entry("presence", PresenceSignal.serializer(), presence, Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), presence)))
+        // Bridge-Link 1.4 (presence.v1): dieselben Werte wie die Vektoren net-presence-* der Bridge – das Gateway setzt sie
+        // Byte für Byte so um (relay/test/vectors.test.js).
+        val ghost = "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+        fun netPresence(name: String, p: NetPresence) = add(entry(name, NetPresence.serializer(), p, Codec.cbor.encodeToByteArray(NetPresence.serializer(), p)))
+        netPresence("net-presence-online", NetPresence(ghost, online = true, at = 1791090700000))
+        netPresence("net-presence-last-seen", NetPresence(ghost, lastSeen = 1791090720000, at = 1791090725000))
+        netPresence("net-presence-hidden", NetPresence(ghost, at = 1791090730000))
+        fun netWatch(name: String, w: NetWatch) = add(entry(name, NetWatch.serializer(), w, Codec.cbor.encodeToByteArray(NetWatch.serializer(), w)))
+        netWatch("net-watch-on", NetWatch("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", watching = true))
+        netWatch("net-watch-off", NetWatch("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", watching = false))
     }
 
     // ---------------------------------------------------------------- Gerätelisten und XEdDSA

@@ -449,6 +449,16 @@ function netError(e) {
   return e ? { code: e.code || 'internal', message: e.message ?? null, retryable: !!e.retryable } : null;
 }
 
+/**
+ * net.presence der Bridge (Bridge-Link 1.4) → Felder von NetPresence (Frame NET_PRESENCE); null = unbrauchbar. Online heißt
+ * „gerade online“ – ein lastSeen der Bridge zählt dann nicht. Ohne at gilt die Zeit des Gateways.
+ */
+function netPresence(b, now) {
+  if (typeof b?.ghostId !== 'string' || !b.ghostId) return null;
+  const online = !!b.online;
+  return { ghostId: b.ghostId, online, lastSeen: online ? 0 : Math.max(0, Number(b.lastSeen) || 0), at: Number(b.at) || now };
+}
+
 function netLoginStep(l) {
   return {
     $type: 'net-login',
@@ -468,6 +478,7 @@ function netLoginStep(l) {
 }
 
 module.exports = {
+  netPresence,
   STORY_KIND,
   STORY_TTL_MS,
   storyPayload,

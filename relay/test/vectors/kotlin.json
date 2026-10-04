@@ -3902,6 +3902,48 @@
                 "active": true,
                 "lastActiveAgoMs": 1234
             }
+        },
+        {
+            "name": "net-presence-online",
+            "hex": "bf6767686f7374496478334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964666f6e6c696e65f56261741b000001a105532ee0ff",
+            "json": {
+                "ghostId": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+                "online": true,
+                "at": 1791090700000
+            }
+        },
+        {
+            "name": "net-presence-last-seen",
+            "hex": "bf6767686f7374496478334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964686c6173745365656e1b000001a105537d006261741b000001a105539088ff",
+            "json": {
+                "ghostId": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+                "lastSeen": 1791090720000,
+                "at": 1791090725000
+            }
+        },
+        {
+            "name": "net-presence-hidden",
+            "hex": "bf6767686f7374496478334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c69646261741b000001a10553a410ff",
+            "json": {
+                "ghostId": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+                "at": 1791090730000
+            }
+        },
+        {
+            "name": "net-watch-on",
+            "hex": "bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964687761746368696e67f5ff",
+            "json": {
+                "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+                "watching": true
+            }
+        },
+        {
+            "name": "net-watch-off",
+            "hex": "bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964687761746368696e67f4ff",
+            "json": {
+                "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+                "watching": false
+            }
         }
     ],
     "deviceLists": [

@@ -78,6 +78,18 @@ object FrameType {
      * Bridge und den Geräten ihres Besitzers. Ältere Versionen ignorieren den Typ.
      */
     const val NET_SIGNAL = 0x32
+
+    /**
+     * Netze über eine Bridge: Online-Status eines Kontakts ([eu.threedns.meshup.mesh.protocol.NetPresence], CBOR) – nur von
+     * der Bridge an die Geräte ihres Besitzers (Bridge-Link 1.4). Ältere Versionen ignorieren den Typ.
+     */
+    const val NET_PRESENCE = 0x33
+
+    /**
+     * Netze über eine Bridge: „jemand schaut in diesen Netz-Chat“ ([eu.threedns.meshup.mesh.protocol.NetWatch], CBOR) – nur
+     * von den Geräten an die Bridge. Ältere Gateways ignorieren den Typ.
+     */
+    const val NET_WATCH = 0x34
     const val CALL_SIGNAL = 0x40
     const val CALL_AUDIO = 0x41
     const val CALL_VIDEO = 0x42

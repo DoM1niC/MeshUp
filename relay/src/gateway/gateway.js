@@ -28,6 +28,10 @@
  *  - **Status** (P6): Status der Kontakte als Payload.Story im Status-Chat – still (Status wecken nicht, sie kommen beim
  *    nächsten Kontakt mit) und mit der Restlaufzeit des Status als Lebensdauer des Umschlags; eigene Status gehen als
  *    NetSend mit Payload.Story an die Bridge (Foto bzw. Video vorher hochgeladen wie bei Nachrichten).
+ *  - **Online-Status** (Bridge-Link 1.4, presence.v1): Geräte melden mit Frame NET_WATCH, dass gerade jemand in einen
+ *    Netz-Chat schaut (alle 30 s wiederholt); über alle Geräte zusammengefasst geht daraus net.cmd presence an die Bridge.
+ *    Ihr net.presence geht als Frame NET_PRESENCE nur an verbundene Geräte – flüchtig wie das Tippen: weckt nie, nichts
+ *    wird für schlafende Geräte aufgehoben.
  */
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -85,6 +89,13 @@ const SENT_MEDIA_TTL_MS = 3 * 24 * 3600 * 1000;
 const UNKNOWN_SIZE_MAX = 64 * 1024 * 1024;
 /** So viele Umfragen merkt sich das Gateway (Options-IDs für Stimmen, P7). */
 const MAX_POLLS = 5000;
+/** „Schaut hin“ (NET_WATCH) eines Geräts gilt so lange ohne Wiederholung (das Gerät wiederholt alle 30 s). */
+const WATCH_TTL_MS = 75 * 1000;
+/** So oft geht net.cmd presence für einen Chat erneut an die Bridge, solange jemand hinschaut. */
+const WATCH_REFRESH_MS = 30 * 1000;
+/** Den zuletzt gemeldeten Online-Status eines Kontakts so lange für ein Gerät, das den Chat neu öffnet. */
+const PRESENCE_CACHE_MS = 10 * 60 * 1000;
+const MAX_PRESENCE_CACHE = 2000;
 
 const newId = () => crypto.randomUUID();
 
@@ -195,6 +206,11 @@ class Gateway {
     this.handed = new Map();
     /** Gerät → {n, at}: Weckrufe für übergebene, unquittierte Umschläge seit der letzten Quittung ([REWAKE_MS]). */
     this.rewakes = new Map();
+    /** Online-Status (presence.v1): Chat → (Gerät → gilt bis), wer gerade hinschaut; nur im Speicher. */
+    this.watching = new Map();
+    this.watchTimer = null;
+    /** Ghost → zuletzt gemeldeter Online-Status (für Geräte, die einen schon beobachteten Chat öffnen); nur im Speicher. */
+    this.presence = new Map();
   }
 
   /**
@@ -227,6 +243,8 @@ class Gateway {
     clearInterval(this.sweeper);
     clearInterval(this.mediaTicker);
     clearTimeout(this.sync.timer);
+    clearInterval(this.watchTimer);
+    this.watchTimer = null;
     this.media.flush();
     this.peers.stop();
     this.bridge?.stop();
@@ -465,6 +483,7 @@ class Gateway {
 
   onSessionClosed(s) {
     this.media.onSessionClosed(s.key);
+    this.dropWatches(s.key);
     // Wartet noch etwas Weckendes, gleich wecken (das Gerät schläft vermutlich ein) – Übergebenes nur nach REWAKE_MS.
     if (this.owner.isOwnerDevice(s.key)) this.wake(s.key, s.since);
   }
@@ -538,6 +557,17 @@ class Gateway {
         } catch {
           // kaputt: überlesen
         }
+        break;
+      }
+      case FrameType.NET_WATCH: {
+        if (!this.owner.isOwnerDevice(s.key)) break;
+        let w;
+        try {
+          w = payload.decodeClass('NetWatch', body);
+        } catch {
+          break; // kaputt: überlesen
+        }
+        this.onWatch(s.key, w.chatId, w.watching);
         break;
       }
       default:
@@ -1057,6 +1087,8 @@ class Gateway {
       st.outbox[txn].inFlight = false;
       this.trySend(txn);
     }
+    // Schaut gerade jemand hin, erfährt es auch eine neu gestartete Bridge gleich.
+    for (const chatId of this.watching.keys()) this.presenceToBridge(chatId, true);
     this.compat.onBridgeState(true);
   }
 
@@ -1362,7 +1394,104 @@ class Gateway {
     } else if (msg.t === 'net.typing') {
       const body = payload.encodeClass('NetSignal', { chatId: b.chatId, typing: !!b.typing, user: b.user ?? null, recording: !!b.recording, timeoutMs: b.timeoutMs || 0 });
       for (const d of connected) this.peers.send(d, FrameType.NET_SIGNAL, body);
+    } else if (msg.t === 'net.presence') {
+      const p = translate.netPresence(b, this.now());
+      if (!p) return;
+      this.rememberPresence(p);
+      // Nur an verbundene Geräte: Der Online-Status weckt nie und wird für schlafende Geräte nicht aufgehoben.
+      const body = payload.encodeClass('NetPresence', p);
+      for (const d of connected) this.peers.send(d, FrameType.NET_PRESENCE, body);
     }
+  }
+
+  // ---------------------------------------------------------------- Online-Status (Bridge-Link 1.4, presence.v1)
+
+  /**
+   * NET_WATCH eines Geräts: In diesem Netz-Chat schaut gerade jemand hin (App im Vordergrund mit offenem Chat bzw.
+   * Computer-Fenster fokussiert; alle 30 s wiederholt) bzw. nicht mehr. Über alle Geräte zusammengefasst wird daraus
+   * net.cmd presence: active beim ersten Gerät und alle WATCH_REFRESH_MS, solange eins hinschaut; false beim letzten.
+   */
+  onWatch(device, chatId, watching) {
+    const chat = typeof chatId === 'string' ? this.state.data.chats[chatId] : null;
+    if (!chat) return;
+    let devices = this.watching.get(chatId);
+    if (watching) {
+      const first = !devices || devices.size === 0;
+      const fresh = !devices?.has(device);
+      if (!devices) this.watching.set(chatId, (devices = new Map()));
+      devices.set(device, this.now() + WATCH_TTL_MS);
+      if (first) this.presenceToBridge(chatId, true);
+      // Schaut schon ein anderes Gerät hin, schickt die Bridge den bekannten Stand nicht noch einmal – das Gateway schon.
+      else if (fresh) this.sendCachedPresence(device, chat);
+      this.scheduleWatchRefresh();
+    } else if (devices?.delete(device) && devices.size === 0) {
+      this.watching.delete(chatId);
+      this.presenceToBridge(chatId, false);
+    }
+  }
+
+  /** Verbindung zu einem Gerät weg: Es schaut nirgends mehr hin. */
+  dropWatches(device) {
+    for (const [chatId, devices] of this.watching) {
+      if (devices.delete(device) && devices.size === 0) {
+        this.watching.delete(chatId);
+        this.presenceToBridge(chatId, false);
+      }
+    }
+  }
+
+  scheduleWatchRefresh() {
+    if (this.watchTimer) return;
+    this.watchTimer = setInterval(() => this.refreshWatches(), WATCH_REFRESH_MS);
+    this.watchTimer.unref?.();
+  }
+
+  /** Abgelaufenes Hinschauen beenden, den Rest bei der Bridge auffrischen. */
+  refreshWatches() {
+    const now = this.now();
+    for (const [chatId, devices] of this.watching) {
+      for (const [d, until] of devices) if (until <= now || !this.peers.hasSession(d)) devices.delete(d);
+      if (devices.size === 0) {
+        this.watching.delete(chatId);
+        this.presenceToBridge(chatId, false);
+      } else {
+        this.presenceToBridge(chatId, true);
+      }
+    }
+    if (this.watching.size === 0 && this.watchTimer) {
+      clearInterval(this.watchTimer);
+      this.watchTimer = null;
+    }
+  }
+
+  /** net.cmd presence – nur an eine Bridge, die presence.v1 kann. */
+  presenceToBridge(chatId, active) {
+    if (!this.bridge?.has('presence.v1')) return;
+    this.bridge.request('net.cmd', { cmd: 'presence', args: { chatId, active } }).then(
+      () => {
+        this.presenceError = null;
+      },
+      (err) => {
+        // Einmal je Fehlerart melden, nicht alle 30 s.
+        if (this.presenceError === err.code) return;
+        this.presenceError = err.code;
+        this.log(`Bridge: Online-Status (${active ? 'an' : 'aus'}) fehlgeschlagen: ${err.message}`);
+      },
+    );
+  }
+
+  rememberPresence(p) {
+    this.presence.delete(p.ghostId);
+    this.presence.set(p.ghostId, { ...p, receivedAt: this.now() });
+    if (this.presence.size > MAX_PRESENCE_CACHE) this.presence.delete(this.presence.keys().next().value);
+  }
+
+  /** Den zuletzt gemeldeten Online-Status des Gegenübers eines Einzelchats an ein Gerät (falls frisch genug). */
+  sendCachedPresence(device, chat) {
+    const p = chat?.dmWith ? this.presence.get(chat.dmWith) : null;
+    if (!p || this.now() - p.receivedAt > PRESENCE_CACHE_MS) return;
+    const { receivedAt, ...body } = p;
+    this.peers.send(device, FrameType.NET_PRESENCE, payload.encodeClass('NetPresence', body));
   }
 
   // ---------------------------------------------------------------- Aufräumen, Zustand
@@ -1411,6 +1540,7 @@ class Gateway {
       compat: this.compat.enabled,
       media: this.media.stats(),
       pairing: this.pairing.active,
+      watching: this.watching.size,
       peers: this.peers.stats(),
       wake: this.waker.counts,
     };

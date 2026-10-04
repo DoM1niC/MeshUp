@@ -102,6 +102,9 @@ const CLASSES = {
   TypingSignal: [f('groupId', 'string', null), f('typing', 'bool'), f('recording', 'bool', false)],
   PresenceSignal: [f('active', 'bool'), f('lastActiveAgoMs', 'long', null)],
   NetSignal: [f('chatId', 'string'), f('typing', 'bool'), f('user', 'string', null), f('recording', 'bool', false), f('timeoutMs', 'long', 0)],
+  // Bridge-Link 1.4 (presence.v1): Online-Status (Frame NET_PRESENCE) und „schaut hin“ (Frame NET_WATCH).
+  NetPresence: [f('ghostId', 'string'), f('online', 'bool', false), f('lastSeen', 'long', 0), f('at', 'long', 0)],
+  NetWatch: [f('chatId', 'string'), f('watching', 'bool')],
 };
 
 /** Payload-Typen, die das Gateway kennt (Typname → Felder). Andere wirft decodePayload als UnknownPayload. */

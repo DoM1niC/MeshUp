@@ -21,13 +21,13 @@ const cbor = require('../mesh/cbor');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 3;
+const MINOR = 4;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
- * Live-Standort, Kontakte, Termine, Umfragen).
+ * Live-Standort, Kontakte, Termine, Umfragen); presence.v1 seit 1.4 (Online-Status: net.cmd presence, net.presence).
  */
-const FEATURES = ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1'];
+const FEATURES = ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1'];
 const MAX_FRAME = 4 * 1024 * 1024;
 const ABSOLUTE_MAX_FRAME = 16 * 1024 * 1024;
 const DURABLE = new Set(['net.state', 'net.chat', 'net.chat.gone', 'net.ghost', 'net.event', 'net.receipt', 'net.ack', 'net.backfill']);
@@ -224,7 +224,7 @@ class BridgeLink extends EventEmitter {
       this.onSnapshotItem(msg);
       return;
     }
-    this.emit('volatile', msg); // net.login, net.typing
+    this.emit('volatile', msg); // net.login, net.typing, net.presence
   }
 
   async durable(seq, msg) {
@@ -299,6 +299,11 @@ class BridgeLink extends EventEmitter {
       this.pending.set(id, { resolve, reject, timer, onChunk, idle });
       this.sendRaw({ t, id, b: body });
     });
+  }
+
+  /** Hat die verbundene Bridge das Feature im hello genannt? */
+  has(feature) {
+    return this.connected && Array.isArray(this.server?.features) && this.server.features.includes(feature);
   }
 
   /** Ohne Antwort (net.typing). */

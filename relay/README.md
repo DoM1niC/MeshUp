@@ -369,6 +369,13 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   schicken die Geräte als `NetSend` mit `Payload.Story` in den Status-Chat (Foto bzw. Video vorher hochgeladen wie bei
   Nachrichten); Antworten auf einen Status sind gewöhnliche Nachrichten mit `replyTo` = Status, „gesehen“ ist
   `NetRead` im Status-Chat (an die anderen eigenen Geräte gespiegelt).
+- **Online-Status (Bridge-Link 1.4, `presence.v1`):** Geräte melden mit Frame `NET_WATCH` (0x34, `NetWatch`), dass
+  gerade jemand in einen Netz-Chat schaut (alle 30 s wiederholt, sonst nach 75 s vergessen; endet mit der Verbindung).
+  Über alle Geräte zusammengefasst geht daraus `net.cmd presence {chatId, active}` an die Bridge – beim ersten Gerät an,
+  alle 30 s aufgefrischt, beim letzten aus; nach einer Neuverbindung der Bridge gleich wieder an. Ihr `net.presence`
+  geht als Frame `NET_PRESENCE` (0x33, `NetPresence`) **nur an verbundene Geräte**: weckt nie, nichts wird für
+  schlafende Geräte aufgehoben. Ein Gerät, das einen schon beobachteten Chat öffnet, bekommt den zuletzt gemeldeten
+  Stand (höchstens 10 min alt, nur im Speicher). Ohne `presence.v1` bei der Bridge schickt das Gateway nichts davon.
 - **Befehle** (`NetCommand`, an die Bridge durchgereicht): `contacts`, `resolve_identifier`, `create_dm`,
   `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`; selbst beantwortet: `avatar`,
   `media_request`.

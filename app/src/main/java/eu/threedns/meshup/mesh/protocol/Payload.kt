@@ -909,6 +909,30 @@ data class NetSignal(
 )
 
 /**
+ * Online-Status eines Kontakts in einem Netz – Frame NET_PRESENCE (0x33), Bridge → Geräte, nur über direkte Verbindungen
+ * (Bridge-Link 1.4, Feature presence.v1). [ghostId] = der Kontakt (Ghost-ID der Bridge); [online] = gerade online, sonst
+ * [lastSeen] = zuletzt online (ms; 0 = verborgen bzw. unbekannt); [at] = wann die Bridge es erfahren hat. Weckt nie und
+ * wird für schlafende Geräte nicht aufgehoben; ältere Versionen ignorieren den Frame-Typ.
+ */
+@Serializable
+data class NetPresence(
+    val ghostId: String,
+    val online: Boolean = false,
+    val lastSeen: Long = 0,
+    val at: Long = 0,
+)
+
+/**
+ * „Jemand schaut in diesen Netz-Chat“ – Frame NET_WATCH (0x34), Gerät → Bridge, nur über direkte Verbindungen. [watching]
+ * true wiederholt das Gerät alle 30 s, solange die App im Vordergrund den Chat bzw. seine Info zeigt (oder das Fenster
+ * des Computers mit dem Chat fokussiert ist); false, sobald nicht mehr. Das Gateway macht daraus net.cmd presence
+ * (Bridge-Link 1.4): Solange jemand hinschaut, ist man im Netz „online“ und sieht den Online-Status des Gegenübers.
+ * Ältere Gateways ignorieren den Frame-Typ.
+ */
+@Serializable
+data class NetWatch(val chatId: String, val watching: Boolean)
+
+/**
  * Logische Uhr eines Eintrags im Abgleich ([Payload.OwnGroup], [Payload.OwnBroadcast]): Name des Eintrags und Zeitpunkt
  * seiner letzten Änderung. Unbekannte Namen überliest der Empfänger.
  */

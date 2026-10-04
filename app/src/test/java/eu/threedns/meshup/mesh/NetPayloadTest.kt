@@ -119,6 +119,9 @@ class NetPayloadTest {
         assertEquals(Hello.FEATURE_NETWORKS, Hello.FEATURES and Hello.FEATURE_NETWORKS)
         assertTrue(Hello(name = "x", features = Hello.FEATURES).supports(Hello.FEATURE_NETWORKS))
         assertEquals(0x32, FrameType.NET_SIGNAL)
+        // Bridge-Link 1.4: Online-Status und „schaut hin“ – eigene Frame-Typen, die ältere Versionen überlesen.
+        assertEquals(0x33, FrameType.NET_PRESENCE)
+        assertEquals(0x34, FrameType.NET_WATCH)
     }
 
     @Test

@@ -135,13 +135,38 @@ test('Unbekannte Payload-Typen werfen UnknownPayload, unbekannte Felder werden �
 
 test('Hello, Linkprofil und Signal-Frames wie kotlinx', () => {
   const classOf = (name) =>
-    name.startsWith('hello') ? 'Hello' : name.startsWith('link-profile') ? 'LinkProfile' : { 'net-signal': 'NetSignal', typing: 'TypingSignal', presence: 'PresenceSignal' }[name];
+    name.startsWith('hello')
+      ? 'Hello'
+      : name.startsWith('link-profile')
+        ? 'LinkProfile'
+        : name.startsWith('net-presence')
+          ? 'NetPresence'
+          : name.startsWith('net-watch')
+            ? 'NetWatch'
+            : { 'net-signal': 'NetSignal', typing: 'TypingSignal', presence: 'PresenceSignal' }[name];
   for (const v of [...K.hellos, ...K.frames]) {
     const cls = classOf(v.name);
     const obj = payload.decodeClass(cls, hex(v.hex));
     assertMatches(obj, v.json, v.name);
     assert.equal(payload.encodeClass(cls, obj).toString('hex'), v.hex, v.name);
   }
+});
+
+test('Online-Status (Bridge-Link 1.4): net.presence der Bridge wird Byte für Byte zu NetPresence wie in Payload.kt', () => {
+  const translate = require('../src/gateway/translate');
+  const fromBridge = BRIDGE.filter((v) => v.type === 'net.presence');
+  assert.equal(fromBridge.length, 3);
+  for (const v of fromBridge) {
+    const kotlin = K.frames.find((f) => f.name === v.name);
+    assert.ok(kotlin, `Kotlin-Vektor ${v.name} fehlt`);
+    const p = translate.netPresence(cbor.decode(hex(v.hex)).b, 0);
+    assert.equal(payload.encodeClass('NetPresence', p).toString('hex'), kotlin.hex, v.name);
+  }
+  // Gerät → Gateway: NET_WATCH wie NetWatch in Payload.kt.
+  const on = K.frames.find((f) => f.name === 'net-watch-on');
+  assert.deepEqual({ ...payload.decodeClass('NetWatch', hex(on.hex)) }, { chatId: '!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid', watching: true });
+  assert.equal(FrameType.NET_PRESENCE, 0x33);
+  assert.equal(FrameType.NET_WATCH, 0x34);
 });
 
 test('Gerätelisten: Prüfung wie DeviceListRules, kanonischer Body wie DeviceListCodec', () => {
