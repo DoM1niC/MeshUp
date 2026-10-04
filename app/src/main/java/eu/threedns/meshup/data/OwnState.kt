@@ -75,7 +75,8 @@ class OwnState(
     fun start() {
         scope.launch {
             runCatching {
-                dao.deleteOldPending(System.currentTimeMillis() - OwnPending.TTL_MS)
+                val now = System.currentTimeMillis()
+                dao.deleteOldPending(now - OwnPending.TTL_MS, now - OwnPending.DELETED_TTL_MS)
                 mayHavePending = dao.pendingCount() > 0
             }.onFailure { Log.w(TAG, "Abgleich-Zustand aufräumen", it) }
         }
@@ -291,7 +292,25 @@ class OwnState(
         return OwnPending.arrival(rows.map { it.kind }).also { Log.i(TAG, "Nachricht ${id.take(8)} kommt an, anderswo schon: $it") }
     }
 
-    /** Nachricht [id] ist da (als eigene von einem anderen Gerät: auch Quittungen nachholen) – ihr Abgleich-Zustand ist erledigt. */
+    /**
+     * Mehrgeräte Phase 5b: Diese Nachrichten wurden hier „für mich“ gelöscht – gemerkt (OwnPending.DELETED), damit sie weder
+     * ein verspäteter Umschlag noch der Lückenfüller eines anderen eigenen Geräts zurückbringt. Nur mit weiteren Geräten.
+     */
+    suspend fun deletedHere(ids: Collection<String>) {
+        if (!hasOthers()) return
+        ids.chunked(MAX_IDS).forEach { addPending(it, OwnPending.DELETED, System.currentTimeMillis()) }
+    }
+
+    /** Hier „für mich“ gelöscht (siehe [deletedHere]) – von [ids]. */
+    suspend fun deletedAmong(ids: Collection<String>): Set<String> {
+        if (ids.isEmpty() || !mayHavePending) return emptySet()
+        return ids.chunked(500).flatMapTo(HashSet()) { dao.withKind(it, OwnPending.DELETED) }
+    }
+
+    /**
+     * Nachricht [id] ist da (als eigene von einem anderen Gerät: auch Quittungen nachholen) – ihr Abgleich-Zustand ist erledigt.
+     * Ein „für mich gelöscht“ bleibt (Phase 5b): Wurde sie eben deshalb verworfen, soll sie auch beim nächsten Mal nicht kommen.
+     */
     suspend fun arrived(id: String, own: Boolean) {
         if (!mayHavePending) return
         val rows = dao.pending(id)
@@ -309,7 +328,7 @@ class OwnState(
             repo.refreshStatus(id)
             if (rows.any { it.kind == OwnPending.OPENED_BY }) repo.refreshOpened(id)
         }
-        dao.deletePending(id)
+        dao.deletePendingExcept(id, OwnPending.DELETED)
     }
 
     // ---------------------------------------------------------------- Von einem anderen eigenen Gerät

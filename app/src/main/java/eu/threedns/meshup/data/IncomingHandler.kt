@@ -528,6 +528,12 @@ class IncomingHandler(
     }
 
     /**
+     * Mehrgeräte Phase 5b: Abgleich-Ereignis vom eigenen Gerät [fromDevice], das der Lückenfüller direkt über die Verbindung
+     * brachte (devices.GapPeer) – verarbeitet wie ein Abgleich im Umschlag. Ob das Gerät dazugehört, prüft der Aufrufer.
+     */
+    suspend fun applyOwn(fromDevice: String, own: Payload.Own) = ownSync.onOwn(fromDevice, own)
+
+    /**
      * Ein Empfänger hat „Einmal ansehen“ geöffnet bzw. eine Sprachnachricht abgespielt. Wie bei
      * Lesebestätigungen: Wer selbst keine sendet, sieht auch keine. Haben alle „Einmal ansehen“
      * geöffnet, steht „Geöffnet“ an der Nachricht; „Abgespielt“ zeigt die Nachrichteninfo.
@@ -751,7 +757,7 @@ class IncomingHandler(
             repo.markRead(conv.id)
             // Angekommen, während der Chat hier offen ist: gelesen – auch auf den anderen eigenen Geräten.
             if (!ahead.read) ownState?.readHere(conv, listOf(stored.id))
-        } else if (!heardLive && !ahead.read && !quiet) {
+        } else if (eu.threedns.meshup.devices.GapItems.notifies(heardLive, readElsewhere = ahead.read, catchUp = quiet)) {
             notifier.notifyConversation(conv.id)
         }
         if (stored.id != m.id) android.util.Log.w(TAG, "Nachrichten-ID ${m.id} doppelt vergeben, gespeichert als ${stored.id}")

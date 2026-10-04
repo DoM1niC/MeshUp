@@ -25,6 +25,10 @@ data class OwnDeviceNote(
     val pairedSince: Long = 0,
     /** Phase 5b: Kopplung abgeschlossen (eigene Uhr); 0 = unbekannt. */
     val pairedAt: Long = 0,
+    /** Phase 5b: zuletzt eine vollständige Runde des Lückenfüllers mit diesem Gerät begonnen (eigene Uhr); 0 = nie. */
+    val gapAt: Long = 0,
+    /** Phase 5b: zuletzt eine Runde nur mit Text (über den Mesh-Node) begonnen; 0 = nie. */
+    val gapTextAt: Long = 0,
 ) {
     val displayName: String get() = customName?.takeIf { it.isNotBlank() } ?: name
 }
@@ -60,6 +64,9 @@ class OwnDeviceNotes(private val settings: SettingsRepository) {
 
     /** Phase 5b: mit diesem Gerät gekoppelt – Schnappschuss [since] (Uhr des Hauptgeräts), abgeschlossen [at] (eigene Uhr). */
     suspend fun setPaired(key: String, since: Long, at: Long) = update(key) { it.copy(pairedSince = since, pairedAt = at) }
+
+    /** Phase 5b: Runde des Lückenfüllers mit [key] begonnen – [text] = nur Text (über den Mesh-Node). */
+    suspend fun setGap(key: String, at: Long, text: Boolean) = update(key) { if (text) it.copy(gapTextAt = at) else it.copy(gapAt = at) }
 
     /** Namen vom Hauptgerät (Koppeln): ergänzen, ohne eigene Umbenennungen zu überschreiben. */
     suspend fun merge(names: Map<String, String>) {

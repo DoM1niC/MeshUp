@@ -496,6 +496,20 @@ interface MessageDao {
     )
     suspend fun missingFullMedia(previewSuffix: String): List<String>
 
+    /**
+     * Mehrgeräte Phase 5b, Lückenfüller: Nachrichten, gesendet (laut Absender) zwischen [from] und [to] – ohne Hinweise und
+     * Anrufe (schreibt jedes Gerät selbst), ohne anonyme Gruppen und Broadcast-Listen (bleiben je Gerät), ohne Abgelaufenes.
+     */
+    @Query(
+        """
+        SELECT m.id, m.conversationId, m.sentAt, m.outgoing, m.kind, m.deleted, m.editedAt, m.read, m.played, m.viewOnce, m.viewedAt, m.status
+        FROM messages m INNER JOIN conversations c ON c.id = m.conversationId
+        WHERE m.sentAt BETWEEN :from AND :to AND m.kind NOT IN (2, 4) AND c.selfKey IS NULL AND c.type IN (0, 1)
+          AND (m.expiresAt = 0 OR m.expiresAt > :now)
+        """,
+    )
+    suspend fun gapRows(from: Long, to: Long, now: Long): List<GapRow>
+
     /** Mehrgeräte (Phase 5a): Fotos und Sprachnachrichten zu [ids], wie sie hier liegen – für ein eigenes Gerät, das nachlädt. */
     @Query(
         """
@@ -698,6 +712,10 @@ interface ReactionDao {
 
     @Query("SELECT * FROM reactions WHERE messageId = :messageId AND reactorKey = :reactorKey")
     suspend fun get(messageId: String, reactorKey: String): ReactionEntity?
+
+    /** Mehrgeräte Phase 5b: alle Reaktionen auf eine Nachricht (Lückenfüller). */
+    @Query("SELECT * FROM reactions WHERE messageId = :messageId")
+    suspend fun forMessage(messageId: String): List<ReactionEntity>
 
     @Query("DELETE FROM reactions WHERE messageId = :messageId AND reactorKey = :reactorKey")
     suspend fun delete(messageId: String, reactorKey: String)
@@ -1413,6 +1431,10 @@ interface OwnStateDao {
     @Query("SELECT * FROM own_clocks WHERE substr(item, 1, length(:prefix)) = :prefix")
     suspend fun clocksWithPrefix(prefix: String): List<OwnClockEntity>
 
+    /** Phase 5b: alle Uhren (Lückenfüller vergleicht sie mit einem anderen eigenen Gerät). */
+    @Query("SELECT * FROM own_clocks")
+    suspend fun allClocks(): List<OwnClockEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun setClocks(clocks: List<OwnClockEntity>)
 
@@ -1425,8 +1447,17 @@ interface OwnStateDao {
     @Query("DELETE FROM own_pending WHERE messageId = :messageId")
     suspend fun deletePending(messageId: String)
 
-    @Query("DELETE FROM own_pending WHERE createdAt < :before")
-    suspend fun deleteOldPending(before: Long)
+    /** Phase 5b: erledigt bis auf [keep] („für mich gelöscht“ bleibt als Merkzeichen). */
+    @Query("DELETE FROM own_pending WHERE messageId = :messageId AND kind != :keep")
+    suspend fun deletePendingExcept(messageId: String, keep: Int)
+
+    /** Verfallenes: nach [before], „für mich gelöscht“ (kind 3) erst nach [beforeDeleted] (Phase 5b, Lückenfüller). */
+    @Query("DELETE FROM own_pending WHERE (kind != 3 AND createdAt < :before) OR (kind = 3 AND createdAt < :beforeDeleted)")
+    suspend fun deleteOldPending(before: Long, beforeDeleted: Long)
+
+    /** Phase 5b: welche von [ids] einen Abgleich-Zustand [kind] haben. */
+    @Query("SELECT DISTINCT messageId FROM own_pending WHERE messageId IN (:ids) AND kind = :kind")
+    suspend fun withKind(ids: List<String>, kind: Int): List<String>
 
     @Query("SELECT COUNT(*) FROM own_pending")
     suspend fun pendingCount(): Int

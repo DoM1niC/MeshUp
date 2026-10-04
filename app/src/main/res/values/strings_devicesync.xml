@@ -9,4 +9,6 @@
     <string name="device_sync_gaps">Catching up with your devices</string>
     <string name="device_sync_progress">%1$d %%</string>
     <string name="device_sync_keep">Keeps running in the background</string>
+    <string name="devices_gap_sync">Catch up now</string>
+    <string name="devices_gap_started">Catching up with %1$s – whatever is missing arrives quietly.</string>
 </resources>

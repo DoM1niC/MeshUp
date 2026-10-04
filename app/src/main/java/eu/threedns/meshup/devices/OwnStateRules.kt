@@ -195,6 +195,12 @@ object OwnPending {
     /** So lange wie ein Umschlag unterwegs sein kann. */
     const val TTL_MS = 14 * 24 * 3600_000L
 
+    /**
+     * Phase 5b: „für mich gelöscht“ ([DELETED]) bleibt länger – so lange, wie der Lückenfüller zurückschaut (GapRules), damit
+     * er Gelöschtes nicht von einem anderen eigenen Gerät zurückbringt.
+     */
+    const val DELETED_TTL_MS = 100 * 24 * 3600_000L
+
     /** Was mit einer ankommenden Nachricht geschieht: verwerfen, schon gelesen, schon geöffnet bzw. abgespielt. */
     data class Arrival(val drop: Boolean, val read: Boolean, val opened: Boolean) {
         val any get() = drop || read || opened

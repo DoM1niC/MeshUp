@@ -1814,16 +1814,16 @@ class ChatRepository(
 
     /**
      * Nachrichten nur hier löschen. [sync] = auch auf den eigenen anderen Geräten (Mehrgeräte: „Löschen“ wird
-     * abgeglichen); abgelaufene selbstlöschende Nachrichten verschwinden auf jedem Gerät von selbst.
+     * abgeglichen); abgelaufene selbstlöschende Nachrichten verschwinden auf jedem Gerät von selbst. [remember] = Mehrgeräte
+     * Phase 5b: gelöscht merken, damit der Lückenfüller sie nicht von einem anderen eigenen Gerät zurückbringt.
      */
-    suspend fun deleteForMe(ids: List<String>, sync: Boolean = true) {
+    suspend fun deleteForMe(ids: List<String>, sync: Boolean = true, remember: Boolean = sync) {
         ids.forEach { unsent.remove(it) }
         val list = messages.getMany(ids)
-        if (sync) {
-            // Hinweise und Anrufeinträge gibt es nur hier.
-            val shared = list.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
-            if (shared.isNotEmpty()) outbox.announce(outbox.syncOwn(null, Payload.DeleteForMe(shared)))
-        }
+        // Hinweise und Anrufeinträge gibt es nur hier.
+        val shared = list.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
+        if (sync && shared.isNotEmpty()) outbox.announce(outbox.syncOwn(null, Payload.DeleteForMe(shared)))
+        if (remember && shared.isNotEmpty()) ownState?.deletedHere(shared)
         reactions.deleteForMessages(ids)
         polls.deleteVotesForMessages(ids)
         polls.deleteForMessages(ids)

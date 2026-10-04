@@ -237,6 +237,12 @@ class AppContainer(val app: Application) {
     val pairing = eu.threedns.meshup.devices.PairingManager(this)
 
     /**
+     * Mehrgeräte Phase 5b: Lückenfüller – bei jeder Verbindung zu einem anderen eigenen Gerät vergleichen beide je Chat und Tag,
+     * was fehlt, und holen es nach (direkt vollständig, über den Mesh-Node nur Text), dazu Kontakte, Chats und Einstellungen.
+     */
+    val gaps = eu.threedns.meshup.devices.GapManager(this) { device, own -> incoming.applyOwn(device, own) }.also { engine.gaps = it }
+
+    /**
      * Mehrgeräte Phase 8: Hauptgerät übertragen, übernehmen (aus dem Backup) und ersetzt werden – samt Rollenwechsel beim
      * ersten Start danach.
      */

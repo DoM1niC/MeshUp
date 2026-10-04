@@ -9,4 +9,6 @@
     <string name="device_sync_gaps">Abgleich mit deinen Geräten</string>
     <string name="device_sync_progress">%1$d %%</string>
     <string name="device_sync_keep">Läuft auch im Hintergrund weiter</string>
+    <string name="devices_gap_sync">Fehlendes jetzt abgleichen</string>
+    <string name="devices_gap_started">Abgleich mit %1$s läuft – was fehlt, kommt still nach.</string>
 </resources>

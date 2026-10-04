@@ -144,7 +144,7 @@ class OwnSync(
             is Payload.Message -> mirrorMessage(fromDevice, chat, inner, relayed, self, broadcast)
             is Payload.Edit -> mirrorEdit(inner)
             is Payload.Delete -> mirrorDelete(inner)
-            is Payload.DeleteForMe -> repo.deleteForMe(inner.ids.take(MAX_IDS), sync = false)
+            is Payload.DeleteForMe -> repo.deleteForMe(inner.ids.take(MAX_IDS), sync = false, remember = true)
             is Payload.Reaction -> mirrorReaction(chat, inner, self)
             is Payload.Vote -> mirrorVote(inner, self)
             is Payload.PollClose -> mirrorPollClose(inner)

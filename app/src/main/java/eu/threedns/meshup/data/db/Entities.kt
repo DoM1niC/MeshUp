@@ -409,6 +409,22 @@ data class FileEntity(
 /** Foto oder Sprachnachricht einer Nachricht (Mehrgeräte: nachladen in voller Größe). */
 data class MessageMedia(val id: String, val kind: Int, val mediaPath: String?)
 
+/** Mehrgeräte Phase 5b: eine Nachricht für den Lückenfüller – Chat, gesendet laut Absender und was ihren Zustand ausmacht. */
+data class GapRow(
+    val id: String,
+    val conversationId: String,
+    val sentAt: Long,
+    val outgoing: Boolean,
+    val kind: Int,
+    val deleted: Boolean,
+    val editedAt: Long,
+    val read: Boolean,
+    val played: Boolean,
+    val viewOnce: Boolean,
+    val viewedAt: Long,
+    val status: Int,
+)
+
 /** Fortschritt ohne die großen Felder — für Listen. */
 data class FileStatus(
     val fileId: String,

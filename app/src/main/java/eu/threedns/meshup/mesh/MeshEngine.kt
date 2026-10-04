@@ -170,6 +170,12 @@ interface PseudonymHandler {
     fun onPseudonymFrame(peerKey: String, kind: TransportKind, body: ByteArray)
 }
 
+/** Mehrgeräte Phase 5b: Lückenfüller zwischen den eigenen Geräten (FrameType.GAP, siehe devices.GapPeer). */
+interface GapFrameHandler {
+    /** Ein Frame des Lückenfüllers von [peerKey]; kommt im Netzwerk-Thread und darf nicht blockieren. */
+    fun onGapFrame(peerKey: String, body: ByteArray)
+}
+
 /**
  * Wirft [MeshCallbacks.onEnvelopeOpened], wenn ein Umschlag jetzt nicht angenommen wird (Mehrgeräte Phase 5b: ein Gerät,
  * das gerade mit einem Konto verknüpft wird). Er bleibt dann ohne Quittung unterwegs und kommt später erneut.
@@ -291,6 +297,9 @@ class MeshEngine(
 
     @Volatile
     var pseudonyms: PseudonymHandler? = null
+
+    @Volatile
+    var gaps: GapFrameHandler? = null
     private var housekeeping: Job? = null
 
     @Volatile
@@ -879,6 +888,7 @@ class MeshEngine(
             FrameType.DEVICES_REQUEST, FrameType.DEVICES -> devices?.onDevicesFrame(s.key, frame.type, frame.body)
             FrameType.PAIR, FrameType.PAIR_DATA -> pairing?.onPairFrame(s.key, frame.type, frame.body)
             FrameType.PSEUDONYM -> pseudonyms?.onPseudonymFrame(s.key, s.kind, frame.body)
+            FrameType.GAP -> gaps?.onGapFrame(s.key, frame.body)
             FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
                 files?.onFileFrame(s.key, frame.type, frame.body)
             else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
@@ -1159,6 +1169,17 @@ class MeshEngine(
 
     /** Mehrgeräte Phase 7: Gibt es zu [peerKey] eine Verbindung in der Nähe (nicht über einen Mesh-Node)? */
     fun hasNearbyLink(peerKey: String): Boolean = sessions.values.any { it.usable && it.key == peerKey && it.kind.nearby }
+
+    /**
+     * Frame des Lückenfüllers an die beste brauchbare Verbindung zu [peerKey]; der Inhalt entsteht erst beim Senden
+     * ([supplier], null = nichts senden) – so hält die Warteschlange auch bei vielen Nachrichten nur kleine Einträge.
+     * [onSent] = ist auf der Leitung.
+     */
+    fun sendGapFrame(peerKey: String, supplier: suspend () -> ByteArray?, onSent: (suspend () -> Unit)? = null): Boolean {
+        val s = bestSession(peerKey)?.takeIf { it.usable } ?: return false
+        s.sendLazy(FrameType.GAP, supplier, onSent)
+        return true
+    }
 
     fun sendFileFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
         val s = bestSession(peerKey) ?: return false

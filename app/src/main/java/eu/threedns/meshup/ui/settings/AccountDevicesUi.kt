@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TabletAndroid
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -194,6 +195,13 @@ fun AccountDevicesSection(snackbar: SnackbarHostState) {
             onMakePrimary = {
                 details = null
                 makePrimary = d.key
+            },
+            // Phase 5b: mit einem verbundenen eigenen Gerät gleich abgleichen, was fehlt (sonst bei jeder Verbindung, höchstens alle paar Stunden).
+            canCatchUp = !self && !d.desktop && d.key in connected && settings.multiDevicePreview,
+            onCatchUp = {
+                details = null
+                val label = d.key
+                if (container.gaps.syncNow(d.key)) scope.launch { snackbar.showSnackbar(Strings.get(R.string.devices_gap_started, notes[label]?.displayName?.ifBlank { null } ?: label.take(8).uppercase())) }
             },
             onRename = { rename = d.key },
             onRemove = { remove = d.key },
@@ -376,6 +384,8 @@ private fun OwnDeviceSheet(
     canLeave: Boolean,
     canMakePrimary: Boolean,
     onMakePrimary: () -> Unit,
+    canCatchUp: Boolean,
+    onCatchUp: () -> Unit,
     onRename: () -> Unit,
     onRemove: () -> Unit,
     onLeave: () -> Unit,
@@ -439,6 +449,14 @@ private fun OwnDeviceSheet(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(if (canLeave) R.string.devices_leave else R.string.devices_remove))
                     }
+                }
+            }
+            if (canCatchUp) {
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onCatchUp, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.devices_gap_sync))
                 }
             }
             if (canMakePrimary) {

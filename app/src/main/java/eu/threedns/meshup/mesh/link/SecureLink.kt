@@ -64,6 +64,12 @@ object FrameType {
      * Ältere Versionen ignorieren den Typ.
      */
     const val PSEUDONYM = 0x26
+
+    /**
+     * Mehrgeräte Phase 5b: Lückenfüller zwischen den eigenen Geräten – eine [eu.threedns.meshup.devices.GapMessage] (CBOR).
+     * Nur von Geräten der eigenen Liste angenommen; ältere Versionen ignorieren den Typ.
+     */
+    const val GAP = 0x27
     const val TYPING = 0x30
     const val PRESENCE = 0x31
     const val CALL_SIGNAL = 0x40
