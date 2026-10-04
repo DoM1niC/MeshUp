@@ -70,7 +70,8 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   (`inner` = der gewohnte Payload). Zeitfenster für Bearbeiten und Löschen kommen aus den Fähigkeiten
   des Chats (`NetChat.caps`, bei WhatsApp 15 Minuten bzw. 48 Stunden; fehlen sie im Raumzustand, fragt die
   Bridge den Netz-Client); ohne Angabe gilt, was MeshUp selbst kann. Fotos, Videos, Dateien und
-  Sprachnachrichten siehe [Medien](#medien); Umfragen, Kontakte, Termine und Standort folgen später.
+  Sprachnachrichten siehe [Medien](#medien); Standort, Kontakte, Termine und Umfragen siehe
+  [Standort, Karten, Umfragen](#standort-karten-umfragen).
 - **Haken:** ✓ = `NetAck` der Bridge, ✓✓ = `deliveredTo` (beim Gegenüber angekommen), blau =
   `NetReceipt` (gelesen; wie bei MeshUp nur mit eigenen Lesebestätigungen). Die Nachricht trägt
   danach die Ereignis-ID der Bridge, die ursprüngliche Kennung bleibt in `netTxn`. Lehnt die Bridge
@@ -109,6 +110,34 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
 - **Senden:** wie in MeshUp-Chats vorbereitet (Qualität aus dem Sendedialog, Videos umkodiert, lange
   Sprachnachrichten als Datei) und als `NetSend` mit dem gewohnten `Message`-Payload; Datei-Angebote holt sich das
   Gateway mit dem Datei-Protokoll von diesem Gerät. „Einmal ansehen“ gibt es in Netz-Chats nicht.
+
+## Standort, Karten, Umfragen
+
+Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sieht aus wie in MeshUp-Chats.
+
+- **Standort:** als Standortblase mit OSM-Karte (`Message.location`), mit Name und Anschrift, wenn das Netz sie
+  mitschickt (`LocationInfo.name`, `address`); sie stehen im Text der Nachricht und unter der Karte. Vorher kam ein
+  WhatsApp-Standort als Textblase „📍 Standort: …“ an – das Gateway schrieb seine Beschreibung in den Text, und die
+  App zeigte bei Text eine Textblase. Senden: „Standort“ im Anhänge-Blatt, nur der aktuelle Standort.
+- **Live-Standort:** Ein verknüpftes Gerät (wie die Bridge oder WhatsApp Web) bekommt nur die Startnachricht mit
+  Position und Beschriftung; die laufenden Positionen schickt das Handy nur an Handys. Die App zeigt deshalb die
+  Startposition als „Live-Standort (in WhatsApp)“ mit dem Hinweis, dass nur WhatsApp auf dem Handy den aktuellen
+  Ort zeigt (`LocationInfo.liveInNetwork`, in der Datenbank `liveUntil = -1`, nie „läuft“). Einen eigenen
+  Live-Standort nimmt WhatsApp von verknüpften Geräten nicht an: „Live-Standort teilen“ ist in Netz-Chats gesperrt,
+  mit Hinweis; das Gateway lehnt ihn auch selbst ab (`unsupported`).
+- **Kontakte (vCard):** als Visitenkarte (eine oder mehrere, `Message.vcard`); senden aus dem Anhänge-Blatt wie in
+  MeshUp-Chats – bei WhatsApp als Kontakt bzw. Kontaktliste direkt über whatsmeow, weil mautrix-whatsapp vCards nur
+  empfangen kann.
+- **Termine:** WhatsApp-Events kommen als Terminkarte (`Message.ics`, ein VEVENT mit Name, Beginn, Ende, Ort,
+  Beschreibung, abgesagte mit ❌). Senden: als echter WhatsApp-Termin (Name, Beschreibung, Ort, Beginn, Ende), bei
+  `link.calendar_send: file` bzw. wenn das scheitert als .ics-Datei mit lesbarer Zeile (Titel, Tag, Uhrzeit, Ort).
+- **Umfragen:** als MeshUp-Umfrage mit Stimmen und Live-Ergebnis; abstimmen und eigene Umfragen erstellen gehen über
+  die Bridge (höchstens 12 Antworten à 100 Zeichen). Laufzeit und Beenden kennt WhatsApp nicht – in Netz-Chats
+  ausgeblendet. Stimmen tragen im Netz die IDs der Antworten (bei WhatsApp der SHA-256 des Textes); das Gateway
+  merkt sich die IDs je Umfrage und übersetzt in den Index der Antwort (`Payload.Vote`) und zurück.
+- Kontakte und Termine bietet das Anhänge-Blatt nur an, wenn die Bridge `rich.v1` meldet (`NetHello.features`);
+  Standort und Umfragen nach den Fähigkeiten des Chats (`location_message`, `poll`). Sticker senden gibt es nicht
+  (MeshUp hat keine Sticker-Auswahl).
 
 ## Verlauf
 
@@ -192,10 +221,12 @@ Schreiben laufen über dieselben Anfragen wie bei anderen Chats. Stufe 11: Medie
 anzeigen bzw. abspielen (über das Handy, dieselben Anfragen wie sonst; mit älterer App gesperrt), Chatinfo mit
 Profilbild, Telefonnummer, Info-Text, Unternehmen und „zuletzt online“. Stufe 12: Status aus dem Netz im
 Status-Bereich (Plakette, kein Herz, Antwort wie in der App), eigene mit „auch bei WhatsApp“, Betrachter aus dem Netz mit
-Plakette und der Schalter „Auch als WhatsApp-Status“ im Text- und im Foto-Dialog (`storyPost` mit `alsoNet`).
+Plakette und der Schalter „Auch als WhatsApp-Status“ im Text- und im Foto-Dialog (`storyPost` mit `alsoNet`); Standort
+mit Name und Anschrift bzw. als „Live-Standort (in WhatsApp)“, Umfragen erstellen (ohne Laufzeit) und abstimmen, Kontakte
+und Termine als Karten.
 
 ## Was noch fehlt
 
-Umfragen, Standort, Kontakte und Termine senden, Communities,
-Gruppenverwaltung, Kontakte zusammenführen, Sticker senden (P7), Optionen der Bridge und QR-Login am Computer
-(P8).
+Communities, Gruppenverwaltung, Kontakte zusammenführen, Sticker senden (P7), Optionen der Bridge und QR-Login am
+Computer (P8). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
+(WhatsApp schickt sie nicht an verknüpfte Geräte), Umfragen mit Laufzeit.
