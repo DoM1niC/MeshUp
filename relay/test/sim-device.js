@@ -38,6 +38,8 @@ class SimDevice extends EventEmitter {
     this.pending = new Map(); // eigene Umschlag-ID → Bytes, bis zur Quittung (wie die App: neu bei jeder Verbindung)
     this.received = new Set();
     this.relay = null;
+    /** false: Umschläge annehmen, aber nicht quittieren (wie eine App, deren Verarbeitung scheitert). */
+    this.acking = true;
   }
 
   get secondary() {
@@ -141,7 +143,7 @@ class SimDevice extends EventEmitter {
     if (env.tag.toString('hex') !== this.tag) return;
     const opened = envelope.open(this.keys, env);
     const id = env.id.toString('hex');
-    link.send(FrameType.DONE, Buffer.concat([env.id, opened.ackSecret]));
+    if (this.acking) link.send(FrameType.DONE, Buffer.concat([env.id, opened.ackSecret]));
     if (this.received.has(id)) return;
     this.received.add(id);
     let p = payload.decodePayload(opened.payload);

@@ -287,6 +287,70 @@ test('Weckruf an die ntfy-Adresse: höchstens einmal je Abstand, stille Ereignis
   assert.equal(ctx.gw.queue.count(a.key), queued);
 });
 
+test('Unquittierte Umschläge wecken nicht jede Minute: erneut nur nach 1, 5, 15, 60 min, dann nicht mehr', async (t) => {
+  // Fehlerbericht „Aktive Apps“: Kann die App einen Umschlag nicht verarbeiten, quittiert sie ihn nicht – die Abfrage im
+  // Gateway (sweep, jede Minute) weckte das Handy dann bis zum Ablauf nach 14 Tagen jede Minute.
+  const posts = [];
+  const ntfy = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      posts.push(Date.now());
+      res.writeHead(200);
+      res.end();
+    });
+  });
+  await new Promise((r) => ntfy.listen(0, '127.0.0.1', r));
+  t.after(() => ntfy.close());
+  const ctx = await setup(t, { wakeIntervalMs: 20 });
+  const { chatId } = ctx.bridge.setupDm();
+  const a = device(ctx, { name: 'Anna' });
+  await pair(ctx, a);
+  await a.send(ctx.B, { $type: 'profile', name: 'Anna', version: 2, pushEndpoint: `http://127.0.0.1:${ntfy.address().port}/up?up=1` }).acked;
+  // Verbunden, aber die Verarbeitung scheitert: Der Umschlag kommt an, die Quittung bleibt aus.
+  a.acking = false;
+  const before = a.inbox.length;
+  ctx.bridge.incoming(chatId, `@whatsapp_lid-227100908883975:${SERVER}`, 'Unverdaulich');
+  await until(() => a.inbox.length > before, 3000, 'übergeben');
+  assert.ok(ctx.gw.queue.wakeSince(a.key), 'unquittiert bleibt er in der Warteschlange');
+  a.close();
+  await until(() => !ctx.gw.peers.hasSession(a.key), 3000, 'getrennt');
+  await wait(100);
+  assert.equal(posts.length, 0, 'beim Trennen kein sofortiger Weckruf für schon Übergebenes');
+  ctx.gw.sweep();
+  await wait(60);
+  assert.equal(posts.length, 0, 'die Abfrage jede Minute weckt nicht');
+  // Uhr vorstellen: erneut nur nach den Abständen, dann gar nicht mehr.
+  const base = Date.now();
+  let offset = 0;
+  ctx.gw.now = () => base + offset;
+  const sweepAt = async (ms) => {
+    offset = ms;
+    ctx.gw.sweep();
+    await wait(60);
+  };
+  await sweepAt(61 * 1000);
+  assert.equal(posts.length, 1, 'nach einer Minute einmal');
+  await sweepAt(2 * 60 * 1000);
+  assert.equal(posts.length, 1, 'nicht schon wieder');
+  await sweepAt(7 * 60 * 1000);
+  assert.equal(posts.length, 2, 'nach fünf weiteren Minuten');
+  await sweepAt(23 * 60 * 1000);
+  assert.equal(posts.length, 3);
+  await sweepAt(84 * 60 * 1000);
+  assert.equal(posts.length, 4);
+  await sweepAt(5 * 3600 * 1000);
+  await sweepAt(24 * 3600 * 1000);
+  assert.equal(posts.length, 4, 'danach nicht mehr – der Umschlag geht mit, sobald sich das Gerät verbindet');
+  // Neues Weckendes weckt wie immer.
+  ctx.bridge.incoming(chatId, `@whatsapp_lid-227100908883975:${SERVER}`, 'Neu');
+  await until(() => posts.length === 5, 3000, 'Weckruf für Neues');
+  // Das Gerät verbindet sich, quittiert diesmal: alles weg, die Zählung fängt von vorn an.
+  a.acking = true;
+  await online(ctx, a);
+  await until(() => ctx.gw.queue.count(a.key) === 0, 3000, 'Warteschlange leer nach DONE');
+  assert.equal(ctx.gw.rewakes.has(a.key), false);
+});
+
 test('Kompatibilitätsmodus: Gruppen, Bearbeiten, Löschen, Reaktionen, Fehler, Befehle', async (t) => {
   const ctx = await setup(t);
   const { chatId } = ctx.bridge.setupDm();

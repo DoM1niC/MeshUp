@@ -324,7 +324,11 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   (aus Profil, Absender-Hülle oder Linkprofil – ntfy/UnifiedPush oder die FCM-Adresse des Nodes, für das
   Gateway gleich; es braucht keine Google-Dienste): Inhalt `wake`, `TTL: 60`, `Urgency: high`, höchstens
   alle 30 s je Gerät. Stumme Chats, Status, Verlauf, Chat- und Kontaktstände wecken nie. 404/410 vergisst
-  die Adresse. Nur https (`--wake-insecure` für lokale Tests), optional nur an `--wake-hosts`.
+  die Adresse. Nur https (`--wake-insecure` für lokale Tests), optional nur an `--wake-hosts`. Hat das
+  Gerät einen Umschlag schon bekommen, aber nicht quittiert (es schlief gleich wieder ein, oder die App kann
+  ihn nicht verarbeiten), weckt das Gateway seinetwegen nur noch nach 1, 5, 15 und 60 Minuten, dann nicht
+  mehr – vorher weckte die Abfrage jede Minute, bis der Umschlag nach 14 Tagen ablief. Neues Weckendes weckt
+  wie immer, eine Quittung fängt die Zählung von vorn an.
 
 ### Bridge-Link und Payloads
 

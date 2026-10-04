@@ -12,6 +12,9 @@
  *  - **Zustellung**: jedes Ereignis an jedes wirksame Gerät von A (Fan-out mit Mehrgeräte-Hülle md, ohne Liste ein Umschlag
  *    an A), je Gerät in eine verschlüsselte Warteschlange (queue.js, 14 Tage) und sofort über eine bestehende Verbindung;
  *    schläft das Gerät, ein Weckruf an seine Push-Adresse (waker.js, höchstens alle 30 s, stille Einträge wecken nie).
+ *    Bekam das Gerät einen Umschlag schon, quittierte ihn aber nicht, weckt das Gateway seinetwegen nur noch selten
+ *    ([REWAKE_MS], dann gar nicht mehr) – sonst weckte ein Umschlag, den die App nicht verarbeiten kann, das Handy jede
+ *    Minute, bis er nach 14 Tagen abläuft.
  *  - **Form je Gerät**: Geräte mit Hello.FEATURE_NETWORKS bekommen die Net*-Payloads (P3), alle anderen – nur im
  *    Kompatibilitätsmodus – Textnachrichten „[WA] Name: Text“ (compat.js, Übergang bis P3, Standard aus).
  *  - **Berechtigung**: Gebunden wird A beim ersten gültigen Kontakt mit dem Kopplungsgeheimnis (pairing.js). Danach nimmt
@@ -49,6 +52,12 @@ const PRE_PAIRING_MS = 15 * 60 * 1000;
 const DONE_SYNC_MS = 24 * 3600 * 1000;
 /** Netz-Ereignisse in einem Umschlag: lieber teilen als zu groß werden (Envelope.MAX_SIZE 768 KiB). */
 const BACKFILL_BUDGET = 512 * 1024;
+/**
+ * Erneut wecken für Umschläge, die das Gerät schon bekam, aber nicht quittierte (ab der Übergabe bzw. dem letzten solchen
+ * Weckruf): nach 1, 5, 15 und 60 Minuten, danach nicht mehr. Neues Weckendes weckt wie immer; eine Quittung des Geräts
+ * fängt wieder von vorn an.
+ */
+const REWAKE_MS = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000, 60 * 60 * 1000];
 
 const newId = () => crypto.randomUUID();
 
@@ -137,6 +146,10 @@ class Gateway {
     this.processing = new Set();
     /** Laufende Übertragungen der Warteschlange je Verbindung. */
     this.flushing = new Map();
+    /** Umschlag-ID → wann er dem Gerät zuerst über eine Verbindung übergeben wurde (nur im Speicher). */
+    this.handed = new Map();
+    /** Gerät → {n, at}: Weckrufe für übergebene, unquittierte Umschläge seit der letzten Quittung ([REWAKE_MS]). */
+    this.rewakes = new Map();
   }
 
   /**
@@ -251,10 +264,44 @@ class Gateway {
     return id;
   }
 
-  wake(device) {
+  /**
+   * Gerät wecken, wenn für es etwas Weckendes wartet ([since]: eingereiht ab dann). Hat es alles davon schon bekommen und
+   * nur nicht quittiert, zählt der Weckruf als erneuter ([REWAKE_MS]) und wird nicht aufgeschoben.
+   */
+  wake(device, since = 0) {
     const push = this.owner.info(device)?.push;
-    if (!push) return;
-    this.waker.wake(device, push, () => !this.peers.hasSession(device) && this.queue.wakeSince(device));
+    if (!push || !this.wakeNeeded(device, since)) return;
+    if (this.hasFresh(device, since)) {
+      this.waker.wake(device, push, () => !this.peers.hasSession(device) && this.wakeNeeded(device));
+      return;
+    }
+    if (!this.waker.wake(device, push, () => false)) return;
+    const r = this.rewakes.get(device) || { n: 0, at: 0 };
+    r.n++;
+    r.at = this.now();
+    this.rewakes.set(device, r);
+    this.log(`Gerät ${device.slice(0, 8)} quittiert Übergebenes nicht – erneuter Weckruf ${r.n}/${REWAKE_MS.length}`);
+  }
+
+  /** Wartet für das Gerät Weckendes (ab [since] eingereiht), das es noch nie über eine Verbindung bekam? */
+  hasFresh(device, since = 0) {
+    return this.queue.list(device).some((e) => e.wake && e.queuedAt >= since && !this.handed.has(e.id));
+  }
+
+  /**
+   * Soll das schlafende Gerät geweckt werden? Ja für Weckendes, das es noch nicht bekam. Bekam es alles schon (nur die
+   * Quittung fehlt – es schlief gleich wieder ein, oder die App kann den Umschlag nicht verarbeiten), nur noch nach den
+   * Abständen aus [REWAKE_MS], danach nicht mehr: Die Umschläge bleiben und gehen mit, sobald es sich wieder verbindet.
+   */
+  wakeNeeded(device, since = 0) {
+    const waiting = this.queue.list(device).filter((e) => e.wake && e.queuedAt >= since);
+    if (!waiting.length) return false;
+    if (waiting.some((e) => !this.handed.has(e.id))) return true;
+    const r = this.rewakes.get(device) || { n: 0, at: 0 };
+    const gap = REWAKE_MS[r.n];
+    if (gap === undefined) return false;
+    const last = Math.max(r.at, ...waiting.map((e) => this.handed.get(e.id)));
+    return this.now() - last >= gap;
   }
 
   /** Warteschlange eines Geräts über seine Verbindung leeren (Umschläge direkt, wie MeshEngine.onLinkUp). */
@@ -277,6 +324,7 @@ class Gateway {
             if (!bytes) continue;
             s.known.add(e.id);
             await s.link.sendAsync(FrameType.ENVELOPE, bytes);
+            if (!this.handed.has(e.id)) this.handed.set(e.id, this.now());
           }
         } while (this.flushing.get(s) === 'again');
       } finally {
@@ -365,8 +413,8 @@ class Gateway {
   }
 
   onSessionClosed(s) {
-    // Wartet noch etwas Weckendes, gleich wecken (das Gerät schläft vermutlich ein).
-    if (this.owner.isOwnerDevice(s.key) && this.queue.wakeSince(s.key, s.since)) this.wake(s.key);
+    // Wartet noch etwas Weckendes, gleich wecken (das Gerät schläft vermutlich ein) – Übergebenes nur nach REWAKE_MS.
+    if (this.owner.isOwnerDevice(s.key)) this.wake(s.key, s.since);
   }
 
   async onFrame(s, type, body) {
@@ -440,6 +488,9 @@ class Gateway {
       const e = this.queue.entry(id);
       if (!e || !envelope.verifyAck(Buffer.from(e.ackHash, 'hex'), secret)) continue;
       this.queue.remove(id);
+      this.handed.delete(id);
+      // Das Gerät quittiert wieder: erneute Weckrufe fangen von vorn an.
+      this.rewakes.delete(e.device);
       confirmed.push([id, secret]);
       this.compat.onDelivered(e);
     }
@@ -912,8 +963,9 @@ class Gateway {
       if (h.expiresAt <= now) delete this.state.data.held[id];
     }
     this.compat.sweep();
-    // Schlafende Geräte mit Weckendem: erneut wecken (Waker begrenzt auf 30 s).
-    for (const d of this.owner.devices()) if (!this.peers.hasSession(d) && this.queue.wakeSince(d)) this.wake(d);
+    for (const id of this.handed.keys()) if (!this.queue.entry(id)) this.handed.delete(id);
+    // Schlafende Geräte mit Weckendem: erneut wecken (Waker begrenzt auf 30 s, Übergebenes nur nach REWAKE_MS).
+    for (const d of this.owner.devices()) if (!this.peers.hasSession(d)) this.wake(d);
     for (const txn of Object.keys(this.state.data.outbox)) this.trySend(txn);
   }
 
