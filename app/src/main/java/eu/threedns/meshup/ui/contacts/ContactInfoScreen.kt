@@ -397,7 +397,8 @@ fun ContactInfoScreen(key: String) {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Spacer(Modifier.height(12.dp))
-                    safety.chunked(4).forEach { line ->
+                    // Drei Blöcke je Zeile – vier passen auf üblichen Handys (411 dp breit) nicht in den Dialog.
+                    safety.chunked(3).forEach { line ->
                         Text(line.joinToString("  "), fontFamily = FontFamily.Monospace, fontSize = 16.sp, letterSpacing = 1.sp)
                     }
                 }
