@@ -261,3 +261,127 @@ eine nachträglich abgelegte Datei nutzt er spätestens nach einer Minute (mit s
    `curl -si -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Origin: https://evil.example' https://mesh-node1.3xd.eu/ws`
    → 403, mit `Origin: https://meshup.3xd.eu` → 101. Eine Firewall-Regel braucht es nicht (nur localhost).
 
+
+## Gateway (optional)
+
+Derselbe Code kann statt des Nodes ein **Bridge-Gateway** starten: einen eigenen MeshUp-Teilnehmer mit
+Schlüssel B, der eine selbst betriebene Bridge (`meshup-bridge`, eigenes Repo, Go, AGPL – zunächst
+WhatsApp) mit **einem** MeshUp-Konto verbindet. Der Node selbst bleibt unverändert; das Gateway ist ein
+eigener Prozess, der sich wie eine App am Node anmeldet. Hintergrund und Plan: Plan „MeshUp-Bridges“
+§5.1, §5.9, §7, §10 P2.
+
+```
+meshup-bridge ──(Unix-Socket, CBOR, seq/ack)── Gateway ──(Mesh-Node-Tunnel/LAN, Noise)── Geräte von Konto A
+```
+
+**Warum im Mesh-Node-Code:** Das Gateway braucht dieselben Bausteine wie der Node und die Tests – Noise,
+den Relay-Client (`src/client.js`), die Rahmen des Steuerkanals – und dazu den MeshUp-Protokollkern in
+JavaScript (`src/mesh/`). Ein Paket, keine Abhängigkeiten, ein Testlauf (`npm test`); gestartet wird es
+über denselben Einstieg mit `--gateway` (`src/gateway/main.js`), läuft aber als eigener Dienst auf einem
+anderen Rechner (Bridge-Host `messenger`) und öffnet keinen Port des Nodes. `deploy/install.sh` für den
+Node kopiert `src/gateway/` und `src/mesh/` nicht mit.
+
+```bash
+node src/index.js --gateway run --data ./data-gateway --node mesh-node1.3xd.eu:47480 \
+     --bridge-socket /run/meshup-bridge/link.sock --name WhatsApp [--listen 0.0.0.0:47591] [--compat on]
+node src/index.js --gateway pair [--replace]        # Kopplungslink und QR-Code (qrencode), 10 Minuten gültig
+node src/index.js --gateway status                  # Zustand als JSON (über den Steuer-Socket)
+node src/index.js --gateway notify "Wartung um 22 Uhr"   # Text an alle Geräte des Besitzers (weckt)
+```
+
+Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NAME>`, z. B.
+`MESHUP_GATEWAY_BRIDGE_TOKEN`).
+
+### Kopplung und Berechtigung
+
+- `pair` erzeugt ein Einmalgeheimnis (16 Byte; gespeichert wird nur seine Prüfsumme) und gibt aus:
+  `meshup://bridge?k=<B>&s=<Geheimnis>&a=<Adressen>&n=<Name>&v=1` für Apps mit Bridge-Unterstützung (die
+  schicken `NetPair`), und – Übergang – die gewöhnliche Kontaktkarte `meshup://add?k=<B>&n=<Name>` samt dem
+  Code `/pair <Geheimnis>`, den man dem neuen Kontakt als erste Nachricht schickt.
+- Wer zuerst ein gültiges Geheimnis schickt, wird **Besitzer** (Konto A). Fünf Fehlversuche oder 10 Minuten
+  verbrauchen die Kopplung; eine neue mit schon gebundenem Besitzer nur mit `--replace`.
+- Danach nimmt das Gateway nur von A selbst und den Geräten der **gültig signierten Geräteliste** von A an
+  (XEdDSA, Versionen, Zustimmung jedes Geräts, Widerrufe wie `DeviceListRules`). Widerrufene – auch aus der
+  Liste verschwundene – werden dauerhaft abgewiesen. Die Liste kommt wie bei jedem Kontakt: als Payload, als
+  Frame `DEVICES` oder in der Absender-Hülle (`mdd`) eines Zweitgeräts.
+- Die Bridge ist für A ein **Kontakt, kein Gerät** (Plan §4.4): Sie steht nicht in der Geräteliste von A –
+  sonst versiegelten alle Kontakte von A auch für sie –, bekommt die Liste aber wie jeder Kontakt.
+
+### Erreichbarkeit und Zustellung
+
+- **Mesh-Node** (ausgehend, keine eingehenden Ports): Steuerverbindung mit Schlüssel B, `watch` auf die
+  Geräte von A; ist eins da, baut das Gateway einen Tunnel auf (wie die App: kleinerer Schlüssel zuerst,
+  sonst nach 4 s; je Gerät höchstens alle 30 s). Tunnel, um die ein Gerät bittet, nimmt es immer an.
+  **LAN** optional mit `--listen`: In der App unter „In der Nähe → Mit Adresse verbinden“ eintragen;
+  mDNS-Werbung macht das Gateway nicht. Doppelte Verbindungen löst es nach der Regel der App auf.
+- **Fan-out:** jedes Ereignis als eigener Umschlag an jedes wirksame Gerät von A (Mehrgeräte-Hülle `md` mit
+  der Listenversion; ohne Liste genau ein Umschlag an A), Noise X, Auffüllen, Quittung (`DONE`).
+- **Warteschlange je Gerät** in `queue/`, verschlüsselt (ChaCha20-Poly1305, Schlüssel aus B abgeleitet),
+  bis zur Quittung bzw. 14 Tage; höchstens 20 000 Umschläge bzw. 512 MB je Gerät, zuerst fallen stille.
+  Kommt ein Gerät zurück, gehen sie direkt über die neue Verbindung; die Umschläge der anderen eigenen
+  Geräte stehen im Inventar (Geräte mit Weiterleitung nehmen sie mit).
+- **Weckruf:** Schläft ein Gerät und wartet etwas Weckendes, POSTet das Gateway an seine Push-Adresse
+  (aus Profil, Absender-Hülle oder Linkprofil – ntfy/UnifiedPush oder die FCM-Adresse des Nodes, für das
+  Gateway gleich; es braucht keine Google-Dienste): Inhalt `wake`, `TTL: 60`, `Urgency: high`, höchstens
+  alle 30 s je Gerät. Stumme Chats, Status, Verlauf, Chat- und Kontaktstände wecken nie. 404/410 vergisst
+  die Adresse. Nur https (`--wake-insecure` für lokale Tests), optional nur an `--wake-hosts`.
+
+### Bridge-Link und Payloads
+
+- Client des Bridge-Links (`src/gateway/bridgelink.js`, Protokoll: `docs/bridge-link.md` der Bridge):
+  `MSHB` 0x01, Rahmen mit CBOR (kerndeterministisch), `hello` mit Instanz und letzter `seq`. Dauerhafte
+  Nachrichten werden erst in die Warteschlangen übernommen, dann bestätigt (`ack`); nach Abbrüchen
+  wiederholt die Bridge ab `lastSeq`, bei neuer Instanz oder Lücke holt das Gateway einen Schnappschuss.
+  Sendungen sind über `txn` (= Nachrichten-ID) idempotent und überstehen einen Neustart (`state.json`).
+- Geräte mit `Hello.FEATURE_NETWORKS` (32, ab der App mit Bridge-Unterstützung, P3) bekommen die neuen
+  Payloads `NetHello`, `NetState`, `NetChat`, `NetGhost`, `NetEvent` (Inhalt = vorhandener Payload, ID =
+  Ereignis-ID), `NetReceipt`, `NetAck`, `NetBackfill`, `NetLoginStep`, `NetResult` und Tippen als Frame
+  `NET_SIGNAL` (0x32), neue Geräte einen Schnappschuss; zurück kommen `NetSend`, `NetRead` (gespiegelt an die
+  anderen eigenen Geräte), `NetLogin*`, `NetCommand`, `NetPair`, `NetUnpair` (Schema: `Payload.kt`).
+  Ältere Apps kennen die Typen nicht, verwerfen sie still und quittieren trotzdem – sie bekommen sie
+  ohnehin nicht (zum Prüfen: `--net-devices all`).
+- Medien gehen in dieser Stufe noch nicht über die Bridge (P5); sie erscheinen als Beschreibung.
+
+### Kompatibilitätsmodus (Übergang bis zur App mit Bridge-Unterstützung)
+
+Standard **aus** (`--compat on` bzw. `/kompat an` im Chat mit der Bridge). Dann bekommen Geräte ohne
+`FEATURE_NETWORKS` die Netz-Nachrichten als Text des Bridge-Kontakts: `[WA] Name: Text`, in Gruppen
+`[WA] Gruppe › Name: Text`, auf dem Handy selbst Geschriebenes `[WA] Ich → Name: Text`. Die ID ist die
+Ereignis-ID – so passen Bearbeiten, Löschen und Reaktionen aus dem Netz auf genau diese Nachricht.
+Schreiben: `@Name Text` (Name, Teil davon, Nummer aus `/chats`, Telefonnummer; `@"Name mit Leerzeichen"`),
+ohne `@` an den zuletzt benutzten Chat, Antworten und Reaktionen auf eine `[WA]`-Nachricht an deren Chat.
+Zustand eigener Nachrichten: ✓ beim Gateway, ✓✓ vom Netz angenommen (die Quittung hält das Gateway bis
+`net.ack` zurück), blau im Netz gelesen; Fehler kommen als Hinweis. Befehle: `/hilfe`, `/status`,
+`/chats`, `/an`, `/kompat an|aus`, `/entkoppeln ja`. Ohne Kompatibilitätsmodus antwortet das Gateway auf
+Text nur mit einem Hinweis.
+
+### Dateien (`--data`, systemd: `/var/lib/meshup-gateway`, 0700)
+
+| Datei | Inhalt |
+|---|---|
+| `identity-b.json` | Schlüssel B – wer ihn hat, ist die Bridge |
+| `owners.json` | Konto A, zuletzt geprüfte Geräteliste, Widerrufe, je Gerät Push-Adresse und Fähigkeiten |
+| `pairing.json` | laufende Kopplung: Prüfsumme des Geheimnisses, Ablauf, Fehlversuche |
+| `state.json` | Bridge-Link (Instanz, `lastSeq`), Spiegel der Chats, Ghosts und Logins, offene Sendungen, Zuordnungen des Kompatibilitätsmodus |
+| `seen.json` | an B zugestellte Umschläge (ID → Quittungsgeheimnis), 14 Tage |
+| `queue/` | verschlüsselte Warteschlange je Gerät |
+| `control.sock` | Steuer-Socket für `pair`, `status`, `notify`, `unpair` (0600; systemd: `/run/meshup-gateway/`) |
+
+Inhalte protokolliert das Gateway nicht – nur Kurzkennungen, Typen und Zustände.
+
+### Betrieb auf `messenger` (Entwurf, nicht installiert)
+
+[deploy/gateway/meshup-gateway.service](deploy/gateway/meshup-gateway.service) (`DynamicUser`,
+`StateDirectory`, gemeinsame Gruppe `meshup-link` mit dem Bridge-Socket, Härtung wie beim Node),
+[deploy/gateway/install.sh](deploy/gateway/install.sh) (`./deploy/gateway/install.sh messenger`) und das
+Hilfsskript `meshup-gateway` (`pair`, `status`, `notify` als root über den Steuer-Socket). Das Token des
+Bridge-Links gehört nach `/etc/meshup-gateway.env` (`MESHUP_GATEWAY_BRIDGE_TOKEN=…`, 0600).
+
+### Tests
+
+`test/vectors.test.js` prüft den Protokoll-Nachbau gegen Vektoren aus den Kotlin-Quellen der App
+(`test/vectors/kotlin.json`, erzeugt von `app/src/test/…/mesh/GatewayVectorsTest.kt`: Noise X, Umschläge,
+Payloads Byte für Byte, Hello, Gerätelisten, XEdDSA, SecureLink) und das CBOR des Bridge-Links gegen die
+Vektoren der Bridge. `test/gateway.test.js` spielt Kopplung, Fan-out, Widerruf, Warteschlange über einen
+Neustart, Weckrufe, Bridge-Link und Kompatibilitätsmodus mit echtem Node, simulierter Bridge
+(`test/fake-bridge.js`) und simulierten Geräten (`test/sim-device.js`) durch.
