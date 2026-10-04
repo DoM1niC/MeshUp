@@ -1506,6 +1506,158 @@ code {
   margin-top: 1.5rem;
 }
 
+/* ---------- Lightbox für die Bildschirmfotos (assets/js/site.js) ---------- */
+.zoomable {
+  cursor: zoom-in;
+}
+.zoomable:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+html.lightbox-open {
+  overflow: hidden;
+}
+.lightbox {
+  /* Volle Fläche, das Bild in der Mitte; der dunkle Rand schließt beim Antippen. */
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #e9edef;
+  overflow: hidden;
+  display: none;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+}
+.lightbox[open] {
+  display: grid;
+  animation: lightbox-in 0.18s ease-out;
+}
+.lightbox::backdrop {
+  background: rgba(5, 10, 14, 0.9);
+}
+.lightbox-stage {
+  grid-column: 2;
+  grid-row: 1;
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3.5rem 0.5rem 0.5rem;
+  touch-action: pan-y;
+}
+.lightbox-img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 9.5rem);
+  width: auto;
+  height: auto;
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.lightbox-img--wide {
+  border-radius: 10px;
+}
+.lightbox-bar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  gap: 0.9rem;
+  align-items: baseline;
+  justify-content: center;
+  padding: 0.6rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  text-align: center;
+}
+.lightbox-caption {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+.lightbox-count {
+  flex: none;
+  font-size: 0.85rem;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+.lightbox-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.9rem;
+  height: 2.9rem;
+  margin: 0 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  cursor: pointer;
+}
+.lightbox-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.lightbox-btn:focus-visible {
+  outline: 3px solid #4da6ff;
+  outline-offset: 2px;
+}
+.lightbox-btn svg {
+  width: 22px;
+  height: 22px;
+}
+.lightbox-btn[hidden] {
+  display: none;
+}
+.lightbox-prev {
+  grid-column: 1;
+  grid-row: 1;
+}
+.lightbox-next {
+  grid-column: 3;
+  grid-row: 1;
+}
+.lightbox-close {
+  position: absolute;
+  top: calc(0.6rem + env(safe-area-inset-top, 0px));
+  right: 0.4rem;
+  z-index: 1;
+}
+@media (max-width: 640px) {
+  /* Schmal: Pfeile über dem Bild am unteren Rand, gewischt wird ohnehin. */
+  .lightbox-prev,
+  .lightbox-next {
+    position: absolute;
+    bottom: calc(4.2rem + env(safe-area-inset-bottom, 0px));
+    margin: 0;
+  }
+  .lightbox-prev {
+    left: 0.8rem;
+  }
+  .lightbox-next {
+    right: 0.8rem;
+  }
+  .lightbox-stage {
+    grid-column: 1 / -1;
+  }
+}
+@keyframes lightbox-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* ---------- Bewegung reduzieren ---------- */
 @media (prefers-reduced-motion: reduce) {
   html {
