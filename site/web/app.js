@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+1d5d502f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+3577a041 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10320,7 +10320,7 @@
               if (VIEWABLE.test(entry.blob.type)) window.open(entry.url, "_blank");
               else files.saveBlob(entry.blob, name);
             }),
-            saveFile: call(async (ref, name) => files.saveBlob((await media(ref, name, false)).blob, name)),
+            saveFile: call(async (ref, name, cacheName) => files.saveBlob((await media(ref, cacheName || name, false)).blob, name)),
             saveBytes: call(async (data, name) => files.saveBlob(new Blob([data], { type: mimeOf(name) }), name)),
             // Kontakt bzw. Termin (Karte): als .vcf/.ics herunterladen – das System öffnet sie mit der passenden App.
             openBytes: call(async (data, name) => {
@@ -10412,7 +10412,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+1d5d502f" : "dev";
+  var VERSION = true ? "0.1.0+3577a041" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10931,6 +10931,9 @@
     rename_group: 'Change group name',
     reply_sent: 'Reply sent',
     reply_to_status: 'Reply …',
+    // Lautsprecher-Symbol bei Video-Status (Beschreibung der Handlung)
+    status_sound_on: 'Turn sound on',
+    status_sound_off: 'Turn sound off',
     retry: 'Send again',
     voice_loading_phone: 'loading on the phone',
     save: 'Save',
@@ -11583,6 +11586,8 @@
     rename_group: 'Gruppennamen ändern',
     reply_sent: 'Antwort gesendet',
     reply_to_status: 'Antworten …',
+    status_sound_on: 'Ton einschalten',
+    status_sound_off: 'Ton ausschalten',
     retry: 'Erneut senden',
     voice_loading_phone: 'wird auf dem Handy geladen',
     save: 'Speichern',
@@ -17030,6 +17035,175 @@ function recordingBar() {
 });
 
 
+// ---- src/renderer/storymedia.js ----
+'use strict';
+
+/*
+ * Ton und Speichern im Status-Betrachter (panels.js), wie in der App: Das Lautsprecher-Symbol bei Video-Status schaltet
+ * den Ton aus und an, die Wahl gilt für alle folgenden und bleibt gemerkt (localStorage), bis man wieder umschaltet –
+ * ohne eigene Wahl mit Ton (sperrt der Browser das, stumm). „Speichern“ legt Fotos, Videos und Textstatus (als PNG,
+ * gezeichnet wie angezeigt) als Datei ab; der Verfasser erfährt davon nichts.
+ *
+ * Läuft in der Oberfläche (window.MeshStoryMedia) und unter Node (test/storymedia.test.js) – das Zeichnen braucht den DOM.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshStoryMedia = api;
+})(globalThis, () => {
+  /** Schlüssel der eigenen Wahl in localStorage: „off“ = stumm, „on“ = mit Ton, fehlt = automatisch. */
+  const SOUND_KEY = 'storySound';
+  /** Textstatus als Bild: Hochformat wie ein Handy-Bildschirm (wie StorySaveNames in der App). */
+  const TEXT_IMAGE = Object.freeze({ width: 1080, height: 1920 });
+  const KIND = Object.freeze({ IMAGE: 0, VIDEO: 1, TEXT: 2 });
+
+  /** Gespeicherte Wahl lesen: true = stumm, false = mit Ton, null = automatisch. */
+  function parseSound(value) {
+    if (value === 'off') return true;
+    if (value === 'on') return false;
+    return null;
+  }
+
+  /** Eigene Wahl aus dem Speicher – privates Fenster oder gesperrter Speicher: automatisch. */
+  function loadSound(storage) {
+    try {
+      return parseSound(storage().getItem(SOUND_KEY));
+    } catch {
+      return null;
+    }
+  }
+
+  function saveSound(storage, muted) {
+    try {
+      storage().setItem(SOUND_KEY, muted ? 'off' : 'on');
+    } catch {
+      // Ohne Speicher gilt die Wahl nur bis zum Schließen.
+    }
+  }
+
+  /** Stumm anfangen? Nur mit eigener Wahl „stumm“ – automatisch mit Ton (sperrt der Browser das, siehe play in panels.js). */
+  function startMuted(manual) {
+    return manual === true;
+  }
+
+  const pad = (n) => String(n).padStart(2, '0');
+
+  /** „MeshUp_Status_20261004_101500.jpg“ – wie beim Speichern in der App, mit der Zeit des Status (Ortszeit). */
+  function fileName(kind, time) {
+    const d = new Date(Number(time) || Date.now());
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const ext = kind === KIND.VIDEO ? 'mp4' : kind === KIND.TEXT ? 'png' : 'jpg';
+    return `MeshUp_Status_${stamp}.${ext}`;
+  }
+
+  /**
+   * Zeichen (Grapheme) mit ihren Rechtecken zu Stücken je Zeile zusammenfassen, die sich am Stück zeichnen lassen: gleiche
+   * Zeile, lückenlos nebeneinander – von links nach rechts oder (Arabisch, Hebräisch) von rechts nach links.
+   * items: [{ text, left, top, right, bottom }] in Textreihenfolge.
+   */
+  function lineRuns(items) {
+    const runs = [];
+    let cur = null;
+    for (const it of items) {
+      if (!it || !it.text || it.text === '\n') continue;
+      const sameLine = cur && Math.abs(it.top - cur.top) < 1 && Math.abs(it.bottom - cur.bottom) < 1;
+      if (sameLine && cur.dir !== 'rtl' && Math.abs(it.left - cur.right) < 1.5) {
+        cur.text += it.text;
+        cur.right = it.right;
+        cur.dir = 'ltr';
+        continue;
+      }
+      if (sameLine && cur.dir !== 'ltr' && Math.abs(it.right - cur.left) < 1.5) {
+        cur.text += it.text;
+        cur.left = it.left;
+        cur.dir = 'rtl';
+        continue;
+      }
+      cur = { text: it.text, left: it.left, top: it.top, right: it.right, bottom: it.bottom, dir: null };
+      runs.push(cur);
+    }
+    return runs;
+  }
+
+  /** Grapheme mit ihrer Stelle im Text ([index, text]) – Emoji mit Hautfarbe oder Familie bleiben ganz. */
+  function* graphemesOf(text) {
+    if (typeof Intl.Segmenter === 'function') {
+      for (const g of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) yield [g.index, g.segment];
+      return;
+    }
+    let i = 0;
+    for (const ch of text) {
+      yield [i, ch];
+      i += ch.length;
+    }
+  }
+
+  /** Durchgestrichen? Die Linie erbt sich nicht als Stil, sie gilt für alles darin – also die Vorfahren bis zum Text ansehen. */
+  function struckThrough(element, top) {
+    for (let e = element; e && e !== top.parentElement; e = e.parentElement) {
+      if (/line-through/.test(getComputedStyle(e).textDecorationLine || '')) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Textstatus als PNG: el ist der fertig angeordnete Text (.sv-text, TEXT_IMAGE groß, panels.js setzt Größe und Rand wie
+   * im Betrachter); gezeichnet wird jedes Stück an seiner Stelle mit Schrift, Farbe, Code-Hintergrund und Durchstreichung.
+   */
+  async function textStoryPng(el, background) {
+    const { width, height } = TEXT_IMAGE;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = background || '#000';
+    ctx.fillRect(0, 0, width, height);
+    const box = el.getBoundingClientRect();
+    const sx = width / (box.width || width);
+    const sy = height / (box.height || height);
+    const range = document.createRange();
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const style = getComputedStyle(node.parentElement);
+      const items = [];
+      for (const [index, text] of graphemesOf(node.data)) {
+        range.setStart(node, index);
+        range.setEnd(node, index + text.length);
+        const r = range.getClientRects()[0];
+        if (!r) continue;
+        items.push({ text, left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top });
+      }
+      ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const metrics = ctx.measureText('Hg');
+      const ascent = metrics.fontBoundingBoxAscent || parseFloat(style.fontSize) * 0.8;
+      const descent = metrics.fontBoundingBoxDescent || parseFloat(style.fontSize) * 0.2;
+      const shaded = style.backgroundColor && !/^rgba\(.*,\s*0\)$|^transparent$/.test(style.backgroundColor);
+      const struck = struckThrough(node.parentElement, el);
+      for (const run of lineRuns(items)) {
+        const h = run.bottom - run.top;
+        const baseline = run.top + (h - (ascent + descent)) / 2 + ascent;
+        if (shaded) {
+          ctx.fillStyle = style.backgroundColor;
+          ctx.fillRect(run.left * sx, run.top * sy, (run.right - run.left) * sx, h * sy);
+        }
+        ctx.fillStyle = style.color;
+        ctx.textBaseline = 'alphabetic';
+        ctx.direction = run.dir === 'rtl' ? 'rtl' : 'ltr';
+        ctx.textAlign = run.dir === 'rtl' ? 'right' : 'left';
+        ctx.fillText(run.text, (run.dir === 'rtl' ? run.right : run.left) * sx, baseline * sy);
+        if (struck) ctx.fillRect(run.left * sx, (baseline - ascent * 0.3) * sy, (run.right - run.left) * sx, Math.max(2, parseFloat(style.fontSize) / 14) * sy);
+      }
+    }
+    const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG'))), 'image/png'));
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  return { SOUND_KEY, TEXT_IMAGE, KIND, parseSound, loadSound, saveSound, startMuted, fileName, lineRuns, textStoryPng };
+});
+
+
 // ---- src/renderer/video.js ----
 'use strict';
 /* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource */
@@ -19170,7 +19344,8 @@ function pollDialog() {
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
-   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest */
+   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
+   MeshStoryMedia */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -20187,7 +20362,10 @@ function fitTextStory(el, textScale) {
   fits(low);
 }
 
-/** Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. */
+/**
+ * Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. Bei Video-Status das
+ * Lautsprecher-Symbol (Klick bzw. Taste M, gemerkt – storymedia.js), bei jedem Status „Speichern“.
+ */
 function openStoryViewer(authorKey, storyId = null) {
   closeFloating();
   // Status mit Ton: ein Video im Chat hält an (video.js).
@@ -20213,6 +20391,11 @@ function openStoryViewer(authorKey, storyId = null) {
   const stage = h('div', { class: 'sv-stage' });
   const foot = h('div', { class: 'sv-foot' });
   const overlay = h('div', { class: 'story-viewer' }, h('div', { class: 'sv-frame' }, bars, head, stage, foot));
+  // Ton der Video-Status: eigene Wahl (gemerkt, bis man wieder umschaltet), sonst mit Ton.
+  const storage = () => localStorage;
+  let soundChoice = MeshStoryMedia.loadSound(storage);
+  const sound = h('button', { class: 'icon-btn sv-sound', 'aria-keyshortcuts': 'M', onclick: toggleSound });
+  const save = h('button', { class: 'icon-btn sv-save', title: t('save'), 'aria-label': t('save'), onclick: () => saveStory(authors[ai].stories[si]) }, icon('download'));
   // Ändert sich die Fenstergröße, passt sich der Textstatus an (der Rahmen wächst und schrumpft mit dem Fenster).
   const resized = new ResizeObserver(() => {
     const text = stage.querySelector('.sv-text');
@@ -20236,6 +20419,7 @@ function openStoryViewer(authorKey, storyId = null) {
     if (e.key === 'Escape') close();
     else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);
+    else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && authors[ai]?.stories[si]?.kind === STORY_KIND.VIDEO) toggleSound();
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -20265,6 +20449,69 @@ function openStoryViewer(authorKey, storyId = null) {
     const fill = bars.querySelector('.on i');
     if (fill) fill.style.width = `${Math.min(100, p * 100)}%`;
     if (!video && p >= 1) step(1);
+  }
+
+  /** Symbol nach dem Ton des Videos (lädt es noch: nach der Wahl). */
+  function paintSound() {
+    const video = stage.querySelector('video');
+    const muted = video ? video.muted : MeshStoryMedia.startMuted(soundChoice);
+    const label = t(muted ? 'status_sound_on' : 'status_sound_off');
+    sound.replaceChildren(icon(muted ? 'muted' : 'volume'));
+    sound.title = `${label} (M)`;
+    sound.setAttribute('aria-label', label);
+    sound.setAttribute('aria-pressed', String(muted));
+  }
+
+  /** Ton aus bzw. an – gilt ab jetzt für alle Video-Status, auch nach einem Neustart. */
+  function toggleSound() {
+    const video = stage.querySelector('video');
+    const muted = !(video ? video.muted : MeshStoryMedia.startMuted(soundChoice));
+    soundChoice = muted;
+    MeshStoryMedia.saveSound(storage, muted);
+    if (video) {
+      video.muted = muted;
+      if (!muted && !paused && video.paused) video.play().catch(() => {});
+    }
+    paintSound();
+  }
+
+  /** Abspielen mit dem gewählten Ton; sperrt der Browser Ton ohne Klick (Autoplay), stumm – ein Klick aufs Symbol schaltet ihn ein. */
+  function playVideo(video) {
+    video.muted = MeshStoryMedia.startMuted(soundChoice);
+    paintSound();
+    video.play().catch((e) => {
+      if (video.muted || e?.name !== 'NotAllowedError' || !video.isConnected) return;
+      video.muted = true;
+      paintSound();
+      video.play().catch(() => {});
+    });
+  }
+
+  /**
+   * Status als Datei ablegen – Foto und Video wie zum Anzeigen geladen, Textstatus als PNG. Der Verfasser erfährt nichts.
+   * Pausiert solange, wie ein Menü.
+   */
+  async function saveStory(s) {
+    const resume = !paused;
+    setPaused(true);
+    try {
+      const name = MeshStoryMedia.fileName(s.kind, s.created);
+      let saved;
+      if (s.kind === STORY_KIND.VIDEO) {
+        // Dieselbe Datei wie zum Abspielen (meist schon im Zwischenspeicher), nur unter dem Namen wie in der App.
+        saved = await api.saveFile({ story: s.id }, name, storyVideoName(s));
+      } else if (s.kind === STORY_KIND.IMAGE) {
+        const r = await api.rpc('storyMedia', { story: s.id });
+        saved = await api.saveBytes(new Uint8Array(await b64ToBlob(r.data, r.mime).arrayBuffer()), name);
+      } else {
+        saved = await api.saveBytes(await textStoryImage(s), name);
+      }
+      if (saved) toast(t('saved_to', { path: saved }));
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      if (resume && overlay.isConnected && authors[ai]?.stories[si] === s) setPaused(false);
+    }
   }
 
   function setPaused(v) {
@@ -20301,12 +20548,16 @@ function openStoryViewer(authorKey, storyId = null) {
           // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“.
           h('span', {}, chatTime(s.created), s.network ? netBadge(s) : null, a.mine && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null),
         ),
+        s.kind === STORY_KIND.VIDEO ? sound : null,
+        save,
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
         h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
       ].filter(Boolean),
     );
+    if (s.kind === STORY_KIND.VIDEO) paintSound();
     if (s.kind === STORY_KIND.TEXT) {
-      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, MeshTextFormat.render(s.text || '', { compact: true }));
+      // Ein Kind für das Raster: sonst stünde jedes formatierte Stück (etwa *fett*) in einer eigenen Zeile.
+      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, h('span', {}, MeshTextFormat.render(s.text || '', { compact: true })));
       stage.replaceChildren(text);
       fitTextStory(text, s.textScale);
     } else if (s.kind === STORY_KIND.IMAGE) {
@@ -20317,14 +20568,15 @@ function openStoryViewer(authorKey, storyId = null) {
       setPaused(true);
       const wait = h('div', { class: 'v-msg' }, h('div', { class: 'spinner' }));
       stage.replaceChildren(wait);
-      api.mediaFile({ story: s.id }, `status_${s.id}.mp4`)
+      api.mediaFile({ story: s.id }, storyVideoName(s))
         .then(({ url }) => {
           if (authors[ai]?.stories[si] !== s) return;
-          const v = h('video', { src: url, autoplay: true, playsinline: true });
+          const v = h('video', { src: url, playsinline: true });
           v.onended = () => step(1);
           stage.replaceChildren(...[v, s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null].filter(Boolean));
           paused = false;
           started = performance.now();
+          playVideo(v);
         })
         .catch((e) => stage.replaceChildren(h('div', { class: 'v-msg' }, errorText(e))));
     }
@@ -20479,6 +20731,25 @@ async function toggleLike(s, button) {
     s.liked = !liked;
     paintLike(button, !liked);
     toast(errorText(e));
+  }
+}
+
+/** Name eines Status-Videos im Zwischenspeicher (zum Abspielen und Speichern derselbe). */
+function storyVideoName(s) {
+  return `status_${s.id}.mp4`;
+}
+
+/** Textstatus als PNG wie angezeigt: unsichtbar in Bildgröße anordnen (fitTextStory wie im Betrachter), dann zeichnen. */
+async function textStoryImage(s) {
+  const { width, height } = MeshStoryMedia.TEXT_IMAGE;
+  const text = h('div', { class: `sv-text font-${s.font}` }, h('span', {}, MeshTextFormat.render(s.text || '', { compact: true })));
+  const box = h('div', { 'aria-hidden': 'true', style: { position: 'fixed', left: '-30000px', top: '0', width: `${width}px`, height: `${height}px`, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none' } }, text);
+  document.body.append(box);
+  try {
+    fitTextStory(text, s.textScale);
+    return await MeshStoryMedia.textStoryPng(text, s.background);
+  } finally {
+    box.remove();
   }
 }
 
