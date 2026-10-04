@@ -262,7 +262,8 @@ class MediaCompressor(private val context: Context) {
                 r.release()
             }
         } else if (mime.startsWith("image/")) {
-            OrientedImages.decode(context, uri, maxSide)
+            // Das Vorschaubild ist ein JPEG: Durchsichtiges (PNG in „Original“) auf Weiß statt schwarz.
+            OrientedImages.decode(context, uri, maxSide)?.withWhiteBackground()
         } else {
             null
         }

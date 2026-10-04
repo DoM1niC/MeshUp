@@ -8,6 +8,7 @@ import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.OrientedImages
+import eu.threedns.meshup.files.withWhiteBackground
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -132,7 +133,8 @@ class MediaFiles(private val context: Context) {
             else -> Triple(1600, 82, MAX_IMAGE_BYTES)
         }
         // Richtig gedreht (EXIF bzw. HEIF): Die Pixel stehen, das neue JPEG trägt höchstens die Orientierung „normal“.
-        val bitmap = OrientedImages.decode(context, uri, side) ?: error("Bild konnte nicht gelesen werden")
+        // Durchsichtiges (PNG, WebP) auf Weiß – im JPEG würde es schwarz.
+        val bitmap = OrientedImages.decode(context, uri, side)?.withWhiteBackground() ?: error("Bild konnte nicht gelesen werden")
         var current = bitmap
         var currentSide = 0
         for ((maxSide, q) in imageSteps(side, startQuality)) {
