@@ -126,6 +126,17 @@ test('MIME-Typen', async () => {
   }
 });
 
+test('Bilder fremd einbettbar (og:image, Favicon), Seiten und Skripte nur same-origin', async () => {
+  for (const p of ['/assets/img/b.png', '/assets/img/a.webp', '/favicon.ico', '/favicon.svg']) {
+    const r = await request('GET', p);
+    assert.equal(r.headers['cross-origin-resource-policy'], 'cross-origin', p);
+  }
+  for (const p of ['/', '/assets/js/site.js', '/assets/css/site.css', '/nicht-da']) {
+    const r = await request('GET', p);
+    assert.equal(r.headers['cross-origin-resource-policy'], 'same-origin', p);
+  }
+});
+
 test('Cache-Control: ?v= unveränderlich, sonst ein Tag', async () => {
   const v = await request('GET', '/assets/css/site.css?v=0123456789');
   assert.equal(v.headers['cache-control'], 'public, max-age=31536000, immutable');

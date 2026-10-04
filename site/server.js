@@ -44,6 +44,12 @@ const TYPES = {
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg', '.xml', '.txt', '.ico']);
 /** Seiten und Verzeichnisse, die sich ohne neuen Namen ändern: immer nachfragen (ETag/Last-Modified). */
 const REVALIDATE = new Set(['.html', '.webmanifest', '.xml', '.txt', '.json']);
+/**
+ * Bilder dürfen fremde Seiten einbetten (Cross-Origin-Resource-Policy: cross-origin): og:image und Favicon zeigen
+ * Vorschauen (Messenger, SEO-Werkzeuge) im Browser an, mit same-origin blieben sie leer. Seiten, Skripte und Stile
+ * bleiben same-origin.
+ */
+const EMBEDDABLE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.ico', '.svg']);
 /** Was oben in der Wurzel liegt, aber nicht ausgeliefert wird. */
 const BLOCKED_TOP = new Set(['server.js', 'deploy', 'test', 'tools', 'node_modules', 'package.json', 'package-lock.json', 'README.md']);
 
@@ -274,6 +280,7 @@ function createServer(options = {}) {
     const headers = {
       ...SECURITY_HEADERS,
       ...(rule ? rule.headers : {}),
+      ...(EMBEDDABLE.has(ext) ? { 'Cross-Origin-Resource-Policy': 'cross-origin' } : {}),
       'Content-Type': type,
       'Cache-Control': cacheControl(ext, query, status, rule),
       'Last-Modified': new Date(Math.floor(file.stat.mtimeMs / 1000) * 1000).toUTCString(),
