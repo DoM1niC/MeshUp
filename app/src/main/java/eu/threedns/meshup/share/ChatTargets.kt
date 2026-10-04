@@ -24,6 +24,11 @@ data class ChatTarget(
     val start: NetPerson? = null,
     /** Einzelchat im Netz: x:-ID des Kontakts – war er ohne Chat gewählt, gilt die Auswahl danach dem Chat ([ChatTargets.follow]). */
     val peer: String? = null,
+    /**
+     * Favorit – im Abschnitt „Über WhatsApp“ oben: der Chat ist in MeshUp Favorit (auch mit den eigenen Geräten
+     * abgeglichen) bzw. der Kontakt ist es laut Netz ([NetPerson.favorite]).
+     */
+    val favorite: Boolean = false,
 )
 
 /** Abschnitte einer Chat-Auswahl; [NETWORK] = „Über WhatsApp“ (Einzelchats und Kontakte eines Netzes). */
@@ -44,6 +49,8 @@ data class NetPerson(
     val avatar: String? = null,
     /** Kennung für create_dm: die Telefonnummer, sonst die ID im Netz bzw. die Ghost-ID. */
     val identifier: String = id,
+    /** Favorit im Netz laut Bridge (Kontaktliste, Feld `favorite`; etwa die Favoriten in WhatsApp) – fehlt es, nein. */
+    val favorite: Boolean = false,
 )
 
 /**
@@ -63,6 +70,9 @@ class NetPicks(
 ) {
     fun label(network: String?): String =
         network?.let { n -> names[n]?.takeIf { it.isNotBlank() } ?: n.replaceFirstChar { it.titlecase() } } ?: generic
+
+    /** x:-IDs der Kontakte, die im Netz Favorit sind – auch für ihren Einzelchat. */
+    val favorites: Set<String> by lazy { people.filter { it.favorite }.mapTo(HashSet()) { it.id } }
 
     companion object {
         val NONE = NetPicks()
@@ -199,6 +209,7 @@ object ChatTargets {
                 network = net.label(c.network),
                 phones = phones,
                 peer = c.peerKey,
+                favorite = c.favorite || c.peerKey in net.favorites,
             )
         }
         val group = c.type == ConversationType.GROUP
@@ -228,15 +239,21 @@ object ChatTargets {
                     network = net.label(p.network),
                     phones = p.phones,
                     start = p,
+                    favorite = p.favorite,
                 )
             }
     }
 
-    /** Je Netz ein Abschnitt „Über …“, alphabetisch (Chats und Kontakte ohne Chat gemischt). */
+    /**
+     * Je Netz ein Abschnitt „Über …“: oben die Favoriten ([ChatTarget.favorite] – Favoriten in MeshUp bzw. laut Netz),
+     * darunter die übrigen, jeweils alphabetisch (Chats und Kontakte ohne Chat gemischt).
+     */
     private fun networkSections(targets: List<ChatTarget>): List<TargetGroup> =
         targets.groupBy { it.network.orEmpty() }
             .toSortedMap(String.CASE_INSENSITIVE_ORDER)
-            .map { (network, list) -> TargetGroup(TargetSection.NETWORK, list.sortedBy { it.title.lowercase() }, network) }
+            .map { (network, list) -> TargetGroup(TargetSection.NETWORK, list.sortedWith(NETWORK_ORDER), network) }
+
+    private val NETWORK_ORDER = compareByDescending<ChatTarget> { it.favorite }.thenBy { it.title.lowercase() }
 
     /**
      * Auswahl nachführen: Ein Kontakt im Netz, der ohne Chat gewählt war (x:-ID), hat inzwischen seinen Einzelchat (etwa

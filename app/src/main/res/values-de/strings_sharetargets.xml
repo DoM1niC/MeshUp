@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Senden an … und Weiterleiten: Kontakt im Netz ohne Chat, die Bridge antwortet nicht auf create_dm (%1$s = Netz) -->
+    <string name="net_error_bridge_silent">%1$s-Bridge antwortet nicht</string>
+</resources>

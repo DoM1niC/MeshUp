@@ -72,6 +72,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -1345,6 +1346,8 @@ class Networks(
         val identifiers: List<String>,
         /** ID im Netz (bei WhatsApp „lid-…“ bzw. die Nummer) – für create_dm, wenn keine Telefonnummer bekannt ist. */
         val remoteId: String? = null,
+        /** Favorit im Netz (optionales Feld `favorite` der Bridge, etwa die Favoriten in WhatsApp) – oben in „Über …“. */
+        val favorite: Boolean = false,
     ) {
         /** Was „Neuer Chat“ der Bridge als Kennung gibt: die Telefonnummer, sonst die ID im Netz. */
         val identifier: String get() = identifiers.firstOrNull { it.startsWith("tel:") }?.removePrefix("tel:") ?: remoteId ?: ghostId
@@ -1362,7 +1365,8 @@ class Networks(
             val ids = o["identifiers"]?.let { runCatching { it.jsonArray.mapNotNull { x -> x.jsonPrimitive.contentOrNull } }.getOrNull() }.orEmpty().take(16)
             val name = o.str("name")?.takeIf { it.isNotBlank() }?.take(ChatRepository.MAX_NAME)
                 ?: ids.firstOrNull()?.removePrefix("tel:") ?: return@mapNotNull null
-            NetContact(NetIds.ghost(bridgeKey, network, ghostId), bridgeKey, network, ghostId, name, ids, o.str("remoteId"))
+            val favorite = runCatching { o["favorite"]?.jsonPrimitive?.booleanOrNull }.getOrNull() == true
+            NetContact(NetIds.ghost(bridgeKey, network, ghostId), bridgeKey, network, ghostId, name, ids, o.str("remoteId"), favorite)
         }
         // Namen und Kennungen merken (ohne vorhandene Profilbilder und Info zu verlieren).
         for (c in out) {
@@ -1381,10 +1385,13 @@ class Networks(
     /**
      * Neuer Chat mit einer Telefonnummer bzw. Kennung bzw. einem Kontakt der Liste ([identifier]): Die Bridge legt den
      * Chat an (NetCommand „create_dm“). Liefert die Chat-ID der App – der Chat steht gleich da, NetChat ergänzt ihn.
+     * [timeoutMs] = so lange auf die Bridge warten; aus einer Auswahl heraus (Teilen, Weiterleiten) kürzer
+     * ([PICKER_START_TIMEOUT_MS]). Kommt keine Antwort: „WhatsApp-Bridge antwortet nicht“.
      */
-    suspend fun startChat(bridgeKey: String, network: String, identifier: String, name: String? = null): Result<String> {
-        val r = command(bridgeKey, "create_dm", buildJsonObject { put("identifier", identifier.trim()) }, timeoutMs = CONTACTS_TIMEOUT_MS)
-        if (r == null || !r.ok) {
+    suspend fun startChat(bridgeKey: String, network: String, identifier: String, name: String? = null, timeoutMs: Long = CONTACTS_TIMEOUT_MS): Result<String> {
+        val r = command(bridgeKey, "create_dm", buildJsonObject { put("identifier", identifier.trim()) }, timeoutMs = timeoutMs)
+        if (r == null) return Result.failure(IllegalStateException(Strings.get(R.string.net_error_bridge_silent, displayName(network))))
+        if (!r.ok) {
             val text = if (r?.error?.code == "bad_request") Strings.get(R.string.net_new_chat_not_found) else resultError(r)
             return Result.failure(IllegalStateException(text))
         }
@@ -1687,6 +1694,13 @@ class Networks(
         private const val COMMAND_TTL_MS = 10 * 60_000L
         private const val COMMAND_TIMEOUT_MS = 30_000L
         private const val CONTACTS_TIMEOUT_MS = 45_000L
+
+        /**
+         * create_dm aus einer Auswahl heraus (Teilen, Weiterleiten, auch am Computer): Der Senden-Knopf dreht so lange –
+         * danach „WhatsApp-Bridge antwortet nicht“, die übrigen Ziele bekommen es trotzdem. „Neuer Chat“ und
+         * Status-Antworten warten weiter [CONTACTS_TIMEOUT_MS].
+         */
+        const val PICKER_START_TIMEOUT_MS = 15_000L
         private const val MEDIA_REQUEST_TIMEOUT_MS = 90_000L
         private const val BACKFILL_LOADING_MS = 60_000L
         private const val BACKFILL_DONE_MS = 3600_000L

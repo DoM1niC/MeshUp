@@ -120,11 +120,13 @@ class DesktopBridge(
     delivery: eu.threedns.meshup.delivery.PendingDeliveries,
     /** Mesh-Nodes: Computer bzw. Browser, die nur dort erreichbar sind (LinkedDesktop.relay). */
     private val relay: RelayTransport,
+    /** Kontaktliste des Netzes für „Weiterleiten“ am Computer (Stufe 15). */
+    netBook: eu.threedns.meshup.networks.NetContactBook? = null,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
-    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery) { message ->
+    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook) { message ->
         sessions.forEach { runCatching { it.send(message) } }
     }
     private val jobs = ConcurrentHashMap<String, Job>()

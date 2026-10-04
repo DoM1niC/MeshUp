@@ -59,7 +59,14 @@ import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
 import eu.threedns.meshup.ui.components.PresenceText
+import eu.threedns.meshup.networks.NetContactBook
 import eu.threedns.meshup.networks.NetIds
+import eu.threedns.meshup.share.ChatTarget
+import eu.threedns.meshup.share.ChatTargets
+import eu.threedns.meshup.share.NetPicks
+import eu.threedns.meshup.share.PickerSources
+import eu.threedns.meshup.share.TargetGroup
+import eu.threedns.meshup.ui.home.title
 import eu.threedns.meshup.ui.stories.StoryLists
 import eu.threedns.meshup.ui.stories.StoryQuoteTarget
 import eu.threedns.meshup.ui.stories.StoryQuotes
@@ -118,6 +125,8 @@ internal class DesktopApi(
     private val notifier: eu.threedns.meshup.notifications.Notifier,
     /** Warum eigene Nachrichten noch unterwegs sind (Nachrichteninfo). */
     private val delivery: PendingDeliveries,
+    /** Kontaktliste des Netzes für „forwardTargets“ (Stufe 15) – dieselbe wie in der App. */
+    private val netBook: eu.threedns.meshup.networks.NetContactBook?,
     /** Ereignis an alle verbundenen Computer. */
     private val broadcast: suspend (JsonObject) -> Unit,
 ) {
@@ -271,11 +280,19 @@ internal class DesktopApi(
             obj()
         }
         "forward" -> {
-            val result = repo.forward(
-                request.array("messages").mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
-                request.array("chats").mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
-            )
-            obj("sent" to result.sent, "skipped" to result.skipped, "reason" to result.reason)
+            val messages = request.array("messages").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            // Ab Stufe 15 mit `targets`: auch Kontakte ohne Chat (der Chat entsteht jetzt), sonst wie bisher nur Chats.
+            if (request.containsKey("targets")) {
+                forwardToTargets(messages, request.array("targets").mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+            } else {
+                val result = repo.forward(messages, request.array("chats").mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+                obj("sent" to result.sent, "skipped" to result.skipped, "reason" to result.reason)
+            }
+        }
+        // Stufe 15: Auswahl für „Weiterleiten an …“ wie in der App (Chats, Kontakte ohne Chat, „Über WhatsApp“).
+        "forwardTargets" -> {
+            val picker = forwardPicker(request.str("query").orEmpty().take(MAX_TARGET_QUERY))
+            DesktopProtocol.forwardTargets(picker.groups, session::register, picker.loading)
         }
         "retry" -> {
             // Wie in der App: dieselbe ID, nur an die, bei denen sie noch nicht ankam.
@@ -373,6 +390,53 @@ internal class DesktopApi(
             obj()
         }
         else -> fail(R.string.desktop_error_unknown_request)
+    }
+
+    /** Auswahl für „Weiterleiten an …“: [groups] gefiltert nach der Suche, [all] ungefiltert, [loading] wie im Protokoll. */
+    private class ForwardPicker(val groups: List<TargetGroup>, val all: List<ChatTarget>, val loading: String?)
+
+    /** Wie ForwardScreen in der App: ChatTargets.forForward mit dem Netz-Teil (Kontaktliste der Bridge, NetContactBook). */
+    private suspend fun forwardPicker(query: String): ForwardPicker {
+        val chats = repo.chatList().first()
+        val contacts = repo.savedContacts().first()
+        val (net, loading) = netPicks()
+        val groupLabel = Strings.get(R.string.chat_group)
+        val broadcastLabel = Strings.get(R.string.bc_list)
+        val titleOf = { row: ChatListRow -> row.title() }
+        val all = ChatTargets.forForward(chats, contacts, "", groupLabel, titleOf, broadcastLabel, net)
+        val groups = if (query.isBlank()) all else ChatTargets.forForward(chats, contacts, query, groupLabel, titleOf, broadcastLabel, net)
+        return ForwardPicker(groups, all.flatMap { it.targets }, loading)
+    }
+
+    /**
+     * Netz-Teil der Auswahl wie rememberNetPicker in der App; die Kontaktliste des Netzes wird bei Bedarf (neu) geholt.
+     * Dazu der Name des Netzes, dessen Liste gerade erst kommt (sonst null).
+     */
+    private suspend fun netPicks(): Pair<NetPicks, String?> {
+        val networks = repo.networks ?: return NetPicks.NONE to null
+        val paired = db.net().observeBridges().first().filter { it.pairedAt > 0 }.map { it.key }.toSet()
+        if (paired.isEmpty()) return NetPicks.NONE to null
+        // Wie rememberNetTarget: das erste verbundene Netz einer gekoppelten Bridge.
+        val login = db.net().observeLogins().first().firstOrNull { it.bridgeKey in paired && it.state == "CONNECTED" }
+        val key = login?.let { NetContactBook.key(it.bridgeKey, it.network) }
+        if (login != null) netBook?.refresh(login.bridgeKey, login.network)
+        val list = key?.let { netBook?.books?.value?.get(it)?.contacts }.orEmpty()
+        val ext = paired.flatMap { db.net().observeExtContacts(it).first() }
+        val picks = PickerSources.netPicks(paired, list, ext, networks::identifiersOf, networks.networkNames.value, Strings.get(R.string.net_generic), PickerSources::readablePhone)
+        val loading = login?.takeIf { key in netBook?.loading?.value.orEmpty() && list.isEmpty() }?.let { networks.displayName(it.network) }
+        return picks to loading
+    }
+
+    /**
+     * „forward“ mit `targets` (Stufe 15): nur Ziele aus der Auswahl; wer noch keinen Chat hat, bekommt ihn wie in der App
+     * (MeshUp-Kontakt hier, Kontakt im Netz über die Bridge, höchstens 15 s) – scheitert das, gehen die übrigen trotzdem.
+     */
+    private suspend fun forwardToTargets(messages: List<String>, requested: List<String>): JsonObject {
+        val picker = forwardPicker("")
+        val ids = DesktopProtocol.forwardIds(requested, picker.all.map { it.id })
+        val resolved = PickerSources.resolve(repo, db, ids, picker.all)
+        val result = resolved.conversations.takeIf { it.isNotEmpty() }?.let { repo.forward(messages, it) }
+        return DesktopProtocol.forwardResult(result?.sent ?: 0, result?.skipped ?: 0, result?.reason, resolved.conversations.size, resolved.failed)
     }
 
     /** Am Computer gelesen: wie in der App gelesen markieren, die Benachrichtigung auf dem Handy verschwindet. */
@@ -1814,6 +1878,7 @@ internal class DesktopApi(
         private const val MAX_WAVEFORM = 256
         private const val MAP_ZOOM = 15
         private const val MIN_QUERY = 2
+        private const val MAX_TARGET_QUERY = 100
         private const val MAX_HITS = 200
         private const val STORY_MAX_SIDE = 2048
         private val KEY = Regex("^[0-9a-f]{64}$")

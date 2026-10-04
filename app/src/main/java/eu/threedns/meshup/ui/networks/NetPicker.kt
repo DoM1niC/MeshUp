@@ -23,8 +23,8 @@ import eu.threedns.meshup.data.db.ExtContactEntity
 import eu.threedns.meshup.networks.NetContactBook
 import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.share.ChatTarget
-import eu.threedns.meshup.share.NetPerson
 import eu.threedns.meshup.share.NetPicks
+import eu.threedns.meshup.share.PickerSources
 import eu.threedns.meshup.share.TargetGroup
 import eu.threedns.meshup.share.TargetSection
 import eu.threedns.meshup.ui.chat.ChatPickerSection
@@ -71,19 +71,11 @@ fun rememberNetPicker(): NetPickerState {
     LaunchedEffect(target?.bridgeKey, target?.network) { target?.let { book.refresh(it.bridgeKey, it.network) } }
     val generic = stringResource(R.string.net_generic)
     val byId = remember(ext) { ext.associateBy { it.id } }
-    val peers = remember(ext) {
-        ext.associate { x ->
-            val phones = phonesOf(networks.identifiersOf(x))
-            x.id to NetPerson(x.id, x.bridgeKey, x.network, x.name.orEmpty(), phones, x.avatarPath, phones.firstOrNull() ?: x.remoteUserId)
-        }
-    }
     val key = target?.let { NetContactBook.key(it.bridgeKey, it.network) }
     val list = key?.let { books[it]?.contacts }.orEmpty()
-    val people = remember(list, byId) {
-        list.map { c -> NetPerson(c.id, c.bridgeKey, c.network, c.name, phonesOf(c.identifiers), byId[c.id]?.avatarPath, c.identifier) }
-    }
-    val picks = remember(paired, people, peers, names, generic) {
-        if (paired.isEmpty()) NetPicks.NONE else NetPicks(people, peers, names, generic, ::readablePhone, paired.toSet())
+    // Dieselbe Zusammenstellung wie am Computer („forwardTargets“, DesktopApi).
+    val picks = remember(paired, list, ext, names, generic) {
+        PickerSources.netPicks(paired.toSet(), list, ext, networks::identifiersOf, names, generic, PickerSources::readablePhone)
     }
     return NetPickerState(picks, loading = key != null && key in loadingKeys && list.isEmpty(), target?.name, byId, networks)
 }
@@ -103,10 +95,3 @@ fun LazyListScope.netLoadingItems(net: NetPickerState, sections: List<TargetGrou
         }
     }
 }
-
-private fun phonesOf(identifiers: List<String>): List<String> =
-    identifiers.filter { it.startsWith("tel:") }.map { it.removePrefix("tel:") }.filter { it.isNotBlank() }
-
-/** Telefonnummer lesbar („+49 170 1234567“) – nach den Regeln des Landes des Geräts. */
-private fun readablePhone(number: String): String =
-    runCatching { android.telephony.PhoneNumberUtils.formatNumber(number, java.util.Locale.getDefault().country) }.getOrNull()?.takeIf { it.isNotBlank() } ?: number

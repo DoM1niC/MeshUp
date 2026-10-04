@@ -1,6 +1,12 @@
 package eu.threedns.meshup.desktop
 
 import eu.threedns.meshup.R
+import eu.threedns.meshup.share.ChatFixtures
+import eu.threedns.meshup.share.ChatTargets
+import eu.threedns.meshup.share.NetPicks
+import eu.threedns.meshup.share.ResolvedTargets
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.int
@@ -26,7 +32,7 @@ class DesktopProtocolTest {
         assertEquals(1, hello["version"]!!.jsonPrimitive.int)
         assertEquals(1, hello["calls"]!!.jsonPrimitive.int)
         // Neu ab Stufe 4.
-        assertEquals(14, hello["api"]!!.jsonPrimitive.int)
+        assertEquals(15, hello["api"]!!.jsonPrimitive.int)
         assertEquals(DesktopProtocol.API_LEVEL, hello.int("api"))
         assertEquals("0.1.150", hello.str("appVersion"))
         assertEquals("https://push.example.org/upX?up=1", hello.str("push"))
@@ -253,6 +259,68 @@ class DesktopLinkStringsTest {
         assertTrue(de.getValue("desktop_link_keep_text").contains("weckt das Handy per Push"))
         assertTrue(de.getValue("desktop_link_keep_text_no_push").startsWith("Hält die Verbindung, solange der Computer erreichbar ist"))
         assertTrue(de.getValue("desktop_link_keep_text_no_push").contains("Ohne Push bleibt MeshUp dafür"))
+    }
+
+    @Test
+    fun forwardTargetsLikeTheAppWithContactsWithoutChat() {
+        // Stufe 15: dieselbe Auswahl wie „Weiterleiten an …“ in der App – Chats, MeshUp-Kontakte und Kontakte im Netz ohne Chat.
+        val fx = ChatFixtures
+        val chats = listOf(fx.netDm("ben", fx.ghost("2"), 400, "Ben WA"), fx.group("g1", 300, "Familie"), fx.direct('a', 200, "Anna"))
+        val people = listOf(fx.netPerson("2", "Ben WA"), fx.netPerson("3", "Carl", phone = "+491703334444"), fx.netPerson("7", "Yvonne", favorite = true, avatar = "/y.jpg"))
+        val net = NetPicks(people, emptyMap(), mapOf("whatsapp" to "WhatsApp"), "Netz", formatPhone = { it })
+        val groups = ChatTargets.forForward(chats, listOf(fx.contact('a', "Anna"), fx.contact('d', "Dora")), "", "Gruppe", fx::title, net = net)
+        val json = DesktopProtocol.forwardTargets(groups, { path -> "av:$path" }, loading = null)
+        val sections = (json["sections"] as JsonArray).map { it.jsonObject }
+        assertEquals(listOf("recent", "contacts", "network"), sections.map { it.str("section") })
+        assertEquals("WhatsApp", sections[2].str("network"))
+        assertNull(sections[0].str("network"))
+        fun targets(i: Int) = (sections[i]["targets"] as JsonArray).map { it.jsonObject }
+        assertEquals(listOf("Ben WA", "Familie", "Anna"), targets(0).map { it.str("title") })
+        assertTrue(targets(0).none { it["newChat"]!!.jsonPrimitive.boolean })
+        assertEquals("WhatsApp", targets(0)[0].str("netLabel"))
+        assertTrue(targets(0)[1]["group"]!!.jsonPrimitive.boolean)
+        assertEquals(listOf("Dora"), targets(1).map { it.str("title") })
+        assertEquals(fx.key('d'), targets(1)[0].str("id"))
+        assertTrue(targets(1)[0]["newChat"]!!.jsonPrimitive.boolean)
+        // Netz: Favorit oben, mit Bild (für „avatar“ angemeldet), Nummer als Untertitel, x:-ID als Ziel.
+        val net0 = targets(2)
+        assertEquals(listOf("Yvonne", "Carl"), net0.map { it.str("title") })
+        assertTrue(net0[0]["favorite"]!!.jsonPrimitive.boolean)
+        assertEquals("av:/y.jpg", net0[0].str("avatarId"))
+        assertNull(net0[1].str("avatarId"))
+        assertEquals("+491703334444", net0[1].str("subtitle"))
+        assertEquals(fx.ghost("3"), net0[1].str("id"))
+        assertTrue(net0[1]["newChat"]!!.jsonPrimitive.boolean)
+        assertEquals(JsonNull, json["loading"])
+        // Die Kontaktliste des Netzes kommt noch: Name des Netzes, der Computer fragt dann noch einmal.
+        assertEquals("WhatsApp", DesktopProtocol.forwardTargets(emptyList(), { null }, "WhatsApp").str("loading"))
+        // Suche wie in der App, auch nach der Nummer.
+        val found = DesktopProtocol.forwardTargets(ChatTargets.forForward(chats, emptyList(), "0170 333", "Gruppe", fx::title, net = net), { null }, null)
+        assertEquals(listOf("Carl"), (found["sections"] as JsonArray).flatMap { (it.jsonObject["targets"] as JsonArray).map { t -> t.jsonObject.str("title") } })
+    }
+
+    @Test
+    fun forwardOnlyToOfferedTargetsOnceInRequestOrder() {
+        val offered = listOf("chat1", "x:bbbbbbbb:whatsapp:lid-3", "a".repeat(64))
+        assertEquals(
+            listOf("x:bbbbbbbb:whatsapp:lid-3", "chat1"),
+            DesktopProtocol.forwardIds(listOf("x:bbbbbbbb:whatsapp:lid-3", "erfunden", "chat1", "chat1", "b".repeat(64)), offered),
+        )
+        assertEquals(emptyList<String>(), DesktopProtocol.forwardIds(emptyList(), offered))
+    }
+
+    @Test
+    fun forwardResultNamesChatsAndFailures() {
+        val json = DesktopProtocol.forwardResult(2, 1, "zu groß", 2, listOf(ResolvedTargets.Failure("Emil", "WhatsApp-Bridge antwortet nicht")))
+        assertEquals(2, json.int("sent"))
+        assertEquals(1, json.int("skipped"))
+        assertEquals("zu groß", json.str("reason"))
+        assertEquals(2, json.int("chats"))
+        val failed = (json["failed"] as JsonArray).single().jsonObject
+        assertEquals("Emil", failed.str("title"))
+        assertEquals("WhatsApp-Bridge antwortet nicht", failed.str("reason"))
+        assertEquals(15, DesktopProtocol.FORWARD_TARGETS_API)
+        assertEquals(DesktopProtocol.API_LEVEL, DesktopProtocol.FORWARD_TARGETS_API)
     }
 
     private fun placeholders(text: String) = Regex("""%(\d+\$)?[a-z]""").findAll(text).map { it.value }.sorted().toList()

@@ -39,10 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.AppContainer
 import eu.threedns.meshup.R
-import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.share.ChatTarget
 import eu.threedns.meshup.share.ResolvedTargets
-import eu.threedns.meshup.share.TargetChats
+import eu.threedns.meshup.share.PickerSources
 import eu.threedns.meshup.share.TargetGroup
 import eu.threedns.meshup.share.TargetSection
 import eu.threedns.meshup.ui.components.Avatar
@@ -227,17 +226,11 @@ fun ChatTargetRow(t: ChatTarget, checked: Boolean, badge: Boolean = true, onClic
 }
 
 /**
- * Gewählte Ziele zu Chats ([TargetChats]): bestehende Chats (auch ein inzwischen entstandener Einzelchat im Netz),
- * Kontakte im Netz ohne Chat über die Bridge (create_dm), MeshUp-Kontakte ohne Chat hier.
+ * Gewählte Ziele zu Chats ([PickerSources.resolve]): bestehende Chats (auch ein inzwischen entstandener Einzelchat im
+ * Netz), Kontakte im Netz ohne Chat über die Bridge (create_dm, höchstens 15 s), MeshUp-Kontakte ohne Chat hier.
  */
 suspend fun resolveTargets(container: AppContainer, ids: List<String>, targets: List<ChatTarget>): ResolvedTargets =
-    TargetChats.resolve(
-        ids,
-        targets.associateBy { it.id },
-        existing = { id -> container.repository.getConversation(id)?.id ?: id.takeIf { NetIds.isExternal(it) }?.let { container.db.net().chatWith(it)?.id } },
-        startNet = { p -> container.networks.startChat(p.bridgeKey, p.network, p.identifier, p.name) },
-        startMesh = { id -> container.repository.startChat(id) },
-    )
+    PickerSources.resolve(container.repository, container.db, ids, targets)
 
 /** „Chat mit Anna, Ben nicht möglich: Diese Nummer ist nicht im Netz“ – null, wenn jedes Ziel einen Chat hat. */
 fun ResolvedTargets.failureText(): String? =

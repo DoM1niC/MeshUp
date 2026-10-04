@@ -20,7 +20,8 @@ import eu.threedns.meshup.util.Strings
  * ist dann schon wieder vorn, ein Toast allein sagte nichts darüber, ob alles angekommen ist. Kurz „An 3 Chats
  * gesendet“ – oder, was nicht ging, bis man es antippt. Den Fortschritt davor („Wird an 3 Chats gesendet … 2 von 6“)
  * zeigt die Benachrichtigung des Vorbereitens (eu.threedns.meshup.files.MediaPreparation) mit Vordergrunddienst –
- * eine statt zwei.
+ * eine statt zwei. Kurzhinweise, die erst ankommen, wenn MeshUp nicht mehr zu sehen ist („Chat mit Emil nicht möglich:
+ * WhatsApp-Bridge antwortet nicht“), stehen still daneben ([hint], über [ShareHints]).
  */
 internal class ShareNotifications(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
@@ -48,10 +49,32 @@ internal class ShareNotifications(private val context: Context) {
         )
     }
 
-    private fun post(notification: Notification) {
+    /** Ein Hinweis zum Teilen bzw. Weiterleiten, der im Hintergrund ankam – still, bis man ihn antippt oder wegwischt. */
+    fun hint(message: String) {
+        post(
+            builder()
+                .setContentTitle(Strings.get(R.string.sharesend_failed_title))
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .setAutoCancel(true)
+                .build(),
+            HINT_ID,
+        )
+    }
+
+    /** Kommt eine Benachrichtigung hier an? (Erlaubnis, App-Benachrichtigungen an, Kanal nicht abgeschaltet.) */
+    fun canPost(): Boolean {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        if (!manager.areNotificationsEnabled()) return false
+        val channel = context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(CHANNEL)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    private fun post(notification: Notification, id: Int = ID) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         createChannel()
-        runCatching { manager.notify(ID, notification) }
+        runCatching { manager.notify(id, notification) }
     }
 
     private fun builder() = NotificationCompat.Builder(context, CHANNEL)
@@ -84,6 +107,9 @@ internal class ShareNotifications(private val context: Context) {
     companion object {
         const val CHANNEL = "sending"
         private const val ID = 0x73686172 // „shar“
+
+        /** Hinweis aus dem Hintergrund ([hint]) – neben dem Ergebnis, nicht an seiner Stelle. */
+        const val HINT_ID = 0x73686173 // „shas“
         private const val GROUP = "eu.threedns.meshup.SHARE"
         private const val BRAND_COLOR = 0xFF0078D4.toInt()
         private const val DONE_VISIBLE_MS = 4_000L

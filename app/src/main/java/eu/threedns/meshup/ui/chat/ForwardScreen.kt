@@ -64,20 +64,21 @@ fun ForwardScreen(messageIds: List<String>, from: String?) {
         if (selected.isEmpty() || sending) return
         sending = true
         scope.launch {
-            // Kontakte im Netz ohne Chat bekommen ihn jetzt über die Bridge; scheitert das, gehen die übrigen trotzdem.
+            // Kontakte im Netz ohne Chat bekommen ihn jetzt über die Bridge (höchstens 15 s); scheitert das, gehen die übrigen
+            // trotzdem. Hinweise kommen auch an, wenn MeshUp inzwischen im Hintergrund ist (ShareHints).
             val resolved = resolveTargets(container, selected.filter { id -> all.any { it.id == id } }, all)
             val targets = resolved.conversations
             val problem = resolved.failureText()
             if (targets.isEmpty()) {
                 sending = false
-                problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                problem?.let { container.shareHints.show(it) }
                 return@launch
             }
-            problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+            problem?.let { container.shareHints.show(it) }
             val result = repo.forward(messageIds, targets)
             if (result.skipped > 0) {
                 val reason = result.reason?.let { ": $it" } ?: ""
-                Toast.makeText(context, Strings.get(R.string.chat_forward_skipped, result.skipped, reason), Toast.LENGTH_LONG).show()
+                container.shareHints.show(Strings.get(R.string.chat_forward_skipped, result.skipped, reason))
             } else if (targets.size > 1) {
                 Toast.makeText(context, Strings.plural(R.plurals.chat_forwarded_to_chats, targets.size, targets.size), Toast.LENGTH_SHORT).show()
             }

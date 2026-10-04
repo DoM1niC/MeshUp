@@ -1,5 +1,6 @@
 package eu.threedns.meshup.share
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -63,5 +64,49 @@ class TargetChatsTest {
             startMesh = { error("nicht nötig") },
         )
         assertEquals(listOf("x:bbbbbbbb:carl"), result.conversations)
+    }
+
+    @Test
+    fun silentBridgeCostsTheTimeoutOnceNotPerContact() = runTest {
+        // Antwortet die Bridge nicht, wartet jeder create_dm sein Zeitlimit (hier 15 s) ab – gleichzeitig, also einmal.
+        val carl = fx.netPerson("3", "Carl")
+        val dora = fx.netPerson("4", "Dora")
+        val emil = fx.netPerson("5", "Emil")
+        val targets = listOf(target(carl.id, "Carl", carl), target(dora.id, "Dora", dora), target(emil.id, "Emil", emil), target("g1", "Familie"))
+            .associateBy { it.id }
+        val silent = "WhatsApp-Bridge antwortet nicht"
+        val result = TargetChats.resolve(
+            listOf(carl.id, "g1", dora.id, emil.id),
+            targets,
+            existing = { id -> id.takeIf { it == "g1" } },
+            startNet = { p ->
+                if (p.id == dora.id) {
+                    delay(2_000)
+                    Result.success("x:bbbbbbbb:dora")
+                } else {
+                    delay(15_000)
+                    Result.failure(IllegalStateException(silent))
+                }
+            },
+            startMesh = { error("kein MeshUp-Kontakt") },
+        )
+        assertEquals(15_000L, testScheduler.currentTime)
+        // Die übrigen Ziele bekommen es trotzdem, in der Reihenfolge der Auswahl.
+        assertEquals(listOf("g1", "x:bbbbbbbb:dora"), result.conversations)
+        assertEquals(listOf(ResolvedTargets.Failure("Carl", silent), ResolvedTargets.Failure("Emil", silent)), result.failed)
+    }
+
+    @Test
+    fun failingLookupOrMeshUpContactDoesNotStopTheOthers() = runTest {
+        val targets = listOf(target("k1", "Kaputt"), target("k2", "Dora"), target("g1", "Familie")).associateBy { it.id }
+        val result = TargetChats.resolve(
+            listOf("k1", "k2", "g1"),
+            targets,
+            existing = { id -> if (id == "k1") error("Datenbank weg") else id.takeIf { it == "g1" } },
+            startNet = { error("kein Netz") },
+            startMesh = { id -> "chat-$id" },
+        )
+        assertEquals(listOf("chat-k2", "g1"), result.conversations)
+        assertEquals(listOf(ResolvedTargets.Failure("Kaputt", "Datenbank weg")), result.failed)
     }
 }

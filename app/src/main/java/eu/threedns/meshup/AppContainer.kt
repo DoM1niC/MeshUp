@@ -218,8 +218,11 @@ class AppContainer(val app: Application) {
     /** An MeshUp Geteiltes (Text, Fotos, Videos, Dateien) bis zum Senden. */
     val shareInbox = eu.threedns.meshup.share.ShareInbox(app, appScope)
 
+    /** Hinweise beim Teilen und Weiterleiten – im Hintergrund als stille Benachrichtigung statt eines verworfenen Toasts. */
+    val shareHints = eu.threedns.meshup.share.ShareHints(app)
+
     /** Teilen an mehrere Chats auf einmal – läuft im Hintergrund weiter. */
-    val shareSender = eu.threedns.meshup.share.ShareSender(app, repository, settings, shareInbox, mediaPrep, appScope)
+    val shareSender = eu.threedns.meshup.share.ShareSender(app, repository, settings, shareInbox, mediaPrep, appScope, shareHints)
 
     /** Startbildschirm-Widgets: Daten als Flow, gedrosselt aktualisiert bei jeder Änderung. */
     val widgets = eu.threedns.meshup.widget.WidgetSource(app, db, stories, settings, appScope)
@@ -338,7 +341,7 @@ class AppContainer(val app: Application) {
 
     /** Warum eigene Nachrichten noch unterwegs sind (Uhr an der Nachricht, Nachrichteninfo, „In der Nähe“). */
     val delivery = eu.threedns.meshup.delivery.PendingDeliveries(internet, db, engine, deviceLists, push, relay, settings)
-    val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay)
+    val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay, netContactBook)
     val controller = MeshController(this)
 
     init {

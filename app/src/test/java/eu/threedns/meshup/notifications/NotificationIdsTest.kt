@@ -58,9 +58,10 @@ class NotificationIdsTest {
     fun mediaPreparationHasItsOwnIdsAndGroup() {
         assertEquals(Notifier.ID_MEDIA_PREPARATION, PreparationNotifications.ID)
         assertEquals(Notifier.ID_MEDIA_PREPARATION_SUMMARY, PreparationNotifications.SUMMARY_ID)
-        // Außerhalb des Notifier vergeben (Backup, Teilen, Update) – auch damit keine Überschneidung.
-        val outside = listOf(BackupNotifications.ID, 0x73686172, 0x75706474)
+        // Außerhalb des Notifier vergeben (Backup, Teilen samt Hinweis aus dem Hintergrund, Update) – auch damit keine Überschneidung.
+        val outside = listOf(BackupNotifications.ID, 0x73686172, eu.threedns.meshup.share.ShareNotifications.HINT_ID, 0x75706474)
         assertTrue(ids().values.none { it in outside })
+        assertEquals(outside.size, outside.toSet().size)
         // Eigene Gruppe – sonst bündelt Android den Fortschritt mit Chats oder der Dienst-Benachrichtigung.
         val groups = listOf(
             PreparationNotifications.GROUP,

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Send to … and forward: contact in a network without a chat, the bridge doesn't answer create_dm (%1$s = network) -->
+    <string name="net_error_bridge_silent">the %1$s bridge isn’t answering</string>
+</resources>

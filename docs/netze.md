@@ -172,8 +172,12 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
 - **Senden an … und Weiterleiten:** Netz-Gruppen stehen bei den Gruppen, Netz-Einzelchats und die Kontaktliste der
   Bridge (für die Auswahl zehn Minuten im Speicher, `NetContactBook`) im Abschnitt „Über WhatsApp“ – mit Profilbild,
   Nummer und Plakette, nichts doppelt; die Suche findet Namen und Nummern („0170 123“ findet „+49 170 1234567“). Ein
-  Kontakt ohne Chat bekommt ihn beim Senden über `create_dm`; scheitert das (Bridge antwortet nicht, Nummer nicht im
-  Netz), sagt es ein Hinweis, die übrigen Ziele bekommen es trotzdem. Die Bridge selbst ist dort kein Ziel. Karten an
+  Kontakt ohne Chat bekommt ihn beim Senden über `create_dm` (mehrere gleichzeitig, aus der Auswahl höchstens 15 s statt
+  45 s); scheitert das (Nummer nicht im Netz, „WhatsApp-Bridge antwortet nicht“), sagt es ein Hinweis, die übrigen Ziele
+  bekommen es trotzdem. Kommt der Hinweis erst, wenn MeshUp nicht mehr zu sehen ist, steht er still im Kanal „Senden im
+  Hintergrund“ (ohne Erlaubnis für Benachrichtigungen beim nächsten Öffnen). Favoriten stehen in „Über WhatsApp“ oben:
+  Netz-Chats, die in MeshUp Favorit sind, und Kontakte mit `favorite: true` in der Antwort auf `contacts` (optional, etwa
+  die Favoriten in WhatsApp – liefert die Bridge es nicht, gelten nur die eigenen). Die Bridge selbst ist dort kein Ziel. Karten an
   eine Bridge ohne `rich.v1` gehen als lesbarer Text, eine geteilte .vcf/.ics als Datei. Netz-Chats stehen auch in der
   Direktfreigabe von Android (Gruppen wie Einzelchats).
 - **Netz-Info:** Profilbild, Telefonnummer (lesbar formatiert), Info-Text („About“) samt Datum, Unternehmen und
@@ -262,7 +266,10 @@ und Termine als Karten. Stufe 13: Online-Status im Kopf eines Netz-Einzelchats u
 Computer meldet mit `netWatch`, dass er (Fenster fokussiert) in einen Netz-Chat schaut. Profilbilder in den Infos öffnen
 sich per Klick groß (auch bei MeshUp-Kontakten und Gruppen; braucht keine neue Stufe). Ohne neue Stufe: am Handy
 gepostete eigene Status mit „in WhatsApp gepostet“ (`network`, `netLabel` an eigenen Status), beim Löschen der Hinweis
-„auch bei WhatsApp“ bzw. „nur in MeshUp“ und `netDeleted` in der Antwort auf `storyDelete`.
+„auch bei WhatsApp“ bzw. „nur in MeshUp“ und `netDeleted` in der Antwort auf `storyDelete`. Stufe 15: „Weiterleiten an
+…“ wie in der App auch an Kontakte ohne Chat – die Auswahl kommt vom Handy (`forwardTargets`: Zuletzt, Kontakte, „Über
+WhatsApp“ mit den Kontakten der Bridge, Suche nach Namen und Nummern auf dem Handy), `forward` mit `targets` legt fehlende
+Chats an (MeshUp-Kontakte, über die Bridge `create_dm`) und nennt in der Antwort, was nicht ging (`failed`).
 
 ## Was noch fehlt
 

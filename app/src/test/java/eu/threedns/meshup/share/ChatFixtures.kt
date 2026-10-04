@@ -56,7 +56,7 @@ object ChatFixtures {
     fun ghost(n: String) = "x:bbbbbbbb:whatsapp:lid-$n"
 
     /** Einzelchat im Netz mit dem Kontakt [ghost]; [avatar] = Bild des Kontakts (peerAvatar aus ext_contacts). */
-    fun netDm(chat: String, ghost: String, activity: Long, name: String, last: Boolean = true, avatar: String? = null) = ChatListRow(
+    fun netDm(chat: String, ghost: String, activity: Long, name: String, last: Boolean = true, avatar: String? = null, favorite: Boolean = false) = ChatListRow(
         conversation = ConversationEntity(
             id = "x:bbbbbbbb:$chat",
             type = ConversationType.NETWORK,
@@ -69,6 +69,7 @@ object ChatFixtures {
             bridgeKey = BRIDGE,
             remoteChatId = "!$chat:bridge.meshup.invalid",
             netKind = "dm",
+            favorite = favorite,
         ),
         lastText = "Hallo", lastKind = 0, lastOutgoing = false, lastStatus = 0, lastDeleted = false,
         lastSenderKey = ghost, lastSenderName = name,
@@ -96,9 +97,9 @@ object ChatFixtures {
         peerName = null, peerAlias = null, peerAvatar = null, peerSaved = null, lastFileName = null, lastFileMime = null,
     )
 
-    /** Kontakt im Netz (Kontaktliste der Bridge). */
-    fun netPerson(n: String, name: String, phone: String? = null, avatar: String? = null) =
-        NetPerson(ghost(n), BRIDGE, "whatsapp", name, listOfNotNull(phone), avatar, phone ?: "@whatsapp_lid-$n:bridge.meshup.invalid")
+    /** Kontakt im Netz (Kontaktliste der Bridge); [favorite] = Favorit laut Netz. */
+    fun netPerson(n: String, name: String, phone: String? = null, avatar: String? = null, favorite: Boolean = false) =
+        NetPerson(ghost(n), BRIDGE, "whatsapp", name, listOfNotNull(phone), avatar, phone ?: "@whatsapp_lid-$n:bridge.meshup.invalid", favorite)
 
     fun contact(c: Char, name: String, saved: Boolean = true, blocked: Boolean = false, about: String = "") =
         ContactEntity(key = key(c), name = name, saved = saved, blocked = blocked, about = about, createdAt = 0)

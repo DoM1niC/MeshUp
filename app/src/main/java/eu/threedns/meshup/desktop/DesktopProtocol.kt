@@ -1,5 +1,9 @@
 package eu.threedns.meshup.desktop
 
+import eu.threedns.meshup.share.ResolvedTargets
+import eu.threedns.meshup.share.TargetGroup
+import eu.threedns.meshup.share.TargetSection
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -51,13 +55,21 @@ import kotlinx.serialization.json.JsonObject
  *     ihn zurück (MeshUp selbst kennt kein Archiv). Netz-Chats tragen in der Chatliste `netArchived`. Fehler
  *     CHAT_NOT_ALLOWED (falsche Art Chat) bzw. NET_SETTING (im Netz nicht übernommen). Stumm, Anheften, Favorit, Leeren,
  *     Löschen, Blockieren und Verlassen laufen wie bisher über „chatSet“, „clearChat“, „deleteChat“, „block“, „group“.
+ * 15. Weiterleiten auch an Kontakte ohne Chat, wie in der App: `{t: "forwardTargets", query}` liefert die Auswahl
+ *     ([forwardTargets]: Abschnitte „recent“ = Chats, „contacts“ = MeshUp-Kontakte ohne Chat, „network“ = je Netz
+ *     „Über WhatsApp“ mit Netz-Einzelchats und Kontakten des Netzes ohne Chat, Favoriten oben; die Suche findet Namen und
+ *     Telefonnummern, gefiltert auf dem Handy wie in der App; `loading` = Name des Netzes, dessen Kontaktliste noch kommt –
+ *     dann nach kurzer Zeit noch einmal fragen). „forward“ nimmt statt `chats` auch `targets` (IDs aus dieser Auswahl):
+ *     Ein Ziel ohne Chat bekommt ihn erst jetzt – MeshUp-Kontakte hier, Kontakte im Netz über die Bridge (create_dm,
+ *     höchstens 15 s); die Antwort nennt dazu `chats` und `failed` ([forwardResult]). Ältere Computer schicken weiter
+ *     `chats`, ältere Handys kennen „forwardTargets“ nicht – der Computer zeigt dann wie bisher nur Chats.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 14
+    const val API_LEVEL = 15
     const val VERSION = 1
     const val CALLS = 1
 
@@ -123,6 +135,72 @@ internal object DesktopProtocol {
     /** Grund einer Absage des Computers; null, wenn [message] keine ist. */
     fun rejection(message: JsonObject): String? =
         if (message.str("t") == "rejected") message.str("reason")?.take(32)?.ifBlank { null } ?: REFUSED else null
+
+    /** Ab dieser Stufe: Weiterleiten auch an Kontakte ohne Chat („forwardTargets“, „forward“ mit `targets`). */
+    const val FORWARD_TARGETS_API = 15
+
+    /** Abschnitt einer Auswahl als Schlüssel für den Computer (er übersetzt selbst). */
+    fun sectionKey(section: TargetSection): String = when (section) {
+        TargetSection.RECENT -> "recent"
+        TargetSection.GROUPS -> "groups"
+        TargetSection.BROADCASTS -> "broadcasts"
+        TargetSection.CONTACTS -> "contacts"
+        TargetSection.NETWORK -> "network"
+    }
+
+    /**
+     * Antwort auf „forwardTargets“ (Stufe 15): die Abschnitte wie in der App (ChatTargets.forForward), je Ziel `id`,
+     * `title`, `subtitle`, `avatarId` ([avatarId] meldet das Bild für „avatar“ an), `group`, `broadcast`, `netLabel`
+     * (Plakette „über …“), `favorite` und `newChat` (noch kein Chat – er entsteht beim Weiterleiten). [loading] = Name des
+     * Netzes, dessen Kontaktliste gerade erst kommt.
+     */
+    fun forwardTargets(groups: List<TargetGroup>, avatarId: (String) -> String?, loading: String?): JsonObject = obj(
+        "sections" to JsonArray(
+            groups.map { g ->
+                obj(
+                    "section" to sectionKey(g.section),
+                    "network" to g.network,
+                    "targets" to JsonArray(
+                        g.targets.map { t ->
+                            obj(
+                                "id" to t.id,
+                                "title" to t.title,
+                                "subtitle" to t.subtitle.ifBlank { null },
+                                "avatarId" to t.avatar?.let(avatarId),
+                                "group" to t.group,
+                                "broadcast" to t.broadcast,
+                                "netLabel" to t.network,
+                                "favorite" to t.favorite,
+                                "newChat" to (g.section != TargetSection.RECENT),
+                            )
+                        },
+                    ),
+                )
+            },
+        ),
+        "loading" to loading,
+    )
+
+    /**
+     * Was „forward“ mit `targets` (Stufe 15) wirklich bekommt: nur, was die Auswahl auch anbietet ([offered], wie in der
+     * App) – ein Computer legt so keinen beliebigen Chat an –, ohne Doppelte, in der Reihenfolge der Anfrage.
+     */
+    fun forwardIds(requested: List<String>, offered: Collection<String>): List<String> {
+        val allowed = offered.toHashSet()
+        return requested.filter { it in allowed }.distinct()
+    }
+
+    /**
+     * Antwort auf „forward“ mit `targets`: wie bisher `sent`, `skipped`, `reason`, dazu `chats` (so viele Chats bekamen
+     * es) und `failed` (Ziele, für die kein Chat zustande kam: `title`, `reason` – etwa „WhatsApp-Bridge antwortet nicht“).
+     */
+    fun forwardResult(sent: Int, skipped: Int, reason: String?, chats: Int, failed: List<ResolvedTargets.Failure>): JsonObject = obj(
+        "sent" to sent,
+        "skipped" to skipped,
+        "reason" to reason,
+        "chats" to chats,
+        "failed" to JsonArray(failed.map { obj("title" to it.title, "reason" to it.reason) }),
+    )
 
     /** Fehlerantwort; [code] lesen Computer ab Stufe 4, ältere zeigen nur [message]. */
     fun error(id: Int, message: String, code: String?): JsonObject =

@@ -2,7 +2,6 @@ package eu.threedns.meshup.share
 
 import android.content.Context
 import android.util.Log
-import android.widget.Toast
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.SettingsRepository
@@ -21,9 +20,7 @@ import eu.threedns.meshup.ui.chat.PendingMedia
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /**
@@ -43,6 +40,8 @@ class ShareSender(
     private val inbox: ShareInbox,
     private val prep: MediaPreparation,
     private val scope: CoroutineScope,
+    /** Fehler im Vordergrund als Toast – im Hintergrund genügt die Benachrichtigung ([ShareNotifications.finished]). */
+    private val hints: ShareHints,
 ) {
     private val notifications = ShareNotifications(context)
 
@@ -146,7 +145,7 @@ class ShareSender(
             val failed = (total - sent).coerceAtLeast(0)
             val message = Strings.get(R.string.share_send_failed, failed, reason?.let { ": $it" } ?: "").takeIf { failed > 0 }
             notifications.finished(chats, failed, message)
-            if (message != null) withContext(Dispatchers.Main) { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
+            if (message != null) hints.show(message, notified = true)
         }
     }
 

@@ -133,7 +133,7 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
 
     LaunchedEffect(state) {
         val failed = state as? ShareInbox.State.Failed ?: return@LaunchedEffect
-        Toast.makeText(context, failed.message, Toast.LENGTH_LONG).show()
+        container.shareHints.show(failed.message)
         cancel()
     }
 
@@ -220,7 +220,8 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
     }
 
     fun send() {
-        if (chosen.isEmpty() || sending) return
+        // Der Sendedialog für Fotos ist schon offen: kein zweites Mal auflösen (die Bridge würde erneut gefragt).
+        if (chosen.isEmpty() || sending || pendingMedia != null) return
         sending = true
         scope.launch {
             val c = session.await()
@@ -228,16 +229,17 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
                 sending = false
                 return@launch
             }
-            // Kontakte im Netz ohne Chat bekommen ihn jetzt über die Bridge; scheitert das, gehen die übrigen trotzdem.
+            // Kontakte im Netz ohne Chat bekommen ihn jetzt über die Bridge (höchstens 15 s); scheitert das, gehen die übrigen
+            // trotzdem. Der Hinweis dazu kommt auch an, wenn man inzwischen zur teilenden App zurück ist (ShareHints).
             val resolved = resolveTargets(container, chosen, all)
             val targets = resolved.conversations
             val problem = resolved.failureText()
             if (targets.isEmpty()) {
                 sending = false
-                problem?.let { snackbar.showSnackbar(it) }
+                problem?.let { container.shareHints.show(it) { m -> snackbar.showSnackbar(m) } }
                 return@launch
             }
-            problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+            problem?.let { container.shareHints.show(it) }
             when {
                 targets.size == 1 -> openChat(targets[0])
                 c.media.isNotEmpty() -> {
@@ -275,7 +277,8 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
             )
         },
         bottomBar = {
-            if (chosen.isNotEmpty()) {
+            // Solange der Sendedialog für Fotos offen ist, gibt es hier nichts mehr zu senden.
+            if (chosen.isNotEmpty() && pendingMedia == null) {
                 ChatPickerSendBar(
                     names = chosen.mapNotNull { id -> all.firstOrNull { it.id == id }?.title }.joinToString(),
                     sending = sending,

@@ -46,6 +46,8 @@ class MeshUpApp : Application() {
                 container.backups.onAppForeground()
                 // Video wird ohne Vordergrunddienst vorbereitet (Start war verweigert): jetzt nachholen.
                 container.mediaPrep.onAppForeground()
+                // Hinweise zum Teilen aus dem Hintergrund, die keine Benachrichtigung sein durften: jetzt zeigen.
+                container.shareHints.onAppForeground()
             }
 
             override fun onStop(owner: LifecycleOwner) {

@@ -246,6 +246,37 @@ class ChatTargetsTest {
     }
 
     @Test
+    fun favoritesFirstInTheNetworkSection() {
+        val chats = busy + listOf(
+            fx.netDm("anna", fx.ghost("1"), 10, "Anna WA"),
+            // Favorit in MeshUp (am Netz-Chat gesetzt) …
+            fx.netDm("zora", fx.ghost("9"), 11, "Zora WA", favorite = true),
+            // … bzw. laut Netz (Kontaktliste der Bridge mit `favorite`).
+            fx.netDm("ben", fx.ghost("2"), 12, "Ben WA"),
+        )
+        val people = listOf(
+            fx.netPerson("2", "Ben WA", favorite = true),
+            fx.netPerson("3", "Carl"),
+            fx.netPerson("7", "Yvonne", favorite = true),
+            fx.netPerson("5", "Anton"),
+        )
+        val share = ChatTargets.forShare(chats, emptyList(), "", false, "Gruppe", fx::title, net = net(people))
+        assertEquals(listOf("Ben WA", "Yvonne", "Zora WA", "Anna WA", "Anton", "Carl"), ids(share, TargetSection.NETWORK))
+        val section = share.first { it.section == TargetSection.NETWORK }.targets
+        assertEquals(listOf(true, true, true, false, false, false), section.map { it.favorite })
+        // Die Suche behält die Reihenfolge; andere Abschnitte bleiben, wie sie waren.
+        assertEquals(listOf("Ben WA", "Zora WA", "Anna WA"), ids(ChatTargets.forShare(chats, emptyList(), "WA", false, "Gruppe", fx::title, net = net(people)), TargetSection.NETWORK))
+        // Weiterleiten: Die Netz-Chats stehen in der Reihenfolge der Chatliste, darunter die Kontakte ohne Chat – Favoriten oben.
+        val forward = ChatTargets.forForward(chats, emptyList(), "", "Gruppe", fx::title, net = net(people))
+        assertEquals(listOf("Yvonne", "Anton", "Carl"), ids(forward, TargetSection.NETWORK))
+        assertTrue(forward.first { it.section == TargetSection.RECENT }.targets.first { it.title == "Ben WA" }.favorite)
+        // Ohne Favoriten wie bisher alphabetisch.
+        val plain = busy + listOf(fx.netDm("anna", fx.ghost("1"), 10, "Anna WA"), fx.netDm("ben", fx.ghost("2"), 12, "Ben WA"))
+        val plainPeople = listOf(fx.netPerson("3", "Carl"), fx.netPerson("5", "Anton"))
+        assertEquals(listOf("Anna WA", "Anton", "Ben WA", "Carl"), ids(ChatTargets.forShare(plain, emptyList(), "", false, "Gruppe", fx::title, net = net(plainPeople)), TargetSection.NETWORK))
+    }
+
+    @Test
     fun phoneMatching() {
         assertTrue(ChatTargets.phoneMatches("+49 (170) 333", listOf("+491703334444")))
         assertTrue(ChatTargets.phoneMatches("00491703", listOf("+491703334444")))
