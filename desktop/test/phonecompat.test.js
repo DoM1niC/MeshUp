@@ -58,7 +58,11 @@ test('Nötige Stufe je Anfrage und Funktion', () => {
   // Was das Menü sonst kann (stumm, anheften, Favorit, leeren, löschen, blockieren, verlassen), gibt es seit Stufe 2.
   for (const t of ['chatSet', 'clearChat', 'deleteChat', 'block', 'group']) assert.equal(C.requiredLevel(t), 2, t);
   assert.equal(C.requiredLevel('read'), 1, 'Als gelesen markieren geht auf älteren Handys über „read“');
-  assert.equal(C.API_LEVEL, 14, 'Stufe 14: Menü zum Chat in der Chatliste');
+  assert.ok(!C.supports(14, 'forwardContacts'), 'Weiterleiten an Kontakte ohne Chat erst ab Stufe 15');
+  assert.ok(C.supports(15, 'forwardContacts'));
+  assert.equal(C.requiredLevel('forwardTargets'), 15);
+  assert.equal(C.requiredLevel('forward'), 2, '„forward“ selbst bleibt Stufe 2 (mit chats wie bisher)');
+  assert.equal(C.API_LEVEL, 15, 'Stufe 15: Weiterleiten an Kontakte ohne Chat');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

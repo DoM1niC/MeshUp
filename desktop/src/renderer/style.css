@@ -4680,6 +4680,40 @@ button.member-row:hover {
   text-overflow: ellipsis;
 }
 
+/* Weiterleiten ab Stufe 15: Abschnitte wie in der App, „Kontakte werden geladen …“ und ein drehender Knopf, solange
+   fehlende Chats angelegt werden (über die Bridge bis zu 15 s). */
+.pick-section {
+  padding: 14px 12px 6px;
+}
+
+.pick-loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.send.busy .icon {
+  display: none;
+}
+
+.send.busy::after {
+  content: '';
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.9s linear infinite;
+}
+
+.send.busy:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
 .info-row {
   display: flex;
   align-items: center;

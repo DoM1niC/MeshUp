@@ -37,6 +37,12 @@
  *      (Netz-Chats auch im Netz), „netArchive“ {chat, archived} – Netz-Chat im Netz archivieren bzw. zurückholen; an
  *      Netz-Chats netArchived. Ältere Handys: „Als ungelesen markieren“ und „Archivieren“ ausgegraut, „Als gelesen
  *      markieren“ geht dann über „read“
+ *  15  Weiterleiten auch an Kontakte ohne Chat, wie in der App: „forwardTargets“ {query} liefert die Auswahl vom Handy
+ *      ({sections: [{section: recent|contacts|network, network, targets: [{id, title, subtitle, avatarId, group,
+ *      broadcast, netLabel, favorite, newChat}]}], loading} – gesucht wird auf dem Handy, nach Namen und Nummern; loading =
+ *      Netz, dessen Kontaktliste noch kommt), „forward“ mit targets statt chats legt fehlende Chats an (MeshUp-Kontakte,
+ *      über die Bridge Kontakte im Netz, höchstens 15 s) und antwortet zusätzlich mit chats und failed [{title, reason}].
+ *      Ältere Handys: wie bisher nur Chats (aus der Chatliste des Computers)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -46,7 +52,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 14;
+  const API_LEVEL = 15;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -62,6 +68,7 @@
   const LEVEL_7 = 'locationRequest locationShare locationDecline';
   const LEVEL_13 = 'netWatch';
   const LEVEL_14 = 'chatUnread netArchive';
+  const LEVEL_15 = 'forwardTargets';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -73,6 +80,7 @@
       ...LEVEL_7.split(' ').map((t) => [t, 7]),
       ...LEVEL_13.split(' ').map((t) => [t, 13]),
       ...LEVEL_14.split(' ').map((t) => [t, 14]),
+      ...LEVEL_15.split(' ').map((t) => [t, 15]),
     ]),
   );
 
@@ -99,6 +107,7 @@
     netPresence: 13,
     markUnread: 14,
     netArchive: 14,
+    forwardContacts: 15,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
