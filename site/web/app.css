@@ -7134,6 +7134,12 @@ body.has-call-bar #root {
   height: 18px;
 }
 
+/* Status über eine Bridge (Stufe 12): Schalter „Auch als WhatsApp-Status“ mit Hinweis zur Privatsphäre des Netzes. */
+.net-status-toggle { margin: 10px 2px 0; display: flex; flex-direction: column; gap: 4px; }
+.net-status-toggle label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.net-status-hint { font-size: 12px; color: var(--text-2); line-height: 1.35; }
+.sv-who .net-badge { margin-left: 6px; }
+
 
 /* MeshUp im Browser – nur was es am Computer nicht gibt (Hinweise über der Oberfläche); sonst style.css. */
 

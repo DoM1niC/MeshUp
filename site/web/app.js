@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+5a8f4a9b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+4305b442 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 11;
+        const API_LEVEL = 12;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8082,7 +8082,8 @@
           pollEnd: 6,
           locationRequest: 7,
           networks: 10,
-          netMedia: 11
+          netMedia: 11,
+          netStatus: 12
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10258,10 +10259,10 @@
               const r = await files.upload(session, { bytes: data, name: "voice.webm" });
               return session.request("sendVoice", { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 6e4);
             }),
-            postStoryImage: call(async ({ token, bytes: data, name, caption }) => {
+            postStoryImage: call(async ({ token, bytes: data, name, caption, alsoNet }) => {
               const session = c.phone();
               const r = await files.upload(session, source({ token, bytes: data, name: name || "status.png" }));
-              return session.request("storyPost", { upload: r.upload, size: r.size, caption: caption || null }, 6e4);
+              return session.request("storyPost", { upload: r.upload, size: r.size, caption: caption || null, ...alsoNet ? { alsoNet: true } : {} }, 6e4);
             }),
             mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
             // Videos und Musik: Im Browser erst ganz geladen (Fortschritt über onTransfer), dann aus dem Speicher.
@@ -10368,7 +10369,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+5a8f4a9b" : "dev";
+  var VERSION = true ? "0.1.0+4305b442" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10745,6 +10746,10 @@
     network_info: 'Chat info',
     via_network: 'via {name}',
     net_badge_title: 'Chat in {name} via your bridge',
+    also_net_status: 'Also as {name} status',
+    also_net_hint: 'Who sees it on {name} is decided by your status privacy in {name}. Your MeshUp selection applies to MeshUp only.',
+    also_on_network: 'also on {name}',
+    network: 'network',
     net_security_title: 'Encrypted up to your bridge',
     net_business: 'Business: {name}',
     net_last_seen: 'last seen {when}',
@@ -11381,6 +11386,10 @@
     network_info: 'Chatinfo',
     via_network: 'über {name}',
     net_badge_title: 'Chat in {name} über deine Bridge',
+    also_net_status: 'Auch als {name}-Status',
+    also_net_hint: 'Wer ihn bei {name} sieht, bestimmt deine Status-Datenschutzeinstellung in {name}. Die MeshUp-Auswahl gilt nur für MeshUp.',
+    also_on_network: 'auch bei {name}',
+    network: 'Netz',
     net_security_title: 'Verschlüsselt bis zu deiner Bridge',
     net_business: 'Unternehmen: {name}',
     net_last_seen: 'zuletzt online {when}',
@@ -11846,6 +11855,9 @@
  *  11  Medien in Netz-Chats: Fotos, Videos, Dateien und Sprachnachrichten senden und anzeigen (dieselben Anfragen wie
  *      sonst, das Handy lädt sie über die Bridge); chatInfo der Netz-Chats mit avatarId, about, aboutAt, business,
  *      lastSeen und phones
+ *  12  Status über eine Bridge: in „stories“ auch Kontakte in anderen Netzen (network, netLabel, canLike: false), eigene mit
+ *      alsoNet, dazu netStatus {label, default}; „storyPost“ mit alsoNet („Auch als WhatsApp-Status“), „storyMute“ auch für
+ *      Kontakte in anderen Netzen, „storyViews“ mit netLabel
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -11855,7 +11867,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 11;
+  const API_LEVEL = 12;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -11899,6 +11911,7 @@
     locationRequest: 7,
     networks: 10,
     netMedia: 11,
+    netStatus: 12,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -19311,7 +19324,10 @@ async function showStatus() {
 
 async function loadStories() {
   try {
-    S.stories = (await api.rpc('stories')).authors;
+    const r = await api.rpc('stories');
+    S.stories = r.authors;
+    // Stufe 12: Können eigene Status auch ins Netz einer Bridge (Name des Netzes, Schalter vorbelegt)?
+    S.storiesNet = (canUse('netStatus') && r.netStatus) || null;
   } catch (e) {
     toast(errorText(e));
     S.stories = S.stories || [];
@@ -19346,7 +19362,7 @@ function statusSidebar() {
       'div',
       { class: `chat-row${a.muted ? ' muted-story' : ''}`, onclick: () => openStoryViewer(a.key), oncontextmenu: (e) => storyRowMenu(e, a) },
       h('div', { class: `story-ring${a.unseen ? ' unseen' : ''}` }, avatar(a.avatarId, 44, a.name, a.key)),
-      h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, label || a.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, chatTime(a.stories.at(-1).created)))),
+      h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, label || a.name), netBadge(a)), h('div', { class: 'line' }, h('span', { class: 'preview' }, chatTime(a.stories.at(-1).created)))),
     );
   const toggleMuted = () => {
     S.mutedStoriesOpen = !S.mutedStoriesOpen;
@@ -19380,9 +19396,29 @@ function statusSidebar() {
   ];
 }
 
+/**
+ * Schalter „Auch als WhatsApp-Status“ (Stufe 12) für die Dialoge eines neuen Status – nur, wenn das Handy eine Bridge hat,
+ * die Status senden darf. Eingeschaltet steht darunter, dass dort die Status-Privatsphäre des Netzes gilt.
+ */
+function netStatusToggle() {
+  const net = S.storiesNet;
+  if (!net) return { el: null, checked: () => false };
+  const box = h('input', { type: 'checkbox' });
+  box.checked = !!net.default;
+  const hint = h('div', { class: 'net-status-hint' }, t('also_net_hint', { name: net.label }));
+  const sync = () => {
+    hint.hidden = !box.checked;
+  };
+  box.addEventListener('change', sync);
+  sync();
+  const el = h('div', { class: 'net-status-toggle' }, h('label', {}, box, ' ', t('also_net_status', { name: net.label })), hint);
+  return { el, checked: () => box.checked };
+}
+
 function textStatusDialog() {
   let bg = STORY_BACKGROUNDS[0];
   let font = 0;
+  const net = netStatusToggle();
   const text = h('textarea', { class: 'story-text-input', maxlength: '700', placeholder: t('type_status') });
   attachEmojiSuggest(text);
   const preview = h('div', { class: 'story-preview' }, text);
@@ -19398,6 +19434,7 @@ function textStatusDialog() {
       { class: 'dialog story-dialog', role: 'dialog' },
       preview,
       h('div', { class: 'swatches' }, STORY_BACKGROUNDS.map((c) => h('button', { class: 'swatch', style: { background: c }, title: c, onclick: () => { bg = c; apply(); } }))),
+      net.el,
       h(
         'div',
         { class: 'buttons' },
@@ -19408,7 +19445,7 @@ function textStatusDialog() {
             if (!text.value.trim()) return text.focus();
             overlay.remove();
             try {
-              await api.rpc('storyPost', { text: text.value.trim(), background: bg, font });
+              await api.rpc('storyPost', { text: text.value.trim(), background: bg, font, ...(net.checked() ? { alsoNet: true } : {}) });
               toast(t('status_posted'));
               loadStories();
             } catch (e) {
@@ -19431,6 +19468,7 @@ async function photoStatus() {
     if (!files.length) return;
     const f = files[0];
     const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
+    const net = netStatusToggle();
     const overlay = h(
       'div',
       { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
@@ -19439,6 +19477,7 @@ async function photoStatus() {
         { class: 'dialog story-dialog', role: 'dialog' },
         h('div', { class: 'story-preview photo' }, h('img', { src: f.url, alt: '' })),
         caption,
+        net.el,
         h(
           'div',
           { class: 'buttons' },
@@ -19448,7 +19487,7 @@ async function photoStatus() {
               overlay.remove();
               toast(t('status_posting'));
               try {
-                await api.postStoryImage({ token: f.token, name: f.name, caption: caption.value.trim() });
+                await api.postStoryImage({ token: f.token, name: f.name, caption: caption.value.trim(), alsoNet: net.checked() });
                 toast(t('status_posted'));
                 loadStories();
               } catch (e) {
@@ -19611,7 +19650,13 @@ function openStoryViewer(authorKey, storyId = null) {
     head.replaceChildren(
       ...[
         avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
-        h('div', { class: 'sv-who' }, h('b', {}, a.mine ? t('my_status') : a.name), h('span', {}, chatTime(s.created))),
+        h(
+          'div',
+          { class: 'sv-who' },
+          h('b', {}, a.mine ? t('my_status') : a.name),
+          // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“.
+          h('span', {}, chatTime(s.created), s.network ? netBadge(s) : null, a.mine && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null),
+        ),
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
         h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
       ].filter(Boolean),
@@ -19642,8 +19687,9 @@ function openStoryViewer(authorKey, storyId = null) {
     if (a.mine) {
       foot.replaceChildren(h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('eye'), t('views_n', { count: s.views || 0 }), likeCount(s.likes)));
     } else {
-      // Wie in der App: rechts das Herz, sobald etwas eingetippt ist, stattdessen „Senden“.
-      const like = h('button', { class: 'icon-btn sv-like', title: t('like_status'), onclick: () => toggleLike(s, like) });
+      // Wie in der App: rechts das Herz, sobald etwas eingetippt ist, stattdessen „Senden“. Status aus einem anderen Netz
+      // kennen keine Likes (canLike: false) – dort bleibt nur „Senden“.
+      const like = h('button', { class: 'icon-btn sv-like', title: t('like_status'), hidden: s.canLike === false, onclick: () => toggleLike(s, like) });
       paintLike(like, s.liked);
       const send = h('button', { class: 'icon-btn', title: t('send'), hidden: true, onclick: () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) }, icon('send'));
       const input = h('input', {
@@ -19653,7 +19699,7 @@ function openStoryViewer(authorKey, storyId = null) {
         onblur: () => setPaused(false),
         oninput: () => {
           send.hidden = !input.value.trim();
-          like.hidden = !send.hidden;
+          like.hidden = !send.hidden || s.canLike === false;
         },
         onkeydown: async (e) => {
           if (e.key !== 'Enter' || !input.value.trim()) return;
@@ -19708,7 +19754,7 @@ function openStoryViewer(authorKey, storyId = null) {
           'div',
           { class: 'info-row' },
           avatar(null, 32, v.name, v.key),
-          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name)),
+          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name), v.netLabel ? netBadge({ network: v.netLabel, netLabel: v.netLabel }) : null),
           v.liked ? h('span', { class: 'sv-liked', title: t('liked_status') }, icon('heart')) : null,
           h('span', { class: 'info-sub' }, fmtTime.format(v.at)),
         ),
