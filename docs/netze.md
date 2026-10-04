@@ -6,7 +6,8 @@ liest und beantwortet Chats aus einem anderen Netz – zunächst WhatsApp – in
 Bridge zeigt die App davon nichts: keine Plakette, kein Filter, kein Benachrichtigungskanal.
 
 **Inhalt:** [Ehrliche Kennzeichnung](#ehrliche-kennzeichnung) · [Koppeln](#koppeln) ·
-[Logins](#logins) · [Netz-Chats](#netz-chats) · [Datenmodell](#datenmodell) ·
+[Logins](#logins) · [Netz-Chats](#netz-chats) · [Medien](#medien) · [Verlauf](#verlauf) ·
+[Neuer Chat, Kontakte, Info](#neuer-chat-kontakte-info) · [Datenmodell](#datenmodell) ·
 [Weiche für x:-IDs](#weiche-für-x-ids) · [Computer](#computer) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Ehrliche Kennzeichnung
@@ -66,8 +67,9 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Communities stehen nicht in der Liste (kommen mit dem Status bzw. später).
 - **Senden:** Text, Antworten, Reaktionen, Bearbeiten und Löschen gehen als `NetSend` an die Bridge
   (`inner` = der gewohnte Payload). Zeitfenster für Bearbeiten und Löschen kommen aus den Fähigkeiten
-  des Chats (`NetChat.caps`, bei WhatsApp 15 Minuten bzw. 48 Stunden); ohne Angabe gilt, was MeshUp
-  selbst kann. Medien zeigen bis zur nächsten Stufe nur ihre Beschreibung („📷 Bild – …“).
+  des Chats (`NetChat.caps`, bei WhatsApp 15 Minuten bzw. 48 Stunden; fehlen sie im Raumzustand, fragt die
+  Bridge den Netz-Client); ohne Angabe gilt, was MeshUp selbst kann. Fotos, Videos, Dateien und
+  Sprachnachrichten siehe [Medien](#medien); Umfragen, Kontakte, Termine und Standort folgen später.
 - **Haken:** ✓ = `NetAck` der Bridge, ✓✓ = `deliveredTo` (beim Gegenüber angekommen), blau =
   `NetReceipt` (gelesen; wie bei MeshUp nur mit eigenen Lesebestätigungen). Die Nachricht trägt
   danach die Ereignis-ID der Bridge, die ursprüngliche Kennung bleibt in `netTxn`. Lehnt die Bridge
@@ -77,13 +79,61 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
 - **Echo:** Was man auf einem anderen eigenen Gerät oder auf dem Handy im Netz schreibt, kommt als
   `NetEvent(fromMe)` und erscheint als ausgehend.
 - **Benachrichtigungen** im eigenen Kanal „Netze (über Bridge)“, angelegt erst mit der ersten Bridge;
-  stumme Chats wecken nicht.
+  stumme Chats wecken nicht. Mit dem Profilbild des Kontakts bzw. der Gruppe.
+- **Stumm, Anheften, Archiv** gehen als `NetCommand` (`mute`, `pin`, `archive`) ins Netz und kommen mit `NetChat`
+  auf alle eigenen Geräte; scheitert es, gilt wieder der alte Stand und der Chat sagt warum. MeshUp kennt kein
+  Archiv – „In WhatsApp archiviert“ steht in der Netz-Info, der Chat bleibt in der Liste.
+- **Favoriten** sind eine MeshUp-Einstellung wie bei jedem Chat (Filter „Favoriten“) und gleichen sich mit den
+  eigenen anderen Geräten ab (`OwnChat`); WhatsApps eigene Favoritenliste (App-State „favorites“) übernimmt die
+  Bridge nicht – mautrix und whatsmeow werten sie nicht aus. Kontakte ohne Chat lassen sich nicht favorisieren
+  (MeshUp kennt Favoriten nur je Chat).
+- **Profilbilder** von Kontakten und Gruppen holt die App mit `NetCommand avatar` beim Gateway (Gruppen und
+  Einzelchats gleich, andere Kontakte, sobald sie gezeigt werden); ein neues Bild im Netz kommt als neue URI in
+  `NetChat`/`NetGhost` und wird nachgezogen.
+
+## Medien
+
+- **Empfangen:** Bilder, Sticker und Sprachnachrichten bis 600 KiB stehen gleich in der Nachricht (mit Maßen,
+  Dauer und Wellenform). Größere Bilder, Videos, GIFs (als mp4), Video-Notizen, Dateien und lange
+  Sprachnachrichten kommen als Datei-Angebot des Gateways mit Vorschaubild – **ohne Block-Prüfsummen**, weil die
+  Bridge das Medium erst holt, wenn ein Gerät es annimmt; `FileTransfers` prüft dann jeden Block über den AEAD-Tag
+  (`registerIncoming(verifyByKey)`) und rechnet die Prüfsummen nach, sobald die Datei da ist (weiterleitbar).
+  Bilder ohne Vorschaubild (etwa aus dem Verlauf, wenn die Bridge keins hatte) bekommen eine, sobald sie geladen
+  sind. Animierte Sticker (Lottie) bleiben eine Beschreibung.
+- **Sofort oder auf Abruf:** Einstellung „Medien sofort laden“ unter Verbundene Netze, Standard wie in
+  MeshUp-Chats (bis 50 MB von selbst). Aus: erst auf Antippen – bis dahin holt auch die Bridge nichts von WhatsApp.
+  Der Verlauf lädt nie von selbst.
+- **Nicht mehr auf dem Server:** Meldet das Gateway `NetResult("file:<id>")` mit `media_expired`, steht unter der
+  Blase „Nicht mehr auf dem Server des Netzes“ mit „Beim Handy nachfordern“ (`NetCommand media_request`).
+- **Senden:** wie in MeshUp-Chats vorbereitet (Qualität aus dem Sendedialog, Videos umkodiert, lange
+  Sprachnachrichten als Datei) und als `NetSend` mit dem gewohnten `Message`-Payload; Datei-Angebote holt sich das
+  Gateway mit dem Datei-Protokoll von diesem Gerät. „Einmal ansehen“ gibt es in Netz-Chats nicht.
+
+## Verlauf
+
+- Was die Bridge nach dem Verbinden aus dem History-Sync schickt (`NetBackfill`), sortiert die App still in die
+  Chats (keine Benachrichtigungen, als gelesen). Den Fortschritt zeigt „Verlauf wird übertragen … 12 von 40
+  Chats“ unter Verbundene Netze und oben in den Netz-Chats (`NetSync` des Gateways).
+- **Ältere Nachrichten auf Abruf:** Oben im Chat angekommen fragt die App die Bridge (`NetCommand backfill`); sie
+  kommen als `NetBackfill` (rückwärts), bei WhatsApp ggf. erst, wenn das Handy geantwortet hat. Gibt es nichts
+  Älteres, steht „Keine älteren Nachrichten im Netz“ da und die App fragt eine Stunde nicht mehr.
+
+## Neuer Chat, Kontakte, Info
+
+- **Neuer Chat:** Mit gekoppelter Bridge und verbundenem Login zeigt „Neuer Chat“ unter den MeshUp-Kontakten
+  den Abschnitt „Über WhatsApp“: die Kontaktliste der Bridge (`contacts`) und „Neuer Chat per Telefonnummer“
+  (`create_dm`); der Chat steht sofort da, `NetChat` ergänzt ihn.
+- **Netz-Info:** Profilbild, Telefonnummer (lesbar formatiert), Info-Text („About“) samt Datum, Unternehmen und
+  „zuletzt online“ – nur, was das Netz liefert. Beim Öffnen fragt die App die Bridge (`ghost_info`, höchstens alle
+  drei Stunden je Kontakt); die Info kommt als `NetGhost` an alle eigenen Geräte. „Zuletzt online“ gibt es nur,
+  wenn der Kontakt es freigibt und WhatsApp nach dem Abonnieren der Präsenz etwas schickt.
 
 ## Datenmodell
 
 DB-Version 22 (`MIGRATION_NETWORKS`): Tabellen `bridges`, `net_logins`, `ext_contacts`;
 `ConversationType.NETWORK` (3) mit `network`, `bridgeKey`, `remoteChatId`, `netKind`, `parentId`,
-`capabilities`; `messages.netTxn` (mit Index) und `netError`; `stories.network`. Chat-IDs
+`capabilities`; `messages.netTxn` (mit Index) und `netError`; `stories.network`. DB 23 (`MIGRATION_NET_INFO`):
+`ext_contacts.avatarPath`, `about`, `aboutAt`, `business`, `lastSeen`, `infoAt`, `conversations.netArchived`. Chat-IDs
 `x:<b8>:<raum>`, Kontakte `x:<b8>:<netz>:<id>` (`networks/NetIds.kt`), Teilnehmer in
 `group_members` mit `x:`-IDs bzw. dem eigenen Konto.
 
@@ -99,10 +149,12 @@ Kontaktinfo zeigt die Netz-Info. Netz-Chats gleichen sich über die Bridge ab, n
 
 Desktop-API Stufe 10: Chats tragen `network`, `netLabel` und `netKind` (`peerKey` dann leer), der
 Computer zeigt die Plakette, keine Anrufknöpfe und in der Chatinfo die Kennzeichnung. Lesen und
-Schreiben laufen über dieselben Anfragen wie bei anderen Chats.
+Schreiben laufen über dieselben Anfragen wie bei anderen Chats. Stufe 11: Medien in Netz-Chats senden und
+anzeigen bzw. abspielen (über das Handy, dieselben Anfragen wie sonst; mit älterer App gesperrt), Chatinfo mit
+Profilbild, Telefonnummer, Info-Text, Unternehmen und „zuletzt online“.
 
 ## Was noch fehlt
 
-Medien und Verlauf (P5: FileOffer aus dem Gateway, Fortschritt des Verlaufs), Status in beide
-Richtungen (P6), Umfragen, Standort senden, Communities, Gruppenverwaltung, Kontakte zusammenführen
-(P7), Optionen der Bridge und QR-Login am Computer (P8).
+Status in beide Richtungen (P6), Umfragen, Standort, Kontakte und Termine senden, Communities,
+Gruppenverwaltung, Kontakte zusammenführen, Sticker senden (P7), Optionen der Bridge und QR-Login am Computer
+(P8).

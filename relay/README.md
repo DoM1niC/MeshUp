@@ -345,7 +345,25 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   anderen eigenen Geräte), `NetLogin*`, `NetCommand`, `NetPair`, `NetUnpair` (Schema: `Payload.kt`).
   Ältere Apps kennen die Typen nicht, verwerfen sie still und quittieren trotzdem – sie bekommen sie
   ohnehin nicht (zum Prüfen: `--net-devices all`).
-- Medien gehen in dieser Stufe noch nicht über die Bridge (P5); sie erscheinen als Beschreibung.
+- **Medien (P5, `src/gateway/media.js`):** Bilder, Sticker und Sprachnachrichten bis 600 KiB holt das Gateway
+  sofort (`media.get` mit `noRequest`) und legt sie in die Nachricht – als CBOR-Byte-String, den alle Apps mit
+  Net*-Payloads lesen. Größere Medien und alles im Verlauf werden ein **Datei-Angebot auf Abruf**: eigener
+  Schlüssel, ohne Block-Prüfsummen (die App prüft über den AEAD-Tag), mit Vorschaubild aus `media.thumb`. Erst wenn
+  ein Gerät per `FILE_QUERY` danach fragt (Einstellung „Medien sofort laden“ bzw. Antippen), holt das Gateway das
+  Medium von der Bridge, verschlüsselt es blockweise wie `FileTransfers` in seinen Speicher und bedient
+  `FILE_HAVE/REQUEST/CHUNK` – für alle eigenen Geräte nur einmal. Hat das Netz es nicht mehr, erfährt das fragende
+  Gerät es als `NetResult("file:<id>")` (`media_expired`); `NetCommand media_request` fordert es beim Handy nach
+  (`media.get` mit `request`). Medien der Geräte: Foto und Sprachnachricht aus der Nachricht, Datei-Angebote (Video,
+  Dokument, lange Sprachnachricht) lädt das Gateway wie ein Empfänger vom Gerät; dann `media.put`/`media.chunk` und
+  `net.send` mit der URI. GIF, WebM und QuickTime gehen nur als Video, wenn die Bridge ffmpeg meldet, sonst als Datei.
+  Das Echo an die anderen eigenen Geräte trägt das Original (dieselbe Datei). Profil- und Gruppenbilder holt die App
+  mit `NetCommand avatar` (Antwort mit Base64), das Gateway hält sie ebenfalls im Speicher.
+- **Verlauf:** `net.backfill` still und in Umschläge geteilt; nichts darin wird sofort geholt. Den Fortschritt
+  („12 von 40 Chats“) bekommen verbundene Geräte als `NetSync`, nach 20 s ohne neuen Verlauf mit `active: false`.
+- **Befehle** (`NetCommand`, an die Bridge durchgereicht): `contacts`, `resolve_identifier`, `create_dm`,
+  `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`; selbst beantwortet: `avatar`, `media_request`.
+- Schalter: `--media-max <MiB>` (Standard 2048), `--media-ttl <Tage>` (Standard 14; danach wird ein Medium bei
+  Bedarf erneut von der Bridge geholt).
 - Die App-Seite (Verbundene Netze, Login-Renderer, Netz-Chats, Weiche für `x:`-IDs) beschreibt
   [docs/netze.md](../docs/netze.md).
 
@@ -372,6 +390,7 @@ Text nur mit einem Hinweis.
 | `state.json` | Bridge-Link (Instanz, `lastSeq`), Spiegel der Chats, Ghosts und Logins, offene Sendungen, Zuordnungen des Kompatibilitätsmodus |
 | `seen.json` | an B zugestellte Umschläge (ID → Quittungsgeheimnis), 14 Tage |
 | `queue/` | verschlüsselte Warteschlange je Gerät |
+| `media/` | Medien-Speicher: `media.json` (Angebote, Bitfelder, Zustände), `blobs/<Datei-ID>.bin` (verschlüsselte Blöcke), Profilbilder, `plain/` (entschlüsselte Uploads, nur bis zur Übergabe an die Bridge) |
 | `control.sock` | Steuer-Socket für `pair`, `status`, `notify`, `unpair` (0600; systemd: `/run/meshup-gateway/`) |
 
 Inhalte protokolliert das Gateway nicht – nur Kurzkennungen, Typen und Zustände.
@@ -391,4 +410,6 @@ Bridge-Links gehört nach `/etc/meshup-gateway.env` (`MESHUP_GATEWAY_BRIDGE_TOKE
 Payloads Byte für Byte, Hello, Gerätelisten, XEdDSA, SecureLink) und das CBOR des Bridge-Links gegen die
 Vektoren der Bridge. `test/gateway.test.js` spielt Kopplung, Fan-out, Widerruf, Warteschlange über einen
 Neustart, Weckrufe, Bridge-Link und Kompatibilitätsmodus mit echtem Node, simulierter Bridge
-(`test/fake-bridge.js`) und simulierten Geräten (`test/sim-device.js`) durch.
+(`test/fake-bridge.js`) und simulierten Geräten (`test/sim-device.js`) durch; `test/gateway-media.test.js`
+Medien in beide Richtungen, Abruf erst auf Anfrage, „abgelaufen“ und Nachfordern, Verlauf mit `NetSync` und
+Profilbilder – die Geräte sprechen dort das Datei-Protokoll der App (`test/sim-files.js`).

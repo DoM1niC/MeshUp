@@ -168,8 +168,13 @@ class FakeBridge extends EventEmitter {
         this.emitDurable('net.event', { network: 'whatsapp', chatId: b.chatId, eventId, sender: this.owner, at: Date.now(), fromMe: true, txn: b.txn, inner: b.inner });
         return;
       }
-      case 'net.cmd':
-        return result({ echo: b.cmd });
+      case 'net.cmd': {
+        // Eigene Antworten je Befehl (commands[cmd](args) → data bzw. {error}); sonst ein Echo.
+        const fn = this.commands?.[b.cmd];
+        if (!fn) return result({ echo: b.cmd });
+        const r = fn(b.args || {});
+        return r?.error ? result(undefined, r.error) : result(r ?? undefined);
+      }
       case 'media.get': {
         this.mediaGets.push(b);
         const m = this.media.get(b.uri);
