@@ -339,7 +339,11 @@ async function main() {
     await clearToasts();
     await page.eval('loadStories()');
     await waitFor('Status von Mia geladen', () => page.eval("(S.stories || []).some((a) => a.stories.some((s) => s.id === 'mia-2'))"));
-    const textInfo = () => page.eval("(() => { const t = document.querySelector('.sv-text'); if (!t) return null; return { text: t.textContent, size: parseFloat(getComputedStyle(t).fontSize), line: parseFloat(getComputedStyle(t).lineHeight), width: t.clientWidth, fits: t.scrollHeight <= t.clientHeight + 1 && t.scrollWidth <= t.clientWidth + 1 }; })()");
+    // Passt: innerhalb des Rands – oben und unten bleibt frei für Balken, Kopf und Antwortfeld, die über dem Status liegen.
+    const textInfo = () =>
+      page.eval(
+        "(() => { const t = document.querySelector('.sv-text'); if (!t) return null; const cs = getComputedStyle(t); const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom); return { text: t.textContent, size: parseFloat(cs.fontSize), line: parseFloat(cs.lineHeight), width: t.clientWidth, pad, fits: t.firstElementChild.offsetHeight <= t.clientHeight - pad + 1 && t.scrollWidth <= t.clientWidth + 1 }; })()",
+      );
     const shown = (text) => waitFor(`Textstatus „${text.slice(0, 20)}“`, async () => {
       const i = await textInfo();
       return i && i.text === text ? i : null;

@@ -10,14 +10,18 @@
  *    Umschalt+M bzw. Rechtsklick → „Ton automatisch“ (mit Haken) stellt zurück auf automatisch,
  *  - sperrt der Browser Ton ohne Klick (Autoplay), läuft es stumm mit Symbol „stumm“, ein Klick schaltet den Ton ein,
  *  - „Speichern“: Video und Foto genau mit den Bytes vom Handy (das Video aus dem Zwischenspeicher, ohne neuen
- *    Download), Textstatus als PNG 1080 × 1920 in der Farbe des Status – alles in den Test-Ordner (MESHUP_SAVE_DIR).
+ *    Download), Textstatus als PNG 1080 × 1920 in der Farbe des Status – alles in den Test-Ordner (MESHUP_SAVE_DIR),
+ *  - Lesbarkeit auf Hellem: weißes Foto und fast weißes Video füllen den Rahmen, oben und unten liegt ein weicher
+ *    Verlauf, Schrift und Symbole haben Schatten, die Balken einen dunklen Rand; Textstatus auf Weiß bzw. Gelb (aus
+ *    WhatsApp) und eigene auf Hellgrau bekommen dunkle Bedienelemente und dunkle Schrift (auch im gespeicherten PNG);
+ *    Überfahren eines Knopfs bleibt im hellen Schema dunkel hinterlegt.
  *
  *   node tools/story-media-e2e.js --dir <absoluter Datenordner> [--port 47512] [--debug-port 9512] [--keep] [--shots <Ordner>]
  */
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { KeyPair } = require('../src/main/noise');
 const { connectPhone, parsePairing, demoHandler, DemoFiles, makeDemoVideos } = require('./phone-sim');
 
@@ -114,12 +118,14 @@ class Page {
     return this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   }
 
-  async shot(dir, name) {
+  async shot(dir, name, dark = false) {
     if (!dir) return;
-    await this.light();
-    await sleep(250);
+    if (dark) await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    else await this.light();
+    await sleep(dark ? 400 : 250);
     const r = await this.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(r.data, 'base64'));
+    fs.writeFileSync(path.join(dir, `${name}${dark ? '-dunkel' : ''}.png`), Buffer.from(r.data, 'base64'));
+    if (dark) await this.light();
   }
 
   close() {
@@ -132,6 +138,29 @@ function pngSize(bytes) {
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   if (bytes.length < 24 || !bytes.subarray(0, 8).equals(sig) || bytes.toString('latin1', 12, 16) !== 'IHDR') return null;
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+/**
+ * Helle Medien mit ffmpeg: ein fast weißes Foto im Hochformat (1080 × 1920, verschneite Ebene mit ein paar grauen
+ * Flecken) und ein fast weißes Video mit Ton (360 × 640, 4 s, weicher Verlauf Weiß–Hellgelb–Hellblau).
+ */
+function makeLightMedia(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const ffmpeg = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+  const photo = path.join(dir, 'weiss.jpg');
+  const video = path.join(dir, 'hell.mp4');
+  if (!fs.existsSync(photo)) {
+    const boxes = ['x=0:y=1000:w=1080:h=40:color=0xDCE3EB', 'x=300:y=900:w=60:h=110:color=0x2E4636', 'x=700:y=930:w=45:h=80:color=0x6F8478'];
+    ffmpeg(['-f', 'lavfi', '-i', 'color=c=white:s=1080x1920', '-frames:v', '1', '-vf', boxes.map((b) => `drawbox=${b}:t=fill`).join(','), '-q:v', '3', photo]);
+  }
+  if (!fs.existsSync(video)) {
+    ffmpeg([
+      ...['-f', 'lavfi', '-i', 'gradients=s=360x640:d=4:r=24:c0=0xFFFFFF:c1=0xFFF4CC:c2=0xEAF4FF:nb_colors=3:speed=0.015:seed=7'],
+      ...['-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-t', '4'],
+      ...['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '64k', video],
+    ]);
+  }
+  return { photo: fs.readFileSync(photo), video: { bytes: fs.readFileSync(video), w: 360, h: 640, ms: 4000 } };
 }
 
 async function main() {
@@ -151,8 +180,10 @@ async function main() {
   const v = makeDemoVideos(path.join(dir, 'videos'));
   const video = v['hoch.mp4'];
   const photo = v['clip.mp4'].thumb;
+  const light = makeLightMedia(path.join(dir, 'videos'));
   const files = new DemoFiles();
   files.add('vid-1', { ...video, name: 'Status_vid-1.mp4', audio: true });
+  files.add('vid-light', { ...light.video, name: 'Status_vid-light.mp4', audio: true });
 
   const now = Date.now();
   const min = 60000;
@@ -162,6 +193,20 @@ async function main() {
     story('vid-1', { kind: 1, video: true, hasMedia: true, w: video.w, h: video.h, ms: video.ms, text: 'Abendrunde im Park 🌳', created: now - 50 * min }),
     story('img-1', { kind: 0, hasMedia: true, w: 320, h: 180, text: 'Am See', created: now - 40 * min }),
     story('txt-1', { kind: 2, text: 'Wer hat Lust auf *Kino* heute Abend? 🍿', background: '#7B47B8', created: now - 30 * min }),
+  ];
+  // Helles: weißes Foto, fast weißes Video, Textstatus aus WhatsApp auf Weiß und Gelb – und eigene mit Aufrufen.
+  const mia = 'b2'.repeat(32);
+  const me = 'ab'.repeat(32);
+  const wa = { network: 'whatsapp', netLabel: 'WhatsApp', canLike: false };
+  const lightStories = [
+    story('img-white', { kind: 0, hasMedia: true, w: 1080, h: 1920, text: 'Neuschnee über Nacht ❄️', created: now - 28 * min }),
+    story('vid-light', { kind: 1, video: true, hasMedia: true, w: light.video.w, h: light.video.h, ms: light.video.ms, text: 'Morgenlicht ☀️', created: now - 26 * min }),
+    story('txt-white', { kind: 2, text: 'Heute ganz in Weiß 🤍', background: '#FFFFFF', created: now - 24 * min, ...wa }),
+    story('txt-yellow', { kind: 2, text: 'Sonne satt! 🌻', background: '#FFEB3B', font: 1, created: now - 22 * min, ...wa }),
+  ];
+  const ownStories = [
+    story('own-white', { kind: 0, hasMedia: true, w: 1080, h: 1920, text: 'Winterspaziergang ⛄', created: now - 20 * min, viewed: true, views: 3, likes: 1 }),
+    story('own-light', { kind: 2, text: 'Gruß vom Handy 📱', background: '#E0E0E0', created: now - 18 * min, viewed: true, views: 2, likes: 0, ...wa, alsoNet: true }),
   ];
   const demo = demoHandler();
   const rpcs = [];
@@ -174,11 +219,18 @@ async function main() {
     }
     switch (req.t) {
       case 'stories':
-        return { authors: [{ key: lucas, mine: false, name: 'Lucas Brandt', avatarId: null, unseen: true, muted: false, stories }] };
+        return {
+          authors: [
+            { key: lucas, mine: false, name: 'Lucas Brandt', avatarId: null, unseen: true, muted: false, stories },
+            { key: mia, mine: false, name: 'Mia Krüger', avatarId: null, unseen: true, muted: false, stories: lightStories },
+            { key: me, mine: true, name: 'Anna', avatarId: null, unseen: false, muted: false, stories: ownStories },
+          ],
+        };
       case 'storySeen':
         return {};
       case 'storyMedia':
         if (req.story === 'img-1') return { mime: 'image/jpeg', data: photo.toString('base64') };
+        if (req.story === 'img-white' || req.story === 'own-white') return { mime: 'image/jpeg', data: light.photo.toString('base64') };
         throw new Error('Kein Foto');
       default:
         return demo(req);
@@ -398,6 +450,159 @@ async function main() {
     s = await state();
     check('… ein Klick schaltet den Ton ein', s.muted === false && s.pressed === 'false' && s.stored === 'on' && s.playing, JSON.stringify(s));
     await page.eval('HTMLMediaElement.prototype.play = window.__play');
+    await page.key('Escape');
+
+    // ------------------------------------------------------------ Helles: Bedienelemente bleiben lesbar
+    // Farben und Schatten, wie sie berechnet ankommen; Helligkeit als relative Leuchtdichte (0 schwarz … 1 weiß).
+    const chrome = () =>
+      page.eval(`(() => {
+        const f = document.querySelector('.story-viewer:not(.leaving) .sv-frame');
+        if (!f) return null;
+        const parse = (c) => { const m = /rgba?\\(([^)]+)\\)/.exec(c || ''); return m ? m[1].split(',').map((x) => parseFloat(x)) : null; };
+        const lum = (c) => {
+          const v = parse(c);
+          if (!v) return null;
+          const [r, g, b] = v.slice(0, 3).map((x) => x / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+          return Math.round((0.2126 * r + 0.7152 * g + 0.0722 * b) * 1000) / 1000;
+        };
+        const css = (el, pseudo) => getComputedStyle(el, pseudo);
+        const name = f.querySelector('.sv-who b');
+        const close = [...f.querySelectorAll('.sv-head .icon-btn')].pop();
+        const media = f.querySelector('.sv-stage img, .sv-stage video');
+        const fr = f.getBoundingClientRect();
+        const mr = media ? media.getBoundingClientRect() : null;
+        const head = f.querySelector('.sv-head').getBoundingClientRect();
+        const fill = f.querySelector('.sv-bars span.on i');
+        const track = f.querySelector('.sv-bars span');
+        const input = f.querySelector('.sv-reply input');
+        const views = f.querySelector('.sv-views');
+        const text = f.querySelector('.sv-text');
+        const caption = f.querySelector('.sv-caption');
+        const foot = f.querySelector('.sv-foot');
+        const cr = caption ? caption.getBoundingClientRect() : null;
+        const ft = foot.getBoundingClientRect();
+        return {
+          onLight: f.classList.contains('sv-on-light'),
+          name: lum(css(name).color),
+          nameShadow: css(name).textShadow,
+          icon: lum(css(close).color),
+          iconShadow: css(close.querySelector('.icon')).filter,
+          topScrim: css(f, '::before').backgroundImage,
+          bottomScrim: css(foot, '::before').backgroundImage,
+          fill: fill ? lum(css(fill).backgroundColor) : null,
+          trackShadow: css(track).boxShadow,
+          input: input ? lum(css(input).color) : null,
+          views: views ? lum(css(views).color) : null,
+          viewsShadow: views ? css(views).textShadow : null,
+          text: text ? lum(css(text).color) : null,
+          caption: caption ? lum(css(caption).color) : null,
+          captionShadow: caption ? css(caption).textShadow : null,
+          // Die Bildunterschrift steht über dem Antwortfeld, nicht darunter versteckt.
+          captionAboveFoot: cr ? cr.bottom <= ft.bottom + 1 && (foot.contains(caption) || cr.bottom <= ft.top + 1) : null,
+          mediaBehindHead: mr ? mr.top <= head.top + 1 : null,
+          mediaInFrame: mr ? mr.top >= fr.top - 1 && mr.bottom <= fr.bottom + 1 && mr.left >= fr.left - 1 && mr.right <= fr.right + 1 : null,
+        };
+      })()`);
+    const openLight = async (key, id, what) => {
+      await page.eval('loadStories()');
+      await waitFor('Status geladen', () => page.eval(`(S.stories || []).some((a) => a.stories.some((s) => s.id === '${id}'))`));
+      await page.eval(`openStoryViewer('${key}', '${id}')`);
+      return waitFor(
+        what,
+        async () => {
+          const ready = await page.eval(
+            "(() => { const st = document.querySelector('.story-viewer:not(.leaving) .sv-stage'); if (!st) return false; const img = st.querySelector('img'); const v = st.querySelector('video'); return !!(st.querySelector('.sv-text') || (img && img.complete && img.naturalWidth) || (v && v.readyState >= 2)); })()",
+          );
+          return ready ? chrome() : null;
+        },
+        15000,
+      );
+    };
+    const onMedia = (x) =>
+      !!x && !x.onLight && x.name > 0.9 && x.icon > 0.9 && x.nameShadow !== 'none' && /drop-shadow/.test(x.iconShadow) && /gradient/.test(x.topScrim) && /gradient/.test(x.bottomScrim) && x.trackShadow !== 'none';
+    const darkChrome = (x) => !!x && x.onLight && x.name < 0.1 && x.icon < 0.1 && (x.fill === null || x.fill < 0.1) && x.text < 0.1;
+    await page.light();
+    // Der Hinweis vom Speichern davor soll nicht über den Bildschirmfotos liegen.
+    await clearToast();
+
+    let c = await openLight(mia, 'img-white', 'weißes Foto');
+    await hold();
+    check('Weißes Foto: füllt den Rahmen hinter Kopf und Antwortfeld, ragt nicht hinaus', c.mediaInFrame && c.mediaBehindHead, JSON.stringify(c));
+    check('… oben und unten weicher Verlauf, weiße Schrift und Symbole mit Schatten, Balken mit Rand', onMedia(c), JSON.stringify(c));
+    check('… Bildunterschrift über dem Antwortfeld, weiß mit Schatten', c.caption > 0.9 && c.captionShadow !== 'none' && c.captionAboveFoot, JSON.stringify(c));
+    check('… Antwortfeld weiß beschriftet', c.input > 0.9, JSON.stringify(c));
+    await page.shot(shots, 'hell-foto-weiss');
+    await page.shot(shots, 'hell-foto-weiss', true);
+    // Überfahren im hellen Schema: Knöpfe bleiben dunkel hinterlegt (nicht die helle Farbe der Listen).
+    const closeBox = await page.eval(
+      "(() => { const b = [...document.querySelectorAll('.story-viewer .sv-head .icon-btn')].pop().getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()",
+    );
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: closeBox.x, y: closeBox.y });
+    await sleep(300);
+    const hover = await page.eval(
+      "(() => { const b = [...document.querySelectorAll('.story-viewer .sv-head .icon-btn')].pop(); const m = /rgba?\\(([^)]+)\\)/.exec(getComputedStyle(b).backgroundColor); const v = m ? m[1].split(',').map(Number) : [0, 0, 0, 0]; return { hover: b.matches(':hover'), alpha: v.length > 3 ? v[3] : 1, color: getComputedStyle(b).color }; })()",
+    );
+    check('Überfahren im hellen Schema: Knopf halbdurchsichtig hinterlegt, Symbol bleibt weiß', hover.hover && hover.alpha <= 0.3 && /255, 255, 255/.test(hover.color), JSON.stringify(hover));
+    await page.shot(shots, 'hell-foto-weiss-ueberfahren');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+    await page.key('Escape');
+
+    c = await openLight(mia, 'vid-light', 'fast weißes Video');
+    await hold();
+    const soundShadow = await page.eval("getComputedStyle(document.querySelector('.story-viewer .sv-sound .icon')).filter");
+    check('Fast weißes Video: im Rahmen, Verlauf und Schatten wie beim Foto, Lautsprecher mit Schatten', c.mediaInFrame && onMedia(c) && /drop-shadow/.test(soundShadow), JSON.stringify({ ...c, soundShadow }));
+    await page.shot(shots, 'hell-video');
+    await page.key('Escape');
+
+    c = await openLight(mia, 'txt-white', 'Textstatus auf Weiß');
+    await hold();
+    const badge = await page.eval("!!document.querySelector('.story-viewer .sv-who .net-badge')");
+    check('Textstatus auf Weiß (aus WhatsApp): dunkle Schrift, Symbole, Balken und Antwortfeld', darkChrome(c) && c.input < 0.1 && badge, JSON.stringify({ ...c, badge }));
+    check('… ohne dunklen Verlauf', c.topScrim === 'none' && c.bottomScrim === 'none', JSON.stringify(c));
+    await page.shot(shots, 'hell-text-weiss');
+    await page.shot(shots, 'hell-text-weiss', true);
+    // Gespeichert wie angezeigt: dunkler Text auf Weiß.
+    const whitePng = await page.eval(`(async () => {
+      const s = S.stories.find((a) => a.key === '${mia}').stories.find((x) => x.id === 'txt-white');
+      const bytes = await textStoryImage(s);
+      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const cv = new OffscreenCanvas(bmp.width, bmp.height);
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(bmp, 0, 0);
+      const band = ctx.getImageData(0, 700, bmp.width, 520).data;
+      let dark = 0;
+      for (let i = 0; i < band.length; i += 4) if (band[i] < 60 && band[i + 1] < 60 && band[i + 2] < 60) dark++;
+      return dark;
+    })()`);
+    check('… gespeichert als PNG mit dunkler Schrift', whitePng > 3000, `${whitePng} dunkle Pixel`);
+    await page.key('ArrowRight');
+    c = await waitFor('Textstatus auf Gelb', async () => {
+      const x = await chrome();
+      return x && x.text !== null && (await page.eval("document.querySelector('.story-viewer .sv-text')?.textContent || ''")).includes('Sonne') ? x : null;
+    });
+    await hold();
+    check('Textstatus auf Gelb: ebenso dunkel', darkChrome(c) && c.input < 0.1, JSON.stringify(c));
+    await page.shot(shots, 'hell-text-gelb');
+    await page.key('Escape');
+
+    c = await openLight(me, 'own-white', 'eigenes weißes Foto');
+    await hold();
+    check('Eigenes weißes Foto: „Aufrufe“ weiß mit Schatten über dem Verlauf', onMedia(c) && c.views > 0.9 && c.viewsShadow !== 'none', JSON.stringify(c));
+    await page.shot(shots, 'hell-eigenes-foto');
+    await page.key('ArrowRight');
+    c = await waitFor('eigener Textstatus auf Hellgrau', async () => {
+      const x = await chrome();
+      return x && x.text !== null ? x : null;
+    });
+    await hold();
+    const posted = await page.eval("document.querySelector('.story-viewer .sv-who span')?.textContent || ''");
+    check('Eigener Textstatus auf Hellgrau (in WhatsApp gepostet): „Aufrufe“ und Kopf dunkel', darkChrome(c) && c.views < 0.1 && /in WhatsApp gepostet/.test(posted), JSON.stringify({ ...c, posted }));
+    await page.shot(shots, 'hell-eigener-text');
+    await page.shot(shots, 'hell-eigener-text', true);
+    await page.key('Escape');
+
+    c = await openLight(lucas, 'txt-1', 'Textstatus auf Lila');
+    check('Textstatus auf kräftiger Farbe (Lila): weiße Schrift und Symbole wie bisher', !c.onLight && c.text > 0.9 && c.name > 0.9 && c.icon > 0.9, JSON.stringify(c));
     await page.key('Escape');
 
     check('Der Verfasser erfährt nichts: keine Anfrage außer Status, Gesehen, Foto und Dateistücken', rpcs.filter((r) => /^story/.test(r.t)).every((r) => ['stories', 'storySeen', 'storyMedia'].includes(r.t)), [...new Set(rpcs.map((r) => r.t))].join(', '));

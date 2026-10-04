@@ -92,3 +92,23 @@ test('Textstatus als Bild: Zeichen je Zeile zu Stücken, die sich am Stück zeic
   assert.deepEqual(rtl.map((r) => [r.text, r.left, r.right, r.dir]), [['אבג', 70, 100, 'rtl']]);
   assert.deepEqual(M.lineRuns([]), []);
 });
+
+test('Lesbarkeit: helle Textstatus (Leuchtdichte wie in der App) bekommen dunkle Schrift und Bedienelemente', () => {
+  assert.equal(M.luminance('#FFFFFF'), 1);
+  assert.equal(M.luminance('#000000'), 0);
+  assert.ok(Math.abs(M.luminance('#777777') - 0.184) < 1e-3);
+  assert.equal(M.luminance('#fff'), 1, 'Kurzform');
+  assert.equal(M.luminance('#80FFFFFF'), 1, 'Alpha zählt nicht');
+  assert.equal(M.luminance('kaputt'), null);
+  assert.equal(M.luminance(null), null);
+  // Alle Farben des Status-Editors (panels.js, Stories.BACKGROUNDS in der App) bleiben bei weißer Schrift.
+  for (const c of ['#0078D4', '#7B47B8', '#1F7A72', '#B23A6B', '#E65100', '#2E7D4F', '#37474F', '#C2185B', '#5C6BC0', '#8D6E63']) {
+    assert.equal(M.isLightBackground(c), false, c);
+  }
+  // Weiß, Gelb, Hellgrau und Pastell (etwa aus WhatsApp): hell.
+  for (const c of ['#FFFFFF', '#FFEB3B', '#E0E0E0', '#FFF59D', '#A5D6A7', '#90CAF9', '#FFCC80']) assert.equal(M.isLightBackground(c), true, c);
+  // Kräftige mittlere Farben behalten weiße Schrift; ohne Farbe nicht hell.
+  for (const c of ['#FF8A8C', '#F48FB1', '#C69FCC', '#FF8A65']) assert.equal(M.isLightBackground(c), false, c);
+  assert.equal(M.isLightBackground(''), false);
+  assert.equal(M.LIGHT_LUMINANCE, 0.45);
+});

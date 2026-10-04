@@ -5240,7 +5240,24 @@ button.member-row:hover {
   place-items: center;
 }
 
+/*
+ * Wie bei WhatsApp und Instagram füllt das Medium den ganzen Rahmen, Balken, Kopf und Fuß liegen darüber – auf weichen
+ * Verläufen oben (::before am Rahmen) und unten (::before am Fuß), Schrift und Symbole mit Schatten. So bleiben sie auf
+ * weißen Fotos und hellen Videos lesbar. Textstatus in kräftigen Farben (.sv-on-color) bekommen einen schwächeren
+ * Verlauf, helle Textstatus (.sv-on-light, Weiß, Gelb, Hellgrau aus WhatsApp) dunkle Schrift und Symbole ohne Verlauf –
+ * wie StoryChrome in der App. Der Betrachter ist in beiden Schemas dunkel; Überfahren und Drücken bleiben deshalb
+ * halbdurchsichtig statt der hellen Listenfarben.
+ */
 .sv-frame {
+  --sv-ink: #fff;
+  --sv-ink-2: rgba(255, 255, 255, 0.85);
+  --sv-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  --sv-icon-shadow: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+  --sv-field: rgba(0, 0, 0, 0.35);
+  --sv-field-border: rgba(255, 255, 255, 0.5);
+  --sv-hover: rgba(255, 255, 255, 0.16);
+  --sv-press: rgba(255, 255, 255, 0.26);
+  --sv-scrim: 0.55;
   position: relative;
   height: min(92vh, 900px);
   aspect-ratio: 9 / 16;
@@ -5250,20 +5267,51 @@ button.member-row:hover {
   overflow: hidden;
   display: grid;
   grid-template-rows: auto auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Verlauf oben: hinter Balken und Kopf (bis 73 px) fast so dunkel wie am Rand, darunter weich auslaufend. */
+.sv-frame::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 144px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    rgba(0, 0, 0, var(--sv-scrim)),
+    rgba(0, 0, 0, calc(var(--sv-scrim) * 0.84)) 72px,
+    rgba(0, 0, 0, calc(var(--sv-scrim) * 0.62)) 88px,
+    rgba(0, 0, 0, calc(var(--sv-scrim) * 0.4)) 104px,
+    rgba(0, 0, 0, calc(var(--sv-scrim) * 0.15)) 124px,
+    transparent
+  );
+}
+
+.sv-frame.sv-on-color {
+  --sv-scrim: 0.3;
 }
 
 .sv-bars {
+  grid-row: 1;
+  grid-column: 1;
   display: flex;
   gap: 4px;
   padding: 10px 10px 0;
   z-index: 2;
 }
 
+/* Leerer Teil halbdurchsichtig mit dunklem Rand – auf Weiß bleibt er zu sehen. */
 .sv-bars span {
   flex: 1;
   height: 3px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.25);
   overflow: hidden;
 }
 
@@ -5271,7 +5319,7 @@ button.member-row:hover {
   display: block;
   height: 100%;
   width: 0;
-  background: #fff;
+  background: var(--sv-ink);
 }
 
 .sv-bars span.done i {
@@ -5279,16 +5327,36 @@ button.member-row:hover {
 }
 
 .sv-head {
+  grid-row: 2;
+  grid-column: 1;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 8px 10px 14px;
-  color: #fff;
+  color: var(--sv-ink);
+  text-shadow: var(--sv-shadow);
   z-index: 2;
 }
 
-.sv-head .icon-btn {
-  color: #fff;
+.sv-head .icon-btn,
+.sv-reply .icon-btn {
+  color: var(--sv-ink);
+}
+
+.sv-head .icon-btn .icon,
+.sv-reply .icon-btn .icon,
+.sv-views .icon {
+  filter: var(--sv-icon-shadow);
+}
+
+.sv-head .icon-btn:hover,
+.sv-reply .icon-btn:hover {
+  background: var(--sv-hover);
+}
+
+.sv-head .icon-btn:active:not(:disabled),
+.sv-reply .icon-btn:active:not(:disabled) {
+  background: var(--sv-press);
 }
 
 .sv-who {
@@ -5298,11 +5366,21 @@ button.member-row:hover {
 }
 
 .sv-who span {
-  opacity: 0.75;
+  color: var(--sv-ink-2);
 }
 
+/* Eigene Fläche: Profilbild und Plakette „über …“ ohne Schatten. */
+.sv-head .avatar,
+.sv-who .net-badge {
+  text-shadow: none;
+}
+
+/* Bühne über den ganzen Rahmen, hinter Balken, Kopf und Fuß. */
 .sv-stage {
+  grid-row: 1 / -1;
+  grid-column: 1;
   position: relative;
+  z-index: 0;
   display: grid;
   place-items: center;
   min-height: 0;
@@ -5312,8 +5390,10 @@ button.member-row:hover {
 
 .sv-stage img,
 .sv-stage video {
-  max-width: 100%;
-  max-height: 100%;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 
@@ -5323,7 +5403,7 @@ button.member-row:hover {
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 32px;
+  padding: 96px 32px;
   color: #fff;
   font-size: 28px;
   text-align: center;
@@ -5331,21 +5411,45 @@ button.member-row:hover {
   overflow-wrap: anywhere;
 }
 
+/* Auf hellem Grund dunkle Schrift – auch im gespeicherten PNG (textStoryImage). */
+.sv-text.on-light {
+  color: #1c1c1c;
+}
+
 .sv-caption {
+  padding: 0 4px 10px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.sv-foot {
+  grid-row: 4;
+  grid-column: 1;
+  position: relative;
+  padding: 10px 12px 14px;
+  z-index: 2;
+  color: var(--sv-ink);
+  text-shadow: var(--sv-shadow);
+}
+
+/* Verlauf unten: hinter Bildunterschrift, Aufrufen und Antwortfeld, nach oben über 64 px weich auslaufend. */
+.sv-foot::before {
+  content: '';
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 16px;
-  color: #fff;
-  text-align: center;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
-}
-
-.sv-foot {
-  padding: 10px 12px 14px;
-  z-index: 2;
-  color: #fff;
+  top: -64px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    transparent,
+    rgba(0, 0, 0, calc(var(--sv-scrim) * 0.15)) 20px,
+    rgba(0, 0, 0, calc(var(--sv-scrim) * 0.4)) 40px,
+    rgba(0, 0, 0, calc(var(--sv-scrim) * 0.62)) 56px,
+    rgba(0, 0, 0, calc(var(--sv-scrim) * 0.84)) 64px,
+    rgba(0, 0, 0, var(--sv-scrim))
+  );
 }
 
 .sv-reply {
@@ -5356,25 +5460,28 @@ button.member-row:hover {
 
 .sv-reply input {
   flex: 1;
-  border: 1px solid rgba(255, 255, 255, 0.5);
+  border: 1px solid var(--sv-field-border);
   border-radius: 22px;
-  background: rgba(0, 0, 0, 0.35);
-  color: #fff;
+  background: var(--sv-field);
+  color: var(--sv-ink);
   font: inherit;
   padding: 10px 16px;
   outline: 0;
 }
 
-.sv-reply .icon-btn {
-  color: #fff;
+.sv-reply input::placeholder {
+  color: var(--sv-ink-2);
+  opacity: 0.85;
 }
 
+/* Knöpfe erben keinen Textschatten (Vorgabe des Browsers) – hier ausdrücklich. */
 .sv-views {
   display: flex;
   align-items: center;
   gap: 6px;
   margin: 0 auto;
-  color: #fff;
+  color: var(--sv-ink);
+  text-shadow: var(--sv-shadow);
 }
 
 .sv-viewers {
@@ -5384,6 +5491,8 @@ button.member-row:hover {
   border-radius: 12px;
   padding: 0 12px;
   margin-bottom: 8px;
+  color: #fff;
+  text-shadow: none;
 }
 
 .sv-viewers .list-label {
@@ -5391,16 +5500,38 @@ button.member-row:hover {
   padding-left: 0;
 }
 
+/* Heller Textstatus: dunkle Schrift und Symbole, keine Verläufe und Schatten. */
+.sv-frame.sv-on-light {
+  --sv-ink: #1c1c1c;
+  --sv-ink-2: rgba(28, 28, 28, 0.72);
+  --sv-shadow: none;
+  --sv-icon-shadow: none;
+  --sv-field: rgba(0, 0, 0, 0.06);
+  --sv-field-border: rgba(0, 0, 0, 0.35);
+  --sv-hover: rgba(0, 0, 0, 0.08);
+  --sv-press: rgba(0, 0, 0, 0.14);
+}
+
+.sv-frame.sv-on-light::before,
+.sv-frame.sv-on-light .sv-foot::before {
+  background: none;
+}
+
+.sv-frame.sv-on-light .sv-bars span {
+  background: rgba(0, 0, 0, 0.2);
+  box-shadow: none;
+}
+
 /* Likes: Herz-Knopf neben dem Antwortfeld, rote Herzen bei den Aufrufen */
 .sv-like {
   flex: none;
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  background: rgba(0, 0, 0, 0.35);
+  color: var(--sv-ink);
+  border: 1px solid var(--sv-field-border);
+  background: var(--sv-field);
 }
 
 .sv-reply .sv-like:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--sv-hover);
 }
 
 .sv-reply .sv-like.on {

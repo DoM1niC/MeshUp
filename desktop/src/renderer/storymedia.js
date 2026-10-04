@@ -62,6 +62,32 @@
     return manual === true;
   }
 
+  /**
+   * Ab dieser relativen Leuchtdichte (WCAG, 0 schwarz … 1 weiß) gilt der Hintergrund eines Textstatus als hell – wie
+   * StoryContrast in der App. Die Farben des Status-Editors liegen weit darunter; Weiß, Gelb, Hellgrau oder Pastell aus
+   * WhatsApp darüber: dann dunkle Schrift und dunkle Bedienelemente statt weißer.
+   */
+  const LIGHT_LUMINANCE = 0.45;
+
+  /** Relative Leuchtdichte einer Farbe „#RRGGBB“ (auch „#AARRGGBB“ oder „#RGB“); unlesbar: null. */
+  function luminance(color) {
+    let hex = String(color || '').trim().replace(/^#/, '');
+    if (/^[0-9a-f]{3}$/i.test(hex)) hex = hex.replace(/./g, (c) => c + c);
+    if (/^[0-9a-f]{8}$/i.test(hex)) hex = hex.slice(2);
+    if (!/^[0-9a-f]{6}$/i.test(hex)) return null;
+    const channel = (i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+  }
+
+  /** Heller Hintergrund eines Textstatus? Ohne lesbare Farbe nicht (dann ist er schwarz bzw. die erste Farbe). */
+  function isLightBackground(color) {
+    const l = luminance(color);
+    return l !== null && l >= LIGHT_LUMINANCE;
+  }
+
   const pad = (n) => String(n).padStart(2, '0');
 
   /** „MeshUp_Status_20261004_101500.jpg“ – wie beim Speichern in der App, mit der Zeit des Status (Ortszeit). */
@@ -176,5 +202,5 @@
     return new Uint8Array(await blob.arrayBuffer());
   }
 
-  return { SOUND_KEY, TEXT_IMAGE, KIND, parseSound, loadSound, saveSound, soundAfter, startMuted, fileName, lineRuns, textStoryPng };
+  return { SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, soundAfter, startMuted, luminance, isLightBackground, fileName, lineRuns, textStoryPng };
 });
