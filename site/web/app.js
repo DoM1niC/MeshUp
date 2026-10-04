@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+49c7a76 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+2cbea26 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10366,7 +10366,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+49c7a76" : "dev";
+  var VERSION = true ? "0.1.0+2cbea26" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11734,9 +11734,9 @@
     return text[plural.select(Number(params.count) || 0)] ?? text.other;
   }
 
-  /** Übersetzter Text; {name} wird durch params.name ersetzt. */
+  /** Übersetzter Text; {name} wird durch params.name ersetzt – fehlt der Wert (null/undefined), bleibt die Stelle leer statt „null“. */
   function t(key, params = {}) {
-    return pick(key, params).replace(/\{(\w+)\}/g, (m, name) => (Object.hasOwn(params, name) ? String(params[name]) : m));
+    return pick(key, params).replace(/\{(\w+)\}/g, (m, name) => (Object.hasOwn(params, name) ? String(params[name] ?? '') : m));
   }
 
   /** Wie t, aber als Liste – Platzhalter werden nicht zu Text, z. B. für fett gesetzte Elemente. */
@@ -12691,7 +12691,7 @@
 
 // ---- src/renderer/media.js ----
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
+/* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo */
 
 /*
@@ -12895,7 +12895,9 @@ function openSendDialog(initial) {
           ]
         : []),
     );
-    strip.replaceChildren(
+    // Bei voller Auswahl ohne „+“ – setChildren lässt den leeren Platz weg (replaceChildren machte daraus „null“).
+    setChildren(
+      strip,
       ...items.map((it, i) =>
         h(
           'div',
@@ -13015,9 +13017,12 @@ async function openMessageFile(m) {
 
 async function saveMessageFile(m) {
   try {
-    if (m.kind === KIND.IMAGE) {
+    // Foto bzw. Sprachnachricht (Ogg/Opus, auch Funksprüche): dieselben Bytes wie zum Anzeigen bzw. Abspielen, benannt wie
+    // beim Speichern in der App (ChatRepository.saveMedia). Im Browser lädt saveBytes als Blob herunter.
+    if (m.kind === KIND.IMAGE || m.kind === KIND.VOICE) {
       const data = await mediaBytes(m.id, { message: m.id });
-      const saved = await api.saveBytes(data, `MeshUp_${stamp(m.time)}.jpg`);
+      const name = m.kind === KIND.VOICE ? `MeshUp_Sprachnachricht_${stamp(m.time)}.ogg` : `MeshUp_${stamp(m.time)}.jpg`;
+      const saved = await api.saveBytes(data, name);
       if (saved) toast(t('saved_to', { path: saved }));
       return;
     }
@@ -14701,7 +14706,7 @@ function startMusicLoop() {
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery */
+   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -14729,7 +14734,8 @@ function openMessageMenu(m, anchor, point) {
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
     if (!currentChat()?.broadcast) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
   }
-  if (!m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE)) {
+  // Wie in der App: Text, Bildunterschrift bzw. die Frage einer Umfrage.
+  if (!m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {
     items.push(menuButton(t('copy_text'), 'copy', () => api.copyText(m.text).then(() => toast(t('text_copied')))));
   }
   // „Einmal ansehen“ lässt sich weder kopieren noch speichern.
@@ -14737,9 +14743,18 @@ function openMessageMenu(m, anchor, point) {
     items.push(menuButton(t('copy_image'), 'image', () => copyImageMessage(m)));
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m), false, 'files'));
   }
+  // Sprachnachricht bzw. Funkspruch als Ogg/Opus wie „Speichern“ in der App (ohne „voice“ ist es „Einmal ansehen“).
+  if (!m.deleted && m.kind === KIND.VOICE && m.voice && !m.viewOnce) {
+    items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m)));
+  }
   if (!m.deleted && m.kind === KIND.FILE && m.file) {
     items.push(menuButton(t('open'), 'open', () => openMessageFile(m), false, 'files'));
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m), false, 'files'));
+  }
+  // Kontakt bzw. Termin als Karten-Nachricht: wie die Knöpfe in der Karte (.vcf/.ics); als Datei gilt das Menü oben.
+  if (!m.deleted && (m.kind === KIND.CONTACT || m.kind === KIND.EVENT) && m.card && !m.card.file && cardEl(m)) {
+    items.push(menuButton(t('open'), 'open', () => openCard(m)));
+    items.push(menuButton(t('save_as'), 'download', () => saveCard(m)));
   }
   if (m.canStar) items.push(menuButton(m.starred ? t('unstar') : t('star'), 'star', () => setStarred(m, !m.starred)));
   if (m.canPin) items.push(menuButton(m.pinned ? t('unpin') : t('pin'), 'pin', () => setPinned(m, !m.pinned)));
@@ -16927,7 +16942,7 @@ function renderPinBar() {
       { class: 'pin-bar-inner', title: `${t('jump_to_message')} · ${t('pinned_until', { time: fmtFull.format(p.until) })}`, onclick: open },
       segments,
       h('span', { class: 'pin-icon' }, icon('pin')),
-      h('div', { class: 'pin-main' }, h('div', { class: 'pin-label' }, label), h('div', { class: 'pin-text' }, `${p.sender}: `, previewNodes(p.text, p.kind))),
+      h('div', { class: 'pin-main' }, h('div', { class: 'pin-label' }, label), h('div', { class: 'pin-text' }, p.sender ? `${p.sender}: ` : null, previewNodes(p.text, p.kind))),
       unpin,
     ),
   );
@@ -20271,7 +20286,8 @@ function callStage(c, subject, here, videoHere) {
   placeholder.classList.add('call-placeholder');
   const remoteNote = c.phase === 'connected' && !c.remoteCamera ? h('div', { class: 'call-notice' }, t(c.remotePaused ? 'call_remote_paused' : 'call_remote_camera_off')) : null;
   if (remoteNote) placeholder.append(remoteNote);
-  stage.append(CALL.canvas, placeholder, info, preview('call-preview'), CALL.screen?.stream ? screenPill() : null);
+  // Ohne geteilten Bildschirm kein Hinweis – leere Plätze heraus, append machte aus null sonst den Text „null“.
+  stage.append(...[CALL.canvas, placeholder, info, preview('call-preview'), CALL.screen?.stream ? screenPill() : null].filter(Boolean));
   renderCallVideo(stage);
   return stage;
 }
@@ -20695,11 +20711,22 @@ function h(tag, props, ...children) {
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const c of children.flat()) {
-    if (c == null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
+  el.append(...childNodes(children));
   return el;
+}
+
+/** Kinder für h() und setChildren(): Listen werden flach, null/undefined/false fallen weg, der Rest wird Knoten bzw. Text. */
+function childNodes(children) {
+  return children.flat().filter((c) => c != null && c !== false).map((c) => (c instanceof Node ? c : document.createTextNode(String(c))));
+}
+
+/**
+ * Wie el.replaceChildren(…), aber leere Plätze fallen weg wie in h(). replaceChildren, append & Co. machen aus null
+ * den Text „null“ – so stand im Kopf des Gesprächs „null“ unter dem Namen, sobald sich der Chat änderte und der
+ * Kontakt keinen Online-Status hatte.
+ */
+function setChildren(el, ...children) {
+  el.replaceChildren(...childNodes(children));
 }
 
 function icon(name, cls = '') {
@@ -21312,6 +21339,19 @@ function infoTitle(c) {
   return c?.group ? t('group_info') : c?.broadcast ? t('broadcast_info') : t('contact_info');
 }
 
+/** Zeile unter dem Namen im Kopf: tippt bzw. nimmt auf, „Gruppe“ oder der Online-Status vom Handy – sonst leer, nie null. */
+function chatSubtitle(chat) {
+  if (chat?.typing) return chat.recording ? t('recording_audio') : t('typing');
+  if (chat?.group) return t('group');
+  return typeof chat?.status === 'string' ? chat.status : '';
+}
+
+/** Name und Zeile darunter im Kopf des Gesprächs (beim Öffnen und bei jeder neuen Chatliste). */
+function convWhoNodes(chat) {
+  const status = chatSubtitle(chat);
+  return [h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null];
+}
+
 function renderConversation() {
   const conv = document.getElementById('conversation');
   if (!conv) return;
@@ -21320,11 +21360,10 @@ function renderConversation() {
     conv.replaceChildren(welcome());
     return;
   }
-  const status = chat?.typing ? (chat.recording ? t('recording_audio') : t('typing')) : chat?.group ? t('group') : chat?.status || '';
   const head = h(
     'div',
     { class: 'conv-head' },
-    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null)),
+    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, convWhoNodes(chat))),
     h('div', { class: 'call-btns', id: 'call-btns' }, callButtons(chat)),
     h('button', { class: 'icon-btn', id: 'conv-search', title: lockTitle('search', t('search_in_chat')), disabled: !S.app.connected || !canUse('search'), onclick: () => openPanel('search') }, icon('search')),
     h('button', { class: 'icon-btn', id: 'conv-menu', title: lockTitle('manage', t('menu')), disabled: !S.app.connected || !canUse('manage'), onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),
@@ -21375,10 +21414,8 @@ function updateConversationHead() {
   const conv = document.getElementById('conversation');
   const head = conv?.querySelector('.conv-head');
   if (!head) return;
-  const chat = currentChat();
-  const status = chat?.typing ? (chat.recording ? t('recording_audio') : t('typing')) : chat?.group ? t('group') : chat?.status || '';
   const who = head.querySelector('.who');
-  who?.replaceChildren(h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null);
+  if (who) setChildren(who, convWhoNodes(currentChat()));
   refreshCallHead();
 }
 
@@ -22932,7 +22969,7 @@ setInterval(() => {
   const { lang = 'en', locale = 'en' } = window.MeshI18n || {};
   const texts = Object.hasOwn(TEXTS, lang) ? TEXTS[lang] : TEXTS.en;
   const t = (key, params = {}) =>
-    (texts[key] ?? TEXTS.en[key] ?? key).replace(/\{(\w+)\}/g, (m, name) => (Object.hasOwn(params, name) ? String(params[name]) : m));
+    (texts[key] ?? TEXTS.en[key] ?? key).replace(/\{(\w+)\}/g, (m, name) => (Object.hasOwn(params, name) ? String(params[name] ?? '') : m));
   const percentFormat = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
   const percent = (p) => percentFormat.format((Number(p) || 0) / 100);
   const reason = (code) => t(`error_${code || 'FAILED'}`);
@@ -23030,7 +23067,8 @@ setInterval(() => {
           el('span', { class: 'update-long' }, t('ready_text', { version: st.next })),
         ),
         el('button', { class: 'update-action', disabled: restarting, onclick: install }, restarting ? t('restarting') : t('restart')),
-        restarting ? null : close,
+        // Beim Neustart ohne ✕ – leere Plätze heraus, replaceChildren machte aus null sonst den Text „null“.
+        ...(restarting ? [] : [close]),
       );
     } else if (st.status === 'failed') {
       banner.replaceChildren(
