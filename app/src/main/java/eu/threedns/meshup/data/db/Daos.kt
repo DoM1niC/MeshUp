@@ -1692,6 +1692,10 @@ interface NetDao {
     @Query("UPDATE ext_contacts SET avatarPath = :path WHERE id = :id")
     suspend fun setExtAvatarPath(id: String, path: String?)
 
+    /** „Zuletzt online“ eines Kontakts aus dem Online-Status der Bridge (Bridge-Link 1.4) – nur vorwärts. */
+    @Query("UPDATE ext_contacts SET lastSeen = :lastSeen WHERE id = :id AND lastSeen < :lastSeen")
+    suspend fun touchExtLastSeen(id: String, lastSeen: Long)
+
     /** Netz-Chat-Bild hier (Gruppen; im Einzelchat zeigt die Liste das Bild des Gegenübers). */
     @Query("UPDATE conversations SET avatarPath = :path WHERE id = :id AND type = 3")
     suspend fun setChatAvatarPath(id: String, path: String?)

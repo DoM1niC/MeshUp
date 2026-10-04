@@ -91,7 +91,23 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   (MeshUp kennt Favoriten nur je Chat).
 - **Profilbilder** von Kontakten und Gruppen holt die App mit `NetCommand avatar` beim Gateway (Gruppen und
   Einzelchats gleich, andere Kontakte, sobald sie gezeigt werden); ein neues Bild im Netz kommt als neue URI in
-  `NetChat`/`NetGhost` und wird nachgezogen.
+  `NetChat`/`NetGhost` und wird nachgezogen – auch bei Kontakten ohne Chat, die schon ein Bild hatten (sonst bliebe die
+  alte Datei stehen). Es ist schon das große Bild: mautrix-whatsapp holt Profil- und Gruppenbilder immer in voller Größe
+  (bis 640 × 640), nie die Vorschau. Antippen des Bildes in der Netz-Info öffnet es im Vollbild (derselbe Betrachter
+  wie bei MeshUp-Kontakten), am Computer ebenso per Klick in der Kontakt-, Gruppen- und Netz-Info. Macht ein Kontakt
+  sein Bild erst später sichtbar, meldet WhatsApp das nicht; die Bridge prüft das Bild deshalb beim Öffnen von Chat bzw.
+  Info (höchstens alle 5 Minuten je Kontakt).
+- **Online-Status** (Bridge-Link 1.4, `presence.v1`): Im Kopf eines Einzelchats und in der Netz-Info steht „online“
+  bzw. „zuletzt online heute um 14:03“ wie bei MeshUp-Kontakten (dieselben Texte und Regeln der Gegenseitigkeit,
+  „schreibt …“ geht vor), sonst „über WhatsApp“. Solange die App im Vordergrund einen Netz-Chat oder seine Info zeigt
+  bzw. der Computer mit dem Chat fokussiert ist, meldet das Gerät das alle 30 s (Frame `NET_WATCH`, 0x34); das Gateway
+  fasst alle Geräte zusammen und schickt `net.cmd presence` an die Bridge. Dann ist man in WhatsApp „online“ (wie
+  WhatsApp Web; **solange zeigt das Handy keine WhatsApp-Benachrichtigungen**), und die Bridge abonniert den
+  Online-Status des Gegenübers. Nach dem Verlassen bleibt man noch 45 s online, dann „offline“. Der Status kommt als
+  Frame `NET_PRESENCE` (0x33) nur an verbundene Geräte – er weckt nie und wird nicht aufgehoben. WhatsApp schickt ihn
+  nur, wenn der Kontakt „zuletzt online/online“ freigibt und man es selbst auch tut. Schalter unter Verbundene Netze:
+  „Online-Status austauschen“ (Standard an, je Gerät); wer in MeshUp „zuletzt online“ niemandem und „online“ nur
+  denselben zeigt, tauscht ihn auch mit WhatsApp nicht aus.
 
 ## Medien
 
@@ -161,9 +177,9 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
   eine Bridge ohne `rich.v1` gehen als lesbarer Text, eine geteilte .vcf/.ics als Datei. Netz-Chats stehen auch in der
   Direktfreigabe von Android (Gruppen wie Einzelchats).
 - **Netz-Info:** Profilbild, Telefonnummer (lesbar formatiert), Info-Text („About“) samt Datum, Unternehmen und
-  „zuletzt online“ – nur, was das Netz liefert. Beim Öffnen fragt die App die Bridge (`ghost_info`, höchstens alle
-  drei Stunden je Kontakt); die Info kommt als `NetGhost` an alle eigenen Geräte. „Zuletzt online“ gibt es nur,
-  wenn der Kontakt es freigibt und WhatsApp nach dem Abonnieren der Präsenz etwas schickt.
+  „zuletzt online“ – nur, was das Netz liefert. Beim Öffnen fragt die App die Bridge (`ghost_info`; die Bridge fragt
+  WhatsApp höchstens alle drei Stunden je Kontakt, prüft dabei aber das Profilbild); die Info kommt als `NetGhost` an
+  alle eigenen Geräte. Mit dem Online-Status (siehe oben) steht dort live „online“ bzw. „zuletzt online …“.
 
 ## Status
 
@@ -230,7 +246,9 @@ Profilbild, Telefonnummer, Info-Text, Unternehmen und „zuletzt online“. Stuf
 Status-Bereich (Plakette, kein Herz, Antwort wie in der App), eigene mit „auch bei WhatsApp“, Betrachter aus dem Netz mit
 Plakette und der Schalter „Auch als WhatsApp-Status“ im Text- und im Foto-Dialog (`storyPost` mit `alsoNet`); Standort
 mit Name und Anschrift bzw. als „Live-Standort (in WhatsApp)“, Umfragen erstellen (ohne Laufzeit) und abstimmen, Kontakte
-und Termine als Karten.
+und Termine als Karten. Stufe 13: Online-Status im Kopf eines Netz-Einzelchats und in seiner Info (`status`); der
+Computer meldet mit `netWatch`, dass er (Fenster fokussiert) in einen Netz-Chat schaut. Profilbilder in den Infos öffnen
+sich per Klick groß (auch bei MeshUp-Kontakten und Gruppen; braucht keine neue Stufe).
 
 ## Was noch fehlt
 

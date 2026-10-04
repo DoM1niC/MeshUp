@@ -36,16 +36,22 @@ import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.NetSignalHandler
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.NetError
+import eu.threedns.meshup.mesh.protocol.NetPresence
 import eu.threedns.meshup.mesh.protocol.NetSignal
+import eu.threedns.meshup.mesh.protocol.NetWatch
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +61,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -95,6 +103,12 @@ import java.util.concurrent.ConcurrentHashMap
  * P7 (Bridge-Link 1.3, rich.v1): Standorte mit Name und Adresse, der Beginn eines Live-Standorts im Netz (nur die
  * Startposition, [MessageEntity.liveUntil] = [LIVE_IN_NETWORK]), Kontakte und Termine als Karten, Umfragen mit Stimmen
  * in beide Richtungen (ohne Laufzeit und Beenden). Einen eigenen Live-Standort nimmt das Netz von verknüpften Geräten nicht.
+ *
+ * Online-Status (Bridge-Link 1.4, presence.v1): Solange die App im Vordergrund einen Netz-Chat bzw. seine Info zeigt oder
+ * ein verknüpfter Computer mit dem Chat im Vordergrund ist ([watch]), meldet sie das der Bridge alle 30 s (Frame NET_WATCH).
+ * Dann ist man im Netz „online“ (wie bei WhatsApp Web – das Handy zeigt so lange keine WhatsApp-Benachrichtigungen) und
+ * sieht den Online-Status des Gegenübers ([presence], Frame NET_PRESENCE, nur im Speicher). Abschaltbar
+ * ([AppSettings.netPresence]); wer seinen Online-Status in MeshUp niemandem zeigt, zeigt ihn auch dort nicht.
  */
 class Networks(
     private val db: AppDatabase,
@@ -527,13 +541,18 @@ class Networks(
             about = if (info) g.about?.take(MAX_ABOUT) else old?.about,
             aboutAt = if (info) g.aboutAt.coerceAtLeast(0) else old?.aboutAt ?: 0,
             business = if (info) g.business?.take(ChatRepository.MAX_NAME) else old?.business,
-            lastSeen = if (info) g.lastSeen.coerceAtLeast(0) else old?.lastSeen ?: 0,
+            // Der Online-Status (Bridge-Link 1.4) kann Neueres wissen als die letzte Abfrage.
+            lastSeen = if (info) maxOf(g.lastSeen.coerceAtLeast(0), old?.lastSeen ?: 0) else old?.lastSeen ?: 0,
             infoAt = if (info) g.infoAt else old?.infoAt ?: 0,
         )
         net.upsertExtContact(contact)
         if (avatar == null && old?.avatarPath != null) media.deleteAvatar(avatarOwner(id))
         // Profilbild gleich holen, wenn der Kontakt in der Chatliste steht (Einzelchat) – sonst erst, wenn er gezeigt wird.
-        if (avatar != null && (avatarChanged || old?.avatarPath == null) && net.chatWith(id) != null) ensureAvatar(contact, force = true)
+        // Hatte er schon ein Bild, auch ohne Chat neu holen: ensureAvatar ließe die alte Datei sonst für immer stehen (sie
+        // existiert ja), auch in „Neuer Chat“ und beim späteren Öffnen eines Chats. Beim ersten Abgleich lädt das nichts.
+        if (avatar != null && (avatarChanged || old?.avatarPath == null) && (net.chatWith(id) != null || old?.avatarPath != null)) {
+            ensureAvatar(contact, force = true)
+        }
     }
 
     /** Absender eines Ereignisses: das eigene Konto oder die x:-ID des Ghosts. */
@@ -1067,6 +1086,129 @@ class Networks(
         }
     }
 
+    // ---------------------------------------------------------------- Online-Status (Bridge-Link 1.4, presence.v1)
+
+    /** x:-ID des Kontakts → Online-Status laut Bridge (nur im Speicher; nur, solange der Austausch an ist). */
+    private val _presence = MutableStateFlow<Map<String, NetPresenceView>>(emptyMap())
+    val presence: StateFlow<Map<String, NetPresenceView>> = _presence.asStateFlow()
+
+    /** Ein Netz-Chat, in den gerade jemand schaut, so wie die Bridge ihn kennt. */
+    private data class WatchTarget(val bridgeKey: String, val chatId: String, val peer: String?)
+
+    /** Wer gerade in welchen Netz-Chat schaut: Quelle („app:chat:…“, „app:info:…“, „desktop:…“) → Chat-ID der App. */
+    private val watchers = ConcurrentHashMap<String, String>()
+
+    /** An die Bridge gemeldet: Chat-ID der App → Ziel. */
+    private val reported = ConcurrentHashMap<String, WatchTarget>()
+    private val watchMutex = Mutex()
+    private var watchBeat: Job? = null
+
+    init {
+        // Online-Status ein- bzw. ausgeschaltet (auch über den Datenschutz): gleich ab- bzw. anmelden.
+        scope.launch {
+            settings.settings.map { presenceAllowed(it) }.distinctUntilChanged().drop(1).collect { allowed ->
+                if (!allowed) _presence.value = emptyMap()
+                syncWatches()
+            }
+        }
+        // Verbindung zur Bridge (wieder) da: „schaut hin“ gleich melden, nicht erst beim nächsten Takt.
+        scope.launch {
+            engine().peers.map { list -> list.map { it.key }.toSet() }.distinctUntilChanged().collect { keys ->
+                for (target in reported.values.toSet()) if (target.bridgeKey in keys) sendWatch(target, true)
+            }
+        }
+    }
+
+    /** Online-Status austauschen? Eingeschaltet – und nicht, wer seinen Online-Status in MeshUp niemandem zeigt. */
+    fun presenceAllowed(s: eu.threedns.meshup.data.AppSettings = settings.settings.value): Boolean = NetPresenceRules.allowed(s)
+
+    /** Kann die Bridge dieses Chats den Online-Status (presence.v1)? */
+    suspend fun supportsPresence(bridgeKey: String?): Boolean = bridgeKey?.let { net.bridge(it) }?.let { PRESENCE in featuresOf(it) } == true
+
+    /**
+     * [source] schaut in den Netz-Chat [conversationId] bzw. in keinen mehr (null). Die App meldet sich, solange sie im
+     * Vordergrund den Chat oder seine Info zeigt; ein Computer, solange sein Fenster mit dem Chat fokussiert ist.
+     */
+    fun watch(source: String, conversationId: String?) {
+        val changed = if (conversationId == null) watchers.remove(source) != null else watchers.put(source, conversationId) != conversationId
+        if (!changed) return
+        // Hinschauen gleich melden, Wegschauen erst nach einer kurzen Pause: Beim Wechsel vom Chat in seine Info meldet sich
+        // die eine Ansicht ab, bevor die andere sich anmeldet – sonst hieße das „weg“ und gleich wieder „da“.
+        val wait = if (conversationId == null) WATCH_SETTLE_MS else 0L
+        synchronized(watchers) {
+            watchSync?.cancel()
+            watchSync = scope.launch {
+                if (wait > 0) delay(wait)
+                withContext(NonCancellable) { syncWatches() }
+            }
+        }
+    }
+
+    private var watchSync: Job? = null
+
+    /** Gewünschte Chats mit dem Gemeldeten abgleichen: neu angesehene sofort melden, verlassene sofort abmelden. */
+    private suspend fun syncWatches() = watchMutex.withLock {
+        val wanted = HashMap<String, WatchTarget>()
+        if (presenceAllowed()) {
+            for (convId in watchers.values.toSet()) {
+                val conv = conversations.get(convId)?.takeIf { it.type == ConversationType.NETWORK && it.netKind !in HIDDEN_KINDS } ?: continue
+                val bridge = conv.bridgeKey ?: continue
+                val chat = conv.remoteChatId ?: continue
+                if (!supportsPresence(bridge)) continue
+                wanted[convId] = WatchTarget(bridge, chat, conv.peerKey)
+            }
+        }
+        val plan = NetPresenceRules.plan(reported.toMap(), wanted)
+        for (convId in plan.stop) {
+            val target = reported.remove(convId) ?: continue
+            sendWatch(target, false)
+            leavePresence(target.peer)
+        }
+        for (convId in plan.start) {
+            val target = wanted.getValue(convId)
+            reported[convId] = target
+            sendWatch(target, true)
+        }
+        if (reported.isNotEmpty() && watchBeat?.isActive != true) {
+            watchBeat = scope.launch {
+                while (reported.isNotEmpty()) {
+                    delay(WATCH_REPEAT_MS)
+                    for (target in reported.values.toSet()) sendWatch(target, true)
+                }
+            }
+        }
+    }
+
+    private fun sendWatch(target: WatchTarget, watching: Boolean) {
+        val body = Codec.cbor.encodeToByteArray(NetWatch.serializer(), NetWatch(target.chatId, watching))
+        engine().sendNetWatch(target.bridgeKey, body)
+    }
+
+    /**
+     * Niemand schaut mehr in den Einzelchat mit [peer]: Ohne Abo käme kein „offline“ mehr – ein „online“ gälte sonst ewig.
+     * Bis eben war der Kontakt online (das Abo hätte das Gegenteil gemeldet), also zählt das als „zuletzt online“.
+     */
+    private suspend fun leavePresence(peer: String?) {
+        peer ?: return
+        if (reported.values.any { it.peer == peer }) return
+        val p = _presence.value[peer] ?: return
+        _presence.update { it - peer }
+        if (p.online) net.touchExtLastSeen(peer, System.currentTimeMillis())
+    }
+
+    override fun onNetPresence(peerKey: String, body: ByteArray) {
+        if (peerKey !in bridgeKeys || !presenceAllowed()) return
+        val p = runCatching { Codec.cbor.decodeFromByteArray(NetPresence.serializer(), body) }.getOrNull() ?: return
+        if (!NetIds.isGhostId(p.ghostId) || NetIds.isOwner(p.ghostId)) return
+        val id = NetIds.ghost(peerKey, NetIds.networkOf(p.ghostId) ?: NETWORK_FALLBACK, p.ghostId)
+        val now = System.currentTimeMillis()
+        val view = NetPresenceRules.view(p, now)
+        _presence.update { it + (id to view) }
+        // „Zuletzt online“ auch in der Kontakt-Info festhalten (gerade online = jetzt).
+        val seen = if (p.online) now else view.lastSeen
+        if (seen > 0) scope.launch { runCatching { net.touchExtLastSeen(id, seen) } }
+    }
+
     // ---------------------------------------------------------------- Status (P6)
 
     /** Status-Chat der Bridge in diesem Netz – schon gemeldet oder auf Anfrage angelegt (NetCommand „status_chat“). */
@@ -1322,9 +1464,18 @@ class Networks(
         }
     }
 
-    /** Kontakt-Info neu abfragen (beim Öffnen der Info, NetCommand „ghost_info“) – höchstens alle paar Stunden je Kontakt. */
+    /** Wann die Info eines Kontakts zuletzt erfragt wurde (nur im Speicher). */
+    private val infoAsked = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Kontakt-Info neu abfragen (beim Öffnen der Info, NetCommand „ghost_info“). Die Bridge fragt das Netz höchstens alle
+     * paar Stunden nach der Info, prüft dabei aber das Profilbild (seit Bridge-Link 1.4) – macht ein Kontakt sein Bild
+     * sichtbar, meldet das Netz das sonst nicht. Deshalb hier höchstens alle paar Minuten je Kontakt.
+     */
     fun refreshGhostInfo(contact: ExtContactEntity) {
-        if (System.currentTimeMillis() - contact.infoAt < GHOST_INFO_EVERY_MS) return
+        val now = System.currentTimeMillis()
+        if (now - contact.infoAt < GHOST_INFO_EVERY_MS && now - (infoAsked[contact.id] ?: 0) < GHOST_REFRESH_EVERY_MS) return
+        infoAsked[contact.id] = now
         scope.launch {
             // Die Info kommt als NetGhost an alle eigenen Geräte; die Antwort selbst braucht es nicht.
             val r = command(contact.bridgeKey, "ghost_info", buildJsonObject { put("ghostId", contact.remoteUserId) })
@@ -1499,6 +1650,15 @@ class Networks(
         /** Feature des Bridge-Links für Standort-Details, Kontakte, Termine und Umfragen (1.2). */
         const val RICH = "rich.v1"
 
+        /** Feature des Bridge-Links für den Online-Status (1.4): NET_WATCH und NET_PRESENCE. */
+        const val PRESENCE = "presence.v1"
+
+        /** „Schaut hin“ so oft wiederholen (das Gateway lässt es nach 75 s ohne Wiederholung fallen). */
+        private const val WATCH_REPEAT_MS = 30_000L
+
+        /** So lange wartet [watch] nach dem Wegschauen, ob gleich eine andere Ansicht desselben Chats übernimmt. */
+        private const val WATCH_SETTLE_MS = 1500L
+
         /**
          * [MessageEntity.liveUntil] eines Live-Standorts, den nur das Netz weiterführt (Startposition aus WhatsApp): nie
          * „live“ (alles prüft liveUntil > jetzt), die Blase sagt aber „Live-Standort (in …)“.
@@ -1513,6 +1673,7 @@ class Networks(
         private const val BACKFILL_LOADING_MS = 60_000L
         private const val BACKFILL_DONE_MS = 3600_000L
         private const val GHOST_INFO_EVERY_MS = 3 * 3600_000L
+        private const val GHOST_REFRESH_EVERY_MS = 5 * 60_000L
         private const val MAX_ABOUT = 700
         private const val MAX_THUMBNAIL = 200 * 1024
         private const val WAVEFORM_MAX = 128

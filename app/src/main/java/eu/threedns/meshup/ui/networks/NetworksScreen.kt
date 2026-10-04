@@ -100,6 +100,9 @@ fun NetworksScreen(pairUri: String?) {
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val statusTargets by networks.statusTargets.collectAsStateWithLifecycle()
     val statusTarget = statusTargets.firstOrNull()
+    // Online-Status (Bridge-Link 1.4): nur, wenn eine gekoppelte Bridge ihn kann; Name des Netzes für die Texte.
+    val presenceNetwork = bridges.firstOrNull { it.pairedAt > 0 && Networks.PRESENCE in networks.featuresOf(it) }
+        ?.let { b -> networks.networksOf(b).firstOrNull()?.let { n -> n.displayName.ifBlank { networks.displayName(n.id) } } }
     var scanning by rememberSaveable { mutableStateOf(false) }
     var unpairFor by remember { mutableStateOf<BridgeEntity?>(null) }
     var logoutFor by remember { mutableStateOf<NetLoginEntity?>(null) }
@@ -247,6 +250,33 @@ fun NetworksScreen(pairUri: String?) {
                         }
                         Spacer(Modifier.width(12.dp))
                         Switch(checked = settings.netStatusDefault, onCheckedChange = { v -> scope.launch { container.settings.setNetStatusDefault(v) } })
+                    }
+                }
+                // Online-Status austauschen (Standard an) – wie bei WhatsApp Web nur, solange hier ein Chat offen ist.
+                presenceNetwork?.let { name ->
+                    // Wer seinen Online-Status in MeshUp niemandem zeigt, zeigt ihn auch dort nicht (der Schalter bleibt, wirkt aber nicht).
+                    val hidden = !eu.threedns.meshup.ui.components.PresenceText.canSeeOnline(settings)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !hidden) { scope.launch { container.settings.setNetPresence(!settings.netPresence) } }
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.net_presence), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(if (hidden) R.string.net_presence_hidden else R.string.net_presence_summary, name),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = settings.netPresence && !hidden,
+                            enabled = !hidden,
+                            onCheckedChange = { v -> scope.launch { container.settings.setNetPresence(v) } },
+                        )
                     }
                 }
             }

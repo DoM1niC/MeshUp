@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,18 +35,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.Chat
+import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import kotlinx.coroutines.flow.flowOf
@@ -54,7 +58,8 @@ import kotlinx.coroutines.launch
 /**
  * Info zu einem Netz-Chat bzw. einem Kontakt in einem anderen Netz ([id] = `x:`-ID, Plan „MeshUp-Bridges“ §7.5): Name,
  * Plakette, Kennungen (Telefonnummer), Teilnehmer und die ehrliche Kennzeichnung – keine Sicherheitsnummer, kein
- * „verifiziert“, keine Anrufe über MeshUp.
+ * „verifiziert“, keine Anrufe über MeshUp. Das Profilbild öffnet sich beim Antippen groß wie bei MeshUp-Kontakten (es ist
+ * schon das große Bild des Netzes); der Online-Status steht live darunter (Bridge-Link 1.4).
  */
 @Composable
 fun NetInfoScreen(id: String) {
@@ -81,7 +86,16 @@ fun NetInfoScreen(id: String) {
     val dmFlow = remember(id, conv) { if (conv == null) repo.chatList() else flowOf(emptyList()) }
     val chats by dmFlow.collectAsStateWithLifecycle(emptyList())
     val dm = chats.firstOrNull { it.conversation.type == ConversationType.NETWORK && it.conversation.peerKey == id }?.conversation
-    // Beim Öffnen: Profilbild holen, Info laut Netz auffrischen (höchstens alle paar Stunden je Kontakt).
+    // Online-Status (Bridge-Link 1.4): Auch die Info zählt als „schaut hin“ – wie in der App des Netzes.
+    val watchedChat = conv?.id ?: dm?.id
+    LifecycleResumeEffect(watchedChat) {
+        val source = "app:info:$id"
+        container.networks.watch(source, watchedChat)
+        onPauseOrDispose { container.networks.watch(source, null) }
+    }
+    val presence by container.networks.presence.collectAsStateWithLifecycle()
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
+    // Beim Öffnen: Profilbild holen, Info laut Netz auffrischen (Info höchstens alle paar Stunden, Bild alle paar Minuten).
     LaunchedEffect(contact?.id, contact?.avatar) {
         contact?.let {
             container.networks.ensureAvatar(it)
@@ -109,7 +123,15 @@ fun NetInfoScreen(id: String) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(16.dp))
-            Avatar(if (group) conv?.avatarPath else contact?.avatarPath, 112.dp, group = group, name = title, colorKey = id)
+            val avatarPath = if (group) conv?.avatarPath else contact?.avatarPath
+            Avatar(
+                avatarPath,
+                112.dp,
+                group = group,
+                name = title,
+                colorKey = id,
+                modifier = Modifier.clip(CircleShape).clickable(enabled = avatarPath != null) { avatarPath?.let { nav.open(ImageViewer(it, title)) } },
+            )
             Spacer(Modifier.height(12.dp))
             Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
             Spacer(Modifier.height(6.dp))
@@ -124,8 +146,15 @@ fun NetInfoScreen(id: String) {
             contact?.business?.takeIf { it.isNotBlank() }?.let {
                 Text(stringResource(R.string.net_info_business, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            contact?.lastSeen?.takeIf { it > 0 }?.let {
-                Text(Format.lastSeen(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Online-Status wie im Chat-Kopf (live, mit den Regeln der Gegenseitigkeit); ausgeschaltet nur „zuletzt online“
+            // aus der letzten Abfrage der Info.
+            val presenceLine = if (!group && contactId != null && container.networks.presenceAllowed(settings)) {
+                eu.threedns.meshup.ui.chat.netPresenceLine(presence[contactId], contact, settings)
+            } else {
+                contact?.lastSeen?.takeIf { it > 0 }?.let { Format.lastSeen(it) }.orEmpty()
+            }
+            if (presenceLine.isNotEmpty()) {
+                Text(presenceLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (group) {
                 Text(

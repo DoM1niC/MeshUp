@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Online-Status über eine eigene Bridge (Bridge-Link 1.4, presence.v1); %1$s = Name des Netzes laut Bridge. -->
+    <string name="net_presence">Online-Status austauschen</string>
+    <string name="net_presence_summary">Solange du in MeshUp einen %1$s-Chat offen hast, sehen deine Kontakte dich bei %1$s als online – und dein Handy zeigt so lange keine %1$s-Benachrichtigungen. Ausgeschaltet siehst du den Online-Status der anderen auch nicht.</string>
+    <string name="net_presence_hidden">Dein Online-Status ist in den Datenschutz-Einstellungen für niemanden sichtbar – deshalb tauscht MeshUp ihn auch mit %1$s nicht aus.</string>
+</resources>

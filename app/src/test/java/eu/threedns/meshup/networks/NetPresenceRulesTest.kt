@@ -1,0 +1,81 @@
+package eu.threedns.meshup.networks
+
+import eu.threedns.meshup.data.AppSettings
+import eu.threedns.meshup.data.OnlineVisibility
+import eu.threedns.meshup.data.Visibility
+import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.NetPresence
+import eu.threedns.meshup.mesh.protocol.NetWatch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Online-Status über eine Bridge (Bridge-Link 1.4): wann ausgetauscht wird, was der Kopf eines Netz-Einzelchats zeigt und
+ * wie „schaut hin“ an- und abgemeldet wird.
+ */
+class NetPresenceRulesTest {
+    private val everyone = AppSettings()
+
+    @Test
+    fun exchangeFollowsTheSwitchAndOwnPrivacy() {
+        assertTrue("Standard an", NetPresenceRules.allowed(everyone))
+        assertFalse(NetPresenceRules.allowed(everyone.copy(netPresence = false)))
+        // „Zuletzt online“ niemand, „online“ wie „zuletzt online“: in MeshUp nie online – dann auch im Netz nicht.
+        assertFalse(NetPresenceRules.allowed(everyone.copy(lastSeenVisibility = Visibility.NOBODY, onlineVisibility = OnlineVisibility.SAME_AS_LAST_SEEN)))
+        // „Zuletzt online“ niemand, „online“ für alle: online zeigen ja.
+        assertTrue(NetPresenceRules.allowed(everyone.copy(lastSeenVisibility = Visibility.NOBODY, onlineVisibility = OnlineVisibility.EVERYONE)))
+        assertTrue(NetPresenceRules.allowed(everyone.copy(lastSeenVisibility = Visibility.CONTACTS)))
+    }
+
+    @Test
+    fun headerLineLikeMeshUpContacts() {
+        val online = NetPresenceView(online = true, lastSeen = 0, at = 1000)
+        val seen = NetPresenceView(online = false, lastSeen = 1_791_090_720_000, at = 1000)
+        val hidden = NetPresenceView(online = false, lastSeen = 0, at = 1000)
+        assertEquals(NetPresenceRules.Line.Online, NetPresenceRules.line(online, 0, everyone))
+        assertEquals(NetPresenceRules.Line.LastSeen(1_791_090_720_000), NetPresenceRules.line(seen, 5, everyone))
+        // Bekannt, aber verborgen: nichts – nicht das alte gemerkte „zuletzt online“.
+        assertEquals(NetPresenceRules.Line.Nothing, NetPresenceRules.line(hidden, 1_700_000_000_000, everyone))
+        // Unbekannt (noch keine Meldung): das gemerkte „zuletzt online“ des Kontakts.
+        assertEquals(NetPresenceRules.Line.LastSeen(1_700_000_000_000), NetPresenceRules.line(null, 1_700_000_000_000, everyone))
+        assertEquals(NetPresenceRules.Line.Nothing, NetPresenceRules.line(null, 0, everyone))
+        // Gegenseitig: Wer „zuletzt online“ verbirgt, sieht es auch hier nicht – „online“ nur mit „online“ für alle.
+        val noLastSeen = everyone.copy(lastSeenVisibility = Visibility.NOBODY, onlineVisibility = OnlineVisibility.EVERYONE)
+        assertEquals(NetPresenceRules.Line.Online, NetPresenceRules.line(online, 0, noLastSeen))
+        assertEquals(NetPresenceRules.Line.Nothing, NetPresenceRules.line(seen, 0, noLastSeen))
+        val nothing = noLastSeen.copy(onlineVisibility = OnlineVisibility.SAME_AS_LAST_SEEN)
+        assertEquals(NetPresenceRules.Line.Nothing, NetPresenceRules.line(online, 0, nothing))
+    }
+
+    @Test
+    fun incomingPresenceIsClamped() {
+        val now = 1_791_090_800_000
+        val ghost = "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+        // Online trägt keine Zeit; Zeiten aus der Zukunft gibt es nicht; ohne Zeitpunkt der Bridge gilt jetzt.
+        assertEquals(NetPresenceView(true, 0, 1_791_090_700_000), NetPresenceRules.view(NetPresence(ghost, online = true, lastSeen = 5, at = 1_791_090_700_000), now))
+        assertEquals(NetPresenceView(false, now, now), NetPresenceRules.view(NetPresence(ghost, lastSeen = now + 60_000, at = now + 1), now))
+        assertEquals(NetPresenceView(false, 0, now), NetPresenceRules.view(NetPresence(ghost), now))
+    }
+
+    @Test
+    fun watchPlanStartsAndStops() {
+        val a = "x:0f755c84:chatA"
+        val b = "x:0f755c84:chatB"
+        assertEquals(NetPresenceRules.Plan(listOf(a), emptyList()), NetPresenceRules.plan(emptyMap(), mapOf(a to 1)))
+        assertEquals(NetPresenceRules.Plan(emptyList(), emptyList()), NetPresenceRules.plan(mapOf(a to 1), mapOf(a to 1)))
+        assertEquals(NetPresenceRules.Plan(listOf(b), listOf(a)), NetPresenceRules.plan(mapOf(a to 1), mapOf(b to 2)))
+        // Anderes Ziel (etwa eine andere Bridge): ab- und neu melden.
+        assertEquals(NetPresenceRules.Plan(listOf(a), listOf(a)), NetPresenceRules.plan(mapOf(a to 1), mapOf(a to 2)))
+        assertEquals(NetPresenceRules.Plan(emptyList(), listOf(a, b)), NetPresenceRules.plan(mapOf(a to 1, b to 2), emptyMap<String, Int>()))
+    }
+
+    @Test
+    fun framesRoundTrip() {
+        val w = NetWatch("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", watching = false)
+        assertEquals(w, Codec.cbor.decodeFromByteArray(NetWatch.serializer(), Codec.cbor.encodeToByteArray(NetWatch.serializer(), w)))
+        val p = NetPresence("@whatsapp_lid-1:bridge.meshup.invalid", lastSeen = 42, at = 43)
+        assertEquals(p, Codec.cbor.decodeFromByteArray(NetPresence.serializer(), Codec.cbor.encodeToByteArray(NetPresence.serializer(), p)))
+    }
+}

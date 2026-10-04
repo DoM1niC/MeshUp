@@ -6,6 +6,8 @@ import eu.threedns.meshup.data.OnlineVisibility
 import eu.threedns.meshup.data.Visibility
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.mesh.PeerPresence
+import eu.threedns.meshup.networks.NetPresenceRules
+import eu.threedns.meshup.networks.NetPresenceView
 import eu.threedns.meshup.util.Strings
 
 /**
@@ -26,5 +28,15 @@ object PresenceText {
         isOnline(key, presence, s) -> Strings.get(R.string.components_online)
         canSeeLastSeen(s) -> Format.lastSeen(contact?.lastSeen ?: 0)
         else -> ""
+    }
+
+    /**
+     * Dasselbe für einen Kontakt in einem Netz über eine Bridge (Bridge-Link 1.4): der Online-Status laut Bridge [p], sonst
+     * das gemerkte „zuletzt online“ [stored] – mit denselben Regeln der Gegenseitigkeit (NetPresenceRules.line).
+     */
+    fun netStatus(p: NetPresenceView?, stored: Long, s: AppSettings): String = when (val line = NetPresenceRules.line(p, stored, s)) {
+        NetPresenceRules.Line.Online -> Strings.get(R.string.components_online)
+        is NetPresenceRules.Line.LastSeen -> Format.lastSeen(line.at)
+        NetPresenceRules.Line.Nothing -> ""
     }
 }

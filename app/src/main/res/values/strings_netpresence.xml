@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Online status via your own bridge (Bridge-Link 1.4, presence.v1); %1$s = network name as reported by the bridge. -->
+    <string name="net_presence">Share online status</string>
+    <string name="net_presence_summary">While a %1$s chat is open in MeshUp, your contacts see you as online on %1$s – and your phone shows no %1$s notifications during that time. When off, you won’t see other people’s online status either.</string>
+    <string name="net_presence_hidden">Your online status is hidden from everyone in your privacy settings – so MeshUp doesn’t share it with %1$s either.</string>
+</resources>

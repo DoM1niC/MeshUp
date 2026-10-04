@@ -124,6 +124,11 @@ data class AppSettings(
     val netMediaAuto: Boolean = true,
     /** Eigene Status standardmäßig auch als Status im Netz einer Bridge (etwa WhatsApp), P6 – Standard aus. */
     val netStatusDefault: Boolean = false,
+    /**
+     * Online-Status mit Netzen über eine Bridge austauschen (Bridge-Link 1.4) – Standard an: Solange hier ein Netz-Chat offen
+     * ist, ist man im Netz „online“ und sieht dort den Online-Status der anderen. Je Gerät (wie die Benachrichtigungen).
+     */
+    val netPresence: Boolean = true,
     // Datenschutz
     val profilePhotoVisibility: Int = Visibility.EVERYONE,
     val aboutVisibility: Int = Visibility.EVERYONE,
@@ -260,6 +265,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val lan = booleanPreferencesKey("lan_enabled")
         val netMediaAuto = booleanPreferencesKey("net_media_auto")
         val netStatusDefault = booleanPreferencesKey("net_status_default")
+        val netPresence = booleanPreferencesKey("net_presence")
         val bluetooth = booleanPreferencesKey("bluetooth_enabled")
         val background = booleanPreferencesKey("run_in_background")
         val notifications = booleanPreferencesKey("notifications")
@@ -347,6 +353,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         lanEnabled = this[Keys.lan] ?: true,
         netMediaAuto = this[Keys.netMediaAuto] ?: true,
         netStatusDefault = this[Keys.netStatusDefault] ?: false,
+        netPresence = this[Keys.netPresence] ?: true,
         bluetoothEnabled = this[Keys.bluetooth] ?: true,
         runInBackground = this[Keys.background] ?: true,
         notifications = this[Keys.notifications] ?: true,
@@ -529,6 +536,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setLanEnabled(v: Boolean) = edit { it[Keys.lan] = v }
     suspend fun setNetMediaAuto(v: Boolean) = edit { it[Keys.netMediaAuto] = v }
     suspend fun setNetStatusDefault(v: Boolean) = edit { it[Keys.netStatusDefault] = v }
+    suspend fun setNetPresence(v: Boolean) = edit { it[Keys.netPresence] = v }
     suspend fun setBluetoothEnabled(v: Boolean) = edit { it[Keys.bluetooth] = v }
     suspend fun setMeshNodesEnabled(v: Boolean) = edit { it[Keys.meshNodesEnabled] = v }
 

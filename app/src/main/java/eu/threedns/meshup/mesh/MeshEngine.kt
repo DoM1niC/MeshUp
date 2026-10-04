@@ -180,10 +180,13 @@ interface PseudonymHandler {
     fun onPseudonymFrame(peerKey: String, kind: TransportKind, body: ByteArray)
 }
 
-/** Netze über eine Bridge: Frame NET_SIGNAL (Tippen in einem Netz-Chat) von [peerKey]. */
+/** Netze über eine Bridge: Frame NET_SIGNAL (Tippen in einem Netz-Chat) bzw. NET_PRESENCE (Online-Status) von [peerKey]. */
 interface NetSignalHandler {
     /** Kommt im Netzwerk-Thread und darf nicht blockieren. */
     fun onNetSignal(peerKey: String, body: ByteArray)
+
+    /** Online-Status eines Kontakts (Bridge-Link 1.4); kommt im Netzwerk-Thread und darf nicht blockieren. */
+    fun onNetPresence(peerKey: String, body: ByteArray) {}
 }
 
 /** Mehrgeräte Phase 5b: Lückenfüller zwischen den eigenen Geräten (FrameType.GAP, siehe devices.GapPeer). */
@@ -973,6 +976,7 @@ class MeshEngine(
             FrameType.PSEUDONYM -> pseudonyms?.onPseudonymFrame(s.key, s.kind, frame.body)
             FrameType.GAP -> gaps?.onGapFrame(s.key, frame.body)
             FrameType.NET_SIGNAL -> netSignals?.onNetSignal(s.key, frame.body)
+            FrameType.NET_PRESENCE -> netSignals?.onNetPresence(s.key, frame.body)
             FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
                 files?.onFileFrame(s.key, frame.type, frame.body)
             else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
@@ -1150,9 +1154,14 @@ class MeshEngine(
     }
 
     /** Netze über eine Bridge: NET_SIGNAL an die Bridge [peerKey] – nur über eine bestehende Verbindung; false = keine. */
-    fun sendNetSignal(peerKey: String, body: ByteArray): Boolean {
+    fun sendNetSignal(peerKey: String, body: ByteArray): Boolean = sendNetFrame(peerKey, FrameType.NET_SIGNAL, body)
+
+    /** Netze über eine Bridge: NET_WATCH („schaut hin“) an die Bridge [peerKey] – nur über eine bestehende Verbindung. */
+    fun sendNetWatch(peerKey: String, body: ByteArray): Boolean = sendNetFrame(peerKey, FrameType.NET_WATCH, body)
+
+    private fun sendNetFrame(peerKey: String, type: Int, body: ByteArray): Boolean {
         val targets = sessions.values.filter { it.key == peerKey }
-        targets.forEach { it.send(FrameType.NET_SIGNAL, body) }
+        targets.forEach { it.send(type, body) }
         return targets.isNotEmpty()
     }
 

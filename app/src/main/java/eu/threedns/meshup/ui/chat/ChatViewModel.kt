@@ -302,17 +302,38 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         }
     }
 
-    /** Netz-Chat: Profilbild der Gruppe bzw. des Gegenübers (geholt vom Gateway, siehe Networks.ensureAvatar). */
-    private val netAvatar: Flow<String?> = conversation.flatMapLatest { conv ->
-        when {
-            conv?.type != ConversationType.NETWORK -> flowOf(null)
-            conv.peerKey == null -> flowOf(conv.avatarPath)
-            else -> c.db.net().observeExtContact(conv.peerKey).onEach { x -> x?.let { c.networks.ensureAvatar(it) } }.map { it?.avatarPath }
+    /** Netz-Einzelchat: das Gegenüber (Profilbild vom Gateway, siehe Networks.ensureAvatar; „zuletzt online“). */
+    private val netPeer: Flow<eu.threedns.meshup.data.db.ExtContactEntity?> = conversation.flatMapLatest { conv ->
+        if (conv?.type != ConversationType.NETWORK || conv.peerKey == null) {
+            flowOf(null)
+        } else {
+            c.db.net().observeExtContact(conv.peerKey).onEach { x -> x?.let { c.networks.ensureAvatar(it) } }
         }
     }.distinctUntilChanged()
 
-    /** Kopf des Chats; in Netz-Chats mit „schreibt …“ (NET_SIGNAL) bzw. „über …“ und den Teilnehmern. */
-    val header: StateFlow<ChatHeader> = combine(baseHeader, c.networks.typing, c.networks.networkNames, netAvatar) { h, typing, _, avatar ->
+    /** Netz-Chat: Profilbild der Gruppe bzw. des Gegenübers. */
+    private val netAvatar: Flow<String?> = combine(conversation, netPeer) { conv, peer ->
+        when {
+            conv?.type != ConversationType.NETWORK -> null
+            conv.peerKey == null -> conv.avatarPath
+            else -> peer?.avatarPath
+        }
+    }.distinctUntilChanged()
+
+    /** Online-Status des Gegenübers im Netz (Bridge-Link 1.4), mit dem Kontakt und den Einstellungen dazu. */
+    private data class NetLive(
+        val presence: Map<String, eu.threedns.meshup.networks.NetPresenceView>,
+        val peer: eu.threedns.meshup.data.db.ExtContactEntity?,
+        val settings: eu.threedns.meshup.data.AppSettings,
+    )
+
+    private val netLive = combine(c.networks.presence, netPeer, c.settings.settings, ::NetLive)
+
+    /**
+     * Kopf des Chats; in Netz-Chats mit „schreibt …“ (NET_SIGNAL), im Einzelchat mit dem Online-Status wie bei
+     * MeshUp-Kontakten (NET_PRESENCE, sonst „über …“), in Gruppen „über …“ und den Teilnehmern.
+     */
+    val header: StateFlow<ChatHeader> = combine(baseHeader, c.networks.typing, c.networks.networkNames, netAvatar, netLive) { h, typing, _, avatar, live ->
         val conv = conversation.value?.takeIf { it.type == ConversationType.NETWORK } ?: return@combine h
         val via = Strings.get(R.string.net_badge_via, c.networks.displayName(conv.network))
         val t = typing[conv.id]
@@ -324,6 +345,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                 val names = members.value.filter { !c.identities.isMine(it.memberKey) }.map { m -> m.name.takeIf { it.isNotBlank() } ?: repo.displayName(m.memberKey) }
                 if (names.isEmpty()) via else "$via · " + (names + Strings.get(R.string.chat_you)).joinToString()
             }
+            c.networks.presenceAllowed(live.settings) -> netPresenceLine(live.presence[conv.peerKey], live.peer, live.settings).ifEmpty { via }
             else -> via
         }
         h.copy(subtitle = subtitle, typing = t != null, avatarPath = avatar)
@@ -377,6 +399,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     fun onVisible() {
         c.activeConversation.value = conversationId
         visible = true
+        // Netz-Chat: „schaut hin“ an die Bridge (Online-Status, Bridge-Link 1.4); andere Chats überliest Networks.
+        c.networks.watch(watchSource, conversationId)
         updateLiveRead()
         // Mehrgeräte: Zeigte der Chat eine Benachrichtigung, verschwindet sie auch auf den anderen eigenen Geräten.
         val shown = c.notifier.showing(conversationId)
@@ -391,9 +415,13 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     fun onHidden() {
         if (c.activeConversation.value == conversationId) c.activeConversation.value = null
         visible = false
+        c.networks.watch(watchSource, null)
         updateLiveRead()
         stopTyping()
     }
+
+    /** Quelle für Networks.watch – je Chat eigen, damit sich Wechsel zwischen Chats nicht in die Quere kommen. */
+    private val watchSource = "app:chat:$conversationId"
 
     // ---------------------------------------------------------------- Mitlesen (LiveRead)
 
@@ -1112,3 +1140,13 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
 /** Ein ausgewähltes Foto oder Video vor dem Senden, mit eigener Bildunterschrift. */
 data class PendingMedia(val uri: Uri, val video: Boolean, val caption: String? = null)
+
+/**
+ * „online“ bzw. „zuletzt online …“ für das Gegenüber eines Netz-Einzelchats: der Online-Status laut Bridge, solange er bekannt
+ * ist (auch „verborgen“), sonst das zuletzt gemerkte „zuletzt online“ des Kontakts; leer = nichts zu sagen.
+ */
+internal fun netPresenceLine(
+    p: eu.threedns.meshup.networks.NetPresenceView?,
+    peer: eu.threedns.meshup.data.db.ExtContactEntity?,
+    s: eu.threedns.meshup.data.AppSettings,
+): String = eu.threedns.meshup.ui.components.PresenceText.netStatus(p, peer?.lastSeen ?: 0, s)
