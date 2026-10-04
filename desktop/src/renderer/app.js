@@ -894,8 +894,9 @@ function infoTitle(c) {
 /** Zeile unter dem Namen im Kopf: tippt bzw. nimmt auf, „Gruppe“ oder der Online-Status vom Handy – sonst leer, nie null. */
 function chatSubtitle(chat) {
   if (chat?.typing) return chat.recording ? t('recording_audio') : t('typing');
-  // Netz-Chat über eine Bridge (Stufe 10): „über WhatsApp“ statt Online-Status bzw. „Gruppe“.
-  if (chat?.network) return t('via_network', { name: chat.netLabel || chat.network });
+  // Netz-Chat über eine Bridge (Stufe 10): „über WhatsApp“ statt „Gruppe“; im Einzelchat ab Stufe 13 der Online-Status
+  // wie bei MeshUp-Kontakten, solange das Handy ihn kennt.
+  if (chat?.network) return !chat.group && typeof chat.status === 'string' && chat.status ? chat.status : t('via_network', { name: chat.netLabel || chat.network });
   if (chat?.group) return t('group');
   return typeof chat?.status === 'string' ? chat.status : '';
 }
@@ -1952,6 +1953,7 @@ async function openChat(id) {
     S.scheduled = [];
     renderChatList();
     renderConversation();
+    syncNetWatch();
   }
   if (!S.app.connected) return;
   try {
@@ -1979,6 +1981,30 @@ function closeChat() {
   if (S.app.connected) api.rpc('close').catch(() => {});
   renderChatList();
   renderConversation();
+  syncNetWatch();
+}
+
+/**
+ * Online-Status in Netz-Chats (Stufe 13): Ist das Fenster vorn und ein Netz-Chat offen, schaut der Computer hin – das
+ * Handy meldet es der Bridge (alle 30 s wiederholt). Solange ist man im Netz „online“, sonst nicht.
+ */
+const NW = { chat: null, timer: null };
+function syncNetWatch() {
+  const chat = currentChat();
+  const able = S.app?.connected && (S.app?.phoneApi ?? 0) >= MeshPhoneCompat.FEATURE_LEVEL.netPresence;
+  const want = able && S.focused && chat?.network && chat.netKind !== 'status' && chat.netKind !== 'space' ? chat.id : null;
+  if (want === NW.chat) return;
+  const prev = NW.chat;
+  NW.chat = want;
+  clearInterval(NW.timer);
+  NW.timer = null;
+  if (!able) return; // Verbindung weg: Das Handy vergisst es selbst.
+  const send = (id, watching) => api.rpc('netWatch', { chat: id, watching }).catch(() => {});
+  if (prev && !want) send(prev, false);
+  if (want) {
+    send(want, true);
+    NW.timer = setInterval(() => NW.chat && send(NW.chat, true), 30000);
+  }
 }
 
 async function loadMore() {
@@ -2319,6 +2345,7 @@ function onChats(chats) {
   S.chats = chats;
   renderChatList();
   updateConversationHead();
+  syncNetWatch();
   if (S.open && S.focused && currentChat()?.unread > 0) markRead();
 }
 
@@ -2494,6 +2521,7 @@ setInterval(() => {
   api.onFocus((focused) => {
     S.focused = focused;
     if (focused) markRead();
+    syncNetWatch();
   });
   onState(await api.state());
 })();

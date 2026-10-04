@@ -460,6 +460,38 @@ function openViewer(messageId) {
   show();
 }
 
+/** Profilbild groß (Kontakt-, Gruppen- und Netz-Info) – in derselben Ansicht wie Fotos, ohne Blättern. */
+function openAvatarViewer(avatarId, title) {
+  const loading = loadAvatar(avatarId);
+  if (!loading) return;
+  closeFloating();
+  document.querySelector('.viewer')?.closeViewer?.();
+  document.querySelector('.viewer')?.remove();
+  const img = h('img', { alt: '' });
+  const body = h('div', { class: 'v-body' }, img);
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  };
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const tools = h('div', { class: 'v-tools' }, h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')));
+  const overlay = h(
+    'div',
+    { class: 'viewer', onclick: (e) => { if (e.target === overlay || e.target === body) close(); } },
+    h('div', { class: 'v-head' }, h('div', { class: 'v-info' }, h('b', {}, title || '')), tools),
+    body,
+  );
+  overlay.closeViewer = close;
+  document.addEventListener('keydown', onKey, true);
+  overlayRoot().append(overlay);
+  loading.then((url) => { img.src = url; }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+}
+
 // ------------------------------------------------------------------ Sprachnachrichten aufnehmen
 
 /** So viele Live-Pegel hält die Anzeige vor (8 s; mehr passt nicht in die Leiste). */

@@ -73,6 +73,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -290,6 +291,11 @@ internal class DesktopApi(
         "votes" -> pollVoters(session, messageOf(request))
         "reactors" -> reactors(messageOf(request))
         "typing" -> typing(chatOf(request), request.bool("typing") == true, request.bool("recording") == true)
+        // Stufe 13: Der Computer schaut in einen Netz-Chat (Fenster fokussiert) bzw. nicht mehr – Online-Status im Netz.
+        "netWatch" -> {
+            repo.networks?.watch(watchSource(session), request.str("chat")?.takeIf { request.bool("watching") == true })
+            obj()
+        }
         "chatSet" -> chatSet(request)
         "clearChat" -> {
             repo.clearChat(chatOf(request))
@@ -376,14 +382,23 @@ internal class DesktopApi(
     /** Anrufzustand an den Computer, bei jeder Änderung. */
     suspend fun pushCall(session: Session) = calls.push(session)
 
-    /** Verbindung weg: Lief ein Anruf dort, geht er auf dem Handy weiter. */
-    fun sessionClosed(session: Session) = calls.sessionClosed(session)
+    /** Verbindung weg: Lief ein Anruf dort, geht er auf dem Handy weiter; in Netz-Chats schaut er nicht mehr hin. */
+    fun sessionClosed(session: Session) {
+        calls.sessionClosed(session)
+        repo.networks?.watch(watchSource(session), null)
+    }
+
+    /** Quelle für Networks.watch – je Verbindung eine. */
+    private fun watchSource(session: Session) = "desktop:" + System.identityHashCode(session)
 
     // ---------------------------------------------------------------- Ereignisse
 
     @OptIn(FlowPreview::class)
     suspend fun pushChats(session: Session) {
+        // Netz-Chats: Tippen und Online-Status (Stufe 13) kommen von der Bridge.
+        val netLive = repo.networks?.let { n -> combine(n.typing, n.presence) { _, _ -> Unit } } ?: flowOf(Unit)
         combine(repo.chatList(), engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
+            .combine(netLive) { _, _ -> Unit }
             .debounce(PUSH_DEBOUNCE_MS)
             .collect { session.send(event("chats", "chats" to chatsJson(session))) }
     }
@@ -477,7 +492,20 @@ internal class DesktopApi(
             r.conversation.id to FilePreview.of(r.lastText, r.lastFileName, r.lastFileMime, AppTexts, details).line
         }
         val netTyping = repo.networks?.typing?.value.orEmpty()
-        return JsonArray(rows.map { chatJson(session, it, contacts, status + recipientLines, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping) })
+        // Netz-Einzelchats (Stufe 13): „online“ bzw. „zuletzt online …“ wie in der App – nur, solange der Austausch an ist.
+        val netStatus = netStatusLines(rows.map { it.conversation }, s)
+        return JsonArray(rows.map { chatJson(session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping) })
+    }
+
+    /** Online-Status der Gegenüber in Netz-Einzelchats (x:-ID → Zeile); leer, wenn der Austausch aus ist. */
+    private suspend fun netStatusLines(convs: List<ConversationEntity>, s: eu.threedns.meshup.data.AppSettings): Map<String, String> {
+        val networks = repo.networks ?: return emptyMap()
+        if (!networks.presenceAllowed(s)) return emptyMap()
+        val peers = convs.filter { it.type == ConversationType.NETWORK && it.peerKey != null }.mapNotNull { it.peerKey }
+        if (peers.isEmpty()) return emptyMap()
+        val presence = networks.presence.value
+        val ext = db.net().extContacts(peers).associateBy { it.id }
+        return peers.associateWith { eu.threedns.meshup.ui.chat.netPresenceLine(presence[it], ext[it], s) }.filterValues { it.isNotEmpty() }
     }
 
     private fun chatJson(
@@ -1456,6 +1484,8 @@ internal class DesktopApi(
             "aboutAt" to (ext?.aboutAt ?: 0L),
             "business" to ext?.business?.takeIf { it.isNotBlank() },
             "lastSeen" to (ext?.lastSeen ?: 0L),
+            // Stufe 13: Online-Status wie im Kopf (leer = unbekannt, verborgen bzw. Austausch aus).
+            "status" to netStatusLines(listOf(conv), settings.settings.value)[conv.peerKey],
             "phones" to JsonArray(phones.map { JsonPrimitive(it) }),
             "group" to group,
             "network" to conv.network,

@@ -170,6 +170,25 @@ function panelHead(title) {
   return h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('close'), onclick: closePanel }, icon('close')), h('h3', {}, title));
 }
 
+/** Großes Profilbild der Info: anklickbar, wenn es eins gibt – öffnet es groß (openAvatarViewer, media.js). */
+function heroAvatar(avatarId, name, colorKey, group) {
+  const el = avatar(avatarId ?? null, 200, name, colorKey, group);
+  if (!avatarId) return el;
+  const open = () => openAvatarViewer(avatarId, name);
+  el.style.cursor = 'pointer';
+  el.title = t('view_photo');
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.addEventListener('click', open);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      open();
+    }
+  });
+  return el;
+}
+
 /**
  * Info zu einem Netz-Chat (Stufe 10): Name, Plakette, Kennungen, Teilnehmer und die ehrliche Kennzeichnung – keine
  * Kurzkennung, keine Sicherheitsnummer, kein „bestätigt“, keine Anrufe.
@@ -184,14 +203,19 @@ function networkInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      avatar(info.avatarId ?? null, 200, info.title, c?.id, !!info.group),
+      heroAvatar(info.avatarId, info.title, c?.id, !!info.group),
       h('h2', {}, info.title),
       h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: label }))),
       // Telefonnummer lesbar (ab Stufe 11 „phones“), sonst die Kennungen wie bisher.
       (info.phones?.length ? info.phones : info.identifiers)?.length ? h('div', { class: 'info-sub' }, (info.phones?.length ? info.phones : info.identifiers).join(' · ')) : null,
       // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
       info.business ? h('div', { class: 'info-sub' }, t('net_business', { name: info.business })) : null,
-      info.lastSeen ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() })) : null,
+      // Ab Stufe 13 der Online-Status wie im Kopf („online“, „zuletzt online …“), sonst „zuletzt online“ der Info.
+      info.status
+        ? h('div', { class: 'info-sub' }, info.status)
+        : info.lastSeen
+          ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() }))
+          : null,
     ),
     info.about
       ? h(
@@ -224,7 +248,7 @@ function contactInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      avatar(info.avatarId, 200, name, info.key),
+      heroAvatar(info.avatarId, name, info.key),
       h('h2', {}, name),
       info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
       h('div', { class: 'info-id' }, shortIdText(info.shortId)),
@@ -253,7 +277,7 @@ function groupInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      avatar(info.avatarId, 200, info.title, c?.id, true),
+      heroAvatar(info.avatarId, info.title, c?.id, true),
       h('h2', {}, info.title),
       h('div', { class: 'info-sub' }, t('group_members', { count: info.members.length })),
       info.admin && info.active ? h('button', { class: 'link-btn', onclick: () => renameDialog(c, info.title) }, t('rename_group')) : null,

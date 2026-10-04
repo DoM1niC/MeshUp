@@ -29,6 +29,8 @@
  *      Kontakte in anderen Netzen, „storyViews“ mit netLabel
  *      Standort, Umfragen und Karten in Netz-Chats: Umfragen erstellen (ohne Laufzeit) und abstimmen, location mit
  *      inNetwork (Beginn eines Live-Standorts, den nur die App des Netzes weiterführt), Name und Anschrift im Text
+ *  13  Online-Status in Netz-Chats: status an Netz-Einzelchats und in chatInfo („online“, „zuletzt online …“), Anfrage
+ *      „netWatch“ {chat, watching} – der Computer meldet, dass er (Fenster fokussiert) in einen Netz-Chat schaut
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -38,7 +40,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 12;
+  const API_LEVEL = 13;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -52,6 +54,7 @@
   const LEVEL_5 = 'broadcast';
   const LEVEL_6 = 'pollClose';
   const LEVEL_7 = 'locationRequest locationShare locationDecline';
+  const LEVEL_13 = 'netWatch';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -61,6 +64,7 @@
       ...LEVEL_5.split(' ').map((t) => [t, 5]),
       ...LEVEL_6.split(' ').map((t) => [t, 6]),
       ...LEVEL_7.split(' ').map((t) => [t, 7]),
+      ...LEVEL_13.split(' ').map((t) => [t, 13]),
     ]),
   );
 
@@ -84,6 +88,7 @@
     netMedia: 11,
     netStatus: 12,
     netPolls: 12,
+    netPresence: 13,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

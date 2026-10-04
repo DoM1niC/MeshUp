@@ -36,13 +36,19 @@ import kotlinx.serialization.json.JsonObject
  *     Standort, Umfragen und Karten in Netz-Chats (P7): `location` mit `inNetwork` (Beginn eines Live-Standorts, den nur
  *     die App des Netzes weiterführt), Name und Anschrift stehen im `text`; Umfragen („poll“ ohne `endsAt`) und Stimmen
  *     („vote“) gehen über die Bridge, Kontakte und Termine kommen als Karten (Arten 9 und 10) wie sonst.
+ * 13. Online-Status in Netz-Chats (Bridge-Link 1.4): Netz-Einzelchats tragen in `status` „online“ bzw. „zuletzt online …“
+ *     (übersetzt wie bei MeshUp-Kontakten; fehlt = unbekannt, verborgen oder der Austausch ist aus), `chatInfo` ebenso
+ *     `status`. Der Computer meldet mit `{t: "netWatch", chat, watching}`, dass er gerade in einen Netz-Chat schaut
+ *     (Fenster fokussiert, Chat offen; alle 30 s wiederholt, `watching: false` beim Verlassen) – das Handy reicht es an
+ *     die Bridge weiter: Solange jemand hinschaut, ist man im Netz „online“. Das Profilbild in der Info öffnet sich beim
+ *     Anklicken groß (die Bilder kommen wie bisher über „avatar“, schon in voller Größe).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 12
+    const val API_LEVEL = 13
     const val VERSION = 1
     const val CALLS = 1
 
