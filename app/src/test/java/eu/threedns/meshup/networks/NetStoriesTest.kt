@@ -101,6 +101,22 @@ class NetStoriesTest {
     }
 
     @Test
+    fun ownStatusPostedInTheNetworkIsMineButNoMeshUpStatus() {
+        val me = "a".repeat(64)
+        val at = 1_000_000L
+        // Am Handy in WhatsApp gepostet (status.own): eigener Verfasser, mit Netz und Ereignis-ID der Bridge.
+        val phone = StoryEntity(id = NetStories.storyId(bridge, "\$handy:bridge.meshup.invalid"), authorKey = me, kind = StoryKind.TEXT, text = "Gruß vom Handy",
+            createdAt = at, sentAt = at, expiresAt = at + Stories.TTL_MS, viewed = true, network = "whatsapp", netChatId = "x:0f755c84:status", netEventId = "\$handy:bridge.meshup.invalid")
+        // Aus MeshUp, auch als WhatsApp-Status: ohne Netz, nur mit dem Status-Chat.
+        val alsoNet = phone.copy(id = "s-meshup", network = null, netEventId = "\$echo:bridge.meshup.invalid")
+        assertTrue(Stories.postedInNet(phone))
+        assertFalse(Stories.postedInNet(alsoNet))
+        // Er steht unter „Mein Status“, nicht bei den Kontakten, und bekommt keinen Ring.
+        assertTrue(StoryLists.authors(listOf(phone, alsoNet), me, visible = emptySet(), muted = emptySet()).isEmpty())
+        assertTrue(StoryLists.rings(listOf(phone), emptySet(), emptySet(), at).isEmpty())
+    }
+
+    @Test
     fun mutingANetworkContactSyncsAcrossOwnDevices() {
         val key = AccountSync.storyMutedKey(ghost)
         assertTrue(AccountSync.isSynced(key))

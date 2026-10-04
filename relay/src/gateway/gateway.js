@@ -1277,11 +1277,12 @@ class Gateway {
   async onNetEvent(ev) {
     const status = st(this).chats[ev.chatId]?.kind === 'status';
     const silent = !!ev.silent || status;
-    // Status leben 24 h ab der Zeit des Netzes: abgelaufene gar nicht erst, sonst nur so lange wie der Status.
+    // Status leben 24 h ab der Zeit des Netzes: abgelaufene gar nicht erst, sonst nur so lange wie der Status. Das Echo eines
+    // eigenen Status (txn) kommt trotzdem – es verknüpft ihn; ein eigener vom Handy (status.own, ohne txn) nicht.
     let ttl = envelope.TTL_MS;
     if (ev.inner?.type === 'story') {
       const left = (ev.at || this.now()) + translate.STORY_TTL_MS - this.now();
-      if (left <= 0 && !ev.fromMe) {
+      if (left <= 0 && !(ev.fromMe && ev.txn)) {
         this.log(`Status ${String(ev.eventId).slice(0, 10)} schon abgelaufen – nicht zugestellt`);
         return;
       }

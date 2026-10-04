@@ -215,6 +215,18 @@ Die Status der Kontakte im Netz (bei WhatsApp das Sammel-Portal „WhatsApp Stat
   Bridge, Foto und Video – dieselbe Datei wie für MeshUp-Kontakte – vom Gateway hochgeladen. Lehnt die Bridge ab, bleibt
   er ein MeshUp-Status mit Hinweis. **Löschen** löscht ihn auch bei WhatsApp. **„Gesehen von“** zeigt die Betrachter aus
   WhatsApp (Lesebestätigungen im Status-Chat) mit Namen, Profilbild und Plakette zwischen den MeshUp-Betrachtern.
+- **Am Handy gepostet** (Feature `status.own` der Bridge): Ein eigener Status, der direkt in WhatsApp gepostet wurde,
+  kommt als `NetEvent` mit `fromMe` und **ohne** `txn` – die App legt ihn als eigenen Status an (`network` gesetzt, lokale
+  ID wie bei Status aus dem Netz). Er steht unter „Mein Status“ mit dem Hinweis **„In WhatsApp gepostet“**, „Gesehen von“
+  und Antworten mit Status-Zitat kommen aus WhatsApp; an MeshUp-Kontakte geht er nie (wer ihn sieht, bestimmt WhatsApp),
+  die anderen eigenen Geräte bekommen ihn von der Bridge. **Löschen** fragt „Diesen Status auch bei WhatsApp löschen?“
+  und schickt ein `NetSend` mit `Payload.Delete`; ist die Bridge gerade nicht als Ziel da, wird er nur in MeshUp entfernt
+  (Hinweis im Dialog), lehnt die Bridge ab, sagt es der Status-Tab. Am Handy gelöscht verschwindet er (Delete im
+  Status-Chat). Ein über MeshUp gesendeter Status erscheint dadurch nicht doppelt: Sein Echo trägt die `txn` und verknüpft
+  nur den vorhandenen. Hat man zwei WhatsApp-Nummern an derselben Bridge, meldet die Bridge den Status der einen bei der
+  anderen nicht als Kontakt-Status – er steht nur einmal als eigener da. Zitate von Status im Netz sind über die
+  Ereignis-ID genau zugeordnet; dort zählt die Richtung nicht (Antwort von der einen eigenen Nummer auf den Status der
+  anderen).
 
 ## Datenmodell
 
@@ -248,7 +260,9 @@ Plakette und der Schalter „Auch als WhatsApp-Status“ im Text- und im Foto-Di
 mit Name und Anschrift bzw. als „Live-Standort (in WhatsApp)“, Umfragen erstellen (ohne Laufzeit) und abstimmen, Kontakte
 und Termine als Karten. Stufe 13: Online-Status im Kopf eines Netz-Einzelchats und in seiner Info (`status`); der
 Computer meldet mit `netWatch`, dass er (Fenster fokussiert) in einen Netz-Chat schaut. Profilbilder in den Infos öffnen
-sich per Klick groß (auch bei MeshUp-Kontakten und Gruppen; braucht keine neue Stufe).
+sich per Klick groß (auch bei MeshUp-Kontakten und Gruppen; braucht keine neue Stufe). Ohne neue Stufe: am Handy
+gepostete eigene Status mit „in WhatsApp gepostet“ (`network`, `netLabel` an eigenen Status), beim Löschen der Hinweis
+„auch bei WhatsApp“ bzw. „nur in MeshUp“ und `netDeleted` in der Antwort auf `storyDelete`.
 
 ## Was noch fehlt
 

@@ -206,7 +206,15 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
 
     fun markViewed(id: String) = viewModelScope.launch { repo.markViewed(id) }
 
-    fun delete(id: String) = viewModelScope.launch { repo.delete(id) }
+    // Im App-Bereich: Das Löschen im Netz geht auch raus, wenn der Betrachter gleich danach schließt.
+    fun delete(id: String) = c.appScope.launch { repo.delete(id) }
+
+    /**
+     * Lässt sich ein eigener, im Netz geposteter Status (status.own) dort gerade mit löschen? Die Bridge kennt ihn und kann
+     * in diesem Netz Status senden (gekoppelt, Login aktiv).
+     */
+    fun deletesInNet(story: StoryEntity): Boolean =
+        story.netEventId != null && story.netChatId != null && c.networks.statusTargets.value.any { it.network == story.network }
 
     // Im App-Bereich: Das Like geht auch raus, wenn der Betrachter gleich danach schließt.
     fun setLiked(id: String, liked: Boolean) = c.appScope.launch { repo.setLiked(id, liked) }

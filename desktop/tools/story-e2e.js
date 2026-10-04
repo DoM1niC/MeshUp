@@ -13,7 +13,10 @@
  *    erst nach dem Anzeigen gelöscht wurde,
  *  - Nachricht eines älteren Handys (ohne storyId): Zitat wie bisher, nicht anklickbar,
  *  - Textstatus in der Größe vom Handy (textScale): ohne Angabe (älteres Handy) automatisch, mit doppelter Größe
- *    doppelt so groß, zu groß für die Fläche kleiner statt abgeschnitten – auch nach dem Verkleinern des Fensters.
+ *    doppelt so groß, zu groß für die Fläche kleiner statt abgeschnitten – auch nach dem Verkleinern des Fensters,
+ *  - eigener Status, am Handy in WhatsApp gepostet (Bridge-Link status.own): unter „Mein Status“ mit „in WhatsApp
+ *    gepostet“ und Aufrufen aus WhatsApp, die Antwort eines Kontakts öffnet ihn; Löschen sagt, dass er auch bei WhatsApp
+ *    gelöscht wird (bzw. dort bleibt, wenn das Handy die Bridge nicht erreicht).
  *
  *   node tools/story-e2e.js --dir <absoluter Datenordner> [--port 47565] [--debug-port 9423] [--keep] [--shots <Ordner>]
  */
@@ -138,7 +141,11 @@ function storyPhone() {
   const state = {
     muted: false,
     lucas: [story('lucas-0', { text: 'Morgens am See 🌅', background: '#1F7A72', created: now - 90 * min }), story('lucas-1', { text: 'Neues Fahrrad! 🚲', background: '#7B47B8', created: now - 30 * min })],
-    mine: [story('own-1', { text: 'Sonntag am See 🌊', background: '#B23A6B', views: 2, likes: 1 })],
+    mine: [
+      story('own-1', { text: 'Sonntag am See 🌊', background: '#B23A6B', views: 2, likes: 1 }),
+      // Am Handy in WhatsApp gepostet (status.own): mit Netz, Aufrufe kommen aus WhatsApp.
+      story('own-wa', { text: 'Gruß vom Handy 📱', background: '#7E57C2', created: now - 10 * min, views: 3, likes: 0, network: 'whatsapp', netLabel: 'WhatsApp', alsoNet: true, canLike: false }),
+    ],
     // Textstatus mit Schriftgröße vom Handy – erst für den letzten Abschnitt.
     mia: [],
   };
@@ -148,6 +155,7 @@ function storyPhone() {
     msg('r2', { text: 'Da will ich auch hin!', time: now - 20 * min, story: true, storyId: 'own-1', storyGone: false }),
     msg('r3', { outgoing: true, sender: 'Du', senderKey: me, text: 'Schöne Farben gestern', time: now - 15 * min, story: true, storyId: 'lucas-alt', storyGone: true }),
     msg('r4', { text: 'Antwort von einer älteren Version', time: now - 10 * min, story: true }),
+    msg('r5', { text: 'Schöner Gruß vom Handy!', time: now - 5 * min, story: true, storyId: 'own-wa', storyGone: !state.mine.some((s) => s.id === 'own-wa') }),
   ];
   const authors = () => [
     { key: me, mine: true, name: 'Anna', avatarId: null, unseen: false, muted: false, stories: state.mine },
@@ -167,6 +175,10 @@ function storyPhone() {
         return {};
       case 'storyViews':
         return { views: req.story === 'own-1' ? [{ key: lucas, name: 'Lucas Brandt', at: now - 20 * min, liked: true }, { key: 'c3'.repeat(32), name: 'Steven Burghardt', at: now - 40 * min, liked: false }] : [] };
+      case 'storyDelete':
+        // Im Netz gepostet: Das Handy hat die Bridge nicht erreicht – dort bleibt er (netDeleted: false).
+        state.mine = state.mine.filter((s) => s.id !== req.story);
+        return req.story === 'own-wa' ? { netDeleted: false } : {};
       default:
         return demo(req);
     }
@@ -219,7 +231,7 @@ async function main() {
     // aus dem DOM ist. Die Übergänge selbst prüft motion-e2e.js.
     await page.eval('MeshMotion.setEnabled(false)');
     await page.eval("openChat('aa11')");
-    await waitFor('Antworten im Chat', () => page.eval("document.querySelectorAll('.msg .quote').length === 4"));
+    await waitFor('Antworten im Chat', () => page.eval("document.querySelectorAll('.msg .quote').length === 5"));
 
     const quote = (id) => `document.querySelector('.msg[data-id="${id}"] .quote')`;
     const viewer = () => page.eval("(() => { const v = document.querySelector('.story-viewer'); if (!v) return null; const bars = [...v.querySelectorAll('.sv-bars span')]; return { who: v.querySelector('.sv-who b')?.textContent, text: v.querySelector('.sv-text')?.textContent, bars: bars.length, on: bars.findIndex((b) => b.classList.contains('on')), views: v.querySelector('.sv-views')?.textContent || null, like: !!v.querySelector('.sv-like') }; })()");
@@ -262,6 +274,30 @@ async function main() {
     await page.shot(shots, 'mein-status');
     await page.key('Escape');
     check('Escape schließt, der Chat bleibt offen', (await page.eval("!document.querySelector('.story-viewer') && S.open === 'aa11'")));
+
+    // ------------------------------------------------------------ Eigener Status, am Handy in WhatsApp gepostet (status.own)
+    await page.eval(`${quote('r5')}.scrollIntoView({ block: 'center' })`);
+    check('Antwort auf den Handy-Status: Zitat anklickbar', await page.eval(`${quote('r5')}.classList.contains('clickable') && !${quote('r5')}.classList.contains('gone')`));
+    await page.eval(`${quote('r5')}.click()`);
+    v = await waitFor('Betrachter offen', viewer);
+    const sub = await page.eval("document.querySelector('.story-viewer .sv-who span')?.textContent || ''");
+    check('Öffnet meinen Handy-Status (2. von 2) mit „in WhatsApp gepostet“', v.who === 'Mein Status' && v.on === 1 && v.text === 'Gruß vom Handy 📱' && /in WhatsApp gepostet/.test(sub) && !/über/.test(sub), JSON.stringify({ ...v, sub }));
+    check('… mit Aufrufen aus WhatsApp', /3 Aufrufe/.test(v.views || ''), v.views);
+    await page.eval("document.querySelector('.sv-stage').dispatchEvent(new PointerEvent('pointerdown'))");
+    await page.shot(shots, 'mein-status-whatsapp');
+    // Löschen: Das Handy erreicht die Bridge (netStatus) – „auch bei WhatsApp“.
+    await page.eval("S.storiesNet = { label: 'WhatsApp', default: false }");
+    await page.eval("document.querySelector('.story-viewer .sv-head button[title=\"Löschen\"]')?.click()");
+    const dlg = await waitFor('Löschen-Dialog', () => page.eval("document.querySelector('.overlay .dialog p')?.textContent || null"), 3000);
+    check('Löschen fragt: auch bei WhatsApp', dlg === 'Er wird auch bei WhatsApp gelöscht.', dlg);
+    await page.shot(shots, 'loeschen-whatsapp');
+    await clearToasts();
+    await page.eval("[...document.querySelectorAll('.overlay .dialog button')].pop().click()");
+    await waitFor('Hinweis nach dem Löschen', async () => (await toasts()).length > 0, 3000);
+    check('Bridge nicht erreicht: Hinweis, dass er bei WhatsApp bleibt', (await toasts())[0] === 'Bei WhatsApp nicht gelöscht – dort bleibt der Status bestehen.', JSON.stringify(await toasts()));
+    check('… gelöscht beim Handy angefragt', sim.rpcs.some((r) => r.t === 'storyDelete' && r.story === 'own-wa'));
+    await waitFor('Betrachter zu', async () => !(await page.eval("!!document.querySelector('.story-viewer')")), 3000);
+    await page.eval('S.storiesNet = null');
 
     // ------------------------------------------------------------ Stummgeschaltet: öffnet trotzdem
     sim.state.muted = true;
@@ -337,7 +373,7 @@ async function main() {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
     await page.key('Escape');
 
-    check('Für Zitate wurden nur Status, Ansichten und Gesehen angefragt', sim.rpcs.filter((r) => /^story/.test(r.t)).every((r) => ['stories', 'storySeen', 'storyViews', 'storyMedia'].includes(r.t)));
+    check('Für Zitate wurden nur Status, Ansichten und Gesehen angefragt (und das eine Löschen)', sim.rpcs.filter((r) => /^story/.test(r.t)).every((r) => ['stories', 'storySeen', 'storyViews', 'storyMedia', 'storyDelete'].includes(r.t)));
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
   } finally {

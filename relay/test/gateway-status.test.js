@@ -258,6 +258,35 @@ test('Geräte → Netz: eigener Status (Text mit Farbe, Foto, Video), Echo, Lös
   assert.ok(!ctx.bridge.sent.some((s) => s.txn === 'story-leer'));
 });
 
+test('Eigener Status vom Handy (status.own): fromMe ohne txn an alle Geräte, still; abgelaufen gar nicht, Echo trotzdem', async (t) => {
+  const ctx = await setup(t);
+  const owner = ctx.bridge.owner;
+  // Am Handy gepostet, vor zehn Minuten: Payload.Story mit Gestaltung, fromMe, ohne txn, an A und D1.
+  const at = Date.now() - 10 * 60 * 1000;
+  const e1 = ctx.bridge.status(ctx.statusId, owner, { text: 'Gruß vom Handy', background: 0xff7e57c2, textColor: 0xffffffff, font: 0 }, { at, fromMe: true });
+  for (const dev of [ctx.a, ctx.d1]) {
+    const s = await story(dev, e1);
+    assert.deepEqual([s.ev.fromMe, s.ev.txn, s.ev.silent, s.ev.sender], [true, null, true, owner]);
+    assert.deepEqual([s.inner.$type, s.inner.kind, s.inner.text, s.inner.background, s.inner.sentAt], ['story', STORY.TEXT, 'Gruß vom Handy', 0xff7e57c2 | 0, at]);
+  }
+  // Bild-Status vom Handy: inline wie bei Kontakten (kein Medium aus einer eigenen Sendung).
+  const img = jpeg(90 * 1024);
+  const e2 = ctx.bridge.status(ctx.statusId, owner, { text: 'Elbe', media: { uri: ctx.bridge.addMedia(img, 'image/jpeg'), kind: 'image', mime: 'image/jpeg', size: img.length, w: 1080, h: 1920 } }, { fromMe: true });
+  const s2 = await story(ctx.a, e2);
+  assert.ok(s2.ev.fromMe && s2.inner.image.equals(img));
+  // Am Handy gelöscht: Delete im Status-Chat, fromMe ohne txn.
+  const del = `$${crypto.randomBytes(8).toString('hex')}:${SERVER}`;
+  ctx.bridge.emitDurable('net.event', { network: 'whatsapp', chatId: ctx.statusId, eventId: del, sender: owner, at: Date.now(), fromMe: true, silent: true, inner: { type: 'delete', ids: [e1] } });
+  assert.deepEqual((await story(ctx.d1, del)).inner.ids, [e1]);
+  // Schon abgelaufen (vor 25 h, etwa nachgeliefert): gar nicht – das Echo eines eigenen Status (txn) dagegen schon.
+  const old = Date.now() - 25 * 3600 * 1000;
+  const e3 = ctx.bridge.status(ctx.statusId, owner, { text: 'Gestern am Handy' }, { at: old, fromMe: true });
+  const e4 = ctx.bridge.status(ctx.statusId, owner, { text: 'Gestern aus MeshUp' }, { at: old, fromMe: true, txn: 'story-gestern' });
+  assert.equal((await story(ctx.a, e4)).ev.txn, 'story-gestern');
+  await wait(200);
+  assert.ok(!ctx.a.inbox.some((i) => i.payload.$type === 'net-ev' && i.payload.eventId === e3), 'abgelaufener Handy-Status nicht zugestellt');
+});
+
 test('Übersetzung: Payload.Story ⇄ story (Vorzeichen, Schrift, Rückfall)', () => {
   const ev = { eventId: '$s:x', at: 1791091000000 };
   const t1 = translate.contentToPayload({ ...ev, inner: { type: 'story', text: 'Hallo', background: 0xff37474f, font: 0 } }).inner;

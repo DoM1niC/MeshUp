@@ -34,6 +34,13 @@ object Stories {
     fun envelopeTag(storyId: String) = "story:$storyId"
 
     /**
+     * Status aus dem Netz einer Bridge (P6): eines Kontakts dort – oder ein eigener, der im Netz selbst gepostet wurde
+     * (Bridge-Link status.own, etwa am Handy in WhatsApp). Eigene aus MeshUp, die auch dorthin gingen, haben kein Netz,
+     * nur den Status-Chat.
+     */
+    fun postedInNet(story: eu.threedns.meshup.data.db.StoryEntity): Boolean = story.network != null
+
+    /**
      * Stand eines Aufrufs nach einem „angesehen“ ([liked] null) oder einem Like bzw. dessen Rücknahme von
      * [viewerKey]. Es zählt der früheste Aufruf. Beim Like gewinnt die letzte Änderung nach [at] – das ist die
      * Uhr des Zuschauers, so ist egal, in welcher Reihenfolge die Umschläge ankommen. [now] begrenzt nur die

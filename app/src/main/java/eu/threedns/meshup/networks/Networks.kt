@@ -588,18 +588,19 @@ class Networks(
 
     /**
      * Ereignis im Status-Chat (P6): Status eines Kontakts → bei den Status ablegen; Echo eines eigenen (txn = Status-ID) →
-     * mit der Ereignis-ID verknüpfen; gelöscht → weg. Anderes (Hinweise) zeigt der Status-Chat nicht – er steht nicht in
+     * mit der Ereignis-ID verknüpfen; eigener ohne txn (status.own: im Netz selbst gepostet, etwa am Handy) → als eigener
+     * Status „in WhatsApp gepostet“; gelöscht → weg. Anderes (Hinweise) zeigt der Status-Chat nicht – er steht nicht in
      * der Chatliste.
      */
     private suspend fun onStatusEvent(b: BridgeEntity, conv: ConversationEntity, ev: Payload.NetEvent, inner: Payload?, sender: String) {
+        val network = ev.network.ifBlank { conv.network ?: NETWORK_FALLBACK }
         when (inner) {
-            is Payload.Story -> if (sender == myKey) {
-                ev.txn?.let { stories.linkNet(it, conv.id, ev.eventId) }
+            is Payload.Story -> if (sender == myKey && ev.txn != null) {
+                stories.linkNet(ev.txn, conv.id, ev.eventId)
             } else {
-                val network = ev.network.ifBlank { conv.network ?: NETWORK_FALLBACK }
                 stories.receiveNet(b.key, sender, network, conv.id, ev.eventId, ev.at, inner)
                 // Profilbild des Verfassers für die Statusliste holen, falls es fehlt.
-                net.extContact(sender)?.let { ensureAvatar(it) }
+                if (sender != myKey) net.extContact(sender)?.let { ensureAvatar(it) }
             }
             is Payload.Delete -> stories.receiveNetDelete(conv.id, inner.ids)
             else -> Log.d(TAG, "Ereignis im Status-Chat übergangen: ${inner?.let { it::class.simpleName } ?: ev.notice?.kind}")
@@ -861,8 +862,13 @@ class Networks(
         // Eigener Status (P6, txn = Status-ID): angekommen bzw. abgelehnt – dann bleibt er nur in MeshUp, mit Hinweis.
         val statusChat = NetIds.chat(b.key, a.chatId)
         if (a.txn != null && conversations.get(statusChat)?.netKind == NetStories.KIND_STATUS) {
+            val deleting = statusDeletes.remove(a.txn)
             if (a.ok) {
-                stories.linkNet(a.txn, statusChat, a.eventId)
+                if (deleting == null) stories.linkNet(a.txn, statusChat, a.eventId)
+            } else if (deleting != null) {
+                // In MeshUp schon gelöscht, im Netz nicht: dort bleibt er bestehen.
+                Log.w(TAG, "Status im Netz nicht gelöscht: ${a.error?.code}")
+                _statusProblems.tryEmit(Strings.get(R.string.net_status_delete_failed, displayName(deleting), errorText(a.error)))
             } else if (stories.netFailed(a.txn)) {
                 Log.w(TAG, "Status ${a.txn.take(8)} von der Bridge abgelehnt: ${a.error?.code}")
                 _statusProblems.tryEmit(Strings.get(R.string.net_status_failed, displayName(conversations.get(statusChat)?.network), errorText(a.error)))
@@ -1258,14 +1264,22 @@ class Networks(
         return true
     }
 
-    /** Eigenen Status auch im Netz löschen (nur, wenn die Bridge ihn bestätigt hat – sonst kennt das Netz ihn nicht). */
-    override suspend fun deleteStatus(story: StoryEntity) {
-        val eventId = story.netEventId ?: return
-        val conv = conversations.get(story.netChatId ?: return) ?: return
-        val bridge = conv.bridgeKey ?: return
-        val remote = conv.remoteChatId ?: return
-        sendNet(bridge, remote, UUID.randomUUID().toString(), Payload.Delete(listOf(eventId)))
+    /**
+     * Eigenen Status auch im Netz löschen (nur, wenn die Bridge ihn kennt – sonst kennt das Netz ihn nicht). Lehnt die Bridge
+     * ab, sagt der Status-Tab, dass er dort bestehen bleibt ([onAck]).
+     */
+    override suspend fun deleteStatus(story: StoryEntity): Boolean {
+        val eventId = story.netEventId ?: return false
+        val conv = conversations.get(story.netChatId ?: return false) ?: return false
+        val bridge = conv.bridgeKey ?: return false
+        val remote = conv.remoteChatId ?: return false
+        val txn = UUID.randomUUID().toString()
+        statusDeletes[txn] = conv.network ?: story.network ?: NETWORK_FALLBACK
+        return sendNet(bridge, remote, txn, Payload.Delete(listOf(eventId))).also { if (!it) statusDeletes.remove(txn) }
     }
+
+    /** Laufende Löschungen eigener Status im Netz (txn → Netz), für den Hinweis bei Ablehnung. */
+    private val statusDeletes = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** Status aus dem Netz angesehen: genau diesen als „gesehen“ melden (NetRead im Status-Chat). */
     override suspend fun markStatusViewed(story: StoryEntity) {

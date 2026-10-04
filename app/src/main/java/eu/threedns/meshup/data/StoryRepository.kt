@@ -39,8 +39,11 @@ interface NetStatusSink {
     /** Eigenen Status auch als Status im Netz senden; false, wenn es gerade nicht geht (keine Bridge, Bridge lehnt ab). */
     suspend fun postStatus(storyId: String, payload: Payload.Story): Boolean
 
-    /** Eigenen Status auch im Netz löschen. */
-    suspend fun deleteStatus(story: StoryEntity)
+    /**
+     * Eigenen Status auch im Netz löschen; false, wenn die Bitte gar nicht erst an die Bridge ging (keine Bridge, kein
+     * Status-Chat) – dann bleibt er dort bestehen.
+     */
+    suspend fun deleteStatus(story: StoryEntity): Boolean
 
     /** Status aus dem Netz angesehen: dem Netz „gesehen“ melden (nur mit Lesebestätigungen). */
     suspend fun markStatusViewed(story: StoryEntity)
@@ -239,15 +242,20 @@ class StoryRepository(
         }
     }
 
-    /** Eigenen Status löschen – auch bei allen, die ihn bekommen haben. */
-    suspend fun delete(id: String) {
-        val story = stories.get(id)?.takeIf { it.authorKey == myKey } ?: return
+    /**
+     * Eigenen Status löschen – auch bei allen, die ihn bekommen haben. Liefert false, wenn er auch im Netz einer Bridge
+     * steht, dort aber nicht gelöscht werden konnte (er bleibt dort bestehen; der Status-Tab sagt es).
+     */
+    suspend fun delete(id: String): Boolean {
+        val story = stories.get(id)?.takeIf { it.authorKey == myKey } ?: return true
         remove(listOf(story))
         val payload = Payload.StoryDelete(listOf(id))
-        // Auch auf den anderen eigenen Geräten weg (mirror).
-        outbox.announce(outbox.sealToChat(null, recipients(), payload, messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS, mirror = true).all)
-        // Ging er auch ins Netz einer Bridge: dort ebenso löschen.
-        if (story.netChatId != null) runCatching { net?.deleteStatus(story) }.onFailure { Log.w(TAG, "Status ${id.take(8)} im Netz nicht gelöscht", it) }
+        // Auch auf den anderen eigenen Geräten weg (mirror). Ein im Netz geposteter (status.own) ging nie an MeshUp-Kontakte.
+        val contacts = if (Stories.postedInNet(story)) emptyList() else recipients()
+        outbox.announce(outbox.sealToChat(null, contacts, payload, messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS, mirror = true).all)
+        // Ging er auch ins Netz einer Bridge bzw. kam er von dort: dort ebenso löschen.
+        if (story.netChatId == null) return true
+        return runCatching { net?.deleteStatus(story) ?: false }.onFailure { Log.w(TAG, "Status ${id.take(8)} im Netz nicht gelöscht", it) }.getOrDefault(false)
     }
 
     /** Fremden Status angesehen: merken und – mit Lesebestätigungen – dem Verfasser sagen. */
@@ -328,7 +336,8 @@ class StoryRepository(
         if (key !in recipients()) return
         val now = System.currentTimeMillis()
         val ids = stories.byAuthor(myKey)
-            .filter { it.expiresAt - now >= MIN_RESEND_MS }
+            // Im Netz gepostete (status.own) sind keine MeshUp-Status: wer sie sieht, bestimmt das Netz.
+            .filter { it.expiresAt - now >= MIN_RESEND_MS && !Stories.postedInNet(it) }
             .sortedBy { it.createdAt }
             .flatMap { s ->
                 val remaining = s.expiresAt - now
@@ -598,6 +607,10 @@ class StoryRepository(
      * Status eines Kontakts aus dem Netz einer Bridge ([author] = x:-ID des Ghosts) im Status-Chat [netChatId]: Text mit
      * Hintergrund und Schrift, Foto (in der Nachricht oder als Angebot) bzw. Video als Angebot – das lädt erst, wenn man
      * es ansieht; das Vorschaubild ist gleich da. Läuft 24 Stunden ab der Zeit des Netzes ([at]). Keine Benachrichtigung.
+     *
+     * Mit [author] = eigener Schlüssel: ein eigener Status, der im Netz selbst gepostet wurde (Bridge-Link status.own, etwa
+     * am Handy in WhatsApp) – er steht unter „Mein Status“ mit dem Hinweis „in WhatsApp gepostet“, „Gesehen von“ kommt aus
+     * dem Netz, und er geht nie an MeshUp-Kontakte.
      */
     suspend fun receiveNet(bridgeKey: String, author: String, network: String, netChatId: String, eventId: String, at: Long, s: Payload.Story) {
         val now = System.currentTimeMillis()
@@ -650,12 +663,14 @@ class StoryRepository(
                 createdAt = sentAt,
                 sentAt = sentAt,
                 expiresAt = expiresAt,
+                // Eigene Status gelten als gesehen (kein Ring „neu“).
+                viewed = author == myKey,
                 network = network,
                 netChatId = netChatId,
                 netEventId = eventId,
             ),
         )
-        if (inserted == -1L) media.delete(mediaPath)
+        if (inserted == -1L) media.delete(mediaPath) else if (author == myKey) Log.i(TAG, "Eigener Status ${id.take(8)} aus dem Netz ($network) übernommen")
     }
 
     /** Eigener Status ist im Netz angekommen (Bestätigung bzw. Echo der Bridge mit der Status-ID als Kennung). */
@@ -715,12 +730,15 @@ class StoryRepository(
         if (old != null && old != path) media.delete(old)
     }
 
-    /** Bridge entkoppelt ([tag] = ihre Kurzkennung): ihre Status weg, eigene gelten nur noch in MeshUp. */
+    /**
+     * Bridge entkoppelt ([tag] = ihre Kurzkennung): ihre Status weg – auch eigene, die im Netz gepostet wurden –, eigene aus
+     * MeshUp gelten nur noch in MeshUp.
+     */
     suspend fun forgetBridge(tag: String) {
         val prefix = "x:$tag:"
         val list = stories.ofBridge(prefix)
-        remove(list.filter { it.authorKey.startsWith(prefix) })
-        list.filter { it.authorKey == myKey }.forEach { stories.setNet(it.id, null, null) }
+        remove(list.filter { it.authorKey.startsWith(prefix) || (it.authorKey == myKey && Stories.postedInNet(it)) })
+        list.filter { it.authorKey == myKey && !Stories.postedInNet(it) }.forEach { stories.setNet(it.id, null, null) }
     }
 
 

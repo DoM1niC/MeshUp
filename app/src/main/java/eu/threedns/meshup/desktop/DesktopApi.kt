@@ -338,8 +338,10 @@ internal class DesktopApi(
         }
         "storyPost" -> storyPost(request)
         "storyDelete" -> {
-            stories.delete(storyOf(request).id)
-            obj()
+            val story = storyOf(request)
+            val netDeleted = stories.delete(story.id)
+            // Im Netz gepostet (status.own) bzw. auch dorthin gegangen: ob die Bitte ans Netz ging (ältere Computer überlesen es).
+            if (story.netChatId != null) obj("netDeleted" to netDeleted) else obj()
         }
         "storyViews" -> storyViews(storyOf(request).id)
         "storyLike" -> {
@@ -1662,7 +1664,8 @@ internal class DesktopApi(
                         list.sortedBy { it.createdAt }.map { s ->
                             if (!mine) return@map storyJson(s, liked = s.id in myLikes, netLabel = s.network?.let { net?.displayName(it) })
                             val seenBy = views[s.id].orEmpty()
-                            storyJson(s, views = seenBy.size, likes = seenBy.count { it.liked })
+                            // Eigener, im Netz gepostet (status.own): network und netLabel wie bei Kontakten dort.
+                            storyJson(s, views = seenBy.size, likes = seenBy.count { it.liked }, netLabel = s.network?.let { net?.displayName(it) })
                         },
                     ),
                 )
@@ -1701,7 +1704,7 @@ internal class DesktopApi(
         "network" to s.network,
         "netLabel" to netLabel,
         "canLike" to (s.network == null),
-        // Eigener Status, der auch ins Netz einer Bridge ging (P6).
+        // Eigener Status, der auch ins Netz einer Bridge ging (P6) – bzw. dort gepostet wurde (status.own, dann mit network).
         "alsoNet" to (s.netChatId != null),
     )
 

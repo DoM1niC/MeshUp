@@ -1202,8 +1202,16 @@ function openStoryViewer(authorKey, storyId = null) {
           'div',
           { class: 'sv-who' },
           h('b', {}, a.mine ? t('my_status') : a.name),
-          // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“.
-          h('span', {}, chatTime(s.created), s.network ? netBadge(s) : null, a.mine && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null),
+          // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“; eigene, die
+          // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“.
+          h(
+            'span',
+            {},
+            chatTime(s.created),
+            s.network && !a.mine ? netBadge(s) : null,
+            a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}` : null,
+            a.mine && !s.network && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null,
+          ),
         ),
         s.kind === STORY_KIND.VIDEO ? sound : null,
         save,
@@ -1280,14 +1288,17 @@ function openStoryViewer(authorKey, storyId = null) {
 
   async function deleteStory(s) {
     setPaused(true);
+    // Im Netz gepostet (status.own): dort mit löschen – kann das Handy die Bridge gerade nicht erreichen, nur in MeshUp.
+    const net = s.network ? s.netLabel || s.network : null;
     dialog({
       title: t('delete_status_title'),
-      text: '',
+      text: net ? t(S.storiesNet ? 'delete_status_also_net' : 'delete_status_local_only', { name: net }) : '',
       confirm: t('delete'),
       danger: true,
       onConfirm: async () => {
         try {
-          await api.rpc('storyDelete', { story: s.id });
+          const r = await api.rpc('storyDelete', { story: s.id });
+          if (net && r?.netDeleted === false) toast(t('status_net_not_deleted', { name: net }));
           close();
         } catch (e) {
           toast(errorText(e));

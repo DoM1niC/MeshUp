@@ -16,13 +16,15 @@ object StoryQuotes {
     /**
      * Ziel für das Zitat einer Antwort. [story] = der Status zur ID der Antwort (null = gelöscht oder schon
      * aufgeräumt). [outgoing] = eigene Antwort, also auf einen fremden Status; eine eingehende Antwort gilt einem
-     * eigenen – passt das nicht zusammen, gehört die ID zu einem anderen Status. Blockierte sieht man nicht
-     * ([authorBlocked], nur für fremde Status von Belang); stummgeschaltete dagegen schon.
+     * eigenen – passt das nicht zusammen, gehört die ID zu einem anderen Status. Status im Netz einer Bridge (P6) sind
+     * über die Ereignis-ID der Bridge genau zugeordnet; dort zählt die Richtung nicht – mit zwei eigenen Nummern
+     * antwortet man auch auf den eigenen Status (status.own). Blockierte sieht man nicht ([authorBlocked], nur für fremde
+     * Status von Belang); stummgeschaltete dagegen schon.
      */
     fun target(story: StoryEntity?, outgoing: Boolean, myKey: String, authorBlocked: Boolean, now: Long): StoryQuoteTarget {
         if (story == null || story.expiresAt <= now) return StoryQuoteTarget.Gone
         val mine = story.authorKey == myKey
-        if (mine == outgoing) return StoryQuoteTarget.Gone
+        if (mine == outgoing && story.netEventId == null) return StoryQuoteTarget.Gone
         if (!mine && authorBlocked) return StoryQuoteTarget.Gone
         return StoryQuoteTarget.Open(story.authorKey, story.id)
     }

@@ -344,6 +344,15 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                         Text(Format.listTime(current.createdAt), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
                         val network = current.network
                         when {
+                            // Eigener Status, im Netz selbst gepostet (status.own, etwa am Handy in WhatsApp).
+                            own && network != null -> {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    stringResource(R.string.story_posted_in_net, vm.networkName(network)),
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                             network != null -> {
                                 Spacer(Modifier.width(8.dp))
                                 NetBadge(vm.networkName(network))
@@ -509,9 +518,16 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     }
 
     if (confirmDelete) {
+        // Im Netz gepostet (status.own): dort mit löschen – geht das gerade nicht, nur in MeshUp, mit Hinweis.
+        val postedIn = current.network?.takeIf { own }
+        val confirmText = when {
+            postedIn == null -> stringResource(R.string.story_delete_confirm)
+            vm.deletesInNet(current) -> stringResource(R.string.story_delete_confirm_net, vm.networkName(postedIn))
+            else -> stringResource(R.string.story_delete_confirm_local, vm.networkName(postedIn))
+        }
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            text = { Text(stringResource(R.string.story_delete_confirm)) },
+            text = { Text(confirmText) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false

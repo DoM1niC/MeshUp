@@ -49,6 +49,18 @@ class StoryQuotesTest {
     }
 
     @Test
+    fun `Status im Netz – genau zugeordnet, auch die eigene Antwort auf den eigenen (zwei eigene Nummern)`() {
+        val ownNet = story("n1", me).copy(network = "whatsapp", netChatId = "x:b:s", netEventId = "\$e1")
+        assertEquals(StoryQuoteTarget.Open(me, "n1"), target(ownNet, outgoing = true))
+        assertEquals(StoryQuoteTarget.Open(me, "n1"), target(ownNet, outgoing = false))
+        // Aus MeshUp, auch ins Netz gegangen: ebenfalls über die Ereignis-ID verknüpft.
+        val alsoNet = story("s3", me).copy(netChatId = "x:b:s", netEventId = "\$e2")
+        assertEquals(StoryQuoteTarget.Open(me, "s3"), target(alsoNet, outgoing = true))
+        // Abgelaufen bleibt abgelaufen.
+        assertEquals(StoryQuoteTarget.Gone, target(ownNet.copy(expiresAt = now), outgoing = false))
+    }
+
+    @Test
     fun `blockierte Verfasser sieht man nicht – den eigenen Status schon`() {
         assertEquals(StoryQuoteTarget.Gone, target(story("s1", ben), outgoing = true, blocked = true))
         assertEquals(StoryQuoteTarget.Open(me, "s2"), target(story("s2", me), outgoing = false, blocked = true))

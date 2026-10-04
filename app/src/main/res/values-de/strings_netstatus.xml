@@ -13,4 +13,9 @@
     <string name="net_status_default_summary">Beim Erstellen eines Status ist „Auch als %1$s-Status“ schon eingeschaltet. Wer ihn dort sieht, bestimmt deine Status-Datenschutzeinstellung in %1$s.</string>
     <string name="story_net_on">Ein</string>
     <string name="story_net_off">Aus</string>
+    <!-- Eigener Status, der im Netz selbst gepostet wurde (Bridge-Link status.own, etwa am Handy in WhatsApp). -->
+    <string name="story_posted_in_net">In %1$s gepostet</string>
+    <string name="story_delete_confirm_net">Diesen Status auch bei %1$s löschen?</string>
+    <string name="story_delete_confirm_local">%1$s ist gerade nicht erreichbar. Den Status nur in MeshUp entfernen? Bei %1$s bleibt er bestehen.</string>
+    <string name="net_status_delete_failed">Bei %1$s nicht gelöscht (%2$s) – dort bleibt der Status bestehen.</string>
 </resources>

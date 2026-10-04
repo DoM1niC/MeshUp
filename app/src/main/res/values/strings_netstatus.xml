@@ -13,4 +13,9 @@
     <string name="net_status_default_summary">When you create a status, “Also as %1$s status” is already switched on. Who sees it there is decided by your status privacy in %1$s.</string>
     <string name="story_net_on">On</string>
     <string name="story_net_off">Off</string>
+    <!-- Own status posted in the network itself (bridge link status.own, e.g. on the phone in WhatsApp). -->
+    <string name="story_posted_in_net">Posted in %1$s</string>
+    <string name="story_delete_confirm_net">Also delete this status on %1$s?</string>
+    <string name="story_delete_confirm_local">%1$s can’t be reached right now. Remove the status in MeshUp only? It stays on %1$s.</string>
+    <string name="net_status_delete_failed">Not deleted on %1$s (%2$s) – the status stays there.</string>
 </resources>
