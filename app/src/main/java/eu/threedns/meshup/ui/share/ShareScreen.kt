@@ -66,6 +66,7 @@ import eu.threedns.meshup.share.ChatTargets
 import eu.threedns.meshup.share.ShareInbox
 import eu.threedns.meshup.share.ShareKind
 import eu.threedns.meshup.share.SharedContent
+import eu.threedns.meshup.share.TargetSection
 import eu.threedns.meshup.ui.chat.ChatPickerSection
 import eu.threedns.meshup.ui.chat.ChatPickerSendBar
 import eu.threedns.meshup.ui.chat.ChatPickerTopBar
@@ -74,7 +75,9 @@ import eu.threedns.meshup.ui.chat.CompressorPreviews
 import eu.threedns.meshup.ui.chat.MAX_ALBUM_ITEMS
 import eu.threedns.meshup.ui.chat.MediaSendDialog
 import eu.threedns.meshup.ui.chat.PendingMedia
+import eu.threedns.meshup.ui.chat.failureText
 import eu.threedns.meshup.ui.chat.fileIcon
+import eu.threedns.meshup.ui.chat.resolveTargets
 import eu.threedns.meshup.ui.chat.sectionLabel
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
@@ -86,13 +89,16 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.StoryEditor
 import eu.threedns.meshup.ui.nav.StoryQueueItem
 import eu.threedns.meshup.ui.nav.TextStory
+import eu.threedns.meshup.ui.networks.netLoadingItems
+import eu.threedns.meshup.ui.networks.rememberNetPicker
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
 /**
  * „Teilen mit …“ für an MeshUp Geteiltes: oben „Mein Status“ (bei Text oder Fotos/Videos), darunter
- * die letzten Chats, Gruppen und Kontakte – mit Suche und Mehrfachauswahl. Ein Ziel öffnet den
+ * die letzten Chats, Gruppen und Kontakte – mit gekoppelter Bridge auch die Chats und Kontakte im Netz („Über
+ * WhatsApp“; ein Kontakt ohne Chat bekommt ihn beim Senden über die Bridge) – mit Suche und Mehrfachauswahl. Ein Ziel öffnet den
  * Chat mit dem Sendedialog (Vorschau, Bildunterschrift, Qualität) bzw. dem Text im Eingabefeld;
  * mehrere Ziele bekommen alles auf einmal, danach geht es zurück zur teilenden App.
  *
@@ -195,14 +201,17 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
     var pendingTargets by remember { mutableStateOf(listOf<String>()) }
     val previews = remember { CompressorPreviews(container.compressor) }
     val groupLabel = stringResource(R.string.chat_group)
+    val net = rememberNetPicker()
 
     val allowAnonymous = content?.allowsAnonymous ?: session.preview.allowsAnonymous
     val canStatus = content?.canPostStatus ?: session.preview.canPostStatus
     val broadcastLabel = stringResource(R.string.bc_list)
-    val sections = ChatTargets.forShare(chats, contacts, query, allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel)
-    val all = remember(chats, contacts, allowAnonymous) {
-        ChatTargets.forShare(chats, contacts, "", allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel).flatMap { it.targets }
+    val sections = ChatTargets.forShare(chats, contacts, query, allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel, net = net.picks)
+    val all = remember(chats, contacts, allowAnonymous, net.picks) {
+        ChatTargets.forShare(chats, contacts, "", allowAnonymous, groupLabel, { it.title() }, broadcastLabel = broadcastLabel, net = net.picks).flatMap { it.targets }
     }
+    // Kontakt im Netz ohne Chat gewählt, der Chat ist inzwischen da (beim Senden angelegt): Auswahl gilt dem Chat.
+    LaunchedEffect(all) { ChatTargets.follow(selected, all).let { if (it != selected) selected = it } }
     val chosen = selected.filter { id -> all.any { it.id == id } }
 
     fun done(count: Int) {
@@ -219,7 +228,16 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
                 sending = false
                 return@launch
             }
-            val targets = chosen.map { id -> repo.getConversation(id)?.id ?: repo.startChat(id) }
+            // Kontakte im Netz ohne Chat bekommen ihn jetzt über die Bridge; scheitert das, gehen die übrigen trotzdem.
+            val resolved = resolveTargets(container, chosen, all)
+            val targets = resolved.conversations
+            val problem = resolved.failureText()
+            if (targets.isEmpty()) {
+                sending = false
+                problem?.let { snackbar.showSnackbar(it) }
+                return@launch
+            }
+            problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
             when {
                 targets.size == 1 -> openChat(targets[0])
                 c.media.isNotEmpty() -> {
@@ -277,12 +295,16 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
                 }
             }
             sections.forEach { group ->
-                item(key = "s-" + group.section.name) { ChatPickerSection(sectionLabel(group.section)) }
+                item(key = "s-" + group.section.name + group.network.orEmpty()) { ChatPickerSection(sectionLabel(group)) }
                 items(group.targets, key = { group.section.name + "-" + it.id }) { t ->
-                    ChatTargetRow(t, t.id in selected) { selected = if (t.id in selected) selected - t.id else selected + t.id }
+                    LaunchedEffect(t.id) { net.onShown(t) }
+                    ChatTargetRow(t, t.id in selected, badge = group.section != TargetSection.NETWORK) {
+                        selected = if (t.id in selected) selected - t.id else selected + t.id
+                    }
                 }
             }
-            if (sections.isEmpty()) {
+            netLoadingItems(net, sections)
+            if (sections.isEmpty() && !net.loading) {
                 item {
                     val q = query.trim()
                     Text(

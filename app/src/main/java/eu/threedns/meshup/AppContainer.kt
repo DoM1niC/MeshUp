@@ -209,6 +209,9 @@ class AppContainer(val app: Application) {
         // Status in beide Richtungen über eine Bridge (P6): eigene auch ins Netz, „gesehen“ für die von dort.
         .also { stories.net = it }
 
+    /** Kontaktliste des Netzes für „Senden an …“ und „Weiterleiten“ (zwischengespeichert). */
+    val netContactBook = eu.threedns.meshup.networks.NetContactBook(networks, appScope)
+
     /** Nachrichten über das Teilen-Menü von Android an andere Apps. */
     val shareOut = eu.threedns.meshup.share.ShareOut(app, db) { transfers }
 

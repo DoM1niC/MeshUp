@@ -1,6 +1,9 @@
 package eu.threedns.meshup.share
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -82,5 +85,173 @@ class ChatTargetsTest {
         assertEquals(listOf("Verein"), ids(share, TargetSection.BROADCASTS))
         assertEquals(listOf(TargetSection.RECENT, TargetSection.GROUPS, TargetSection.BROADCASTS), share.map { it.section })
         assertTrue(share.flatMap { it.targets }.filter { it.title in setOf("Nachbarn", "Verein") }.all { it.broadcast && it.subtitle == "Broadcast-Liste" })
+    }
+
+    // ---------------------------------------------------------------- Netze über eine Bridge
+
+    private fun net(people: List<NetPerson> = emptyList(), peers: List<NetPerson> = emptyList()) =
+        NetPicks(people, peers.associateBy { it.id }, mapOf("whatsapp" to "WhatsApp"), "Netz", formatPhone = { "($it)" })
+
+    /** Zehn MeshUp-Chats, alle neuer als die Netz-Chats – „Zuletzt“ ist damit voll. */
+    private val busy = ('c'..'l').mapIndexed { i, c -> fx.direct(c, 1000L + i, "Kontakt $c") }
+
+    @Test
+    fun networkChatsBeyondRecentStayInTheirSections() {
+        val chats = busy + listOf(
+            fx.netDm("anna", fx.ghost("1"), 10, "Anna WA", avatar = "/a.jpg"),
+            fx.netGroup("wandern", 20, "Wandergruppe", avatar = "/g.jpg"),
+            fx.netGroup("alt", 30, "Verlassen", active = false),
+        )
+        val peers = listOf(fx.netPerson("1", "Anna WA", phone = "+491701111111"))
+        val result = ChatTargets.forShare(chats, emptyList(), "", false, "Gruppe", fx::title, net = net(peers = peers))
+        assertEquals(ChatTargets.RECENT_LIMIT, ids(result, TargetSection.RECENT).size)
+        assertTrue(ids(result, TargetSection.RECENT).none { it == "Anna WA" || it == "Wandergruppe" })
+        // Netz-Gruppe bei den Gruppen: mit ihrem Bild, als Gruppe, mit Plakette.
+        val group = result.first { it.section == TargetSection.GROUPS }.targets.single()
+        assertEquals("Wandergruppe", group.title)
+        assertEquals("/g.jpg", group.avatar)
+        assertTrue(group.group)
+        assertEquals("Gruppe", group.subtitle)
+        assertEquals("WhatsApp", group.network)
+        // Netz-Einzelchat im Abschnitt „Über WhatsApp“: Bild und Nummer des Kontakts; kein „start“ (der Chat besteht).
+        val section = result.first { it.section == TargetSection.NETWORK }
+        assertEquals("WhatsApp", section.network)
+        val anna = section.targets.single()
+        assertEquals("x:bbbbbbbb:anna", anna.id)
+        assertEquals("/a.jpg", anna.avatar)
+        assertEquals("(+491701111111)", anna.subtitle)
+        assertFalse(anna.group)
+        assertNull(anna.start)
+        // Verlassene Netz-Gruppen nie; die MeshUp-Kontakte bleiben vor dem Netz.
+        assertTrue(result.flatMap { it.targets }.none { it.title == "Verlassen" })
+        assertEquals(TargetSection.NETWORK, result.last().section)
+    }
+
+    @Test
+    fun networkChatsInRecentGetPictureAndBadge() {
+        val chats = listOf(fx.netGroup("wandern", 300, "Wandergruppe", avatar = "/g.jpg"), fx.netDm("anna", fx.ghost("1"), 200, "Anna WA"))
+        val peers = listOf(fx.netPerson("1", "Anna WA", phone = "+491701111111", avatar = "/x.jpg"))
+        val recent = ChatTargets.forShare(chats, emptyList(), "", false, "Gruppe", fx::title, net = net(peers = peers)).single().targets
+        assertEquals(listOf("Wandergruppe", "Anna WA"), recent.map { it.title })
+        assertEquals(listOf("/g.jpg", "/x.jpg"), recent.map { it.avatar })
+        assertEquals(listOf(true, false), recent.map { it.group })
+        assertTrue(recent.all { it.network == "WhatsApp" })
+    }
+
+    @Test
+    fun networkContactsWithoutChatOnceAndAlphabetical() {
+        val chats = listOf(fx.direct('a', 500, "Anna"), fx.netDm("ben", fx.ghost("2"), 400, "Ben WA"), fx.netDm("dora", fx.ghost("4"), 10, "Dora WA", last = false))
+        val people = listOf(
+            fx.netPerson("3", "Carl", phone = "+491703334444"),
+            fx.netPerson("2", "Ben WA", phone = "+491702222222"),
+            fx.netPerson("4", "Dora WA"),
+            fx.netPerson("5", "Anton"),
+            fx.netPerson("3", "Carl", phone = "+491703334444"),
+            fx.netPerson("6", " "),
+        )
+        val result = ChatTargets.forShare(chats, emptyList(), "", false, "Gruppe", fx::title, net = net(people))
+        assertEquals(listOf("Anna", "Ben WA"), ids(result, TargetSection.RECENT))
+        // Ben hat einen Chat (unter „Zuletzt“), Dora einen ohne Nachrichten: beide nur als Chat. Carl und Anton ohne Chat.
+        val section = result.first { it.section == TargetSection.NETWORK }.targets
+        assertEquals(listOf("Anton", "Carl", "Dora WA"), section.map { it.title })
+        assertEquals("x:bbbbbbbb:dora", section[2].id)
+        assertNull(section[2].start)
+        val carl = section[1]
+        assertEquals(fx.ghost("3"), carl.id)
+        assertNotNull(carl.start)
+        assertEquals("+491703334444", carl.start?.identifier)
+        assertEquals("(+491703334444)", carl.subtitle)
+        assertEquals("WhatsApp", carl.network)
+        val all = result.flatMap { it.targets }.map { it.id }
+        assertEquals(all.distinct(), all)
+    }
+
+    @Test
+    fun searchFindsNetworkChatsAndContactsByNameAndNumber() {
+        val chats = busy + listOf(fx.netDm("anna", fx.ghost("1"), 10, "Anna WA"), fx.netGroup("wandern", 20, "Wandergruppe"))
+        val people = listOf(fx.netPerson("3", "Carl", phone = "+491703334444"), fx.netPerson("5", "Anton"))
+        val n = net(people, peers = listOf(fx.netPerson("1", "Anna WA", phone = "+491701111111")))
+        fun search(q: String) = ChatTargets.forShare(chats, emptyList(), q, false, "Gruppe", fx::title, net = n).flatMap { it.targets }.map { it.title }
+        assertEquals(listOf("Wandergruppe"), search("wander"))
+        assertEquals(listOf("Carl"), search("carl"))
+        assertEquals(listOf("Anna WA"), search("anna"))
+        // Nummern: international, national mit führender Null, mit Leerzeichen und Strichen.
+        assertEquals(listOf("Carl"), search("+49 170 333"))
+        assertEquals(listOf("Carl"), search("0170-3334"))
+        assertEquals(listOf("Anna WA"), search("01701111"))
+        assertEquals(listOf("Anna WA", "Carl"), search("0170"))
+        // Zu kurz bzw. mit Buchstaben: keine Nummernsuche.
+        assertTrue(search("17").isEmpty())
+        assertTrue(search("Carl 0170").isEmpty())
+        // Weiterleiten findet dasselbe.
+        val forward = ChatTargets.forForward(chats, emptyList(), "0170 333", "Gruppe", fx::title, net = n).flatMap { it.targets }
+        assertEquals(listOf("Carl"), forward.map { it.title })
+    }
+
+    @Test
+    fun withoutBridgeNothingChanges() {
+        val chats = listOf(fx.direct('a', 100, "Anna"), fx.group("g", 50, "Familie"), fx.direct('b', 10, "Ben", last = false))
+        val contacts = listOf(fx.contact('a', "Anna"), fx.contact('b', "Ben"), fx.contact('d', "Dora"))
+        val plain = ChatTargets.forShare(chats, contacts, "", false, "Gruppe", fx::title, recentLimit = 1)
+        val none = ChatTargets.forShare(chats, contacts, "", false, "Gruppe", fx::title, recentLimit = 1, net = NetPicks.NONE)
+        assertEquals(plain, none)
+        assertEquals(listOf(TargetSection.RECENT, TargetSection.GROUPS, TargetSection.CONTACTS), plain.map { it.section })
+        assertTrue(plain.flatMap { it.targets }.all { it.network == null && it.start == null && it.phones.isEmpty() })
+        val forward = ChatTargets.forForward(chats, contacts, "", "Gruppe", fx::title)
+        assertEquals(listOf(TargetSection.RECENT, TargetSection.CONTACTS), forward.map { it.section })
+        // Ziffern in der Suche finden ohne Nummern nichts Neues.
+        assertTrue(ChatTargets.forShare(chats, contacts, "0170", false, "Gruppe", fx::title).isEmpty())
+    }
+
+    @Test
+    fun forwardOffersNetworkContactsWithoutChat() {
+        val chats = listOf(fx.netGroup("alt", 500, "Verlassen", active = false), fx.netDm("ben", fx.ghost("2"), 400, "Ben WA"), fx.netGroup("wandern", 300, "Wandergruppe", avatar = "/g.jpg"), fx.direct('a', 200, "Anna"))
+        val people = listOf(fx.netPerson("2", "Ben WA"), fx.netPerson("3", "Carl", phone = "+491703334444"))
+        val result = ChatTargets.forForward(chats, listOf(fx.contact('a', "Anna"), fx.contact('d', "Dora")), "", "Gruppe", fx::title, net = net(people))
+        assertEquals(listOf("Ben WA", "Wandergruppe", "Anna"), ids(result, TargetSection.RECENT))
+        assertEquals(listOf("Dora"), ids(result, TargetSection.CONTACTS))
+        assertEquals(listOf("Carl"), ids(result, TargetSection.NETWORK))
+        val group = result.first().targets[1]
+        assertTrue(group.group)
+        assertEquals("/g.jpg", group.avatar)
+        assertEquals("WhatsApp", group.network)
+        assertNotNull(result.last().targets.single().start)
+    }
+
+    @Test
+    fun selectionFollowsNetworkContactToItsNewChat() {
+        val people = listOf(fx.netPerson("3", "Carl", phone = "+491703334444"))
+        val before = ChatTargets.forShare(listOf(fx.direct('a', 100, "Anna")), emptyList(), "", false, "Gruppe", fx::title, net = net(people)).flatMap { it.targets }
+        val selected = listOf(fx.key('a'), fx.ghost("3"))
+        assertEquals(selected, ChatTargets.follow(selected, before))
+        // Beim Senden angelegt: Carl steht jetzt als Chat da (ohne Nachrichten) – die Auswahl gilt dem Chat, nicht doppelt.
+        val chats = listOf(fx.direct('a', 100, "Anna"), fx.netDm("carl", fx.ghost("3"), 0, "Carl", last = false))
+        val after = ChatTargets.forShare(chats, emptyList(), "", false, "Gruppe", fx::title, net = net(people)).flatMap { it.targets }
+        assertEquals(listOf(fx.key('a'), "x:bbbbbbbb:carl"), ChatTargets.follow(selected, after))
+        assertEquals(listOf("x:bbbbbbbb:carl"), ChatTargets.follow(listOf(fx.ghost("3"), "x:bbbbbbbb:carl"), after))
+        assertEquals(listOf("weg"), ChatTargets.follow(listOf("weg"), after))
+    }
+
+    @Test
+    fun pairedBridgeIsNoContactTarget() {
+        val bridge = fx.contact('b', "WhatsApp-Bridge", about = "Bridge")
+        val contacts = listOf(fx.contact('a', "Anna"), bridge)
+        val n = NetPicks(bridges = setOf(bridge.key))
+        val share = ChatTargets.forShare(emptyList(), contacts, "", false, "Gruppe", fx::title, net = n).flatMap { it.targets }
+        assertEquals(listOf("Anna"), share.map { it.title })
+        val forward = ChatTargets.forForward(emptyList(), contacts, "", "Gruppe", fx::title, net = n).flatMap { it.targets }
+        assertEquals(listOf("Anna"), forward.map { it.title })
+        // Ohne Bridge ist es ein Kontakt wie jeder andere.
+        assertEquals(2, ChatTargets.forShare(emptyList(), contacts, "", false, "Gruppe", fx::title).flatMap { it.targets }.size)
+    }
+
+    @Test
+    fun phoneMatching() {
+        assertTrue(ChatTargets.phoneMatches("+49 (170) 333", listOf("+491703334444")))
+        assertTrue(ChatTargets.phoneMatches("00491703", listOf("+491703334444")))
+        assertFalse(ChatTargets.phoneMatches("+48 170", listOf("+491703334444")))
+        assertFalse(ChatTargets.phoneMatches("12", listOf("+491703334444")))
+        assertFalse(ChatTargets.phoneMatches("170", emptyList()))
+        assertFalse(ChatTargets.phoneMatches("a170", listOf("+491703334444")))
     }
 }

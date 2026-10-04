@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,14 +24,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.share.ChatTargets
+import eu.threedns.meshup.share.TargetSection
 import eu.threedns.meshup.ui.home.title
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.networks.netLoadingItems
+import eu.threedns.meshup.ui.networks.rememberNetPicker
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
 
-/** „Weiterleiten an …": Chats und Kontakte auswählen, dann alles auf einmal senden. */
+/**
+ * „Weiterleiten an …": Chats und Kontakte auswählen, dann alles auf einmal senden. Mit gekoppelter Bridge auch an Kontakte
+ * im Netz ohne Chat („Über WhatsApp“) – den Einzelchat legt das Senden über die Bridge an.
+ */
 @Composable
 fun ForwardScreen(messageIds: List<String>, from: String?) {
     val container = LocalContainer.current
@@ -45,16 +52,28 @@ fun ForwardScreen(messageIds: List<String>, from: String?) {
     var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val groupLabel = stringResource(R.string.chat_group)
+    val net = rememberNetPicker()
 
     val broadcastLabel = stringResource(R.string.bc_list)
-    val sections = ChatTargets.forForward(chats, contacts, query, groupLabel, { it.title() }, broadcastLabel)
-    val all = ChatTargets.forForward(chats, contacts, "", groupLabel, { it.title() }, broadcastLabel).flatMap { it.targets }
+    val sections = ChatTargets.forForward(chats, contacts, query, groupLabel, { it.title() }, broadcastLabel, net.picks)
+    val all = ChatTargets.forForward(chats, contacts, "", groupLabel, { it.title() }, broadcastLabel, net.picks).flatMap { it.targets }
+    // Kontakt im Netz ohne Chat gewählt, der Chat ist inzwischen da (beim Senden angelegt): Auswahl gilt dem Chat.
+    LaunchedEffect(all) { ChatTargets.follow(selected, all).let { if (it != selected) selected = it } }
 
     fun send() {
         if (selected.isEmpty() || sending) return
         sending = true
         scope.launch {
-            val targets = selected.map { id -> repo.getConversation(id)?.id ?: repo.startChat(id) }
+            // Kontakte im Netz ohne Chat bekommen ihn jetzt über die Bridge; scheitert das, gehen die übrigen trotzdem.
+            val resolved = resolveTargets(container, selected.filter { id -> all.any { it.id == id } }, all)
+            val targets = resolved.conversations
+            val problem = resolved.failureText()
+            if (targets.isEmpty()) {
+                sending = false
+                problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+                return@launch
+            }
+            problem?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
             val result = repo.forward(messageIds, targets)
             if (result.skipped > 0) {
                 val reason = result.reason?.let { ": $it" } ?: ""
@@ -91,12 +110,16 @@ fun ForwardScreen(messageIds: List<String>, from: String?) {
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             sections.forEach { group ->
-                item(key = "s-" + group.section.name) { ChatPickerSection(sectionLabel(group.section)) }
+                item(key = "s-" + group.section.name + group.network.orEmpty()) { ChatPickerSection(sectionLabel(group)) }
                 items(group.targets, key = { group.section.name + "-" + it.id }) { t ->
-                    ChatTargetRow(t, t.id in selected) { selected = if (t.id in selected) selected - t.id else selected + t.id }
+                    LaunchedEffect(t.id) { net.onShown(t) }
+                    ChatTargetRow(t, t.id in selected, badge = group.section != TargetSection.NETWORK) {
+                        selected = if (t.id in selected) selected - t.id else selected + t.id
+                    }
                 }
             }
-            if (sections.isEmpty()) {
+            netLoadingItems(net, sections)
+            if (sections.isEmpty() && !net.loading) {
                 item {
                     val q = query.trim()
                     Text(

@@ -37,12 +37,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.threedns.meshup.AppContainer
 import eu.threedns.meshup.R
+import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.share.ChatTarget
+import eu.threedns.meshup.share.ResolvedTargets
+import eu.threedns.meshup.share.TargetChats
+import eu.threedns.meshup.share.TargetGroup
 import eu.threedns.meshup.share.TargetSection
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
+import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.Strings
 
 /*
  * Bausteine einer Chat-Auswahl mit Suche und Mehrfachauswahl – gemeinsam für
@@ -137,7 +144,7 @@ fun ChatPickerSendBar(names: String, sending: Boolean, onSend: () -> Unit, enabl
     }
 }
 
-/** Überschrift eines Abschnitts („Zuletzt“, „Gruppen“, „Broadcast-Listen“, „Kontakte“). */
+/** Überschrift eines Abschnitts („Zuletzt“, „Gruppen“, „Broadcast-Listen“, „Kontakte“, „Über WhatsApp“). */
 @Composable
 fun ChatPickerSection(text: String) {
     Text(
@@ -155,12 +162,25 @@ fun sectionLabel(section: TargetSection): String = stringResource(
         TargetSection.GROUPS -> R.string.home_filter_groups
         TargetSection.BROADCASTS -> R.string.chat_forward_broadcasts
         TargetSection.CONTACTS -> R.string.chat_forward_contacts
+        TargetSection.NETWORK -> R.string.net_generic
     },
 )
 
-/** Eine Zeile der Auswahl; gewählt mit Haken am Profilbild. */
+/** Überschrift eines Abschnitts; je Netz „Über WhatsApp“ mit dem Namen des Netzes. */
 @Composable
-fun ChatTargetRow(t: ChatTarget, checked: Boolean, onClick: () -> Unit) {
+fun sectionLabel(group: TargetGroup): String =
+    if (group.section == TargetSection.NETWORK && !group.network.isNullOrBlank()) {
+        stringResource(R.string.net_new_chat_section, group.network)
+    } else {
+        sectionLabel(group.section)
+    }
+
+/**
+ * Eine Zeile der Auswahl; gewählt mit Haken am Profilbild. Netz-Chats und Kontakte im Netz tragen die Plakette „über
+ * WhatsApp“ – außer im Abschnitt des Netzes selbst ([badge] = false), dort sagt es die Überschrift.
+ */
+@Composable
+fun ChatTargetRow(t: ChatTarget, checked: Boolean, badge: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -185,10 +205,40 @@ fun ChatTargetRow(t: ChatTarget, checked: Boolean, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    t.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (badge && t.network != null) {
+                    Spacer(Modifier.width(6.dp))
+                    NetBadge(t.network)
+                }
+            }
             if (t.subtitle.isNotBlank()) {
                 Text(t.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
     }
 }
+
+/**
+ * Gewählte Ziele zu Chats ([TargetChats]): bestehende Chats (auch ein inzwischen entstandener Einzelchat im Netz),
+ * Kontakte im Netz ohne Chat über die Bridge (create_dm), MeshUp-Kontakte ohne Chat hier.
+ */
+suspend fun resolveTargets(container: AppContainer, ids: List<String>, targets: List<ChatTarget>): ResolvedTargets =
+    TargetChats.resolve(
+        ids,
+        targets.associateBy { it.id },
+        existing = { id -> container.repository.getConversation(id)?.id ?: id.takeIf { NetIds.isExternal(it) }?.let { container.db.net().chatWith(it)?.id } },
+        startNet = { p -> container.networks.startChat(p.bridgeKey, p.network, p.identifier, p.name) },
+        startMesh = { id -> container.repository.startChat(id) },
+    )
+
+/** „Chat mit Anna, Ben nicht möglich: Diese Nummer ist nicht im Netz“ – null, wenn jedes Ziel einen Chat hat. */
+fun ResolvedTargets.failureText(): String? =
+    failed.takeIf { it.isNotEmpty() }?.let { f -> Strings.get(R.string.chat_target_no_chat, f.joinToString { it.title }, f.first().reason) }

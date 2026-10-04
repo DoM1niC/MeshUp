@@ -262,6 +262,7 @@
     <string name="chat_forward_empty">No chats or contacts yet.</string>
     <string name="chat_forward_no_results">No results for “%1$s”.</string>
     <string name="chat_forward_skipped">%1$d not forwarded%2$s</string>
+    <string name="chat_target_no_chat">Couldn’t start a chat with %1$s: %2$s</string>
     <plurals name="chat_forwarded_to_chats">
         <item quantity="one">Forwarded to %1$d chat</item>
         <item quantity="other">Forwarded to %1$d chats</item>

@@ -6,8 +6,8 @@ import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.displayName
 
 /**
- * Ein mögliches Ziel in einer Chat-Auswahl: bestehender Chat oder Kontakt ohne Chat (id = Schlüssel).
- * [broadcast] = Broadcast-Liste (Megafon statt Bild).
+ * Ein mögliches Ziel in einer Chat-Auswahl: bestehender Chat oder Kontakt ohne Chat (id = Schlüssel bzw. bei Kontakten
+ * im Netz die x:-ID). [broadcast] = Broadcast-Liste (Megafon statt Bild).
  */
 data class ChatTarget(
     val id: String,
@@ -16,12 +16,58 @@ data class ChatTarget(
     val avatar: String?,
     val group: Boolean,
     val broadcast: Boolean = false,
+    /** Netz-Chat bzw. Kontakt im Netz: Name des Netzes für die Plakette („über WhatsApp“); null = MeshUp. */
+    val network: String? = null,
+    /** Telefonnummern (Kontakte im Netz, ohne „tel:“) – die Suche findet sie auch über die Nummer. */
+    val phones: List<String> = emptyList(),
+    /** Kontakt im Netz ohne Chat: Den Einzelchat legt erst das Senden über die Bridge an (create_dm). */
+    val start: NetPerson? = null,
+    /** Einzelchat im Netz: x:-ID des Kontakts – war er ohne Chat gewählt, gilt die Auswahl danach dem Chat ([ChatTargets.follow]). */
+    val peer: String? = null,
 )
 
-/** Abschnitte einer Chat-Auswahl. */
-enum class TargetSection { RECENT, GROUPS, BROADCASTS, CONTACTS }
+/** Abschnitte einer Chat-Auswahl; [NETWORK] = „Über WhatsApp“ (Einzelchats und Kontakte eines Netzes). */
+enum class TargetSection { RECENT, GROUPS, BROADCASTS, CONTACTS, NETWORK }
 
-data class TargetGroup(val section: TargetSection, val targets: List<ChatTarget>)
+/** [network] = Name des Netzes bei [TargetSection.NETWORK]. */
+data class TargetGroup(val section: TargetSection, val targets: List<ChatTarget>, val network: String? = null)
+
+/** Ein Kontakt im Netz (Kontaktliste der Bridge bzw. ext_contacts) – Ziel, auch wenn es noch keinen Chat gibt. */
+data class NetPerson(
+    /** x:-ID ([eu.threedns.meshup.networks.NetIds.ghost]). */
+    val id: String,
+    val bridgeKey: String,
+    val network: String,
+    val name: String,
+    /** Telefonnummern ohne „tel:“. */
+    val phones: List<String> = emptyList(),
+    val avatar: String? = null,
+    /** Kennung für create_dm: die Telefonnummer, sonst die ID im Netz bzw. die Ghost-ID. */
+    val identifier: String = id,
+)
+
+/**
+ * Netz-Teil einer Auswahl: [people] = Kontaktliste des Netzes (mit oder ohne Chat), [peers] = Kontakte im Netz zu den
+ * Einzelchats (Nummer und Bild, nach x:-ID), [names] = Anzeigenamen der Netze („whatsapp“ → „WhatsApp“), [generic] =
+ * Name, wenn ein Chat kein Netz nennt, [formatPhone] = Nummer lesbar für den Untertitel, [bridges] = Schlüssel der
+ * gekoppelten Bridges (als Kontakt ohne Chat kein Ziel – sie sind Technik, kein Gegenüber). Ohne gekoppelte Bridge
+ * [NONE] – dann ist alles wie ohne Netze.
+ */
+class NetPicks(
+    val people: List<NetPerson> = emptyList(),
+    val peers: Map<String, NetPerson> = emptyMap(),
+    val names: Map<String, String> = emptyMap(),
+    val generic: String = "",
+    val formatPhone: (String) -> String = { it },
+    val bridges: Set<String> = emptySet(),
+) {
+    fun label(network: String?): String =
+        network?.let { n -> names[n]?.takeIf { it.isNotBlank() } ?: n.replaceFirstChar { it.titlecase() } } ?: generic
+
+    companion object {
+        val NONE = NetPicks()
+    }
+}
 
 /**
  * Welche Chats und Kontakte in einer Auswahl stehen und in welcher Reihenfolge – für
@@ -32,13 +78,17 @@ object ChatTargets {
     /** So viele letzte Chats stehen beim Teilen oben unter „Zuletzt“. */
     const val RECENT_LIMIT = 8
 
+    /** So viele Ziffern braucht die Suche nach einer Telefonnummer mindestens. */
+    private const val MIN_PHONE_DIGITS = 3
+
     /**
      * Ziele für das Teilen an MeshUp: oben die letzten Chats (Kontakte und Gruppen nach letzter
-     * Aktivität, höchstens [recentLimit], nur Chats mit Nachrichten), darunter die übrigen Gruppen,
+     * Aktivität, höchstens [recentLimit], nur Chats mit Nachrichten), darunter die übrigen Gruppen (auch die im Netz),
      * die übrigen Broadcast-Listen (eigener Abschnitt – sie sind keine Gruppen: jeder Empfänger bekommt
-     * die Nachricht einzeln) und die übrigen Kontakte, jeweils alphabetisch. Nie dabei:
+     * die Nachricht einzeln), die übrigen MeshUp-Kontakte und je Netz „Über WhatsApp“: die übrigen Einzelchats im Netz
+     * samt den Kontakten des Netzes ohne Chat ([net]), jeweils alphabetisch. Nie dabei:
      * verlassene Gruppen und blockierte Kontakte; Pseudonym-Chats (anonyme Gruppen) nur mit
-     * [allowAnonymous]. [query] filtert nach Namen; Treffer außerhalb der letzten Chats erscheinen in
+     * [allowAnonymous]. [query] filtert nach Namen und Telefonnummern; Treffer außerhalb der letzten Chats erscheinen in
      * ihrem Abschnitt.
      */
     fun forShare(
@@ -50,54 +100,50 @@ object ChatTargets {
         titleOf: (ChatListRow) -> String,
         recentLimit: Int = RECENT_LIMIT,
         broadcastLabel: String = groupLabel,
+        net: NetPicks = NetPicks.NONE,
     ): List<TargetGroup> {
         val byKey = contacts.associateBy { it.key }
         val blocked = contacts.filter { it.blocked }.mapTo(HashSet()) { it.key }
         val rows = chats.filter { row ->
             val c = row.conversation
             when {
-                c.type == ConversationType.GROUP && !c.active -> false
+                (c.type == ConversationType.GROUP || c.type == ConversationType.NETWORK) && !c.active -> false
                 c.type == ConversationType.DIRECT && c.peerKey in blocked -> false
                 c.selfKey != null && !allowAnonymous -> false
                 else -> true
             }
         }
-        fun target(row: ChatListRow): ChatTarget {
-            val group = row.conversation.type == ConversationType.GROUP
-            if (row.conversation.type == ConversationType.BROADCAST) return broadcastTarget(row, broadcastLabel, titleOf)
-            return ChatTarget(
-                id = row.conversation.id,
-                title = titleOf(row),
-                subtitle = if (group) groupLabel else row.conversation.peerKey?.let { byKey[it]?.about }.orEmpty(),
-                avatar = if (group) row.conversation.avatarPath else row.peerAvatar,
-                group = group,
-            )
-        }
+        val target = { row: ChatListRow -> targetOf(row, groupLabel, broadcastLabel, titleOf, net) { byKey[it]?.about.orEmpty() } }
         val recentRows = rows.filter { it.conversation.lastMessageId != null }
             .sortedByDescending { it.conversation.lastActivity }
             .take(recentLimit)
         val recentIds = recentRows.mapTo(HashSet()) { it.conversation.id }
-        val groups = rows.filter { it.conversation.type == ConversationType.GROUP && it.conversation.id !in recentIds }
-            .map(::target)
+        val others = rows.filter { it.conversation.id !in recentIds }
+        val groups = others.filter { it.conversation.type == ConversationType.GROUP || isNetGroup(it) }
+            .map(target)
             .sortedBy { it.title.lowercase() }
-        val broadcasts = rows.filter { it.conversation.type == ConversationType.BROADCAST && it.conversation.id !in recentIds }
-            .map(::target)
+        val broadcasts = others.filter { it.conversation.type == ConversationType.BROADCAST }
+            .map(target)
             .sortedBy { it.title.lowercase() }
-        val savedOthers = contacts.filter { it.saved && !it.blocked && it.key !in recentIds }
+        val savedOthers = contacts.filter { it.saved && !it.blocked && it.key !in recentIds && it.key !in net.bridges }
             .map { ChatTarget(it.key, it.displayName(), it.about, it.avatarPath, group = false) }
-        val directOthers = rows.filter { it.conversation.type == ConversationType.DIRECT && it.conversation.id !in recentIds }.map(::target)
+        val directOthers = others.filter { it.conversation.type == ConversationType.DIRECT }.map(target)
         val people = (savedOthers + directOthers).distinctBy { it.id }.sortedBy { it.title.lowercase() }
-        return listOf(
-            TargetGroup(TargetSection.RECENT, recentRows.map(::target)),
-            TargetGroup(TargetSection.GROUPS, groups),
-            TargetGroup(TargetSection.BROADCASTS, broadcasts),
-            TargetGroup(TargetSection.CONTACTS, people),
-        ).filtered(query)
+        val netChats = others.filter { it.conversation.type == ConversationType.NETWORK && !isNetGroup(it) }.map(target)
+        return (
+            listOf(
+                TargetGroup(TargetSection.RECENT, recentRows.map(target)),
+                TargetGroup(TargetSection.GROUPS, groups),
+                TargetGroup(TargetSection.BROADCASTS, broadcasts),
+                TargetGroup(TargetSection.CONTACTS, people),
+            ) + networkSections(netChats + netPeopleWithoutChat(chats, net))
+            ).filtered(query)
     }
 
     /**
      * Ziele für „Weiterleiten an …“: alle Chats in der Reihenfolge der Chatliste (ohne verlassene
-     * Gruppen), darunter gespeicherte, nicht blockierte Kontakte ohne Chat.
+     * Gruppen, auch die Netz-Chats), darunter gespeicherte, nicht blockierte Kontakte ohne Chat und je Netz die Kontakte
+     * des Netzes ohne Chat ([net]).
      */
     fun forForward(
         chats: List<ChatListRow>,
@@ -106,33 +152,117 @@ object ChatTargets {
         groupLabel: String,
         titleOf: (ChatListRow) -> String,
         broadcastLabel: String = groupLabel,
+        net: NetPicks = NetPicks.NONE,
     ): List<TargetGroup> {
         val recent = chats
-            .filter { it.conversation.type != ConversationType.GROUP || it.conversation.active }
-            .map { row ->
-                val group = row.conversation.type == ConversationType.GROUP
-                if (row.conversation.type == ConversationType.BROADCAST) return@map broadcastTarget(row, broadcastLabel, titleOf)
-                ChatTarget(
-                    id = row.conversation.id,
-                    title = titleOf(row),
-                    subtitle = if (group) groupLabel else "",
-                    avatar = if (group) row.conversation.avatarPath else row.peerAvatar,
-                    group = group,
-                )
-            }
+            .filter { (it.conversation.type != ConversationType.GROUP && it.conversation.type != ConversationType.NETWORK) || it.conversation.active }
+            .map { row -> targetOf(row, groupLabel, broadcastLabel, titleOf, net) { "" } }
         val chatIds = recent.mapTo(HashSet()) { it.id }
         val others = savedContacts
-            .filter { it.key !in chatIds && !it.blocked }
+            .filter { it.key !in chatIds && !it.blocked && it.key !in net.bridges }
             .map { ChatTarget(it.key, it.displayName(), it.about, it.avatarPath, group = false) }
-        return listOf(TargetGroup(TargetSection.RECENT, recent), TargetGroup(TargetSection.CONTACTS, others)).filtered(query)
+        return (
+            listOf(TargetGroup(TargetSection.RECENT, recent), TargetGroup(TargetSection.CONTACTS, others)) +
+                networkSections(netPeopleWithoutChat(chats, net))
+            ).filtered(query)
     }
 
-    private fun broadcastTarget(row: ChatListRow, label: String, titleOf: (ChatListRow) -> String) =
-        ChatTarget(row.conversation.id, titleOf(row), label, avatar = null, group = false, broadcast = true)
+    /** Netz-Gruppe: Netz-Chat ohne Gegenüber (Einzelchats im Netz haben die x:-ID des Kontakts als peerKey). */
+    private fun isNetGroup(row: ChatListRow) = row.conversation.type == ConversationType.NETWORK && row.conversation.peerKey == null
+
+    /**
+     * Ein Chat als Ziel. Netz-Chats: Gruppen mit ihrem Bild und „Gruppe“, Einzelchats mit dem Bild und der Nummer des
+     * Kontakts im Netz; beide mit dem Namen des Netzes für die Plakette. [aboutOf] = Untertitel eines MeshUp-Kontakts.
+     */
+    private fun targetOf(
+        row: ChatListRow,
+        groupLabel: String,
+        broadcastLabel: String,
+        titleOf: (ChatListRow) -> String,
+        net: NetPicks,
+        aboutOf: (String) -> String,
+    ): ChatTarget {
+        val c = row.conversation
+        if (c.type == ConversationType.BROADCAST) {
+            return ChatTarget(c.id, titleOf(row), broadcastLabel, avatar = null, group = false, broadcast = true)
+        }
+        if (c.type == ConversationType.NETWORK) {
+            val group = c.peerKey == null
+            val peer = c.peerKey?.let { net.peers[it] }
+            val phones = peer?.phones.orEmpty()
+            return ChatTarget(
+                id = c.id,
+                title = titleOf(row),
+                subtitle = if (group) groupLabel else phones.firstOrNull()?.let(net.formatPhone).orEmpty(),
+                avatar = if (group) c.avatarPath else row.peerAvatar ?: peer?.avatar,
+                group = group,
+                network = net.label(c.network),
+                phones = phones,
+                peer = c.peerKey,
+            )
+        }
+        val group = c.type == ConversationType.GROUP
+        return ChatTarget(
+            id = c.id,
+            title = titleOf(row),
+            subtitle = if (group) groupLabel else c.peerKey?.let(aboutOf).orEmpty(),
+            avatar = if (group) c.avatarPath else row.peerAvatar,
+            group = group,
+        )
+    }
+
+    /** Kontakte des Netzes ohne Einzelchat – wer schon einen hat, steht mit dem Chat da (nie doppelt). */
+    private fun netPeopleWithoutChat(chats: List<ChatListRow>, net: NetPicks): List<ChatTarget> {
+        if (net.people.isEmpty()) return emptyList()
+        val withChat = chats.filter { it.conversation.type == ConversationType.NETWORK }.mapNotNullTo(HashSet()) { it.conversation.peerKey }
+        return net.people
+            .filter { it.id !in withChat && it.name.isNotBlank() }
+            .distinctBy { it.id }
+            .map { p ->
+                ChatTarget(
+                    id = p.id,
+                    title = p.name,
+                    subtitle = p.phones.firstOrNull()?.let(net.formatPhone).orEmpty(),
+                    avatar = p.avatar,
+                    group = false,
+                    network = net.label(p.network),
+                    phones = p.phones,
+                    start = p,
+                )
+            }
+    }
+
+    /** Je Netz ein Abschnitt „Über …“, alphabetisch (Chats und Kontakte ohne Chat gemischt). */
+    private fun networkSections(targets: List<ChatTarget>): List<TargetGroup> =
+        targets.groupBy { it.network.orEmpty() }
+            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+            .map { (network, list) -> TargetGroup(TargetSection.NETWORK, list.sortedBy { it.title.lowercase() }, network) }
+
+    /**
+     * Auswahl nachführen: Ein Kontakt im Netz, der ohne Chat gewählt war (x:-ID), hat inzwischen seinen Einzelchat (etwa
+     * gerade beim Senden angelegt) – dann gilt die Auswahl dem Chat. Was es nicht mehr gibt, bleibt stehen (die Auswahl
+     * filtert es ohnehin heraus).
+     */
+    fun follow(selected: List<String>, all: List<ChatTarget>): List<String> {
+        val ids = all.mapTo(HashSet()) { it.id }
+        val chatOf = all.filter { it.peer != null }.associate { it.peer to it.id }
+        return selected.map { id -> if (id in ids) id else chatOf[id] ?: id }.distinct()
+    }
+
+    /**
+     * Passt [query] auf eine der Nummern? Nur Ziffern zählen (Leerzeichen, „+“, „-“, Klammern egal), führende Nullen
+     * nicht – „0170 123“ findet „+49 170 1234567“. Buchstaben in der Suche: keine Nummernsuche.
+     */
+    fun phoneMatches(query: String, phones: List<String>): Boolean {
+        if (phones.isEmpty() || query.any { it.isLetter() }) return false
+        val digits = query.filter { it.isDigit() }.trimStart('0')
+        if (digits.length < MIN_PHONE_DIGITS) return false
+        return phones.any { p -> p.filter { it.isDigit() }.contains(digits) }
+    }
 
     private fun List<TargetGroup>.filtered(query: String): List<TargetGroup> {
         val q = query.trim()
-        return map { g -> if (q.isEmpty()) g else g.copy(targets = g.targets.filter { it.title.contains(q, ignoreCase = true) }) }
+        return map { g -> if (q.isEmpty()) g else g.copy(targets = g.targets.filter { it.title.contains(q, ignoreCase = true) || phoneMatches(q, it.phones) }) }
             .filter { it.targets.isNotEmpty() }
     }
 }

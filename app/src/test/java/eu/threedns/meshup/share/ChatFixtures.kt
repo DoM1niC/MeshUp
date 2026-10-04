@@ -49,6 +49,57 @@ object ChatFixtures {
         it.copy(conversation = it.conversation.copy(type = ConversationType.BROADCAST), memberCount = members)
     }
 
+    /** Bridge der Netz-Fixtures. */
+    val BRIDGE = key('b')
+
+    /** x:-ID eines Kontakts im Netz (wie NetIds.ghost). */
+    fun ghost(n: String) = "x:bbbbbbbb:whatsapp:lid-$n"
+
+    /** Einzelchat im Netz mit dem Kontakt [ghost]; [avatar] = Bild des Kontakts (peerAvatar aus ext_contacts). */
+    fun netDm(chat: String, ghost: String, activity: Long, name: String, last: Boolean = true, avatar: String? = null) = ChatListRow(
+        conversation = ConversationEntity(
+            id = "x:bbbbbbbb:$chat",
+            type = ConversationType.NETWORK,
+            peerKey = ghost,
+            title = name,
+            createdAt = 0,
+            lastActivity = activity,
+            lastMessageId = if (last) "m-$chat" else null,
+            network = "whatsapp",
+            bridgeKey = BRIDGE,
+            remoteChatId = "!$chat:bridge.meshup.invalid",
+            netKind = "dm",
+        ),
+        lastText = "Hallo", lastKind = 0, lastOutgoing = false, lastStatus = 0, lastDeleted = false,
+        lastSenderKey = ghost, lastSenderName = name,
+        peerName = null, peerAlias = null, peerAvatar = avatar, peerSaved = null, lastFileName = null, lastFileMime = null,
+    )
+
+    /** Gruppe im Netz (ohne Gegenüber) mit eigenem Bild. */
+    fun netGroup(chat: String, activity: Long, title: String, active: Boolean = true, last: Boolean = true, avatar: String? = null) = ChatListRow(
+        conversation = ConversationEntity(
+            id = "x:bbbbbbbb:$chat",
+            type = ConversationType.NETWORK,
+            title = title,
+            createdAt = 0,
+            lastActivity = activity,
+            lastMessageId = if (last) "m-$chat" else null,
+            active = active,
+            avatarPath = avatar,
+            network = "whatsapp",
+            bridgeKey = BRIDGE,
+            remoteChatId = "!$chat:bridge.meshup.invalid",
+            netKind = "group",
+        ),
+        lastText = "Hi", lastKind = 0, lastOutgoing = false, lastStatus = 0, lastDeleted = false,
+        lastSenderKey = null, lastSenderName = null,
+        peerName = null, peerAlias = null, peerAvatar = null, peerSaved = null, lastFileName = null, lastFileMime = null,
+    )
+
+    /** Kontakt im Netz (Kontaktliste der Bridge). */
+    fun netPerson(n: String, name: String, phone: String? = null, avatar: String? = null) =
+        NetPerson(ghost(n), BRIDGE, "whatsapp", name, listOfNotNull(phone), avatar, phone ?: "@whatsapp_lid-$n:bridge.meshup.invalid")
+
     fun contact(c: Char, name: String, saved: Boolean = true, blocked: Boolean = false, about: String = "") =
         ContactEntity(key = key(c), name = name, saved = saved, blocked = blocked, about = about, createdAt = 0)
 

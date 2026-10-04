@@ -262,6 +262,7 @@
     <string name="chat_forward_empty">Noch keine Chats oder Kontakte.</string>
     <string name="chat_forward_no_results">Keine Treffer für „%1$s“.</string>
     <string name="chat_forward_skipped">%1$d nicht weitergeleitet%2$s</string>
+    <string name="chat_target_no_chat">Chat mit %1$s nicht möglich: %2$s</string>
     <plurals name="chat_forwarded_to_chats">
         <item quantity="one">An %1$d Chat weitergeleitet</item>
         <item quantity="other">An %1$d Chats weitergeleitet</item>

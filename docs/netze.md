@@ -153,6 +153,13 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
 - **Neuer Chat:** Mit gekoppelter Bridge und verbundenem Login zeigt „Neuer Chat“ unter den MeshUp-Kontakten
   den Abschnitt „Über WhatsApp“: die Kontaktliste der Bridge (`contacts`) und „Neuer Chat per Telefonnummer“
   (`create_dm`); der Chat steht sofort da, `NetChat` ergänzt ihn.
+- **Senden an … und Weiterleiten:** Netz-Gruppen stehen bei den Gruppen, Netz-Einzelchats und die Kontaktliste der
+  Bridge (für die Auswahl zehn Minuten im Speicher, `NetContactBook`) im Abschnitt „Über WhatsApp“ – mit Profilbild,
+  Nummer und Plakette, nichts doppelt; die Suche findet Namen und Nummern („0170 123“ findet „+49 170 1234567“). Ein
+  Kontakt ohne Chat bekommt ihn beim Senden über `create_dm`; scheitert das (Bridge antwortet nicht, Nummer nicht im
+  Netz), sagt es ein Hinweis, die übrigen Ziele bekommen es trotzdem. Die Bridge selbst ist dort kein Ziel. Karten an
+  eine Bridge ohne `rich.v1` gehen als lesbarer Text, eine geteilte .vcf/.ics als Datei. Netz-Chats stehen auch in der
+  Direktfreigabe von Android (Gruppen wie Einzelchats).
 - **Netz-Info:** Profilbild, Telefonnummer (lesbar formatiert), Info-Text („About“) samt Datum, Unternehmen und
   „zuletzt online“ – nur, was das Netz liefert. Beim Öffnen fragt die App die Bridge (`ghost_info`, höchstens alle
   drei Stunden je Kontakt); die Info kommt als `NetGhost` an alle eigenen Geräte. „Zuletzt online“ gibt es nur,
@@ -216,7 +223,7 @@ Kontaktinfo zeigt die Netz-Info. Netz-Chats gleichen sich über die Bridge ab, n
 ## Computer
 
 Desktop-API Stufe 10: Chats tragen `network`, `netLabel` und `netKind` (`peerKey` dann leer), der
-Computer zeigt die Plakette, keine Anrufknöpfe und in der Chatinfo die Kennzeichnung. Lesen und
+Computer zeigt die Plakette (auch in „Weiterleiten an …“), keine Anrufknöpfe und in der Chatinfo die Kennzeichnung. Lesen und
 Schreiben laufen über dieselben Anfragen wie bei anderen Chats. Stufe 11: Medien in Netz-Chats senden und
 anzeigen bzw. abspielen (über das Handy, dieselben Anfragen wie sonst; mit älterer App gesperrt), Chatinfo mit
 Profilbild, Telefonnummer, Info-Text, Unternehmen und „zuletzt online“. Stufe 12: Status aus dem Netz im
