@@ -531,7 +531,7 @@ class MeshController(private val c: AppContainer) {
     private val pushMode: Boolean get() = c.push.active
 
     /** Schläft die Engine im Hintergrund, sobald nichts mehr läuft (Push-Modus – mit oder ohne Hintergrund – oder ohne beides)? */
-    private val sleepsInBackground: Boolean get() = pushMode || !c.settings.settings.value.runInBackground
+    val sleepsInBackground: Boolean get() = pushMode || !c.settings.settings.value.runInBackground
 
     /** Internet und Mesh-Node verfolgen (Hysterese). */
     fun start() {
@@ -620,6 +620,17 @@ class MeshController(private val c: AppContainer) {
         if (!foreground && pushMode) stayAwake(WAKE_MS)
         // Vielleicht weckt gerade ein Computer (desktop/wake.js): sofort verbinden.
         c.desktop.nudge()
+    }
+
+    /**
+     * Android hat den Dienst nach dem Ende des Prozesses selbst neu gestartet (mit Akku-Ausnahme auch aus dem
+     * Hintergrund): wie nach einem Weckruf kurz wach bleiben, dann entscheidet SleepPolicy – sonst bliebe der
+     * Dienst ohne Einschlaf-Prüfung dauerhaft unter „Aktive Apps“.
+     */
+    fun onServiceRestarted() {
+        if (foreground || !c.settings.settings.value.onboarded || !sleepsInBackground) return
+        Log.i(TAG, "Dienst von Android neu gestartet – schlafe nach der Schonfrist wieder ein")
+        stayAwake(WAKE_MS)
     }
 
     /**

@@ -81,7 +81,13 @@ class MeshService : LifecycleService() {
                 }
             }
         }
-        return START_STICKY
+        // Push-Modus bzw. ohne „Dauerhaft verbunden“: Den Dienst braucht es nur zeitweise, ein Weckruf startet ihn
+        // wieder. Kein Neustart durch Android (mit Akku-Ausnahme erlaubt Android ihn auch aus dem Hintergrund) –
+        // und kam doch einer (intent == null), schläft die App nach der Schonfrist wieder ein, statt wach zu bleiben.
+        val controller = container.controller
+        if (!controller.sleepsInBackground) return START_STICKY
+        if (intent == null) controller.onServiceRestarted()
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
