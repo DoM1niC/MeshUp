@@ -159,6 +159,37 @@ async function main() {
     check('Empfangen: Nachricht vom Handy erscheint', true);
     await page.shot(shots && path.join(shots, 'web-3-chat.png'));
 
+    // Bild aus der Zwischenablage einfügen (Strg+V): Sendedialog mit geladener Vorschau unter der CSP.
+    const pasted = await page.eval(`(async () => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 48;
+      const g = c.getContext('2d'); g.fillStyle = '#e33'; g.fillRect(0, 0, 64, 48);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      const i = document.getElementById('input'); i.focus();
+      i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      for (let n = 0; n < 40; n++) {
+        const img = document.querySelector('.send-dialog img, .sd-preview img, .overlay img');
+        if (img && img.complete && img.naturalWidth) return { ok: true, w: img.naturalWidth, src: img.src.slice(0, 5) };
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const o = document.querySelector('.overlay');
+      return { ok: false, overlay: o ? o.className + ' ' + o.textContent.slice(0, 80) : null, imgs: [...document.querySelectorAll('img')].slice(-3).map((x) => x.src.slice(0, 30) + ' ' + x.naturalWidth) };
+    })()`);
+    check('Bild aus der Zwischenablage: Vorschau im Sendedialog', pasted.ok, JSON.stringify(pasted));
+    await page.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor('Sendedialog zu', () => page.eval(`!document.querySelector('.overlay:not(.leaving)')`), 3000);
+    // Im Dateimanager kopierte Datei: nur file://-Adresse in der Zwischenablage – Hinweis statt still nichts.
+    const fileCopy = await page.eval(`(async () => {
+      const dt = new DataTransfer();
+      dt.setData('text/uri-list', 'file:///home/test/Bilder/foto.png');
+      dt.setData('text/plain', '/home/test/Bilder/foto.png');
+      const i = document.getElementById('input'); i.focus(); const before = i.value;
+      i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 600));
+      return { toast: document.getElementById('toast').textContent, unchanged: i.value === before, dialog: !!document.querySelector('.overlay:not(.leaving)') };
+    })()`);
+    check('Kopierte Datei aus dem Dateimanager: Hinweis, Pfad nicht eingefügt', /Browser/.test(fileCopy.toast) && fileCopy.unchanged && !fileCopy.dialog, JSON.stringify(fileCopy));
+
     // Emoji-Auswahl und „:“-Vorschläge aus dem Web-Build (Daten in app.js, „Zuletzt verwendet“ im localStorage).
     const sentBeforeEmoji = sent.length;
     await page.eval(`document.querySelector('.compose-box .icon-btn').click()`);

@@ -48,9 +48,13 @@ async function onPaste(e) {
     if (files.length) openSendDialog(files.map((f) => attachment(f)));
     return;
   }
-  // Im Dateimanager kopierte Dateien liefert Chromium nicht immer mit – dann selbst nachsehen.
-  if (e.clipboardData?.getData('text/plain')) return;
+  // Im Dateimanager kopierte Dateien liefert Chromium nicht immer mit – dann selbst nachsehen. Dabei liegt oft nur der Pfad
+  // als Text bzw. als file://-Adresse in der Zwischenablage: Den lesen darf der Browser nicht, die Desktop-App schon.
+  const text = e.clipboardData?.getData('text/plain') || '';
+  const copied = copiedFilePaths(e.clipboardData?.getData('text/uri-list') || '', text);
+  if (text && !copied) return;
   e.preventDefault();
+  const input = e.target;
   try {
     const clip = await api.clipboardFiles();
     if (clip.files?.length) {
@@ -59,10 +63,27 @@ async function onPaste(e) {
       const data = new Uint8Array(clip.image);
       const blob = new Blob([data], { type: 'image/png' });
       openSendDialog([attachment({ bytes: data, name: `${t('pasted_image')}.png`, size: data.length, mime: 'image/png', url: URL.createObjectURL(blob) })]);
+    } else if (copied) {
+      toast(t(S.app?.web ? 'paste_files_browser' : 'paste_files_failed'));
+      // Ein Pfad als Text (etwa aus dem Terminal kopiert) bleibt einfügbar; eine file://-Liste aus dem Dateimanager nicht.
+      if (copied === 'text' && input?.isConnected) document.execCommand('insertText', false, text);
     }
   } catch (err) {
     toast(errorText(err));
   }
+}
+
+/**
+ * Sieht die Zwischenablage nach kopierten Dateien aus (Dateimanager): 'uris' bei einer file://-Liste, 'text' bei Text aus
+ * lauter Pfaden mit Dateiendung, sonst null.
+ */
+function copiedFilePaths(uriList, text) {
+  const lines = (s) => s.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  const uris = lines(uriList);
+  if (uris.length && uris.every((u) => u.startsWith('file://'))) return 'uris';
+  const paths = lines(text);
+  if (paths.length && paths.every((l) => /^(file:\/\/|\/)\S.*\.[A-Za-z0-9]{2,5}$/.test(l))) return 'text';
+  return null;
 }
 
 /** Ziehen & Ablegen auf das Gespräch. */
