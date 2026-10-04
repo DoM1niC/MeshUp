@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+c1eaab2b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+aed3bee1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -9834,6 +9834,9 @@
           this.calls = new WebCalls(this);
           this.callsSupported = callsSupported();
           this.icons = /* @__PURE__ */ new Map();
+          this.chatNotes = /* @__PURE__ */ new Map();
+          this.chatNotesPending = /* @__PURE__ */ new Map();
+          this.chatNotesSeq = 0;
           this.sosKnown = /* @__PURE__ */ new Set();
           this.qrCache = { uri: null, svg: null };
           this.drafts = new DraftMap();
@@ -9912,6 +9915,7 @@
             console.log(`Verbunden mit ${session.phoneName || "Handy"} über ${this.relayLabel} (Stufe ${session.api ?? "unbekannt"}${session.appVersion ? `, ${session.appVersion}` : ""})`);
             this.waker.reset();
             clearTimeout(this.wakeTimer);
+            this.emit("event", { e: "session", since: this.linkState.since });
             session.on("event", (m) => {
               if (this.calls.onEvent(m)) return;
               this.onSos(m);
@@ -10118,12 +10122,17 @@
           const icon = await Promise.race([pending, sleep(1500).then(() => null)]);
           return icon || "icon-192.png";
         }
-        /** Systembenachrichtigung (Notification API), wenn erlaubt; Klick holt die Seite nach vorn und öffnet den Chat. */
-        async showNotification({ title, body, avatarId = null, chat = null, silent = false, tag = null, urgent = false }) {
+        /**
+         * Systembenachrichtigung (Notification API), wenn erlaubt; Klick holt die Seite nach vorn und öffnet den Chat.
+         * wanted: nach dem Laden des Profilbilds noch einmal gefragt – false, und sie erscheint nicht (inzwischen gelesen).
+         */
+        async showNotification({ title, body, avatarId = null, chat = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null }) {
           if (typeof Notification !== "function" || Notification.permission !== "granted") return null;
           const icon = await this.iconFor(avatarId);
+          if (wanted && !wanted()) return null;
+          const name = tag || (chat ? `chat-${chat}` : void 0);
           try {
-            const note = new Notification(String(title || "MeshUp"), { body: String(body || ""), icon, silent, tag: tag || (chat ? `chat-${chat}` : void 0), requireInteraction: urgent });
+            const note = new Notification(String(title || "MeshUp"), { body: String(body || ""), icon, silent, tag: name, renotify: !!(renotify && name), requireInteraction: urgent });
             note.onclick = () => {
               window.focus();
               note.close();
@@ -10132,6 +10141,34 @@
             return note;
           } catch {
             return null;
+          }
+        }
+        /**
+         * Benachrichtigung zu einer Nachricht wie am Computer (main/chatnotes.js): je Chat eine (Tag „chat-…“), die nächste
+         * ersetzt sie; dieselbe Nachricht (key) nicht zweimal. Wird der Chat gelesen, während das Profilbild noch lädt,
+         * erscheint sie nicht mehr.
+         */
+        async notifyChat({ title, body, avatarId = null, chat, key = null, silent = false }) {
+          if (key && this.chatNotes.get(chat)?.meshKey === key) return;
+          const ticket = ++this.chatNotesSeq;
+          this.chatNotesPending.set(chat, ticket);
+          const note = await this.showNotification({ title, body, avatarId, chat, silent, renotify: true, wanted: () => this.chatNotesPending.get(chat) === ticket });
+          if (this.chatNotesPending.get(chat) === ticket) this.chatNotesPending.delete(chat);
+          if (!note) return;
+          note.meshKey = key;
+          this.chatNotes.set(chat, note);
+          note.onclose = () => {
+            if (this.chatNotes.get(chat) === note) this.chatNotes.delete(chat);
+          };
+        }
+        /** Chat gelesen (am Handy oder hier), stumm, abgemeldet: seine Benachrichtigung schließen; chat null = alle. */
+        closeChatNotes(chat = null) {
+          const chats = chat == null ? [.../* @__PURE__ */ new Set([...this.chatNotes.keys(), ...this.chatNotesPending.keys()])] : [chat];
+          for (const id of chats) {
+            this.chatNotesPending.delete(id);
+            const note = this.chatNotes.get(id);
+            this.chatNotes.delete(id);
+            note?.close();
           }
         }
         /** Neuer Notruf: dringende Benachrichtigung (angezeigt wird er in der Oberfläche, renderer/sos.js). */
@@ -10149,6 +10186,7 @@
         async logout() {
           const session = this.endpoint?.session;
           this.endpoint?.unlink({ notify: true });
+          this.closeChatNotes();
           if (session) await Promise.race([new Promise((resolve) => session.once("close", resolve)), sleep(2500)]);
           this.shutdown();
           this.local.clear();
@@ -10193,9 +10231,10 @@
               return c.state();
             }),
             notify: (n) => {
-              if (!n) return;
-              c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, chat: n.chat ? String(n.chat) : null, silent: !!n.silent });
+              if (!n || !n.chat) return;
+              c.notifyChat({ title: n.title, body: n.body, avatarId: n.avatarId, chat: String(n.chat), key: n.key ? String(n.key) : null, silent: !!n.silent });
             },
+            closeNotifications: (chat) => c.closeChatNotes(chat == null ? null : String(chat)),
             badge: (count) => {
               const n = Math.max(0, Number(count) || 0);
               document.title = n ? `(${n}) MeshUp` : "MeshUp";
@@ -10370,7 +10409,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+c1eaab2b" : "dev";
+  var VERSION = true ? "0.1.0+aed3bee1" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -15672,6 +15711,174 @@ window.addEventListener('resize', () => hideEmojiSuggest());
   }
 
   return { LINGER_MS, INTENT_MS, pick };
+});
+
+
+// ---- src/renderer/notifyrules.js ----
+'use strict';
+
+/*
+ * Wann MeshUp am Computer (und im Browser) zu einer Nachricht benachrichtigt – wie bei WhatsApp Desktop. Grundlage ist
+ * die Chatliste vom Handy (Ereignis „chats“ bzw. Anfrage „chats“): je Chat die Zahl der Ungelesenen, ob stumm, ob die
+ * letzte Nachricht die eigene ist, deren Zeit und – von neueren Handys – ihre ID (lastId).
+ *
+ *   - Benachrichtigt wird nur zu neuen, ungelesenen, fremden Nachrichten in nicht stummen Chats – und nicht, wenn das
+ *     Fenster den Chat gerade zeigt und vorn ist.
+ *   - Je Nachricht höchstens einmal: Gemerkt werden die Nachrichten (Chat + lastId, ohne ID Zeit und Zahl), zu denen
+ *     schon benachrichtigt wurde bzw. die das Handy schon als gelesen gemeldet hat. Der Merker übersteht ein neues
+ *     Verbinden; doppelte oder verspätete Listen melden nichts zweimal.
+ *   - Rückstau: Die erste Liste nach dem Verbinden enthält, was inzwischen auf dem Handy ankam. Dazu gibt es nur eine
+ *     Benachrichtigung, wenn die Nachricht höchstens BACKLOG_MS vor dem Verbinden kam (beim ersten Verbinden nach dem
+ *     Start außerdem erst nach dem Start) – alles Ältere hat das Handy längst gemeldet.
+ *   - Je Chat eine Benachrichtigung, die die nächste Nachricht ersetzt. Gelesen – am Handy (Zahl fällt auf 0 bzw.
+ *     sinkt), hier oder auf einem anderen Gerät –, stumm geschaltet oder aus der Liste verschwunden: Sie verschwindet.
+ *   - Zähler am Symbol: Summe der Ungelesenen in nicht stummen Chats – wie die Chatliste und der Zähler der App.
+ *
+ * Nur die Regeln; zeigen und schließen tut die Oberfläche über window.meshup (Hauptprozess bzw. src/web/api.js).
+ * Läuft in der Oberfläche (window.MeshNotify) und unter Node (Tests).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshNotify = api;
+})(globalThis, () => {
+  /** Rückstau nach dem Verbinden: Nachrichten, die höchstens so lange vor dem Verbinden kamen, gelten noch als neu. */
+  const BACKLOG_MS = 60 * 1000;
+  /** So viele Nachrichten merkt sich die Oberfläche (die ältesten fallen heraus). */
+  const MAX_KEYS = 2000;
+
+  const count = (n) => Math.max(0, Math.floor(Number(n) || 0));
+
+  /**
+   * Kennung der letzten Nachricht eines Chats: mit lastId genau diese Nachricht; ältere Handys schicken keine ID – dann
+   * Zeit und Zahl der Ungelesenen (eine weitere Nachricht mit derselben Zeit ändert die Zahl). null ohne Nachricht.
+   */
+  function messageKey(c) {
+    if (!c || typeof c.id !== 'string') return null;
+    if (typeof c.lastId === 'string' && c.lastId) return `${c.id}\n${c.lastId}`;
+    const time = Number(c.lastTime) || 0;
+    return time > 0 ? `${c.id}\nt${time}#${count(c.unread)}` : null;
+  }
+
+  /** Zähler am Symbol: ungelesene Nachrichten in nicht stummen Chats. */
+  function unreadTotal(chats) {
+    return (Array.isArray(chats) ? chats : []).reduce((n, c) => (c && !c.muted ? n + count(c.unread) : n), 0);
+  }
+
+  class ChatNotifier {
+    /**
+     * @param {{backlogMs?: number, max?: number, startedAt?: number}} options
+     *   startedAt: Start der Oberfläche (Uhr dieses Computers) – davor Angekommenes meldet das erste Verbinden nie.
+     */
+    constructor({ backlogMs = BACKLOG_MS, max = MAX_KEYS, startedAt = Date.now() } = {}) {
+      this.backlogMs = backlogMs;
+      this.max = max;
+      this.startedAt = startedAt;
+      /** Stand je Chat aus der letzten Liste: id → {unread, key, lastTime}; null = noch keine Liste. */
+      this.known = null;
+      /** Nachrichten (messageKey), zu denen schon benachrichtigt wurde bzw. die nicht (mehr) zu melden sind. */
+      this.seen = new Set();
+      /** Chats, zu denen gerade eine Benachrichtigung steht (soweit die Oberfläche das weiß). */
+      this.shown = new Set();
+      this.connectedAt = 0;
+      this.backlog = false;
+    }
+
+    /**
+     * Neue Verbindung zum Handy (auch eine, die eine alte ersetzt); at = seit wann (link.since). Die nächste Liste ist
+     * ein Rückstau. Dieselbe Verbindung ein zweites Mal (Ereignis „session“ und danach der Zustand) zählt nicht.
+     */
+    connected(at = Date.now()) {
+      const since = Number(at) || Date.now();
+      if (since === this.connectedAt) return;
+      this.connectedAt = since;
+      this.backlog = true;
+    }
+
+    remember(key) {
+      if (!key) return;
+      this.seen.delete(key);
+      this.seen.add(key);
+      if (this.seen.size > this.max) this.seen.delete(this.seen.values().next().value);
+    }
+
+    /**
+     * Neue Chatliste vom Handy. visible = Chat, den das Fenster gerade zeigt, während es vorn ist (sonst null).
+     * Liefert {notify: [{chat, key, unread}], close: [Chat-IDs], badge} – notify mit dem Chat aus der Liste.
+     */
+    update(chats, { visible = null } = {}) {
+      const list = (Array.isArray(chats) ? chats : []).filter((c) => c && typeof c.id === 'string');
+      const first = this.known === null;
+      const backlog = this.backlog || first;
+      // Rückstau: was davor kam, hat das Handy schon gemeldet; beim ersten Verbinden auch nichts von vor dem Start.
+      const since = this.connectedAt - this.backlogMs;
+      const oldest = first ? Math.max(since, this.startedAt) : since;
+      const before = this.known || new Map();
+      const known = new Map();
+      const notify = [];
+      const close = [];
+      for (const c of list) {
+        const unread = count(c.unread);
+        const key = messageKey(c);
+        const lastTime = Number(c.lastTime) || 0;
+        const prev = before.get(c.id);
+        known.set(c.id, { unread, key, lastTime });
+        // Gelesen (Zahl auf 0 bzw. gesunken) oder stumm geschaltet: Die Benachrichtigung des Chats verschwindet.
+        if (this.shown.has(c.id) && (unread === 0 || c.muted || (prev && unread < prev.unread))) {
+          this.shown.delete(c.id);
+          close.push(c.id);
+        }
+        // Gelesen, eigene oder stumme: diese Nachricht nie (mehr) melden – auch nicht, wenn eine verspätete Liste sie
+        // noch einmal als ungelesen zeigt.
+        if (unread === 0 || c.lastOutgoing === true || c.muted) {
+          this.remember(key);
+          continue;
+        }
+        if (!key || this.seen.has(key)) continue;
+        // Live: Neu ist, was die Zahl erhöht – oder eine andere letzte Nachricht, nachdem dazwischen gelesen wurde.
+        // Im Rückstau zählt jede noch nicht gemerkte Nachricht; dort entscheidet ihr Alter.
+        const fresh = backlog || !prev || unread > prev.unread || (key !== prev.key && unread < prev.unread);
+        if (!fresh) continue;
+        this.remember(key);
+        if (backlog && lastTime < oldest) continue;
+        // Liste älter als die vorige (verspätete Antwort): nichts melden.
+        if (prev && lastTime < prev.lastTime) continue;
+        if (visible === c.id) continue;
+        notify.push({ chat: c, key, unread });
+        this.shown.add(c.id);
+      }
+      // Chat nicht mehr in der Liste (gelöscht, Bridge entkoppelt): seine Benachrichtigung auch nicht.
+      for (const id of [...this.shown]) {
+        if (!known.has(id)) {
+          this.shown.delete(id);
+          close.push(id);
+        }
+      }
+      this.known = known;
+      this.backlog = false;
+      return { notify, close, badge: unreadTotal(list) };
+    }
+
+    /** Chat hier geöffnet: Seine Benachrichtigung ist erledigt; true = es stand eine (schließen). */
+    opened(chat) {
+      const key = this.known?.get(chat)?.key;
+      this.remember(key);
+      return this.shown.delete(chat);
+    }
+
+    /** Abgemeldet: alles vergessen. Liefert die Chats, deren Benachrichtigung noch steht. */
+    reset() {
+      const open = [...this.shown];
+      this.known = null;
+      this.seen.clear();
+      this.shown.clear();
+      this.connectedAt = 0;
+      this.backlog = false;
+      return open;
+    }
+  }
+
+  return Object.freeze({ BACKLOG_MS, MAX_KEYS, ChatNotifier, messageKey, unreadTotal });
 });
 
 
@@ -23606,7 +23813,8 @@ MeshCallAudio.onLevels(onCallLevels);
 /* global MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
-   musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed */
+   musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
+   MeshNotify */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -23731,7 +23939,12 @@ const S = {
   // Im Browser überstehen Entwürfe das Neuladen (src/web/api.js), am Computer bleiben sie im Speicher.
   drafts: api.drafts?.() ?? new Map(),
   focused: document.hasFocus(),
-  unreadSeen: null,
+  // Wann benachrichtigen, wann schließen, Zähler am Symbol (notifyrules.js).
+  notifier: new MeshNotify.ChatNotifier(),
+  // Zählt die Chatlisten vom Handy: Kam während „chats“ (loadAll) schon eine neuere, gilt die Antwort nicht mehr.
+  chatsSeq: 0,
+  // Beginn der aktuellen Verbindung (link.since) – ändert er sich, ist es eine neue Sitzung.
+  session: null,
   avatars: new Map(),
   media: new Map(),
   audio: null,
@@ -25463,6 +25676,9 @@ function mergeLatest(list) {
 async function openChat(id) {
   if (!id) return;
   closeFloating();
+  // Hier geöffnet: Die Benachrichtigung des Chats ist erledigt (das Handy meldet ihn gleich als gelesen).
+  S.notifier.opened(id);
+  api.closeNotifications?.(id);
   if (S.open !== id) {
     const input = document.getElementById('input');
     if (S.open && input && !S.editing) S.drafts.set(S.open, input.value);
@@ -25833,17 +26049,17 @@ async function send() {
 // ------------------------------------------------------------------ Daten vom Handy
 
 function onChats(chats) {
-  const before = S.unreadSeen;
-  S.unreadSeen = new Map(chats.map((c) => [c.id, c.unread]));
-  if (before) {
-    for (const c of chats) {
-      const prev = before.get(c.id) ?? 0;
-      const visible = S.open === c.id && S.focused;
-      // Ohne Markierungszeichen der Formatierung – Benachrichtigungen können nicht formatieren.
-      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: plainPreview(c.lastText, c.lastKind) || t('new_message'), chat: c.id, avatarId: c.avatarId || null });
-    }
+  // Nicht melden, was das Fenster gerade zeigt, während es vorn ist.
+  const visible = S.focused ? S.open : null;
+  const r = S.notifier.update(chats, { visible });
+  r.close.forEach((id) => api.closeNotifications?.(id));
+  for (const { chat: c, key, unread } of r.notify) {
+    // Ohne Markierungszeichen der Formatierung – Benachrichtigungen können nicht formatieren. Je Chat eine: Mit
+    // mehreren Ungelesenen steht ihre Zahl hinter dem Namen.
+    const title = unread > 1 ? `${c.title} (${unread > 99 ? '99+' : unread})` : c.title;
+    api.notify({ title, body: plainPreview(c.lastText, c.lastKind) || t('new_message'), chat: c.id, key, avatarId: c.avatarId || null });
   }
-  api.badge(chats.filter((c) => !c.muted).reduce((n, c) => n + c.unread, 0));
+  api.badge(r.badge);
   S.chats = chats;
   renderChatList();
   updateConversationHead();
@@ -25851,10 +26067,16 @@ function onChats(chats) {
 }
 
 async function loadAll() {
+  const seq = S.chatsSeq;
   try {
     const [profile, chats] = await Promise.all([api.rpc('profile'), api.rpc('chats')]);
     S.profile = profile;
-    onChats(chats.chats);
+    // Inzwischen kam eine Liste per Ereignis – sie ist mindestens so neu wie diese Antwort (sonst wüsste die
+    // Oberfläche kurz einen älteren Stand: schon Gelesenes als ungelesen, eine zweite Benachrichtigung).
+    if (S.chatsSeq === seq) {
+      S.chatsSeq++;
+      onChats(chats.chats);
+    }
     renderSidebar();
     if (S.open) openChat(S.open);
     else renderComposer();
@@ -25868,8 +26090,13 @@ function onEvent(m) {
   else if (m.e === 'stories') {
     S.stories = m.authors;
     if (S.sideMode === 'status') renderSidebar();
-  } else if (m.e === 'chats') onChats(m.chats);
-  else if (m.e === 'messages' && m.chat === S.open) {
+  } else if (m.e === 'chats') {
+    S.chatsSeq++;
+    onChats(m.chats);
+  } else if (m.e === 'session') {
+    // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
+    S.notifier.connected(m.since);
+  } else if (m.e === 'messages' && m.chat === S.open) {
     mergeLatest(m.messages);
     renderMessages();
     applyChatExtras(m);
@@ -25915,6 +26142,10 @@ function onState(st) {
   const wasPaired = S.app?.paired;
   const before = linkSignature(S.app);
   S.app = st;
+  // Neue Sitzung – auch eine, die die bisherige ersetzt (anderer Weg, das Handy hat neu verbunden): alles neu laden.
+  const session = st.connected ? st.link?.since || -1 : null;
+  const fresh = !!st.connected && (!wasConnected || session !== S.session);
+  S.session = session;
   refreshRelinkDialog();
   // Ohne Handy kein Anruf am Computer (das Handy schickt den Stand nach dem Verbinden neu).
   if (wasConnected && !st.connected) onCallDisconnected();
@@ -25923,7 +26154,11 @@ function onState(st) {
     S.chats = [];
     S.open = null;
     S.msgs = [];
-    S.unreadSeen = null;
+    S.session = null;
+    // Abgemeldet: keine Benachrichtigung und kein Zähler bleiben stehen.
+    S.notifier.reset();
+    api.closeNotifications?.(null);
+    api.badge(0);
     renderPairing();
     return;
   }
@@ -25936,7 +26171,10 @@ function onState(st) {
   // Neues Fenster während eines Anrufs: Stand aus dem Hauptprozess übernehmen.
   if (st.connected && st.call) onCallSnapshot(st.call);
   renderComposer();
-  if (st.connected && !wasConnected) loadAll();
+  if (fresh) {
+    if (st.link?.since) S.notifier.connected(st.link.since);
+    loadAll();
+  }
 }
 
 document.addEventListener('click', (e) => {
