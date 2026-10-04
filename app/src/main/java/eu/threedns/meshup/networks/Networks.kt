@@ -866,7 +866,7 @@ class Networks(
         val reader = NetIds.ghost(b.key, conv.network ?: NETWORK_FALLBACK, r.reader)
         val from = NetReceipts.coversFrom(
             upTo.timestamp,
-            lastConfirmed = receipts.netLastConfirmed(conv.id, reader, delivered),
+            lastConfirmed = receipts.netLastConfirmed(conv.id, reader, delivered, since = upTo.timestamp - NetReceipts.WINDOW_MS),
             lastFromReader = receipts.netLastFrom(conv.id, reader, upTo.timestamp),
         )
         val ids = receipts.netUnconfirmed(conv.id, reader, from, upTo.timestamp, delivered, NetReceipts.MAX_MESSAGES).toMutableList()

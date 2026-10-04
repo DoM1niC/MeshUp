@@ -1153,15 +1153,22 @@ interface ReceiptDao {
     )
     suspend fun netUnconfirmed(conversationId: String, reader: String, from: Long, upTo: Long, delivered: Boolean, limit: Int): List<String>
 
-    /** Netz-Chat: Zeit der neuesten eigenen Nachricht, die [reader] schon gelesen (bzw. bekommen, [delivered]) hat. */
+    /**
+     * Netz-Chat: Zeit der neuesten eigenen Nachricht nach [since], die [reader] schon gelesen (bzw. bekommen, [delivered])
+     * hat – vom Neuesten rückwärts über den Index des Chats, je Nachricht über den Schlüssel von receipts.
+     */
     @Query(
         """
-        SELECT MAX(m.timestamp) FROM messages m INNER JOIN receipts r ON r.messageId = m.id
-        WHERE m.conversationId = :conversationId AND r.recipientKey = :reader
-          AND (CASE WHEN :delivered THEN r.deliveredAt ELSE r.readAt END) IS NOT NULL
+        SELECT m.timestamp FROM messages m
+        WHERE m.conversationId = :conversationId AND m.outgoing = 1 AND m.timestamp > :since
+          AND EXISTS (
+            SELECT 1 FROM receipts r WHERE r.messageId = m.id AND r.recipientKey = :reader
+              AND (CASE WHEN :delivered THEN r.deliveredAt ELSE r.readAt END) IS NOT NULL
+          )
+        ORDER BY m.timestamp DESC LIMIT 1
         """,
     )
-    suspend fun netLastConfirmed(conversationId: String, reader: String, delivered: Boolean): Long?
+    suspend fun netLastConfirmed(conversationId: String, reader: String, delivered: Boolean, since: Long): Long?
 
     /** Netz-Chat: Zeit der neuesten Nachricht von [sender] bis einschließlich [upTo] – wer schreibt, hat den Chat gelesen. */
     @Query("SELECT MAX(timestamp) FROM messages WHERE conversationId = :conversationId AND senderKey = :sender AND outgoing = 0 AND timestamp <= :upTo")
