@@ -9,7 +9,7 @@ ohne Abhängigkeiten auf dem Host `messenger`, TLS macht Caddy auf dem Router.
 site/
   index.html, en/index.html          Startseiten (Hero, Versprechen, Funktionen, Desktop, Einblicke,
                                      So funktioniert's, Datenschutz, Download, FAQ)
-  impressum.html, datenschutz.html   Rechtstexte – mit PLATZHALTERN (siehe unten)
+  impressum.html, datenschutz.html   Rechtstexte (Website, App, Desktop, Mesh-Node – siehe unten)
   en/imprint.html, en/privacy.html   englische Fassung der Rechtstexte
   404.html                           eigene Fehlerseite (absolute Pfade)
   assets/css/site.css                ganzes Design, Farben wie in der App (ui/theme/Theme.kt)
@@ -76,18 +76,22 @@ Teilen-Bilds, ohne sie gezeichnete Beispiel-Chats; das Bild bleibt unter 300 KB 
 
 Symbole neu erzeugen (rsvg-convert, ImageMagick): `sh site/tools/icons/render.sh`.
 
-## Was vor der Veröffentlichung noch fehlt
+## Rechtstexte und Lizenz
 
-1. **Impressum und Datenschutz ausfüllen** – alle rot markierten Stellen (`class="todo"`,
-   `data-todo`) in `impressum.html`, `datenschutz.html` und den englischen Fassungen: Name, Anschrift,
-   E-Mail, ggf. USt-ID, Standort des Servers, Aufbewahrung des Journals, Betreiber von git.3dns.eu,
-   Aufsichtsbehörde; in der Datenschutzerklärung Abschnitt 2.3 (Protokolle des Router-Caddy) die
-   passende Variante wählen. Danach die Hinweiskästen löschen. `install.sh messenger` bricht ab,
-   solange Platzhalter da sind (`--force` übergeht das bewusst).
-2. **Lizenz:** Im Repository liegt keine Lizenzdatei (`package.json`: `UNLICENSED`). Darum spricht die
-   Seite von „offenem Quellcode“ statt „Open Source“, und im JSON-LD fehlt `license`. Nach Wahl einer
-   freien Lizenz beides anpassen (Kommentare in `index.html` und `en/index.html` zeigen die Stellen).
-3. **Bildschirmfotos** zusammenführen, dann `build.mjs` und `render-og.cjs` (siehe oben).
+- **Impressum und Datenschutzerklärung** sind ausgefüllt (Stand Oktober 2026), Deutsch maßgeblich, Englisch
+  inhaltlich gleich. Die Datenschutzerklärung deckt auch die App, MeshUp Desktop, den Mesh-Node
+  mesh-node1.3xd.eu, den Push-Server und die Update-Abfrage ab – jede Aussage ist aus Code bzw. READMEs
+  belegt. **Ändert sich etwas daran** (neue Berechtigung, neuer Dienst, andere Protokollierung,
+  geänderte Standardwerte oder Einstellungen), beide Sprachen anpassen und „Stand“ hochsetzen.
+- Annahmen, die nicht im Repository stehen: Der Router-Caddy führt kein Zugriffsprotokoll (Abschnitt 3.3,
+  gilt auch für `/fcm/*` des Mesh-Nodes); die Systemprotokolle (Seiten-Server, Mesh-Node) haben keine
+  feste Frist, sondern werden rotiert. Ändert sich das, die Abschnitte 3.2, 3.3 und 4.6 anpassen.
+- Neue Platzhalter in Rechtstexten mit `class="todo"` bzw. `data-todo` markieren – `install.sh
+  messenger` bricht dann ab (`--force` übergeht das bewusst), `check.mjs` meldet sie.
+- **Lizenz:** PolyForm Noncommercial 1.0.0 (`LICENSE.md` im Repository) – nicht OSI-konform, darum heißt
+  es auf der Seite „quelloffen“ bzw. „source available“, nie „Open Source“. `license` steht im JSON-LD bei
+  `#app` und `#source`, dazu die FAQ „Ist MeshUp Open Source?“, ein Satz in der Fußzeile der
+  Startseiten und der Abschnitt „Lizenz“ im Impressum. Kommerzielle Nutzung nur nach Absprache.
 
 ## Web-Version (später)
 
@@ -144,5 +148,5 @@ Nur vorbereitet – ausführen entscheidet der Betreiber. SSH-Hostnamen `messeng
   `http://` → `https://`, Wildcard-Zertifikat `*.3xd.eu`, `import hsts`, `import kompression`,
   `reverse_proxy http://10.0.0.8:8095 { import fwd }`.
 - DNS für meshup.3xd.eu existiert bereits (CNAME auf 3xd.eu).
-- Ob der Router-Caddy für diese Seite ein Zugriffsprotokoll schreibt, hängt von seiner Konfiguration
-  ab – passend dazu Abschnitt 2.3 der Datenschutzerklärung wählen.
+- Der Router-Caddy schreibt für diese Seite kein Zugriffsprotokoll; so steht es in Abschnitt 3.3 der
+  Datenschutzerklärung. Wer dort ein `log` einträgt, muss die Datenschutzerklärung anpassen.

@@ -1418,6 +1418,7 @@ code {
 
 .legal address {
   font-style: normal;
+  margin-bottom: 1rem;
 }
 
 .legal ul {
@@ -1426,6 +1427,29 @@ code {
 
 .legal li {
   margin-bottom: 0.35rem;
+}
+
+/* Inhaltsverzeichnis langer Rechtstexte */
+.legal-toc {
+  margin: 1.75rem 0 0.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-soft);
+}
+
+.legal-toc-title {
+  margin: 0 0 0.5rem;
+  font-weight: 700;
+}
+
+.legal-toc ol {
+  margin: 0;
+  padding-left: 1.4rem;
+}
+
+.legal-toc li {
+  margin-bottom: 0.2rem;
 }
 
 /* Platzhalter, die der Betreiber vor der Veröffentlichung ausfüllen muss */

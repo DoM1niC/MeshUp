@@ -35,10 +35,10 @@
 <meta name="twitter:image" content="https://meshup.3xd.eu/assets/img/og-de.png">
 <meta name="twitter:image:alt" content="MeshUp-Logo mit dem Satz „Chatten ohne Server. Auch ohne Internet.“">
 <script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<link rel="stylesheet" href="assets/css/site.css?v=7d54d4d536">
+<link rel="stylesheet" href="assets/css/site.css?v=3ebd59bd43">
 <script src="assets/js/site.js?v=6dc431cd81" defer></script>
-<!-- JSON-LD. LIZENZ: Sobald eine Lizenzdatei im Repository liegt, bei "#source" "license" ergänzen
-     (z. B. "https://spdx.org/licenses/GPL-3.0-or-later.html"). WEB-CLIENT: Beim Einschalten der
+<!-- JSON-LD. LIZENZ: PolyForm Noncommercial 1.0.0 (SPDX PolyForm-Noncommercial-1.0.0), "license" bei
+     "#app" und "#source" – quelloffen, aber nicht OSI-konform, daher nirgends „Open Source“. WEB-CLIENT: Beim Einschalten der
      Web-Version bei "operatingSystem" ", Web" ergänzen. "screenshot" und das FAQPage-JSON-LD
      schreibt tools/build.mjs. -->
 <script type="application/ld+json">
@@ -71,6 +71,7 @@
       "operatingSystem": "Android 10+, Linux, Windows",
       "softwareVersion": "Nightly",
       "isAccessibleForFree": true,
+      "license": "https://polyformproject.org/licenses/noncommercial/1.0.0",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
       "downloadUrl": ["https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe"],
       "image": "https://meshup.3xd.eu/assets/img/og-de.png",
@@ -84,6 +85,7 @@
       "name": "MeshUp",
       "codeRepository": "https://git.3dns.eu/dom1nic/meshup",
       "programmingLanguage": ["Kotlin", "JavaScript"],
+      "license": "https://polyformproject.org/licenses/noncommercial/1.0.0",
       "targetProduct": { "@id": "https://meshup.3xd.eu/#app" }
     }
   ]
@@ -171,7 +173,15 @@
       "name": "Was kostet MeshUp?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Nichts. Der Download ist kostenlos, und MeshUp enthält weder Werbung noch Analyse-Tracker."
+        "text": "Nichts – für jede nicht-kommerzielle Nutzung. Der Download ist kostenlos, und MeshUp enthält weder Werbung noch Analyse-Tracker. Wer MeshUp kommerziell einsetzen möchte, meldet sich vorher über die Angaben im Impressum."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Ist MeshUp Open Source?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "MeshUp ist quelloffen: Der gesamte Quellcode von App, Desktop-Client und Mesh-Node ist öffentlich, jeder kann ihn lesen, prüfen, verändern und selbst bauen. Er steht unter der PolyForm Noncommercial License 1.0.0. Weil sie kommerzielle Nutzung ausschließt, ist das keine Open-Source-Lizenz im Sinne der Open Source Initiative. Erlaubt ist jede nicht-kommerzielle Nutzung: privat, in Forschung und Lehre und ausdrücklich auch durch gemeinnützige Organisationen, Schulen und andere Bildungseinrichtungen sowie Behörden. Kommerzielle Nutzung ist auf Anfrage möglich."
       }
     }
   ]
@@ -313,10 +323,9 @@
       </article>
       <article class="card">
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5l-3 14"/></svg></span>
-        <h3>Offener Quellcode</h3>
-        <!-- Hinweis: Im Repository liegt noch keine Lizenzdatei. Deshalb steht hier bewusst
-             „offener Quellcode“ statt „Open Source“ – nach Wahl einer freien Lizenz anpassen. -->
-        <p>App, Desktop-Client und Mesh-Node liegen vollständig im Quellcode offen. Jeder kann nachlesen, wie MeshUp arbeitet, selbst bauen oder einen eigenen Mesh-Node betreiben.</p>
+        <h3>Quelloffen</h3>
+        <!-- Lizenz: PolyForm Noncommercial 1.0.0 – nicht OSI-konform, daher „quelloffen“ statt „Open Source“. -->
+        <p>App, Desktop-Client und Mesh-Node liegen vollständig im Quellcode offen. Jeder kann nachlesen, wie MeshUp arbeitet, selbst bauen oder einen eigenen Mesh-Node betreiben – kostenlos für jede nicht-kommerzielle Nutzung (<a href="https://polyformproject.org/licenses/noncommercial/1.0.0" hreflang="en">PolyForm Noncommercial</a>).</p>
       </article>
     </div>
   </div>
@@ -689,7 +698,7 @@
           <li>Jede Nachricht bekommt einen neuen Schlüssel, einen Double Ratchet gibt es aber nicht: Wird ein privater Schlüssel gestohlen, sind mitgeschnittene Nachrichten an ihn lesbar.</li>
           <li>Geräte in direkter Funkreichweite sehen beim Verbindungsaufbau deinen Profilnamen.</li>
         </ul>
-        <p><a href="https://git.3dns.eu/dom1nic/meshup#user-content-grenzen-und-hinweise">Alle Grenzen und Hinweise im README</a></p>
+        <p><a href="https://git.3dns.eu/dom1nic/meshup#user-content-grenzen-und-hinweise">Alle Grenzen und Hinweise im README</a> · <a href="datenschutz.html#app">Datenschutzerklärung für App und Mesh-Node</a></p>
       </aside>
     </div>
   </div>
@@ -832,7 +841,14 @@
       <details>
         <summary>Was kostet MeshUp?</summary>
         <div>
-          <p>Nichts. Der Download ist kostenlos, und MeshUp enthält weder Werbung noch Analyse-Tracker.</p>
+          <p>Nichts – für jede nicht-kommerzielle Nutzung. Der Download ist kostenlos, und MeshUp enthält weder Werbung noch Analyse-Tracker. Wer MeshUp kommerziell einsetzen möchte, meldet sich vorher über die Angaben im <a href="impressum.html">Impressum</a>.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Ist MeshUp Open Source?</summary>
+        <div>
+          <p>MeshUp ist quelloffen: Der gesamte Quellcode von App, Desktop-Client und Mesh-Node ist öffentlich, jeder kann ihn lesen, prüfen, verändern und selbst bauen. Er steht unter der <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" hreflang="en">PolyForm Noncommercial License&nbsp;1.0.0</a>. Weil sie kommerzielle Nutzung ausschließt, ist das keine Open-Source-Lizenz im Sinne der Open Source Initiative.</p>
+          <p>Erlaubt ist jede nicht-kommerzielle Nutzung: privat, in Forschung und Lehre und ausdrücklich auch durch gemeinnützige Organisationen, Schulen und andere Bildungseinrichtungen sowie Behörden. Kommerzielle Nutzung ist auf Anfrage möglich.</p>
         </div>
       </details>
     </div>
@@ -849,6 +865,7 @@
         <span>MeshUp</span>
       </a>
       <p>Serverloser Peer-to-Peer-Messenger für Android, Linux und Windows. Diese Seite setzt keine Cookies und lädt nichts von fremden Servern.</p>
+      <p>Quelloffen unter der <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" hreflang="en">PolyForm Noncommercial License 1.0.0</a> – frei für jede nicht-kommerzielle Nutzung, kommerziell nach Absprache.</p>
     </div>
     <nav aria-label="Fußzeile">
       <ul class="footer-links">

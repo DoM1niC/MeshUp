@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy policy – MeshUp</title>
-<meta name="description" content="Privacy policy for the website meshup.3xd.eu: no cookies, no trackers, no third-party content.">
+<meta name="description" content="Privacy policy for the website meshup.3xd.eu, the MeshUp app, MeshUp Desktop and the mesh node: what is processed, what is not and what you can switch off.">
 <meta name="robots" content="noindex, follow">
 <link rel="canonical" href="https://meshup.3xd.eu/en/privacy.html">
 <link rel="alternate" hreflang="de" href="https://meshup.3xd.eu/datenschutz.html">
@@ -15,7 +15,7 @@
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
-<link rel="stylesheet" href="../assets/css/site.css?v=7d54d4d536">
+<link rel="stylesheet" href="../assets/css/site.css?v=3ebd59bd43">
 <script src="../assets/js/site.js?v=6dc431cd81" defer></script>
 </head>
 <body>
@@ -38,69 +38,226 @@
 
 <main id="content" class="container legal">
   <h1>Privacy policy</h1>
-  <p class="muted">Last updated: October 2026. This English version is provided for convenience; the German <a href="../datenschutz.html" hreflang="de">Datenschutzerklärung</a> is authoritative.</p>
+  <p class="muted">Last updated: October 2026. This English version is provided for convenience; in case of doubt, the German <a href="../datenschutz.html" hreflang="de">Datenschutzerklärung</a> prevails.</p>
 
-  <!-- PLACEHOLDER: fill in everything marked class="todo" / data-todo before publishing, or pick
-       the matching variant, then delete this box. -->
-  <div class="todo-box" data-todo>
-    <p><strong>Fill in before publishing:</strong> name the controller, check section 2.3 (router logs) and pick a variant, add the supervisory authority – then remove this box. Keep it in line with the German version.</p>
-  </div>
+  <p>This privacy policy explains which personal data is processed when you visit the website meshup.3xd.eu and when you use MeshUp, for what purpose and on what legal basis. It covers the website, the MeshUp app for Android, MeshUp Desktop for Linux and Windows, and the services the controller runs for them: the mesh node mesh-node1.3xd.eu, the push server push-gateway.messenger.3dns.eu and the downloads on git.3dns.eu. Terms such as “personal data” and “processing” are used as defined in Art.&nbsp;4 of the General Data Protection Regulation (GDPR).</p>
 
-  <h2>In short</h2>
-  <ul>
-    <li>This website sets no cookies and uses no analytics, advertising or tracking services.</li>
-    <li>It loads nothing from third-party servers: images, styles and scripts come from this domain, and text is set in your device’s own fonts.</li>
-    <li>There are no forms, no comments and no user accounts.</li>
-    <li>The server delivering the pages logs requests without IP addresses.</li>
-  </ul>
+  <nav class="legal-toc" aria-label="Contents">
+    <p class="legal-toc-title">Contents</p>
+    <ol>
+      <li><a href="#controller">Controller</a></li>
+      <li><a href="#summary">Summary</a></li>
+      <li><a href="#website">The website meshup.3xd.eu</a></li>
+      <li><a href="#app">Privacy when using MeshUp</a></li>
+      <li><a href="#recipients">Recipients and transfers to third countries</a></li>
+      <li><a href="#contact">Contacting us</a></li>
+      <li><a href="#security">Data security</a></li>
+      <li><a href="#rights">Your rights</a></li>
+      <li><a href="#other">Obligation to provide data, automated decisions</a></li>
+      <li><a href="#changes">Changes</a></li>
+    </ol>
+  </nav>
 
-  <h2>1. Controller</h2>
-  <p>The controller within the meaning of the General Data Protection Regulation (GDPR) is:</p>
+  <h2 id="controller">1. Controller</h2>
   <address>
-    <span class="todo" data-todo>[First and last name, or name of the organisation]</span><br>
-    <span class="todo" data-todo>[Street and number, postcode and city]</span><br>
-    Email: <span class="todo" data-todo>[Email address]</span>
+    Dominic Schubert<br>
+    Varkausring 98<br>
+    01796 Pirna<br>
+    Germany
   </address>
+  <p>
+    Phone: <a href="tel:+49350144044">+49&nbsp;3501&nbsp;44044</a><br>
+    Email: <a href="mailto:info@dom1nic.eu">info@dom1nic.eu</a>
+  </p>
   <p>See also the <a href="imprint.html">legal notice</a>.</p>
 
-  <h2>2. Visiting the website</h2>
-  <p>When you visit this website, your browser necessarily transmits data to the server: your IP address, date and time, the requested address, details about your browser and operating system (user agent) and, where applicable, the page you came from (referrer). The pages cannot be delivered without this data. The legal basis is Art. 6(1)(f) GDPR; our legitimate interest is to provide the website securely and reliably.</p>
+  <h2 id="summary">2. Summary</h2>
+  <ul>
+    <li>The website sets no cookies, uses no analytics, advertising or tracking services and loads nothing from third-party servers. The server delivering the pages logs requests without IP addresses.</li>
+    <li>MeshUp needs neither an account nor a phone number. Messages, calls and files travel end-to-end encrypted from device to device; there is no server holding your chats. The controller receives none of the content of your communication.</li>
+    <li>The mesh node mesh-node1.3xd.eu relays encrypted connections over the internet. It sees connection data such as keys, IP addresses and times, but no content. Apart from its own key, it only stores the voluntary “find contacts” directory – as hashes.</li>
+    <li>Push wake-ups contain neither content nor sender. MeshUp only uses Google’s Firebase Cloud Messaging if you explicitly consent.</li>
+    <li>The app loads map tiles from OpenStreetMap, and link previews are loaded by the sender’s device. Both can be switched off.</li>
+    <li>MeshUp contains no ads and no analytics or tracking libraries, and it works without Google services.</li>
+  </ul>
 
-  <h3>2.1 Setup</h3>
-  <p>The website runs on our own server <span class="todo" data-todo>[add location, e.g. “in Germany”]</span>. An upstream web server (reverse proxy, Caddy) on a router accepts the encrypted HTTPS connection and forwards the request over the local network to the server that delivers the pages. In doing so it technically passes on your IP address; the page server neither evaluates nor stores it.</p>
+  <h2 id="website">3. The website meshup.3xd.eu</h2>
 
-  <h3>2.2 Logs of the page server</h3>
-  <p>For every request, the page server writes one short line to the system log (systemd journal): time, request method, requested path without parameters, status code, response size and processing time. IP address, user agent and referrer are <strong>not</strong> recorded. These lines are used for troubleshooting and secure operation. <span class="todo" data-todo>[add retention, e.g. “The system log is deleted after no more than 14 days.” – matching MaxRetentionSec in journald.conf]</span></p>
+  <h3>3.1 Visiting the website and hosting</h3>
+  <p>When you visit this website, your browser necessarily transmits data to the server: your IP address, date and time, the requested address, details about your browser and operating system (user agent) and, where applicable, the page you came from (referrer). The pages cannot be delivered without this data.</p>
+  <p>The website runs on the controller’s own server, without an external hosting provider, content delivery network or advertising network. An upstream web server (reverse proxy, Caddy) on the controller’s own router accepts the encrypted HTTPS connection and forwards the request over the controller’s own network to the server that delivers the pages. In doing so, it technically passes on your IP address; the page server neither evaluates nor stores it.</p>
+  <p>The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to provide the website securely and reliably.</p>
 
-  <h3>2.3 Logs of the upstream web server</h3>
-  <div class="todo-box" data-todo>
-    <p><strong>Please check and adopt one variant</strong> (the Caddy configuration on the router isn’t known here):</p>
-    <p><em>Variant A:</em> “The upstream web server keeps no access log for this website.”</p>
-    <p><em>Variant B:</em> “The upstream web server logs requests with IP address, time, requested address, status code, data volume and user agent. These logs are used to fend off attacks and for troubleshooting; they are deleted after [number] days. The legal basis is Art. 6(1)(f) GDPR.”</p>
-  </div>
+  <h3>3.2 Logs of the page server</h3>
+  <p>For every request, the page server writes one short line to the server’s system log (systemd journal): time, request method, requested path without parameters, status code, response size and processing time. IP address, user agent and referrer are <strong>not</strong> recorded. These lines are used for troubleshooting and secure operation; they are deleted as the system log is rotated automatically.</p>
 
-  <h2>3. No cookies, no analytics, no third-party content</h2>
-  <p>We set no cookies, use no analytics, advertising or tracking services and embed no third-party content – no external fonts, maps, videos or content delivery networks. The pages instruct your browser not to send a referrer when you follow a link.</p>
+  <h3>3.3 Upstream web server</h3>
+  <p>The upstream web server on the router keeps no access log for this website.</p>
 
-  <h2>4. Storage in your browser</h2>
-  <p>If you use the switch in the header to change between light and dark theme and your choice differs from your device’s system theme, your browser stores it locally (localStorage, entry “meshup-theme” with the value “light” or “dark”). The entry never leaves your device and is not transmitted to us. If you switch back to your system theme, the page removes the entry itself; you can also delete it at any time in your browser settings. The legal basis is § 25(2) no. 2 TDDDG, as the storage is strictly necessary for the function you explicitly requested.</p>
+  <h3>3.4 No cookies, no analytics, no third-party content</h3>
+  <p>This website sets no cookies, uses no analytics, advertising or tracking services and embeds no third-party content – no external fonts, maps, videos or content delivery networks. Images, styles and scripts come from this domain, and text is set in your device’s own fonts. The pages instruct your browser not to send a referrer when you follow a link. There are no forms, no comments and no user accounts.</p>
 
-  <h2>5. Links to other websites</h2>
-  <p>Download and source code links lead to git.3dns.eu <span class="todo" data-todo>[add operator – e.g. “also operated by us” or the operator’s name]</span>. Your browser only connects to that server once you follow such a link; its own privacy policy applies there.</p>
+  <h3>3.5 Storage in your browser</h3>
+  <p>If you use the switch in the header to change between light and dark theme and your choice differs from your device’s system theme, your browser stores it locally (localStorage, entry <code>meshup-theme</code> with the value “light” or “dark”). The entry never leaves your device and is not transmitted to the server. If you switch back to your system theme, the page removes the entry itself; you can also delete it at any time by clearing the site data in your browser. The legal basis is § 25(2) no. 2 of the German Telecommunications Digital Services Data Protection Act (TDDDG), as the storage is strictly necessary for the function you explicitly requested.</p>
 
-  <h2>6. The MeshUp app</h2>
-  <p>This policy only covers this website. The app itself works without central servers; how it handles data is described in the <a href="./#privacy">privacy</a> section of the home page and in detail in the README in the <a href="https://git.3dns.eu/dom1nic/meshup">source code</a>.</p>
+  <h3>3.6 Links to git.3dns.eu and other websites</h3>
+  <p>Download and source code links lead to git.3dns.eu. This service is also run by the controller himself (3DNS). Your browser only connects to that server once you follow such a link; as with any website visit, your IP address, the time, the requested file and details about your browser are necessarily transmitted. The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to provide downloads and source code.</p>
+  <p>Other links, for example to the licence or to the supervisory authority, lead to third-party sites. No data is transmitted to their providers unless you click such a link; after that, their own privacy policies apply.</p>
 
-  <h2>7. Your rights</h2>
-  <p>You have the right of access (Art. 15 GDPR), rectification (Art. 16), erasure (Art. 17), restriction of processing (Art. 18) and data portability (Art. 20). You may object to processing based on Art. 6(1)(f) GDPR on grounds relating to your particular situation (Art. 21).</p>
-  <p>Where we do not store IP addresses, we cannot attribute individual requests to a person and therefore cannot provide information about them (Art. 11 GDPR).</p>
-  <p>You also have the right to lodge a complaint with a data protection supervisory authority (Art. 77 GDPR), for example the one responsible for us: <span class="todo" data-todo>[competent state data protection authority with link]</span>.</p>
+  <h2 id="app">4. Privacy when using MeshUp</h2>
+  <p>This part describes what happens to your data when you use the MeshUp app for Android and MeshUp Desktop, and which data the controller’s services receive in the process. It is based on the published <a href="https://git.3dns.eu/dom1nic/meshup">source code</a>. Wherever something can be switched off, we name the setting in the app.</p>
 
-  <h2>8. Encryption</h2>
-  <p>The website is only available via HTTPS; requests over unencrypted HTTP are redirected to HTTPS.</p>
+  <h3 id="principle">4.1 Basic principle</h3>
+  <p>MeshUp is a peer-to-peer messenger. On first launch, the app creates a key pair on your device – that is your identity. You need no account, no registration, no phone number and no email address. You add contacts by QR code, NFC or invite link.</p>
+  <p>Every connection between two devices is end-to-end encrypted with the Noise protocol and authenticated on both sides; in addition, each message is sealed in its own encrypted envelope that only the recipient can open. Messages travel directly from device to device or are passed on, encrypted, by other MeshUp devices. There is no central server storing messages, contact lists, profiles or media. The controller therefore receives none of the content of your communication.</p>
+  <p>Your profile (name, about, profile picture, banner), your online status and your status updates are only visible to the people you allow in the app’s privacy settings; read receipts and typing indicators can be switched off.</p>
 
-  <h2>9. Changes</h2>
-  <p>We update this policy when the website or the legal situation changes. The version published here applies.</p>
+  <h3>4.2 Data on your device</h3>
+  <p>What you write and receive in MeshUp is stored only on your devices: your private key (encrypted with the Android Keystore), contacts, groups, messages, photos, voice messages, videos and files, the call log, your profile and settings and – if you use “find contacts” – your phone number or email address and the suggestions from the address book match. In addition, there are encrypted messages of others that your device passes on in the mesh (section&nbsp;4.5) and cached map tiles. This storage is strictly necessary for the functions you use (§ 25(2) no. 2 TDDDG); the controller has no access to it.</p>
+  <p>The app is excluded from Android’s automatic cloud backup and device-to-device transfer, so its data does not end up in a cloud account without you noticing. If you like, an app lock protects MeshUp with fingerprint, face or screen lock – Android performs the check, and the app never receives biometric data. Disappearing messages can be switched on per chat. Photos that MeshUp downsizes before sending only carry harmless camera data, never the location or serial numbers.</p>
+
+  <h3>4.3 Backups</h3>
+  <p>Since no server keeps your data, MeshUp offers an encrypted backup (Settings &gt; Chats &gt; Chat backup): manually into a file of your choice, or automatically every day or week into a folder of your choice. The backup is protected by a password that MeshUp does not store; without this password it cannot be opened. If you choose a cloud app as the destination, the encrypted file is stored with that provider, and its privacy policy applies.</p>
+
+  <h3>4.4 Nearby connections</h3>
+  <p>Nearby devices find each other on the same Wi-Fi network via mDNS and via Bluetooth Low Energy. To do so, the app announces a short identifier derived from your public key; devices within range can therefore tell that a MeshUp device is present and recognise it again. While a connection is being set up, other MeshUp devices also see your profile name. They cannot read the content of the connection. Wi-Fi and Bluetooth can be switched off individually under Settings &gt; Connections; you can also enter fixed addresses there, for example for devices on a VPN.</p>
+
+  <h3>4.5 Passing messages on via other devices (mesh)</h3>
+  <p>If a recipient cannot be reached directly, other MeshUp devices can carry a message along and pass it on. Only encrypted envelopes are passed on: whoever carries them sees only technical details such as the envelope’s identifier, a recipient tag and the expiry time, but neither the content nor the sender. An envelope is valid for at most 14&nbsp;days and is deleted once it has been delivered or has expired; the storage used for this is limited.</p>
+  <p>Your device passes on messages of others in the same way (up to 64&nbsp;MB by default). Under Settings &gt; Storage and data you can switch off “Pass on messages for others” or limit the storage.</p>
+
+  <h3 id="mesh-node">4.6 Mesh node mesh-node1.3xd.eu</h3>
+  <p>If two devices cannot find each other over Wi-Fi or Bluetooth, a mesh node connects them over the internet. The app comes set up with mesh-node1.3xd.eu, which the controller runs himself. The node only relays tunnels between two devices that are currently online; inside them runs the devices’ normal end-to-end encrypted connection. It does not keep messages.</p>
+  <p><strong>What the node sees during operation:</strong></p>
+  <ul>
+    <li>the public key and IP address of every connected device, and when the connection starts and ends,</li>
+    <li>the public keys of the contacts whose reachability your device asks about – the node only reports devices as reachable that list each other as contacts,</li>
+    <li>which two devices it connects and when,</li>
+    <li>for the voluntary directory, the hashes that are registered or looked up (section&nbsp;4.7).</li>
+  </ul>
+  <p>It does not see the content of messages, calls or files.</p>
+  <p><strong>What the node stores:</strong> its own key and – only if you switch it on in the app – your entry in the “find contacts” directory. Everything else is kept only in memory for as long as the connection lasts; counters used to limit requests per key and per IP address are kept for at most one day. When a device connects or disconnects, the node writes one line to its system log (systemd journal) with the time, the first twelve characters of the public key and the number of connected devices, without the IP address. These lines are used for troubleshooting and are deleted as the system log is rotated automatically.</p>
+  <p>The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to connect MeshUp devices across network boundaries and to protect the node against abuse.</p>
+  <p>Mesh nodes can be switched off under Settings &gt; Connections; MeshUp then only connects via Wi-Fi, Bluetooth, the mesh and fixed addresses. You can also run your own node – the server is part of the source code – or enter a node run by someone else. Its operator is then responsible for the processing there.</p>
+
+  <h3 id="find-contacts">4.7 Find contacts (voluntary directory)</h3>
+  <p>If you want, you can link your phone number (suggested from the SIM card if you like) and/or your email address so that people who know you can find you from their address book. On devices with a SIM card, the app asks once during setup or with a card in the chat list; otherwise you set it up in the settings. Nothing is registered without your action.</p>
+  <ul>
+    <li><strong>Hashes only:</strong> your device computes a deliberately expensive hash (Argon2id) from the number or address. The plain text never leaves the device. Per entry, the node only stores values derived from it (HMAC with a secret of its own), your MeshUp key encrypted with it, and the expiry date.</li>
+    <li><strong>Retention:</strong> an entry is valid for at most 30&nbsp;days and is renewed as long as your app connects to the node. The node deletes expired entries automatically.</li>
+    <li><strong>Removal:</strong> under Settings &gt; Account &gt; Phone number and email you can change or remove the number and address, or switch off “Findable by number and email”. The app then removes you from connected nodes immediately and from the others the next time it connects.</li>
+    <li><strong>Address book match:</strong> only if you switch it on and allow access to your contacts does the app read your address book, compute the same hashes for the phone numbers and email addresses stored there and ask the node for matches. Names and numbers never leave the device; the node neither stores nor logs the hashes looked up. Matches are only suggestions: a contact request is only sent when you send it, and the other person decides whether to accept it.</li>
+  </ul>
+  <p>To be honest: phone numbers have comparatively few possible values. Someone who runs a node and holds its private key could, with considerable computing effort, try out numbers to recover registered ones. The expensive hash slows this down but does not prevent it. Also, you can only be found by people using the same node.</p>
+  <p>The legal basis for registering your own number or address is your consent (Art.&nbsp;6(1)(a) GDPR). You can withdraw it at any time with effect for the future by removing the entry as described above. For the address book match, where hashes of your contacts’ data are transmitted solely to look them up, the legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to find people you know without uploading address books.</p>
+
+  <h3 id="push">4.8 Push wake-ups</h3>
+  <p>To save battery, the app can sleep in the background and be woken up via push. If someone writes to you or calls you while your device is asleep, their device sends a wake-up to your push address; your device wakes up, connects and fetches the message over the usual encrypted channels. The wake-up contains no content and no sender – just the word “wake”. Your push address is only shared with your contacts and a paired computer, inside your encrypted profile.</p>
+  <p>The push service sees your push address, the time of the wake-up, the IP address of the device sending it and the connection over which your device receives it.</p>
+  <p><strong>UnifiedPush (ntfy):</strong> the first choice is UnifiedPush, for example with the ntfy app. MeshUp recommends the ntfy server push-gateway.messenger.3dns.eu, which the controller runs himself. You can, however, enter any other server in ntfy; its operator is then responsible for the processing. The legal basis for running our own push server is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is reliable, battery-friendly delivery.</p>
+  <p><strong>Firebase Cloud Messaging (only with consent):</strong> if no UnifiedPush app is installed, MeshUp offers – on devices with Google Play services (or microG) – to wake up via Firebase Cloud Messaging (FCM) instead. The provider is Google Ireland Limited, Gordon House, Barrow Street, Dublin&nbsp;4, Ireland. Firebase only starts once you agree during setup, via the card in the chat list or in the settings; Firebase’s analytics and data collection features are switched off.</p>
+  <ul>
+    <li>When you switch it on, the app registers with FCM via Google Play services and receives a token. In the process, Google processes technically necessary data such as an installation ID, the app’s identifier and device and connection data, including your IP address.</li>
+    <li>Your push address is then <code>https://mesh-node1.3xd.eu/fcm/&lt;token&gt;</code>. Your contacts send wake-ups to the controller’s mesh node, which passes them on to Google as a pure data message without content and stores nothing; it uses the IP address of the waking device only in memory to fend off too many wake-ups.</li>
+    <li>Google learns the token and the time of the wake-up – never content, senders or contacts. A wake-up is delivered for at most one hour.</li>
+  </ul>
+  <p>The legal basis is your consent (Art.&nbsp;6(1)(a) GDPR, § 25(1) TDDDG). You can withdraw it at any time with effect for the future by switching off “Wake up via Google (FCM)” under Settings &gt; Connections. Data may be transferred to Google LLC in the USA. Google LLC is certified under the EU-US Data Privacy Framework, for which the European Commission has adopted an adequacy decision under Art.&nbsp;45 GDPR. Google provides further information at <a href="https://firebase.google.com/support/privacy">Privacy and Security in Firebase</a>.</p>
+  <p><strong>Switching it off:</strong> under Settings &gt; Connections you can switch off “Wake up via push” entirely. MeshUp then keeps the connection open with a foreground service (“Always connected”); if you switch that off too, MeshUp cannot be reached in the background.</p>
+
+  <h3>4.9 Calls and walkie-talkie</h3>
+  <p>Voice and video calls, group calls, screen sharing and the walkie-talkie use the same end-to-end encrypted connections as messages: directly between the devices or through a tunnel via the mesh node, which sees no content. In group calls, each device sends its audio directly to every other one; there is no conference server. If a contact’s device is asleep, it is woken up via push first (section&nbsp;4.8). The app only uses the microphone, camera and screen capture during a call, recording or screen share that you start or accept yourself.</p>
+
+  <h3 id="location">4.10 Location, emergency alerts and maps</h3>
+  <p>MeshUp only uses your location when you send it yourself, share a live location (15&nbsp;minutes, 1 or 8&nbsp;hours, can be stopped at any time) or trigger an emergency alert. It is sent end-to-end encrypted only to the participants of the chat in question or to your emergency contacts. The location comes straight from Android, without Google services. MeshUp does not request the background location permission; a live location runs as a visible service with a notification.</p>
+  <p>The emergency alert feature is off by default. Only if you explicitly agree when triggering it is an alert also sent to all MeshUp devices nearby, including strangers. Those devices then see your name, your location and your text, and pass the alert on.</p>
+  <p><strong>Map tiles</strong> are loaded by the app from the OpenStreetMap tile servers (tile.openstreetmap.org) run by the OpenStreetMap Foundation (St John’s Innovation Centre, Cowley Road, Cambridge, CB4&nbsp;0WS, United Kingdom). The tile server receives your IP address, the map area displayed and an identifier of the app (user agent). The app caches loaded tiles on the device for a while so they don’t have to be fetched every time. The European Commission has adopted an adequacy decision for the United Kingdom (Art.&nbsp;45 GDPR). The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to show locations on a map. Under Settings &gt; Privacy you can switch off “Load map previews”; the app then shows locations without a map image. See the <a href="https://osmfoundation.org/wiki/Privacy_Policy">OpenStreetMap Foundation’s privacy policy</a> for more.</p>
+
+  <h3>4.11 Link previews</h3>
+  <p>If you type a link into a message, your device loads the page’s title, description and preview image after a short pause and sends them, encrypted, along with the message. As with any visit, the website receives your IP address and the time; the app identifies itself as “MeshUp-Linkvorschau” and sends no cookies. Recipients never fetch the page themselves. Under Settings &gt; Privacy you can switch off “Generate link previews”.</p>
+
+  <h3>4.12 Sharing contacts and events</h3>
+  <p>You only share a contact from your address book or an event from your calendar if you choose “Contact” or “Event” in the attachment menu; only then does the app ask for the permission. You choose which details are included, and the card is sent end-to-end encrypted only to that chat. Apart from that, MeshUp does not read your calendar and only reads your address book for the voluntary match (section&nbsp;4.7); none of it is uploaded. You can save received contacts and events via your contacts or calendar app without MeshUp needing a permission for that.</p>
+
+  <h3 id="desktop">4.13 MeshUp Desktop</h3>
+  <p>You pair MeshUp Desktop with your phone by scanning a QR code under “Linked devices” on the phone. The phone then connects to the computer end-to-end encrypted (Noise) on the same network – Wi-Fi or a VPN; no server is involved. On the local network, the computer announces itself via mDNS with a short identifier derived from its key, so that the phone can find it again.</p>
+  <p>Your chats stay on the phone; the computer displays them and serves as microphone, speaker, camera and screen during calls. The computer stores its own key (encrypted via the system keychain where possible), which phone it is paired with, that phone’s push address and a limited cache for loaded media such as videos. If the phone is asleep, the computer wakes it via its push address (section&nbsp;4.8). The computer receives map previews ready-made from the phone, provided they are allowed there.</p>
+
+  <h3>4.14 Updates</h3>
+  <p><strong>Android:</strong> on launch, at most every six hours, the app checks the file meshup-nightly.json on git.3dns.eu for a newer version. It only sends the request itself, identified as “MeshUp”, without cookies and without device or user identifiers. It only downloads the new version once you tap the update; Android asks before installing it. Under Settings &gt; Help you can switch off “Check for updates automatically”; “Check for updates” then only checks when you tap it.</p>
+  <p><strong>Computer:</strong> the Linux AppImage and the Windows installation check the update information in the same release on git.3dns.eu shortly after launch and every four hours afterwards, and download a new version in the background. This can be switched off with the environment variable <code>MESHUP_NO_UPDATE=1</code>.</p>
+  <p>git.3dns.eu necessarily receives your IP address and the time of the request. The legal basis is Art.&nbsp;6(1)(f) GDPR; the legitimate interest is to provide bug fixes and security updates.</p>
+
+  <h3 id="permissions">4.15 App permissions</h3>
+  <p>MeshUp only asks for a permission when you use a feature that needs it. You can revoke permissions at any time in the Android settings; the other features remain usable.</p>
+  <ul>
+    <li><strong>Nearby devices (Bluetooth), Wi-Fi and local network:</strong> find other MeshUp devices and connect to them. From Android&nbsp;12, the Bluetooth scan works without access to your location.</li>
+    <li><strong>Location:</strong> send your location or live location, emergency alert with location; up to Android&nbsp;11, Android also requires it for the Bluetooth scan.</li>
+    <li><strong>Camera:</strong> scan QR codes, take photos and videos, video calls.</li>
+    <li><strong>Microphone:</strong> voice messages, calls and walkie-talkie.</li>
+    <li><strong>Notifications:</strong> show new messages, calls, emergency alerts and running services.</li>
+    <li><strong>Contacts:</strong> share a contact as a card and – only if you switch it on – the address book match.</li>
+    <li><strong>Calendar:</strong> show upcoming events so you can share one.</li>
+    <li><strong>Phone number:</strong> suggest your own number from the SIM card when you set up “find contacts”.</li>
+    <li><strong>Photos and videos:</strong> show your latest pictures in the attachment menu; without this permission, you pick them via Android’s photo picker.</li>
+    <li><strong>NFC:</strong> add contacts by holding two phones together.</li>
+    <li><strong>Technical permissions:</strong> internet access, foreground services (connection, call, live location, media, backup), starting after the device restarts, alarms for scheduled messages, exemption from battery optimisation (only after you confirm), full screen for incoming calls, fingerprint or face for the app lock, and installing updates (Android asks every time).</li>
+  </ul>
+
+  <h3>4.16 No ads, no analytics, no Google requirement</h3>
+  <p>MeshUp and MeshUp Desktop contain no ads and no analytics, tracking or crash-reporting libraries; no usage statistics are collected. The app does not need Google Play services: location comes straight from Android, maps from OpenStreetMap, and QR codes are read by a built-in library. The only Google component is Firebase Cloud Messaging for wake-ups, and it only starts with your consent (section&nbsp;4.8).</p>
+
+  <h3 id="deletion">4.17 Deleting data</h3>
+  <ul>
+    <li><strong>On your device:</strong> you delete individual messages and chats in the app; “Delete for everyone” also removes a message from the recipients. If you uninstall MeshUp or clear the app’s data in the Android settings, keys, chats, media and settings are removed from the device. Backups and files you saved outside the app, for example in your gallery, are not affected.</li>
+    <li><strong>With others:</strong> what you have sent is also stored on the recipients’ devices and is under their control. Devices carrying envelopes delete them after delivery, at the latest after 14&nbsp;days.</li>
+    <li><strong>Directory:</strong> remove your number and email address in the app or switch off “Findable by number and email” before uninstalling MeshUp. Otherwise the entry remains until it expires, at most 30&nbsp;days after the last connection.</li>
+    <li><strong>Computer:</strong> uninstall MeshUp Desktop and delete its data folder to remove the key, the pairing and the cache.</li>
+  </ul>
+
+  <h2 id="recipients">5. Recipients and transfers to third countries</h2>
+  <p>The controller runs the website, the mesh node mesh-node1.3xd.eu, the push server push-gateway.messenger.3dns.eu and git.3dns.eu himself. Beyond that, data only reaches others in the cases described:</p>
+  <ul>
+    <li>Google via Firebase Cloud Messaging, only with your consent; a transfer to the USA is possible (section&nbsp;4.8),</li>
+    <li>the OpenStreetMap Foundation in the United Kingdom, directly from your device, when the app loads map tiles (section&nbsp;4.10),</li>
+    <li>the website whose link you send, directly from your device, when the app creates a link preview (section&nbsp;4.11),</li>
+    <li>push servers, mesh nodes or cloud storage that you choose yourself; their operators are responsible for that processing.</li>
+  </ul>
+  <p>Messages and other content are only received by the people you communicate with.</p>
+
+  <h2 id="contact">6. Contacting us</h2>
+  <p>If you contact us by email or phone, the details you provide (such as name, email address, phone number and the content of your message) are processed to handle your enquiry and any follow-up questions. The legal basis is Art.&nbsp;6(1)(f) GDPR (legitimate interest in answering enquiries) or Art.&nbsp;6(1)(b) GDPR if your enquiry concerns a contract, such as a licence for commercial use. The data is deleted once your enquiry has been dealt with, unless statutory retention obligations apply. It is not passed on to third parties.</p>
+
+  <h2 id="security">7. Data security</h2>
+  <p>The website is only available via HTTPS; requests over unencrypted HTTP are redirected to HTTPS. MeshUp encrypts every connection between devices, to the mesh node and to the paired computer with the Noise protocol. In addition, appropriate technical and organisational measures are taken to protect the data processed against loss, misuse and unauthorised access.</p>
+
+  <h2 id="rights">8. Your rights</h2>
+  <p>Subject to the statutory requirements, you have the following rights regarding the personal data concerning you:</p>
+  <ul>
+    <li><strong>access</strong> to the data processed (Art.&nbsp;15 GDPR),</li>
+    <li><strong>rectification</strong> of inaccurate or completion of incomplete data (Art.&nbsp;16 GDPR),</li>
+    <li><strong>erasure</strong> (Art.&nbsp;17 GDPR),</li>
+    <li><strong>restriction of processing</strong> (Art.&nbsp;18 GDPR),</li>
+    <li><strong>data portability</strong> in a structured, commonly used and machine-readable format (Art.&nbsp;20 GDPR),</li>
+    <li><strong>objection</strong> to the processing (Art.&nbsp;21 GDPR),</li>
+    <li><strong>withdrawal</strong> of consent with effect for the future (Art.&nbsp;7(3) GDPR) – for Firebase Cloud Messaging and the directory entry directly in the app.</li>
+  </ul>
+  <p>To exercise your rights, an informal message to <a href="mailto:info@dom1nic.eu">info@dom1nic.eu</a> is sufficient. Because MeshUp works without accounts and the controller receives neither names, plain-text phone numbers nor content, he often cannot attribute data to a person (Art.&nbsp;11 GDPR). In that case, please provide details that allow your data to be found, such as your MeshUp key. Most of your data is managed by you in the app anyway.</p>
+  <h3>Right to object</h3>
+  <p>Where processing is based on Art.&nbsp;6(1)(f) GDPR, you may object to it at any time on grounds relating to your particular situation. You can also end many of these processing operations yourself by switching off the respective feature in the app.</p>
+  <h3>Right to lodge a complaint</h3>
+  <p>You have the right to lodge a complaint with a data protection supervisory authority (Art.&nbsp;77 GDPR). The authority responsible for the controller is:</p>
+  <address>
+    Sächsische Datenschutz- und Transparenzbeauftragte (Saxon Data Protection and Transparency Commissioner)<br>
+    Devrientstraße 5<br>
+    01067 Dresden, Germany<br>
+    <a href="https://www.datenschutz.sachsen.de" hreflang="de">www.datenschutz.sachsen.de</a>
+  </address>
+
+  <h2 id="other">9. Obligation to provide data, automated decisions</h2>
+  <p>You are under no statutory or contractual obligation to provide personal data. Without the technically necessary connection data, however, the website and connections via mesh node and push cannot be used; MeshUp itself works without a phone number, email address or account. There is no automated decision-making, including profiling (Art.&nbsp;22 GDPR).</p>
+
+  <h2 id="changes">10. Changes</h2>
+  <p>This privacy policy is updated when the website, MeshUp or the legal situation changes. The version published here applies.</p>
 </main>
 
 <footer class="site-footer">
