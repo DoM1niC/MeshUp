@@ -693,10 +693,11 @@ class WebClient {
         const r = await files.upload(session, { bytes: data, name: 'voice.webm' });
         return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
       }),
-      postStoryImage: call(async ({ token, bytes: data, name, caption }) => {
+      postStoryImage: call(async ({ token, bytes: data, name, caption, alsoNet }) => {
         const session = c.phone();
         const r = await files.upload(session, source({ token, bytes: data, name: name || 'status.png' }));
-        return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null }, 60000);
+        // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; ältere Handys überlesen es.
+        return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(alsoNet ? { alsoNet: true } : {}) }, 60000);
       }),
       mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
       // Videos und Musik: Im Browser erst ganz geladen (Fortschritt über onTransfer), dann aus dem Speicher.

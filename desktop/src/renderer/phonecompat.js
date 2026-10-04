@@ -24,6 +24,9 @@
  *  11  Medien in Netz-Chats: Fotos, Videos, Dateien und Sprachnachrichten senden und anzeigen (dieselben Anfragen wie
  *      sonst, das Handy lädt sie über die Bridge); chatInfo der Netz-Chats mit avatarId, about, aboutAt, business,
  *      lastSeen und phones
+ *  12  Status über eine Bridge: in „stories“ auch Kontakte in anderen Netzen (network, netLabel, canLike: false), eigene mit
+ *      alsoNet, dazu netStatus {label, default}; „storyPost“ mit alsoNet („Auch als WhatsApp-Status“), „storyMute“ auch für
+ *      Kontakte in anderen Netzen, „storyViews“ mit netLabel
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -33,7 +36,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 11;
+  const API_LEVEL = 12;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -77,6 +80,7 @@
     locationRequest: 7,
     networks: 10,
     netMedia: 11,
+    netStatus: 12,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

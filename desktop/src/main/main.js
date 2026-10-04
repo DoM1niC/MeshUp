@@ -466,11 +466,12 @@ function wireFiles() {
     const r = await files.upload(session, { bytes, name: 'voice.webm' });
     return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
   });
-  handle('post-story-image', async (_e, { token, bytes, name, caption }) => {
+  handle('post-story-image', async (_e, { token, bytes, name, caption, alsoNet }) => {
     const session = phone();
     const file = token ? local.path(token) : null;
     const r = await files.upload(session, file ? { path: file, name } : { bytes, name: name || 'status.png' });
-    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null }, 60000);
+    // alsoNet (Stufe 12): auch als Status im Netz einer Bridge; ältere Handys überlesen es.
+    return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(alsoNet ? { alsoNet: true } : {}) }, 60000);
   });
 
   handle('media-file', async (_e, ref, name) => {

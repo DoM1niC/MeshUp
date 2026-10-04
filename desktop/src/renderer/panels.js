@@ -768,7 +768,10 @@ async function showStatus() {
 
 async function loadStories() {
   try {
-    S.stories = (await api.rpc('stories')).authors;
+    const r = await api.rpc('stories');
+    S.stories = r.authors;
+    // Stufe 12: Können eigene Status auch ins Netz einer Bridge (Name des Netzes, Schalter vorbelegt)?
+    S.storiesNet = (canUse('netStatus') && r.netStatus) || null;
   } catch (e) {
     toast(errorText(e));
     S.stories = S.stories || [];
@@ -803,7 +806,7 @@ function statusSidebar() {
       'div',
       { class: `chat-row${a.muted ? ' muted-story' : ''}`, onclick: () => openStoryViewer(a.key), oncontextmenu: (e) => storyRowMenu(e, a) },
       h('div', { class: `story-ring${a.unseen ? ' unseen' : ''}` }, avatar(a.avatarId, 44, a.name, a.key)),
-      h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, label || a.name)), h('div', { class: 'line' }, h('span', { class: 'preview' }, chatTime(a.stories.at(-1).created)))),
+      h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, label || a.name), netBadge(a)), h('div', { class: 'line' }, h('span', { class: 'preview' }, chatTime(a.stories.at(-1).created)))),
     );
   const toggleMuted = () => {
     S.mutedStoriesOpen = !S.mutedStoriesOpen;
@@ -837,9 +840,29 @@ function statusSidebar() {
   ];
 }
 
+/**
+ * Schalter „Auch als WhatsApp-Status“ (Stufe 12) für die Dialoge eines neuen Status – nur, wenn das Handy eine Bridge hat,
+ * die Status senden darf. Eingeschaltet steht darunter, dass dort die Status-Privatsphäre des Netzes gilt.
+ */
+function netStatusToggle() {
+  const net = S.storiesNet;
+  if (!net) return { el: null, checked: () => false };
+  const box = h('input', { type: 'checkbox' });
+  box.checked = !!net.default;
+  const hint = h('div', { class: 'net-status-hint' }, t('also_net_hint', { name: net.label }));
+  const sync = () => {
+    hint.hidden = !box.checked;
+  };
+  box.addEventListener('change', sync);
+  sync();
+  const el = h('div', { class: 'net-status-toggle' }, h('label', {}, box, ' ', t('also_net_status', { name: net.label })), hint);
+  return { el, checked: () => box.checked };
+}
+
 function textStatusDialog() {
   let bg = STORY_BACKGROUNDS[0];
   let font = 0;
+  const net = netStatusToggle();
   const text = h('textarea', { class: 'story-text-input', maxlength: '700', placeholder: t('type_status') });
   attachEmojiSuggest(text);
   const preview = h('div', { class: 'story-preview' }, text);
@@ -855,6 +878,7 @@ function textStatusDialog() {
       { class: 'dialog story-dialog', role: 'dialog' },
       preview,
       h('div', { class: 'swatches' }, STORY_BACKGROUNDS.map((c) => h('button', { class: 'swatch', style: { background: c }, title: c, onclick: () => { bg = c; apply(); } }))),
+      net.el,
       h(
         'div',
         { class: 'buttons' },
@@ -865,7 +889,7 @@ function textStatusDialog() {
             if (!text.value.trim()) return text.focus();
             overlay.remove();
             try {
-              await api.rpc('storyPost', { text: text.value.trim(), background: bg, font });
+              await api.rpc('storyPost', { text: text.value.trim(), background: bg, font, ...(net.checked() ? { alsoNet: true } : {}) });
               toast(t('status_posted'));
               loadStories();
             } catch (e) {
@@ -888,6 +912,7 @@ async function photoStatus() {
     if (!files.length) return;
     const f = files[0];
     const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
+    const net = netStatusToggle();
     const overlay = h(
       'div',
       { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
@@ -896,6 +921,7 @@ async function photoStatus() {
         { class: 'dialog story-dialog', role: 'dialog' },
         h('div', { class: 'story-preview photo' }, h('img', { src: f.url, alt: '' })),
         caption,
+        net.el,
         h(
           'div',
           { class: 'buttons' },
@@ -905,7 +931,7 @@ async function photoStatus() {
               overlay.remove();
               toast(t('status_posting'));
               try {
-                await api.postStoryImage({ token: f.token, name: f.name, caption: caption.value.trim() });
+                await api.postStoryImage({ token: f.token, name: f.name, caption: caption.value.trim(), alsoNet: net.checked() });
                 toast(t('status_posted'));
                 loadStories();
               } catch (e) {
@@ -1068,7 +1094,13 @@ function openStoryViewer(authorKey, storyId = null) {
     head.replaceChildren(
       ...[
         avatar(a.mine ? S.profile?.avatarId : a.avatarId, 40, a.name, a.key),
-        h('div', { class: 'sv-who' }, h('b', {}, a.mine ? t('my_status') : a.name), h('span', {}, chatTime(s.created))),
+        h(
+          'div',
+          { class: 'sv-who' },
+          h('b', {}, a.mine ? t('my_status') : a.name),
+          // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“.
+          h('span', {}, chatTime(s.created), s.network ? netBadge(s) : null, a.mine && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null),
+        ),
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
         h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
       ].filter(Boolean),
@@ -1099,8 +1131,9 @@ function openStoryViewer(authorKey, storyId = null) {
     if (a.mine) {
       foot.replaceChildren(h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('eye'), t('views_n', { count: s.views || 0 }), likeCount(s.likes)));
     } else {
-      // Wie in der App: rechts das Herz, sobald etwas eingetippt ist, stattdessen „Senden“.
-      const like = h('button', { class: 'icon-btn sv-like', title: t('like_status'), onclick: () => toggleLike(s, like) });
+      // Wie in der App: rechts das Herz, sobald etwas eingetippt ist, stattdessen „Senden“. Status aus einem anderen Netz
+      // kennen keine Likes (canLike: false) – dort bleibt nur „Senden“.
+      const like = h('button', { class: 'icon-btn sv-like', title: t('like_status'), hidden: s.canLike === false, onclick: () => toggleLike(s, like) });
       paintLike(like, s.liked);
       const send = h('button', { class: 'icon-btn', title: t('send'), hidden: true, onclick: () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) }, icon('send'));
       const input = h('input', {
@@ -1110,7 +1143,7 @@ function openStoryViewer(authorKey, storyId = null) {
         onblur: () => setPaused(false),
         oninput: () => {
           send.hidden = !input.value.trim();
-          like.hidden = !send.hidden;
+          like.hidden = !send.hidden || s.canLike === false;
         },
         onkeydown: async (e) => {
           if (e.key !== 'Enter' || !input.value.trim()) return;
@@ -1165,7 +1198,7 @@ function openStoryViewer(authorKey, storyId = null) {
           'div',
           { class: 'info-row' },
           avatar(null, 32, v.name, v.key),
-          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name)),
+          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, v.name), v.netLabel ? netBadge({ network: v.netLabel, netLabel: v.netLabel }) : null),
           v.liked ? h('span', { class: 'sv-liked', title: t('liked_status') }, icon('heart')) : null,
           h('span', { class: 'info-sub' }, fmtTime.format(v.at)),
         ),

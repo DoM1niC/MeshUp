@@ -59,6 +59,8 @@ import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
 import eu.threedns.meshup.ui.components.PresenceText
+import eu.threedns.meshup.networks.NetIds
+import eu.threedns.meshup.ui.stories.StoryLists
 import eu.threedns.meshup.ui.stories.StoryQuoteTarget
 import eu.threedns.meshup.ui.stories.StoryQuotes
 import eu.threedns.meshup.util.Strings
@@ -336,12 +338,15 @@ internal class DesktopApi(
         "storyViews" -> storyViews(storyOf(request).id)
         "storyLike" -> {
             val story = storyOf(request)
-            if (story.authorKey == stories.myKey) fail(R.string.desktop_error_not_allowed)
+            // Eigene nicht; Status aus anderen Netzen kennen keine Likes (P6).
+            if (story.authorKey == stories.myKey || story.network != null) fail(R.string.desktop_error_not_allowed)
             stories.setLiked(story.id, request.bool("liked") != false)
             obj()
         }
         "storyMute" -> {
-            settings.setStoryMuted(keyOf(request), request.bool("muted") != false)
+            // Auch Kontakte in anderen Netzen (x:-IDs, P6) – wie in der App rein lokal bzw. mit den eigenen Geräten abgeglichen.
+            val key = request.str("key")?.takeIf { KEY.matches(it) || NET_KEY.matches(it) } ?: fail(R.string.desktop_error_contact_missing)
+            settings.setStoryMuted(key, request.bool("muted") != false)
             obj()
         }
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal" ->
@@ -1574,37 +1579,57 @@ internal class DesktopApi(
         val views = stories.observeOwnViews().first().groupBy { it.storyId }
         val myLikes = stories.observeMyLikes().first()
         val muted = settings.settings.value.storyMuted
+        // Wie in der App: gespeicherte Kontakte und (P6) Kontakte in anderen Netzen über eine Bridge.
         val byAuthor = stories.observeAll().first()
-            .filter { it.expiresAt > now && (it.authorKey == myKey || it.authorKey in saved) }
+            .filter { it.expiresAt > now && (it.authorKey == myKey || StoryLists.visibleAuthor(it.authorKey, saved.keys)) }
             .groupBy { it.authorKey }
+        val ext = db.net().extContacts(byAuthor.keys.filter { NetIds.isExternal(it) }).associateBy { it.id }
+        val net = repo.networks
         val profile = settings.profile.value
         val authors = byAuthor.entries
             .sortedWith(compareByDescending<Map.Entry<String, List<StoryEntity>>> { it.key == myKey }.thenByDescending { e -> e.value.maxOf { it.createdAt } })
             .map { (key, list) ->
                 val mine = key == myKey
                 val c = saved[key]
+                val x = ext[key]
+                val network = list.firstNotNullOfOrNull { it.network }
                 obj(
                     "key" to key,
                     "mine" to mine,
-                    "name" to if (mine) profile.name else (c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.ifBlank { null } ?: ChatRepository.fallbackName(key)),
-                    "avatarId" to (if (mine) profile.avatarPath else c?.avatarPath)?.let(session::register),
+                    "name" to when {
+                        mine -> profile.name
+                        x != null || NetIds.isExternal(key) -> repo.displayName(key)
+                        else -> c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.ifBlank { null } ?: ChatRepository.fallbackName(key)
+                    },
+                    "avatarId" to (if (mine) profile.avatarPath else c?.avatarPath ?: x?.avatarPath)?.let(session::register),
+                    // Kontakt in einem anderen Netz (P6): Plakette „über …“ (ältere Computer überlesen es).
+                    "network" to network,
+                    "netLabel" to network?.let { net?.displayName(it) },
                     "unseen" to list.any { !it.viewed },
                     // Stummgeschaltet: am Computer wie am Handy eingeklappt ganz unten (ältere Computer überlesen es).
                     "muted" to (!mine && key in muted),
                     "stories" to JsonArray(
                         list.sortedBy { it.createdAt }.map { s ->
-                            if (!mine) return@map storyJson(s, liked = s.id in myLikes)
+                            if (!mine) return@map storyJson(s, liked = s.id in myLikes, netLabel = s.network?.let { net?.displayName(it) })
                             val seenBy = views[s.id].orEmpty()
                             storyJson(s, views = seenBy.size, likes = seenBy.count { it.liked })
                         },
                     ),
                 )
             }
-        return obj("authors" to JsonArray(authors))
+        // Eigene Status auch ins Netz einer Bridge (P6): Name des Netzes und ob der Schalter vorbelegt ist.
+        val target = net?.statusTargets?.value?.firstOrNull()
+        return obj(
+            "authors" to JsonArray(authors),
+            "netStatus" to target?.let { obj("label" to it.displayName, "default" to settings.settings.value.netStatusDefault) },
+        )
     }
 
-    /** Eigene Status mit Zahl der Aufrufe und Likes ([views], [likes]), fremde mit dem eigenen Like ([liked]). */
-    private fun storyJson(s: StoryEntity, views: Int? = null, likes: Int? = null, liked: Boolean = false): JsonObject = obj(
+    /**
+     * Eigene Status mit Zahl der Aufrufe und Likes ([views], [likes]), fremde mit dem eigenen Like ([liked]); Status aus einem
+     * anderen Netz (P6) mit [netLabel] und ohne Likes.
+     */
+    private fun storyJson(s: StoryEntity, views: Int? = null, likes: Int? = null, liked: Boolean = false, netLabel: String? = null): JsonObject = obj(
         "id" to s.id,
         "kind" to s.kind,
         "text" to s.text,
@@ -1622,7 +1647,12 @@ internal class DesktopApi(
         "likes" to likes,
         "liked" to liked,
         "hasMedia" to (s.mediaPath != null),
-        "video" to (s.fileId != null),
+        "video" to (s.kind == eu.threedns.meshup.data.db.StoryKind.VIDEO && s.fileId != null),
+        "network" to s.network,
+        "netLabel" to netLabel,
+        "canLike" to (s.network == null),
+        // Eigener Status, der auch ins Netz einer Bridge ging (P6).
+        "alsoNet" to (s.netChatId != null),
     )
 
     private suspend fun storyOf(request: JsonObject): StoryEntity =
@@ -1630,21 +1660,37 @@ internal class DesktopApi(
 
     private suspend fun storyViews(storyId: String): JsonObject {
         val views = stories.observeOwnViews().first().filter { it.storyId == storyId }.sortedByDescending { it.viewedAt }
-        return obj("views" to JsonArray(views.map { v -> obj("key" to v.viewerKey, "name" to repo.displayName(v.viewerKey), "at" to v.viewedAt, "liked" to v.liked) }))
+        // Betrachter aus dem Netz einer Bridge (P6) mit der Plakette „über …“, gemischt mit den MeshUp-Kontakten.
+        val ext = db.net().extContacts(views.map { it.viewerKey }.filter { NetIds.isExternal(it) }).associateBy { it.id }
+        return obj(
+            "views" to JsonArray(
+                views.map { v ->
+                    obj(
+                        "key" to v.viewerKey,
+                        "name" to repo.displayName(v.viewerKey),
+                        "at" to v.viewedAt,
+                        "liked" to v.liked,
+                        "netLabel" to ext[v.viewerKey]?.let { repo.networks?.displayName(it.network) },
+                    )
+                },
+            ),
+        )
     }
 
     /** Textstatus oder Foto vom Computer (Foto ohne Editor, mit Bildunterschrift). */
     private suspend fun storyPost(request: JsonObject): JsonObject {
         val uploadId = request.str("upload")
+        // Auch als Status im Netz einer Bridge (P6, Schalter am Computer) – nur, wenn es ein Ziel gibt.
+        val alsoNet = request.bool("alsoNet") == true && repo.networks?.statusTargets?.value?.isNotEmpty() == true
         val id = if (uploadId == null) {
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
             val background = request.str("background")?.removePrefix("#")?.toLongOrNull(16)?.let { (it or 0xFF000000).toInt() } ?: 0
-            stories.postText(text, background, request.int("font") ?: 0)
+            stories.postText(text, background, request.int("font") ?: 0, alsoNet = alsoNet)
         } else {
             val file = uploadedFile(uploadIdOf(request), request.long("size"))
             try {
                 val bitmap = withContext(Dispatchers.IO) { decodeScaled(file) } ?: fail(R.string.desktop_error_image)
-                stories.postImage(bitmap, request.str("caption"))
+                stories.postImage(bitmap, request.str("caption"), alsoNet = alsoNet)
             } finally {
                 file.parentFile?.deleteRecursively()
             }
@@ -1693,6 +1739,8 @@ internal class DesktopApi(
         private const val MAX_HITS = 200
         private const val STORY_MAX_SIDE = 2048
         private val KEY = Regex("^[0-9a-f]{64}$")
+        /** Kontakt in einem anderen Netz (NetIds.ghost) – für „storyMute“ (P6). */
+        private val NET_KEY = Regex("^x:[0-9a-f]{8}:[a-z0-9]{1,32}:[A-Za-z0-9._=\\-]{1,96}$")
         private val UPLOAD_ID = Regex("^[0-9A-Za-z-]{8,64}$")
 
         /**

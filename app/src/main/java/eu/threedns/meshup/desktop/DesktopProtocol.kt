@@ -29,13 +29,17 @@ import kotlinx.serialization.json.JsonObject
  *     und anzeigen bzw. abspielen („media“, „fileInfo“, „fileChunk“, „download“) wie in anderen Chats – das Handy lädt sie
  *     über die Bridge; `chatInfo` der Netz-Chats zusätzlich mit `avatarId`, `about`, `aboutAt`, `business`, `lastSeen`
  *     (nur, was das Netz liefert) und `phones` (lesbar formatiert).
+ * 12. Status über eine Bridge (P6): In „stories“ auch Kontakte in anderen Netzen (`network`, `netLabel` am Verfasser und am
+ *     Status, `canLike: false`), eigene Status mit `alsoNet` (auch dorthin gesendet), dazu `netStatus` = `{label, default}`,
+ *     wenn eigene Status auch ins Netz können; „storyPost“ nimmt `alsoNet`, „storyMute“ auch x:-IDs, „storyViews“ nennt
+ *     Betrachter aus dem Netz mit `netLabel`. „storyReply“ antwortet bei Status aus dem Netz im Einzelchat dort.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 11
+    const val API_LEVEL = 12
     const val VERSION = 1
     const val CALLS = 1
 

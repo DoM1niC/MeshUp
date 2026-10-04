@@ -41,7 +41,9 @@ test('Nötige Stufe je Anfrage und Funktion', () => {
   assert.ok(C.supports(10, 'networks'));
   assert.ok(!C.supports(10, 'netMedia'), 'Medien in Netz-Chats erst ab Stufe 11');
   assert.ok(C.supports(11, 'netMedia'));
-  assert.equal(C.API_LEVEL, 11, 'Stufe 11: Medien in Netz-Chats');
+  assert.ok(!C.supports(11, 'netStatus'), 'Status über die Bridge erst ab Stufe 12');
+  assert.ok(C.supports(12, 'netStatus'));
+  assert.equal(C.API_LEVEL, 12, 'Stufe 12: Status über eine Bridge');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
