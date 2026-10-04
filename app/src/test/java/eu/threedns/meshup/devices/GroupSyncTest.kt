@@ -191,6 +191,10 @@ class GroupSyncTest {
         // Über die Brücke heißt: Das Hauptgerät hat die Anfrage selbst – es entscheidet.
         assertEquals(GroupSync.JoinAction.PRIMARY_DECIDES, GroupSync.joinAction(primary = false, bridged = true))
         assertEquals(GroupSync.JoinAction.AFTER_DELAY, GroupSync.joinAction(primary = false, bridged = false))
+        // Das Hauptgerät war aus und bekommt die Anfrage verspätet: Ein Zweitgerät hat womöglich schon entschieden – kurz warten.
+        assertEquals(GroupSync.JoinAction.LATE, GroupSync.joinAction(primary = true, bridged = false, ageMs = 60_000, otherDevices = true))
+        assertEquals(GroupSync.JoinAction.NOW, GroupSync.joinAction(primary = true, bridged = false, ageMs = 5_000, otherDevices = true))
+        assertEquals(GroupSync.JoinAction.NOW, GroupSync.joinAction(primary = true, bridged = false, ageMs = 60_000, otherDevices = false))
         val now = 10_000_000L
         assertTrue(GroupSync.alreadyDecided(isMember = true, rejectedAt = null, now = now))
         assertTrue(GroupSync.alreadyDecided(isMember = false, rejectedAt = now - 60_000, now = now))

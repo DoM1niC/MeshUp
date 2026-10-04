@@ -218,6 +218,12 @@ object GroupSync {
         NOW,
 
         /**
+         * Hauptgerät, aber die Anfrage ist älter als die Wartezeit eines Zweitgeräts (das Hauptgerät war aus): Ein Zweitgerät
+         * hat womöglich schon entschieden, sein Abgleich ist gleich da – kurz warten ([PRIMARY_LATE_DELAY_MS]), dann selbst.
+         */
+        LATE,
+
+        /**
          * Zweitgerät, direkt angekommen (der Anfragende kennt die Geräteliste): kurz warten, ob das Hauptgerät schon
          * entschieden hat (sein Abgleich ist dann da), sonst selbst entscheiden – etwa wenn das Hauptgerät aus ist.
          */
@@ -227,7 +233,12 @@ object GroupSync {
         PRIMARY_DECIDES,
     }
 
-    fun joinAction(primary: Boolean, bridged: Boolean): JoinAction = when {
+    /**
+     * [ageMs] = wie alt die Anfrage ist (aus dem Umschlag, 0 = unbekannt), [otherDevices] = es gibt weitere eigene Geräte, die
+     * sie ebenfalls bekommen haben können.
+     */
+    fun joinAction(primary: Boolean, bridged: Boolean, ageMs: Long = 0, otherDevices: Boolean = false): JoinAction = when {
+        primary && otherDevices && ageMs > SECONDARY_JOIN_DELAY_MS -> JoinAction.LATE
         primary -> JoinAction.NOW
         bridged -> JoinAction.PRIMARY_DECIDES
         else -> JoinAction.AFTER_DELAY
@@ -235,6 +246,9 @@ object GroupSync {
 
     /** So lange wartet ein Zweitgerät auf die Entscheidung des Hauptgeräts. */
     const val SECONDARY_JOIN_DELAY_MS = 20_000L
+
+    /** So lange wartet das Hauptgerät bei einer verspätet angekommenen Anfrage auf den Abgleich der anderen Geräte. */
+    const val PRIMARY_LATE_DELAY_MS = 15_000L
 
     /** Abgelehnt gilt so lange als entschieden (dann darf eine neue Anfrage wieder eine Absage bekommen). */
     const val REJECTION_WINDOW_MS = 3600_000L

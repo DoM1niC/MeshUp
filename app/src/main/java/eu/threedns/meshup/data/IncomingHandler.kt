@@ -437,7 +437,7 @@ class IncomingHandler(
             is Payload.AddLinkPreview -> onAddLinkPreview(senderKey, content)
             // Beitrittsanfragen erscheinen auf allen eigenen Geräten (Phase 7), entschieden werden sie genau einmal
             // (devices.GroupSync.joinAction); den neuen Gruppenstand bekommen die anderen eigenen Geräte im Abgleich.
-            is Payload.JoinRequest -> onJoinRequest(senderKey, content, recipientKey, bridged, features)
+            is Payload.JoinRequest -> onJoinRequest(senderKey, content, recipientKey, bridged, features, arrival)
             is Payload.JoinRejected -> onJoinRejected(senderKey, content, recipientKey)
             is Payload.LocationUpdate -> onLocationUpdate(senderKey, content, recipientKey)
             is Payload.ChatTimer -> onChatTimer(senderKey, content, recipientKey)
@@ -1217,32 +1217,45 @@ class IncomingHandler(
      * stimmt und die Person ist nicht gesperrt → aufnehmen und neuen Stand verteilen.
      *
      * Mehrgeräte Phase 7: Die Anfrage erscheint auf allen eigenen Geräten (mit der Geräteliste je Gerät, sonst über die Brücke
-     * des Hauptgeräts) und wird genau einmal entschieden (devices.GroupSync.joinAction): Das Hauptgerät gleich; ein
-     * Zweitgerät, das sie direkt bekam, nach einer kurzen Wartezeit – hat das Hauptgerät inzwischen entschieden (sein Abgleich
-     * ist da), bleibt es dabei; was über die Brücke kam, entscheidet das Hauptgerät. Entschieden ist entschieden: Wer schon
+     * des Hauptgeräts) und wird genau einmal entschieden (devices.GroupSync.joinAction): Das Hauptgerät gleich (kam sie
+     * verspätet, weil es aus war, nach einer kurzen Wartezeit); ein Zweitgerät, das sie direkt bekam, nach einer kurzen
+     * Wartezeit – hat ein anderes Gerät inzwischen entschieden (sein Abgleich ist da), bleibt es dabei; was über die Brücke
+     * kam, entscheidet das Hauptgerät. Entschieden ist entschieden: Wer schon
      * Mitglied ist, wird nicht noch einmal aufgenommen, eine Absage geht höchstens einmal je Stunde raus – auch über die
      * eigenen Geräte hinweg. [features] = was der Umschlag über den Anfragenden verrät (für die Zustellung danach).
      */
-    private suspend fun onJoinRequest(senderKey: String, r: Payload.JoinRequest, self: String, bridged: Boolean = false, features: Int = 0) {
+    private suspend fun onJoinRequest(
+        senderKey: String,
+        r: Payload.JoinRequest,
+        self: String,
+        bridged: Boolean = false,
+        features: Int = 0,
+        arrival: EnvelopeArrival? = null,
+    ) {
         if (!GroupInvite.isValidGroupId(r.groupId)) return
         val conv = groupFor(r.groupId, self) ?: return
         if (!conv.active || !repo.isAdmin(conv.id)) return
         if (self == myKey) {
-            when (GroupSync.joinAction(local.isPrimary, bridged)) {
+            // Alter der Anfrage aus dem Umschlag (Beitrittsanfragen leben wie jeder Umschlag 14 Tage).
+            val age = arrival?.expiresAt?.takeIf { it > 0 }?.let { System.currentTimeMillis() - (it - eu.threedns.meshup.mesh.MeshEngine.ENVELOPE_TTL_MS) } ?: 0
+            val wait = when (GroupSync.joinAction(local.isPrimary, bridged, age, devices.otherOwnDevices().isNotEmpty())) {
                 GroupSync.JoinAction.PRIMARY_DECIDES -> {
                     Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} über die Brücke – entscheidet das Hauptgerät")
                     return
                 }
-                GroupSync.JoinAction.AFTER_DELAY -> scope?.let { s ->
-                    Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} – wartet kurz auf die Entscheidung des Hauptgeräts")
-                    s.launch {
-                        kotlinx.coroutines.delay(GroupSync.SECONDARY_JOIN_DELAY_MS)
-                        runCatching { decideJoin(senderKey, r, self, features, afterWait = true) }
-                            .onFailure { Log.w(TAG, "Beitrittsanfrage von ${senderKey.take(8)} nicht entschieden", it) }
-                    }
-                    return
+                GroupSync.JoinAction.AFTER_DELAY -> GroupSync.SECONDARY_JOIN_DELAY_MS
+                GroupSync.JoinAction.LATE -> GroupSync.PRIMARY_LATE_DELAY_MS
+                GroupSync.JoinAction.NOW -> 0
+            }
+            val s = scope
+            if (wait > 0 && s != null) {
+                Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} – wartet ${wait / 1000} s, ob ein anderes eigenes Gerät schon entschieden hat")
+                s.launch {
+                    kotlinx.coroutines.delay(wait)
+                    runCatching { decideJoin(senderKey, r, self, features, afterWait = true) }
+                        .onFailure { Log.w(TAG, "Beitrittsanfrage von ${senderKey.take(8)} nicht entschieden", it) }
                 }
-                GroupSync.JoinAction.NOW -> Unit
+                return
             }
         }
         decideJoin(senderKey, r, self, features, afterWait = false)
