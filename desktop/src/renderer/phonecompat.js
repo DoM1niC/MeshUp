@@ -27,6 +27,8 @@
  *  12  Status über eine Bridge: in „stories“ auch Kontakte in anderen Netzen (network, netLabel, canLike: false), eigene mit
  *      alsoNet, dazu netStatus {label, default}; „storyPost“ mit alsoNet („Auch als WhatsApp-Status“), „storyMute“ auch für
  *      Kontakte in anderen Netzen, „storyViews“ mit netLabel
+ *      Standort, Umfragen und Karten in Netz-Chats: Umfragen erstellen (ohne Laufzeit) und abstimmen, location mit
+ *      inNetwork (Beginn eines Live-Standorts, den nur die App des Netzes weiterführt), Name und Anschrift im Text
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -81,6 +83,7 @@
     networks: 10,
     netMedia: 11,
     netStatus: 12,
+    netPolls: 12,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

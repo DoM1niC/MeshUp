@@ -706,10 +706,12 @@ function pollDialog() {
   custom.oninput = () => {
     endError.hidden = true;
   };
-  const endsRow = canUse('pollEnd') ? [h('label', { class: 'poll-ends' }, h('span', {}, t('poll_ends')), ends), custom, endError] : [];
+  // Netz-Chats (Stufe 12): ohne Laufzeit – WhatsApp kennt weder Laufzeit noch Beenden.
+  const withEnd = canUse('pollEnd') && !currentChat()?.network;
+  const endsRow = withEnd ? [h('label', { class: 'poll-ends' }, h('span', {}, t('poll_ends')), ends), custom, endError] : [];
   /** Ende in ms nach der Uhr des Computers; null = ohne, NaN = eigener Zeitpunkt ungültig oder vorbei. */
   const endsAt = () => {
-    if (!canUse('pollEnd') || ends.value === 'never') return null;
+    if (!withEnd || ends.value === 'never') return null;
     const now = Date.now();
     if (ends.value === 'custom') {
       const at = new Date(custom.value).getTime();

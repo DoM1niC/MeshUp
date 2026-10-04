@@ -160,6 +160,8 @@
     open_on_phone: 'open on your phone',
     location: 'Location',
     live_location_until: 'Live location until {time}',
+    live_location_in_network: 'Live location (in {name})',
+    live_location_in_network_hint: 'This is where it started – only {name} on the phone shows where it is now.',
     // Bitte um den Live-Standort (Handy ab Funktionsstufe 7)
     locreq_request: 'Request live location',
     locreq_title_out: 'You asked for the live location',
@@ -800,6 +802,8 @@
     open_on_phone: 'auf dem Handy öffnen',
     location: 'Standort',
     live_location_until: 'Live-Standort bis {time}',
+    live_location_in_network: 'Live-Standort (in {name})',
+    live_location_in_network_hint: 'Hier steht der Startpunkt – wo er jetzt ist, zeigt nur {name} auf dem Handy.',
     // Bitte um den Live-Standort (Handy ab Funktionsstufe 7)
     locreq_request: 'Live-Standort anfragen',
     locreq_title_out: 'Du hast um den Live-Standort gebeten',
