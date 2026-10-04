@@ -1,0 +1,738 @@
+'use strict';
+
+/**
+ * MeshUp im Browser: dieselbe Oberfläche wie am Computer (src/renderer), aber statt Preload und Hauptprozess
+ * steht hier window.meshup – mit denselben Funktionen wie src/preload.js. Das Handy verbindet sich nicht im
+ * lokalen Netz, sondern durch einen Tunnel über den Mesh-Node (WebSocket, shared/relay.js); darin läuft das
+ * unveränderte MSHD-Protokoll Ende-zu-Ende verschlüsselt (shared/link.js). Der Node sieht nur Chiffretext.
+ *
+ * Unterschiede zum Computer: kein Infobereich, keine Updates (der Code kommt jedes Mal frisch von der Seite),
+ * kein Autostart; Dateien gehen über Auswahl bzw. Ziehen & Ablegen und landen als Download; geladene Medien
+ * bleiben nur im Speicher; Benachrichtigungen über die Notification API nach Erlaubnis; geweckt wird das Handy
+ * über den Mesh-Node (relay/src/wake.js). Anrufe laufen mit demselben Code wie am Computer, wo der Browser die
+ * nötigen Schnittstellen hat (AudioWorklet, WebCodecs, MediaStreamTrackProcessor – Chrome, Edge, Brave …);
+ * sonst sind die Knöpfe gesperrt und sagen warum.
+ */
+const QRCode = require('qrcode');
+const bytes = require('../shared/bytes');
+const { LinkEndpoint } = require('../shared/link');
+const { RelayLink } = require('../shared/relay');
+const { WebSocketSocket, hostOf } = require('../shared/wssocket');
+const { PhoneWaker, validEndpoint } = require('../shared/wake');
+const { TEXTS } = require('../shared/texts');
+const { mimeOf } = require('../shared/mime');
+const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
+const { WebStore } = require('./store');
+const files = require('./files');
+
+/** So lange heißt es nach dem Verlust „verbinde neu …“, danach wieder „Warte auf …“. */
+const RECONNECT_SHOWN_MS = 2 * 60 * 1000;
+/** So lange bleibt der Hinweis auf ein anderes Handy nach seinem letzten Versuch stehen. */
+const OTHER_PHONE_MS = 10 * 60 * 1000;
+/** Kam so lange nichts vom Handy, wird bei Nutzung (Fokus, Anfrage) kurz nachgefragt, ob es noch da ist. */
+const PROBE_AFTER_SILENCE_MS = 5000;
+/** Wartet mehr auf der Leitung zum Node, wird ein Videobild verworfen statt die Verzögerung zu vergrößern. */
+const VIDEO_BACKLOG = 512 * 1024;
+const MAX_FRAGMENTS = 64;
+const DRAFTS_KEY = 'meshup.drafts';
+const VIEWABLE = /^(image\/|video\/|audio\/|text\/plain|application\/pdf)/;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Gerätename für das Handy, z. B. „Browser (Firefox, Linux)“. */
+function browserName(nav = globalThis.navigator) {
+  const ua = String(nav?.userAgent || '');
+  const brands = (nav?.userAgentData?.brands || []).map((b) => b.brand);
+  let browser = 'Browser';
+  if (/Edg\//.test(ua) || brands.includes('Microsoft Edge')) browser = 'Edge';
+  else if (/OPR\//.test(ua) || brands.includes('Opera')) browser = 'Opera';
+  else if (brands.includes('Brave')) browser = 'Brave';
+  else if (/Firefox\//.test(ua)) browser = 'Firefox';
+  else if (/Electron\//.test(ua)) browser = 'Electron';
+  else if (/Chrome\//.test(ua) || brands.includes('Google Chrome') || brands.includes('Chromium')) browser = 'Chrome';
+  else if (/Safari\//.test(ua)) browser = 'Safari';
+  const platform = String(nav?.userAgentData?.platform || ua);
+  let os = '';
+  if (/Android/i.test(platform)) os = 'Android';
+  else if (/iPhone|iPad|iOS/i.test(platform)) os = 'iOS';
+  else if (/CrOS|Chrome OS/i.test(platform)) os = 'ChromeOS';
+  else if (/Win/i.test(platform)) os = 'Windows';
+  else if (/Mac/i.test(platform)) os = 'macOS';
+  else if (/Linux|X11/i.test(platform)) os = 'Linux';
+  return `Browser (${[browser === 'Browser' ? null : browser, os || null].filter(Boolean).join(', ') || '?'})`.slice(0, 64);
+}
+
+/** Hat dieser Browser, was der Anruf-Code braucht (src/renderer/callaudio.js, callvideo.js)? */
+function callsSupported(g = globalThis) {
+  return (
+    typeof g.AudioWorkletNode === 'function' &&
+    typeof g.VideoEncoder === 'function' &&
+    typeof g.VideoDecoder === 'function' &&
+    typeof g.MediaStreamTrackProcessor === 'function' &&
+    !!g.navigator?.mediaDevices?.getUserMedia
+  );
+}
+
+/** Entwürfe je Chat im localStorage – überstehen Neuladen und Schließen des Tabs (Map wie in app.js). */
+class DraftMap extends Map {
+  constructor() {
+    super();
+    try {
+      for (const [k, v] of JSON.parse(localStorage.getItem(DRAFTS_KEY) || '[]')) if (typeof v === 'string' && v) super.set(k, v);
+    } catch {
+      // kaputt oder gesperrt – dann ohne
+    }
+    this.timer = null;
+  }
+
+  set(k, v) {
+    if (v) super.set(k, v);
+    else super.delete(k);
+    this.save();
+    return this;
+  }
+
+  delete(k) {
+    const had = super.delete(k);
+    this.save();
+    return had;
+  }
+
+  save() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      try {
+        localStorage.setItem(DRAFTS_KEY, JSON.stringify([...this.entries()].slice(-200)));
+      } catch {
+        // voll oder gesperrt
+      }
+    }, 300);
+  }
+}
+
+/** Anrufe wie src/main/call.js (CallBridge): Ton und Bild zwischen Verbindung und Oberfläche, Klingeln, wach halten. */
+class WebCalls {
+  constructor(client) {
+    this.client = client;
+    this.current = null;
+    this.ringing = null;
+    this.note = null;
+    this.wakeLock = null;
+  }
+
+  onEvent(m) {
+    if (m.e === 'ca' || m.e === 'cv') {
+      if (typeof m.d === 'string') this.client.emit('callMedia', m.e === 'ca' ? 'a' : 'v', String(m.k || ''), new Uint8Array(bytes.fromBase64(m.d)));
+      return true;
+    }
+    if (m.e === 'call') this.onCall(m.call || null);
+    return false;
+  }
+
+  sendAudio(data) {
+    const session = this.client.endpoint?.session;
+    if (!session || !(data instanceof Uint8Array) || data.length < 5 || data.length > 1024) return;
+    session.trySend({ t: 'ca', d: bytes.base64(data) });
+  }
+
+  sendVideo(fragments) {
+    const session = this.client.endpoint?.session;
+    if (!session || !Array.isArray(fragments) || !fragments.length || fragments.length > MAX_FRAGMENTS) return;
+    if (!fragments.every((f) => f instanceof Uint8Array)) return;
+    if (session.backlog > VIDEO_BACKLOG) {
+      this.client.emit('event', { t: 'event', e: 'callVideoDrop' });
+      return;
+    }
+    session.trySend({ t: 'cv', f: fragments.map((f) => bytes.base64(f)) });
+  }
+
+  reset() {
+    this.onCall(null);
+  }
+
+  snapshot() {
+    if (!this.current) return null;
+    const { call, at } = this.current;
+    return call.elapsed == null ? call : { ...call, elapsed: call.elapsed + (Date.now() - at) };
+  }
+
+  onCall(call) {
+    const active = !!call && call.phase !== 'ended';
+    this.current = active ? { call, at: Date.now() } : null;
+    this.client.updateActivity();
+    this.keepAwake(active && call.here && call.video);
+    const ringing = active && call.phase === 'incoming' ? call.id : null;
+    if (ringing && ringing !== this.ringing) {
+      this.ringing = ringing;
+      this.attention(call);
+    } else if (!ringing && this.ringing) {
+      this.ringing = null;
+      this.note?.close();
+      this.note = null;
+    }
+  }
+
+  /** Videoanruf hier: Bildschirm nicht abdunkeln (Screen Wake Lock, wo vorhanden). */
+  keepAwake(on) {
+    if (!on) {
+      this.wakeLock?.release().catch(() => {});
+      this.wakeLock = null;
+      return;
+    }
+    if (this.wakeLock || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+    navigator.wakeLock
+      .request('screen')
+      .then((lock) => {
+        this.wakeLock = lock;
+      })
+      .catch(() => {});
+  }
+
+  /** Es klingelt, die Seite ist nicht vorn: Benachrichtigung (geklingelt wird in der Oberfläche). */
+  attention(call) {
+    if (this.client.visible()) return;
+    const texts = this.client.texts;
+    let body = call.video ? texts.CALL_VIDEO : texts.CALL_VOICE;
+    if (call.group && call.caller) body = (call.video ? texts.CALL_GROUP_VIDEO_FROM : texts.CALL_GROUP_FROM).replace('{name}', call.caller);
+    else if (call.group) body = call.video ? texts.CALL_GROUP_VIDEO : texts.CALL_GROUP;
+    this.client.showNotification({ title: String(call.name || 'MeshUp'), body, avatarId: call.avatar || null, tag: `call-${call.id}`, urgent: true }).then((note) => {
+      if (this.ringing === call.id) this.note = note;
+      else note?.close();
+    });
+  }
+}
+
+class WebClient {
+  /**
+   * @param {{relayUrl: string, version?: string}} config relayUrl: WebSocket des Mesh-Nodes (Standard
+   *   wss://mesh-node1.3xd.eu/ws); version: Stand dieses Builds.
+   */
+  constructor({ relayUrl, version = 'dev' }) {
+    this.relayUrl = relayUrl;
+    this.relayLabel = hostOf(relayUrl);
+    this.version = version;
+    this.listeners = new Map();
+    this.texts = /^de(-|$)/i.test(String(navigator.language || '')) ? TEXTS.de : TEXTS.en;
+    this.store = null;
+    this.endpoint = null;
+    this.link = null;
+    this.linkState = { state: 'waiting', since: Date.now() };
+    this.otherPhone = null;
+    this.waker = new PhoneWaker({ send: (url) => this.wakeViaNode(url) });
+    this.wakeTimer = null;
+    this.local = new files.LocalFiles();
+    this.cache = new files.MediaCache();
+    this.downloads = new files.Downloads(this.cache, (data) => this.emit('transfer', data));
+    this.calls = new WebCalls(this);
+    this.callsSupported = callsSupported();
+    this.icons = new Map();
+    this.sosKnown = new Set();
+    this.qrCache = { uri: null, svg: null };
+    this.drafts = new DraftMap();
+    this.stopped = false;
+    this.ready = new Promise((resolve, reject) => {
+      this.resolveReady = resolve;
+      this.rejectReady = reject;
+    });
+    this.ready.catch(() => {});
+    this.api = this.createApi();
+  }
+
+  on(name, fn) {
+    if (!this.listeners.has(name)) this.listeners.set(name, new Set());
+    this.listeners.get(name).add(fn);
+    return () => this.listeners.get(name)?.delete(fn);
+  }
+
+  emit(name, ...args) {
+    for (const fn of this.listeners.get(name) || []) {
+      try {
+        fn(...args);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  }
+
+  errorMessage(e) {
+    return (e?.code && Object.hasOwn(this.texts, e.code) && this.texts[e.code]) || e?.message || String(e);
+  }
+
+  visible() {
+    return document.visibilityState === 'visible' && document.hasFocus();
+  }
+
+  // ---------------------------------------------------------------- Start
+
+  /** Nach dem Erhalt der Tab-Sperre: Speicher, Schlüssel, Node. */
+  async start() {
+    try {
+      this.store = await WebStore.open();
+      const identity = await this.store.identity();
+      this.endpoint = new LinkEndpoint({
+        identity,
+        store: this.store,
+        name: browserName(),
+        appVersion: this.version,
+        kind: 'browser',
+        relay: this.relayLabel,
+        canWake: (push) => this.hostAllowed(push),
+      });
+      this.link = new RelayLink({
+        dial: () => WebSocketSocket.connect(this.relayUrl),
+        identity,
+        onTunnel: (socket) =>
+          this.endpoint.accept(socket).catch((e) => {
+            socket.destroy();
+            this.onRejected(e);
+          }),
+      });
+      this.wire();
+      this.endpoint.rotateSecret();
+      if (this.store.phone) this.link.watch([this.store.phone.key]);
+      this.link.start();
+      this.resolveReady();
+    } catch (e) {
+      this.rejectReady(e);
+      throw e;
+    }
+  }
+
+  wire() {
+    const { endpoint, link } = this;
+    endpoint.on('pairing', () => this.pushState());
+    endpoint.on('paired', (session) => {
+      link.watch([session.phoneKey]);
+    });
+    endpoint.on('session', (session) => {
+      this.linkState = { state: 'connected', since: Date.now() };
+      this.icons.clear();
+      if (this.otherPhone?.key === session.phoneKey) this.otherPhone = null;
+      console.log(`Verbunden mit ${session.phoneName || 'Handy'} über ${this.relayLabel} (Stufe ${session.api ?? 'unbekannt'}${session.appVersion ? `, ${session.appVersion}` : ''})`);
+      this.waker.reset();
+      clearTimeout(this.wakeTimer);
+      session.on('event', (m) => {
+        if (this.calls.onEvent(m)) return;
+        this.onSos(m);
+        this.emit('event', m);
+      });
+      session.on('api', () => this.pushState());
+      this.updateActivity();
+      if (session.api == null) session.detectApi();
+      this.pushState();
+    });
+    endpoint.on('closed', (session, error) => {
+      if (!endpoint.session) {
+        this.calls.reset();
+        this.linkState = { state: error?.code === 'SILENT' ? 'sleeping' : 'lost', since: Date.now() };
+        console.log(`Verbindung zu ${session.phoneName || 'Handy'} getrennt: ${error?.message || 'vom Handy beendet'}`);
+        this.wakeSoon(10000);
+        setTimeout(() => this.pushState(), RECONNECT_SHOWN_MS + 1000);
+      }
+      this.pushState();
+    });
+    endpoint.on('push', () => this.pushState());
+    endpoint.on('unlinked', (session) => {
+      console.log(`${session.phoneName || 'Das Handy'} hat diesen Browser abgemeldet`);
+      link.watch([]);
+      this.pushState();
+    });
+    link.on('state', () => {
+      this.pushState();
+      // Wieder am Node: Schläft das Handy, gleich wecken.
+      if (link.state === 'online' && this.store.phone && !endpoint.session) this.wakeSoon(4000);
+    });
+    link.on('presence', (key, online) => {
+      if (key !== this.store.phone?.key) return;
+      if (!online && !endpoint.session) this.wakeSoon(8000);
+      this.pushState();
+    });
+    window.addEventListener('focus', () => {
+      this.emit('focus', true);
+      this.onUserActive();
+    });
+    window.addEventListener('blur', () => {
+      this.emit('focus', false);
+      this.updateActivity();
+    });
+    document.addEventListener('visibilitychange', () => {
+      this.updateActivity();
+      if (document.visibilityState === 'visible') {
+        link.kick();
+        this.onUserActive();
+      }
+    });
+    window.addEventListener('online', () => link.kick());
+    // Weiter wecken, solange die Seite offen und sichtbar und das Handy weg ist (wake.js verteilt die Versuche).
+    setInterval(() => {
+      if (!endpoint.session && document.visibilityState === 'visible') this.wakePhone();
+    }, 60000);
+    if (this.store.phone) this.wakeSoon(8000);
+  }
+
+  /** Ein anderer Tab übernimmt bzw. Abmelden: Verbindungen zu, nichts mehr anzeigen. */
+  shutdown() {
+    this.stopped = true;
+    clearTimeout(this.wakeTimer);
+    this.link?.stop();
+    this.endpoint?.stop();
+    this.calls.reset();
+    this.store?.close();
+  }
+
+  // ---------------------------------------------------------------- Zustand
+
+  linkInfo() {
+    const session = this.endpoint.session;
+    if (!session && this.link.state !== 'online') return { state: 'node', since: this.link.since, wake: this.waker.last };
+    const st = this.linkState;
+    const shown = st.state !== 'connected' && st.state !== 'waiting' && Date.now() - st.since > RECONNECT_SHOWN_MS ? 'waiting' : st.state;
+    return { state: shown, since: st.since, wake: this.waker.last };
+  }
+
+  recentOtherPhone() {
+    const o = this.otherPhone;
+    if (!o || Date.now() - o.at > OTHER_PHONE_MS || o.key === this.store.phone?.key) return null;
+    return { name: o.name, at: o.at };
+  }
+
+  async qrSvg(uri) {
+    if (this.qrCache.uri !== uri) {
+      const svg = await QRCode.toString(uri, { type: 'svg', margin: 1, errorCorrectionLevel: 'Q', color: { dark: '#111b21', light: '#ffffff' } });
+      this.qrCache = { uri, svg: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` };
+    }
+    return this.qrCache.svg;
+  }
+
+  /** Darf der Mesh-Node an diese Push-Adresse wecken (relay/src/wake.js: --wake-hosts, --fcm-hosts)? */
+  hostAllowed(push) {
+    try {
+      const u = new URL(push);
+      const host = u.port ? `${u.hostname}:${u.port}` : u.hostname;
+      return this.link.wakeHosts.includes(host.toLowerCase());
+    } catch {
+      return false;
+    }
+  }
+
+  canWakePhone() {
+    const push = this.store.phone?.push;
+    return !!validEndpoint(push) && this.hostAllowed(push);
+  }
+
+  async state() {
+    const { endpoint, store, link } = this;
+    const session = endpoint.session;
+    const pairing = endpoint.pairing();
+    return {
+      web: true,
+      name: endpoint.name,
+      paired: !!store.phone,
+      phone: store.phone,
+      connected: !!session,
+      link: this.linkInfo(),
+      calls: session && this.callsSupported ? session.calls : 0,
+      call: session ? this.calls.snapshot() : null,
+      phoneApi: session ? session.api : null,
+      phoneVersion: session?.appVersion || store.phone?.appVersion || null,
+      outdated: !!session && isOutdated(session.api),
+      updateUrl: UPDATE_URL,
+      otherPhone: this.recentOtherPhone(),
+      canWake: this.canWakePhone(),
+      pairing: { ...pairing, qr: await this.qrSvg(pairing.uri) },
+      relay: { url: this.relayUrl, label: this.relayLabel, state: link.state, since: link.since, phoneOnline: !!store.phone && link.isOnline(store.phone.key) },
+      origin: location.origin,
+      unsupported: this.callsSupported ? [] : ['calls'],
+      version: this.version,
+    };
+  }
+
+  pushState() {
+    if (this.stopped || this.statePending) return;
+    this.statePending = true;
+    queueMicrotask(async () => {
+      this.statePending = false;
+      if (this.stopped) return;
+      try {
+        this.emit('state', await this.state());
+      } catch (e) {
+        console.error(e);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- Handy
+
+  phone() {
+    const session = this.endpoint?.session;
+    if (!session) throw Object.assign(new Error(this.texts.NOT_CONNECTED), { code: 'NOT_CONNECTED' });
+    return session;
+  }
+
+  updateActivity() {
+    const focused = document.visibilityState === 'visible' && document.hasFocus();
+    this.endpoint?.session?.setActive(focused || !!this.calls.current);
+  }
+
+  onUserActive() {
+    this.updateActivity();
+    const session = this.endpoint?.session;
+    if (session) {
+      if (session.silentFor() > PROBE_AFTER_SILENCE_MS) session.probe();
+    } else {
+      this.wakePhone({ user: true });
+    }
+  }
+
+  wakeSoon(delay, user = false) {
+    clearTimeout(this.wakeTimer);
+    this.wakeTimer = setTimeout(() => this.wakePhone({ user }), delay);
+  }
+
+  /** Weckt das Handy, wenn es weder verbunden noch am Node ist (es meldet sich dann von selbst). */
+  async wakePhone({ user = false } = {}) {
+    const push = this.store?.phone?.push;
+    if (this.stopped || !push || this.endpoint.session || this.link.state !== 'online' || this.link.isOnline(this.store.phone.key)) return;
+    if (!this.canWakePhone()) return;
+    const sent = await this.waker.wake(push, { user });
+    if (sent === null) return;
+    console.log(sent ? 'Weckruf ans Handy gesendet (über den Mesh-Node)' : 'Weckruf ans Handy fehlgeschlagen');
+    this.pushState();
+  }
+
+  async wakeViaNode(url) {
+    const r = await this.link.wake(url);
+    if (r.status === 'gone' && this.store.phone?.push === url) this.store.setPhone({ ...this.store.phone, push: null });
+    return r.status === 'sent' || r.status === 'pending';
+  }
+
+  onRejected(e) {
+    console.warn('Verbindung abgelehnt:', e.message, e.phone?.name ? `(${e.phone.name})` : '');
+    if (e.code !== 'REJECTED' || !e.phone || (e.reason !== 'unknown-phone' && e.reason !== 'not-paired')) return;
+    const fresh = !this.recentOtherPhone() || this.otherPhone?.key !== e.phone.key;
+    this.otherPhone = { key: e.phone.key, name: e.phone.name, at: Date.now() };
+    if (fresh) this.pushState();
+  }
+
+  // ---------------------------------------------------------------- Benachrichtigungen
+
+  /** Profilbild für Benachrichtigungen (data:-Adresse) – höchstens 1,5 s warten, sonst das Symbol von MeshUp. */
+  async iconFor(avatarId) {
+    if (typeof avatarId !== 'string' || !avatarId) return 'icon-192.png';
+    let pending = this.icons.get(avatarId);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const r = await this.endpoint.session?.request('avatar', { avatarId });
+          return r?.data ? `data:${r.mime || 'image/jpeg'};base64,${r.data}` : null;
+        } catch {
+          return null;
+        }
+      })();
+      this.icons.set(avatarId, pending);
+      if (this.icons.size > 64) this.icons.delete(this.icons.keys().next().value);
+      pending.then((icon) => {
+        if (!icon && this.icons.get(avatarId) === pending) this.icons.delete(avatarId);
+      });
+    }
+    const icon = await Promise.race([pending, sleep(1500).then(() => null)]);
+    return icon || 'icon-192.png';
+  }
+
+  /** Systembenachrichtigung (Notification API), wenn erlaubt; Klick holt die Seite nach vorn und öffnet den Chat. */
+  async showNotification({ title, body, avatarId = null, chat = null, silent = false, tag = null, urgent = false }) {
+    if (typeof Notification !== 'function' || Notification.permission !== 'granted') return null;
+    const icon = await this.iconFor(avatarId);
+    try {
+      const note = new Notification(String(title || 'MeshUp'), { body: String(body || ''), icon, silent, tag: tag || (chat ? `chat-${chat}` : undefined), requireInteraction: urgent });
+      note.onclick = () => {
+        window.focus();
+        note.close();
+        if (chat) this.emit('openChat', chat);
+      };
+      return note;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Neuer Notruf: dringende Benachrichtigung (angezeigt wird er in der Oberfläche, renderer/sos.js). */
+  onSos(m) {
+    if (!m || m.e !== 'sos' || !Array.isArray(m.alerts)) return;
+    for (const a of m.alerts) {
+      if (!a || typeof a.id !== 'string' || this.sosKnown.has(a.id)) continue;
+      this.sosKnown.add(a.id);
+      if (a.endedAt > 0) continue;
+      this.showNotification({ title: String(this.texts.SOS_TITLE).replace('{name}', a.name || '?'), body: a.text || this.texts.SOS_BODY, avatarId: a.avatarId || null, tag: `sos-${a.id}`, urgent: true });
+    }
+  }
+
+  // ---------------------------------------------------------------- Abmelden
+
+  /** „Abmelden“: dem Handy Bescheid geben, dann alles löschen, was dieser Browser gespeichert hat. */
+  async logout() {
+    const session = this.endpoint?.session;
+    this.endpoint?.unlink({ notify: true });
+    if (session) await Promise.race([new Promise((resolve) => session.once('close', resolve)), sleep(2500)]);
+    this.shutdown();
+    this.local.clear();
+    this.cache.clear();
+    await WebStore.wipe();
+    this.emit('logout');
+  }
+
+  // ---------------------------------------------------------------- window.meshup
+
+  createApi() {
+    const c = this;
+    const call = (fn) => async (...args) => {
+      await c.ready;
+      try {
+        return await fn(...args);
+      } catch (e) {
+        throw new Error(c.errorMessage(e));
+      }
+    };
+    const on = (name) => (cb) => c.on(name, cb);
+    const describeAll = (list) => Array.from(list || []).slice(0, 30).map((f) => c.local.describe(f));
+    const source = (it) => {
+      const file = it.token ? c.local.file(it.token) : null;
+      if (it.token && !file) throw Object.assign(new Error(c.texts.FILE_GONE), { code: 'FILE_GONE' });
+      return file ? { file, name: it.name } : { bytes: it.bytes, name: it.name };
+    };
+    const media = async (ref, name, wait) => c.downloads.get(c.phone(), ref, name, { wait });
+    return Object.freeze({
+      state: call(() => c.state()),
+      rpc: call(async (t, params) => {
+        const session = c.phone();
+        if (session.silentFor() > PROBE_AFTER_SILENCE_MS) session.probe();
+        return session.request(String(t), params || {});
+      }),
+      unlink: call(() => c.logout()),
+      refreshPairing: call(() => {
+        c.endpoint.rotateSecret();
+        return c.state();
+      }),
+      wakePhone: call(async () => {
+        c.waker.reset();
+        await c.wakePhone({ user: true });
+        return c.state();
+      }),
+      notify: (n) => {
+        if (!n) return;
+        c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, chat: n.chat ? String(n.chat) : null, silent: !!n.silent });
+      },
+      badge: (count) => {
+        const n = Math.max(0, Number(count) || 0);
+        document.title = n ? `(${n}) MeshUp` : 'MeshUp';
+        if (n) navigator.setAppBadge?.(n).catch(() => {});
+        else navigator.clearAppBadge?.().catch(() => {});
+      },
+      openExternal: (url) => {
+        try {
+          const u = new URL(String(url));
+          if (u.protocol === 'https:' || u.protocol === 'http:') window.open(u.toString(), '_blank', 'noopener,noreferrer');
+        } catch {
+          // keine gültige Adresse
+        }
+      },
+      onState: on('state'),
+      onEvent: on('event'),
+      onOpenChat: on('openChat'),
+      onFocus: on('focus'),
+
+      // Dateien: Im Browser gibt es keine Pfade. Abgelegte Dateien bekommen eine Kennung statt eines Pfads – so
+      // werden auch große Videos beim Senden stückweise gelesen statt ganz in den Speicher.
+      pathOf: (file) => (file instanceof Blob ? `web-file:${c.local.add(file)}` : ''),
+      registerPaths: async (paths) =>
+        (Array.isArray(paths) ? paths : [])
+          .map((p) => /^web-file:([0-9a-f]+)$/.exec(String(p))?.[1])
+          .map((token) => token && c.local.file(token))
+          .filter(Boolean)
+          .slice(0, 30)
+          .map((f) => c.local.describe(f)),
+      pickFiles: async (opts = {}) => describeAll(await files.pickFiles(opts)),
+      clipboardFiles: async () => {
+        try {
+          for (const item of (await navigator.clipboard?.read?.()) || []) {
+            const type = item.types.find((x) => x === 'image/png') || item.types.find((x) => /^image\//.test(x));
+            if (type) return { files: [], image: new Uint8Array(await (await item.getType(type)).arrayBuffer()) };
+          }
+        } catch {
+          // keine Erlaubnis – dann eben nichts
+        }
+        return { files: [], image: null };
+      },
+      copyImage: call(async (data) => {
+        const bitmap = await createImageBitmap(new Blob([data]));
+        const canvas = document.createElement('canvas');
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext('2d').drawImage(bitmap, 0, 0);
+        const png = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      }),
+      copyText: call((text) => navigator.clipboard.writeText(String(text ?? ''))),
+      sendMedia: call(async ({ chat, items, quality, replyTo }) => {
+        const session = c.phone();
+        const list = (Array.isArray(items) ? items : []).slice(0, 30);
+        const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
+        const uploaded = [];
+        let done = 0;
+        for (const it of list) {
+          const base = done;
+          const r = await files.upload(session, source(it), (sent) => c.emit('transfer', { chat, kind: 'upload', sent: base + sent, total }));
+          done += r.size;
+          uploaded.push({ upload: r.upload, size: r.size, name: it.name, mime: it.mime, as: it.as, caption: it.caption || null });
+        }
+        c.emit('transfer', { chat, kind: 'upload', done: true });
+        return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, items: uploaded });
+      }),
+      sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo }) => {
+        const session = c.phone();
+        const r = await files.upload(session, { bytes: data, name: 'voice.webm' });
+        return session.request('sendVoice', { chat, upload: r.upload, size: r.size, durationMs, waveform, replyTo: replyTo || null }, 60000);
+      }),
+      postStoryImage: call(async ({ token, bytes: data, name, caption }) => {
+        const session = c.phone();
+        const r = await files.upload(session, source({ token, bytes: data, name: name || 'status.png' }));
+        return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null }, 60000);
+      }),
+      mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
+      // Videos und Musik: Im Browser erst ganz geladen (Fortschritt über onTransfer), dann aus dem Speicher.
+      mediaStream: call(async (ref, name) => {
+        const cached = c.cache.get(ref, name);
+        const entry = cached || (await media(ref, name, true));
+        return { url: entry.url, size: entry.size, received: entry.size, complete: true };
+      }),
+      cancelMedia: call((ref, name) => c.downloads.cancel(ref, name)),
+      openFile: call(async (ref, name) => {
+        const entry = await media(ref, name, false);
+        if (VIEWABLE.test(entry.blob.type)) window.open(entry.url, '_blank');
+        else files.saveBlob(entry.blob, name);
+      }),
+      saveFile: call(async (ref, name) => files.saveBlob((await media(ref, name, false)).blob, name)),
+      saveBytes: call(async (data, name) => files.saveBlob(new Blob([data], { type: mimeOf(name) }), name)),
+      // Kontakt bzw. Termin (Karte): als .vcf/.ics herunterladen – das System öffnet sie mit der passenden App.
+      openBytes: call(async (data, name) => {
+        if (!/\.(vcf|ics)$/i.test(String(name || ''))) throw new Error('Nur .vcf und .ics');
+        const type = /\.ics$/i.test(name) ? 'text/calendar' : 'text/vcard';
+        files.saveBlob(new Blob([data], { type }), name);
+      }),
+      showFile: () => {},
+      onTransfer: on('transfer'),
+
+      // Anrufe: wie am Computer (renderer/call.js); Bildschirm teilen wählt der Browser selbst aus.
+      callAudio: (data) => c.calls.sendAudio(data),
+      callVideo: (fragments) => c.calls.sendVideo(fragments),
+      onCallMedia: on('callMedia'),
+      onScreenPick: () => () => {},
+      screenPicked: () => {},
+
+      // Nur im Browser: Entwürfe überstehen das Neuladen.
+      drafts: () => c.drafts,
+    });
+  }
+}
+
+module.exports = { WebClient, browserName, callsSupported, DraftMap };

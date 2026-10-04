@@ -1,0 +1,18 @@
+{
+  "name": "MeshUp",
+  "short_name": "MeshUp",
+  "description": "MeshUp im Browser – deine Chats vom Handy, Ende-zu-Ende verschlüsselt über den Mesh-Node",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b141a",
+  "theme_color": "#0078D4",
+  "categories": ["social", "communication"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

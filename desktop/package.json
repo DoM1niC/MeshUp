@@ -19,7 +19,9 @@
     "pretest": "install-electron",
     "test": "node --test",
     "serve": "node tools/serve.js",
-    "dist": "electron-builder"
+    "dist": "electron-builder",
+    "build:web": "node tools/build-web.js",
+    "web-e2e": "node tools/web-e2e.js"
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",

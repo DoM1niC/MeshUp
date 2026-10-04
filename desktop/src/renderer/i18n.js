@@ -30,6 +30,36 @@
     addresses_title: 'Addresses your phone can use to reach this computer',
     no_network: 'No network connection',
 
+    // MeshUp im Browser (src/web): Kopplung über den Mesh-Node, Abmelden, anderer Tab
+    web_pair_title: 'Use MeshUp in your browser',
+    web_pair_note:
+      'Your phone connects to this browser through the mesh node {node} – end-to-end encrypted, the node only ' +
+      'forwards encrypted data. Your chats stay on your phone.',
+    web_pair_requires: 'Needs the current MeshUp on your phone with “Mesh nodes” turned on. If your phone says “Invalid code”, please update MeshUp.',
+    web_origin_note: 'This page’s code is loaded from {origin}. Only use MeshUp in the browser on computers you trust, and log out on shared computers.',
+    web_relay_online: 'Ready via {node}',
+    web_relay_offline: 'Mesh node {node} not reachable – retrying …',
+    web_offline_hint: 'Open MeshUp on your phone. It connects through the mesh node – your phone needs internet and “Mesh nodes” turned on.',
+    web_node_title: 'Mesh node {node} not reachable – retrying …',
+    web_node_hint: 'Check this computer’s internet connection. Your phone connects as soon as the mesh node is reachable again.',
+    web_this_browser: 'This browser: {name}',
+    web_origin_short: 'MeshUp in the browser · code from {origin} · via {node}',
+    web_logout: 'Log out',
+    web_logout_title: 'Log out of MeshUp in this browser?',
+    web_logout_text:
+      'Your phone forgets this browser, and this browser deletes everything it stored: its key, settings, drafts ' +
+      'and downloaded files. Always log out on shared or public computers.',
+    web_logout_confirm: 'Log out',
+    web_unsupported: 'not available in this browser (works in Chrome, Edge or Brave)',
+    web_other_tab_title: 'MeshUp is open in another tab',
+    web_other_tab_text: 'MeshUp can be connected to your phone in only one tab at a time.',
+    web_use_here: 'Use here',
+    web_notify_text: 'Get notified about new messages?',
+    web_notify_on: 'Turn on',
+    web_notify_later: 'Later',
+    web_start_failed: 'MeshUp couldn’t start',
+    web_reload: 'Reload',
+
     // Seitenleiste und Menü
     chats: 'Chats',
     waiting_for: 'Waiting for {phone} …',
@@ -598,6 +628,36 @@
     new_code: 'Neuen Code erzeugen',
     addresses_title: 'Adressen, unter denen das Handy diesen Computer erreicht',
     no_network: 'Keine Netzwerkverbindung',
+
+    // MeshUp im Browser (src/web)
+    web_pair_title: 'MeshUp im Browser nutzen',
+    web_pair_note:
+      'Das Handy verbindet sich mit diesem Browser über den Mesh-Node {node} – Ende-zu-Ende-verschlüsselt, der Node ' +
+      'reicht nur verschlüsselte Daten weiter. Deine Chats bleiben auf dem Handy.',
+    web_pair_requires: 'Braucht das aktuelle MeshUp auf dem Handy mit eingeschalteten „Mesh-Nodes“. Meldet das Handy „Ungültiger Code“, bitte MeshUp aktualisieren.',
+    web_origin_note: 'Der Code dieser Seite wird von {origin} geladen. Nutze MeshUp im Browser nur auf Computern, denen du vertraust, und melde dich auf fremden Computern ab.',
+    web_relay_online: 'Bereit über {node}',
+    web_relay_offline: 'Mesh-Node {node} nicht erreichbar – neuer Versuch …',
+    web_offline_hint: 'Öffne MeshUp auf dem Handy. Es verbindet sich über den Mesh-Node – das Handy braucht Internet und eingeschaltete „Mesh-Nodes“.',
+    web_node_title: 'Mesh-Node {node} nicht erreichbar – neuer Versuch …',
+    web_node_hint: 'Prüfe die Internetverbindung dieses Computers. Das Handy verbindet sich, sobald der Mesh-Node wieder erreichbar ist.',
+    web_this_browser: 'Dieser Browser: {name}',
+    web_origin_short: 'MeshUp im Browser · Code von {origin} · über {node}',
+    web_logout: 'Abmelden',
+    web_logout_title: 'MeshUp in diesem Browser abmelden?',
+    web_logout_text:
+      'Das Handy vergisst diesen Browser, und der Browser löscht alles, was er gespeichert hat: Schlüssel, Einstellungen, ' +
+      'Entwürfe und geladene Dateien. Auf fremden oder geteilten Computern immer abmelden.',
+    web_logout_confirm: 'Abmelden',
+    web_unsupported: 'in diesem Browser nicht verfügbar (geht in Chrome, Edge oder Brave)',
+    web_other_tab_title: 'MeshUp ist in einem anderen Tab geöffnet',
+    web_other_tab_text: 'MeshUp kann nur in einem Tab gleichzeitig mit dem Handy verbunden sein.',
+    web_use_here: 'Hier verwenden',
+    web_notify_text: 'Bei neuen Nachrichten benachrichtigen?',
+    web_notify_on: 'Einschalten',
+    web_notify_later: 'Später',
+    web_start_failed: 'MeshUp konnte nicht starten',
+    web_reload: 'Neu laden',
 
     // Seitenleiste und Menü
     chats: 'Chats',

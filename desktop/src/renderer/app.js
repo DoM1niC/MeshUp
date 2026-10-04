@@ -130,7 +130,8 @@ const S = {
   hasMore: false,
   loadingMore: false,
   replyTo: null,
-  drafts: new Map(),
+  // Im Browser überstehen Entwürfe das Neuladen (src/web/api.js), am Computer bleiben sie im Speicher.
+  drafts: api.drafts?.() ?? new Map(),
   focused: document.hasFocus(),
   unreadSeen: null,
   avatars: new Map(),
@@ -338,10 +339,13 @@ function errorText(e) {
  * ja. Gesperrte Knöpfe sagen im Tooltip, dass die App auf dem Handy dafür zu alt ist.
  */
 function canUse(feature) {
+  // Im Browser kann der Browser selbst etwas nicht (etwa Anrufe ohne WebCodecs) – dann gesperrt wie bei alter App.
+  if (S.app?.unsupported?.includes(feature)) return false;
   return MeshPhoneCompat.supports(S.app?.phoneApi ?? null, feature);
 }
 
 function lockTitle(feature, title) {
+  if (S.app?.unsupported?.includes(feature)) return `${title} – ${t('web_unsupported')}`;
   return canUse(feature) ? title : `${title} – ${t('needs_update')}`;
 }
 
@@ -436,7 +440,7 @@ function renderPairing() {
           'div',
           {},
           h('div', { class: 'pair-brand' }, h('img', { src: LOGO, alt: '' }), 'MeshUp'),
-          h('h1', {}, t('pair_title')),
+          h('h1', {}, t(st.web ? 'web_pair_title' : 'pair_title')),
           h(
             'ol',
             {},
@@ -448,7 +452,7 @@ function renderPairing() {
             ),
             h('li', {}, h('span', {}, parts('pair_step_scan', { add: h('b', {}, t('link_device')) }))),
           ),
-          h('div', { class: 'pair-note' }, icon('lock'), h('span', {}, t('pair_note'))),
+          st.web ? webPairNotes(st) : h('div', { class: 'pair-note' }, icon('lock'), h('span', {}, t('pair_note'))),
         ),
         h(
           'div',
@@ -456,12 +460,32 @@ function renderPairing() {
           h('div', { class: 'qr' }, h('img', { src: st.pairing.qr, alt: t('qr_alt') }), h('img', { class: 'logo', src: LOGO, alt: '' })),
           h('div', { class: 'qr-meta' }, t('code_expires', { count: minutes })),
           h('button', { class: 'link-btn', onclick: () => api.refreshPairing().then(onState) }, t('new_code')),
-          h('div', { class: 'addresses', title: t('addresses_title') }, st.pairing.addresses.join(' · ') || t('no_network')),
+          st.web ? relayState(st) : h('div', { class: 'addresses', title: t('addresses_title') }, st.pairing.addresses.join(' · ') || t('no_network')),
           st.otherPhone ? h('div', { class: 'pair-other' }, icon('phone'), h('span', {}, t('pair_other_trying', { name: st.otherPhone.name || t('unknown_phone') }))) : null,
         ),
       ),
     ),
   );
+}
+
+/**
+ * MeshUp im Browser: Das Handy verbindet sich über den Mesh-Node statt im lokalen Netz; der Code kommt von der
+ * Seite (Hinweis für fremde Computer); das Handy braucht dafür eine aktuelle App.
+ */
+function webPairNotes(st) {
+  return h(
+    'div',
+    { class: 'pair-web' },
+    h('div', { class: 'pair-note' }, icon('lock'), h('span', {}, t('web_pair_note', { node: st.relay?.label || '' }))),
+    h('div', { class: 'pair-note' }, icon('phone'), h('span', {}, t('web_pair_requires'), ' ', h('button', { class: 'link-btn', onclick: () => api.openExternal(st.updateUrl) }, t('outdated_download')))),
+    h('div', { class: 'pair-note' }, icon('info'), h('span', {}, t('web_origin_note', { origin: st.origin || '' }))),
+  );
+}
+
+/** Unter dem QR-Code im Browser: über welchen Mesh-Node – und ob er gerade erreichbar ist. */
+function relayState(st) {
+  const online = st.relay?.state === 'online';
+  return h('div', { class: `relay-state${online ? '' : ' offline'}`, title: st.relay?.url || '' }, t(online ? 'web_relay_online' : 'web_relay_offline', { node: st.relay?.label || '' }));
 }
 
 // ------------------------------------------------------------------ Hauptansicht
@@ -537,8 +561,12 @@ function linkBanner(st) {
   const state = st.link?.state || 'waiting';
   const name = st.phone?.name;
   let title = t('waiting_for', { phone: name || t('your_phone') });
-  let hint = t('offline_hint');
-  if (state === 'sleeping') {
+  let hint = t(st.web ? 'web_offline_hint' : 'offline_hint');
+  if (state === 'node') {
+    // Nur im Browser: Der Mesh-Node selbst ist nicht erreichbar.
+    title = t('web_node_title', { node: st.relay?.label || '' });
+    hint = t('web_node_hint');
+  } else if (state === 'sleeping') {
     title = t('link_sleeping', { phone: name || t('your_phone_start') });
     hint = t('link_sleeping_hint');
   } else if (state === 'lost') {
@@ -638,7 +666,8 @@ function openMainMenu(anchor) {
       { class: 'menu-info' },
       h('div', {}, h('b', {}, phone?.name || t('phone')), ` · ${st.connected ? t('connected') : t('not_connected')}`),
       st.phoneVersion ? h('div', {}, t('phone_version', { version: st.phoneVersion })) : null,
-      h('div', {}, t('this_computer', { name: st.name })),
+      h('div', {}, t(st.web ? 'web_this_browser' : 'this_computer', { name: st.name })),
+      st.web ? h('div', { class: 'web-origin' }, t('web_origin_short', { origin: st.origin || '', node: st.relay?.label || '' })) : null,
     ),
     st.connected ? h('button', { disabled: !canUse('contacts'), title: canUse('contacts') ? null : t('needs_update'), onclick: () => showContacts() }, t('new_chat')) : null,
     st.connected ? h('button', { disabled: !canUse('groups'), title: canUse('groups') ? null : t('needs_update'), onclick: () => newGroup() }, t('new_group')) : null,
@@ -653,16 +682,17 @@ function openMainMenu(anchor) {
         class: 'danger',
         onclick: () => {
           closeFloating();
+          // Im Browser heißt es „Abmelden“ – und löscht alles, was dieser Browser gespeichert hat.
           dialog({
-            title: t('unlink_title'),
-            text: t('unlink_text'),
-            confirm: t('unlink_confirm'),
+            title: t(st.web ? 'web_logout_title' : 'unlink_title'),
+            text: t(st.web ? 'web_logout_text' : 'unlink_text'),
+            confirm: t(st.web ? 'web_logout_confirm' : 'unlink_confirm'),
             danger: true,
             onConfirm: () => api.unlink(),
           });
         },
       },
-      t('unlink'),
+      t(st.web ? 'web_logout' : 'unlink'),
     ),
   );
   placeNear(menu, anchor, false);

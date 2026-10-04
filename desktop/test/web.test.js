@@ -1,0 +1,96 @@
+'use strict';
+
+/* MeshUp im Browser (src/web): Gerätename, Anrufe nur mit passenden Schnittstellen, Entwürfe, der Web-Build. */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+function memoryStorage() {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+    clear: () => m.clear(),
+    get length() {
+      return m.size;
+    },
+  };
+}
+
+test('Gerätename fürs Handy: Browser und System', () => {
+  const { browserName } = require('../src/web/api');
+  const ua = (s) => ({ userAgent: s });
+  assert.equal(browserName(ua('Mozilla/5.0 (X11; Linux x86_64; rv:143.0) Gecko/20100101 Firefox/143.0')), 'Browser (Firefox, Linux)');
+  assert.equal(browserName(ua('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36')), 'Browser (Chrome, Windows)');
+  assert.equal(browserName(ua('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0')), 'Browser (Edge, Windows)');
+  assert.equal(browserName(ua('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15')), 'Browser (Safari, macOS)');
+  assert.equal(browserName(ua('Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36')), 'Browser (Chrome, Android)');
+  assert.equal(browserName({ userAgent: 'Mozilla/5.0 Chrome/141', userAgentData: { brands: [{ brand: 'Brave' }], platform: 'Linux' } }), 'Browser (Brave, Linux)');
+  assert.equal(browserName({ userAgent: '' }), 'Browser (?)');
+});
+
+test('Anrufe im Browser nur mit AudioWorklet, WebCodecs und MediaStreamTrackProcessor', () => {
+  const { callsSupported } = require('../src/web/api');
+  const fn = function () {};
+  const all = { AudioWorkletNode: fn, VideoEncoder: fn, VideoDecoder: fn, MediaStreamTrackProcessor: fn, navigator: { mediaDevices: { getUserMedia: fn } } };
+  assert.ok(callsSupported(all), 'Chrome, Edge, Brave');
+  assert.ok(!callsSupported({ ...all, MediaStreamTrackProcessor: undefined }), 'Firefox: kein MediaStreamTrackProcessor im Fenster');
+  assert.ok(!callsSupported({ ...all, VideoEncoder: undefined }));
+  assert.ok(!callsSupported({ ...all, navigator: {} }), 'ohne getUserMedia (kein sicherer Kontext)');
+});
+
+test('Entwürfe überstehen das Neuladen (localStorage), leere fallen weg', async () => {
+  globalThis.localStorage = memoryStorage();
+  try {
+    const { DraftMap } = require('../src/web/api');
+    const a = new DraftMap();
+    a.set('c1', 'Hallo');
+    a.set('c2', 'Welt');
+    a.set('c2', '');
+    a.delete('c3');
+    await new Promise((r) => setTimeout(r, 350));
+    const b = new DraftMap();
+    assert.deepEqual([...b.entries()], [['c1', 'Hallo']]);
+    b.delete('c1');
+    await new Promise((r) => setTimeout(r, 350));
+    assert.equal(new DraftMap().size, 0);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der Reihenfolge von Electron', async () => {
+  const { build, rendererScripts } = require('../tools/build-web');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-web-'));
+  fs.writeFileSync(path.join(out, 'README.md'), 'bleibt');
+  fs.writeFileSync(path.join(out, 'alt.js'), 'weg');
+  const r = await build({ out, relay: 'wss://mesh-node1.3xd.eu/ws', quiet: true });
+  const files = fs.readdirSync(out).sort();
+  for (const f of ['index.html', 'app.js', 'app.css', 'callcodec.js', 'callworklet.js', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon.svg', 'README.md']) assert.ok(files.includes(f), f);
+  assert.ok(!files.includes('alt.js'), 'alte Dateien weg');
+  assert.equal(fs.readFileSync(path.join(out, 'README.md'), 'utf8'), 'bleibt');
+
+  const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+  assert.ok(!/<script>|<script [^>]*>[^<]+<\/script>/.test(html), 'keine Inline-Skripte');
+  assert.ok(!/https?:\/\//.test(html.replace(/<meta name="description"[^>]*>/, '')), 'keine fremden Ressourcen');
+  assert.match(html, /<script src="app.js"><\/script>/);
+
+  const app = fs.readFileSync(path.join(out, 'app.js'), 'utf8');
+  assert.ok(app.includes('"wss://mesh-node1.3xd.eu/ws"'), 'Mesh-Node beim Bauen festgelegt');
+  assert.ok(!/require\("node:|require\('node:/.test(app), 'kein Node im Browser');
+  const order = rendererScripts().map((f) => app.indexOf(`// ---- src/renderer/${f} ----`));
+  assert.ok(order.every((pos, i) => pos > 0 && (i === 0 || pos > order[i - 1])), 'Reihenfolge wie index.html');
+  assert.ok(app.indexOf('window.meshup = client.api') < order[0], 'window.meshup vor der Oberfläche');
+
+  const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8');
+  assert.ok(sw.includes(`const CACHE = "${r.cacheName}";`));
+  assert.ok(/const SHELL = \[.*"index.html".*"app.js".*\];/.test(sw));
+  assert.ok(!sw.includes('__MESHUP_'), 'Platzhalter ersetzt');
+  const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));
+  fs.rmSync(out, { recursive: true, force: true });
+});
