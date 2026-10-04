@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+3577a041 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+d067144e – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10412,7 +10412,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+3577a041" : "dev";
+  var VERSION = true ? "0.1.0+d067144e" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10803,6 +10803,10 @@
     also_net_status: 'Also as {name} status',
     also_net_hint: 'Who sees it on {name} is decided by your status privacy in {name}. Your MeshUp selection applies to MeshUp only.',
     also_on_network: 'also on {name}',
+    posted_in_network: 'posted in {name}',
+    delete_status_also_net: 'It will also be deleted on {name}.',
+    delete_status_local_only: '{name} can’t be reached right now – the status is only removed in MeshUp and stays on {name}.',
+    status_net_not_deleted: 'Not deleted on {name} – the status stays there.',
     network: 'network',
     net_security_title: 'Encrypted up to your bridge',
     net_business: 'Business: {name}',
@@ -11458,6 +11462,10 @@
     also_net_status: 'Auch als {name}-Status',
     also_net_hint: 'Wer ihn bei {name} sieht, bestimmt deine Status-Datenschutzeinstellung in {name}. Die MeshUp-Auswahl gilt nur für MeshUp.',
     also_on_network: 'auch bei {name}',
+    posted_in_network: 'in {name} gepostet',
+    delete_status_also_net: 'Er wird auch bei {name} gelöscht.',
+    delete_status_local_only: '{name} ist gerade nicht erreichbar – der Status wird nur in MeshUp entfernt und bleibt bei {name} bestehen.',
+    status_net_not_deleted: 'Bei {name} nicht gelöscht – dort bleibt der Status bestehen.',
     network: 'Netz',
     net_security_title: 'Verschlüsselt bis zu deiner Bridge',
     net_business: 'Unternehmen: {name}',
@@ -12249,6 +12257,8 @@
  *      Kontakte in anderen Netzen, „storyViews“ mit netLabel
  *      Standort, Umfragen und Karten in Netz-Chats: Umfragen erstellen (ohne Laufzeit) und abstimmen, location mit
  *      inNetwork (Beginn eines Live-Standorts, den nur die App des Netzes weiterführt), Name und Anschrift im Text
+ *      Ohne neue Stufe: eigene Status, die im Netz selbst gepostet wurden (status.own), mit network/netLabel („In …
+ *      gepostet“); „storyDelete“ antwortet dann mit netDeleted
  *  13  Online-Status in Netz-Chats: status an Netz-Einzelchats und in chatInfo („online“, „zuletzt online …“), Anfrage
  *      „netWatch“ {chat, watching} – der Computer meldet, dass er (Fenster fokussiert) in einen Netz-Chat schaut
  *
@@ -20545,8 +20555,16 @@ function openStoryViewer(authorKey, storyId = null) {
           'div',
           { class: 'sv-who' },
           h('b', {}, a.mine ? t('my_status') : a.name),
-          // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“.
-          h('span', {}, chatTime(s.created), s.network ? netBadge(s) : null, a.mine && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null),
+          // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“; eigene, die
+          // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“.
+          h(
+            'span',
+            {},
+            chatTime(s.created),
+            s.network && !a.mine ? netBadge(s) : null,
+            a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}` : null,
+            a.mine && !s.network && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null,
+          ),
         ),
         s.kind === STORY_KIND.VIDEO ? sound : null,
         save,
@@ -20623,14 +20641,17 @@ function openStoryViewer(authorKey, storyId = null) {
 
   async function deleteStory(s) {
     setPaused(true);
+    // Im Netz gepostet (status.own): dort mit löschen – kann das Handy die Bridge gerade nicht erreichen, nur in MeshUp.
+    const net = s.network ? s.netLabel || s.network : null;
     dialog({
       title: t('delete_status_title'),
-      text: '',
+      text: net ? t(S.storiesNet ? 'delete_status_also_net' : 'delete_status_local_only', { name: net }) : '',
       confirm: t('delete'),
       danger: true,
       onConfirm: async () => {
         try {
-          await api.rpc('storyDelete', { story: s.id });
+          const r = await api.rpc('storyDelete', { story: s.id });
+          if (net && r?.netDeleted === false) toast(t('status_net_not_deleted', { name: net }));
           close();
         } catch (e) {
           toast(errorText(e));
