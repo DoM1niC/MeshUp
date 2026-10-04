@@ -6,13 +6,13 @@
  * app.js dahinter) und stellt window.meshup bereit – danach baut app.js alles auf wie am Computer.
  *
  * Hier außerdem, was es nur im Browser gibt: die Adresse des Mesh-Nodes (Standard beim Bauen festgelegt, zum
- * Testen ?relay=ws://127.0.0.1:…/ws – gemerkt im localStorage), „nur ein Tab“ (tabs.js), die Bitte um
- * Benachrichtigungen und der Service Worker fürs App-Gerüst (PWA, ohne Nachrichten).
+ * Testen ?relay=ws://127.0.0.1:…/ws – nur für diesen Aufruf, nicht gemerkt: ein fremder Link soll die Seite nicht
+ * dauerhaft auf einen anderen Node stellen können), „nur ein Tab“ (tabs.js), die Bitte um Benachrichtigungen und
+ * der Service Worker fürs App-Gerüst (PWA, ohne Nachrichten).
  */
 const { WebClient } = require('./api');
 const { TabLock } = require('./tabs');
 
-const RELAY_KEY = 'meshup.relay';
 const NOTIFY_ASKED_KEY = 'meshup.notifyAsked';
 const DEFAULT_RELAY = typeof __MESHUP_RELAY__ === 'string' ? __MESHUP_RELAY__ : 'wss://mesh-node1.3xd.eu/ws';
 const VERSION = typeof __MESHUP_VERSION__ === 'string' ? __MESHUP_VERSION__ : 'dev';
@@ -25,23 +25,16 @@ function storage(fn, fallback = null) {
   }
 }
 
-/** Mesh-Node: ?relay=… (ws:// nur für localhost), sonst gemerkt, sonst der beim Bauen festgelegte. */
+/** Mesh-Node: ?relay=… (wss://, ws:// nur für localhost) für diesen Aufruf, sonst der beim Bauen festgelegte. */
 function relayUrl() {
-  const valid = (url) => {
-    try {
-      const u = new URL(url);
-      return u.protocol === 'wss:' || (u.protocol === 'ws:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname));
-    } catch {
-      return false;
-    }
-  };
   const param = new URLSearchParams(location.search).get('relay');
-  if (param && valid(param)) {
-    storage(() => localStorage.setItem(RELAY_KEY, param));
-    return param;
+  try {
+    const u = new URL(param);
+    if (u.protocol === 'wss:' || (u.protocol === 'ws:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname))) return param;
+  } catch {
+    // kein gültiger Mesh-Node angegeben
   }
-  const saved = storage(() => localStorage.getItem(RELAY_KEY));
-  return saved && valid(saved) ? saved : DEFAULT_RELAY;
+  return DEFAULT_RELAY;
 }
 
 const t = (key, params) => window.MeshI18n?.t(key, params) ?? key;
