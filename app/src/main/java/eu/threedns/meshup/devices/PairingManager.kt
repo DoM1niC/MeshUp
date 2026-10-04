@@ -125,6 +125,7 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
                 if (!c.local.isPrimary) store.dropOutgoing()
                 if (!c.local.isPrimary || onboarded) store.dropIncoming()
                 refreshStored()
+                if (!c.local.isPrimary) pruneUnavailable()
             }.onFailure { Log.w(TAG, "Aufräumen", it) }
         }
     }
@@ -591,12 +592,34 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
     val fetching: StateFlow<FetchState?> = _fetching.asStateFlow()
     private var fetchJob: Job? = null
 
-    /** In diesem Lauf vergeblich angefragt (das Hauptgerät hat sie auch nicht): nicht mehr zählen und anfragen. */
-    private val unavailable: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /**
+     * Vergeblich angefragt (das gefragte Gerät hat sie auch nicht): nicht mehr zählen und anfragen – dauerhaft gemerkt, mit
+     * gelegentlichem erneuten Versuch (Phase 5b, [UnavailableMedia]).
+     */
+    private val unavailableFile = File(c.app.noBackupFilesDir, "media-unavailable.json")
+    private val unavailable: UnavailableMedia by lazy { UnavailableMedia.decode(runCatching { unavailableFile.readText() }.getOrNull()) }
+
+    private fun saveUnavailable() {
+        runCatching {
+            val tmp = File(unavailableFile.path + ".tmp")
+            tmp.writeText(unavailable.encode())
+            check(tmp.renameTo(unavailableFile))
+        }.onFailure { Log.w(TAG, "„Nicht verfügbar“ nicht gespeichert", it) }
+    }
+
+    /** Was nicht mehr fehlt oder zum erneuten Versuch fällig ist, nicht mehr als „nicht verfügbar“ führen. */
+    private suspend fun pruneUnavailable() {
+        val missing = c.db.messages().missingFullMedia(PairingArchive.PREVIEW_SUFFIX).toSet()
+        if (unavailable.prune(missing, System.currentTimeMillis())) saveUnavailable()
+    }
 
     /** Was hier in voller Größe fehlt: Fotos nur als Vorschau, Sprachnachrichten ohne Tondatei, Original-Fotos. */
-    suspend fun missingFullMedia(): Int =
-        c.db.messages().missingFullMedia(PairingArchive.PREVIEW_SUFFIX).count { it !in unavailable } + c.db.files().incompleteImages().size
+    suspend fun missingFullMedia(): Int {
+        val primary = primaryKey()
+        val now = System.currentTimeMillis()
+        return c.db.messages().missingFullMedia(PairingArchive.PREVIEW_SUFFIX).count { primary == null || !unavailable.blocked(it, primary, now) } +
+            c.db.files().incompleteImages().size
+    }
 
     /** Hauptgerät des Kontos (auf einem Zweitgerät). */
     private fun primaryKey(): String? = c.deviceLists.ownDevices().firstOrNull { it.primary && it.key != c.local.deviceId }?.key
@@ -638,7 +661,8 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
                 TransportKind.RELAY -> return FetchState(false, applied = applied, reason = PairProtocol.Reason.RELAY_ONLY)
                 else -> Unit
             }
-            val ids = c.db.messages().missingFullMedia(PairingArchive.PREVIEW_SUFFIX).filter { it !in unavailable }.take(PairProtocol.FETCH_MAX)
+            val now = System.currentTimeMillis()
+            val ids = c.db.messages().missingFullMedia(PairingArchive.PREVIEW_SUFFIX).filter { !unavailable.blocked(it, primary, now) }.take(PairProtocol.FETCH_MAX)
             if (ids.isEmpty()) return FetchState(false, applied = applied)
             val fetch = MediaFetch(
                 peer = primary,
@@ -668,9 +692,10 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
                 is MediaFetch.State.Done -> {
                     applied += result.applied
                     Log.i(TAG, "Nachgeladen: ${result.applied} von ${ids.size}")
-                    // Was das Hauptgerät nicht hatte, nicht noch einmal anfragen.
+                    // Was das Hauptgerät nicht hatte, nicht noch einmal anfragen – auch nach einem Neustart nicht (Phase 5b).
                     val still = c.db.messages().missingFullMedia(PairingArchive.PREVIEW_SUFFIX).toSet()
-                    unavailable += ids.filter { it in still }
+                    val missing = ids.filter { it in still }
+                    if (missing.isNotEmpty() && unavailable.add(missing, primary, System.currentTimeMillis())) saveUnavailable()
                 }
                 is MediaFetch.State.Failed -> return FetchState(false, applied = applied, reason = result.reason)
                 else -> return FetchState(false, applied = applied, reason = PairProtocol.Reason.FAILED)
