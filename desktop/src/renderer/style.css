@@ -5008,7 +5008,7 @@ button.member-row:hover {
 .poll-send-row {
   display: flex;
   justify-content: flex-end;
-  padding: 12px 20px 0;
+  padding: 10px 20px;
 }
 
 .poll-send {
@@ -7230,6 +7230,40 @@ body.has-call-bar #root {
   font-weight: 700;
   font-size: 11px;
   line-height: 1;
+}
+
+/* Netz-Chats (über eine Bridge): Plakette „über WhatsApp“ unter der Nachricht, Hinweise, was das Netz nicht meldet. */
+.msginfo-net {
+  background: var(--panel);
+  padding: 10px 20px;
+}
+
+.msginfo-card .tick.failed {
+  color: var(--danger);
+}
+
+.msginfo-hints {
+  gap: 8px;
+}
+
+.msginfo-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.msginfo-hint .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+
+.msginfo-unknown {
+  padding: 2px 0 4px;
 }
 
 /* Kontakte und Termine (cards.js): Karte in der Blase wie in der App, Uhrzeit darunter. */

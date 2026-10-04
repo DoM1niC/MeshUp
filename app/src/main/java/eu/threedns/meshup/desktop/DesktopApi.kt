@@ -61,11 +61,13 @@ import eu.threedns.meshup.mesh.protocol.AlbumInfo
 import eu.threedns.meshup.ui.components.PresenceText
 import eu.threedns.meshup.networks.NetContactBook
 import eu.threedns.meshup.networks.NetIds
+import eu.threedns.meshup.networks.NetReceipts
 import eu.threedns.meshup.share.ChatTarget
 import eu.threedns.meshup.share.ChatTargets
 import eu.threedns.meshup.share.NetPicks
 import eu.threedns.meshup.share.PickerSources
 import eu.threedns.meshup.share.TargetGroup
+import eu.threedns.meshup.ui.chat.netHintText
 import eu.threedns.meshup.ui.home.title
 import eu.threedns.meshup.ui.stories.StoryLists
 import eu.threedns.meshup.ui.stories.StoryQuoteTarget
@@ -1331,8 +1333,10 @@ internal class DesktopApi(
      */
     private suspend fun messageInfo(session: Session, messageId: String): JsonObject {
         val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
+        val conv = repo.getConversation(m.conversationId)
+        if (conv?.type == ConversationType.NETWORK) return netMessageInfo(session, m, conv)
         // Mehrere Empfänger wie in Gruppen: auch eine Rundnachricht an eine Broadcast-Liste (Stand je Kopie).
-        val type = repo.getConversation(m.conversationId)?.type
+        val type = conv?.type
         val group = type == ConversationType.GROUP || type == ConversationType.BROADCAST
         val members = if (group) repo.members(m.conversationId).associateBy { it.memberKey } else emptyMap()
         val pending = delivery.pendingFor(messageId).first().associateBy { it.messageId to it.recipientKey }
@@ -1360,6 +1364,53 @@ internal class DesktopApi(
             )
         }
         return obj("time" to m.timestamp, "sentAt" to m.sentAt, "edited" to m.editedAt, "group" to group, "receipts" to JsonArray(receipts))
+    }
+
+    /**
+     * Nachrichteninfo in einem Netz-Chat – ohne neue Stufe (ältere Computer überlesen „net“ und zeigen „receipts“ wie
+     * bisher; „group“ gilt auch für Netz-Gruppen). „receipts“ je Leser mit Name und Profilbild wie im Netz-Chat, „net“ mit
+     * Netz („network“, „label“), Stand der Sendung („state“: sending, sent, failed; „error“), „sent“, im Einzelchat „read“,
+     * „delivered“, „played“ samt „readUnknown“/„deliveredUnknown“ (laut Häkchen, ohne Zeitpunkt), in Gruppen
+     * „readByUnknown“ – und „hints“ ({key, text}): was das Netz nicht meldet (networks.NetReceipts), der Text in der
+     * Sprache des Handys für Computer, die einen Hinweis nicht kennen.
+     */
+    private suspend fun netMessageInfo(session: Session, m: MessageEntity, conv: ConversationEntity): JsonObject {
+        val group = conv.peerKey == null
+        val rows = repo.receipts(m.id).first()
+        val ids = (rows.map { it.recipientKey } + listOfNotNull(conv.peerKey)).filter { NetIds.isExternal(it) }.distinct()
+        val ext = if (ids.isEmpty()) emptyMap() else db.net().extContacts(ids).associateBy { it.id }
+        val members = if (group) repo.members(conv.id).associateBy { it.memberKey } else emptyMap()
+        val info = NetReceipts.info(m.status, m.timestamp, m.kind == MessageKind.VOICE, group, conv.peerKey, rows, settings.settings.value.readReceipts)
+        val label = repo.networks?.displayName(conv.network) ?: conv.network ?: Strings.get(R.string.net_generic)
+        val receipts = rows.map { r ->
+            val x = ext[r.recipientKey]
+            // Profilbild wie im Netz-Chat: beim nächsten Öffnen da, falls es noch fehlt.
+            if (x != null && x.avatarPath == null) repo.networks?.ensureAvatar(x)
+            obj(
+                "key" to r.recipientKey,
+                "name" to (x?.name?.ifBlank { null } ?: members[r.recipientKey]?.name?.ifBlank { null } ?: Strings.get(R.string.net_unknown_contact)),
+                "avatarId" to x?.avatarPath?.let(session::register),
+                "sent" to r.sentAt,
+                "delivered" to r.deliveredAt,
+                "read" to r.readAt,
+                "opened" to r.openedAt,
+            )
+        }
+        val net = obj(
+            "network" to conv.network,
+            "label" to label,
+            "state" to info.state.name.lowercase(),
+            "error" to m.netError?.takeIf { info.state == NetReceipts.State.FAILED },
+            "sent" to info.sentAt,
+            "read" to info.readAt,
+            "delivered" to info.deliveredAt,
+            "played" to info.playedAt,
+            "readUnknown" to info.readTimeUnknown,
+            "deliveredUnknown" to info.deliveredTimeUnknown,
+            "readByUnknown" to info.readByUnknown,
+            "hints" to JsonArray(info.hints.map { obj("key" to it.key, "text" to Strings.get(netHintText(it), label)) }),
+        )
+        return obj("time" to m.timestamp, "sentAt" to m.sentAt, "edited" to m.editedAt, "group" to group, "receipts" to JsonArray(receipts), "net" to net)
     }
 
     /**

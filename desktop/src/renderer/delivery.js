@@ -7,6 +7,9 @@
  * baut der Computer in seiner Sprache aus dem Grund; einen unbekannten Grund (neueres Handy) zeigt er so, wie das
  * Handy ihn mitschickt.
  *
+ * In Netz-Chats (über eine Bridge) schickt das Handy stattdessen „net“: nur, was das Netz gemeldet hat, und Hinweise,
+ * was es nicht meldet (networks.NetReceipts in der App).
+ *
  * Läuft in der Oberfläche (window.MeshDelivery) und in den Tests (require). t ist MeshI18n.t.
  */
 (function (root, factory) {
@@ -96,5 +99,47 @@
     return r && Object.hasOwn(ICON, r.via) ? ICON[r.via] : null;
   }
 
-  return Object.freeze({ REASONS, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon });
+  // ---------------------------------------------------------------- Netz-Chats (über eine Bridge)
+
+  /**
+   * Hinweise der Nachrichteninfo in Netz-Chats (networks.NetReceipts.Hint.key in der App): was das Netz nicht (oder noch
+   * nicht) meldet; {name} = Name des Netzes. „oldPhone“ kennt nur der Computer (älteres Handy ohne „net“).
+   */
+  const NET_HINTS = Object.freeze({
+    nothingYet: 'info_net_nothing_yet',
+    nobodyRead: 'info_net_nobody_read',
+    noGroupDelivery: 'info_net_no_group_delivery',
+    noPlayed: 'info_net_no_played',
+    readReceiptsOff: 'info_net_read_receipts_off',
+    oldPhone: 'info_net_old_phone',
+  });
+
+  /** Text eines Hinweises in der Sprache des Computers; einen unbekannten (neueres Handy) so, wie das Handy ihn schickt. */
+  function netHintText(hint, label, t) {
+    return hint && Object.hasOwn(NET_HINTS, hint.key) ? t(NET_HINTS[hint.key], { name: label }) : hint?.text || '';
+  }
+
+  /**
+   * Einzelchat im Netz: die Zeilen der Info wie in der App – „Abgespielt“ nur, wenn gemeldet; „Gelesen“ und „Zugestellt“,
+   * sobald davon etwas bekannt ist (laut Häkchen ohne Zeitpunkt: „Zeitpunkt nicht bekannt“); immer „Gesendet“. time
+   * formatiert einen Zeitpunkt (ohne: „–“).
+   */
+  function netDirectRows(net, time, t) {
+    const rows = [];
+    if (net.played) rows.push({ kind: 'played', label: t('info_played'), value: time(net.played) });
+    if (net.read || net.readUnknown || net.delivered || net.deliveredUnknown) {
+      rows.push({ kind: 'read', label: t('info_read'), value: net.readUnknown ? t('info_time_unknown') : time(net.read) });
+      rows.push({ kind: 'delivered', label: t('info_delivered'), value: net.deliveredUnknown ? t('info_time_unknown') : time(net.delivered) });
+    }
+    rows.push({ kind: 'sent', label: t('info_sent'), value: time(net.sent) });
+    return rows;
+  }
+
+  /** Älteres Handy ohne „net“: Stand laut Häkchen, „Gesendet“ mit der Zeit der Nachricht und der Hinweis aufs Update. */
+  function netLegacy(m, chat) {
+    const state = m.status === 0 ? 'sending' : m.status === 4 ? 'failed' : 'sent';
+    return { network: chat?.network || null, label: chat?.netLabel || chat?.network || '', state, error: null, sent: state === 'sent' ? m.time : null, hints: [{ key: 'oldPhone' }] };
+  }
+
+  return Object.freeze({ REASONS, NET_HINTS, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy });
 });

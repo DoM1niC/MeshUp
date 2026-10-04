@@ -95,3 +95,40 @@ test('Zustellweg mit Symbol', () => {
   assert.deepEqual(['wifi', 'bluetooth', 'node', 'address', 'relayed'].map((via) => D.routeIcon({ via })), ['wifi', 'bluetooth', 'cloud', 'lan', 'devices']);
   assert.equal(D.routeIcon({ via: 'zukunft' }), null);
 });
+
+test('Netz-Chats: Hinweise, was das Netz nicht meldet (NetReceipts.Hint der App)', () => {
+  // Dieselben Schlüssel wie networks.NetReceipts.Hint.key in der App (NetReceiptsTest.hintKeysAreStableForTheComputer).
+  assert.deepEqual(Object.keys(D.NET_HINTS), ['nothingYet', 'nobodyRead', 'noGroupDelivery', 'noPlayed', 'readReceiptsOff', 'oldPhone']);
+  const hint = (key) => D.netHintText({ key, text: 'vom Handy' }, 'WhatsApp', de);
+  assert.equal(hint('nothingYet'), 'WhatsApp hat noch keine Zustellung gemeldet.');
+  assert.equal(hint('nobodyRead'), 'WhatsApp hat noch keine Lesebestätigung gemeldet.');
+  assert.equal(hint('noGroupDelivery'), 'WhatsApp meldet in Gruppen nur, wer gelesen hat – nicht, an wen zugestellt wurde.');
+  assert.equal(hint('noPlayed'), 'Ob und wann die Sprachnachricht abgespielt wurde, gibt die Bridge aus WhatsApp nicht weiter.');
+  assert.equal(hint('readReceiptsOff'), 'Deine Lesebestätigungen sind aus – dann siehst du auch keine von anderen.');
+  assert.equal(hint('oldPhone'), 'Genaueres zu Chats über WhatsApp zeigt erst ein neueres MeshUp auf dem Handy.');
+  assert.equal(D.netHintText({ key: 'noGroupDelivery' }, 'WhatsApp', en), 'In groups, WhatsApp only reports who read a message – not who received it.');
+  // Neueres Handy mit unbekanntem Hinweis: dessen Text.
+  assert.equal(hint('zukunft'), 'vom Handy');
+  assert.equal(D.netHintText(null, 'WhatsApp', de), '');
+});
+
+test('Netz-Einzelchat: nur, was gemeldet wurde – sonst „Gesendet“ allein', () => {
+  const time = (at) => (at ? `t${at}` : '–');
+  const rows = (net) => D.netDirectRows(net, time, de).map((r) => `${r.kind}:${r.label}=${r.value}`);
+  assert.deepEqual(rows({ sent: 1 }), ['sent:Gesendet=t1']);
+  assert.deepEqual(rows({ sent: 1, delivered: 2 }), ['read:Gelesen=–', 'delivered:Zugestellt=t2', 'sent:Gesendet=t1']);
+  assert.deepEqual(rows({ sent: 1, delivered: 2, read: 3 }), ['read:Gelesen=t3', 'delivered:Zugestellt=t2', 'sent:Gesendet=t1']);
+  // Blau aus der Zeit vor dem Update: ohne Zeitpunkt, nicht „–“.
+  assert.deepEqual(rows({ sent: 1, readUnknown: true, deliveredUnknown: true }), ['read:Gelesen=Zeitpunkt nicht bekannt', 'delivered:Zugestellt=Zeitpunkt nicht bekannt', 'sent:Gesendet=t1']);
+  // Abgespielt nur, wenn ein Netz es meldet.
+  assert.equal(rows({ sent: 1, delivered: 2, read: 3, played: 4 })[0], 'played:Abgespielt=t4');
+});
+
+test('Netz-Chat mit älterem Handy (ohne „net“): Stand laut Häkchen und Hinweis aufs Update', () => {
+  const chat = { network: 'whatsapp', netLabel: 'WhatsApp', group: false };
+  assert.deepEqual(D.netLegacy({ status: 3, time: 42 }, chat), { network: 'whatsapp', label: 'WhatsApp', state: 'sent', error: null, sent: 42, hints: [{ key: 'oldPhone' }] });
+  assert.equal(D.netLegacy({ status: 0, time: 42 }, chat).state, 'sending');
+  assert.equal(D.netLegacy({ status: 0, time: 42 }, chat).sent, null);
+  assert.equal(D.netLegacy({ status: 4, time: 42 }, chat).state, 'failed');
+  assert.equal(D.netLegacy({ status: 1, time: 42 }, { network: 'signal' }).label, 'signal');
+});
