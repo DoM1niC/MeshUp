@@ -1132,6 +1132,48 @@ interface ReceiptDao {
     /** Mehrgeräte: Das Hauptgerät stellt im Auftrag eines Zweitgeräts zu – ab jetzt gilt sein Umschlag. */
     @Query("UPDATE receipts SET envelopeId = :envelopeId WHERE messageId = :messageId AND recipientKey = :recipientKey")
     suspend fun setEnvelope(messageId: String, recipientKey: String, envelopeId: String)
+
+    // ---------------------------------------------------------------- Netz-Chats (networks.NetReceipts)
+
+    /**
+     * Netz-Chat: eigene Nachrichten, die „[reader] hat bis … gelesen“ (bzw. zugestellt, [delivered]) noch abdeckt – nach
+     * [from] (ausschließlich) bis einschließlich [upTo], ohne Hinweise und Anrufe, neueste zuerst; schon bestätigte nicht.
+     */
+    @Query(
+        """
+        SELECT m.id FROM messages m
+        WHERE m.conversationId = :conversationId AND m.outgoing = 1 AND m.deleted = 0 AND m.kind NOT IN (2, 4)
+          AND m.timestamp > :from AND m.timestamp <= :upTo
+          AND NOT EXISTS (
+            SELECT 1 FROM receipts r WHERE r.messageId = m.id AND r.recipientKey = :reader
+              AND (CASE WHEN :delivered THEN r.deliveredAt ELSE r.readAt END) IS NOT NULL
+          )
+        ORDER BY m.timestamp DESC LIMIT :limit
+        """,
+    )
+    suspend fun netUnconfirmed(conversationId: String, reader: String, from: Long, upTo: Long, delivered: Boolean, limit: Int): List<String>
+
+    /** Netz-Chat: Zeit der neuesten eigenen Nachricht, die [reader] schon gelesen (bzw. bekommen, [delivered]) hat. */
+    @Query(
+        """
+        SELECT MAX(m.timestamp) FROM messages m INNER JOIN receipts r ON r.messageId = m.id
+        WHERE m.conversationId = :conversationId AND r.recipientKey = :reader
+          AND (CASE WHEN :delivered THEN r.deliveredAt ELSE r.readAt END) IS NOT NULL
+        """,
+    )
+    suspend fun netLastConfirmed(conversationId: String, reader: String, delivered: Boolean): Long?
+
+    /** Netz-Chat: Zeit der neuesten Nachricht von [sender] bis einschließlich [upTo] – wer schreibt, hat den Chat gelesen. */
+    @Query("SELECT MAX(timestamp) FROM messages WHERE conversationId = :conversationId AND senderKey = :sender AND outgoing = 0 AND timestamp <= :upTo")
+    suspend fun netLastFrom(conversationId: String, sender: String, upTo: Long): Long?
+
+    /** Eigene Netz-Sendung trägt jetzt die Ereignis-ID der Bridge: Bestätigungen ziehen mit (Doppelte fallen weg). */
+    @Query("UPDATE OR IGNORE receipts SET messageId = :new WHERE messageId = :old")
+    suspend fun rekey(old: String, new: String)
+
+    /** Leser in Netz-Chats für die Nachrichteninfo: Name und Profilbild wie im Netz-Chat (live, das Bild kommt nach). */
+    @Query("SELECT * FROM ext_contacts WHERE id IN (:ids)")
+    fun observeNetPeople(ids: List<String>): Flow<List<ExtContactEntity>>
 }
 
 /** Mehrgeräte Phase 3: Push-Adressen einzelner Geräte (Zweitgeräte der Kontakte, eigene Geräte). */

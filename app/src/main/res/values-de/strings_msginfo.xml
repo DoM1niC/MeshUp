@@ -22,4 +22,16 @@
     <string name="msginfo_yesterday_at">Gestern, %1$s</string>
     <!-- Datum, Uhrzeit -->
     <string name="msginfo_date_at">%1$s, %2$s</string>
+    <!-- Netz-Chats (über eine Bridge): was das Netz meldet bzw. nicht meldet; %1$s = Name des Netzes laut Bridge. -->
+    <string name="msginfo_sent">Gesendet</string>
+    <string name="msginfo_sending">Wird gesendet …</string>
+    <string name="msginfo_not_sent">Nicht gesendet</string>
+    <string name="msginfo_time_unknown">Zeitpunkt nicht bekannt</string>
+    <string name="msginfo_read_by_unknown">Von wem und wann, ist nicht bekannt</string>
+    <string name="msginfo_net_waiting">Wartet auf die Bridge</string>
+    <string name="msginfo_net_nothing_yet">%1$s hat noch keine Zustellung gemeldet.</string>
+    <string name="msginfo_net_nobody_read">%1$s hat noch keine Lesebestätigung gemeldet.</string>
+    <string name="msginfo_net_no_group_delivery">%1$s meldet in Gruppen nur, wer gelesen hat – nicht, an wen zugestellt wurde.</string>
+    <string name="msginfo_net_no_played">Ob und wann die Sprachnachricht abgespielt wurde, gibt die Bridge aus %1$s nicht weiter.</string>
+    <string name="msginfo_net_read_receipts_off">Deine Lesebestätigungen sind aus – dann siehst du auch keine von anderen.</string>
 </resources>

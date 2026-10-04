@@ -76,6 +76,14 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   `NetReceipt` (gelesen; wie bei MeshUp nur mit eigenen Lesebestätigungen). Die Nachricht trägt
   danach die Ereignis-ID der Bridge, die ursprüngliche Kennung bleibt in `netTxn`. Lehnt die Bridge
   ab, steht der Grund am Ausrufezeichen („nicht im Netz angemeldet“ …).
+- **Nachrichteninfo** (App und Computer) zeigt nur, was das Netz meldet, mit Plakette „über WhatsApp“: im Einzelchat
+  „Gelesen“, „Zugestellt“ und „Gesendet“ mit Zeit, in Gruppen „Gelesen von“ je Mitglied mit Profilbild. Gespeichert wird
+  wie bei MeshUp-Nachrichten in `receipts` (Empfänger = `x:`-ID des Ghosts): `NetReceipt` mit der Zeit des Netzes, je Leser
+  „bis zu dieser Nachricht“ – rückwärts höchstens bis zu seiner letzten Bestätigung bzw. Nachricht und eine Woche (der
+  Verlauf kennt keine Bestätigungen); Zustellungen aus `deliveredTo` mit der Zeit, zu der das Gateway sie bekam (`NetAck.at`).
+  Was WhatsApp über bridgev2 nicht liefert, steht als Hinweis da statt erfunden: Zustellungen in Gruppen und „Abgespielt“
+  bei Sprachnachrichten (mautrix-whatsapp übergeht beides). Blaue Häkchen ohne gespeicherte Zeit (ältere Nachrichten)
+  heißen „Zeitpunkt nicht bekannt“.
 - **Lesen** in der App schickt `NetRead`; das Gateway spiegelt es als `NetReceipt` an die anderen
   eigenen Geräte. **Tippen** geht in beide Richtungen als Frame `NET_SIGNAL` (0x32).
 - **Echo:** Was man auf einem anderen eigenen Gerät oder auf dem Handy im Netz schreibt, kommt als

@@ -29,6 +29,7 @@ import eu.threedns.meshup.data.db.NetLoginEntity
 import eu.threedns.meshup.data.db.PollEntity
 import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.ReactionEntity
+import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.optionList
 import eu.threedns.meshup.files.FileTransfers
@@ -128,6 +129,7 @@ class Networks(
     private val net = db.net()
     private val messages = db.messages()
     private val conversations = db.conversations()
+    private val receipts = db.receipts()
     private val myKey get() = repo.myKey
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -847,9 +849,40 @@ class Networks(
             markIncomingRead(conv, m.timestamp)
         } else if (r.delivered) {
             net.advance(m.id, MessageStatus.DELIVERED)
+            recordReceipt(b, conv, r, m, delivered = true)
         } else if (settings.settings.value.readReceipts) {
             // Wie bei MeshUp: Wer selbst keine Lesebestätigungen sendet, sieht auch keine.
             net.readUpTo(conv.id, m.timestamp)
+            recordReceipt(b, conv, r, m, delivered = false)
+        }
+    }
+
+    /**
+     * Für die Nachrichteninfo ([NetReceipts]): „Leser hat bis [upTo] gelesen“ (bzw. bekommen) je eigener Nachricht festhalten,
+     * mit der Zeit des Netzes – die gemeldete und die davor, die die Bestätigung noch abdeckt. In Gruppen je Mitglied.
+     */
+    private suspend fun recordReceipt(b: BridgeEntity, conv: ConversationEntity, r: Payload.NetReceipt, upTo: MessageEntity, delivered: Boolean) {
+        if (!NetIds.isGhostId(r.reader)) return
+        val reader = NetIds.ghost(b.key, conv.network ?: NETWORK_FALLBACK, r.reader)
+        val from = NetReceipts.coversFrom(
+            upTo.timestamp,
+            lastConfirmed = receipts.netLastConfirmed(conv.id, reader, delivered),
+            lastFromReader = receipts.netLastFrom(conv.id, reader, upTo.timestamp),
+        )
+        val ids = receipts.netUnconfirmed(conv.id, reader, from, upTo.timestamp, delivered, NetReceipts.MAX_MESSAGES).toMutableList()
+        // Die gemeldete Nachricht gilt immer, auch wenn der Leser danach schon geschrieben hat.
+        if (upTo.outgoing && !upTo.deleted && upTo.kind != MessageKind.SYSTEM && upTo.id !in ids) ids += upTo.id
+        confirm(ids, listOf(reader), NetReceipts.timeOf(r.at, System.currentTimeMillis()), delivered)
+    }
+
+    /** Bestätigung von [readers] für die eigenen Nachrichten [ids] (receipts, ohne Umschlag); Früheres bleibt stehen. */
+    private suspend fun confirm(ids: List<String>, readers: List<String>, at: Long, delivered: Boolean) {
+        if (ids.isEmpty() || readers.isEmpty()) return
+        db.withWriteTransaction {
+            receipts.insertAll(ids.flatMap { id -> readers.map { ReceiptEntity(id, it, envelopeId = null) } })
+            for (id in ids) for (reader in readers) {
+                if (delivered) receipts.markDeliveredFor(id, reader, at) else receipts.markRead(id, reader, at)
+            }
         }
     }
 
@@ -882,6 +915,12 @@ class Networks(
             if (a.ok) {
                 val id = a.eventId?.takeIf { it.isNotBlank() }?.also { rekey(m.id, it) } ?: m.id
                 net.advance(id, if (a.deliveredTo.isNotEmpty()) MessageStatus.DELIVERED else MessageStatus.SENT)
+                // Nachrichteninfo: zugestellt an … (nur Einzelchats; das Netz nennt keine Zeit, es gilt die des Gateways).
+                if (a.deliveredTo.isNotEmpty()) {
+                    val network = conversations.get(m.conversationId)?.network ?: NETWORK_FALLBACK
+                    val readers = a.deliveredTo.filter { NetIds.isGhostId(it) && !NetIds.isOwner(it, b.remoteOwner) }.map { NetIds.ghost(b.key, network, it) }
+                    confirm(listOf(id), readers.distinct(), NetReceipts.timeOf(a.at, System.currentTimeMillis()), delivered = true)
+                }
             } else {
                 net.fail(m.id, errorText(a.error))
                 Log.w(TAG, "Sendung ${m.id.take(8)} von der Bridge ${b.key.take(8)} abgelehnt: ${a.error?.code}")
@@ -908,6 +947,8 @@ class Networks(
             net.rekeyFiles(old, new)
             net.rekeyPolls(old, new)
             net.rekeyPollVotes(old, new)
+            receipts.rekey(old, new)
+            receipts.deleteForMessages(listOf(old))
         }
     }
 

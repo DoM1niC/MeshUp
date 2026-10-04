@@ -22,4 +22,16 @@
     <string name="msginfo_yesterday_at">Yesterday, %1$s</string>
     <!-- Datum, Uhrzeit -->
     <string name="msginfo_date_at">%1$s, %2$s</string>
+    <!-- Netz-Chats (über eine Bridge): was das Netz meldet bzw. nicht meldet; %1$s = Name des Netzes laut Bridge. -->
+    <string name="msginfo_sent">Sent</string>
+    <string name="msginfo_sending">Sending …</string>
+    <string name="msginfo_not_sent">Not sent</string>
+    <string name="msginfo_time_unknown">Time unknown</string>
+    <string name="msginfo_read_by_unknown">Who read it and when is unknown</string>
+    <string name="msginfo_net_waiting">Waiting for the bridge</string>
+    <string name="msginfo_net_nothing_yet">%1$s hasn\'t reported a delivery yet.</string>
+    <string name="msginfo_net_nobody_read">%1$s hasn\'t reported anyone reading it yet.</string>
+    <string name="msginfo_net_no_group_delivery">In groups, %1$s only reports who read a message – not who received it.</string>
+    <string name="msginfo_net_no_played">The bridge doesn\'t pass on from %1$s whether and when the voice message was played.</string>
+    <string name="msginfo_net_read_receipts_off">Your read receipts are off – so you don\'t see anyone else\'s either.</string>
 </resources>

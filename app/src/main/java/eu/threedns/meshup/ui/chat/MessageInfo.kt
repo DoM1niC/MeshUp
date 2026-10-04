@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,11 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.ExtContactEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.ReceiptEntity
@@ -55,6 +59,8 @@ import eu.threedns.meshup.delivery.DeliveryRoute
 import eu.threedns.meshup.delivery.DeliveryTexts
 import eu.threedns.meshup.delivery.PendingInfo
 import eu.threedns.meshup.delivery.PendingReason
+import eu.threedns.meshup.networks.NetIds
+import eu.threedns.meshup.networks.NetReceipts
 import eu.threedns.meshup.ui.delivery.RelayInfoSheet
 import eu.threedns.meshup.ui.delivery.RouteLine
 import eu.threedns.meshup.ui.delivery.TTL_DAYS
@@ -68,6 +74,7 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.MediaViewer
 import eu.threedns.meshup.ui.nav.MessageInfo
+import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -145,6 +152,7 @@ private fun pendingReason(info: PendingInfo?, name: String, failed: Boolean, now
  * „Nachrichteninfo“ wie bei WhatsApp: oben die Nachricht als Blase auf dem Chat-Hintergrund, darunter
  * im Einzelchat „Gelesen“ und „Zugestellt“ mit Zeitpunkt (bei Sprachnachrichten zusätzlich
  * „Abgespielt“, bei „Einmal ansehen“ „Geöffnet“), in Gruppen je Mitglied in Abschnitten nach Stand.
+ * In Netz-Chats nur, was das Netz über die Bridge meldet, mit Plakette und Hinweisen ([netInfoItems]).
  * Alles läuft live mit; verschwindet die Nachricht, geht es zurück zum Chat.
  */
 @Composable
@@ -189,6 +197,15 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
 
     // Broadcast-Liste: wie in einer Gruppe je Empfänger (Stand seiner Kopie im Einzelchat).
     val group = conversation?.type == ConversationType.GROUP || conversation?.type == ConversationType.BROADCAST
+    // Netz-Chat über eine Bridge: Stände laut Netz (NetReceipts); Leser sind Kontakte im Netz – Name und Bild wie im Chat.
+    val network = conversation?.type == ConversationType.NETWORK
+    val netIds = remember(keys, network, conversation?.peerKey) {
+        if (network) (keys + listOfNotNull(conversation?.peerKey)).filter { NetIds.isExternal(it) }.distinct() else emptyList()
+    }
+    val people by remember(netIds) { if (netIds.isEmpty()) flowOf(emptyList()) else container.db.receipts().observeNetPeople(netIds) }
+        .collectAsStateWithLifecycle(emptyList())
+    LaunchedEffect(people) { people.filter { it.avatarPath == null }.forEach { container.networks.ensureAvatar(it) } }
+    val personByKey = remember(people) { people.associateBy { it.id } }
     val selfKey = conversation?.selfKey ?: container.myKey
     // In anonymen Gruppen tritt man unter einem Pseudonym auf – ohne Profilbild.
     val anonymousName = conversation?.selfKey?.let { key -> members.firstOrNull { it.memberKey == key }?.name }
@@ -285,7 +302,26 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                 val viewOnce = ChatRepository.isViewOnce(m)
                 val extra = viewOnce || m.kind == MessageKind.VOICE
                 val failed = m.status == MessageStatus.FAILED
-                if (!group) {
+                if (network) {
+                    val conv = conversation
+                    val info = NetReceipts.info(
+                        status = m.status,
+                        timestamp = m.timestamp,
+                        voice = m.kind == MessageKind.VOICE,
+                        group = conv?.peerKey == null,
+                        peerKey = conv?.peerKey,
+                        receipts = receipts,
+                        readReceipts = settings.readReceipts,
+                    )
+                    netInfoItems(
+                        info = info,
+                        networkName = container.networks.displayName(conv?.network),
+                        error = m.netError,
+                        now = now,
+                        person = { key -> personByKey[key] },
+                        memberName = { key -> memberByKey[key]?.name?.ifBlank { null } },
+                    )
+                } else if (!group) {
                     val r = receipts.firstOrNull()
                     val reason = r?.takeIf { it.deliveredAt == null }?.let { pendingReason(pendingInfos[it.recipientKey], nameOf(it.recipientKey), failed, now) }
                     item(key = "direct") {
@@ -368,6 +404,127 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
         }
     }
     if (relayInfo) RelayInfoSheet(onDismiss = { relayInfo = false })
+}
+
+/** Hinweis, was das Netz nicht (oder noch nicht) meldet; Platzhalter %1$s = Name des Netzes. */
+@StringRes
+fun netHintText(hint: NetReceipts.Hint): Int = when (hint) {
+    NetReceipts.Hint.NOTHING_YET -> R.string.msginfo_net_nothing_yet
+    NetReceipts.Hint.NOBODY_READ -> R.string.msginfo_net_nobody_read
+    NetReceipts.Hint.NO_GROUP_DELIVERY -> R.string.msginfo_net_no_group_delivery
+    NetReceipts.Hint.NO_PLAYED -> R.string.msginfo_net_no_played
+    NetReceipts.Hint.READ_RECEIPTS_OFF -> R.string.msginfo_net_read_receipts_off
+}
+
+/**
+ * Netz-Chat (über eine Bridge): Plakette „über WhatsApp“, darunter nur, was das Netz gemeldet hat – im Einzelchat
+ * „Gelesen“, „Zugestellt“ und „Gesendet“, in Gruppen „Gelesen von“ je Mitglied mit Profilbild und „Gesendet“ – und als
+ * Hinweis, was es nicht meldet ([NetReceipts.Hint]). Nichts wird vorgetäuscht.
+ */
+private fun LazyListScope.netInfoItems(
+    info: NetReceipts.Info,
+    networkName: String,
+    error: String?,
+    now: Long,
+    person: (String) -> ExtContactEntity?,
+    memberName: (String) -> String?,
+) {
+    item(key = "net-badge") {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp)) { NetBadge(networkName) }
+    }
+    when (info.state) {
+        NetReceipts.State.SENDING -> item(key = "net-sending") {
+            StatusLine(
+                icon = { StatusTicks(MessageStatus.PENDING, size = 22.dp) },
+                label = stringResource(R.string.msginfo_sending),
+                value = stringResource(R.string.msginfo_net_waiting),
+            )
+        }
+        NetReceipts.State.FAILED -> item(key = "net-failed") {
+            StatusLine(
+                icon = { StatusTicks(MessageStatus.FAILED, size = 20.dp) },
+                label = stringResource(R.string.msginfo_not_sent),
+                value = error?.ifBlank { null } ?: stringResource(R.string.msginfo_none),
+            )
+        }
+        NetReceipts.State.SENT -> if (!info.group) {
+            item(key = "net-direct") {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    if (info.playedAt != null) {
+                        StatusLine(icon = { ExtraIcon(viewOnce = false) }, label = stringResource(R.string.msginfo_played), value = infoTimeText(info.playedAt, now))
+                        LineDivider()
+                    }
+                    if (info.showRead) {
+                        StatusLine(
+                            icon = { StatusTicks(MessageStatus.READ, size = 20.dp) },
+                            label = stringResource(R.string.msginfo_read),
+                            value = if (info.readTimeUnknown) stringResource(R.string.msginfo_time_unknown) else infoTimeText(info.readAt, now),
+                        )
+                        LineDivider()
+                    }
+                    if (info.showDelivered) {
+                        StatusLine(
+                            icon = { StatusTicks(MessageStatus.DELIVERED, size = 20.dp) },
+                            label = stringResource(R.string.msginfo_delivered),
+                            value = if (info.deliveredTimeUnknown) stringResource(R.string.msginfo_time_unknown) else infoTimeText(info.deliveredAt, now),
+                        )
+                        LineDivider()
+                    }
+                    StatusLine(icon = { StatusTicks(MessageStatus.SENT, size = 20.dp) }, label = stringResource(R.string.msginfo_sent), value = infoTimeText(info.sentAt, now))
+                }
+            }
+        } else {
+            val sections: List<Triple<InfoStage, List<ReceiptEntity>, (ReceiptEntity) -> Long?>> = listOf(
+                Triple(InfoStage.OPENED, info.playedBy, { r -> r.openedAt }),
+                Triple(InfoStage.READ, info.readBy, { r -> r.readAt }),
+                Triple(InfoStage.DELIVERED, info.deliveredTo, { r -> r.deliveredAt }),
+            )
+            for ((stage, list, timeOf) in sections) {
+                val unknown = stage == InfoStage.READ && info.readByUnknown
+                if (list.isEmpty() && !unknown) continue
+                item(key = "net-head-$stage") { SectionHead(stage, viewOnce = false) }
+                items(list, key = { "net-${stage.name}-${it.recipientKey}" }) { r ->
+                    val x = person(r.recipientKey)
+                    val name = x?.name?.ifBlank { null } ?: memberName(r.recipientKey) ?: stringResource(R.string.net_unknown_contact)
+                    MemberLine(avatar = x?.avatarPath, name = name, colorKey = r.recipientKey, value = infoTimeText(timeOf(r), now))
+                }
+                if (unknown) {
+                    item(key = "net-read-unknown") {
+                        Text(
+                            stringResource(R.string.msginfo_read_by_unknown),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 64.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
+                        )
+                    }
+                }
+                item(key = "net-div-$stage") { LineDivider() }
+            }
+            item(key = "net-sent") {
+                StatusLine(icon = { StatusTicks(MessageStatus.SENT, size = 20.dp) }, label = stringResource(R.string.msginfo_sent), value = infoTimeText(info.sentAt, now))
+            }
+        }
+    }
+    if (info.hints.isNotEmpty()) {
+        item(key = "net-hints") {
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                info.hints.forEach { hint ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(20.dp))
+                        Text(
+                            stringResource(netHintText(hint), networkName),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).padding(top = 3.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Unter „Noch nicht zugestellt“: wie Nachrichten ohne Server reisen, mit Weg zur ausführlichen Erklärung. */

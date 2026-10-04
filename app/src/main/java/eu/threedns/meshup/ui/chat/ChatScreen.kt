@@ -802,8 +802,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 else -> false
                             }
                         }
-                        val info = !isNetwork && selected.size == 1 && selected[0].message.outgoing && !selected[0].message.deleted &&
-                            selected[0].message.kind != MessageKind.CALL
+                        // Netz-Chats: was das Netz über die Bridge meldet (gelesen, zugestellt, gesendet).
+                        val info = selected.size == 1 && selected[0].message.outgoing && !selected[0].message.deleted &&
+                            selected[0].message.kind != MessageKind.CALL && selected[0].message.kind != MessageKind.SYSTEM
                         val editable = selected.size == 1 && if (isNetwork) {
                             selected[0].message.let { m -> m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != eu.threedns.meshup.data.db.MessageStatus.PENDING && netCaps.canEdit(m.sentAt) }
                         } else {
