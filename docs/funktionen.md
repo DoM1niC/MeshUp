@@ -82,11 +82,14 @@ Prüfsummen.
 - **Enter zum Senden** (Einstellungen → Chats): Die Senden-Taste der Bildschirmtastatur schickt ab; mit einer
   Hardware-Tastatur (Bluetooth/USB, Chromebook, Tablet mit Tastatur) wie bei WhatsApp Enter, Umschalt+Enter macht
   einen Zeilenumbruch. Strg+Enter sendet immer, auch wenn Enter umbricht. Im Eingabefeld, beim Bearbeiten (Enter
-  speichert), in Antworten auf einen Status und im Antwortfeld der Bildansicht (dort sendet die Senden-Taste der
+  speichert, ebenso beim Bearbeiten einer geplanten Nachricht), in Antworten auf einen Status und im Antwortfeld der
+  Bildansicht (dort sendet die Senden-Taste der
   Bildschirmtastatur wie bisher immer); leeres Feld: Enter tut nichts. In der Bildunterschrift des Sendedialogs
   (Fotos/Videos, geteilte Dateien) sendet Enter wie die Senden-Taste, auch ohne Bildunterschrift
   (`ui/chat/EnterKey.kt`). Im Text-Status bricht Enter immer um. Suchfelder: Enter bzw. die Lupe schließt die
-  Tastatur; Gruppenname: Enter legt die Gruppe an bzw. speichert den neuen Namen
+  Tastatur; Gruppenname: Enter legt die Gruppe an bzw. speichert den neuen Namen, ebenso beim Umbenennen einer
+  Broadcast-Liste, eines Kontakts oder eines Geräts. Beim Umbenennen und im Profil steht der Cursor am Ende des
+  bisherigen Texts
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
@@ -231,7 +234,8 @@ Prüfsummen.
   mit Hilfslinien in der Mitte und bei 0°/90°, Schriftgröße beim Schreiben per Regler. Zeichnen
   mit Farben, Bildunterschrift – beim Senden genau wie in der Vorschau ins Foto bzw. ins Video
   eingebrannt
-- Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten; Antworten landen mit
+- Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten – wie bei WhatsApp und Instagram läuft der Status
+  beim Loslassen nur weiter, ohne zu blättern (`ui/stories/StoryTaps.kt`); Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe
 - **Ton der Video-Status:** Lautsprecher-Symbol oben (wie bei Instagram/WhatsApp, auch bei Status aus
   einem anderen Netz). Antippen schaltet den Ton aus bzw. an; die Wahl gilt für alle folgenden
