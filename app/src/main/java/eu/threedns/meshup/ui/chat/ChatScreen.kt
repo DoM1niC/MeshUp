@@ -1989,6 +1989,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     scheduledEdit?.let { item ->
         ScheduledEditDialog(
             item = item,
+            enterToSend = settings.enterToSend,
+            emoticons = settings.emoticons,
             onSave = { text, at ->
                 scheduledEdit = null
                 vm.updateScheduled(item.id, text, at) { ok -> if (!ok) scope.launch { snackbar.showSnackbar(Strings.get(R.string.sched_error_time)) } }

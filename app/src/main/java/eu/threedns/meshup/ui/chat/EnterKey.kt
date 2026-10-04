@@ -137,8 +137,8 @@ class EnterKeyFilter {
  * wie bei der Senden-Taste). [needsText] = false: Enter sendet auch bei leerem Feld – für Bildunterschriften im
  * Sendedialog, wo das Foto bzw. die Datei gesendet wird und der Text nur dazukommt.
  *
- * Im Einsatz: Eingabefeld des Chats (auch beim Bearbeiten), Antwort auf einen Status, Antwortfeld der Bildansicht,
- * Bildunterschrift im Sendedialog für Fotos/Videos und für geteilte Dateien.
+ * Im Einsatz: Eingabefeld des Chats (auch beim Bearbeiten), Bearbeiten einer geplanten Nachricht, Antwort auf einen
+ * Status, Antwortfeld der Bildansicht, Bildunterschrift im Sendedialog für Fotos/Videos und für geteilte Dateien.
  */
 @Composable
 fun rememberEnterKeyHandler(input: EmoticonTyping, enterToSend: Boolean, needsText: Boolean = true, onSend: () -> Unit): (KeyEvent) -> Boolean {

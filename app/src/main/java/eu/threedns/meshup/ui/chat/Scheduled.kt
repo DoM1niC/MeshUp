@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -56,16 +59,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Scheduling
 import eu.threedns.meshup.data.db.ScheduledMessageEntity
+import eu.threedns.meshup.ui.components.EmoticonTyping
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.theme.MeshTheme
@@ -316,19 +323,52 @@ private fun ScheduledRow(item: ScheduledMessageEntity, onSendNow: () -> Unit, on
     }
 }
 
-/** Text und Zeitpunkt einer geplanten Nachricht ändern. */
+/**
+ * Text und Zeitpunkt einer geplanten Nachricht ändern. Wie beim Bearbeiten im Chat: Mit [enterToSend] („Enter zum
+ * Senden“) speichert Enter – die Taste der Bildschirmtastatur und Enter einer Hardware-Tastatur (Umschalt+Enter bricht
+ * um, Strg+Enter speichert immer; [rememberEnterKeyHandler]). Cursor am Textende, Emoticons werden zu Emojis
+ * ([emoticons]: Einstellung „Emoticons in Emojis umwandeln“).
+ */
 @Composable
-fun ScheduledEditDialog(item: ScheduledMessageEntity, onSave: (String, Long) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf(item.text) }
+fun ScheduledEditDialog(
+    item: ScheduledMessageEntity,
+    enterToSend: Boolean,
+    emoticons: Boolean,
+    onSave: (String, Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val typing = remember(item.id) { EmoticonTyping(item.text) }
+    typing.enabled = emoticons
     var at by remember { mutableLongStateOf(item.sendAt) }
     var picking by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
+    // Nur einmal speichern, auch wenn Enter gehalten oder doppelt gedrückt wird; leer gibt es nichts zu speichern.
+    fun save() {
+        if (saved || typing.text.isBlank()) return
+        saved = true
+        onSave(typing.finish(), at)
+    }
+    val enterKeys = rememberEnterKeyHandler(typing, enterToSend) { save() }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.Schedule, null) },
         title = { Text(stringResource(R.string.sched_edit_title)) },
         text = {
             Column {
-                OutlinedTextField(value = text, onValueChange = { text = it }, maxLines = 6, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    state = typing.state,
+                    inputTransformation = typing.inputTransformation,
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                    // Taste der Bildschirmtastatur wie im Chat: mit „Enter zum Senden“ speichern, sonst Zeilenumbruch.
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = if (enterToSend) ImeAction.Done else ImeAction.Default,
+                    ),
+                    onKeyboardAction = if (enterToSend) KeyboardActionHandler { save() } else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent(enterKeys),
+                )
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -341,7 +381,7 @@ fun ScheduledEditDialog(item: ScheduledMessageEntity, onSave: (String, Long) -> 
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(text, at) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.sched_save)) }
+            TextButton(onClick = { save() }, enabled = typing.text.isNotBlank()) { Text(stringResource(R.string.sched_save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.chat_cancel)) } },
     )
