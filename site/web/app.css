@@ -5541,6 +5541,29 @@ button.member-row:hover {
   visibility: visible;
 }
 
+/* „Ton automatisch“ am Lautsprecher im Status-Betrachter (Rechtsklick, panels.js): über dem Betrachter */
+.menu.sv-sound-menu {
+  z-index: 95;
+}
+
+.menu button.sv-sound-auto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sv-sound-auto .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+  visibility: hidden;
+}
+
+.sv-sound-auto[aria-checked='true'] .icon {
+  visibility: visible;
+}
+
 /* ------------------------------------------------------------ Anrufe (call.js) */
 
 /* Anrufknöpfe im Chatkopf */

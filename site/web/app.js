@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b81be697 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+8bb42047 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10416,7 +10416,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+b81be697" : "dev";
+  var VERSION = true ? "0.1.0+8bb42047" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10965,6 +10965,9 @@
     // Lautsprecher-Symbol bei Video-Status (Beschreibung der Handlung)
     status_sound_on: 'Turn sound on',
     status_sound_off: 'Turn sound off',
+    status_sound_auto: 'Automatic sound',
+    status_sound_auto_hint: 'Right-click or Shift+M: back to automatic (with sound, muted if the browser blocks it)',
+    status_sound_auto_done: 'Sound is automatic again',
     retry: 'Send again',
     voice_loading_phone: 'loading on the phone',
     save: 'Save',
@@ -11646,6 +11649,9 @@
     reply_to_status: 'Antworten …',
     status_sound_on: 'Ton einschalten',
     status_sound_off: 'Ton ausschalten',
+    status_sound_auto: 'Ton automatisch',
+    status_sound_auto_hint: 'Rechtsklick oder Umschalt+M: zurück auf automatisch (mit Ton, stumm, wenn der Browser ihn sperrt)',
+    status_sound_auto_done: 'Ton wieder automatisch',
     retry: 'Erneut senden',
     voice_loading_phone: 'wird auf dem Handy geladen',
     save: 'Speichern',
@@ -15383,6 +15389,8 @@
   const AFTER = new RegExp(`^${CODE_CHAR}*:?`, 'u');
   const HAS_WORD = /[\p{L}\p{N}]/u;
   const TONES = 5;
+  /** Höchster Rang, bei dem der Treffer mit dem Getippten beginnt (Kurzcode, Teil eines Kurzcodes, Wort im Namen). */
+  const PREFIX_TIER = 3;
   const MAX_RECENT = 32;
   const KEEP_RECENT = 64;
   /** Halbwertszeit von „Zuletzt verwendet“: Einmal heute zählt so viel wie zweimal vor zwei Wochen. */
@@ -15508,7 +15516,8 @@
   /**
    * Emojis zur Suche query (Name, Kurzcode oder Suchbegriff, englisch oder deutsch), bestes zuerst. Innerhalb
    * gleich guter Treffer liegen zuletzt verwendete vorn (recent: Liste aus recentUse, häufig + kürzlich zuerst),
-   * dann kürzere Kurzcodes, dann die Reihenfolge von Unicode. code = der passende bzw. bevorzugte Kurzcode.
+   * dann kürzere Kurzcodes, dann die Reihenfolge von Unicode. code = der passende bzw. bevorzugte Kurzcode, tier = der
+   * Rang (siehe rank; bis PREFIX_TIER beginnt ein Kurzcode, ein Teil davon oder ein Wort im Namen mit der Suche).
    */
   function search(query, { recent = [], limit = 50, maxVersion = Infinity, now = Date.now() } = {}) {
     const tokens = words(query);
@@ -15522,7 +15531,7 @@
       if (r) hits.push({ entry, code: r.code || entry.codes[0], tier: r.tier, len: r.len, recent: boost.get(entry) ?? Infinity });
     }
     hits.sort((a, b) => a.tier - b.tier || a.recent - b.recent || a.len - b.len || a.entry.i - b.entry.i);
-    return hits.slice(0, limit).map(({ entry, code }) => ({ entry, code }));
+    return hits.slice(0, limit).map(({ entry, code, tier }) => ({ entry, code, tier }));
   }
 
   /**
@@ -15643,7 +15652,7 @@
     return supported;
   }
 
-  return { search, colonQuery, closedCode, recentUse, recentTop, withSkin, label, groups, find, byCode, entries: () => entries().list, supportedVersion, fold, MAX_RECENT, source: DATA?.source };
+  return { PREFIX_TIER, search, colonQuery, closedCode, recentUse, recentTop, withSkin, label, groups, find, byCode, entries: () => entries().list, supportedVersion, fold, MAX_RECENT, source: DATA?.source };
 });
 
 
@@ -15660,9 +15669,11 @@
  *    wenn sie in Sicht kommen – das Öffnen bleibt flott. Tastatur: Tab wechselt Suche → Hautfarbe → Leiste →
  *    Emojis, Pfeiltasten wandern, Enter wählt, Esc schließt. Für das Eingabefeld (toggleEmojiPanel, bleibt offen)
  *    und für Reaktionen („+“ neben den schnellen Reaktionen, openReactionPicker).
- *  - attachEmojiSuggest: Nach „:“ und 2 Zeichen am Wortanfang eine Liste über dem Feld (Emoji und :kurzcode:),
- *    ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann nicht), Esc schließt; „:bee:“ wird sofort zu 🐝.
- *    Dazu werden Emoticons wie „:)“ zu Emojis (emoticons.js); „:-P“ zeigt deshalb keine Liste.
+ *  - attachEmojiSuggest: Nach „:“ und 2 Zeichen am Wortanfang eine Liste über dem Feld (Emoji und :kurzcode:) –
+ *    nur, wenn ein Treffer so beginnt wie das Getippte (Kurzcode, Teil davon oder Wort im Namen), und nicht bei
+ *    Großbuchstaben: Kurzcodes sind klein, „:Data“ ist ein Wort mit Doppelpunkt davor, Enter sendet dann wie sonst.
+ *    ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann nicht), Esc schließt, das Getippte bleibt; „:bee:“
+ *    wird sofort zu 🐝. Dazu werden Emoticons wie „:)“ zu Emojis (emoticons.js); „:-P“ zeigt deshalb keine Liste.
  *
  * Eingefügt wird per insertText – Strg+Z macht es rückgängig, und das input-Ereignis merkt wie beim Tippen den
  * Entwurf und schaltet den Senden-Knopf um (composerChanged). „Zuletzt verwendet“ und die Hautfarbe liegen im
@@ -16104,8 +16115,11 @@ function openReactionPicker(m, anchor) {
 
 // ------------------------------------------------------------------ „:“-Vorschläge im Eingabefeld
 
-/** Offene Liste (es gibt höchstens eine): Feld, Treffer, Auswahl; dismissed = mit Esc geschlossen für diesen „:“. */
-const emojiSuggest = { field: null, el: null, hits: [], sel: 0, query: null, start: -1, dismissed: null };
+/**
+ * Offene Liste (es gibt höchstens eine): Feld, Treffer, Auswahl; moved = Auswahl mit Pfeiltasten bzw. Maus geändert;
+ * dismissed = mit Esc geschlossen für diesen „:“.
+ */
+const emojiSuggest = { field: null, el: null, hits: [], sel: 0, moved: false, query: null, start: -1, dismissed: null };
 
 function hideEmojiSuggest() {
   const s = emojiSuggest;
@@ -16123,6 +16137,7 @@ function selectEmojiSuggest(i) {
   const s = emojiSuggest;
   if (!s.el) return;
   s.sel = i;
+  s.moved = true;
   for (const [k, item] of [...s.el.children].entries()) {
     item.classList.toggle('selected', k === i);
     item.setAttribute('aria-selected', String(k === i));
@@ -16150,8 +16165,9 @@ function updateEmojiSuggest(field) {
   const s = emojiSuggest;
   if (document.activeElement !== field || field.selectionStart !== field.selectionEnd) return hideEmojiSuggest();
   const q = MeshEmoji.colonQuery(field.value, field.selectionStart);
-  // „:-P“ ist ein Emoticon (emoticons.js), kein angefangener :kurzcode: – keine Liste, Enter sendet wie sonst.
-  if (!q || MeshEmoticons.before(field.value, field.selectionStart)) {
+  // „:-P“ ist ein Emoticon (emoticons.js), kein angefangener :kurzcode: – keine Liste, Enter sendet wie sonst. Ebenso
+  // „:Data“: Kurzcodes sind kleingeschrieben, mit Großbuchstaben ist es ein Wort mit Doppelpunkt davor.
+  if (!q || /\p{Lu}/u.test(q.query) || MeshEmoticons.before(field.value, field.selectionStart)) {
     s.dismissed = null;
     return hideEmojiSuggest();
   }
@@ -16159,9 +16175,11 @@ function updateEmojiSuggest(field) {
   if (s.dismissed && s.dismissed.field === field && s.dismissed.prefix === prefix) return hideEmojiSuggest();
   if (s.el && s.field === field && s.query === q.query && s.start === q.start) return undefined;
   const hits = MeshEmoji.search(q.query, { recent: emojiRecent(), limit: 40, maxVersion: MeshEmoji.supportedVersion() });
-  if (!hits.length) return hideEmojiSuggest();
+  // Nur mit einem Treffer, der so beginnt wie das Getippte (:bee → 🐝 :bee:, :biene → 🐝 Biene) – „:data“ fände sonst bloß
+  // Verwandtes (📈 über ein Stichwort), und Enter übernähme es statt zu senden. Die Rangfolge stellt solche Treffer vorn.
+  if (!hits.length || hits[0].tier > MeshEmoji.PREFIX_TIER) return hideEmojiSuggest();
   hideEmojiSuggest();
-  Object.assign(s, { field, hits, sel: 0, query: q.query, start: q.start });
+  Object.assign(s, { field, hits, sel: 0, moved: false, query: q.query, start: q.start });
   const lang = MeshI18n.lang;
   s.el = h(
     'div',
@@ -16205,7 +16223,11 @@ function emojiSuggestKey(e, field) {
   const n = s.hits.length;
   if (e.key === 'ArrowDown') selectEmojiSuggest((s.sel + 1) % n);
   else if (e.key === 'ArrowUp') selectEmojiSuggest((s.sel + n - 1) % n);
-  else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) acceptEmojiSuggest(s.sel);
+  else if (e.key === 'Enter' && !e.shiftKey && !s.moved && !(s.hits[s.sel]?.tier <= MeshEmoji.PREFIX_TIER)) {
+    // Enter übernimmt nur einen Treffer, der mit dem Getippten beginnt (oder einen mit ↑/↓ gewählten) – sonst sendet es.
+    hideEmojiSuggest();
+    return;
+  } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) acceptEmojiSuggest(s.sel);
   else if (e.key === 'Escape') {
     s.dismissed = { field, prefix: field.value.slice(0, s.start + 1) };
     hideEmojiSuggest();
@@ -16724,7 +16746,8 @@ window.addEventListener('resize', () => hideEmojiSuggest());
 // ---- src/renderer/media.js ----
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
-   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource */
+   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
+   MeshEmoticons */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -16902,6 +16925,9 @@ function openSendDialog(initial) {
       }
     },
   });
+  // Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld (emoticons.js, gleiche Einstellung); was beim Wechsel zu
+  // einem anderen Teil bzw. beim Senden noch dasteht (etwa „:D“ am Ende), wird dann ersetzt (leave, submit).
+  MeshEmoticons.attach(caption);
   const strip = h('div', { class: 'sd-strip' });
   const qualityRow = h('div', { class: 'sd-quality' });
   const sendBtn = h('button', { class: 'send', title: t('send'), onclick: () => submit() }, icon('send'));
@@ -16916,6 +16942,11 @@ function openSendDialog(initial) {
 
   function currentTitle() {
     return S.chats.find((c) => c.id === chat)?.title || '';
+  }
+
+  /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
+  function leave() {
+    if (items[index]) items[index].caption = MeshEmoticons.finishField(caption);
   }
 
   function close() {
@@ -16954,7 +16985,7 @@ function openSendDialog(initial) {
       ...items.map((it, i) =>
         h(
           'div',
-          { class: `sd-thumb${i === index ? ' on' : ''}`, onclick: () => { index = i; render(); } },
+          { class: `sd-thumb${i === index ? ' on' : ''}`, onclick: () => { if (i !== index) leave(); index = i; render(); } },
           previewEl(it),
           h('button', { class: 'sd-remove', title: t('remove'), onclick: (e) => { e.stopPropagation(); items.splice(i, 1); render(); } }, icon('close')),
         ),
@@ -16967,6 +16998,7 @@ function openSendDialog(initial) {
   }
 
   async function addMore() {
+    leave();
     try {
       const files = await api.pickFiles({ media: items.every((it) => it.as !== 'file') });
       for (const f of files) if (items.length < MAX_ATTACH) items.push(attachment(f, items.every((it) => it.as === 'file')));
@@ -16979,6 +17011,7 @@ function openSendDialog(initial) {
 
   async function submit() {
     if (!items.length) return;
+    leave();
     const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim() }));
     close();
     if (S.replyTo?.id === replyTo) S.replyTo = null;
@@ -17548,7 +17581,8 @@ function recordingBar() {
 /*
  * Ton und Speichern im Status-Betrachter (panels.js), wie in der App: Das Lautsprecher-Symbol bei Video-Status schaltet
  * den Ton aus und an, die Wahl gilt für alle folgenden und bleibt gemerkt (localStorage), bis man wieder umschaltet –
- * ohne eigene Wahl mit Ton (sperrt der Browser das, stumm). „Speichern“ legt Fotos, Videos und Textstatus (als PNG,
+ * oder zurück auf automatisch stellt (Rechtsklick aufs Symbol, Umschalt+M). Automatisch heißt mit Ton (sperrt der
+ * Browser das, stumm). „Speichern“ legt Fotos, Videos und Textstatus (als PNG,
  * gezeichnet wie angezeigt) als Datei ab; der Verfasser erfährt davon nichts.
  *
  * Läuft in der Oberfläche (window.MeshStoryMedia) und unter Node (test/storymedia.test.js) – das Zeichnen braucht den DOM.
@@ -17580,12 +17614,25 @@ function recordingBar() {
     }
   }
 
+  /** Eigene Wahl merken; null = zurück auf automatisch (Eintrag entfernt). */
   function saveSound(storage, muted) {
     try {
-      storage().setItem(SOUND_KEY, muted ? 'off' : 'on');
+      if (muted === null) storage().removeItem(SOUND_KEY);
+      else storage().setItem(SOUND_KEY, muted ? 'off' : 'on');
     } catch {
       // Ohne Speicher gilt die Wahl nur bis zum Schließen.
     }
+  }
+
+  /**
+   * Eigene Wahl nach einer Handlung: „toggle“ (Klick aufs Symbol, Taste M) = das Gegenteil von dem, was gerade zu hören
+   * ist (shownMuted); „auto“ (Rechtsklick → „Ton automatisch“ angehakt, Umschalt+M) = keine eigene Wahl mehr; „keep“
+   * („Ton automatisch“ abgehakt) = was gerade zu hören ist, wird zur eigenen Wahl.
+   */
+  function soundAfter(action, manual, shownMuted) {
+    if (action === 'auto') return null;
+    if (action === 'keep') return manual ?? !!shownMuted;
+    return !shownMuted;
   }
 
   /** Stumm anfangen? Nur mit eigener Wahl „stumm“ – automatisch mit Ton (sperrt der Browser das, siehe play in panels.js). */
@@ -17707,7 +17754,7 @@ function recordingBar() {
     return new Uint8Array(await blob.arrayBuffer());
   }
 
-  return { SOUND_KEY, TEXT_IMAGE, KIND, parseSound, loadSound, saveSound, startMuted, fileName, lineRuns, textStoryPng };
+  return { SOUND_KEY, TEXT_IMAGE, KIND, parseSound, loadSound, saveSound, soundAfter, startMuted, fileName, lineRuns, textStoryPng };
 });
 
 
@@ -20795,44 +20842,50 @@ function textStatusDialog() {
 async function photoStatus() {
   try {
     const files = (await api.pickFiles({ media: true })).filter((f) => /^image\//.test(f.mime));
-    if (!files.length) return;
-    const f = files[0];
-    const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
-    const net = netStatusToggle();
-    const overlay = h(
-      'div',
-      { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
-      h(
-        'div',
-        { class: 'dialog story-dialog', role: 'dialog' },
-        h('div', { class: 'story-preview photo' }, h('img', { src: f.url, alt: '' })),
-        caption,
-        net.el,
-        h(
-          'div',
-          { class: 'buttons' },
-          h('button', { onclick: () => overlay.remove() }, t('cancel')),
-          h('button', {
-            onclick: async () => {
-              overlay.remove();
-              toast(t('status_posting'));
-              try {
-                await api.postStoryImage({ token: f.token, name: f.name, caption: caption.value.trim(), alsoNet: net.checked() });
-                toast(t('status_posted'));
-                loadStories();
-              } catch (e) {
-                toast(errorText(e));
-              }
-            },
-          }, t('post')),
-        ),
-      ),
-    );
-    overlayRoot().append(overlay);
-    caption.focus();
+    if (files.length) photoStatusDialog(files[0]);
   } catch (e) {
     toast(errorText(e));
   }
+}
+
+/** Foto-Status mit Bildunterschrift für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog). */
+function photoStatusDialog(f) {
+  const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
+  // Emoticons wie „:)“ beim Tippen zu Emojis (emoticons.js); was beim Posten noch dasteht, wird dann ersetzt.
+  MeshEmoticons.attach(caption);
+  const net = netStatusToggle();
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog story-dialog', role: 'dialog' },
+      h('div', { class: 'story-preview photo' }, h('img', { src: f.url, alt: '' })),
+      caption,
+      net.el,
+      h(
+        'div',
+        { class: 'buttons' },
+        h('button', { onclick: () => overlay.remove() }, t('cancel')),
+        h('button', {
+          onclick: async () => {
+            const text = MeshEmoticons.finishField(caption).trim();
+            overlay.remove();
+            toast(t('status_posting'));
+            try {
+              await api.postStoryImage({ token: f.token, name: f.name, caption: text, alsoNet: net.checked() });
+              toast(t('status_posted'));
+              loadStories();
+            } catch (e) {
+              toast(errorText(e));
+            }
+          },
+        }, t('post')),
+      ),
+    ),
+  );
+  overlayRoot().append(overlay);
+  caption.focus();
 }
 
 /** Automatische Schriftgröße eines Textstatus nach Länge – wie textStorySize in der App (sp). */
@@ -20902,10 +20955,10 @@ function openStoryViewer(authorKey, storyId = null) {
   const stage = h('div', { class: 'sv-stage' });
   const foot = h('div', { class: 'sv-foot' });
   const overlay = h('div', { class: 'story-viewer' }, h('div', { class: 'sv-frame' }, bars, head, stage, foot));
-  // Ton der Video-Status: eigene Wahl (gemerkt, bis man wieder umschaltet), sonst mit Ton.
+  // Ton der Video-Status: eigene Wahl (gemerkt, bis man wieder umschaltet oder auf automatisch zurückstellt), sonst mit Ton.
   const storage = () => localStorage;
   let soundChoice = MeshStoryMedia.loadSound(storage);
-  const sound = h('button', { class: 'icon-btn sv-sound', 'aria-keyshortcuts': 'M', onclick: toggleSound });
+  const sound = h('button', { class: 'icon-btn sv-sound', 'aria-keyshortcuts': 'M Shift+M', onclick: toggleSound, oncontextmenu: soundMenu });
   const save = h('button', { class: 'icon-btn sv-save', title: t('save'), 'aria-label': t('save'), onclick: () => saveStory(authors[ai].stories[si]) }, icon('download'));
   // Ändert sich die Fenstergröße, passt sich der Textstatus an (der Rahmen wächst und schrumpft mit dem Fenster).
   const resized = new ResizeObserver(() => {
@@ -20927,11 +20980,16 @@ function openStoryViewer(authorKey, storyId = null) {
       if (e.key === 'Escape') close();
       return;
     }
-    if (e.key === 'Escape') close();
+    // Offenes Menü am Lautsprecher: Escape schließt erst das Menü.
+    if (e.key === 'Escape' && document.querySelector('.sv-sound-menu:not(.leaving)')) closeFloating();
+    else if (e.key === 'Escape') close();
     else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);
-    else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && authors[ai]?.stories[si]?.kind === STORY_KIND.VIDEO) toggleSound();
-    else return;
+    else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && authors[ai]?.stories[si]?.kind === STORY_KIND.VIDEO) {
+      // M schaltet um, Umschalt+M stellt zurück auf automatisch.
+      if (e.shiftKey) chooseSound('auto', true);
+      else toggleSound();
+    } else return;
     e.preventDefault();
     e.stopPropagation();
   }
@@ -20968,22 +21026,63 @@ function openStoryViewer(authorKey, storyId = null) {
     const muted = video ? video.muted : MeshStoryMedia.startMuted(soundChoice);
     const label = t(muted ? 'status_sound_on' : 'status_sound_off');
     sound.replaceChildren(icon(muted ? 'muted' : 'volume'));
-    sound.title = `${label} (M)`;
+    sound.title = `${label} (M)\n${t('status_sound_auto_hint')}`;
     sound.setAttribute('aria-label', label);
     sound.setAttribute('aria-pressed', String(muted));
   }
 
   /** Ton aus bzw. an – gilt ab jetzt für alle Video-Status, auch nach einem Neustart. */
   function toggleSound() {
+    chooseSound('toggle');
+  }
+
+  /**
+   * Eigene Wahl nach einer Handlung (MeshStoryMedia.soundAfter): umschalten, zurück auf automatisch (dann mit Ton –
+   * sperrt der Browser das, stumm wie beim Abspielen) oder den gehörten Stand festhalten. Gilt für alle Video-Status.
+   */
+  function chooseSound(action, notify = false) {
     const video = stage.querySelector('video');
-    const muted = !(video ? video.muted : MeshStoryMedia.startMuted(soundChoice));
-    soundChoice = muted;
-    MeshStoryMedia.saveSound(storage, muted);
+    const shown = video ? video.muted : MeshStoryMedia.startMuted(soundChoice);
+    soundChoice = MeshStoryMedia.soundAfter(action, soundChoice, shown);
+    MeshStoryMedia.saveSound(storage, soundChoice);
+    const muted = soundChoice ?? MeshStoryMedia.startMuted(null);
     if (video) {
       video.muted = muted;
-      if (!muted && !paused && video.paused) video.play().catch(() => {});
+      if (!muted && !paused && video.paused) {
+        video.play().catch((e) => {
+          if (e?.name !== 'NotAllowedError' || !video.isConnected || soundChoice !== null) return;
+          video.muted = true;
+          paintSound();
+          video.play().catch(() => {});
+        });
+      }
     }
     paintSound();
+    if (notify && action === 'auto') toast(t('status_sound_auto_done'));
+  }
+
+  /** Rechtsklick aufs Lautsprecher-Symbol: „Ton automatisch“ mit Haken (wie im Menü ⋮ der App); antippen schaltet um. */
+  function soundMenu(e) {
+    e.preventDefault();
+    closeFloating();
+    const auto = soundChoice === null;
+    const item = h(
+      'button',
+      {
+        class: 'sv-sound-auto',
+        role: 'menuitemcheckbox',
+        'aria-checked': String(auto),
+        title: t('status_sound_auto_hint'),
+        onclick: () => {
+          closeFloating();
+          chooseSound(auto ? 'keep' : 'auto', true);
+        },
+      },
+      h('span', {}, t('status_sound_auto')),
+      icon('check'),
+    );
+    placeNear(h('div', { class: 'menu sv-sound-menu', role: 'menu' }, item), sound, false);
+    item.focus();
   }
 
   /** Abspielen mit dem gewählten Ton; sperrt der Browser Ton ohne Klick (Autoplay), stumm – ein Klick aufs Symbol schaltet ihn ein. */
