@@ -27,6 +27,8 @@ import kotlinx.coroutines.launch
  *                                                              ist und die Push-Adresse nicht kennt (--es wake current:
  *                                                              kennt sie); --es cmd desktop-away-clear entfernt ihn
  *   adb shell am broadcast $D --es cmd format --es lang de      Nachricht mit allen Formaten bei Lena (nach den Demodaten)
+ *   adb shell am broadcast $D --es cmd voice --es lang de       Sprachnachrichten in allen Zuständen bei Lena und in den
+ *                                                              Wanderfreunden, abspielbar (nach den Demodaten)
  *   adb shell am broadcast $D --es cmd clear                    Demodaten entfernen
  *
  * Gleich nach der Installation ist die App „gestoppt“ – dann zusätzlich `-f 0x20` (auch gestoppte Pakete).
@@ -51,6 +53,7 @@ class DemoDataReceiver : BroadcastReceiver() {
                     }
                     "theme" -> theme?.let { container.settings.setTheme(it) }
                     "format" -> demo.formatSample(intent.getStringExtra("lang") ?: "de")
+                    "voice" -> demo.voiceSample(intent.getStringExtra("lang") ?: "de")
                     "desktop-name" -> {
                         // Verknüpfte Computer umbenennen (sonst steht der echte Rechnername im Bildschirmfoto).
                         val store = LinkedDesktopStore(container.settings)

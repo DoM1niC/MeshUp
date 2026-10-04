@@ -233,6 +233,7 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
                             myAvatar = myAvatar,
                             myName = myName,
                             playback = playback,
+                            voiceHeard = receipts.isNotEmpty() && receipts.all { it.openedAt != null },
                             file = m.fileId?.let { id -> files.firstOrNull { it.fileId == id } },
                             poll = poll,
                             pollVotes = if (poll != null) votes.filter { it.messageId == m.id } else emptyList(),

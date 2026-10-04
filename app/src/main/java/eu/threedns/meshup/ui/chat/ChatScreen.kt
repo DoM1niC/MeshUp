@@ -263,6 +263,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val reactions by vm.reactions.collectAsStateWithLifecycle()
     val polls by vm.polls.collectAsStateWithLifecycle()
     val pollVotes by vm.pollVotes.collectAsStateWithLifecycle()
+    val heardVoice by vm.heardVoice.collectAsStateWithLifecycle()
     val stories by vm.stories.collectAsStateWithLifecycle()
     val pins by vm.pins.collectAsStateWithLifecycle()
     val scheduled by vm.scheduled.collectAsStateWithLifecycle()
@@ -1158,6 +1159,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             myName = anonymousName ?: myName,
                                             senderAvatar = senderAvatars[m.senderKey],
                                             playback = playback,
+                                            voiceHeard = m.id in heardVoice,
                                             file = m.fileId?.let { fileStates[it] },
                                             transfer = m.fileId?.let { transferStates[it] },
                                             reactions = if (item.album != null) ids.flatMap { reactions[it].orEmpty() } else reactions[m.id].orEmpty(),

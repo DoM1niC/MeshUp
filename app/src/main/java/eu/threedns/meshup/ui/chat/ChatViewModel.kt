@@ -139,6 +139,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val pollVotes: StateFlow<Map<String, List<eu.threedns.meshup.data.db.PollVoteEntity>>> =
         repo.pollVotes(conversationId).map { list -> list.groupBy { it.messageId } }.state(emptyMap())
 
+    /** Eigene Sprachnachrichten, die alle Empfänger abgespielt haben – das Mikrofon an der Blase wird blau. */
+    val heardVoice: StateFlow<Set<String>> = repo.heardVoice(conversationId).state(emptySet())
+
     /** Status nach ID – für Antworten auf einen Status (Zitat mit Vorschau). */
     val stories: StateFlow<Map<String, eu.threedns.meshup.data.db.StoryEntity>> =
         c.stories.observeAll().map { list -> list.associateBy { it.id } }.state(emptyMap())

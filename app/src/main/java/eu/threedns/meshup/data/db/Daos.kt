@@ -983,6 +983,27 @@ interface ReceiptDao {
     @Query("SELECT * FROM receipts WHERE messageId = :messageId OR messageId IN (SELECT id FROM messages WHERE broadcastId = :messageId)")
     fun observeForMessageOrCopies(messageId: String): Flow<List<ReceiptEntity>>
 
+    /**
+     * Eigene Sprachnachrichten des Chats, die alle Empfänger schon abgespielt haben – dann wird das Mikrofon an der Blase
+     * blau wie bei WhatsApp. Rundnachrichten zählen über die Kopien in den Einzelchats (kind 3 = MessageKind.VOICE).
+     */
+    @Query(
+        """
+        SELECT id FROM (
+          SELECT m.id AS id, r.openedAt AS openedAt FROM messages m
+          INNER JOIN receipts r ON r.messageId = m.id
+          WHERE m.conversationId = :conversationId AND m.outgoing = 1 AND m.kind = 3
+          UNION ALL
+          SELECT m.id AS id, r.openedAt AS openedAt FROM messages m
+          INNER JOIN messages c ON c.broadcastId = m.id AND c.id != m.id
+          INNER JOIN receipts r ON r.messageId = c.id
+          WHERE m.conversationId = :conversationId AND m.outgoing = 1 AND m.kind = 3
+        )
+        GROUP BY id HAVING COUNT(openedAt) = COUNT(*)
+        """,
+    )
+    fun observeHeardVoice(conversationId: String): Flow<List<String>>
+
     @Query("SELECT * FROM receipts WHERE envelopeId = :envelopeId")
     suspend fun forEnvelope(envelopeId: String): ReceiptEntity?
 

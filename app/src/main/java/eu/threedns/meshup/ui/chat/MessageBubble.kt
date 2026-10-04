@@ -47,9 +47,6 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.outlined.SettingsInputAntenna
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.BrokenImage
@@ -86,7 +83,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -111,7 +107,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.audio.PlaybackState
-import eu.threedns.meshup.audio.VoiceWaveform
 import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.db.FileStatus
@@ -144,7 +139,6 @@ import eu.threedns.meshup.net.LinkFinder
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
-import java.util.Locale
 
 private val TailSize = 8.dp
 private val BubbleRadius = 8.dp
@@ -351,6 +345,8 @@ fun MessageItem(
     actions: BubbleActions,
     /** Eigener Name (oder Pseudonym) – für Initialen in eigenen Sprachnachrichten. */
     myName: String? = null,
+    /** Eigene Sprachnachricht, die alle Empfänger abgespielt haben – das Mikrofon wird blau wie bei WhatsApp. */
+    voiceHeard: Boolean = false,
     file: FileStatus? = null,
     transfer: TransferInfo? = null,
     reactions: List<ReactionEntity> = emptyList(),
@@ -388,8 +384,8 @@ fun MessageItem(
     val colors = MeshTheme.chat
     val flashColor by animateColorAsState(if (flash) colors.selection else Color.Transparent, tween(if (flash) 200 else 900), label = "flash")
     val haptics = LocalHapticFeedback.current
-    val extras = remember(poll, pollVotes, pollPerson, story, album, albumFiles, locating) {
-        BubbleExtras(poll, pollVotes, pollPerson, story, album, albumFiles, locating)
+    val extras = remember(poll, pollVotes, pollPerson, story, album, albumFiles, locating, voiceHeard) {
+        BubbleExtras(poll, pollVotes, pollPerson, story, album, albumFiles, locating, voiceHeard)
     }
     val scope = rememberCoroutineScope()
     // Die Aktionen sind bei jeder Neuzusammensetzung neue Lambdas. Als Schlüssel von pointerInput
@@ -660,6 +656,8 @@ private class BubbleExtras(
     val album: List<MessageRow>?,
     val albumFiles: Map<String, FileStatus> = emptyMap(),
     val locating: Boolean = false,
+    /** Eigene Sprachnachricht, die alle Empfänger abgespielt haben (blaues Mikrofon). */
+    val voiceHeard: Boolean = false,
 )
 
 @Composable
@@ -748,6 +746,9 @@ private fun Bubble(
                     avatarName = if (outgoing) myName else row.senderName,
                     playback = playback,
                     actions = actions,
+                    heard = extras.voiceHeard,
+                    // Ohne Zipfel und Innenabstand der Blase (siehe oben).
+                    maxWidth = maxWidth - TailSize - 6.dp,
                     file = file,
                     transfer = transfer,
                 )
@@ -1216,147 +1217,6 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, onClick: () -> U
     }
 }
 
-@Composable
-private fun VoiceContent(
-    row: MessageRow,
-    avatar: String?,
-    avatarName: String?,
-    playback: PlaybackState,
-    actions: BubbleActions,
-    file: FileStatus? = null,
-    transfer: TransferInfo? = null,
-) {
-    val m = row.message
-    // Lange Sprachnachricht (als Datei gekommen, VoiceLimits), noch nicht geladen: Der Knopf lädt statt abzuspielen.
-    val pending = m.mediaPath == null && m.fileId != null
-    val downloading = pending && file != null && !file.complete && file.wanted
-    val colors = MeshTheme.chat
-    val active = playback.messageId == m.id
-    val playing = active && playback.playing
-    val unplayed = !m.outgoing && !m.played
-    val accent = if (unplayed) colors.unreadBadge else colors.tickRead
-    val meta = if (m.outgoing) colors.metaOut else colors.metaIn
-    // Ungespielter Rest deckend zwischen Blase und Schrift – passt zu eigener und fremder Blase, hell wie dunkel.
-    val rest = lerp(if (m.outgoing) colors.bubbleOut else colors.bubbleIn, colors.onBubble, 0.3f)
-    val levels = remember(m.waveform) { VoiceWaveform.forDisplay(m.waveform) }
-    val duration = if (active && playback.durationMs > 0) playback.durationMs else m.mediaDuration
-    val progress = rememberVoiceProgress(active, playing, playback.positionMs, duration, playback.speed)
-    // Wie bei WhatsApp: eigenes Bild links, das des Absenders rechts; beim Abspielen statt des Bilds die Geschwindigkeit.
-    val side: @Composable () -> Unit = {
-        if (playing) {
-            val speed = speedLabel(playback.speed)
-            val speedDescription = stringResource(R.string.voicewave_speed, speed)
-            Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier
-                        .size(width = 44.dp, height = 28.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(meta.copy(alpha = 0.55f))
-                        .semantics { contentDescription = speedDescription }
-                        .clickable(onClick = actions.onSpeed),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(speed, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        } else {
-            Box {
-                Avatar(avatar, 52.dp, name = avatarName, colorKey = m.senderKey)
-                Icon(
-                    // Funkspruch (Funkgerät) mit Antenne statt Mikrofon.
-                    if (m.radio) Icons.Outlined.SettingsInputAntenna else Icons.Filled.Mic,
-                    null,
-                    tint = accent,
-                    modifier = Modifier
-                        .align(if (m.outgoing) Alignment.BottomEnd else Alignment.BottomStart)
-                        .offset(if (m.outgoing) 3.dp else (-3).dp, 1.dp)
-                        .size(20.dp),
-                )
-            }
-        }
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .widthIn(min = 260.dp)
-            .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
-    ) {
-        if (m.outgoing) {
-            side()
-            Spacer(Modifier.width(6.dp))
-        }
-        if (pending && file?.complete != true) {
-            // Laden bzw. anhalten – wie bei Dateien; fertig geladen wird daraus gleich die Tondatei.
-            ProgressButton(downloading, file?.let { it.haveCount.toFloat() / it.chunkCount.coerceAtLeast(1) } ?: 0f, onClick = actions.onFileToggle, dark = false)
-        } else if (pending) {
-            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { CircularWavyProgressIndicator(color = accent, modifier = Modifier.size(34.dp)) }
-        } else {
-            // Abspielen/Anhalten als runder Tonal-Knopf in der Akzentfarbe (Material 3 Expressive).
-            Box(
-                Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f))
-                    .clickable(onClick = actions.onTogglePlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    stringResource(if (playing) R.string.chat_pause else R.string.chat_play),
-                    tint = accent,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            VoiceWaveformBars(
-                levels = levels,
-                progress = { progress.value },
-                playedColor = accent,
-                restColor = rest,
-                showThumb = active,
-                onSeek = actions.onSeek,
-                description = stringResource(R.string.voicewave_description, Format.duration(m.mediaDuration)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp)
-                    .height(28.dp),
-            )
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                val time = when {
-                    pending && downloading -> transferText(file!!, transfer)
-                    pending && file != null && !file.complete -> Format.duration(m.mediaDuration) + " · " +
-                        stringResource(R.string.voicefile_tap_to_load, Format.bytes(file.size))
-                    active && playback.positionMs > 0 -> Format.duration(playback.positionMs)
-                    else -> Format.duration(m.mediaDuration)
-                }
-                Text(
-                    if (m.radio) time + " · " + stringResource(R.string.radio_badge) else time,
-                    fontSize = 11.sp,
-                    color = meta,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                if (active && playback.earpiece) {
-                    Text(stringResource(R.string.chat_earpiece), fontSize = 11.sp, color = meta, modifier = Modifier.padding(end = 8.dp))
-                }
-                MessageMeta(row)
-            }
-        }
-        if (!m.outgoing) {
-            Spacer(Modifier.width(8.dp))
-            side()
-        }
-    }
-}
-
-private fun speedLabel(speed: Float) = when (speed) {
-    1.5f -> "%.1f×".format(Locale.getDefault(), speed)
-    2f -> "2×"
-    else -> "1×"
-}
-
 /** Fortschrittstext: „34 % · 2,1 MB/s" oder Wartehinweis. */
 @Composable
 internal fun transferText(file: FileStatus, transfer: TransferInfo?): String {
@@ -1493,11 +1353,11 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
 }
 
 @Composable
-private fun ProgressButton(downloading: Boolean, fraction: Float, onClick: () -> Unit, dark: Boolean) {
+internal fun ProgressButton(downloading: Boolean, fraction: Float, onClick: () -> Unit, dark: Boolean, size: Dp = 48.dp) {
     val tint = if (dark) Color.White else MeshTheme.chat.metaIn
     Box(
         Modifier
-            .size(48.dp)
+            .size(size)
             .background(if (dark) Color.Black.copy(alpha = 0.5f) else Color.Transparent, CircleShape)
             .clip(CircleShape)
             .clickable(onClick = onClick),
@@ -1512,7 +1372,7 @@ private fun ProgressButton(downloading: Boolean, fraction: Float, onClick: () ->
                 trackColor = tint.copy(alpha = 0.25f),
                 stroke = stroke,
                 trackStroke = stroke,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(size - 8.dp),
             )
             Icon(Icons.Filled.Close, stringResource(R.string.chat_download_pause), tint = tint, modifier = Modifier.size(20.dp))
         } else {
@@ -1647,9 +1507,11 @@ fun MessagePreview(
     poll: eu.threedns.meshup.data.db.PollEntity? = null,
     pollVotes: List<eu.threedns.meshup.data.db.PollVoteEntity> = emptyList(),
     pollPerson: (String) -> PollPerson = { PollPerson("~" + it.take(8), null, it) },
+    /** Eigene Sprachnachricht, die alle Empfänger abgespielt haben (blaues Mikrofon). */
+    voiceHeard: Boolean = false,
 ) {
     val m = row.message
-    val extras = remember(poll, pollVotes, pollPerson) { BubbleExtras(poll, pollVotes, pollPerson, null, null) }
+    val extras = remember(poll, pollVotes, pollPerson, voiceHeard) { BubbleExtras(poll, pollVotes, pollPerson, null, null, voiceHeard = voiceHeard) }
     val emojis = if (bigEmojiAllowed(row)) EmojiOnly.count(m.text) else 0
     Row(
         Modifier

@@ -129,6 +129,7 @@ Lauf ersetzt die Demodaten des letzten, andere Chats bleiben
 D="-a eu.threedns.meshup.DEBUG_DEMO -p eu.threedns.meshup -f 0x20"
 adb shell am broadcast $D --es lang de --es theme dark   # bzw. lang en, theme light/system
 adb shell am broadcast $D --es cmd format --es lang de   # dazu eine Nachricht mit allen Formaten bei Lena
+adb shell am broadcast $D --es cmd voice --es lang de    # dazu Sprachnachrichten in allen Zuständen (abspielbar)
 adb shell am broadcast $D --es cmd clear                 # Demodaten entfernen
 ```
 

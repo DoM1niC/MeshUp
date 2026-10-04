@@ -3,6 +3,9 @@
     <!-- Wellenform der Sprachnachrichten (Bedienungshilfen) -->
     <string name="voicewave_description">Sprachnachricht, %1$s. Zum Spulen tippen oder ziehen</string>
     <string name="voicewave_speed">Wiedergabegeschwindigkeit %1$s</string>
+    <!-- Mikrofon am Profilbild der Sprachblase: abgespielt (blau) bzw. noch nicht (grün) -->
+    <string name="voicewave_played">Abgespielt</string>
+    <string name="voicewave_not_played">Noch nicht abgespielt</string>
 
     <!-- Zusammenfassung der Benachrichtigungen, sobald mehrere Chats offen sind -->
     <plurals name="notif_group_title">

@@ -139,6 +139,12 @@ Prüfsummen.
 
 - Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben
   zum Einrasten; mitlaufende Wellenform beim Aufnehmen, 1×/1,5×/2×, automatisches Weiterspielen
+- **Sprachblase wie bei WhatsApp:** rundes Profilbild mit Mikrofon (eigene links, fremde rechts, in Gruppen der
+  Absender), großes Dreieck ohne Kreis, Wellenform mit Positions-Punkt über die ganze übrige Breite, darunter Dauer,
+  Uhrzeit und Haken; gut drei Viertel der Bildschirmbreite (auf Tablets gedeckelt, am Computer gut 330 px). Beim
+  Abspielen ersetzt die Tempo-Pille (1×/1,5×/2×) das Bild. Das Mikrofon ist grün, solange eine eingehende ungehört
+  ist, an eigenen grau, bis alle Empfänger sie abgespielt haben (aus deren Quittungen), danach blau bzw. in der
+  Akzentfarbe; Funksprüche tragen die Antenne
 - **Wellenform aus dem echten Signal** (Spitzen je 50 ms, Pegel in dB, Rauschboden abgezogen,
   64 Balken): Stille bleibt flach, leise und laute Stellen unterscheidbar; fließender Fortschritt,
   Antippen und Ziehen spult. Fehlt sie (ältere Versionen) oder ist sie im alten Format, rechnet

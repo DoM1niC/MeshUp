@@ -174,6 +174,37 @@ class DemoData(private val c: AppContainer) {
         Log.i(TAG, "Formatbeispiel angelegt: lena=$lena")
     }
 
+    /**
+     * Sprachnachrichten in allen Zuständen für Bildschirmfotos der Sprachblase: bei Lena eine eigene, die sie abgespielt
+     * hat (blaues Mikrofon), eine abgespielte von ihr und eine eigene, die sie noch nicht gehört hat (graues Mikrofon); in
+     * den Wanderfreunden eine ungehörte von Jonas (grün), eine abgespielte von Sophie und eine eigene, die alle gehört
+     * haben. Alle mit echtem Ton (WAV), damit sie sich abspielen lassen. Braucht die Demodaten.
+     */
+    suspend fun voiceSample(lang: String) {
+        de = !lang.startsWith("en")
+        people.forEach { keys[it.slot] = demoKey(it.slot) }
+        val lena = key("lena")
+        val hiking = demoGroup("hiking")
+        if (db.conversations().get(lena) == null || db.conversations().get(hiking) == null) {
+            Log.w(TAG, "Sprachbeispiel: erst Demodaten anlegen")
+            return
+        }
+        val now = System.currentTimeMillis()
+        // Eigener Nummernkreis: Die IDs der Demodaten (1, 2, …) sind schon vergeben.
+        counters[lena] = 900
+        counters[hiking] = 900
+        voice(lena, null, now - 9 * minute, 7, seed = 21, played = true, recipients = listOf(lena), audio = true, opened = setOf(lena))
+        voice(lena, lena, now - 6 * minute, 12, seed = 22, played = true, audio = true)
+        voice(lena, null, now - 2 * minute, 4, seed = 23, played = true, recipients = listOf(lena), audio = true)
+        finish(lena)
+        val members = listOf("lena", "jonas", "sophie", "mehmet", "clara").map { key(it) }
+        voice(hiking, key("sophie"), now - 8 * minute, 9, seed = 24, played = true, audio = true)
+        voice(hiking, null, now - 5 * minute, 6, seed = 25, played = true, recipients = members, audio = true, opened = members.toSet())
+        voice(hiking, key("jonas"), now - 3 * minute, 16, seed = 26, played = false, audio = true)
+        finish(hiking)
+        Log.i(TAG, "Sprachbeispiel angelegt: lena=$lena hiking=$hiking")
+    }
+
     /** Merkdatei: die zweite Instanz der letzten Runde – ihr Chat gehört zu den Demodaten. */
     private val peerFile = media.stateFile("demo-peer")
 
@@ -364,8 +395,22 @@ class DemoData(private val c: AppContainer) {
         }
     }
 
-    /** Sprachnachricht mit glaubwürdiger Wellenform: Silben, Wörter, Atempausen – gerechnet wie bei echten Aufnahmen. */
-    private suspend fun voice(conv: String, from: String?, at: Long, seconds: Int, seed: Int, played: Boolean, read: Boolean = true, recipients: List<String> = emptyList()): String {
+    /**
+     * Sprachnachricht mit glaubwürdiger Wellenform: Silben, Wörter, Atempausen – gerechnet wie bei echten Aufnahmen. Mit
+     * [audio] auch der Ton dazu (WAV mit derselben Hüllkurve), [opened]: Empfänger, die die eigene schon abgespielt haben.
+     */
+    private suspend fun voice(
+        conv: String,
+        from: String?,
+        at: Long,
+        seconds: Int,
+        seed: Int,
+        played: Boolean,
+        read: Boolean = true,
+        recipients: List<String> = emptyList(),
+        audio: Boolean = false,
+        opened: Set<String> = emptySet(),
+    ): String {
         val r = Random(seed)
         val frames = FloatArray(seconds * 1000 / VoiceWaveform.FRAME_MS)
         var i = 0
@@ -389,9 +434,50 @@ class DemoData(private val c: AppContainer) {
             i += breath
         }
         val waveform = VoiceWaveform.fromFrames(frames)
-        return message(conv, from, at, MessageKind.VOICE, read = read, recipients = recipients) { m ->
-            m.copy(mediaDuration = seconds * 1000, waveform = waveform, played = played)
+        val id = message(conv, from, at, MessageKind.VOICE, read = read, recipients = recipients) { m ->
+            m.copy(
+                mediaDuration = seconds * 1000,
+                waveform = waveform,
+                played = played,
+                mediaPath = if (audio) media.saveVoice(m.id, voiceWav(frames, seed)) else null,
+            )
         }
+        opened.forEachIndexed { i, key -> db.receipts().markOpened(id, key, at + (3 + i) * minute) }
+        return id
+    }
+
+    /** Ton zur Hüllkurve [frames] (je 50 ms): summende Stimme um 150 Hz mit Obertönen, 16 kHz mono als WAV. */
+    private fun voiceWav(frames: FloatArray, seed: Int): ByteArray {
+        val rate = 16_000
+        val perFrame = rate * VoiceWaveform.FRAME_MS / 1000
+        val samples = frames.size * perFrame
+        val pitch = 130.0 + seed % 5 * 12
+        val out = java.io.ByteArrayOutputStream(44 + samples * 2)
+        fun int32(v: Int) = repeat(4) { out.write(v shr (8 * it) and 0xFF) }
+        fun int16(v: Int) = repeat(2) { out.write(v shr (8 * it) and 0xFF) }
+        out.write("RIFF".toByteArray())
+        int32(36 + samples * 2)
+        out.write("WAVEfmt ".toByteArray())
+        int32(16)
+        int16(1) // PCM
+        int16(1) // mono
+        int32(rate)
+        int32(rate * 2)
+        int16(2)
+        int16(16)
+        out.write("data".toByteArray())
+        int32(samples * 2)
+        for (n in 0 until samples) {
+            val f = n / perFrame
+            // Weich zwischen den Fenstern überblenden, damit es nicht knackt.
+            val next = frames[minOf(f + 1, frames.size - 1)]
+            val level = frames[f] + (next - frames[f]) * ((n % perFrame).toFloat() / perFrame)
+            val t = n.toDouble() / rate
+            val vibrato = 1 + 0.03 * sin(2 * Math.PI * 5 * t)
+            val tone = 0.6 * sin(2 * Math.PI * pitch * vibrato * t) + 0.3 * sin(4 * Math.PI * pitch * t) + 0.1 * sin(6 * Math.PI * pitch * t)
+            int16((tone * level * 26_000).toInt().coerceIn(-32_768, 32_767))
+        }
+        return out.toByteArray()
     }
 
     private suspend fun react(messageId: String, who: String, emoji: String, at: Long) =

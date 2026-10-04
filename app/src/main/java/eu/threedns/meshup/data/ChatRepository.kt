@@ -56,6 +56,7 @@ import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -168,6 +169,10 @@ class ChatRepository(
     fun groupMembers(groupId: String): Flow<List<GroupMemberEntity>> = groups.observeMembers(groupId)
     /** Zustellstand je Empfänger – bei einer Rundnachricht der ihrer Kopien in den Einzelchats. */
     fun receipts(messageId: String): Flow<List<ReceiptEntity>> = receipts.observeForMessageOrCopies(messageId)
+
+    /** Eigene Sprachnachrichten des Chats, die alle Empfänger abgespielt haben (blaues Mikrofon wie bei WhatsApp). */
+    fun heardVoice(conversationId: String): Flow<Set<String>> =
+        receipts.observeHeardVoice(conversationId).map { it.toSet() }.distinctUntilChanged()
 
     /**
      * Mehrgeräte, Zweitgerät: Empfänger dieser Nachricht, die nur das Hauptgerät erreicht (ältere App-Version) und für die
