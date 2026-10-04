@@ -28,7 +28,7 @@
     <string name="settings_notifications">Notifications</string>
     <string name="settings_notifications_summary">Message, group and call tones</string>
     <string name="settings_connections">Connections</string>
-    <string name="settings_connections_summary">Wi-Fi, Bluetooth, reachable in the background</string>
+    <string name="settings_connections_summary">Wi-Fi, Bluetooth, background and push</string>
     <string name="settings_storage">Storage and data</string>
     <string name="settings_storage_summary">Mesh relay, storage for others</string>
     <string name="settings_help">Help</string>
@@ -126,10 +126,10 @@
     <string name="settings_wifi_summary">Find devices on the same network (mDNS) and fixed addresses</string>
     <string name="settings_bluetooth">Bluetooth LE</string>
     <string name="settings_bluetooth_summary">Devices within radio range, even without any network</string>
-    <string name="settings_background">Reachable in the background</string>
-    <string name="settings_background_summary">Receive messages and calls even when the app is closed</string>
+    <string name="settings_background">Always connected</string>
+    <string name="settings_background_summary">A service keeps MeshUp connected at all times – messages and calls arrive instantly, even when the app is closed. Uses more battery than push.</string>
     <string name="settings_battery">Exclude from battery optimization</string>
-    <string name="settings_battery_summary">Prevents Android from cutting connections in the background</string>
+    <string name="settings_battery_summary">Android asks right away – prevents it from cutting connections in the background</string>
 
     <!-- Speicher und Daten -->
     <string name="settings_mesh_relay">Mesh relay</string>
@@ -332,9 +332,9 @@
     <string name="settings_mesh_nodes_address">Address (host:port)</string>
     <string name="settings_mesh_nodes_remove">Remove</string>
     <string name="settings_mesh_nodes_add_button">Add</string>
-    <string name="settings_background_push">Woken by push – permanent service only without internet or mesh node</string>
-    <string name="settings_push">Push notifications</string>
-    <string name="settings_push_summary">Sleep in the background and get woken by push (UnifiedPush, e.g. ntfy). Saves battery – the push server only learns that someone wakes you.</string>
+    <string name="settings_background_push">With push only while no wake-up can arrive (no internet or mesh node) – so devices nearby can still reach you</string>
+    <string name="settings_push">Wake up via push</string>
+    <string name="settings_push_summary">MeshUp sleeps in the background and is woken by push when someone writes or calls you (UnifiedPush, e.g. ntfy) – also without “Always connected”. Saves battery – the push server only learns that someone wakes you.</string>
     <string name="settings_push_active">Active via %1$s</string>
     <string name="settings_push_registering">Setting up…</string>
     <string name="settings_push_failed">Setup failed</string>
@@ -345,4 +345,17 @@
     <string name="settings_push_install">Install ntfy</string>
     <string name="settings_push_install_summary">Free push app (UnifiedPush)</string>
     <string name="settings_push_server">Server for ntfy (tap to copy)</string>
+    <!-- Hintergrund: Dauer-Dienst und Push sind unabhängig; Dienst-Benachrichtigung ab Android 13; Nachfrage zur Akku-Optimierung -->
+    <string name="settings_background_none">Both off: nothing arrives in the background – messages and calls only when you open MeshUp.</string>
+    <string name="settings_service_notification">Service notification</string>
+    <string name="settings_service_notification_shown">Shown – not needed: Android lists MeshUp under “Active apps” in Quick Settings. Tap to turn it off.</string>
+    <string name="settings_service_notification_hidden">Off – MeshUp is listed under “Active apps” in Quick Settings</string>
+    <string name="battery_prompt_title">Battery optimization is back on</string>
+    <string name="battery_prompt_text">“Always connected” is on, but Android optimizes MeshUp again: it may cut the connection in the background and can\'t restart the service afterwards – messages and calls would only arrive when you open the app.</string>
+    <string name="battery_prompt_push_hint">Or get woken by push instead: MeshUp sleeps and saves battery.</string>
+    <string name="battery_prompt_google_hint">Or get woken via Google instead (Firebase Cloud Messaging): MeshUp sleeps and saves battery. Google only learns that your device is woken – never contents or senders.</string>
+    <string name="battery_prompt_disable">Turn off battery optimization</string>
+    <string name="battery_prompt_use_push">Use push instead</string>
+    <string name="battery_prompt_use_google">Wake via Google instead</string>
+    <string name="battery_prompt_later">Later</string>
 </resources>

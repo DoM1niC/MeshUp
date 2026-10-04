@@ -37,6 +37,18 @@ class NotificationIdsTest {
     }
 
     @Test
+    fun channelsAreUnique() {
+        // Auch der Hinweis zur Akku-Optimierung hat seinen eigenen Kanal – sonst wäre er mit dem ruhigen Dienst-Kanal aus.
+        val channels = Notifier::class.java.declaredFields
+            .filter { Modifier.isStatic(it.modifiers) && it.type == String::class.java && it.name.startsWith("CHANNEL_") }
+            .associate { f -> f.isAccessible = true; f.name to f.get(null) as String }
+        assertTrue("keine Kanäle gefunden", channels.size >= 10)
+        val doubles = channels.entries.groupBy({ it.value }, { it.key }).filterValues { it.size > 1 }
+        assertTrue("doppelt vergeben: $doubles", doubles.isEmpty())
+        assertTrue(Notifier.CHANNEL_SERVICE_BATTERY != Notifier.CHANNEL_SERVICE)
+    }
+
+    @Test
     fun voicePlaybackHasItsOwnId() {
         assertEquals(Notifier.ID_VOICE_PLAYBACK, VoiceMediaSession.NOTIFICATION_ID)
         assertTrue(VoiceMediaSession.NOTIFICATION_ID != Notifier.ID_MESSAGES_SUMMARY)

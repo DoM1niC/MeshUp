@@ -1,8 +1,10 @@
 package eu.threedns.meshup.mesh
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -23,6 +25,10 @@ import kotlinx.coroutines.launch
  * Bluetooth-Berechtigungen) ist immer erfüllt. Hört das Funkgerät im Hintergrund mit, kommt
  * mediaPlayback dazu (Funksprüche werden im Hintergrund abgespielt); bei jedem Start werden die
  * Typen neu angemeldet – das geht nur aus dem Vordergrund, also beim Umschalten in der App.
+ *
+ * Ab Android 13 steht der Dienst unter „Aktive Apps“ in den Schnelleinstellungen; die Benachrichtigung ist dann
+ * ruhig, wegwischbar und abschaltbar (mesh.BatteryPolicy). Weggewischt kommt sie bis zum nächsten Start nicht
+ * wieder – außer die Akku-Optimierung ändert, was sie sagen muss.
  */
 class MeshService : LifecycleService() {
     private var started = false
@@ -32,7 +38,12 @@ class MeshService : LifecycleService() {
         val container = (application as MeshUpApp).container
         val radioChats = container.settings.settings.value.let { if (it.radioEnabled) it.radioBackgroundChats.size else 0 }
         val desktop = container.desktop.notice.value
-        val notification = container.notifier.serviceNotification(container.engine.peers.value.size, 0, radioChats, desktop)
+        // Akku-Optimierung frisch lesen: Der Dienst startet auch aus dem Hintergrund (Weckruf), ohne dass die App offen war.
+        val notice = noticeOf(container.battery.refresh(), container.settings.settings.value.runInBackground)
+        val notification = container.notifier.serviceNotification(container.engine.peers.value.size, 0, radioChats, desktop, notice)
+        // Neuer Start: Android zeigt die Benachrichtigung wieder, also auch die Aktualisierungen.
+        dismissed = false
+        shown = notice
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         if (radioChats > 0) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         try {
@@ -58,10 +69,15 @@ class MeshService : LifecycleService() {
                     container.db.envelopes().observeRelayStats(),
                     container.settings.settings,
                     container.desktop.notice,
-                ) { peers, relay, settings, desktop ->
-                    Status(peers.size, relay.count, if (settings.radioEnabled) settings.radioBackgroundChats.size else 0, desktop)
+                    container.battery.exempt,
+                ) { peers, relay, settings, desktop, exempt ->
+                    Status(peers.size, relay.count, if (settings.radioEnabled) settings.radioBackgroundChats.size else 0, desktop, noticeOf(exempt, settings.runInBackground))
                 }.distinctUntilChanged().collect { s ->
-                    container.notifier.post(Notifier.ID_SERVICE, container.notifier.serviceNotification(s.peers, s.relayed, s.radio, s.desktop))
+                    // Weggewischt: still bleiben – außer der Hinweis zur Akku-Optimierung kommt oder geht.
+                    if (s.notice != shown) dismissed = false
+                    shown = s.notice
+                    if (dismissed) return@collect
+                    container.notifier.post(Notifier.ID_SERVICE, container.notifier.serviceNotification(s.peers, s.relayed, s.radio, s.desktop, s.notice))
                 }
             }
         }
@@ -74,10 +90,26 @@ class MeshService : LifecycleService() {
     }
 
     /** Was die Dienst-Benachrichtigung zeigt. */
-    private data class Status(val peers: Int, val relayed: Int, val radio: Int, val desktop: eu.threedns.meshup.desktop.LinkPresence.Notice?)
+    private data class Status(
+        val peers: Int,
+        val relayed: Int,
+        val radio: Int,
+        val desktop: eu.threedns.meshup.desktop.LinkPresence.Notice?,
+        val notice: BatteryPolicy.ServiceNotice,
+    )
 
     companion object {
         private const val TAG = "MeshService"
+
+        /** Die Benachrichtigung wurde weggewischt (ab Android 13) – bis zum nächsten Start bzw. Hinweis nicht wieder zeigen. */
+        @Volatile
+        internal var dismissed = false
+
+        /** Zuletzt gezeigte Art der Benachrichtigung. */
+        @Volatile
+        private var shown: BatteryPolicy.ServiceNotice? = null
+
+        private fun noticeOf(exempt: Boolean, runInBackground: Boolean) = BatteryPolicy.serviceNotice(Build.VERSION.SDK_INT, exempt, runInBackground)
 
         /** Liefert false, wenn Android den Start verweigert (z. B. aus dem Hintergrund). */
         fun start(context: Context): Boolean = runCatching {
@@ -87,5 +119,13 @@ class MeshService : LifecycleService() {
         fun stop(context: Context) {
             context.stopService(Intent(context, MeshService::class.java))
         }
+    }
+}
+
+/** Löschen-Intent der Dienst-Benachrichtigung: weggewischt (bzw. „Alle löschen“). Der Dienst läuft weiter. */
+class ServiceNotificationDismissed : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        Log.i("MeshService", "Dienst-Benachrichtigung weggewischt – der Dienst läuft weiter (Aktive Apps)")
+        MeshService.dismissed = true
     }
 }

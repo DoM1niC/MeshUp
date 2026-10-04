@@ -28,7 +28,7 @@
     <string name="settings_notifications">Benachrichtigungen</string>
     <string name="settings_notifications_summary">Nachrichten-, Gruppen- und Anruftöne</string>
     <string name="settings_connections">Verbindungen</string>
-    <string name="settings_connections_summary">WLAN, Bluetooth, im Hintergrund erreichbar</string>
+    <string name="settings_connections_summary">WLAN, Bluetooth, Hintergrund und Push</string>
     <string name="settings_storage">Speicher und Daten</string>
     <string name="settings_storage_summary">Mesh-Weiterleitung, Speicher für andere</string>
     <string name="settings_help">Hilfe</string>
@@ -126,10 +126,10 @@
     <string name="settings_wifi_summary">Geräte im selben Netz finden (mDNS) und feste Adressen</string>
     <string name="settings_bluetooth">Bluetooth LE</string>
     <string name="settings_bluetooth_summary">Geräte in Funkreichweite, auch ganz ohne Netz</string>
-    <string name="settings_background">Im Hintergrund erreichbar</string>
-    <string name="settings_background_summary">Nachrichten und Anrufe auch bei geschlossener App empfangen</string>
+    <string name="settings_background">Dauerhaft verbunden</string>
+    <string name="settings_background_summary">Ein Dienst hält MeshUp ständig verbunden – Nachrichten und Anrufe kommen sofort, auch bei geschlossener App. Braucht mehr Akku als Push.</string>
     <string name="settings_battery">Akku-Optimierung ausnehmen</string>
-    <string name="settings_battery_summary">Verhindert, dass Android die Verbindungen im Hintergrund kappt</string>
+    <string name="settings_battery_summary">Android fragt direkt – verhindert, dass es die Verbindungen im Hintergrund kappt</string>
 
     <!-- Speicher und Daten -->
     <string name="settings_mesh_relay">Mesh-Weiterleitung</string>
@@ -332,9 +332,9 @@
     <string name="settings_mesh_nodes_address">Adresse (host:port)</string>
     <string name="settings_mesh_nodes_remove">Entfernen</string>
     <string name="settings_mesh_nodes_add_button">Hinzufügen</string>
-    <string name="settings_background_push">Per Push geweckt – Dauer-Dienst nur ohne Internet oder Mesh-Node</string>
-    <string name="settings_push">Push-Benachrichtigungen</string>
-    <string name="settings_push_summary">Im Hintergrund schlafen und per Push wecken lassen (UnifiedPush, z. B. ntfy). Spart Akku – der Push-Server erfährt nur, dass dich jemand weckt.</string>
+    <string name="settings_background_push">Mit Push nur, solange kein Weckruf ankommen kann (ohne Internet oder Mesh-Node) – dann erreichen dich Geräte in der Nähe</string>
+    <string name="settings_push">Per Push wecken</string>
+    <string name="settings_push_summary">MeshUp schläft im Hintergrund und wird per Push geweckt, wenn dir jemand schreibt oder dich anruft (UnifiedPush, z. B. ntfy) – auch ohne „Dauerhaft verbunden“. Spart Akku – der Push-Server erfährt nur, dass dich jemand weckt.</string>
     <string name="settings_push_active">Aktiv über %1$s</string>
     <string name="settings_push_registering">Wird eingerichtet …</string>
     <string name="settings_push_failed">Einrichtung fehlgeschlagen</string>
@@ -345,4 +345,17 @@
     <string name="settings_push_install">ntfy installieren</string>
     <string name="settings_push_install_summary">Freie Push-App (UnifiedPush)</string>
     <string name="settings_push_server">Server für ntfy (zum Kopieren tippen)</string>
+    <!-- Hintergrund: Dauer-Dienst und Push sind unabhängig; Dienst-Benachrichtigung ab Android 13; Nachfrage zur Akku-Optimierung -->
+    <string name="settings_background_none">Beides aus: Im Hintergrund kommt nichts an – Nachrichten und Anrufe erst, wenn du MeshUp öffnest.</string>
+    <string name="settings_service_notification">Dienst-Benachrichtigung</string>
+    <string name="settings_service_notification_shown">Sichtbar – nicht nötig: Android zeigt MeshUp unter „Aktive Apps“ in den Schnelleinstellungen. Tippen, um sie auszuschalten.</string>
+    <string name="settings_service_notification_hidden">Ausgeschaltet – MeshUp steht unter „Aktive Apps“ in den Schnelleinstellungen</string>
+    <string name="battery_prompt_title">Akku-Optimierung ist wieder an</string>
+    <string name="battery_prompt_text">„Dauerhaft verbunden“ ist an, aber Android optimiert MeshUp wieder: Es kann die Verbindung im Hintergrund kappen und den Dienst danach nicht neu starten – Nachrichten und Anrufe kämen erst beim Öffnen.</string>
+    <string name="battery_prompt_push_hint">Oder stattdessen per Push wecken lassen: MeshUp schläft und spart Akku.</string>
+    <string name="battery_prompt_google_hint">Oder stattdessen über Google wecken lassen (Firebase Cloud Messaging): MeshUp schläft und spart Akku. Google erfährt nur, dass dein Gerät geweckt wird – nie Inhalte oder Absender.</string>
+    <string name="battery_prompt_disable">Akku-Optimierung ausschalten</string>
+    <string name="battery_prompt_use_push">Stattdessen Push nutzen</string>
+    <string name="battery_prompt_use_google">Stattdessen über Google wecken</string>
+    <string name="battery_prompt_later">Später</string>
 </resources>

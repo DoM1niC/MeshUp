@@ -49,6 +49,9 @@
          beim Planen danach; ohne Erlaubnis gibt es einen ungenauen Wecker (bis zu 10 Minuten später).
          Nicht USE_EXACT_ALARM – das ist Weckern und Kalendern vorbehalten. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Akku-Optimierung: direkt der System-Dialog „Zulassen?“ statt der Liste aller Apps (Messenger mit Zustellung
+         in Echtzeit sind ein vorgesehener Fall). Bestätigen muss der Nutzer immer selbst. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Anrufe und Sprachnachrichten -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -219,6 +222,11 @@
             android:name=".mesh.MeshService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|mediaPlayback" />
+
+        <!-- Dienst-Benachrichtigung weggewischt (ab Android 13): bis zum nächsten Start nicht wieder zeigen. -->
+        <receiver
+            android:name=".mesh.ServiceNotificationDismissed"
+            android:exported="false" />
 
         <!-- Live-Standort: läuft nur, solange eine Freigabe aktiv ist. -->
         <service

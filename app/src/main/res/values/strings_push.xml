@@ -20,6 +20,7 @@
     <string name="push_failed_fcm">Push via Google failed</string>
     <string name="push_failed_fcm_summary">Tap to try again – until then the background service keeps running</string>
     <string name="push_no_app_fcm_hint">Or turn on “Wake up via Google” below.</string>
-    <string name="push_summary_fcm">Sleep in the background and get woken by push (UnifiedPush like ntfy, otherwise Google). Saves battery – the push service only learns that someone wakes you.</string>
-    <string name="push_offline">No internet – the service keeps running so devices nearby can reach you</string>
+    <string name="push_summary_fcm">MeshUp sleeps in the background and is woken by push when someone writes or calls you (UnifiedPush like ntfy, otherwise Google) – also without “Always connected”. Saves battery – the push service only learns that someone wakes you.</string>
+    <string name="push_offline">No internet or mesh node – the service keeps running so devices nearby can reach you</string>
+    <string name="push_offline_no_background">No internet or mesh node – no wake-up can arrive right now, so you\'re unreachable in the background until the network is back. To stay reachable for devices nearby without a network, turn on “Always connected”.</string>
 </resources>

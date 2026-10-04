@@ -20,6 +20,7 @@
     <string name="push_failed_fcm">Push über Google fehlgeschlagen</string>
     <string name="push_failed_fcm_summary">Zum Wiederholen tippen – bis dahin läuft der Dienst im Hintergrund</string>
     <string name="push_no_app_fcm_hint">Oder unten „Über Google wecken“ einschalten.</string>
-    <string name="push_summary_fcm">Im Hintergrund schlafen und per Push wecken lassen (UnifiedPush wie ntfy, sonst Google). Spart Akku – der Push-Dienst erfährt nur, dass dich jemand weckt.</string>
-    <string name="push_offline">Kein Internet – der Dienst läuft weiter, damit dich Geräte in der Nähe erreichen</string>
+    <string name="push_summary_fcm">MeshUp schläft im Hintergrund und wird per Push geweckt, wenn dir jemand schreibt oder dich anruft (UnifiedPush wie ntfy, sonst Google) – auch ohne „Dauerhaft verbunden“. Spart Akku – der Push-Dienst erfährt nur, dass dich jemand weckt.</string>
+    <string name="push_offline">Kein Internet oder Mesh-Node – der Dienst läuft weiter, damit dich Geräte in der Nähe erreichen</string>
+    <string name="push_offline_no_background">Kein Internet oder Mesh-Node – gerade kommt kein Weckruf an: Im Hintergrund bist du nicht erreichbar, bis das Netz zurück ist. Für Geräte in der Nähe ohne Netz: „Dauerhaft verbunden“ einschalten.</string>
 </resources>

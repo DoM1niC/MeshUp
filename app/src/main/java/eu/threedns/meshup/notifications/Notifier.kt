@@ -41,6 +41,7 @@ import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.desktop.LinkPresence
+import eu.threedns.meshup.mesh.BatteryPolicy
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.util.Strings
 
@@ -107,9 +108,18 @@ class Notifier(
             enableVibration(false)
         }
         val missed = NotificationChannel(CHANNEL_MISSED, Strings.get(R.string.notif_channel_missed_calls), NotificationManager.IMPORTANCE_DEFAULT)
+        // Ab Android 13 steht der laufende Dienst unter „Aktive Apps“ – die Benachrichtigung darf man ausschalten. Ausblenden
+        // kann sie nur der Nutzer: MIN hebt Android für Vordergrunddienste auf LOW an, solange er den Kanal nicht selbst einstellt.
         val service = NotificationChannel(CHANNEL_SERVICE, Strings.get(R.string.notif_channel_service), NotificationManager.IMPORTANCE_MIN).apply {
-            description = Strings.get(R.string.notif_channel_service_desc)
+            description = Strings.get(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) R.string.notif_channel_service_desc_quiet else R.string.notif_channel_service_desc)
             setShowBadge(false)
+        }
+        // Eigener Kanal für den Hinweis auf die Akku-Optimierung: erscheint auch, wenn der ruhige ausgeschaltet ist.
+        val serviceBattery = NotificationChannel(CHANNEL_SERVICE_BATTERY, Strings.get(R.string.notif_channel_service_battery), NotificationManager.IMPORTANCE_LOW).apply {
+            description = Strings.get(R.string.notif_channel_service_battery_desc)
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
         }
         val live = NotificationChannel(CHANNEL_LIVE_LOCATION, Strings.get(R.string.notif_channel_live_location), NotificationManager.IMPORTANCE_LOW).apply {
             description = Strings.get(R.string.notif_channel_live_location_desc)
@@ -139,7 +149,7 @@ class Notifier(
         val sosStatus = NotificationChannel(CHANNEL_SOS_STATUS, Strings.get(R.string.sos_status_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = Strings.get(R.string.sos_status_channel_desc)
         }
-        nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, live, radio, sos, sosStatus))
+        nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
     }
 
     /** Prüft die Berechtigung direkt vor dem Senden (Android 13+ kann sie jederzeit entziehen). */
@@ -915,12 +925,17 @@ class Notifier(
      * Benachrichtigung des Verbindungsdienstes; [radioChats] = Chats mit „Funkgerät im Hintergrund“
      * (dann hört der Dienst mit), [desktop] = verknüpfter Computer, solange er ein Grund für den Dienst ist:
      * verbunden, „Verbindet mit …“ oder „nicht erreichbar · zuletzt …“ (dann steht das vorn).
+     *
+     * [notice] (mesh.BatteryPolicy): vor Android 13 wie bisher; ab Android 13 ruhig und wegwischbar, mit „Ausblenden“
+     * (öffnet den Kanal – der Dienst steht dann nur noch unter „Aktive Apps“); akku-optimiert mit Dauer-Dienst ein
+     * Hinweis mit „Akku-Optimierung ausschalten“ im eigenen Kanal.
      */
     fun serviceNotification(
         peers: Int,
         relayed: Int,
         radioChats: Int = 0,
         desktop: LinkPresence.Notice? = null,
+        notice: BatteryPolicy.ServiceNotice = BatteryPolicy.ServiceNotice.NORMAL,
     ): Notification {
         val open = PendingIntent.getActivity(
             context,
@@ -945,22 +960,53 @@ class Notifier(
             if (relayed > 0) append(" · ").append(Strings.plural(R.plurals.notif_service_relaying, relayed, relayed))
             if (radioChats > 0) append(" · ").append(Strings.plural(R.plurals.radio_service_listening, radioChats, radioChats))
         }
-        return NotificationCompat.Builder(context, CHANNEL_SERVICE)
+        val battery = notice == BatteryPolicy.ServiceNotice.BATTERY
+        val quiet = notice == BatteryPolicy.ServiceNotice.QUIET
+        val builder = NotificationCompat.Builder(context, if (battery) CHANNEL_SERVICE_BATTERY else CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
-            .setContentTitle(Strings.get(R.string.notif_service_title))
-            .setContentText(text)
+            .setContentTitle(Strings.get(if (battery) R.string.notif_service_battery_title else R.string.notif_service_title))
+            .setContentText(if (battery) Strings.get(R.string.notif_service_battery_text) else text)
             // Aufgeklappt ganz lesbar (Name des Computers, Stand des Mesh).
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (battery) Strings.get(R.string.notif_service_battery_text) + "\n" + text else text))
             .setContentIntent(open)
-            .setOngoing(true)
+            // Ab Android 13 wegwischbar (der Dienst läuft weiter und steht unter „Aktive Apps“); ab 14 entscheidet ohnehin Android.
+            .setOngoing(!quiet)
             .setShowWhen(false)
             .setSilent(true)
             // Eigene Gruppe: sonst bündelt Android diese Dauer-Benachrichtigung mit der ersten Chat-Nachricht.
             .setGroup(GROUP_SERVICE)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
+            .setPriority(if (battery) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MIN)
+            // Ruhig erst nach Android-üblichen 10 s – ein kurzer Weckruf zeigt dann gar nichts; sonst sofort.
+            .setForegroundServiceBehavior(if (quiet) NotificationCompat.FOREGROUND_SERVICE_DEFERRED else NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setDeleteIntent(
+                PendingIntent.getBroadcast(
+                    context,
+                    0,
+                    Intent(context, eu.threedns.meshup.mesh.ServiceNotificationDismissed::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+        if (battery) {
+            val request = PendingIntent.getActivity(
+                context,
+                REQUEST_SERVICE_BATTERY,
+                Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_BATTERY)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, Strings.get(R.string.notif_service_battery_action), request)
+        } else if (quiet) {
+            // Direkt zum Kanal: ein Schalter, und die Benachrichtigung ist weg (der Dienst bleibt unter „Aktive Apps“).
+            val channel = PendingIntent.getActivity(
+                context,
+                REQUEST_SERVICE_CHANNEL,
+                serviceChannelSettings(context),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, Strings.get(R.string.notif_service_hide), channel)
+        }
+        return builder.build()
     }
 
     /** Was die Dienst-Benachrichtigung zum Computer sagt. */
@@ -991,6 +1037,9 @@ class Notifier(
         const val CHANNEL_ONGOING_CALL = "calls_ongoing"
         const val CHANNEL_MISSED = "calls_missed"
         const val CHANNEL_SERVICE = "service"
+
+        /** Dienst-Benachrichtigung mit Hinweis: akku-optimiert, obwohl „Dauerhaft verbunden“ an ist. */
+        const val CHANNEL_SERVICE_BATTERY = "service_battery"
         const val CHANNEL_RADIO = "radio"
         const val CHANNEL_SOS = "sos_alerts"
         const val CHANNEL_SOS_STATUS = "sos_status"
@@ -1005,6 +1054,23 @@ class Notifier(
         /** Gemeinsame Gruppe der Chats und Reaktionen, sobald mehr als eine offen ist. */
         const val GROUP_MESSAGES = "eu.threedns.meshup.MESSAGES"
         private const val GROUP_SERVICE = "eu.threedns.meshup.SERVICE"
+
+        /** Anfrage-Codes der Knöpfe in der Dienst-Benachrichtigung (PendingIntent). */
+        private const val REQUEST_SERVICE_BATTERY = 0x62617474 // „batt“
+        private const val REQUEST_SERVICE_CHANNEL = 0x7363686e // „schn“
+
+        /** Android-Einstellungen des ruhigen Dienst-Kanals (Benachrichtigung aus- bzw. wieder einschalten). */
+        fun serviceChannelSettings(context: Context): Intent = Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, CHANNEL_SERVICE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        /** Ruhige Dienst-Benachrichtigung vom Nutzer ausgeschaltet (Kanal oder alle Benachrichtigungen)? */
+        fun serviceNotificationHidden(context: Context): Boolean {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+            if (!nm.areNotificationsEnabled()) return true
+            return nm.getNotificationChannel(CHANNEL_SERVICE)?.importance == NotificationManager.IMPORTANCE_NONE
+        }
         private const val GROUP_LIVE_LOCATION = "eu.threedns.meshup.LIVE_LOCATION"
         /** Vorsilbe der Gruppen verpasster Anrufe – je Anruf eine eigene ([missedCallGroup]). */
         private const val GROUP_MISSED_CALLS = "eu.threedns.meshup.MISSED_CALLS"

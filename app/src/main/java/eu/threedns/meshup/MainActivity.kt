@@ -173,6 +173,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Auch nach dem System-Dialog zur Akku-Optimierung (die App bleibt dabei im Vordergrund): Stand neu lesen, ggf. nachfragen.
+        container.battery.onAppVisible()
     }
 
     /**
@@ -224,6 +226,8 @@ class MainActivity : ComponentActivity() {
             ACTION_NEW_CHAT -> events.trySend(AppEvent.NewChat)
             ACTION_RELAY_INFO -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.RelayInfo)
             ACTION_NEW_STATUS -> events.trySend(AppEvent.NewStatus)
+            // „Akku-Optimierung ausschalten“ in der Dienst-Benachrichtigung: gleich der System-Dialog.
+            ACTION_BATTERY -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) eu.threedns.meshup.mesh.BatteryOptimization.request(this)
             // „Aktualisieren“ aus der Update-Benachrichtigung (nicht beim Wiederöffnen aus „Zuletzt verwendet“).
             eu.threedns.meshup.update.AppUpdater.ACTION_START_UPDATE ->
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) (application as MeshUpApp).container.updater.startUpdate()
@@ -258,6 +262,9 @@ class MainActivity : ComponentActivity() {
 
         /** Dienst-Benachrichtigung: „Mesh-Weiterleitung“ erklärt (In der Nähe). */
         const val ACTION_RELAY_INFO = "eu.threedns.meshup.RELAY_INFO"
+
+        /** Dienst-Benachrichtigung: „Akku-Optimierung ausschalten“. */
+        const val ACTION_BATTERY = "eu.threedns.meshup.BATTERY"
 
         /** Eintrag „Als Status teilen“ im Teilen-Menü (activity-alias im Manifest). */
         const val STATUS_ALIAS = "eu.threedns.meshup.ShareAsStatus"
@@ -367,6 +374,8 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
         eu.threedns.meshup.ui.settings.DeviceRemovedDialog()
         // Mehrgeräte Phase 8: Hauptgerät werden, Neustart nach dem Rollenwechsel, „nicht mehr Hauptgerät“.
         eu.threedns.meshup.ui.settings.HandoverDialogs()
+        // Dauer-Dienst an, aber wieder akku-optimiert: einmal nachfragen.
+        if (backStack.lastOrNull() != Onboarding) eu.threedns.meshup.ui.settings.BatteryPromptDialog()
         pendingInvite?.let { invite ->
             JoinGroupDialog(
                 invite = invite,

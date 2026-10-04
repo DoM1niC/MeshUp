@@ -136,8 +136,8 @@ fun FcmConsentStep(onNext: () -> Unit) {
 
 /**
  * Einmaliger Hinweis oben in der Chatliste für alle, die die Einrichtung schon hinter sich haben: FCM
- * verfügbar, kein ntfy installiert, Push und „Im Hintergrund erreichbar“ an, noch nicht gefragt. Beide
- * Knöpfe beantworten die Frage (der Schalter in den Einstellungen bleibt).
+ * verfügbar, kein ntfy installiert, Push an (mit oder ohne „Dauerhaft verbunden“ – ohne weckt sonst
+ * gar nichts), noch nicht gefragt. Beide Knöpfe beantworten die Frage (der Schalter in den Einstellungen bleibt).
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -146,8 +146,7 @@ fun FcmCard(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val available = remember { container.push.fcmAvailable() && container.push.distributors().isEmpty() }
-    val show = available && settings.onboarded && !settings.fcmAsked && !settings.fcmEnabled &&
-        settings.pushEnabled && settings.runInBackground
+    val show = available && settings.onboarded && !settings.fcmAsked && !settings.fcmEnabled && settings.pushEnabled
     AnimatedVisibility(show, modifier, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
         Surface(
             shape = RoundedCornerShape(28.dp),

@@ -5,7 +5,10 @@ package eu.threedns.meshup.mesh
  * Android – getestet. Der MeshController fragt das, bevor er einschläft, und alle paar Sekunden, solange
  * er im Hintergrund wach ist.
  *
- * - Ohne Push und mit „Im Hintergrund erreichbar“ läuft der Dienst dauerhaft ([Reason.ALWAYS_ON]).
+ * Zwei Schalter, unabhängig voneinander: „Dauerhaft verbunden“ ist der Vordergrunddienst, der die
+ * Verbindung hält; Push (ntfy oder FCM) weckt die schlafende App – auch ohne „Dauerhaft verbunden“.
+ *
+ * - Ohne Push und mit „Dauerhaft verbunden“ läuft der Dienst dauerhaft ([Reason.ALWAYS_ON]).
  * - Mit Push (ntfy oder FCM, die akkuschonende Art) schläft die Engine, sobald nichts mehr läuft: kein
  *   Anruf, kein Funkgerät im Hintergrund, kein eigener Notruf, kein Live-Standort, keine Übertragung, kein
  *   eben geweckter Kontakt, kein Computer, der ihn braucht (verbunden bzw. eben weg, desktop/LinkPresence.kt) –
@@ -15,8 +18,10 @@ package eu.threedns.meshup.mesh
  *   der Vordergrunddienst ganz normal weiter, damit uns Geräte in der Nähe über WLAN und Bluetooth
  *   erreichen ([Reason.OFFLINE], [Reason.NODE_UNREACHABLE]). Erst wenn Internet und Node [STABLE_MS] lang
  *   ohne Unterbrechung da sind, wird wieder geschlafen ([Reason.SETTLING]) – Hysterese gegen Flattern
- *   (Netzwechsel, Funkloch, Aufzug).
- * - Ohne Push und ohne „Im Hintergrund erreichbar“ schläft sie unabhängig vom Netz, sobald nichts läuft.
+ *   (Netzwechsel, Funkloch, Aufzug). Das gehört zu „Dauerhaft verbunden“: Mit Push, aber ohne den
+ *   Schalter schläft die Engine auch ohne Internet – der Nutzer will keinen Dauer-Dienst; die Einstellungen
+ *   sagen dann, dass ihn gerade kein Weckruf erreicht ([pushNotice]).
+ * - Ohne Push und ohne „Dauerhaft verbunden“ schläft sie unabhängig vom Netz, sobald nichts läuft.
  */
 object SleepPolicy {
     /** So lange müssen Internet und Mesh-Node stabil da sein, bevor die Engine wieder einschläft. */
@@ -42,7 +47,7 @@ object SleepPolicy {
 
     data class State(
         val foreground: Boolean = false,
-        /** „Im Hintergrund erreichbar“. */
+        /** „Dauerhaft verbunden“: Vordergrunddienst – dauerhaft bzw. mit Push, solange kein Weckruf ankommt. */
         val runInBackground: Boolean = true,
         /** Push aktiv: eine Adresse (ntfy oder FCM) steht im Profil. */
         val pushMode: Boolean = true,
@@ -77,8 +82,8 @@ object SleepPolicy {
         s.transfers -> Reason.TRANSFER
         s.wokenContacts -> Reason.WOKEN_CONTACTS
         s.desktop -> Reason.DESKTOP
-        // Ohne Push (und ohne Hintergrund) zählt das Netz nicht.
-        !s.pushMode -> Reason.NONE
+        // Ohne Push (und ohne Hintergrund) zählt das Netz nicht – mit Push ohne Hintergrund auch nicht (kein Dauer-Dienst).
+        !s.pushMode || !s.runInBackground -> Reason.NONE
         !s.online -> Reason.OFFLINE
         s.nodeNeeded && !s.nodeConnected -> Reason.NODE_UNREACHABLE
         s.reachableSince == null || s.now - s.reachableSince < STABLE_MS -> Reason.SETTLING
@@ -90,10 +95,28 @@ object SleepPolicy {
 
     /**
      * Im Push-Modus eingeschlafen, und das Internet ist weg: aufwachen und den Vordergrunddienst starten,
-     * damit uns Geräte in der Nähe erreichen (ein Weckruf käme jetzt nicht an).
+     * damit uns Geräte in der Nähe erreichen (ein Weckruf käme jetzt nicht an) – nur mit „Dauerhaft verbunden“.
      */
-    fun wakeForOffline(asleep: Boolean, foreground: Boolean, pushMode: Boolean, online: Boolean): Boolean =
-        asleep && !foreground && pushMode && !online
+    fun wakeForOffline(asleep: Boolean, foreground: Boolean, pushMode: Boolean, online: Boolean, runInBackground: Boolean): Boolean =
+        asleep && !foreground && pushMode && !online && runInBackground
+
+    /** Hinweis unter Push in den Einstellungen, wenn gerade kein Weckruf ankommen kann. */
+    enum class PushNotice {
+        NONE,
+
+        /** Mit „Dauerhaft verbunden“: Der Dienst läuft weiter, Geräte in der Nähe erreichen uns. */
+        SERVICE_RUNS,
+
+        /** Ohne: Im Hintergrund erreicht uns gerade niemand – erst wieder mit Internet und Node. */
+        UNREACHABLE,
+    }
+
+    /** Wie [reason]: ohne Internet bzw. ohne (nötigen) Mesh-Node kommt kein Weckruf an. */
+    fun pushNotice(runInBackground: Boolean, pushMode: Boolean, online: Boolean, nodeNeeded: Boolean, nodeConnected: Boolean): PushNotice = when {
+        !pushMode || (online && (!nodeNeeded || nodeConnected)) -> PushNotice.NONE
+        runInBackground -> PushNotice.SERVICE_RUNS
+        else -> PushNotice.UNREACHABLE
+    }
 
     /** Hysterese: seit wann Internet und Node ohne Unterbrechung da sind. */
     class Reachability {

@@ -421,6 +421,17 @@ Prüfsummen.
   normal weiter, bis beides 45 s stabil da ist. Ganz ohne Push läuft wie bisher ein
   Vordergrunddienst; Anrufe und Live-Standort behalten ihren eigenen Dienst
   ([Einrichtung FCM](#push-über-firebase-cloud-messaging))
+- **Zwei unabhängige Schalter** (Einstellungen > Verbindungen): „Dauerhaft verbunden“ ist der
+  Vordergrunddienst (ohne Push immer, mit Push nur ohne Internet bzw. Mesh-Node), „Per Push
+  wecken“ verteilt die Push-Adresse und weckt auch ohne ihn – dann gibt es ohne Netz keinen
+  Dauer-Dienst, nur einen Hinweis. Beides aus: im Hintergrund nichts
+- **Dienst-Benachrichtigung ab Android 13 unnötig:** Android zeigt den laufenden Dienst unter
+  „Aktive Apps“ in den Schnelleinstellungen; die Benachrichtigung ist ruhig, wegwischbar und
+  mit einem Tipp ausschaltbar („Ausblenden“ bzw. Einstellungen > Verbindungen) – von selbst
+  ausblenden darf eine App sie nicht. Ist „Dauerhaft verbunden“ an, aber die Akku-Optimierung
+  wieder aktiv, sagt die Benachrichtigung das (eigener Kanal, „Akku-Optimierung ausschalten“),
+  und beim nächsten Öffnen fragt MeshUp einmal nach: ausschalten (System-Dialog), stattdessen
+  Push oder später
 - Feste Adressen (host:port) für Netze ohne Gerätesuche, z. B. VPN/Tailscale/WireGuard
 
 **Sprache**

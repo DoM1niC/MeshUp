@@ -110,6 +110,9 @@
     <string name="notif_channel_missed_calls">Missed calls</string>
     <string name="notif_channel_service">Connection service</string>
     <string name="notif_channel_service_desc">Keeps the connection to nearby devices alive</string>
+    <string name="notif_channel_service_desc_quiet">Not needed: from Android 13, MeshUp is listed under “Active apps” in Quick Settings. Turning this off doesn\'t stop the service.</string>
+    <string name="notif_channel_service_battery">Battery optimization</string>
+    <string name="notif_channel_service_battery_desc">Shown while battery optimization can interfere with “Always connected”</string>
     <string name="notif_channel_live_location">Live location</string>
     <string name="notif_channel_live_location_desc">While you\'re sharing your live location</string>
 
@@ -130,6 +133,10 @@
     <string name="notif_reaction_group">%1$s: Reacted %2$s to “%3$s”</string>
     <string name="notif_incoming_call">Incoming MeshUp voice call</string>
     <string name="notif_service_title">MeshUp is active</string>
+    <string name="notif_service_battery_title">Battery optimization is on</string>
+    <string name="notif_service_battery_text">Android may disconnect MeshUp in the background and can\'t restart the service.</string>
+    <string name="notif_service_battery_action">Turn off battery optimization</string>
+    <string name="notif_service_hide">Hide</string>
     <string name="notif_service_searching">Searching for nearby devices …</string>
     <plurals name="notif_service_connected">
         <item quantity="one">%d device connected</item>

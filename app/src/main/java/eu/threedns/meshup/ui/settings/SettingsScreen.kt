@@ -8,7 +8,6 @@ import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -19,6 +18,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
 import eu.threedns.meshup.mesh.transport.RelayTransport
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -97,6 +97,8 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ThemeMode
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.mesh.MeshService
+import eu.threedns.meshup.mesh.SleepPolicy
+import eu.threedns.meshup.mesh.TransportState
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
@@ -508,6 +510,7 @@ private fun ConnectionsPage() {
     }
     val pushState by container.push.state.collectAsStateWithLifecycle()
     val pushActive = settings.advertisedPushEndpoint != null
+    // Zwei unabhängige Schalter: „Dauerhaft verbunden“ ist der Dauer-Dienst, Push weckt auch ohne ihn (MeshController).
     SwitchRow(
         Icons.Outlined.Sync,
         stringResource(R.string.settings_background),
@@ -525,23 +528,71 @@ private fun ConnectionsPage() {
         scope.launch { s.setPushEnabled(it) }
     }
     if (settings.pushEnabled) {
-        PushStatusRows(pushState)
-        // Ohne Internet weckt kein Push: dann läuft der Dienst weiter (MeshController/SleepPolicy).
+        PushStatusRows(pushState, settings.runInBackground)
+        // Ohne Internet bzw. Mesh-Node weckt kein Push: mit „Dauerhaft verbunden“ läuft dann der Dienst weiter, ohne erreicht
+        // uns im Hintergrund gerade niemand (MeshController/SleepPolicy) – das soll man wissen.
         val online by container.internet.online.collectAsStateWithLifecycle()
-        if (pushActive && !online) IndentedText(stringResource(R.string.push_offline), MaterialTheme.colorScheme.onSurfaceVariant)
+        val relay by container.relay.state.collectAsStateWithLifecycle()
+        val notice = SleepPolicy.pushNotice(
+            runInBackground = settings.runInBackground,
+            pushMode = pushActive,
+            online = online,
+            nodeNeeded = settings.meshNodesEnabled && settings.meshNodes.isNotEmpty(),
+            nodeConnected = relay is TransportState.Active,
+        )
+        when (notice) {
+            SleepPolicy.PushNotice.SERVICE_RUNS -> IndentedText(stringResource(R.string.push_offline), MaterialTheme.colorScheme.onSurfaceVariant)
+            SleepPolicy.PushNotice.UNREACHABLE -> IndentedText(stringResource(R.string.push_offline_no_background), MaterialTheme.colorScheme.error)
+            SleepPolicy.PushNotice.NONE -> Unit
+        }
         eu.threedns.meshup.ui.push.FcmSwitchRow()
     }
-    val power = context.getSystemService(PowerManager::class.java)
-    if (power != null && !power.isIgnoringBatteryOptimizations(context.packageName)) {
+    // Beides aus: Im Hintergrund kommt nichts an – das soll niemand erst merken, wenn Nachrichten fehlen.
+    if (!settings.runInBackground && !settings.pushEnabled) {
+        IndentedText(stringResource(R.string.settings_background_none), MaterialTheme.colorScheme.error)
+    }
+    ServiceNotificationRow()
+    val exempt by container.battery.exempt.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        container.battery.refresh()
+        onPauseOrDispose { }
+    }
+    if (!exempt) {
         ClickRow(Icons.Outlined.BatteryAlert, stringResource(R.string.settings_battery), stringResource(R.string.settings_battery_summary)) {
-            runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            eu.threedns.meshup.mesh.BatteryOptimization.request(context)
         }
     }
 }
 
-/** Stand der Push-Einrichtung unter dem Schalter: aktiv über ntfy bzw. FCM, Auswahl, fehlende App, Server für ntfy. */
+/**
+ * Ab Android 13: Die Dienst-Benachrichtigung braucht es nicht – Android zeigt den laufenden Dienst unter „Aktive Apps“
+ * in den Schnelleinstellungen. Ein Tipp öffnet ihren Kanal (aus- bzw. wieder einschalten); ausblenden kann sie nur der
+ * Nutzer selbst (Notifier.createChannels). Den Hinweis zur Akku-Optimierung betrifft das nicht (eigener Kanal).
+ */
 @Composable
-private fun PushStatusRows(state: PushManager.State) {
+private fun ServiceNotificationRow() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val context = LocalContext.current
+    var hidden by remember { mutableStateOf(Notifier.serviceNotificationHidden(context)) }
+    LifecycleResumeEffect(Unit) {
+        hidden = Notifier.serviceNotificationHidden(context)
+        onPauseOrDispose { }
+    }
+    ClickRow(
+        Icons.Outlined.NotificationsOff,
+        stringResource(R.string.settings_service_notification),
+        stringResource(if (hidden) R.string.settings_service_notification_hidden else R.string.settings_service_notification_shown),
+    ) {
+        runCatching { context.startActivity(Notifier.serviceChannelSettings(context)) }
+    }
+}
+
+/**
+ * Stand der Push-Einrichtung unter dem Schalter: aktiv über ntfy bzw. FCM, Auswahl, fehlende App, Server für ntfy.
+ * [background]: „Dauerhaft verbunden“ – nur dann springt der Dienst ein, solange Push fehlschlägt.
+ */
+@Composable
+private fun PushStatusRows(state: PushManager.State, background: Boolean) {
     val status = state.status
     val fcm = state.via == eu.threedns.meshup.push.PushRoute.Via.FCM
     val container = LocalContainer.current
@@ -560,7 +611,8 @@ private fun PushStatusRows(state: PushManager.State) {
         }
         PushManager.Status.REGISTERING, PushManager.Status.OFF -> IndentedText(stringResource(R.string.settings_push_registering), MaterialTheme.colorScheme.onSurfaceVariant)
         PushManager.Status.FAILED -> if (fcm) {
-            ClickRow(Icons.Outlined.ErrorOutline, stringResource(R.string.push_failed_fcm), stringResource(R.string.push_failed_fcm_summary)) {
+            val summary = if (background) R.string.push_failed_fcm_summary else R.string.settings_push_failed_summary
+            ClickRow(Icons.Outlined.ErrorOutline, stringResource(R.string.push_failed_fcm), stringResource(summary)) {
                 container.push.retry()
             }
         } else {

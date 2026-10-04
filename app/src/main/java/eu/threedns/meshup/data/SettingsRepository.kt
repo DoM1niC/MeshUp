@@ -1,6 +1,7 @@
 package eu.threedns.meshup.data
 
 import eu.threedns.meshup.BuildConfig
+import eu.threedns.meshup.mesh.BatteryPolicy
 import eu.threedns.meshup.mesh.transport.RelayTransport
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -73,6 +74,10 @@ data class AppSettings(
     val relayLimitMb: Int = 64,
     val lanEnabled: Boolean = true,
     val bluetoothEnabled: Boolean = true,
+    /**
+     * „Dauerhaft verbunden“ (früher „Im Hintergrund erreichbar“): Vordergrunddienst, der die Verbindung hält –
+     * ohne Push dauerhaft, mit Push nur, solange kein Weckruf ankommt (mesh.SleepPolicy). Push hängt nicht daran.
+     */
     val runInBackground: Boolean = true,
     val notifications: Boolean = true,
     val theme: Int = ThemeMode.SYSTEM,
@@ -93,7 +98,10 @@ data class AppSettings(
     val meshNodesEnabled: Boolean = true,
     /** Adressen der Mesh-Nodes ("host:port"). */
     val meshNodes: Set<String> = setOf(RelayTransport.DEFAULT_NODE),
-    /** Im Hintergrund über Push (UnifiedPush, z. B. ntfy) wecken lassen statt Dauer-Dienst. */
+    /**
+     * Im Hintergrund über Push (UnifiedPush, z. B. ntfy, oder FCM) wecken lassen – unabhängig von [runInBackground]:
+     * Push weckt kurz, „Dauerhaft verbunden“ hält die Verbindung (mit Push nur, solange kein Weckruf ankommt).
+     */
     val pushEnabled: Boolean = true,
     /** Eigene Push-Adresse vom Verteiler (bzw. über FCM); geht über das Profil an Kontakte. */
     val pushEndpoint: String? = null,
@@ -195,8 +203,11 @@ data class AppSettings(
      */
     val primaryPushEndpoint: String? = null,
 ) {
-    /** Push-Adresse, die Kontakte bekommen: nur wenn Push an ist und die App im Hintergrund erreichbar sein soll. */
-    val advertisedPushEndpoint: String? get() = pushEndpoint?.takeIf { pushEnabled && runInBackground }
+    /**
+     * Push-Adresse, die Kontakte (und verknüpfte Computer) bekommen: wenn Push an ist – auch ohne „Im Hintergrund
+     * erreichbar“, denn ein Weckruf startet den Dienst nur kurz.
+     */
+    val advertisedPushEndpoint: String? get() = pushEndpoint?.takeIf { pushEnabled }
 
     /** Prüfsummen, die beim Node eingetragen sein sollen (leer = nichts eintragen bzw. austragen). */
     val discoveryIds: List<String> get() = if (discoverable) listOfNotNull(discoveryPhoneId, discoveryEmailId) else emptyList()
@@ -262,6 +273,10 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val fcmAsked = booleanPreferencesKey("fcm_asked")
         val fcmTokenHeld = booleanPreferencesKey("fcm_token_held")
         val devicePushShared = stringPreferencesKey("device_push_shared")
+        val pushIndependent = booleanPreferencesKey("push_independent_of_background")
+        val batteryLastExempt = booleanPreferencesKey("battery_last_exempt")
+        val batteryPending = booleanPreferencesKey("battery_prompt_pending")
+        val batterySnoozed = longPreferencesKey("battery_prompt_snoozed_until")
         val storyPrivacy = intPreferencesKey("story_privacy")
         val storyExcept = stringSetPreferencesKey("story_except")
         val storyOnly = stringSetPreferencesKey("story_only")
@@ -514,10 +529,18 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun removeMeshNode(address: String) = edit {
         it[Keys.meshNodes] = (it[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE)) - address
     }
-    // Ob die Push-Adresse im Profil steht, hängt an beiden Schaltern: Kontakte sollen es erfahren.
-    suspend fun setRunInBackground(v: Boolean) = edit {
-        it[Keys.background] = v
-        if (it[Keys.pushEndpoint] != null) bumpProfile(it)
+    // Die Push-Adresse im Profil hängt nicht daran (nur an Push), das Profil bleibt also, wie es ist.
+    suspend fun setRunInBackground(v: Boolean) = edit { it[Keys.background] = v }
+
+    /**
+     * Einmal nach dem Update: Früher stand die Push-Adresse mit „Dauerhaft verbunden“ (damals „Im Hintergrund erreichbar“) aus nicht im Profil. Wer Push
+     * an und den Hintergrund aus hat, bekommt eine neue Profilversion – so erfahren Kontakte die Adresse mit der nächsten
+     * Nachricht und können ihn wieder wecken.
+     */
+    suspend fun migratePushWithoutBackground() = edit {
+        if (it[Keys.pushIndependent] == true) return@edit
+        it[Keys.pushIndependent] = true
+        if (it[Keys.background] == false && it[Keys.pushEnabled] != false && it[Keys.pushEndpoint] != null) bumpProfile(it)
     }
 
     suspend fun setStoryPrivacy(mode: Int, keys: Set<String>) {
@@ -574,6 +597,17 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun devicePushShared(): String? = store.data.first()[Keys.devicePushShared]
     suspend fun setDevicePushShared(v: String?) = edit { it[Keys.devicePushShared] = v.orEmpty() }
     suspend fun setFcmTokenHeld(v: Boolean) = edit { it[Keys.fcmTokenHeld] = v }
+
+    /** Nachfrage zur Akku-Optimierung (mesh.BatteryPolicy): gemerkter Stand, je Gerät, nicht Teil von [settings]. */
+    suspend fun batteryMemory(): BatteryPolicy.Memory = store.data.first().let {
+        BatteryPolicy.Memory(it[Keys.batteryLastExempt], it[Keys.batteryPending] ?: false, it[Keys.batterySnoozed] ?: 0)
+    }
+
+    suspend fun setBatteryMemory(m: BatteryPolicy.Memory) = edit {
+        if (m.lastExempt != null) it[Keys.batteryLastExempt] = m.lastExempt else it.remove(Keys.batteryLastExempt)
+        it[Keys.batteryPending] = m.pending
+        it[Keys.batterySnoozed] = m.snoozedUntil
+    }
     suspend fun setNotifications(v: Boolean) = edit { it[Keys.notifications] = v }
     suspend fun setTheme(v: Int) = edit { it[Keys.theme] = v }
     suspend fun setAccentColor(v: Int) = edit { it[Keys.accent] = v }

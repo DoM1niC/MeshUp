@@ -126,10 +126,66 @@ class SleepPolicyTest {
 
     @Test
     fun wakesWhileAsleepWhenInternetIsGone() {
-        assertTrue(SleepPolicy.wakeForOffline(asleep = true, foreground = false, pushMode = true, online = false))
-        assertFalse("online: weiter schlafen", SleepPolicy.wakeForOffline(asleep = true, foreground = false, pushMode = true, online = true))
-        assertFalse("läuft schon", SleepPolicy.wakeForOffline(asleep = false, foreground = false, pushMode = true, online = false))
-        assertFalse("App offen", SleepPolicy.wakeForOffline(asleep = true, foreground = true, pushMode = true, online = false))
-        assertFalse("ohne Push kein Schlaf", SleepPolicy.wakeForOffline(asleep = true, foreground = false, pushMode = false, online = false))
+        assertTrue(SleepPolicy.wakeForOffline(asleep = true, foreground = false, pushMode = true, online = false, runInBackground = true))
+        assertFalse("online: weiter schlafen", SleepPolicy.wakeForOffline(asleep = true, foreground = false, pushMode = true, online = true, runInBackground = true))
+        assertFalse("läuft schon", SleepPolicy.wakeForOffline(asleep = false, foreground = false, pushMode = true, online = false, runInBackground = true))
+        assertFalse("App offen", SleepPolicy.wakeForOffline(asleep = true, foreground = true, pushMode = true, online = false, runInBackground = true))
+        assertFalse("ohne Push kein Schlaf", SleepPolicy.wakeForOffline(asleep = true, foreground = false, pushMode = false, online = false, runInBackground = true))
+        assertFalse("nur Push: kein Dauer-Dienst ohne Internet", SleepPolicy.wakeForOffline(asleep = true, foreground = false, pushMode = true, online = false, runInBackground = false))
+    }
+
+    // ---------------------------------------------------------------- Push ohne „Dauerhaft verbunden“
+
+    /** Nur Push: Die Adresse ist verteilt, ein Weckruf startet den Dienst kurz – „Dauerhaft verbunden“ ist aus. */
+    private val pushOnly = idle.copy(runInBackground = false, pushMode = true)
+
+    @Test
+    fun pushWithoutBackgroundSleepsLikePushMode() {
+        assertEquals(Reason.NONE, reason(pushOnly))
+        assertEquals("Schonfrist nach dem Schließen bzw. Weckruf", Reason.GRACE, reason(pushOnly.copy(awakeUntil = now + 1)))
+        assertEquals(Reason.CALL, reason(pushOnly.copy(call = true)))
+        assertEquals(Reason.TRANSFER, reason(pushOnly.copy(transfers = true)))
+        assertEquals(Reason.WOKEN_CONTACTS, reason(pushOnly.copy(wokenContacts = true)))
+        assertEquals("verknüpfter Computer hält wach", Reason.DESKTOP, reason(pushOnly.copy(desktop = true)))
+        assertEquals(Reason.FOREGROUND, reason(pushOnly.copy(foreground = true)))
+    }
+
+    @Test
+    fun pushWithoutBackgroundNeverKeepsAServiceForTheNetwork() {
+        // Ohne Internet bzw. Node käme kein Weckruf an – trotzdem kein Dauer-Dienst, nur ein Hinweis in den Einstellungen.
+        assertEquals(Reason.NONE, reason(pushOnly.copy(online = false, reachableSince = null)))
+        assertEquals(Reason.NONE, reason(pushOnly.copy(nodeConnected = false, reachableSince = null)))
+        assertEquals("keine Wartezeit, bis das Netz stabil ist", Reason.NONE, reason(pushOnly.copy(reachableSince = now - 1)))
+    }
+
+    @Test
+    fun allFourCombinations() {
+        val offline = idle.copy(online = false, reachableSince = null)
+        // Hintergrund an, Push aus: Dauer-Dienst.
+        assertEquals(Reason.ALWAYS_ON, reason(offline.copy(runInBackground = true, pushMode = false)))
+        assertEquals(Reason.ALWAYS_ON, reason(idle.copy(runInBackground = true, pushMode = false)))
+        // Hintergrund an, Push an: schlafen, solange ein Weckruf ankommt; sonst Dienst.
+        assertEquals(Reason.NONE, reason(idle.copy(runInBackground = true, pushMode = true)))
+        assertEquals(Reason.OFFLINE, reason(offline.copy(runInBackground = true, pushMode = true)))
+        // Hintergrund aus, Push an: schlafen, auch offline.
+        assertEquals(Reason.NONE, reason(idle.copy(runInBackground = false, pushMode = true)))
+        assertEquals(Reason.NONE, reason(offline.copy(runInBackground = false, pushMode = true)))
+        // Beides aus: im Hintergrund nichts.
+        assertEquals(Reason.NONE, reason(idle.copy(runInBackground = false, pushMode = false)))
+        assertEquals(Reason.NONE, reason(offline.copy(runInBackground = false, pushMode = false)))
+    }
+
+    @Test
+    fun settingsNoticeWhenNoWakeUpCanArrive() {
+        fun notice(background: Boolean, push: Boolean = true, online: Boolean = true, nodeNeeded: Boolean = true, node: Boolean = true) =
+            SleepPolicy.pushNotice(background, push, online, nodeNeeded, node)
+        assertEquals(SleepPolicy.PushNotice.NONE, notice(background = true))
+        assertEquals(SleepPolicy.PushNotice.NONE, notice(background = false))
+        assertEquals(SleepPolicy.PushNotice.SERVICE_RUNS, notice(background = true, online = false))
+        assertEquals(SleepPolicy.PushNotice.SERVICE_RUNS, notice(background = true, node = false))
+        assertEquals(SleepPolicy.PushNotice.UNREACHABLE, notice(background = false, online = false))
+        assertEquals(SleepPolicy.PushNotice.UNREACHABLE, notice(background = false, node = false))
+        assertEquals("Mesh-Nodes aus: kein Node nötig", SleepPolicy.PushNotice.NONE, notice(background = false, nodeNeeded = false, node = false))
+        assertEquals("ohne Push nichts zu sagen", SleepPolicy.PushNotice.NONE, notice(background = false, push = false, online = false))
     }
 }
