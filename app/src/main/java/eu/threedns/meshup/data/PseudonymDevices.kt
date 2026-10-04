@@ -202,7 +202,10 @@ class PseudonymDevices(
         val p = t.pseudonym.toHex()
         if (!GroupInvite.isValidGroupId(t.groupId)) return
         val existing = conversations.get(t.groupId)
-        val conflicting = existing != null && existing.selfKey != p
+        // Eine Gruppe, aus der das Konto entfernt wurde bzw. die es verlassen hat, ersetzt das Pseudonym – wie beim Beitritt
+        // auf dem anderen Gerät (ChatRepository.joinGroup); eine aktive unter anderer Identität nie.
+        val conflicting = existing != null && existing.selfKey != p &&
+            (existing.type != ConversationType.GROUP || existing.active || existing.selfKey != null)
         if (!PseudonymRules.mayAccept(nearby = true, ownDevice = true, conflictingGroup = conflicting)) {
             Log.w(TAG, "Pseudonym ${p.take(8)} nicht übernommen: Gruppe ${t.groupId.take(8)} besteht hier unter einer anderen Identität")
             return
