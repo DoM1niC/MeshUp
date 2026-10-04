@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+753e6e7d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+81fedba8 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10421,7 +10421,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+753e6e7d" : "dev";
+  var VERSION = true ? "0.1.0+81fedba8" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -17860,6 +17860,32 @@ function recordingBar() {
     return manual === true;
   }
 
+  /**
+   * Ab dieser relativen Leuchtdichte (WCAG, 0 schwarz … 1 weiß) gilt der Hintergrund eines Textstatus als hell – wie
+   * StoryContrast in der App. Die Farben des Status-Editors liegen weit darunter; Weiß, Gelb, Hellgrau oder Pastell aus
+   * WhatsApp darüber: dann dunkle Schrift und dunkle Bedienelemente statt weißer.
+   */
+  const LIGHT_LUMINANCE = 0.45;
+
+  /** Relative Leuchtdichte einer Farbe „#RRGGBB“ (auch „#AARRGGBB“ oder „#RGB“); unlesbar: null. */
+  function luminance(color) {
+    let hex = String(color || '').trim().replace(/^#/, '');
+    if (/^[0-9a-f]{3}$/i.test(hex)) hex = hex.replace(/./g, (c) => c + c);
+    if (/^[0-9a-f]{8}$/i.test(hex)) hex = hex.slice(2);
+    if (!/^[0-9a-f]{6}$/i.test(hex)) return null;
+    const channel = (i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+  }
+
+  /** Heller Hintergrund eines Textstatus? Ohne lesbare Farbe nicht (dann ist er schwarz bzw. die erste Farbe). */
+  function isLightBackground(color) {
+    const l = luminance(color);
+    return l !== null && l >= LIGHT_LUMINANCE;
+  }
+
   const pad = (n) => String(n).padStart(2, '0');
 
   /** „MeshUp_Status_20261004_101500.jpg“ – wie beim Speichern in der App, mit der Zeit des Status (Ortszeit). */
@@ -17974,7 +18000,7 @@ function recordingBar() {
     return new Uint8Array(await blob.arrayBuffer());
   }
 
-  return { SOUND_KEY, TEXT_IMAGE, KIND, parseSound, loadSound, saveSound, soundAfter, startMuted, fileName, lineRuns, textStoryPng };
+  return { SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, soundAfter, startMuted, luminance, isLightBackground, fileName, lineRuns, textStoryPng };
 });
 
 
@@ -21317,21 +21343,26 @@ function textStorySize(text) {
 
 /**
  * Textstatus wie am Handy (TextStoryLayout in der App): automatische Größe nach Länge mal der dort per Pinch gewählten
- * ([textScale]; ältere Handys schicken keine, dann 1), Zeilenhöhe 1,2 und Rand 32 – alles auf die Breite des Rahmens
- * umgerechnet, so bricht der Text um wie auf einem Handy. Passt er nicht auf die Fläche, wird er kleiner statt
- * abgeschnitten (höchstens bis zur Hälfte), wie im Betrachter am Handy.
+ * ([textScale]; ältere Handys schicken keine, dann 1), Zeilenhöhe 1,2, Rand 32 links und rechts, oben und unten 96 frei
+ * für Balken, Kopf und Antwortfeld (die über dem Status liegen) – alles auf die Breite des Rahmens umgerechnet, so
+ * bricht der Text um wie auf einem Handy. Passt er nicht auf die Fläche, wird er kleiner statt abgeschnitten
+ * (höchstens bis zur Hälfte), wie im Betrachter am Handy.
  */
 function fitTextStory(el, textScale) {
   const width = el.clientWidth;
   if (!width) return;
   const k = width / STORY_PHONE_WIDTH;
-  el.style.padding = `${32 * k}px`;
+  const padV = 96 * k;
+  el.style.padding = `${padV}px ${32 * k}px`;
   const base = textStorySize(el.textContent) * k;
   const wanted = Number.isFinite(textScale) && textScale > 0 ? Math.min(Math.max(textScale, 0.5), 4) : 1;
+  const content = el.firstElementChild || el;
   const fits = (scale) => {
     el.style.fontSize = `${base * scale}px`;
     el.style.lineHeight = `${base * scale * 1.2}px`;
-    return el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1;
+    // Gegen die Fläche innerhalb des Rands: Was oben oder unten hineinragte, läge unter Balken, Kopf oder Antwortfeld.
+    const height = content === el ? el.scrollHeight - 2 * padV : content.offsetHeight;
+    return height <= el.clientHeight - 2 * padV + 1 && el.scrollWidth <= el.clientWidth + 1;
   };
   if (fits(wanted)) return;
   let low = Math.min(0.5, wanted);
@@ -21373,7 +21404,9 @@ function openStoryViewer(authorKey, storyId = null) {
   const head = h('div', { class: 'sv-head' });
   const stage = h('div', { class: 'sv-stage' });
   const foot = h('div', { class: 'sv-foot' });
-  const overlay = h('div', { class: 'story-viewer' }, h('div', { class: 'sv-frame' }, bars, head, stage, foot));
+  // Das Medium füllt den ganzen Rahmen, Balken, Kopf und Fuß liegen darüber (style.css).
+  const frame = h('div', { class: 'sv-frame' }, bars, head, stage, foot);
+  const overlay = h('div', { class: 'story-viewer' }, frame);
   // Ton der Video-Status: eigene Wahl (gemerkt, bis man wieder umschaltet oder auf automatisch zurückstellt), sonst mit Ton.
   const storage = () => localStorage;
   let soundChoice = MeshStoryMedia.loadSound(storage);
@@ -21593,14 +21626,21 @@ function openStoryViewer(authorKey, storyId = null) {
       ].filter(Boolean),
     );
     if (s.kind === STORY_KIND.VIDEO) paintSound();
+    // Lesbar auf jedem Hintergrund (wie StoryChrome in der App): über Fotos und Videos weiß mit Verlauf und Schatten,
+    // auf Textstatus in kräftigen Farben mit schwächerem Verlauf, auf hellen Textstatus dunkel ohne Verlauf.
+    const onLight = s.kind === STORY_KIND.TEXT && MeshStoryMedia.isLightBackground(s.background);
+    frame.classList.toggle('sv-on-light', onLight);
+    frame.classList.toggle('sv-on-color', s.kind === STORY_KIND.TEXT && !onLight);
+    // Bildunterschrift unten über dem Antwortfeld bzw. den Aufrufen – das Medium reicht bis unter den Fuß.
+    const caption = s.kind !== STORY_KIND.TEXT && s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null;
     if (s.kind === STORY_KIND.TEXT) {
       // Ein Kind für das Raster: sonst stünde jedes formatierte Stück (etwa *fett*) in einer eigenen Zeile.
-      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, h('span', {}, MeshTextFormat.render(s.text || '', { compact: true })));
+      const text = h('div', { class: `sv-text font-${s.font}${onLight ? ' on-light' : ''}`, style: { background: s.background } }, h('span', {}, MeshTextFormat.render(s.text || '', { compact: true })));
       stage.replaceChildren(text);
       fitTextStory(text, s.textScale);
     } else if (s.kind === STORY_KIND.IMAGE) {
       const img = h('img', { alt: '' });
-      stage.replaceChildren(...[img, s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null].filter(Boolean));
+      stage.replaceChildren(img);
       loadStoryMedia(s).then((url) => { img.src = url; }).catch(() => stage.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
     } else {
       setPaused(true);
@@ -21611,7 +21651,7 @@ function openStoryViewer(authorKey, storyId = null) {
           if (authors[ai]?.stories[si] !== s) return;
           const v = h('video', { src: url, playsinline: true });
           v.onended = () => step(1);
-          stage.replaceChildren(...[v, s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null].filter(Boolean));
+          stage.replaceChildren(v);
           paused = false;
           started = performance.now();
           playVideo(v);
@@ -21619,7 +21659,7 @@ function openStoryViewer(authorKey, storyId = null) {
         .catch((e) => stage.replaceChildren(h('div', { class: 'v-msg' }, errorText(e))));
     }
     if (a.mine) {
-      foot.replaceChildren(h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('eye'), t('views_n', { count: s.views || 0 }), likeCount(s.likes)));
+      foot.replaceChildren(...[caption, h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('eye'), t('views_n', { count: s.views || 0 }), likeCount(s.likes))].filter(Boolean));
     } else {
       // Wie in der App: rechts das Herz, sobald etwas eingetippt ist, stattdessen „Senden“. Status aus einem anderen Netz
       // kennen keine Likes (canLike: false) – dort bleibt nur „Senden“.
@@ -21650,7 +21690,7 @@ function openStoryViewer(authorKey, storyId = null) {
       });
       // „:“-Vorschläge wie im Eingabefeld; bei offener Liste übernimmt Enter, statt zu senden.
       attachEmojiSuggest(input, { box: () => input.parentNode || input });
-      foot.replaceChildren(h('div', { class: 'sv-reply' }, input, send, like));
+      foot.replaceChildren(...[caption, h('div', { class: 'sv-reply' }, input, send, like)].filter(Boolean));
       if (!s.viewed) {
         s.viewed = true;
         api.rpc('storySeen', { story: s.id }).catch(() => {});
@@ -21783,7 +21823,9 @@ function storyVideoName(s) {
 /** Textstatus als PNG wie angezeigt: unsichtbar in Bildgröße anordnen (fitTextStory wie im Betrachter), dann zeichnen. */
 async function textStoryImage(s) {
   const { width, height } = MeshStoryMedia.TEXT_IMAGE;
-  const text = h('div', { class: `sv-text font-${s.font}` }, h('span', {}, MeshTextFormat.render(s.text || '', { compact: true })));
+  // Auf hellem Grund dunkle Schrift wie im Betrachter (textStoryPng übernimmt die berechnete Farbe).
+  const light = MeshStoryMedia.isLightBackground(s.background) ? ' on-light' : '';
+  const text = h('div', { class: `sv-text font-${s.font}${light}` }, h('span', {}, MeshTextFormat.render(s.text || '', { compact: true })));
   const box = h('div', { 'aria-hidden': 'true', style: { position: 'fixed', left: '-30000px', top: '0', width: `${width}px`, height: `${height}px`, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none' } }, text);
   document.body.append(box);
   try {
