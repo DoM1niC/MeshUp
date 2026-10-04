@@ -1,13 +1,15 @@
-# MeshUp: Weckrufe per Firebase Cloud Messaging über den Mesh-Node (relay/src/fcm.js).
+# MeshUp: Mesh-Node unter https://mesh-node1.3xd.eu – Weckrufe per Firebase Cloud Messaging (relay/src/fcm.js)
+# und der WebSocket-Zugang für MeshUp im Browser (relay/src/ws.js).
 # Ablage auf dem Router: /etc/caddy/conf.d/services/messenger/meshup-fcm.caddy
 # (wird über "import /etc/caddy/conf.d/services/messenger/*.caddy" geladen), danach
 #   caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
 #
 # Die App meldet als Push-Adresse https://mesh-node1.3xd.eu/fcm/<FCM-Token>. Nur /fcm/* geht an den
-# Node (HTTP auf 127.0.0.1:47482, --fcm-port); alles andere unter diesem Namen gibt 404. Der Port 47480
-# des Mesh-Nodes selbst (TCP, eigenes Protokoll) bleibt davon unberührt.
+# FCM-Teil des Nodes (HTTP auf 127.0.0.1:47482, --fcm-port), /ws an seinen WebSocket-Zugang
+# (127.0.0.1:47483, --ws-port); alles andere unter diesem Namen gibt 404. Der Port 47480 des Mesh-Nodes
+# selbst (TCP, eigenes Protokoll) bleibt davon unberührt.
 # Die Snippets hsts und fwd stehen in /etc/caddy/Caddyfile; fwd setzt X-Real-IP – danach begrenzt der
-# Node die Weckrufe je Absenderadresse.
+# Node Weckrufe und WebSocket-Verbindungen je Absenderadresse.
 
 # HTTP -> HTTPS (POST-Weckrufe kommen ohnehin nur per https, die App nimmt keine http-Adressen).
 http://mesh-node1.3xd.eu {
@@ -23,6 +25,17 @@ https://mesh-node1.3xd.eu {
 	handle /fcm/* {
 		reverse_proxy 127.0.0.1:47482 {
 			import fwd
+		}
+	}
+
+	# MeshUp im Browser (https://meshup.3xd.eu/web/): wss://mesh-node1.3xd.eu/ws. Caddy reicht das Upgrade
+	# durch; Origin prüft der Node selbst (--ws-origins, Standard https://meshup.3xd.eu). Beim Neuladen der
+	# Konfiguration bleiben offene Verbindungen noch bis zu 10 Minuten stehen, statt sofort abzureißen –
+	# der Browser verbindet sich ohnehin von selbst neu.
+	handle /ws {
+		reverse_proxy 127.0.0.1:47483 {
+			import fwd
+			stream_close_delay 10m
 		}
 	}
 

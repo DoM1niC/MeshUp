@@ -28,15 +28,23 @@
  *                 {t:"dir-removed", ref, removed}
  *                 {t:"dir-result", ref, matches:[{id, key}], limited?, retryAfter?}
  *
+ *   Weckrufe (nur wenn features "wake" enthält, siehe wake.js – für MeshUp im Browser):
+ *   Gerät → Node: {t:"wake", push, ref}                     Handy über seine Push-Adresse wecken
+ *   Node → Gerät: {t:"woken", ref, status, retryAfter?}
+ *
  * Datenverbindung: „MSHR“ 0x02 + 16 Byte Token. Kommen beide Seiten mit demselben Token, leitet der
  * Node die Bytes 1:1 weiter. Darin läuft die normale Ende-zu-Ende-Verbindung der App (Noise) –
  * der Node sieht nur Chiffretext.
+ *
+ * Beides geht auch über WebSocket (listenWs, ws.js): Binär-Nachrichten tragen denselben Bytestrom, ein
+ * Browser ist für den Node damit ein gewöhnlicher Teilnehmer; Tunnel zwischen WebSocket und TCP gehen auch.
  */
 const crypto = require('node:crypto');
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
 const { HandshakeState, EMPTY } = require('./noise');
 const { Directory, DailyQuota, directorySecret, validIds } = require('./directory');
+const { WsServer } = require('./ws');
 
 const MAGIC_CONTROL = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x01]); // „MSHR“ 1
 const MAGIC_DATA = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x02]); // „MSHR“ 2
@@ -246,11 +254,13 @@ class Client {
 class Relay extends EventEmitter {
   /**
    * @param {{identity: import('./noise').KeyPair, name?: string, limits?: object, log?: (msg: string) => void,
-   *          directory?: boolean, directoryFile?: string|null, now?: () => number}} options
+   *          directory?: boolean, directoryFile?: string|null, now?: () => number,
+   *          waker?: import('./wake').WakeProxy|null}} options
    *   directory: freiwilliges Verzeichnis anbieten (Standard ja); directoryFile: Datei dafür (sonst nur
-   *   im Speicher); now: Uhr für Verzeichnis und Kontingente (Tests).
+   *   im Speicher); now: Uhr für Verzeichnis und Kontingente (Tests); waker: Weckrufe im Auftrag von
+   *   Teilnehmern (Browser, siehe wake.js) – ohne: keine.
    */
-  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {}, directory = true, directoryFile = null, now = () => Date.now() }) {
+  constructor({ identity, name = 'mesh-node', limits = {}, log = () => {}, directory = true, directoryFile = null, now = () => Date.now(), waker = null }) {
     super();
     this.identity = identity;
     this.name = name;
@@ -260,6 +270,8 @@ class Relay extends EventEmitter {
     this.pending = new Map(); // Token → {expires, sockets: [], a, b}
     this.watchers = new Map(); // Schlüssel → Set<Client>, die ihn beobachten
     this.servers = [];
+    this.wsServers = [];
+    this.waker = waker?.enabled ? waker : null;
     this.tunnels = 0;
     this.directory = null;
     if (directory) {
@@ -283,11 +295,18 @@ class Relay extends EventEmitter {
 
   /** Was dieser Node zusätzlich kann (Handshake-Nachricht 2); ältere Apps ignorieren das Feld. */
   features() {
-    return this.directory ? ['dir'] : [];
+    return [...(this.directory ? ['dir'] : []), ...(this.waker ? ['wake'] : [])];
+  }
+
+  /** Handshake-Nachricht 2: Name, Version, Fähigkeiten – mit Weckrufen auch, an welche Rechner. */
+  hello() {
+    return { name: this.name, version: 1, features: this.features(), ...(this.waker ? { wake: this.waker.info() } : {}) };
   }
 
   stats() {
     const base = { clients: this.clients.size, tunnels: this.tunnels, pending: this.pending.size };
+    if (this.wsServers.length) base.ws = this.wsServers.reduce((n, w) => n + w.connections, 0);
+    if (this.waker) base.wake = this.waker.stats();
     return this.directory ? { ...base, directory: this.directory.size } : base;
   }
 
@@ -309,9 +328,29 @@ class Relay extends EventEmitter {
     return server.address().port;
   }
 
+  /**
+   * WebSocket-Zugang (ws.js) – für Browser, davor Caddy mit TLS. options: origins (erlaubte Herkunft),
+   * paths, socketOptions (Tests). Liefert den Port.
+   */
+  async listenWs(port, host = '127.0.0.1', options = {}) {
+    const ws = new WsServer({
+      ...options,
+      onSocket: (socket) => {
+        this.accept(socket).catch((e) => {
+          socket.destroy();
+          this.emit('rejected', e);
+        });
+      },
+    });
+    const actual = await ws.listen(port, host);
+    this.wsServers.push(ws);
+    return actual;
+  }
+
   close() {
     clearInterval(this.sweeper);
     for (const s of this.servers) s.close();
+    for (const w of this.wsServers) w.close();
     for (const c of [...this.clients.values()]) c.close();
     for (const p of this.pending.values()) p.sockets.forEach((s) => s.destroy());
     this.pending.clear();
@@ -331,7 +370,7 @@ class Relay extends EventEmitter {
 
     const hs = new HandshakeState({ initiator: false, prologue: PROLOGUE, s: this.identity });
     hs.readMessage(await reader.readFrame());
-    socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify({ name: this.name, version: 1, features: this.features() })))));
+    socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify(this.hello())))));
     hs.readMessage(await reader.readFrame());
     const key = hs.remoteStaticKey.toString('hex');
     socket.removeAllListeners('timeout');
@@ -403,9 +442,18 @@ class Relay extends EventEmitter {
       case 'dir-lookup':
         if (this.directory) this.handleDirectory(client, m);
         break;
+      case 'wake':
+        if (this.waker) this.handleWake(client, m);
+        break;
       default:
         break;
     }
+  }
+
+  /** Weckruf im Auftrag des Teilnehmers (Browser); die Antwort trägt dieselbe ref. */
+  handleWake(client, m) {
+    const ref = typeof m.ref === 'number' || typeof m.ref === 'string' ? m.ref : null;
+    this.waker.wake(m.push, { client: client.key, address: client.address }).then((r) => client.send({ t: 'woken', ref, ...r }));
   }
 
   /**
@@ -515,6 +563,7 @@ class Relay extends EventEmitter {
         this.pending.delete(token);
       }
     }
+    this.waker?.sweep();
     if (this.directory && now - this.lastDirSweep >= DIR_SWEEP_MS) {
       this.lastDirSweep = now;
       this.directory.sweep();

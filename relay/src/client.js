@@ -2,7 +2,8 @@
 
 /**
  * Gerätezugang zum Mesh-Node (Referenz für die App und für Tests): Steuerverbindung mit
- * Noise-Anmeldung, JSON-Nachrichten, Datenverbindungen per Token.
+ * Noise-Anmeldung, JSON-Nachrichten, Datenverbindungen per Token. Statt TCP geht auch jeder andere
+ * Bytestrom wie ein Socket – etwa WebSocket (dial: () => connectWs(…), wie ein Browser).
  */
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
@@ -20,26 +21,27 @@ function connectSocket(host, port) {
 }
 
 class RelayClient extends EventEmitter {
-  static async connect({ host, port, identity }) {
-    const socket = await connectSocket(host, port);
+  /** dial: eigene Verbindung (z. B. WebSocket) statt TCP zu host:port – auch für die Datenverbindungen. */
+  static async connect({ host, port, identity, dial = null }) {
+    const open = dial || (() => connectSocket(host, port));
+    const socket = await open();
     const reader = new Reader(socket);
     socket.write(MAGIC_CONTROL);
     const hs = new HandshakeState({ initiator: true, prologue: PROLOGUE, s: identity });
     socket.write(frame(hs.writeMessage()));
     const info = JSON.parse(hs.readMessage(await reader.readFrame()).toString() || '{}');
     socket.write(frame(hs.writeMessage(Buffer.from(JSON.stringify({ version: 1 })))));
-    return new RelayClient(socket, reader, hs.split(), info, hs.remoteStaticKey, host, port);
+    return new RelayClient(socket, reader, hs.split(), info, hs.remoteStaticKey, open);
   }
 
-  constructor(socket, reader, ciphers, info, relayKey, host, port) {
+  constructor(socket, reader, ciphers, info, relayKey, open) {
     super();
     this.socket = socket;
     this.reader = reader;
     this.ciphers = ciphers;
     this.info = info;
     this.relayKey = relayKey;
-    this.host = host;
-    this.port = port;
+    this.open = open;
     this.closed = (async () => {
       try {
         for (;;) {
@@ -95,7 +97,7 @@ class RelayClient extends EventEmitter {
 
   /** Datenverbindung zum Token öffnen; danach ist der Socket ein durchgereichter Tunnel. */
   async openData(tokenBase64) {
-    const socket = await connectSocket(this.host, this.port);
+    const socket = await this.open();
     socket.write(Buffer.concat([MAGIC_DATA, Buffer.from(tokenBase64, 'base64')]));
     return socket;
   }

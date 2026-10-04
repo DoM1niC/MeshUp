@@ -6,6 +6,8 @@
  *
  *   node src/index.js [--port 47480] [--host ::] [--data ./data] [--name mesh-node1] [--status-port 47481]
  *                     [--directory on|off] [--fcm-port 47482] [--fcm-host 127.0.0.1] [--fcm-credentials <json>]
+ *                     [--ws-port 47483] [--ws-host 127.0.0.1] [--ws-origins https://meshup.3xd.eu,http://localhost]
+ *                     [--wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh] [--fcm-hosts mesh-node1.3xd.eu]
  *
  * Gespeichert werden der eigene Schlüssel des Nodes (data/identity.json) und – solange das
  * Verzeichnis an ist – data/directory.json: freiwillig eingetragene Prüfsummen von Telefonnummern
@@ -17,6 +19,12 @@
  * HTTP nur auf localhost, davor Caddy). Das Dienstkonto liest er aus --fcm-credentials, sonst aus den
  * systemd-Zugangsdaten (ImportCredential=meshup-fcm.json) bzw. aus <data>/firebase-service-account.json.
  * Fehlt es, antwortet der Endpunkt 503 und der Node läuft normal weiter.
+ *
+ * Mit --ws-port nimmt der Node Verbindungen auch per WebSocket an (ws.js, für MeshUp im Browser; nur auf
+ * localhost, davor Caddy mit TLS unter wss://mesh-node1.3xd.eu/ws). --ws-origins: erlaubte Herkunft der
+ * Seiten (Standard https://meshup.3xd.eu und localhost). Mit --wake-hosts bzw. --fcm-hosts weckt der Node
+ * Handys im Auftrag eines Browsers (wake.js): an Push-Adressen auf diesen Rechnern bzw. an die eigenen
+ * FCM-Adressen https://<fcm-host>/fcm/<token> (direkt über das FCM-Gateway, braucht --fcm-port).
  */
 const fs = require('node:fs');
 const http = require('node:http');
@@ -25,6 +33,8 @@ const path = require('node:path');
 const { KeyPair } = require('./noise');
 const { Relay } = require('./relay');
 const { FcmGateway } = require('./fcm');
+const { WakeProxy } = require('./wake');
+const { DEFAULT_ORIGINS } = require('./ws');
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -39,6 +49,13 @@ function fcmCredentials(dataDir) {
   const fromSystemd = process.env.CREDENTIALS_DIRECTORY && path.join(process.env.CREDENTIALS_DIRECTORY, 'meshup-fcm.json');
   if (fromSystemd && fs.existsSync(fromSystemd)) return fromSystemd;
   return path.join(dataDir, 'firebase-service-account.json');
+}
+
+/** Kommagetrennte Liste aus einem Schalter; fehlt er, fallback. */
+function list(name, fallback = []) {
+  const value = arg(name, null);
+  if (value == null) return [...fallback];
+  return String(value).split(',').map((s) => s.trim()).filter(Boolean);
 }
 
 function loadIdentity(dir) {
@@ -60,12 +77,19 @@ function loadIdentity(dir) {
   const dataDir = arg('data', path.join(__dirname, '..', 'data'));
   const identity = loadIdentity(dataDir);
   const directory = !['off', 'no', 'false', '0'].includes(String(arg('directory', 'on')).toLowerCase());
+
+  // FCM zuerst: Weckrufe im Auftrag von Browsern gehen an die eigenen FCM-Adressen direkt (wake.js).
+  const fcmPort = Number(arg('fcm-port', 0));
+  const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m) }) : null;
+  const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm });
+
   const relay = new Relay({
     identity,
     name,
     log: (m) => console.log(m),
     directory,
     directoryFile: directory ? path.join(dataDir, 'directory.json') : null,
+    waker,
   });
   await relay.listen(port, host);
   console.log(`MeshUp Mesh-Node „${name}“ lauscht auf ${host}:${port}`);
@@ -73,14 +97,20 @@ function loadIdentity(dir) {
   const entries = relay.directory?.size ?? 0;
   console.log(directory ? `Verzeichnis an (${entries} ${entries === 1 ? 'Eintrag' : 'Einträge'})` : 'Verzeichnis aus');
 
-  const fcmPort = Number(arg('fcm-port', 0));
-  let fcm = null;
-  if (fcmPort) {
+  if (fcm) {
     const fcmHost = arg('fcm-host', '127.0.0.1');
-    fcm = new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m) });
     await fcm.listen(fcmPort, fcmHost);
     console.log(`FCM-Weckrufe auf ${fcmHost}:${fcmPort} (POST /fcm/<token>)${fcm.ready ? '' : ' – ohne Dienstkonto: 503'}`);
   }
+
+  const wsPort = Number(arg('ws-port', 0));
+  if (wsPort) {
+    const wsHost = arg('ws-host', '127.0.0.1');
+    const origins = list('ws-origins', DEFAULT_ORIGINS);
+    await relay.listenWs(wsPort, wsHost, { origins });
+    console.log(`WebSocket auf ${wsHost}:${wsPort} (Herkunft: ${origins.join(', ')})`);
+  }
+  if (relay.waker) console.log(`Weckrufe für Browser an: ${relay.waker.info().hosts.join(', ')}`);
 
   const statusPort = Number(arg('status-port', 0));
   if (statusPort) {

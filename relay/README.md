@@ -17,14 +17,19 @@ Optional nimmt der Node außerdem [Weckrufe per Firebase Cloud Messaging](#fcm-w
 Handys ohne UnifiedPush-Verteiler (ntfy). Dafür braucht er den Dienstkonto-Schlüssel eines eigenen
 Firebase-Projekts; ohne ihn antwortet dieser Endpunkt 503, alles andere läuft wie gehabt.
 
+Ebenfalls optional: ein [WebSocket-Zugang](#websocket-meshup-im-browser) für MeshUp im Browser
+(`https://meshup.3xd.eu/web/`) samt [Weckrufen im Auftrag des Browsers](#weckrufe-für-den-browser).
+
 ## Betrieb
 
 ```bash
 node src/index.js --port 47480 --host :: --name mesh-node1 --data ./data --status-port 47481
 node src/index.js … --directory off   # ohne Verzeichnis
 node src/index.js … --fcm-port 47482  # FCM-Weckrufe auf 127.0.0.1:47482 (siehe unten)
+node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh
+                                      # WebSocket für den Browser auf 127.0.0.1:47483, Weckrufe für ihn
 ./deploy/install.sh router            # nach /opt/meshup_relay, systemd-Dienst meshup-relay
-curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"directory":…,"fcm":{…}}
+curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"ws":…,"wake":{…},"directory":…,"fcm":{…}}
 ```
 
 Keine Abhängigkeiten, Node.js ≥ 22. Tests: `npm test` (der Abgleich der Argon2id-Vektoren mit
@@ -57,6 +62,63 @@ und solche mit `--directory off` ignorieren sie. Ältere Apps kennen sie nicht u
 
 **Datenverbindung**: `MSHR` 0x02 + 16 Byte Token. Kommen beide Seiten mit demselben Token (binnen
 20 s), reicht der Node die Bytes durch. Der Anfragende ist der Noise-Initiator der App-Verbindung.
+
+**Weckrufe** (nur mit `"wake"` in `features`; Nachricht 2 nennt dann auch `wake: {hosts: […]}`):
+`{t:"wake", push, ref}` → `{t:"woken", ref, status, retryAfter?}`, siehe
+[Weckrufe für den Browser](#weckrufe-für-den-browser). Ältere Nodes ignorieren die Nachricht.
+
+## WebSocket (MeshUp im Browser)
+
+Browser können kein TCP. Mit `--ws-port` nimmt der Node Verbindungen zusätzlich per WebSocket an
+(RFC 6455, `src/ws.js`, ohne Abhängigkeiten); ein Browser ist für ihn damit ein gewöhnlicher Teilnehmer:
+**Binär-Nachrichten tragen genau den Bytestrom, der sonst über TCP liefe** – `MSHR` 0x01 + Noise für
+die Steuerverbindung, `MSHR` 0x02 + Token für einen Datentunnel. Wie die Bytes auf Nachrichten verteilt
+sind, spielt keine Rolle. Tunnel gehen auch zwischen WebSocket und TCP (Browser ↔ Handy); der Node sieht
+darin wie immer nur Chiffretext (Ende-zu-Ende Noise zwischen Browser und Handy, siehe
+[desktop/README.md](../desktop/README.md#meshup-im-browser)).
+
+- Der Listener hört nur auf `127.0.0.1` (`--ws-host`); TLS macht Caddy:
+  `wss://mesh-node1.3xd.eu/ws` → `127.0.0.1:47483` ([deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy)).
+  Pfade `/ws` und `/`, andere Anfragen bekommen 404 bzw. 426.
+- **Herkunft** (Origin): erlaubt sind nur Seiten aus `--ws-origins` (Komma-Liste, Standard
+  `https://meshup.3xd.eu`, `http://localhost`, `http://127.0.0.1`, `http://[::1]` – ohne Port passt jeder
+  Port; `*` erlaubt alles, auch ohne Origin-Kopf). Sonst 403. Das hält fremde Webseiten davon ab, den
+  Node über die Browser ihrer Besucher zu nutzen; eigene Programme könnten ohnehin TCP.
+- **Grenzen** wie bei TCP (die gleichen Kontingente, Zeitlimits und Lebenszeichen des Protokolls), dazu:
+  höchstens 64 gleichzeitige WebSocket-Verbindungen je Absenderadresse (hinter Caddy aus `X-Real-IP`),
+  20 000 insgesamt; Rahmen höchstens 4 MiB (sie werden gestreamt, nicht gepuffert); nur Binär-Rahmen
+  (Text → Close 1003), Client-Rahmen müssen maskiert sein (sonst 1002), keine Erweiterungen.
+- **Lebenszeichen:** Nach 30 s Stille pingt der Node (der Browser antwortet von selbst mit Pong), nach
+  75 s ohne jedes Lebenszeichen trennt er. Das Leerlauf-Zeitlimit der Tunnel zählt nur Daten, nicht diese
+  Pings – ein verlassener Tunnel läuft also weiterhin ab.
+- `curl -s http://127.0.0.1:47481` zeigt `"ws": <Anzahl>`.
+
+## Weckrufe für den Browser
+
+Schläft das Handy im Push-Modus, weckt der Computer es per POST an seine Push-Adresse (wie die App
+ihre Kontakte). Ein Browser kann das nicht: Die Seite darf nach ihrer Content-Security-Policy nur mit dem
+Mesh-Node sprechen, und Push-Server antworten selten mit CORS. Darum bittet er den Node über seine
+Steuerverbindung: `{t: "wake", push, ref}`. Der Node (`src/wake.js`) schickt dann denselben Weckruf wie die
+App – POST mit Inhalt `wake`, `TTL: 60`, `Urgency: high`, ohne Weiterleitungen – und antwortet mit
+`{t: "woken", ref, status}`:
+
+| status | Bedeutung |
+|---|---|
+| `sent` | zugestellt bzw. an FCM übergeben |
+| `pending` | der Push-Server antwortet nicht binnen 5 s, der Weckruf läuft weiter |
+| `gone` | Adresse ungültig oder abgemeldet (404/410) – der Browser vergisst sie |
+| `limited` | zu viele Weckrufe, mit `retryAfter` (s) |
+| `not-allowed` | Rechner nicht freigegeben |
+| `invalid` | keine gültige https-Adresse (Zugangsdaten in der Adresse gelten als ungültig) |
+| `failed` | sonstiger Fehler |
+
+**Kein offener Weiterleiter:** Geweckt wird nur an Push-Adressen auf den Rechnern aus `--wake-hosts`
+(Komma-Liste, z. B. `push-gateway.messenger.3dns.eu,ntfy.sh`) und an die eigenen FCM-Adressen
+`https://<--fcm-hosts>/fcm/<Token>` – die gehen direkt an das FCM-Gateway im selben Prozess (braucht
+`--fcm-port`), ohne Umweg über Caddy. Ohne beide Schalter bietet der Node keine Weckrufe an. Begrenzt (nur
+im Speicher): je Teilnehmer 12 und je Push-Adresse 6 Weckrufe pro Minute, 600 insgesamt; dieselbe Adresse
+binnen 3 s noch einmal (zweiter Tab) bekommt das Ergebnis des ersten. Der Node sieht dabei die Push-Adresse
+des Handys (wie bei FCM ohnehin das Token), speichert und protokolliert aber nichts davon.
 
 ## Verzeichnis (Kontakte finden)
 
@@ -189,7 +251,13 @@ eine nachträglich abgelegte Datei nutzt er spätestens nach einer Minute (mit s
    `ImportCredential=meshup-fcm.json`); im Log steht dann „FCM: Dienstkonto für Projekt … geladen“.
 4. Caddy: [deploy/meshup-fcm.caddy](deploy/meshup-fcm.caddy) nach
    `/etc/caddy/conf.d/services/messenger/` kopieren (Zertifikat: Wildcard `*.3xd.eu`), dann
-   `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
+   `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`. Die Datei enthält auch die
+   Route `/ws` für den WebSocket-Zugang (`stream_close_delay` braucht Caddy ≥ 2.6 – bei älterem die Zeile
+   weglassen).
 5. Prüfen: `curl -si -X POST https://mesh-node1.3xd.eu/fcm/ungueltig` → 404;
    `curl -s http://127.0.0.1:47481` zeigt `"fcm":{"ready":true,…}`.
+6. WebSocket prüfen (die Unit startet mit `--ws-port 47483`):
+   `curl -si https://mesh-node1.3xd.eu/ws` → 426; mit fremder Herkunft
+   `curl -si -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Origin: https://evil.example' https://mesh-node1.3xd.eu/ws`
+   → 403, mit `Origin: https://meshup.3xd.eu` → 101. Eine Firewall-Regel braucht es nicht (nur localhost).
 

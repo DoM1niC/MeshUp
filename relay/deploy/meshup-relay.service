@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/meshup_relay
-ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /var/lib/meshup_relay --status-port 47481 --fcm-port 47482
+ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /var/lib/meshup_relay --status-port 47481 --fcm-port 47482 --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh
 Restart=always
 RestartSec=3s
 # Eigener, flüchtiger Benutzer. In /var/lib/meshup_relay liegen nur der Schlüssel des Nodes und das
@@ -17,6 +17,8 @@ StateDirectoryMode=0700
 # FCM-Weckrufe (127.0.0.1:47482, davor Caddy, siehe meshup-fcm.caddy): Dienstkonto-Schlüssel aus der
 # Firebase-Konsole als /etc/credstore/meshup-fcm.json (root, 0600). systemd reicht ihn dem flüchtigen
 # Benutzer unter $CREDENTIALS_DIRECTORY durch; fehlt die Datei, startet der Dienst trotzdem (Endpunkt: 503).
+# MeshUp im Browser: WebSocket auf 127.0.0.1:47483 (davor Caddy, wss://mesh-node1.3xd.eu/ws); Weckrufe im Auftrag
+# des Browsers nur an die eigenen FCM-Adressen und an Push-Adressen auf den Rechnern hinter --wake-hosts.
 ImportCredential=meshup-fcm.json
 NoNewPrivileges=yes
 ProtectSystem=strict
