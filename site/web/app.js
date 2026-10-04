@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+686f9e9d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+42ceda24 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10412,7 +10412,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+686f9e9d" : "dev";
+  var VERSION = true ? "0.1.0+42ceda24" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10881,6 +10881,8 @@
     ok: 'OK',
     open: 'Open',
     pasted_image: 'Image',
+    paste_files_browser: "The browser can't paste copied files – drag them into the window or pick them with the paper clip.",
+    paste_files_failed: 'The copied files could not be read – drag them into the window or pick them with the paper clip.',
     phone_loading: 'on your phone {pct} %',
     photo_status: 'Photo',
     photos_videos: 'Photos & videos',
@@ -11540,6 +11542,8 @@
     ok: 'OK',
     open: 'Öffnen',
     pasted_image: 'Bild',
+    paste_files_browser: 'Kopierte Dateien kann der Browser nicht einfügen – zieh sie ins Fenster oder wähle sie über die Büroklammer.',
+    paste_files_failed: 'Die kopierten Dateien ließen sich nicht lesen – zieh sie ins Fenster oder wähle sie über die Büroklammer.',
     phone_loading: 'auf dem Handy {pct} %',
     photo_status: 'Foto',
     photos_videos: 'Fotos & Videos',
@@ -16714,9 +16718,13 @@ async function onPaste(e) {
     if (files.length) openSendDialog(files.map((f) => attachment(f)));
     return;
   }
-  // Im Dateimanager kopierte Dateien liefert Chromium nicht immer mit – dann selbst nachsehen.
-  if (e.clipboardData?.getData('text/plain')) return;
+  // Im Dateimanager kopierte Dateien liefert Chromium nicht immer mit – dann selbst nachsehen. Dabei liegt oft nur der Pfad
+  // als Text bzw. als file://-Adresse in der Zwischenablage: Den lesen darf der Browser nicht, die Desktop-App schon.
+  const text = e.clipboardData?.getData('text/plain') || '';
+  const copied = copiedFilePaths(e.clipboardData?.getData('text/uri-list') || '', text);
+  if (text && !copied) return;
   e.preventDefault();
+  const input = e.target;
   try {
     const clip = await api.clipboardFiles();
     if (clip.files?.length) {
@@ -16725,10 +16733,27 @@ async function onPaste(e) {
       const data = new Uint8Array(clip.image);
       const blob = new Blob([data], { type: 'image/png' });
       openSendDialog([attachment({ bytes: data, name: `${t('pasted_image')}.png`, size: data.length, mime: 'image/png', url: URL.createObjectURL(blob) })]);
+    } else if (copied) {
+      toast(t(S.app?.web ? 'paste_files_browser' : 'paste_files_failed'));
+      // Ein Pfad als Text (etwa aus dem Terminal kopiert) bleibt einfügbar; eine file://-Liste aus dem Dateimanager nicht.
+      if (copied === 'text' && input?.isConnected) document.execCommand('insertText', false, text);
     }
   } catch (err) {
     toast(errorText(err));
   }
+}
+
+/**
+ * Sieht die Zwischenablage nach kopierten Dateien aus (Dateimanager): 'uris' bei einer file://-Liste, 'text' bei Text aus
+ * lauter Pfaden mit Dateiendung, sonst null.
+ */
+function copiedFilePaths(uriList, text) {
+  const lines = (s) => s.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  const uris = lines(uriList);
+  if (uris.length && uris.every((u) => u.startsWith('file://'))) return 'uris';
+  const paths = lines(text);
+  if (paths.length && paths.every((l) => /^(file:\/\/|\/)\S.*\.[A-Za-z0-9]{2,5}$/.test(l))) return 'text';
+  return null;
 }
 
 /** Ziehen & Ablegen auf das Gespräch. */
