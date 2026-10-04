@@ -307,6 +307,10 @@ class IncomingHandler(
     // ---------------------------------------------------------------- Inhalte
 
     override suspend fun onEnvelopeOpened(senderDevice: String, payload: ByteArray, recipient: String, arrival: EnvelopeArrival) {
+        // Mehrgeräte Phase 5b: Während der Einrichtung (Verknüpfen mit einem Konto) nimmt dieses Gerät nichts an. Das
+        // Hauptgerät schickt schon während der Kopplung, was nach dem Schnappschuss geschieht – hier quittiert, wäre es
+        // verworfen. Unquittiert bleibt es unterwegs und kommt nach dem Neustart als Zweitgerät noch einmal.
+        if (!settings.settings.value.onboarded) throw eu.threedns.meshup.mesh.EnvelopeHeldBack()
         val decoded = runCatching { Codec.decodePayload(payload) }.getOrElse {
             Log.w(TAG, "Unbekannter Inhalt von ${senderDevice.take(8)}: ${it.message}")
             return
@@ -418,11 +422,12 @@ class IncomingHandler(
         bridged: Boolean = false,
         arrival: EnvelopeArrival? = null,
         features: Int = 0,
+        quiet: Boolean = false,
     ) {
         val pseudonym = recipientKey != myKey
         when (content) {
             is Payload.Message -> if (!pseudonym || content.groupId != null) {
-                onMessage(senderKey, content, recipientKey)
+                onMessage(senderKey, content, recipientKey, quiet)
                 // Weitergereicht angekommen: dem Absender sagen, wie (Nachrichteninfo) – nicht unter Pseudonym, nicht an Fremde.
                 if (!pseudonym && arrival != null && (content.groupId != null || contacts.get(senderKey)?.saved == true)) {
                     routes.report(senderKey, arrival)
@@ -441,7 +446,7 @@ class IncomingHandler(
             is Payload.JoinRejected -> onJoinRejected(senderKey, content, recipientKey)
             is Payload.LocationUpdate -> onLocationUpdate(senderKey, content, recipientKey)
             is Payload.ChatTimer -> onChatTimer(senderKey, content, recipientKey)
-            is Payload.Reaction -> onReaction(senderKey, content, recipientKey)
+            is Payload.Reaction -> onReaction(senderKey, content, recipientKey, quiet)
             is Payload.Vote -> onVote(senderKey, content, recipientKey)
             // Antwort auf eine eigene Bitte um den Live-Standort – nur zwischen Hauptidentitäten (Einzelchat).
             is Payload.LocationRequestAnswer -> if (!pseudonym) onLocationRequestAnswer(senderKey, content)
@@ -486,15 +491,18 @@ class IncomingHandler(
 
     /**
      * Hauptgerät, Brücke: [content] von [senderKey] an die übrigen eigenen Geräte weiterreichen – der Absender hat eine
-     * ältere Version oder eine veraltete Liste dieses Kontos. Die Umschläge leben so lange wie das Original.
+     * ältere Version oder eine veraltete Liste dieses Kontos. Die Umschläge leben so lange wie das Original. Phase 5b: auch an
+     * ein Gerät, das gerade gekoppelt wird ([DeviceLists.pairingDevice]) – dort ohne Benachrichtigung ([Payload.Bridged.quiet]).
      */
     private suspend fun bridge(senderKey: String, senderDevice: String, content: Payload, expiresAt: Long) {
         if (!eu.threedns.meshup.devices.DeviceRouting.bridgeable(content)) return
-        if (devices.otherOwnDevices().isEmpty()) return
+        val others = devices.otherOwnDevices()
+        val pairing = devices.syncDevices().firstOrNull { it !in others }
+        if (others.isEmpty() && pairing == null) return
         val now = System.currentTimeMillis()
         val ttl = eu.threedns.meshup.devices.DeviceRouting.bridgeTtl(expiresAt, now, eu.threedns.meshup.mesh.MeshEngine.ENVELOPE_TTL_MS)
         val bridged = Payload.Bridged(senderKey, senderDevice, Codec.encodePayload(content), contacts.get(senderKey)?.features ?: 0)
-        val ids = runCatching { outbox.sealToOwnDevices(bridged, ttl) }
+        val ids = runCatching { outbox.sealToOwnDevices(bridged, ttl) + listOfNotNull(pairing?.let { outbox.sealToOwnDevice(it, bridged.copy(quiet = true), ttl) }) }
             .onFailure { Log.w(TAG, "Brücke für ${content::class.simpleName} von ${senderKey.take(8)} gescheitert: ${it.message}") }
             .getOrDefault(emptyList())
         if (ids.isNotEmpty()) {
@@ -515,8 +523,8 @@ class IncomingHandler(
         if (!eu.threedns.meshup.devices.DeviceRouting.bridgeable(content)) return
         if (contacts.get(from)?.blocked == true) return
         learnFeatures(from, b.features)
-        Log.i(TAG, "Brücke von ${fromDevice.take(8)}: ${content::class.simpleName} von ${from.take(8)}")
-        dispatch(from, device, content, myKey, bridged = true)
+        Log.i(TAG, "Brücke von ${fromDevice.take(8)}: ${content::class.simpleName} von ${from.take(8)}${if (b.quiet) " (nachgeliefert)" else ""}")
+        dispatch(from, device, content, myKey, bridged = true, quiet = b.quiet)
     }
 
     /**
@@ -572,7 +580,8 @@ class IncomingHandler(
         return conv
     }
 
-    private suspend fun onMessage(senderKey: String, raw: Payload.Message, self: String) {
+    /** [quiet] = nachgeliefert (Phase 5b, kam während der Kopplung am Hauptgerät an): ungelesen, aber ohne Benachrichtigung. */
+    private suspend fun onMessage(senderKey: String, raw: Payload.Message, self: String, quiet: Boolean = false) {
         // „Einmal ansehen“: Medium aus seinem eigenen Feld holen; steckt nicht genau eins drin, verwerfen.
         val m = ViewOnce.unwrap(raw) ?: return
         val viewOnce = raw.viewOnce != null
@@ -742,7 +751,7 @@ class IncomingHandler(
             repo.markRead(conv.id)
             // Angekommen, während der Chat hier offen ist: gelesen – auch auf den anderen eigenen Geräten.
             if (!ahead.read) ownState?.readHere(conv, listOf(stored.id))
-        } else if (!heardLive && !ahead.read) {
+        } else if (!heardLive && !ahead.read && !quiet) {
             notifier.notifyConversation(conv.id)
         }
         if (stored.id != m.id) android.util.Log.w(TAG, "Nachrichten-ID ${m.id} doppelt vergeben, gespeichert als ${stored.id}")
@@ -810,8 +819,8 @@ class IncomingHandler(
         messages.updateLocation(m.id, u.lat, u.lon, u.accuracy.coerceIn(0f, 100_000f), now, liveUntil)
     }
 
-    /** Reaktion eines Chat-Teilnehmers; ältere Änderungen überholen neuere nicht. */
-    private suspend fun onReaction(senderKey: String, r: Payload.Reaction, self: String) {
+    /** Reaktion eines Chat-Teilnehmers; ältere Änderungen überholen neuere nicht. [quiet] = nachgeliefert, ohne Benachrichtigung. */
+    private suspend fun onReaction(senderKey: String, r: Payload.Reaction, self: String, quiet: Boolean = false) {
         if (!MESSAGE_ID.matches(r.messageId) || r.emoji.length > MAX_EMOJI || r.emoji.any { it.isLetter() }) return
         val m = messages.get(r.messageId) ?: return
         if (m.deleted || m.kind == MessageKind.SYSTEM || m.kind == MessageKind.CALL) return
@@ -832,7 +841,7 @@ class IncomingHandler(
         }
         val now = System.currentTimeMillis()
         reactions.upsert(eu.threedns.meshup.data.db.ReactionEntity(m.id, senderKey, r.emoji, minOf(r.at, now)))
-        if (m.outgoing && existing?.emoji != r.emoji && activeConversation.value != conv.id) {
+        if (m.outgoing && existing?.emoji != r.emoji && activeConversation.value != conv.id && !quiet) {
             val preview = when (m.kind) {
                 MessageKind.IMAGE -> m.text ?: Strings.get(R.string.data_photo)
                 MessageKind.VOICE -> Strings.get(R.string.data_voice_message)

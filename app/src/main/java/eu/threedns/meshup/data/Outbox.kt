@@ -214,7 +214,8 @@ class Outbox(
             recipients = recipients,
             relayed = relayed,
             chat = chat.takeIf { own },
-            ownDevices = if (own) deviceLists.otherOwnDevices() else emptyList(),
+            // Phase 5b: auch an ein Gerät, das gerade gekoppelt wird (es bekommt nach, was nach dem Schnappschuss geschah).
+            ownDevices = if (own) deviceLists.syncDevices() else emptyList(),
             primary = deviceLists.primaryDevice(),
             maxRelay = MAX_RELAY_RECIPIENTS,
             mirror = own && mirror,
@@ -246,13 +247,20 @@ class Outbox(
         return ChatSealed(direct, plan.relay.flatten(), all)
     }
 
-    /** Abgleich an die anderen eigenen Geräte ([Payload.Own], als eigenes Ereignis zu übernehmen) – nichts mit nur einem Gerät. */
+    /**
+     * Abgleich an die anderen eigenen Geräte ([Payload.Own], als eigenes Ereignis zu übernehmen) – nichts mit nur einem Gerät.
+     * Phase 5b: auch an ein Gerät, das gerade gekoppelt wird ([DeviceLists.syncDevices]).
+     */
     suspend fun sealOwn(
         chat: String?,
         inner: ByteArray,
         tag: String? = null,
         ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
-    ): List<String> = sealOwnTo(deviceLists.otherOwnDevices(), chat, inner, tag, ttlMillis)
+    ): List<String> = sealOwnTo(deviceLists.syncDevices(), chat, inner, tag, ttlMillis)
+
+    /** Phase 5b: Abgleich-Ereignis [payload] nur an das eigene Gerät [device] (etwa laufende Status an ein neues Gerät). */
+    suspend fun syncOwnTo(device: String, chat: String?, payload: Payload, tag: String? = null, ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS): List<String> =
+        sealOwnTo(listOf(device), chat, Codec.encodePayload(payload), tag, ttlMillis)
 
     private suspend fun sealOwnTo(
         devices: List<String>,
@@ -280,6 +288,10 @@ class Outbox(
         val bytes = Codec.encodePayload(payload)
         return others.map { sealToOwnDevice(it, bytes, null, ttlMillis) }
     }
+
+    /** Phase 5b: [payload] unverändert an das eigene Gerät [device] (Brücke an ein Gerät, das gerade gekoppelt wird). */
+    suspend fun sealToOwnDevice(device: String, payload: Payload, ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS): String =
+        sealToOwnDevice(device, Codec.encodePayload(payload), null, ttlMillis)
 
     /**
      * Zweitgerät: [inner] für [recipients] ans Hauptgerät, das als Konto neu versiegelt; [mirror] = zugleich als eigenes

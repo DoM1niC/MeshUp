@@ -423,6 +423,9 @@ sealed class Payload {
      * das Hauptgerät erreichte – der Absender hat eine ältere Version oder eine veraltete Liste dieses Kontos. Das
      * Hauptgerät reicht ihn an die übrigen eigenen Geräte weiter; die verarbeiten [inner], als käme es von [from]. Gilt nur
      * von Geräten der eigenen aktuellen Liste. [features] = Fähigkeiten des Absenders, soweit das Hauptgerät sie kennt.
+     *
+     * Phase 5b: [quiet] = nachgeliefert an ein Gerät, das gerade gekoppelt wurde (kam an, während die Kopplung lief) – ohne
+     * Benachrichtigung, ungelesen bleibt es trotzdem. Ältere eigene Geräte überlesen das Feld.
      */
     @Serializable
     @SerialName("bridged")
@@ -431,6 +434,7 @@ sealed class Payload {
         val device: String,
         @ByteString val inner: ByteArray,
         val features: Int = 0,
+        val quiet: Boolean = false,
     ) : Payload()
 
     /** Mehrgeräte Phase 3, nur in [Own]: Nachrichten „für mich“ gelöscht – auch auf den anderen eigenen Geräten weg. */

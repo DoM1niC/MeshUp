@@ -119,7 +119,10 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
             runCatching {
                 // Reste von Phase 2 (Kopplungsdateien im Cache).
                 File(c.app.cacheDir, "pairing").deleteRecursively()
-                store.cleanup()
+                val stale = store.cleanup()
+                // Phase 5b: Ein abgebrochener Versuch, der sich fortsetzen lässt, bekommt weiter vorab, was hier geschieht.
+                restorePairingDevice()
+                stale?.let { forgetPairingDevice(it) }
                 val onboarded = c.settings.settings.value.onboarded
                 // Ein Zweitgerät schickt nie eine Kopplungsdatei; ein eingerichtetes Gerät braucht keinen Teilstand mehr.
                 if (!c.local.isPrimary) store.dropOutgoing()
@@ -128,6 +131,38 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
                 if (!c.local.isPrimary) pruneUnavailable()
             }.onFailure { Log.w(TAG, "Aufräumen", it) }
         }
+    }
+
+    // ---------------------------------------------------------------- Nachlieferung (Phase 5b)
+
+    /** Kopplungsdatei eines abgebrochenen Versuchs liegt noch: dessen Gerät bekommt weiter vorab, was hier geschieht. */
+    private fun restorePairingDevice() {
+        if (!c.local.isPrimary) return
+        val out = store.outgoing()?.takeIf { it.account == c.local.accountId && !c.deviceLists.isOwnDevice(it.device) } ?: return
+        c.deviceLists.pairingDevice = out.device
+        Log.i(TAG, "Kopplung mit ${out.device.take(8)} lässt sich fortsetzen – es bekommt vorab, was seit dem Schnappschuss geschieht")
+    }
+
+    /**
+     * Ab dem Schnappschuss (gleich danach gebaut) bekommt das neue Gerät Abgleich und Brücke vorab; die Umschläge warten
+     * hier, bis es als Zweitgerät läuft. Dazu die laufenden Status – die kommen nicht mit der Kopplungsdatei.
+     */
+    private suspend fun beginPairingDevice(device: String) {
+        c.deviceLists.pairingDevice = device
+        val ids = runCatching { c.stories.shareActiveWithOwnDevice(device) }.onFailure { Log.w(TAG, "Laufende Status", it) }.getOrDefault(emptyList())
+        c.outbox.announce(ids)
+    }
+
+    /**
+     * Kopplung mit [device] endgültig vorbei: Steht es jetzt in der Liste, gilt der normale Abgleich. Sonst (abgebrochen,
+     * abgelehnt, verworfen) sind die vorab versiegelten Umschläge überflüssig – weg damit, sonst weckte und suchte dieses
+     * Gerät noch zwei Wochen lang nach dem fremden Schlüssel.
+     */
+    private suspend fun forgetPairingDevice(device: String) {
+        if (c.deviceLists.pairingDevice == device) c.deviceLists.pairingDevice = null
+        if (c.deviceLists.isOwnDevice(device)) return
+        val dropped = runCatching { c.db.envelopes().deleteOwnForDevice(device) }.getOrDefault(0)
+        if (dropped > 0) Log.i(TAG, "$dropped vorab versiegelte Umschläge für ${device.take(8)} verworfen")
     }
 
     /** Antwort am neuen Gerät: verknüpfen (true) oder nicht. */
@@ -261,7 +296,9 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
     fun discardStored() {
         if (job?.isActive == true) return
         scope.launch {
+            val device = store.outgoing()?.device
             store.dropOutgoing()
+            device?.let { forgetPairingDevice(it) }
             refreshStored()
         }
     }
@@ -325,9 +362,11 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
                     override suspend fun prepare(content: PairContent): PairArchive {
                         store.dropOutgoing()
                         val names = c.ownDeviceNotes.names() + (local.deviceId to (c.ownDeviceNotes.names()[local.deviceId] ?: deviceName()))
-                        // Was danach am Hauptgerät geschieht, holt der Abgleich ab diesem Zeitpunkt (Phase 5b) – lieber etwas früher.
+                        // Was danach am Hauptgerät geschieht, bekommt das neue Gerät nachgeliefert (Phase 5b): ab hier vorab
+                        // versiegelt, noch vor dem Schnappschuss – lieber etwas doppelt als eine Lücke.
                         val createdAt = System.currentTimeMillis()
-                        PairingArchive.export(c, code.device, store.outFile, names, content)
+                        beginPairingDevice(code.deviceKey)
+                        PairingArchive.export(c, code.device, store.outFile, names, content, snapshotAt = createdAt)
                         val meta = store.describeOutgoing(code, local.accountId, createdAt, content, Crypto.randomBytes(PairProtocol.SNAPSHOT_SIZE))
                         store.saveOutgoing(meta)
                         Log.i(TAG, "Kopplungsdatei ${meta.size} Byte (${content.name}) für ${code.deviceKey.take(8)}")
@@ -377,9 +416,14 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
             }
             // Abgebrochen, bevor der Ablauf die Datei in der Hand hatte (etwa beim Anmelden): trotzdem weg.
             if (aborted) store.dropOutgoing()
+            // Phase 5b: Ohne Datei für einen neuen Versuch ist die Kopplung vorbei – mit Erfolg oder ohne.
+            if (result is PairingPrimary.State.Done || store.outgoing()?.device != code.deviceKey) forgetPairingDevice(code.deviceKey)
             showAdd(AddState(code, result, sent = sent, total = total))
             if (result is PairingPrimary.State.Done) {
                 c.ownDeviceNotes.setName(code.deviceKey, result.name)
+                // Zeitpunkt des Schnappschusses dauerhaft merken (OFFER.at): Was danach geschah, ist vorab versiegelt, und der
+                // erste Lückenfüller mit dem neuen Gerät läuft ohne Wartezeit.
+                if (result.snapshotAt > 0) c.ownDeviceNotes.setPaired(code.deviceKey, result.snapshotAt, System.currentTimeMillis())
                 Log.i(TAG, "Gerät ${result.name} gekoppelt (${if (result.confirmed) "bestätigt" else "ohne Bestätigung"})")
                 // Risiko R5: Ohne Backup des Hauptgeräts ließe sich die Liste nach seinem Verlust nicht mehr ändern – gleich
                 // sichern, wenn automatische Backups eingerichtet sind; sonst weist die Oberfläche darauf hin.

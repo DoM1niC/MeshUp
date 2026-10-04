@@ -88,10 +88,18 @@ class PairingStore(
         return meta.takeIf { fresh && outFile.length() == meta.size && blocksOf(meta) != null }
     }
 
-    /** Veraltetes und Reste ohne Angaben löschen (beim Start; nicht, während eine Kopplung läuft). */
-    fun cleanup() {
-        if (outgoing() == null) dropOutgoing()
+    /**
+     * Veraltetes und Reste ohne Angaben löschen (beim Start; nicht, während eine Kopplung läuft). Liefert das Gerät einer
+     * Kopplungsdatei, die dabei wegfiel (Phase 5b: was vorab dafür versiegelt wurde, ist dann überflüssig).
+     */
+    fun cleanup(): String? {
+        var dropped: String? = null
+        if (outgoing() == null) {
+            dropped = read(outMeta, Outgoing.serializer())?.device
+            dropOutgoing()
+        }
         if (incoming() == null) dropIncoming()
+        return dropped
     }
 
     fun saveOutgoing(meta: Outgoing) = write(outMeta, Outgoing.serializer(), meta)

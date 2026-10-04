@@ -213,6 +213,25 @@ class DeviceLists(
     fun otherOwnDevices(): List<String> =
         if (_removed.value) emptyList() else ownDevices().filter { it.key != local.deviceId && !it.desktop }.map { it.key }
 
+    /**
+     * Mehrgeräte Phase 5b, Hauptgerät: das Gerät, das gerade gekoppelt wird – vom Schnappschuss der Kopplungsdatei bis zum
+     * Ende der Kopplung (bzw. solange ein abgebrochener Versuch fortgesetzt werden kann). Es bekommt Abgleich und Brücke
+     * schon vorab ([syncDevices]): Die Umschläge warten hier, bis es als Zweitgerät läuft – vorher hält es sie zurück. So
+     * kommt alles nach, was nach dem Schnappschuss am Hauptgerät ankam oder entstand. null = keine Kopplung.
+     */
+    @Volatile
+    var pairingDevice: String? = null
+
+    /**
+     * Wer den Abgleich der eigenen Geräte bekommt: die anderen eigenen Geräte ([otherOwnDevices]) und auf dem Hauptgerät
+     * ein Gerät, das gerade gekoppelt wird ([pairingDevice]).
+     */
+    fun syncDevices(): List<String> {
+        val others = otherOwnDevices()
+        val pairing = pairingDevice?.takeIf { local.isPrimary && it != local.deviceId && it !in others } ?: return others
+        return others + pairing
+    }
+
     /** Hauptgerät des eigenen Kontos laut Liste (D0 = Konto); null ohne Liste. */
     fun primaryDevice(): String? = ownDevices().firstOrNull { it.primary }?.key
 

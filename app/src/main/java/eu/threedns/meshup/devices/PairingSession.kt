@@ -353,7 +353,9 @@ class PairingPrimary(
         /** [waitingDirect] = Fotos in voller Größe, aber nur noch über den Mesh-Node verbunden: Pause bis WLAN/Bluetooth. */
         data class Sending(val sent: Long, val total: Long, val waitingDirect: Boolean = false) : State
         data object Finishing : State
-        data class Done(val name: String, val list: VerifiedDeviceList, val confirmed: Boolean) : State
+
+        /** [snapshotAt] = Zeitpunkt des Schnappschusses (OFFER.at): Was danach am Hauptgerät geschah, kommt nach (Phase 5b). */
+        data class Done(val name: String, val list: VerifiedDeviceList, val confirmed: Boolean, val snapshotAt: Long = 0) : State
         data class Failed(val reason: Int, val fromPeer: Boolean) : State
     }
 
@@ -442,7 +444,7 @@ class PairingPrimary(
                 false
             }
             keep = !confirmed
-            State.Done(name, signed, confirmed)
+            State.Done(name, signed, confirmed, file.createdAt)
         } catch (f: PairFailure) {
             keep = PairProtocol.Reason.resumable(f.reason)
             if (!f.fromPeer) link.send(PairMessage.cancel(f.reason))

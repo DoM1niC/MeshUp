@@ -59,8 +59,11 @@ class OwnState(
 
     private val events = OwnEvents(clocks, hasOthers = ::hasOthers)
 
-    /** Gibt es weitere eigene Geräte (ohne Computer)? Sonst gleicht nichts ab. */
-    fun hasOthers(): Boolean = devices.otherOwnDevices().isNotEmpty()
+    /**
+     * Gibt es weitere eigene Geräte (ohne Computer)? Sonst gleicht nichts ab. Phase 5b: Ein Gerät, das gerade gekoppelt wird,
+     * zählt schon mit – es bekommt nach, was sich nach dem Schnappschuss ändert.
+     */
+    fun hasOthers(): Boolean = devices.syncDevices().isNotEmpty()
 
     /**
      * Gibt es (vielleicht) Abgleich-Zustand für noch fehlende Nachrichten? Ohne – etwa mit nur einem Gerät – fragt der

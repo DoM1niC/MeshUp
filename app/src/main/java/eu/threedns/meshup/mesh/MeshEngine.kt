@@ -170,6 +170,12 @@ interface PseudonymHandler {
     fun onPseudonymFrame(peerKey: String, kind: TransportKind, body: ByteArray)
 }
 
+/**
+ * Wirft [MeshCallbacks.onEnvelopeOpened], wenn ein Umschlag jetzt nicht angenommen wird (Mehrgeräte Phase 5b: ein Gerät,
+ * das gerade mit einem Konto verknüpft wird). Er bleibt dann ohne Quittung unterwegs und kommt später erneut.
+ */
+class EnvelopeHeldBack : Exception("Umschlag zurückgehalten")
+
 /** Notrufe, die von Gerät zu Gerät weitergereicht werden (FrameType.SOS). */
 interface SosHandler {
     /** Ein Notruf-Frame von [peerKey]; kommt im Netzwerk-Thread. */
@@ -953,7 +959,12 @@ class MeshEngine(
                     callbacks.onEnvelopeOpened(senderDevice, opened.payload, owner.publicKey.toHex(), arrival)
                 }
                 if (processed.isFailure) {
-                    Log.e(TAG, "Verarbeitung von $id fehlgeschlagen — keine Quittung", processed.exceptionOrNull())
+                    val error = processed.exceptionOrNull()
+                    if (error is EnvelopeHeldBack) {
+                        Log.d(TAG, "Umschlag $id zurückgehalten — kommt später erneut")
+                    } else {
+                        Log.e(TAG, "Verarbeitung von $id fehlgeschlagen — keine Quittung", error)
+                    }
                     return
                 }
                 tombstones.insert(TombstoneEntity(id, opened.ackSecret, now, envelope.expiresAt))

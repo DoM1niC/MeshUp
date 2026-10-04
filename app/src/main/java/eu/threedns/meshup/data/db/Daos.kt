@@ -735,6 +735,10 @@ interface StoryDao {
     @Query("SELECT * FROM stories WHERE authorKey = :authorKey")
     suspend fun byAuthor(authorKey: String): List<StoryEntity>
 
+    /** Mehrgeräte Phase 5b: alle laufenden Status (eigene und von Kontakten), älteste zuerst. */
+    @Query("SELECT * FROM stories WHERE expiresAt > :now ORDER BY createdAt")
+    suspend fun active(now: Long): List<StoryEntity>
+
     @Upsert
     suspend fun upsertView(view: StoryViewEntity)
 
@@ -1115,6 +1119,10 @@ interface EnvelopeDao {
 
     @Query("DELETE FROM envelopes WHERE messageId IN (:messageIds) AND own = 1")
     suspend fun deleteOwnForMessages(messageIds: List<String>)
+
+    /** Mehrgeräte Phase 5b: eigene Umschläge an Gerät [deviceKey] – etwa vorab für eine Kopplung, die nicht zustande kam. */
+    @Query("DELETE FROM envelopes WHERE own = 1 AND deviceKey = :deviceKey")
+    suspend fun deleteOwnForDevice(deviceKey: String): Int
 
     @Query("SELECT * FROM envelopes WHERE expiresAt <= :now AND own = 1")
     suspend fun expiredOwn(now: Long): List<EnvelopeEntity>

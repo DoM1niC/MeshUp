@@ -129,6 +129,11 @@ object PairingArchive {
         val filesDir: String,
         /** Geräteschlüssel → Name (lokal am Hauptgerät vergeben bzw. beim Koppeln gemeldet). */
         val names: Map<String, String> = emptyMap(),
+        /**
+         * Phase 5b: Zeitpunkt des Schnappschusses (OFFER.at, Uhr des Hauptgeräts) – das neue Gerät merkt ihn sich dauerhaft;
+         * was danach am Hauptgerät geschah, kommt nach. 0 = Hauptgerät vor Phase 5b.
+         */
+        val snapshotAt: Long = 0,
     )
 
     /** Welche Datei einer Nachricht wie mitkommt. */
@@ -232,7 +237,8 @@ object PairingArchive {
 
     /**
      * Baut die Kopplungsdatei für Gerät [device] (öffentlicher Schlüssel) mit [content] nach [target]. [names] = Namen der
-     * eigenen Geräte. Liefert die Größe. Bei Fehler oder Abbruch bleibt nichts liegen.
+     * eigenen Geräte, [snapshotAt] = Zeitpunkt des Schnappschusses (OFFER.at). Liefert die Größe. Bei Fehler oder Abbruch
+     * bleibt nichts liegen.
      */
     suspend fun export(
         container: AppContainer,
@@ -240,6 +246,7 @@ object PairingArchive {
         target: File,
         names: Map<String, String>,
         content: PairContent = PairContent.PREVIEWS,
+        snapshotAt: Long = System.currentTimeMillis(),
     ): Long = withContext(Dispatchers.IO) {
         val context = container.app
         val work = File(context.cacheDir, "pair-export").apply {
@@ -257,7 +264,7 @@ object PairingArchive {
                 root.walkTopDown().filter { it.isFile }.map { "files/$dir/" + it.relativeTo(root).path to it }.toList()
             }
             val files = images + media
-            val pending = PendingSettings(container.settings.accountSettings(), context.filesDir.absolutePath, names)
+            val pending = PendingSettings(container.settings.accountSettings(), context.filesDir.absolutePath, names, snapshotAt)
             val manifest = AccountBackup.Manifest(
                 format = AccountBackup.FORMAT,
                 createdAt = System.currentTimeMillis(),
@@ -619,6 +626,11 @@ object PairingArchive {
                 val new = files.absolutePath
                 container.settings.applyAccountSettings(pending.account) { path -> path?.let { if (old != new && it.startsWith("$old/")) new + it.removePrefix(old) else it } }
                 notes.merge(pending.names)
+                // Phase 5b: Zeitpunkt des Schnappschusses dauerhaft merken – was danach am Hauptgerät geschah, kommt nach.
+                container.deviceLists.primaryDevice()?.takeIf { it != container.local.deviceId }?.let { primary ->
+                    notes.setPaired(primary, pending.snapshotAt, System.currentTimeMillis())
+                    Log.i(TAG, "Gekoppelt mit Schnappschuss vom ${pending.snapshotAt} – Späteres kommt vom Hauptgerät nach")
+                }
             }.onFailure { Log.e(TAG, "Einstellungen vom Koppeln nicht übernommen", it) }
             settingsFile.delete()
         }

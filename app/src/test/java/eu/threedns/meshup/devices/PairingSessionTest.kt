@@ -263,6 +263,9 @@ class PairingSessionTest {
         val offer = run.secondarySide.offers.single()
         assertEquals(size.toLong(), offer.size)
         assertEquals(PairContent.PREVIEWS, offer.content)
+        // Phase 5b: Der Zeitpunkt des Schnappschusses (OFFER.at) kommt beim Hauptgerät im Ergebnis an – es merkt ihn sich.
+        assertTrue(p.snapshotAt > 0)
+        assertEquals(offer.createdAt, p.snapshotAt)
         assertTrue(offer.resumable)
         assertEquals("Anna", run.secondarySide.shownAccount)
         // Größe je Auswahl stand vorher da; direkt verbunden, nichts fortzusetzen.

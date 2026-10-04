@@ -298,6 +298,54 @@ class StoryRepository(
     }
 
     /**
+     * Mehrgeräte Phase 5b: laufende Status an das eigene Gerät [device], das gerade gekoppelt wird – sie kommen nicht mit
+     * der Kopplungsdatei (dort fehlen Status ganz). Eigene als eigene (Abgleich), die der Kontakte, als kämen sie von ihnen
+     * (Brücke, ohne Benachrichtigung), samt eigenem Ansehen und Like. Videos nur als Manifest, die Blöcke kommen per P2P.
+     * Die Umschläge leben so lange wie der Status. Liefert die Umschläge (zum Verschicken).
+     */
+    suspend fun shareActiveWithOwnDevice(device: String): List<String> {
+        val now = System.currentTimeMillis()
+        val ids = mutableListOf<String>()
+        for (s in stories.active(now)) {
+            val remaining = s.expiresAt - now
+            if (remaining < MIN_RESEND_MS) continue
+            val payload = ownDevicePayload(s, remaining) ?: continue
+            val tag = Stories.envelopeTag(s.id)
+            runCatching {
+                if (s.authorKey == myKey) {
+                    ids += outbox.syncOwnTo(device, null, payload, tag = tag, ttlMillis = remaining)
+                } else {
+                    val bridged = Payload.Bridged(s.authorKey, s.authorKey, eu.threedns.meshup.mesh.protocol.Codec.encodePayload(payload), quiet = true)
+                    ids += outbox.sealToOwnDevice(device, bridged, remaining)
+                    if (s.viewed) {
+                        val liked = stories.view(s.id, myKey)
+                        val view = Payload.StoryView(originalId(s), liked?.likedAt?.takeIf { it > 0 } ?: now, liked?.liked)
+                        ids += outbox.syncOwnTo(device, s.authorKey, view, ttlMillis = remaining)
+                    }
+                }
+            }.onFailure { Log.w(TAG, "Status ${s.id.take(8)} nicht an das neue Gerät: ${it.message}") }
+        }
+        if (ids.isNotEmpty()) Log.i(TAG, "Laufende Status an das neue Gerät ${device.take(8)} (${ids.size} Umschläge)")
+        return ids
+    }
+
+    /** Inhalt eines laufenden Status für ein eigenes Gerät – Videos auch, wenn die Blöcke hier (noch) nicht alle da sind. */
+    private suspend fun ownDevicePayload(s: StoryEntity, remaining: Long): Payload.Story? {
+        val id = originalId(s)
+        return when (s.kind) {
+            StoryKind.TEXT -> Payload.Story(id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale)
+            StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
+                Payload.Story(id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining)
+            }
+            StoryKind.VIDEO -> db.files().get(s.fileId ?: return null)?.let { f ->
+                val offer = FileOffer(f.fileId.hexToBytes(), f.name, f.mime, f.size, f.chunkSize, f.key, f.hashes, media.read(s.mediaPath), s.width, s.height, s.durationMs)
+                Payload.Story(id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining)
+            }
+            else -> null
+        }
+    }
+
+    /**
      * Neu gespeicherte oder entsperrte Kontakte bekommen die laufenden Status nachgeliefert.
      * Läuft, solange der Prozess lebt; der erste Stand gilt als bekannt.
      */
