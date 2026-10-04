@@ -23,8 +23,9 @@ import eu.threedns.meshup.ui.components.VolumeKeys
 /**
  * Ton der Video-Status wie bei Instagram/WhatsApp: Das Lautsprecher-Symbol oben im Betrachter schaltet ihn aus und an.
  * Diese eigene Wahl gilt für alle folgenden Video-Status und übersteht Neustarts ([StorySoundPrefs]), bis man wieder
- * umschaltet. Ohne eigene Wahl richtet er sich nach dem Handy: lautlos, Vibration, „Bitte nicht stören“ oder
- * Medienlautstärke 0 – dann stumm. Reine Entscheidung ohne Android, für Tests.
+ * umschaltet – oder zurück auf automatisch stellt (langer Druck aufs Symbol, im Menü ⋮ „Ton automatisch“). Automatisch
+ * richtet er sich nach dem Handy: lautlos, Vibration, „Bitte nicht stören“ oder Medienlautstärke 0 – dann stumm. Reine
+ * Entscheidung ohne Android, für Tests.
  */
 object StorySound {
     /** Klingelmodus des Handys (AudioManager.RINGER_MODE_*). */
@@ -44,6 +45,12 @@ object StorySound {
 
     /** Eigene Wahl nach der Lauter-Taste (wie bei Instagram): hebt eine Stummschaltung auf, sonst bleibt alles. */
     fun afterVolumeUp(manual: Boolean?, phone: Phone): Boolean? = if (muted(manual, phone)) false else manual
+
+    /**
+     * „Ton automatisch (nach Klingelmodus)“ angehakt ([automatic] = true): eigene Wahl vergessen, der Ton folgt wieder dem
+     * Handy. Abgehakt: was gerade gilt, wird zur eigenen Wahl – am Ton ändert sich dabei nichts.
+     */
+    fun withAutomatic(automatic: Boolean, manual: Boolean?, phone: Phone): Boolean? = if (automatic) null else manual ?: phone.quiet
 
     fun ringer(mode: Int): Ringer = when (mode) {
         AudioManager.RINGER_MODE_SILENT -> Ringer.SILENT
@@ -108,8 +115,14 @@ class StorySoundState(private val prefs: StorySoundPrefs, phone: StorySound.Phon
 
     val muted: Boolean get() = StorySound.muted(manual, phone)
 
+    /** Ohne eigene Wahl: Ton nach Klingelmodus, „Bitte nicht stören“ und Medienlautstärke. */
+    val automatic: Boolean get() = manual == null
+
     /** Symbol angetippt: gilt ab jetzt für alle Video-Status, bis wieder umgeschaltet wird. */
     fun toggle() = choose(StorySound.toggled(manual, phone))
+
+    /** Zurück auf automatisch ([on] = true; langer Druck aufs Symbol, Menü) bzw. den Stand als eigene Wahl festhalten. */
+    fun setAutomatic(on: Boolean) = choose(StorySound.withAutomatic(on, manual, phone))
 
     fun volumeUp() {
         StorySound.afterVolumeUp(manual, phone)?.let { if (it != manual) choose(it) }
@@ -120,7 +133,7 @@ class StorySoundState(private val prefs: StorySoundPrefs, phone: StorySound.Phon
         phone = readPhoneSound(context)
     }
 
-    private fun choose(value: Boolean) {
+    private fun choose(value: Boolean?) {
         manual = value
         prefs.manual = value
     }

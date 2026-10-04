@@ -70,6 +70,43 @@ class StoryMediaTest {
         assertEquals(false, StorySound.afterVolumeUp(false, loud))
     }
 
+    // ---------------------------------------------------------------- Ton: zurück auf automatisch
+
+    @Test
+    fun backToAutomaticForgetsTheOwnChoice() {
+        val silent = loud.copy(ringer = Ringer.SILENT)
+        listOf(true, false, null).forEach { manual ->
+            assertNull("angehakt: automatisch (vorher $manual)", StorySound.withAutomatic(true, manual, loud))
+        }
+        // Danach folgt der Ton wieder dem Handy – auch wenn sich der Klingelmodus später ändert.
+        val after = StorySound.withAutomatic(true, false, silent)
+        assertTrue("eigene Wahl „mit Ton“ vergessen, lautlos: stumm", StorySound.muted(after, silent))
+        assertFalse("Handy wieder laut: mit Ton", StorySound.muted(after, loud))
+        assertTrue("Vibration: stumm", StorySound.muted(after, loud.copy(ringer = Ringer.VIBRATE)))
+    }
+
+    @Test
+    fun uncheckingAutomaticKeepsWhatIsHeard() {
+        val silent = loud.copy(ringer = Ringer.SILENT)
+        assertEquals("automatisch mit Ton → eigene Wahl mit Ton", false, StorySound.withAutomatic(false, null, loud))
+        assertEquals("automatisch stumm → eigene Wahl stumm", true, StorySound.withAutomatic(false, null, silent))
+        assertEquals("eigene Wahl bleibt", true, StorySound.withAutomatic(false, true, loud))
+        assertEquals(false, StorySound.withAutomatic(false, false, silent))
+        // Am Ton ändert das Abhaken nie etwas, nur dass er dem Handy nicht mehr folgt.
+        for (phone in listOf(loud, silent, loud.copy(doNotDisturb = true), loud.copy(mediaVolume = 0))) {
+            for (manual in listOf(true, false, null)) {
+                assertEquals(StorySound.muted(manual, phone), StorySound.muted(StorySound.withAutomatic(false, manual, phone), phone))
+            }
+        }
+    }
+
+    @Test
+    fun automaticIsStoredAsNoChoice() {
+        // Automatisch = kein gespeicherter Wert (StorySoundPrefs entfernt den Eintrag); Unbekanntes gilt als automatisch.
+        assertNull(StorySound.parse(null))
+        assertNull(StorySound.withAutomatic(true, StorySound.parse(StorySound.stored(true)), loud))
+    }
+
     @Test
     fun storedChoiceRoundTrips() {
         assertNull(StorySound.parse(null))
@@ -121,7 +158,8 @@ class StoryMediaTest {
         val en = load("values")
         val de = load("values-de")
         assertEquals(en.keys, de.keys)
-        assertTrue(en.keys.containsAll(listOf("story_sound_on", "story_sound_off", "story_save", "story_save_waiting", "story_save_not_loaded")))
+        assertTrue(en.keys.containsAll(listOf("story_sound_on", "story_sound_off", "story_sound_auto", "story_sound_auto_done", "story_save", "story_save_waiting", "story_save_not_loaded")))
+        assertEquals("Ton automatisch (nach Klingelmodus)", de["story_sound_auto"])
         assertEquals("Ton einschalten", de["story_sound_on"])
         assertEquals("Ton ausschalten", de["story_sound_off"])
     }

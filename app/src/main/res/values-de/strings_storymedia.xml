@@ -3,6 +3,9 @@
     <!-- Ton der Video-Status (Lautsprecher-Symbol im Betrachter): Beschreibung der Handlung -->
     <string name="story_sound_on">Ton einschalten</string>
     <string name="story_sound_off">Ton ausschalten</string>
+    <!-- Zurück auf automatisch: Menü ⋮ mit Haken, langer Druck aufs Symbol (Beschriftung und Meldung) -->
+    <string name="story_sound_auto">Ton automatisch (nach Klingelmodus)</string>
+    <string name="story_sound_auto_done">Ton richtet sich wieder nach dem Klingelmodus</string>
     <!-- Status speichern -->
     <string name="story_save">Speichern</string>
     <string name="story_save_waiting">Lädt noch – wird gespeichert, sobald es da ist</string>
