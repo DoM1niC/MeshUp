@@ -30,7 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.material.icons.Icons
@@ -45,7 +46,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.ui.text.input.TextFieldValue
+import eu.threedns.meshup.ui.components.EmoticonTyping
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.LaunchedEffect
@@ -106,8 +107,8 @@ class RecordCallbacks(
 
 @Composable
 fun ChatInputBar(
-    field: TextFieldValue,
-    onFieldChange: (TextFieldValue) -> Unit,
+    /** Inhalt des Felds samt Emoticons → Emojis ([EmoticonTyping]); das Feld ändert ihn selbst, ohne Rückruf. */
+    input: EmoticonTyping,
     enterToSend: Boolean,
     reply: (@Composable () -> Unit)?,
     /** Linkvorschau über dem Eingabefeld (wird mitgesendet). */
@@ -138,7 +139,7 @@ fun ChatInputBar(
     textOnly: Boolean = false,
 ) {
     val colors = MeshTheme.chat
-    val text = field.text
+    val text = input.state.text
     val toggleOn = stringResource(R.string.vo_toggle_on)
     val toggleOff = stringResource(R.string.vo_toggle_off)
     val interaction = remember { MutableInteractionSource() }
@@ -153,11 +154,10 @@ fun ChatInputBar(
     val lockThreshold = with(density) { 90.dp.toPx() }
     val callbacks by rememberUpdatedState(record)
     // Formatierung wie bei WhatsApp: Live-Vorschau (Markierungen schwächer) und Formate im Menü der Textauswahl.
-    val currentField by rememberUpdatedState(field)
-    val currentOnFieldChange by rememberUpdatedState(onFieldChange)
     val formatActions = rememberFormatActions()
     val onSurface = MaterialTheme.colorScheme.onSurface
-    val formatting = remember(onSurface) { FormatVisualTransformation(onSurface.copy(alpha = 0.4f), onSurface.copy(alpha = 0.08f)) }
+    val formatting = remember(onSurface) { FormatOutputTransformation(onSurface.copy(alpha = 0.4f), onSurface.copy(alpha = 0.08f)) }
+    val currentOnSend by rememberUpdatedState(onSend)
 
     Row(
         Modifier
@@ -192,22 +192,25 @@ fun ChatInputBar(
                                 .padding(vertical = 12.dp),
                         ) {
                             if (text.isEmpty()) Text(stringResource(R.string.chat_input_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 17.sp)
+                            // TextFieldState statt TextFieldValue: Emoticons ersetzt die InputTransformation im selben
+                            // Schritt wie die Eingabe – die Tastatur startet nicht neu, schnell Getipptes geht nicht verloren.
                             BasicTextField(
-                                value = field,
-                                onValueChange = onFieldChange,
+                                state = input.state,
+                                inputTransformation = input.inputTransformation,
                                 interactionSource = interaction,
                                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                maxLines = 6,
+                                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                                 keyboardOptions = KeyboardOptions(
                                     capitalization = KeyboardCapitalization.Sentences,
                                     imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
                                 ),
-                                keyboardActions = KeyboardActions(onSend = { onSend() }),
-                                visualTransformation = formatting,
+                                // Nur die Senden-Taste der Tastatur (Einstellung „Enter zum Senden“); sonst Zeilenumbruch.
+                                onKeyboardAction = if (enterToSend) KeyboardActionHandler { currentOnSend() } else null,
+                                outputTransformation = formatting,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .appendTextContextMenuComponents { formatItems(formatActions, { currentField }, { currentOnFieldChange(it) }) }
+                                    .appendTextContextMenuComponents { formatItems(formatActions, input) }
                                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                             )
                         }

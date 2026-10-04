@@ -85,7 +85,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.setValue
@@ -296,20 +295,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val listState = rememberLazyListState()
     val wallpaperImage = eu.threedns.meshup.ui.components.rememberLocalImage(settings.wallpaperPath, 1600)
 
-    // Text samt Cursor: nötig, um Emojis an der Cursorstelle einzufügen und beim Bearbeiten ans Ende zu springen.
-    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
-    val text = field.text
-    // Emoticons wie „:)“ beim Tippen zu Emojis; von außen gesetzter Text (Entwurf, Bearbeiten, Geteiltes) bleibt.
-    val emoticons = remember { eu.threedns.meshup.ui.components.EmoticonTyping(field.text) }
-    fun setText(value: String) {
-        field = TextFieldValue(value, TextRange(value.length))
-        emoticons.reset(value)
-    }
+    // Eingabefeld (TextFieldState) samt Cursor: Emojis an der Cursorstelle einfügen, beim Bearbeiten ans Ende springen.
+    // Emoticons wie „:)“ werden beim Tippen zu Emojis, ohne dass die Tastatur neu startet; von außen gesetzter Text
+    // (Entwurf, Bearbeiten, Geteiltes) bleibt. Text und Gedächtnis überstehen einen Neuaufbau der Activity.
+    val input = eu.threedns.meshup.ui.components.rememberEmoticonTyping(settings.emoticons)
+    fun setText(value: String) = input.set(value)
     /** Vor dem Senden bzw. Planen: getippte Emoticons, die noch dastehen, im Feld ersetzen; der Text danach. */
-    fun finishText(): String {
-        field = emoticons.finish(field, settings.emoticons)
-        return field.text
-    }
+    fun finishText(): String = input.finish()
+    // Vom Nutzer geändert (nicht Entwurf, Bearbeiten, Leeren nach dem Senden): Linkvorschau und „schreibt …“.
+    eu.threedns.meshup.ui.components.ObserveUserText(input) { vm.onTextChanged(it) }
     var emojiPanel by rememberSaveable { mutableStateOf(false) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var replyTo by remember { mutableStateOf<MessageRow?>(null) }
@@ -357,7 +351,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         onPauseOrDispose {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) activity?.setLocusContext(null, null)
             vm.onHidden()
-            vm.saveDraft(field.text)
+            vm.saveDraft(input.text)
             if (vm.isRecording) {
                 vm.stopRecording(send = false, replyTo = null)
                 recordMode = RecordMode.IDLE
@@ -367,7 +361,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     LaunchedEffect(Unit) {
         if (!draftLoaded) {
             draftLoaded = true
-            vm.draft()?.let { if (field.text.isEmpty()) setText(it) }
+            vm.draft()?.let { if (input.text.isEmpty()) setText(it) }
         }
     }
     // An MeshUp Geteiltes: Fotos/Videos in den Sendedialog, Dateien zur Bestätigung, Text ins Eingabefeld.
@@ -395,7 +389,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         }
         if (content.isTextOnly && text != null) {
             // Ein Entwurf bleibt erhalten, der geteilte Text kommt dahinter.
-            val before = field.text.ifBlank { vm.draft().orEmpty() }
+            val before = input.text.ifBlank { vm.draft().orEmpty() }
             val next = listOf(before, text).filter { it.isNotBlank() }.joinToString("\n")
             setText(next)
             vm.onTextChanged(next)
@@ -1376,13 +1370,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     isNetwork && conversation?.active == false -> BottomNotice(stringResource(R.string.chat_not_member_notice)) {}
                     isNetwork && conversation?.netKind == "channel" -> BottomNotice(stringResource(R.string.net_channel_read_only)) {}
                     else -> ChatInputBar(
-                        field = field,
-                        onFieldChange = {
-                            val next = emoticons.change(field, it, settings.emoticons)
-                            val changed = next.text != field.text
-                            field = next
-                            if (changed) vm.onTextChanged(next.text)
-                        },
+                        input = input,
                         enterToSend = settings.enterToSend,
                         reply = editing?.let { e ->
                             {
@@ -1511,19 +1499,17 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 // Emoji-Fach an Stelle der Tastatur, wie bei WhatsApp.
                 if (emojiPanel) {
                     EmojiPanel(
+                        // An der Cursorstelle (ersetzt eine Auswahl); zählt wie Getipptes (Linkvorschau, „schreibt …“).
                         onEmoji = { emoji ->
-                            val f = field
-                            val start = minOf(f.selection.start, f.selection.end)
-                            val end = maxOf(f.selection.start, f.selection.end)
-                            val next = f.text.replaceRange(start, end, emoji)
-                            field = emoticons.change(f, TextFieldValue(next, TextRange(start + emoji.length)), settings.emoticons)
-                            vm.onTextChanged(field.text)
+                            input.edit {
+                                // this.: „selection“ allein wäre die Auswahl von Nachrichten im Chat.
+                                val start = this.selection.min
+                                replace(start, this.selection.max, emoji)
+                                this.selection = TextRange(start + emoji.length)
+                            }
                         },
-                        onBackspace = {
-                            // Gleich nach dem Ersetzen holt auch diese Rücktaste das Emoticon zurück.
-                            field = emoticons.change(field, deleteBeforeCursor(field), settings.emoticons)
-                            vm.onTextChanged(field.text)
-                        },
+                        // Gleich nach dem Ersetzen holt auch diese Rücktaste das Emoticon zurück.
+                        onBackspace = { input.edit { deleteBeforeCursor() } },
                         modifier = Modifier.navigationBarsPadding(),
                     )
                 }
@@ -1947,7 +1933,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         return@schedule
                     }
                     // Nur leeren, was geplant wurde – hat man inzwischen weitergetippt, bleibt es stehen.
-                    if (field.text == text) setText("")
+                    if (input.text == text) setText("")
                     if (replyTo?.message?.id == reply) replyTo = null
                     scope.launch {
                         // Ohne exakte Wecker gleich anbieten, sie zu erlauben.
@@ -2243,13 +2229,18 @@ private fun ChatSearchBar(
     )
 }
 
-/** Löscht das Zeichen vor dem Cursor – bei Emojis die ganze Sequenz (Hautfarbe, ZWJ, Flaggen). */
-private fun deleteBeforeCursor(f: TextFieldValue): TextFieldValue {
-    val sel = f.selection
-    if (!sel.collapsed) return TextFieldValue(f.text.removeRange(sel.min, sel.max), TextRange(sel.min))
-    if (sel.start == 0) return f
+/** Löscht das Zeichen vor dem Cursor – bei Emojis die ganze Sequenz (Hautfarbe, ZWJ, Flaggen) – bzw. die Auswahl. */
+private fun androidx.compose.foundation.text.input.TextFieldBuffer.deleteBeforeCursor() {
+    val sel = selection
+    if (!sel.collapsed) {
+        replace(sel.min, sel.max, "")
+        selection = TextRange(sel.min)
+        return
+    }
+    if (sel.start == 0) return
     val it = android.icu.text.BreakIterator.getCharacterInstance()
-    it.setText(f.text)
+    it.setText(toString())
     val prev = it.preceding(sel.start).let { p -> if (p == android.icu.text.BreakIterator.DONE) 0 else p }
-    return TextFieldValue(f.text.removeRange(prev, sel.start), TextRange(prev))
+    replace(prev, sel.start, "")
+    selection = TextRange(prev)
 }

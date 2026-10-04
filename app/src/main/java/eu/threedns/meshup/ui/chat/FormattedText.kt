@@ -1,6 +1,8 @@
 package eu.threedns.meshup.ui.chat
 
 import androidx.compose.foundation.text.contextmenu.builder.TextContextMenuBuilderScope
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,10 +27,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextIndent
@@ -39,6 +37,8 @@ import androidx.compose.ui.unit.em
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.net.LinkFinder
+import eu.threedns.meshup.ui.components.EmoticonTyping
+import eu.threedns.meshup.ui.components.replaceChanged
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.TextFormat
 
@@ -203,23 +203,20 @@ fun FormattedText(
 /**
  * Live-Vorschau im Eingabefeld wie bei WhatsApp: Der Text bleibt, wie er ist (Schreibmarke und Auswahl unverändert),
  * die Markierungen sind schwächer gefärbt, der Inhalt formatiert. Links zählen wie in der Blase nicht als Markierung.
+ * Für das Eingabefeld mit [androidx.compose.foundation.text.input.TextFieldState] – nur Stile, der Text bleibt gleich.
  */
-class FormatVisualTransformation(private val markerColor: Color, private val codeBackground: Color) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val raw = text.text
-        if (raw.none { it in TextFormat.MARK_CHARS || it == '>' || it == '-' }) return TransformedText(text, OffsetMapping.Identity)
+class FormatOutputTransformation(private val markerColor: Color, private val codeBackground: Color) : OutputTransformation {
+    override fun TextFieldBuffer.transformOutput() {
+        val raw = toString()
+        if (raw.none { it in TextFormat.MARK_CHARS || it == '>' || it == '-' }) return
         val parsed = TextFormat.parse(raw, LinkFinder.findAll(raw).map { TextFormat.Range(it.start, it.end) })
-        if (parsed.markers.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
-        val out = buildAnnotatedString {
-            append(text)
-            for (span in parsed.spans) if (span.end > span.start) addStyle(styleOf(span.style, codeBackground), span.start, span.end)
-            for (m in parsed.markers) if (m.end > m.start) addStyle(SpanStyle(color = markerColor), m.start, m.end)
-        }
-        return TransformedText(out, OffsetMapping.Identity)
+        if (parsed.markers.isEmpty()) return
+        for (span in parsed.spans) if (span.end > span.start) addStyle(styleOf(span.style, codeBackground), span.start, span.end)
+        for (m in parsed.markers) if (m.end > m.start) addStyle(SpanStyle(color = markerColor), m.start, m.end)
     }
 
     override fun equals(other: Any?): Boolean =
-        other is FormatVisualTransformation && other.markerColor == markerColor && other.codeBackground == codeBackground
+        other is FormatOutputTransformation && other.markerColor == markerColor && other.codeBackground == codeBackground
 
     override fun hashCode(): Int = markerColor.hashCode() * 31 + codeBackground.hashCode()
 }
@@ -246,17 +243,19 @@ fun rememberFormatActions(): List<FormatAction> {
 
 /**
  * Formate ins Kontextmenü der Textauswahl (die schwebende Leiste von Android, wie bei WhatsApp im Überlauf-Menü) – nur,
- * solange Text markiert ist. Ein Eintrag umschließt die Auswahl bzw. entfernt die Markierung ([TextFormat.toggle]).
+ * solange Text markiert ist. Ein Eintrag umschließt die Auswahl bzw. entfernt die Markierung ([TextFormat.toggle]); das
+ * zählt wie Getipptes ([EmoticonTyping.edit]).
  */
-fun TextContextMenuBuilderScope.formatItems(actions: List<FormatAction>, field: () -> TextFieldValue, onChange: (TextFieldValue) -> Unit) {
-    val current = field()
-    if (current.selection.collapsed) return
+fun TextContextMenuBuilderScope.formatItems(actions: List<FormatAction>, typing: EmoticonTyping) {
+    if (typing.state.selection.collapsed) return
     separator()
     for (action in actions) {
         item(key = action.key, label = action.label) {
-            val value = field()
-            val edit = TextFormat.toggle(value.text, value.selection.start, value.selection.end, action.marker)
-            onChange(TextFieldValue(edit.text, TextRange(edit.selectionStart, edit.selectionEnd)))
+            typing.edit {
+                val edit = TextFormat.toggle(toString(), selection.start, selection.end, action.marker)
+                replaceChanged(edit.text)
+                selection = TextRange(edit.selectionStart, edit.selectionEnd)
+            }
             close()
         }
     }
