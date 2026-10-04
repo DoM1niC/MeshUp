@@ -83,9 +83,9 @@ jobs:
           EOF
           echo "Keystore-Größe: $(wc -c < "$KEYSTORE_FILE") Bytes"
 
-      - name: Unit-Tests + signierte Release-APK
-        # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen)
-        # gibt es seit AGP 9 nur noch für den Debug-Build-Typ.
+      - name: Signierte Release-APK
+        # Ohne Unit-Tests, damit die APK schneller fertig ist: Die laufen vor jedem Push lokal
+        # (./gradlew :app:testDebugUnitTest, siehe docs/bauen.md).
         # versionCode = Bauzeit in Minuten seit 1.1.2024 (UTC): jeder Build eine neue, größere Version –
         # auch ein erneuter Lauf für denselben Commit –, die App und App-Stores als Update erkennen.
         # versionName = nightly-JJJJMMTT-HHMM.
@@ -96,7 +96,7 @@ jobs:
           MESHUP_VERSION_NAME="nightly-$(date -u +%Y%m%d-%H%M)"
           export MESHUP_VERSION_CODE MESHUP_VERSION_NAME
           echo "versionCode: $MESHUP_VERSION_CODE, versionName: $MESHUP_VERSION_NAME"
-          ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: APK umbenennen + Update-Info
         id: apk

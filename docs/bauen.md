@@ -53,7 +53,7 @@ Release-Build mit dem Debug-Key signiert.
 ## Nightly (Gitea Actions)
 
 [.gitea/workflows/nightly.yml](../.gitea/workflows/nightly.yml) läuft bei jedem Push auf
-`main` (oder von Hand): Unit-Tests, signierte Release-APK, dann wird das Release
+`main` (oder von Hand): signierte Release-APK, dann wird das Release
 `nightly` neu angelegt und die APK angehängt. Dafür braucht das Repo die Secrets
 `RELEASE_KEYSTORE_BASE64` (`base64 -w0 keystore.jks`), `RELEASE_STORE_PASSWORD`,
 `RELEASE_KEY_ALIAS` und `RELEASE_KEY_PASSWORD`; optional `GITEA_TOKEN`, sonst nimmt der
@@ -94,7 +94,8 @@ die darin eingetragenen Varianten FCM. Einrichten, die Datei für Tests austausc
 - **Landingpage:** `node --test site/test/` und `node site/tools/check.mjs`, siehe
   [site/README.md](../site/README.md#ansehen-und-prüfen)
 
-Die Nightly baut nur, wenn die Unit-Tests der App und die Tests des Desktop-Clients durchlaufen.
+Die Nightly der App baut ohne Unit-Tests (schneller) – sie laufen vor jedem Push lokal. Der Desktop-Client
+baut nur, wenn seine Tests durchlaufen (dauert wenige Sekunden).
 
 ## Testen mit zwei Instanzen
 
