@@ -155,7 +155,9 @@ fun renderTextStory(
     val maxWidth = width - 2 * padH
     val plain = text.text
     val shown = TextStoryLayout.fit(measurer, plain, font, scale, maxWidth, height - 2 * padV)
-    val layout = measurer.measure(text, TextStoryLayout.style(plain, font, shown), constraints = Constraints(maxWidth = maxWidth))
+    // Schrift wie im Betrachter: auf hellem Grund dunkel.
+    val style = TextStoryLayout.style(plain, font, shown, Color(StoryContrast.textColor(background)))
+    val layout = measurer.measure(text, style, constraints = Constraints(maxWidth = maxWidth))
     val image = ImageBitmap(width, height)
     CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(image), Size(width.toFloat(), height.toFloat())) {
         // Wie im Betrachter: die Farbe auf Schwarz (ältere Status ohne Farbe bleiben schwarz statt durchsichtig).

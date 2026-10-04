@@ -350,8 +350,9 @@ fun MeshUpTheme(
     val view = LocalView.current
     val context = LocalContext.current
     val barIcons = remember { SystemBarIcons() }
-    // Dunkle Symbole nur im hellen Design und solange kein schwarzer Bildschirm helle braucht ([LightSystemBarIcons]).
-    val lightBars = !dark && barIcons.lightIconRequests == 0
+    // Dunkle Symbole im hellen Design, solange kein schwarzer Bildschirm helle braucht ([LightSystemBarIcons]) – und
+    // immer, wenn ein heller Bildschirm dunkle verlangt ([DarkSystemBarIcons], auch im dunklen Design).
+    val lightBars = barIcons.darkIconRequests > 0 || (!dark && barIcons.lightIconRequests == 0)
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -393,6 +394,7 @@ fun MeshUpTheme(
 @Stable
 class SystemBarIcons internal constructor() {
     internal var lightIconRequests by mutableIntStateOf(0)
+    internal var darkIconRequests by mutableIntStateOf(0)
 }
 
 val LocalSystemBarIcons = staticCompositionLocalOf<SystemBarIcons?> { null }
@@ -409,5 +411,19 @@ fun LightSystemBarIcons() {
     DisposableEffect(icons) {
         icons.lightIconRequests++
         onDispose { icons.lightIconRequests-- }
+    }
+}
+
+/**
+ * Dunkle Symbole in Status- und Navigationsleiste, solange der aufrufende Teil zu sehen ist – für helle Flächen auf sonst
+ * schwarzen Bildschirmen, etwa einen Textstatus auf Weiß im Status-Betrachter, auch im dunklen Design. Geht vor
+ * [LightSystemBarIcons]; gezählt wie dort.
+ */
+@Composable
+fun DarkSystemBarIcons() {
+    val icons = LocalSystemBarIcons.current ?: return
+    DisposableEffect(icons) {
+        icons.darkIconRequests++
+        onDispose { icons.darkIconRequests-- }
     }
 }

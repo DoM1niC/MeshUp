@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,6 +58,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -79,8 +80,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -136,6 +137,7 @@ import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.networks.NetBadge
+import eu.threedns.meshup.ui.theme.DarkSystemBarIcons
 import eu.threedns.meshup.ui.theme.LightSystemBarIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -157,6 +159,9 @@ import kotlinx.coroutines.withContext
  *
  * Bei Video-Status oben das Lautsprecher-Symbol ([rememberStorySound]): Ton aus/an gilt für alle folgenden, ohne eigene Wahl
  * folgt er dem Klingelmodus. Im Menü ⋮ „Speichern“ für jeden Status ([StorySaver]) – der Verfasser erfährt davon nichts.
+ *
+ * Bedienelemente oben und unten bleiben auf jedem Hintergrund lesbar ([StoryChrome]): über Fotos und Videos weiß mit
+ * weichem Verlauf und Schatten, auf hellen Textstatus dunkel.
  */
 @Composable
 fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null) {
@@ -214,6 +219,11 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     val muted = author in settings.storyMuted
     val progress = remember(current.id) { Animatable(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
+    // Lesbar auf jedem Hintergrund: über Fotos und Videos weiß mit Verlauf und Schatten, auf hellem Textstatus dunkel –
+    // dann auch die Symbole der Systemleisten (beim Antworten ist der Status abgedunkelt, dann wieder hell).
+    val chrome = StoryChrome.of(current.kind, current.background, dimmed = typing)
+    if (chrome.light) DarkSystemBarIcons()
+    val shadow = chrome.textShadow()
 
     fun next() {
         when {
@@ -311,47 +321,47 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
         // Beim Antworten den Status abdunkeln, damit Text und Eingabe nicht übereinanderliegen.
         if (typing) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
 
-        // Oben: Balken, Verfasser, Zeit
+        // Oben: Balken, Verfasser, Zeit – auf einem weichen Verlauf, der unter ihnen hinaus ausläuft.
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+                .storyTopScrim(chrome.scrim)
                 .statusBarsPadding()
                 .padding(top = 6.dp),
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 list.forEachIndexed { i, _ ->
-                    val fill = when {
-                        i < index -> 1f
-                        i == index -> progress.value
-                        else -> 0f
-                    }
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(2.5.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.35f)),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(fill.coerceIn(0f, 1f))
-                                .background(Color.White),
-                        )
-                    }
+                    StoryProgressBar(
+                        fill = {
+                            when {
+                                i < index -> 1f
+                                i == index -> progress.value
+                                else -> 0f
+                            }
+                        },
+                        chrome = chrome,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
+            val small = MaterialTheme.typography.bodySmall.copy(shadow = shadow)
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.story_close), tint = Color.White) }
+                IconButton(onClick = { nav.back() }) { ChromeIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.story_close), chrome) }
                 val name = if (own) stringResource(R.string.story_you) else authorName
                 val avatar = if (own) profile.avatarPath else people[author]?.avatarPath
                 Avatar(avatar, 38.dp, name = if (own) profile.name else name, colorKey = author)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        name,
+                        color = chrome.content,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = LocalTextStyle.current.copy(shadow = shadow),
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(Format.listTime(current.createdAt), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+                        Text(Format.listTime(current.createdAt), color = chrome.secondary, style = small)
                         val network = current.network
                         when {
                             // Eigener Status, im Netz selbst gepostet (status.own, etwa am Handy in WhatsApp).
@@ -362,8 +372,8 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                                 Text(
                                     account?.let { stringResource(R.string.story_posted_in_net_account, vm.networkName(network), it) }
                                         ?: stringResource(R.string.story_posted_in_net, vm.networkName(network)),
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.secondary,
+                                    style = small,
                                 )
                             }
                             network != null -> {
@@ -374,8 +384,8 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     stringResource(R.string.story_also_on_net, netTarget?.displayName ?: vm.networkName(null)),
-                                    color = Color.White.copy(alpha = 0.8f),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.secondary,
+                                    style = small,
                                 )
                             }
                         }
@@ -401,18 +411,18 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
+                        ChromeIcon(
                             if (sound.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                             stringResource(if (sound.muted) R.string.story_sound_on else R.string.story_sound_off),
-                            tint = Color.White,
+                            chrome,
                         )
                     }
                 }
                 if (own) {
-                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.story_delete), tint = Color.White) }
+                    IconButton(onClick = { confirmDelete = true }) { ChromeIcon(Icons.Filled.Delete, stringResource(R.string.story_delete), chrome) }
                 }
                 Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), tint = Color.White) }
+                    IconButton(onClick = { menu = true }) { ChromeIcon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), chrome) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.story_save)) }, onClick = { save(current) })
                         // Ton automatisch (nach Klingelmodus): angehakt ohne eigene Wahl; antippen schaltet um.
@@ -441,12 +451,12 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
             }
         }
 
-        // Unten: Bildunterschrift, Antworten bzw. Aufrufe
+        // Unten: Bildunterschrift, Antworten bzw. Aufrufe – auf einem Verlauf, der nach oben ausläuft.
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
+                .storyBottomScrim(chrome.scrim)
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(bottom = 10.dp),
@@ -456,9 +466,9 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 Text(
                     // Bildunterschrift formatiert wie bei WhatsApp (mittig: ohne Einzüge).
                     eu.threedns.meshup.ui.chat.previewText(current.text),
-                    color = Color.White,
+                    color = chrome.content,
                     textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow),
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                 )
             }
@@ -473,18 +483,19 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.Visibility, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    ChromeIcon(Icons.Filled.Visibility, null, chrome, size = 20.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text(pluralStringResource(R.plurals.story_views, count, count), color = Color.White)
+                    Text(pluralStringResource(R.plurals.story_views, count, count), color = chrome.content, style = LocalTextStyle.current.copy(shadow = shadow))
                     if (likes > 0) {
                         Spacer(Modifier.width(16.dp))
-                        LikeCount(likes, Color.White)
+                        LikeCount(likes, chrome.content, shadow)
                     }
                 }
             } else {
                 val likedNow = current.id in liked
                 ReplyBar(
                     liked = likedNow,
+                    chrome = chrome,
                     emoticons = settings.emoticons,
                     enterToSend = settings.enterToSend,
                     // Status aus einem anderen Netz: kein Herz – das Netz kennt keine Reaktionen auf Status.
@@ -615,11 +626,13 @@ private fun Modifier.pointerInputs(
 /**
  * Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. Mit
  * [enterToSend] („Enter zum Senden“) sendet Enter wie im Chat – die Senden-Taste der Bildschirmtastatur und Enter einer
- * Hardware-Tastatur (Umschalt+Enter bricht um, Strg+Enter sendet immer).
+ * Hardware-Tastatur (Umschalt+Enter bricht um, Strg+Enter sendet immer). Feld und Herz halbdurchsichtig
+ * mit Rand in den Farben von [chrome] – auf hellem wie dunklem Grund zu sehen.
  */
 @Composable
 private fun ReplyBar(
     liked: Boolean,
+    chrome: StoryChrome,
     emoticons: Boolean,
     enterToSend: Boolean,
     canLike: Boolean,
@@ -630,6 +643,7 @@ private fun ReplyBar(
     // Emoticons wie „:)“ beim Tippen zu Emojis (wie im Eingabefeld des Chats, ohne Neustart der Tastatur).
     val typing = rememberEmoticonTyping(emoticons)
     val text = typing.state.text
+    val fieldShape = RoundedCornerShape(24.dp)
     fun send() {
         if (typing.state.text.isBlank()) return
         onSend(typing.finish())
@@ -645,16 +659,17 @@ private fun ReplyBar(
         Box(
             Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color.White.copy(alpha = 0.16f))
+                .clip(fieldShape)
+                .background(chrome.field)
+                .border(1.dp, chrome.fieldBorder, fieldShape)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         ) {
-            if (text.isEmpty()) Text(stringResource(R.string.story_reply_hint), color = Color.White.copy(alpha = 0.75f))
+            if (text.isEmpty()) Text(stringResource(R.string.story_reply_hint), color = chrome.secondary)
             BasicTextField(
                 state = typing.state,
                 inputTransformation = typing.inputTransformation,
-                textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                cursorBrush = SolidColor(Color.White),
+                textStyle = TextStyle(color = chrome.content, fontSize = 16.sp),
+                cursorBrush = SolidColor(chrome.content),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
                     imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
@@ -669,9 +684,9 @@ private fun ReplyBar(
         }
         Spacer(Modifier.width(8.dp))
         if (text.isNotBlank()) {
-            IconButton(onClick = { send() }) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), tint = Color.White) }
+            IconButton(onClick = { send() }) { ChromeIcon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), chrome) }
         } else if (canLike) {
-            LikeButton(liked, onLike)
+            LikeButton(liked, chrome, onLike)
         }
     }
 }
@@ -681,7 +696,7 @@ private val LikeRed = Color(0xFFFF3040)
 
 /** Runder Herz-Knopf: ausgefüllt rot, wenn der Status gefällt; beim Liken springt das Herz kurz auf. */
 @Composable
-private fun LikeButton(liked: Boolean, onToggle: () -> Unit) {
+private fun LikeButton(liked: Boolean, chrome: StoryChrome, onToggle: () -> Unit) {
     val scale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -698,11 +713,11 @@ private fun LikeButton(liked: Boolean, onToggle: () -> Unit) {
                 }
             }
         },
-        modifier = Modifier.size(48.dp),
+        modifier = Modifier.size(48.dp).border(1.dp, chrome.fieldBorder, CircleShape),
         colors = IconButtonDefaults.iconToggleButtonColors(
-            containerColor = Color.White.copy(alpha = 0.16f),
-            contentColor = Color.White,
-            checkedContainerColor = Color.White.copy(alpha = 0.16f),
+            containerColor = chrome.field,
+            contentColor = chrome.content,
+            checkedContainerColor = chrome.field,
             checkedContentColor = LikeRed,
         ),
         shape = CircleShape,
@@ -720,20 +735,21 @@ private fun LikeButton(liked: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** Rotes Herz mit der Zahl der Likes – neben der Zahl der Aufrufe. */
+/** Rotes Herz mit der Zahl der Likes – neben der Zahl der Aufrufe; über dem Status mit [shadow] unter der Zahl. */
 @Composable
-private fun LikeCount(count: Int, color: Color) {
+private fun LikeCount(count: Int, color: Color, shadow: Shadow? = null) {
     val description = pluralStringResource(R.plurals.story_likes, count, count)
     Row(Modifier.clearAndSetSemantics { contentDescription = description }, verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Favorite, null, tint = LikeRed, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(6.dp))
-        Text("$count", color = color)
+        Text("$count", color = color, style = LocalTextStyle.current.copy(shadow = shadow))
     }
 }
 
 /**
  * Textstatus: großer Text mittig auf der gewählten Farbe, in der Größe aus dem Editor ([scale], 1 = automatisch) –
  * mit derselben Schrift und demselben Rand wie dort. Hat ein Gerät weniger Platz, wird er kleiner statt abgeschnitten.
+ * Auf hellem Grund (etwa Weiß oder Gelb aus WhatsApp) dunkel statt weiß ([StoryContrast.textColor]).
  */
 @Composable
 fun TextStoryContent(text: String, background: Int, font: Int, scale: Float = 1f, modifier: Modifier = Modifier) {
@@ -751,7 +767,11 @@ fun TextStoryContent(text: String, background: Int, font: Int, scale: Float = 1f
         val formatted = eu.threedns.meshup.ui.chat.previewText(text)
         val plain = formatted.text
         val shown = remember(plain, font, scale, width, height) { TextStoryLayout.fit(measurer, plain, font, scale, width, height) }
-        BasicText(formatted, style = TextStoryLayout.style(plain, font, shown), modifier = Modifier.padding(horizontal = TextStoryLayout.PADDING_H))
+        BasicText(
+            formatted,
+            style = TextStoryLayout.style(plain, font, shown, Color(StoryContrast.textColor(background))),
+            modifier = Modifier.padding(horizontal = TextStoryLayout.PADDING_H),
+        )
     }
 }
 
