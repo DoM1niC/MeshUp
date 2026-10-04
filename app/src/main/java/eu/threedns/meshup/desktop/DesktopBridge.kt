@@ -259,9 +259,12 @@ class DesktopBridge(
 
     /**
      * Soll das Handy wegen eines Computers im Hintergrund wach bleiben, mit Vordergrunddienst (MeshController)?
-     * Verbunden immer; ist er weg, mit Push nur noch kurz, ohne Push weiter (siehe [LinkKeepAwake]).
+     * Verbunden immer; ist er weg, nur noch eine begrenzte Zeit – mit Push kurz, sonst länger (siehe [LinkKeepAwake]).
      */
     fun keepAwake(): Boolean = LinkPresence.snapshot(inputs(), System.currentTimeMillis()).keepAwake
+
+    /** Welcher Computer den Dienst gerade wie lange braucht (null: keiner) – für „Im Hintergrund wach“. */
+    fun hold(): LinkPresence.Hold? = LinkPresence.snapshot(inputs(), System.currentTimeMillis()).hold
 
     /**
      * Im Schlaf (Push-Modus, Prüfung alle 15 Minuten) kurz nachsehen, ob ein Computer wieder erreichbar ist –

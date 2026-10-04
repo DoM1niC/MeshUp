@@ -627,11 +627,16 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   `LinkKeepAwake` (`LinkPresence.kt`): Mit Push, dessen aktuelle Adresse der Computer beim letzten
   Verbinden bekam (ab Stufe 4) bzw. während der Verbindung bestätigt hat (ab Stufe 8), läuft der Dienst noch
   10 Minuten nach dem letzten Lebenszeichen, dann
-  schläft die App – kommt der Computer wieder, weckt er sie. Ohne Push bleibt der Dienst, sonst fände der
-  Computer das Handy nicht wieder; die Versuche werden dann seltener (höchstens jede Minute, ab 10 Minuten
-  alle 5, ab einer Stunde alle 15 Minuten). Netzwechsel, App öffnen, Weckruf und ein Fund per mDNS
-  versuchen sofort, „Bildschirm an“ einmal. Abgewiesene Computer zählen nicht. Schalter „Im Hintergrund
-  verbunden bleiben“ (an) aus: nur, solange ein Computer verbunden ist, und fünf Minuten danach.
+  schläft die App – kommt der Computer wieder, weckt er sie. Kennt er die aktuelle Adresse nicht (nie mit
+  Push verbunden, Adresse seitdem neu), wartet der Dienst höchstens 30 Minuten, und „Verknüpfte Geräte“
+  sagt, dass MeshUp am Computer einmal laufen muss, während die App offen ist – vorher lief der Dienst
+  dann ohne Ende, ein ausgeschalteter Computer hielt das Handy dauernd unter „Aktive Apps“. Ohne Push
+  sucht der Dienst weiter, sonst fände der Computer das Handy erst beim Öffnen der App wieder – höchstens
+  einen Tag lang; die Versuche werden dabei seltener (höchstens jede Minute, ab 10 Minuten alle 5, ab
+  einer Stunde alle 15 Minuten). Ohne Lebenszeichen (nie gesehen) und abgewiesene Computer zählen nicht.
+  Netzwechsel, App öffnen, Weckruf und ein Fund per mDNS versuchen sofort, „Bildschirm an“ einmal.
+  Schalter „Im Hintergrund verbunden bleiben“ (an) aus: nur, solange ein Computer verbunden ist, und
+  fünf Minuten danach.
 - **Ehrliche Anzeige** (Handy): Die dezente Benachrichtigung sagt „Mit Computer verbunden“, die ersten
   90 s ohne Verbindung „Verbindet mit „Name“ …“, danach „Computer „Name“ nicht erreichbar · zuletzt 14:52“
   – und nichts zum Computer, wenn der Dienst aus anderen Gründen läuft. „Verknüpfte Geräte“ zeigt

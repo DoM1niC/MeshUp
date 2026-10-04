@@ -6,6 +6,9 @@ import android.content.Intent
 import android.util.Log
 import eu.threedns.meshup.MeshUpApp
 import eu.threedns.meshup.contact.ContactCard
+import eu.threedns.meshup.crypto.Crypto
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.desktop.LinkedDesktop
 import eu.threedns.meshup.desktop.LinkedDesktopStore
 import kotlinx.coroutines.launch
 
@@ -20,6 +23,9 @@ import kotlinx.coroutines.launch
  *                                                              ihrem Log oder 64 Hex-Zeichen) – für Anrufe
  *   adb shell am broadcast $D --es cmd theme --es theme light   nur das Design umstellen
  *   adb shell am broadcast $D --es cmd desktop-name --es name "Laptop"   verknüpfte Computer umbenennen
+ *   adb shell am broadcast $D --es cmd desktop-away --ei seen 28  verknüpften Computer nachstellen, der seit 28 min weg
+ *                                                              ist und die Push-Adresse nicht kennt (--es wake current:
+ *                                                              kennt sie); --es cmd desktop-away-clear entfernt ihn
  *   adb shell am broadcast $D --es cmd format --es lang de      Nachricht mit allen Formaten bei Lena (nach den Demodaten)
  *   adb shell am broadcast $D --es cmd clear                    Demodaten entfernen
  *
@@ -52,6 +58,27 @@ class DemoDataReceiver : BroadcastReceiver() {
                         store.all().forEach { store.rename(it.key, name) }
                         Log.i(DemoData.TAG, "Computer umbenannt")
                     }
+                    "desktop-away" -> {
+                        // Test der Wartezeit ohne Weckmöglichkeit (LinkKeepAwake): Adresse ohne Gegenstelle, zuletzt vor
+                        // „seen“ Minuten gehört, ohne Push-Adresse – bzw. mit der aktuellen (wake=current).
+                        val now = System.currentTimeMillis()
+                        val wake = container.settings.settings.value.advertisedPushEndpoint.takeIf { intent.getStringExtra("wake") == "current" }
+                        LinkedDesktopStore(container.settings).upsert(
+                            LinkedDesktop(
+                                key = AWAY_DESKTOP_KEY,
+                                name = "Linux · dom1nic.3dns.intern",
+                                addresses = listOf("10.0.2.2:47999"),
+                                pairedAt = now - 24 * 3600_000L,
+                                lastSeen = now - intent.getIntExtra("seen", 28) * 60_000L,
+                                wake = wake,
+                            ),
+                        )
+                        Log.i(DemoData.TAG, "Computer nachgestellt (Push-Adresse ${if (wake != null) "bekannt" else "unbekannt"})")
+                    }
+                    "desktop-away-clear" -> {
+                        LinkedDesktopStore(container.settings).remove(AWAY_DESKTOP_KEY)
+                        Log.i(DemoData.TAG, "Nachgestellter Computer entfernt")
+                    }
                     "clear" -> {
                         demo.clear(intent.getStringExtra("peer")?.trim()?.let { p -> ContactCard.find(p)?.key ?: p.takeIf { it.length == 64 } })
                         Log.i(DemoData.TAG, "Demodaten entfernt")
@@ -66,3 +93,6 @@ class DemoDataReceiver : BroadcastReceiver() {
         }
     }
 }
+
+/** Schlüssel des nachgestellten Computers (desktop-away): fest, damit er sich wieder entfernen lässt. */
+private val AWAY_DESKTOP_KEY = Crypto.sha256("meshup-demo/desktop-away".toByteArray()).toHex()

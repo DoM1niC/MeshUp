@@ -85,6 +85,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.desktop.DesktopPairing
 import eu.threedns.meshup.devices.PairCode
 import eu.threedns.meshup.desktop.DesktopProtocol
+import eu.threedns.meshup.desktop.LinkKeepAwake
 import eu.threedns.meshup.desktop.LinkPresence
 import eu.threedns.meshup.desktop.LinkedDesktop
 import eu.threedns.meshup.ui.components.Format
@@ -283,6 +284,8 @@ fun LinkedDevicesScreen(pairUri: String?) {
                     DeviceRow(d, online = d.key in connected, status = statuses[d.key]) { details = d.key }
                     if (d.rejection != null && d.key !in connected) {
                         RejectedCard(d, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) { scope.launch { bridge.unlink(d.key) } }
+                    } else if (d.key !in connected && LinkKeepAwake.needsAddress(d, appSettings.advertisedPushEndpoint)) {
+                        PushAddressCard(appSettings.desktopKeepConnected, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
                     }
                 }
                 // Vordergrunddienst mit dezenter Benachrichtigung statt Ausnahme von der Akku-Optimierung – mit Push nur,
@@ -314,6 +317,8 @@ fun LinkedDevicesScreen(pairUri: String?) {
             device = d,
             online = d.key in connected,
             status = statuses[d.key],
+            pushHint = LinkKeepAwake.needsAddress(d, appSettings.advertisedPushEndpoint),
+            keepConnected = appSettings.desktopKeepConnected,
             onRename = { rename = d },
             onUnlink = { unlink = d },
             onRemove = {
@@ -430,8 +435,33 @@ private fun RejectedCard(d: LinkedDesktop, modifier: Modifier = Modifier, onRemo
 }
 
 /**
- * „Im Hintergrund verbunden bleiben“: Vordergrunddienst, solange der Computer erreichbar ist; mit Push
- * weckt er das Handy, wenn er wiederkommt, ohne Push bleibt der Dienst dafür an ([pushActive]).
+ * Push ist an, aber der Computer kennt die aktuelle Adresse nicht (nie mit Push verbunden oder Adresse seitdem neu) und
+ * kann das Handy nicht wecken: wie er sie bekommt – und wie lange MeshUp bis dahin auf ihn wartet ([LinkKeepAwake.NO_WAKE_MS],
+ * nur mit „Im Hintergrund verbunden bleiben“).
+ */
+@Composable
+private fun PushAddressCard(keepConnected: Boolean, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(stringResource(R.string.desktop_link_needs_push), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        if (keepConnected) {
+            Text(
+                stringResource(R.string.desktop_link_needs_push_wait, (LinkKeepAwake.NO_WAKE_MS / 60_000L).toInt()),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
+
+/**
+ * „Im Hintergrund verbunden bleiben“: Vordergrunddienst, solange der Computer erreichbar ist; ist er weg, wartet
+ * MeshUp nur begrenzt auf ihn ([LinkKeepAwake]) – mit Push weckt er das Handy, wenn er wiederkommt ([pushActive]).
  */
 @Composable
 private fun KeepConnectedRow(checked: Boolean, pushActive: Boolean, onChange: (Boolean) -> Unit) {
@@ -541,6 +571,8 @@ private fun DeviceSheet(
     device: LinkedDesktop,
     online: Boolean,
     status: LinkPresence.Status?,
+    pushHint: Boolean,
+    keepConnected: Boolean,
     onRename: () -> Unit,
     onUnlink: () -> Unit,
     onRemove: () -> Unit,
@@ -573,6 +605,9 @@ private fun DeviceSheet(
             if (device.rejection != null && !online) {
                 Spacer(Modifier.height(12.dp))
                 RejectedCard(device, onRemove = onRemove)
+            } else if (pushHint && !online) {
+                Spacer(Modifier.height(12.dp))
+                PushAddressCard(keepConnected)
             }
             Spacer(Modifier.height(16.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {

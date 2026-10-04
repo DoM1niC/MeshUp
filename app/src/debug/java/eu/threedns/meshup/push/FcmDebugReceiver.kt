@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import eu.threedns.meshup.MeshUpApp
+import kotlinx.coroutines.launch
 
 /**
  * Nur Debug-Builds: FCM ohne echtes Firebase-Projekt und ohne Play-Dienste nachstellen (Emulator). Stellt
@@ -12,6 +13,7 @@ import eu.threedns.meshup.MeshUpApp
  *
  *   R="-n eu.threedns.meshup/.push.FcmDebugReceiver -a eu.threedns.meshup.debug.FCM"
  *   adb shell am broadcast $R --es cmd simulate              FCM gilt als verfügbar (Token zufällig)
+ *   adb shell am broadcast $R --es cmd simulate --ez consent true   dazu die Einwilligung (wie der Schalter)
  *   adb shell am broadcast $R --es cmd token --es token <T>   neues Token (Erneuerung durch Google)
  *   adb shell am broadcast $R --es cmd wake                   Weckruf
  *   adb shell am broadcast $R --es cmd off                    Nachstellung beenden
@@ -28,7 +30,14 @@ class FcmDebugReceiver : BroadcastReceiver() {
             "simulate" -> {
                 FcmDebug.setSimulated(context, true)
                 Log.i(TAG, "FCM-Nachstellung an")
-                push.sync()
+                if (intent.getBooleanExtra("consent", false)) {
+                    container.appScope.launch {
+                        container.settings.setFcmEnabled(true)
+                        push.sync()
+                    }
+                } else {
+                    push.sync()
+                }
             }
             "off" -> {
                 FcmDebug.setSimulated(context, false)
