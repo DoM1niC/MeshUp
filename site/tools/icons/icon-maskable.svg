@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <!-- Maskierbares Symbol: ganze Fläche des adaptiven Android-Symbols, Motiv in der Schutzzone. -->
+  <rect x="0" y="0" width="108" height="108" fill="#0078D4"/>
+  <g transform="translate(27.6 27.6) scale(2.2)">
+    <path fill="#FFFFFF" d="M12,2C6.48,2 2,6.03 2,11c0,2.39 1.05,4.56 2.75,6.17L4,22l4.32,-2.16C9.47,20.27 10.71,20.5 12,20.5c5.52,0 10,-4.03 10,-9S17.52,2 12,2z"/>
+    <path fill="none" stroke="#0078D4" stroke-width="1.2" stroke-linejoin="round" d="M7.5,13.2L12,7.4L16.5,13.2Z"/>
+    <path fill="#0078D4" d="M7.5,13.2m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0M12,7.4m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0M16.5,13.2m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0"/>
+  </g>
+</svg>

@@ -1,0 +1,419 @@
+'use strict';
+// MeshUp – Landingpage: kleiner statischer Webserver ohne Abhängigkeiten (nur Node-Bordmittel).
+//
+//   node site/server.js                         # http://127.0.0.1:8095, Wurzel = Ordner dieser Datei
+//   HOST=10.0.0.8 PORT=8095 node server.js      # so im Dienst (deploy/meshup-site.service)
+//   SITE_ROOT=/pfad node server.js              # andere Wurzel
+//   LOG_REQUESTS=0 node server.js               # keine Zeile je Aufruf
+//
+// TLS und HSTS übernimmt der vorgeschaltete Caddy auf dem Router. Der Server protokolliert je Aufruf
+// nur Methode, Pfad (ohne Parameter), Status, Größe und Dauer – keine IP-Adresse, keinen User-Agent.
+
+const http = require('node:http');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const crypto = require('node:crypto');
+const { promisify } = require('node:util');
+
+const brotli = promisify(zlib.brotliCompress);
+const gzip = promisify(zlib.gzip);
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+/** Textartige Typen, die komprimiert ausgeliefert werden (im Speicher zwischengespeichert). */
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.webmanifest', '.svg', '.xml', '.txt', '.ico']);
+/** Seiten und Verzeichnisse, die sich ohne neuen Namen ändern: immer nachfragen (ETag/Last-Modified). */
+const REVALIDATE = new Set(['.html', '.webmanifest', '.xml', '.txt', '.json']);
+/** Was oben in der Wurzel liegt, aber nicht ausgeliefert wird. */
+const BLOCKED_TOP = new Set(['server.js', 'deploy', 'test', 'tools', 'node_modules', 'package.json', 'package-lock.json', 'README.md']);
+
+const MAX_CACHE_FILE = 2 * 1024 * 1024;
+const MAX_CACHE_BYTES = 64 * 1024 * 1024;
+const MAX_URL = 4096;
+
+/**
+ * Einziges Inline-Skript der Seiten: setzt vor dem ersten Zeichnen das gewählte Design. Erlaubt über
+ * seinen Hash in der CSP; tools/build.mjs schreibt genau diesen Text in <script id="theme-init">.
+ */
+const THEME_INIT =
+  "try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}";
+const THEME_INIT_HASH = `'sha256-${crypto.createHash('sha256').update(THEME_INIT).digest('base64')}'`;
+
+function csp(extra = {}) {
+  const directives = {
+    'default-src': "'none'",
+    'script-src': `'self' ${THEME_INIT_HASH}`,
+    'style-src': "'self'",
+    'img-src': "'self'",
+    'font-src': "'self'",
+    'manifest-src': "'self'",
+    'base-uri': "'none'",
+    'form-action': "'none'",
+    'frame-ancestors': "'none'",
+    ...extra,
+  };
+  return [...Object.entries(directives).map(([k, v]) => `${k} ${v}`), 'upgrade-insecure-requests'].join('; ');
+}
+
+/** CSP der Landingpage: nichts von fremden Servern. */
+const CSP = csp();
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': CSP,
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()',
+};
+
+/**
+ * Abweichende Header je Pfadpräfix (erste passende Regel gilt). headers ersetzen einzelne Sicherheits-
+ * Header, cacheControl ersetzt die Standardregel (außer bei ?v=…, das bleibt unveränderlich).
+ *
+ * /web/ – Web-Version des Desktop-Clients (Dateien unter site/web/, baut ein eigener Schritt):
+ * Verbindung zum Mesh-Node per WebSocket, Worker und Medien aus blob:-Adressen, Kamera, Mikrofon und
+ * Bildschirm für Anrufe. Alles ohne neuen Namen nachfragen (no-cache), damit Updates sofort greifen.
+ * Braucht der Web-Client WebAssembly, hier bei script-src 'wasm-unsafe-eval' ergänzen.
+ */
+const PATH_RULES = [
+  {
+    prefix: '/web/',
+    headers: {
+      'Content-Security-Policy': csp({
+        'script-src': "'self'",
+        'img-src': "'self' blob: data:",
+        'connect-src': "'self' wss://mesh-node1.3xd.eu",
+        'worker-src': "'self' blob:",
+        'media-src': "'self' blob:",
+      }),
+      'Permissions-Policy': 'camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=(), browsing-topics=()',
+    },
+    cacheControl: 'no-cache',
+  },
+];
+
+function ruleFor(decodedPath) {
+  return PATH_RULES.find((r) => decodedPath.startsWith(r.prefix)) || null;
+}
+
+/** Accept-Encoding auswerten: br vor gzip, q=0 schließt aus. */
+function chooseEncoding(header) {
+  if (!header) return 'identity';
+  const q = new Map();
+  for (const part of String(header).split(',')) {
+    const [name, ...params] = part.trim().toLowerCase().split(';');
+    if (!name) continue;
+    let weight = 1;
+    for (const p of params) {
+      const m = /^\s*q=([0-9.]+)\s*$/.exec(p);
+      if (m) weight = Number(m[1]);
+    }
+    q.set(name, weight);
+  }
+  const accepts = (enc) => (q.has(enc) ? q.get(enc) > 0 : q.has('*') && q.get('*') > 0);
+  if (accepts('br')) return 'br';
+  if (accepts('gzip')) return 'gzip';
+  return 'identity';
+}
+
+/** Pfad aus der Anfrage-URL in eine Datei unter root übersetzen; null = abweisen. */
+function resolveRequestPath(root, rawPath) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return { error: 400 };
+  }
+  if (!decoded.startsWith('/') || decoded.includes('\0') || decoded.includes('\\')) return { error: 400 };
+  const segments = decoded.split('/');
+  for (const seg of segments) {
+    if (seg === '..') return { error: 404 };
+    // Versteckte Dateien und Ordner (.git, .env …) nie ausliefern; .well-known bleibt erlaubt.
+    if (seg.startsWith('.') && seg !== '.well-known') return { error: 404 };
+  }
+  if (BLOCKED_TOP.has(segments[1])) return { error: 404 };
+  const abs = path.join(root, decoded);
+  if (abs !== root && !abs.startsWith(root + path.sep)) return { error: 404 };
+  return { abs, decoded, trailingSlash: decoded.endsWith('/') };
+}
+
+function etagFor(stat) {
+  return `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+}
+
+function isFresh(req, etag, stat) {
+  const inm = req.headers['if-none-match'];
+  if (inm) {
+    const strip = (t) => t.trim().replace(/^W\//, '');
+    return inm.split(',').some((t) => t.trim() === '*' || strip(t) === strip(etag));
+  }
+  const ims = req.headers['if-modified-since'];
+  if (ims) {
+    const since = Date.parse(ims);
+    if (!Number.isNaN(since)) return Math.floor(stat.mtimeMs / 1000) <= Math.floor(since / 1000);
+  }
+  return false;
+}
+
+function cacheControl(ext, query, status, rule) {
+  if (status === 404) return 'no-cache';
+  if (REVALIDATE.has(ext)) return 'no-cache';
+  if (/(^|&)v=[^&]+/.test(query)) return 'public, max-age=31536000, immutable';
+  if (rule && rule.cacheControl) return rule.cacheControl;
+  return 'public, max-age=86400, stale-while-revalidate=604800';
+}
+
+/** Kurze Logzeile ohne Steuerzeichen, Pfad gekürzt. */
+function safePath(p) {
+  return p.replace(/[^\x21-\x7e]/g, '?').slice(0, 200);
+}
+
+/**
+ * Erzeugt den HTTP-Server (noch nicht gestartet).
+ * @param {{root?: string, log?: boolean|function}} options
+ */
+function createServer(options = {}) {
+  const root = fs.realpathSync(path.resolve(options.root || process.env.SITE_ROOT || __dirname));
+  const log = options.log === false ? null : typeof options.log === 'function' ? options.log : (line) => console.log(line);
+  const cache = new Map(); // abs|enc → { size, mtimeMs, buf } (älteste zuerst)
+  const pending = new Map(); // abs|enc → Promise
+  let cacheBytes = 0;
+
+  function remember(key, entry) {
+    const old = cache.get(key);
+    if (old) {
+      cacheBytes -= old.buf.length;
+      cache.delete(key);
+    }
+    while (cache.size && cacheBytes + entry.buf.length > MAX_CACHE_BYTES) {
+      const [oldestKey, oldest] = cache.entries().next().value;
+      cacheBytes -= oldest.buf.length;
+      cache.delete(oldestKey);
+    }
+    cache.set(key, entry);
+    cacheBytes += entry.buf.length;
+  }
+
+  async function body(abs, stat, enc) {
+    const key = `${abs}|${enc}`;
+    const hit = cache.get(key);
+    if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit.buf;
+    if (pending.has(key)) return pending.get(key);
+    const job = (async () => {
+      const raw = await fsp.readFile(abs);
+      let buf = raw;
+      if (enc === 'br') {
+        buf = await brotli(raw, {
+          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length },
+        });
+      } else if (enc === 'gzip') {
+        buf = await gzip(raw, { level: 9 });
+      }
+      if (stat.size <= MAX_CACHE_FILE) remember(key, { size: stat.size, mtimeMs: stat.mtimeMs, buf });
+      return buf;
+    })();
+    pending.set(key, job);
+    try {
+      return await job;
+    } finally {
+      pending.delete(key);
+    }
+  }
+
+  /** Datei suchen: Verzeichnis → index.html, ohne Endung → .html. */
+  async function locate(resolved) {
+    const tryStat = async (p) => {
+      try {
+        const st = await fsp.stat(p);
+        // Symlinks dürfen nicht aus der Wurzel herausführen.
+        const real = await fsp.realpath(p);
+        if (real !== root && !real.startsWith(root + path.sep)) return null;
+        return { path: real, stat: st };
+      } catch {
+        return null;
+      }
+    };
+    let found = await tryStat(resolved.abs);
+    if (found && found.stat.isDirectory()) {
+      if (!resolved.trailingSlash) return { redirect: true };
+      found = await tryStat(path.join(found.path, 'index.html'));
+    } else if (!found && !path.extname(resolved.abs)) {
+      found = await tryStat(`${resolved.abs}.html`);
+    }
+    if (!found || !found.stat.isFile()) return null;
+    return found;
+  }
+
+  async function send(req, res, file, status, query, ctx) {
+    const ext = path.extname(file.path).toLowerCase();
+    const type = TYPES[ext] || 'application/octet-stream';
+    const etag = etagFor(file.stat);
+    const rule = status === 200 ? ruleFor(ctx.decodedPath || '') : null;
+    const headers = {
+      ...SECURITY_HEADERS,
+      ...(rule ? rule.headers : {}),
+      'Content-Type': type,
+      'Cache-Control': cacheControl(ext, query, status, rule),
+      'Last-Modified': new Date(Math.floor(file.stat.mtimeMs / 1000) * 1000).toUTCString(),
+    };
+    if (status === 200) headers.ETag = etag;
+    const compressible = COMPRESSIBLE.has(ext) && file.stat.size >= 256;
+    if (compressible) headers.Vary = 'Accept-Encoding';
+
+    if (status === 200 && isFresh(req, etag, file.stat)) {
+      delete headers['Content-Type'];
+      res.writeHead(304, headers);
+      res.end();
+      ctx.status = 304;
+      return;
+    }
+
+    if (compressible || file.stat.size <= MAX_CACHE_FILE) {
+      const enc = compressible ? chooseEncoding(req.headers['accept-encoding']) : 'identity';
+      const buf = await body(file.path, file.stat, enc);
+      if (enc !== 'identity') headers['Content-Encoding'] = enc;
+      headers['Content-Length'] = buf.length;
+      res.writeHead(status, headers);
+      res.end(req.method === 'HEAD' ? undefined : buf);
+      ctx.status = status;
+      ctx.bytes = req.method === 'HEAD' ? 0 : buf.length;
+      return;
+    }
+
+    headers['Content-Length'] = file.stat.size;
+    res.writeHead(status, headers);
+    ctx.status = status;
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    ctx.bytes = file.stat.size;
+    await new Promise((resolve) => {
+      const stream = fs.createReadStream(file.path);
+      stream.on('error', () => {
+        res.destroy();
+        resolve();
+      });
+      res.on('close', resolve);
+      stream.pipe(res);
+    });
+  }
+
+  async function notFound(req, res, ctx, status = 404) {
+    const page = status === 404 ? await locate({ abs: path.join(root, '404.html'), trailingSlash: false }) : null;
+    if (page) {
+      await send(req, res, page, 404, '', ctx);
+      return;
+    }
+    const text = status === 400 ? 'Ungültige Anfrage\n' : 'Nicht gefunden\n';
+    res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': Buffer.byteLength(text), 'Cache-Control': 'no-cache' });
+    res.end(req.method === 'HEAD' ? undefined : text);
+    ctx.status = status;
+  }
+
+  async function handle(req, res, ctx) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { ...SECURITY_HEADERS, Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end('Methode nicht erlaubt\n');
+      ctx.status = 405;
+      return;
+    }
+    const url = req.url || '/';
+    if (url.length > MAX_URL) {
+      res.writeHead(414, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end();
+      ctx.status = 414;
+      return;
+    }
+    const q = url.indexOf('?');
+    const rawPath = q >= 0 ? url.slice(0, q) : url;
+    const query = q >= 0 ? url.slice(q + 1) : '';
+    ctx.path = rawPath;
+
+    const resolved = resolveRequestPath(root, rawPath);
+    ctx.decodedPath = resolved.decoded;
+    if (resolved.error) {
+      await notFound(req, res, ctx, resolved.error);
+      return;
+    }
+    const file = await locate(resolved);
+    if (file && file.redirect) {
+      const location = `${rawPath}/${query ? `?${query}` : ''}`;
+      res.writeHead(301, { ...SECURITY_HEADERS, Location: location, 'Cache-Control': 'public, max-age=3600', 'Content-Length': 0 });
+      res.end();
+      ctx.status = 301;
+      return;
+    }
+    if (!file) {
+      await notFound(req, res, ctx);
+      return;
+    }
+    await send(req, res, file, 200, query, ctx);
+  }
+
+  const server = http.createServer((req, res) => {
+    const started = process.hrtime.bigint();
+    const ctx = { status: 0, bytes: 0, path: '' };
+    res.on('finish', () => {
+      if (!log) return;
+      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      log(`${req.method} ${safePath(ctx.path || '?')} ${ctx.status || res.statusCode} ${ctx.bytes} ${ms.toFixed(1)}ms`);
+    });
+    handle(req, res, ctx).catch((err) => {
+      console.error('Fehler:', err && err.message ? err.message : err);
+      if (!res.headersSent) {
+        res.writeHead(500, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache' });
+        res.end('Serverfehler\n');
+      } else {
+        res.destroy();
+      }
+    });
+  });
+  server.requestTimeout = 15_000;
+  server.headersTimeout = 10_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxHeadersCount = 64;
+  server.root = root;
+  return server;
+}
+
+module.exports = { createServer, chooseEncoding, resolveRequestPath, CSP, THEME_INIT, PATH_RULES };
+
+if (require.main === module) {
+  const host = process.env.HOST || '127.0.0.1';
+  const port = Number(process.env.PORT || 8095);
+  const logRequests = process.env.LOG_REQUESTS !== '0';
+  const server = createServer({ log: logRequests ? undefined : false });
+  server.listen(port, host, () => {
+    console.log(`MeshUp-Seite läuft auf http://${host.includes(':') ? `[${host}]` : host}:${port} (Wurzel ${server.root})`);
+  });
+  const stop = (signal) => {
+    console.log(`${signal} – beende`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  process.on('SIGINT', () => stop('SIGINT'));
+}

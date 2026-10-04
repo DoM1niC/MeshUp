@@ -1,0 +1,26 @@
+# MeshUp: Landingpage meshup.3xd.eu (site/). Läuft als Node-Dienst auf dem Host „messenger“
+# (10.0.0.8:8095, deploy/meshup-site.service); der Router nimmt TLS an und leitet weiter.
+# Ablage auf dem Router: /etc/caddy/conf.d/services/messenger/meshup-site.caddy
+# (wird über "import /etc/caddy/conf.d/services/messenger/*.caddy" geladen), danach
+#   caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+#
+# Die Snippets hsts, kompression und fwd stehen in /etc/caddy/Caddyfile; fwd setzt X-Real-IP.
+# Sicherheits-Header (CSP ohne fremde Quellen usw.) und Cache-Control setzt der Node-Server selbst,
+# HSTS kommt von hier. Der Node-Server protokolliert keine IP-Adressen; ob Caddy hier ein
+# Zugriffsprotokoll führt, bestimmt die Konfiguration des Routers (siehe Datenschutzerklärung 2.3).
+
+# HTTP -> HTTPS
+http://meshup.3xd.eu {
+	redir https://meshup.3xd.eu{uri} permanent
+}
+
+# Zertifikat: Wildcard *.3xd.eu (wie mesh-node1.3xd.eu).
+https://meshup.3xd.eu {
+	tls /etc/letsencrypt/live/3xd.eu/fullchain.pem /etc/letsencrypt/live/3xd.eu/privkey.pem
+	import hsts
+	import kompression
+
+	reverse_proxy http://10.0.0.8:8095 {
+		import fwd
+	}
+}

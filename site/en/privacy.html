@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy – MeshUp</title>
+<meta name="description" content="Privacy policy for the website meshup.3xd.eu: no cookies, no trackers, no third-party content.">
+<meta name="robots" content="noindex, follow">
+<link rel="canonical" href="https://meshup.3xd.eu/en/privacy.html">
+<link rel="alternate" hreflang="de" href="https://meshup.3xd.eu/datenschutz.html">
+<link rel="alternate" hreflang="en" href="https://meshup.3xd.eu/en/privacy.html">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<script id="theme-init">try{var t=localStorage.getItem('meshup-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<link rel="stylesheet" href="../assets/css/site.css?v=7d54d4d536">
+<script src="../assets/js/site.js?v=6dc431cd81" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="./" aria-label="MeshUp – home">
+      <img src="../favicon.svg" alt="" width="34" height="34">
+      <span>MeshUp</span>
+    </a>
+    <div class="header-tools">
+      <a class="lang-link" href="../datenschutz.html" hreflang="de" lang="de" aria-label="Datenschutzerklärung auf Deutsch">DE</a>
+      <button class="icon-btn" id="theme-toggle" type="button" hidden data-label-dark="Switch to dark theme" data-label-light="Switch to light theme" aria-label="Toggle theme">
+        <svg class="i theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+        <svg class="i theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="content" class="container legal">
+  <h1>Privacy policy</h1>
+  <p class="muted">Last updated: October 2026. This English version is provided for convenience; the German <a href="../datenschutz.html" hreflang="de">Datenschutzerklärung</a> is authoritative.</p>
+
+  <!-- PLACEHOLDER: fill in everything marked class="todo" / data-todo before publishing, or pick
+       the matching variant, then delete this box. -->
+  <div class="todo-box" data-todo>
+    <p><strong>Fill in before publishing:</strong> name the controller, check section 2.3 (router logs) and pick a variant, add the supervisory authority – then remove this box. Keep it in line with the German version.</p>
+  </div>
+
+  <h2>In short</h2>
+  <ul>
+    <li>This website sets no cookies and uses no analytics, advertising or tracking services.</li>
+    <li>It loads nothing from third-party servers: images, styles and scripts come from this domain, and text is set in your device’s own fonts.</li>
+    <li>There are no forms, no comments and no user accounts.</li>
+    <li>The server delivering the pages logs requests without IP addresses.</li>
+  </ul>
+
+  <h2>1. Controller</h2>
+  <p>The controller within the meaning of the General Data Protection Regulation (GDPR) is:</p>
+  <address>
+    <span class="todo" data-todo>[First and last name, or name of the organisation]</span><br>
+    <span class="todo" data-todo>[Street and number, postcode and city]</span><br>
+    Email: <span class="todo" data-todo>[Email address]</span>
+  </address>
+  <p>See also the <a href="imprint.html">legal notice</a>.</p>
+
+  <h2>2. Visiting the website</h2>
+  <p>When you visit this website, your browser necessarily transmits data to the server: your IP address, date and time, the requested address, details about your browser and operating system (user agent) and, where applicable, the page you came from (referrer). The pages cannot be delivered without this data. The legal basis is Art. 6(1)(f) GDPR; our legitimate interest is to provide the website securely and reliably.</p>
+
+  <h3>2.1 Setup</h3>
+  <p>The website runs on our own server <span class="todo" data-todo>[add location, e.g. “in Germany”]</span>. An upstream web server (reverse proxy, Caddy) on a router accepts the encrypted HTTPS connection and forwards the request over the local network to the server that delivers the pages. In doing so it technically passes on your IP address; the page server neither evaluates nor stores it.</p>
+
+  <h3>2.2 Logs of the page server</h3>
+  <p>For every request, the page server writes one short line to the system log (systemd journal): time, request method, requested path without parameters, status code, response size and processing time. IP address, user agent and referrer are <strong>not</strong> recorded. These lines are used for troubleshooting and secure operation. <span class="todo" data-todo>[add retention, e.g. “The system log is deleted after no more than 14 days.” – matching MaxRetentionSec in journald.conf]</span></p>
+
+  <h3>2.3 Logs of the upstream web server</h3>
+  <div class="todo-box" data-todo>
+    <p><strong>Please check and adopt one variant</strong> (the Caddy configuration on the router isn’t known here):</p>
+    <p><em>Variant A:</em> “The upstream web server keeps no access log for this website.”</p>
+    <p><em>Variant B:</em> “The upstream web server logs requests with IP address, time, requested address, status code, data volume and user agent. These logs are used to fend off attacks and for troubleshooting; they are deleted after [number] days. The legal basis is Art. 6(1)(f) GDPR.”</p>
+  </div>
+
+  <h2>3. No cookies, no analytics, no third-party content</h2>
+  <p>We set no cookies, use no analytics, advertising or tracking services and embed no third-party content – no external fonts, maps, videos or content delivery networks. The pages instruct your browser not to send a referrer when you follow a link.</p>
+
+  <h2>4. Storage in your browser</h2>
+  <p>If you use the switch in the header to change between light and dark theme and your choice differs from your device’s system theme, your browser stores it locally (localStorage, entry “meshup-theme” with the value “light” or “dark”). The entry never leaves your device and is not transmitted to us. If you switch back to your system theme, the page removes the entry itself; you can also delete it at any time in your browser settings. The legal basis is § 25(2) no. 2 TDDDG, as the storage is strictly necessary for the function you explicitly requested.</p>
+
+  <h2>5. Links to other websites</h2>
+  <p>Download and source code links lead to git.3dns.eu <span class="todo" data-todo>[add operator – e.g. “also operated by us” or the operator’s name]</span>. Your browser only connects to that server once you follow such a link; its own privacy policy applies there.</p>
+
+  <h2>6. The MeshUp app</h2>
+  <p>This policy only covers this website. The app itself works without central servers; how it handles data is described in the <a href="./#privacy">privacy</a> section of the home page and in detail in the README in the <a href="https://git.3dns.eu/dom1nic/meshup">source code</a>.</p>
+
+  <h2>7. Your rights</h2>
+  <p>You have the right of access (Art. 15 GDPR), rectification (Art. 16), erasure (Art. 17), restriction of processing (Art. 18) and data portability (Art. 20). You may object to processing based on Art. 6(1)(f) GDPR on grounds relating to your particular situation (Art. 21).</p>
+  <p>Where we do not store IP addresses, we cannot attribute individual requests to a person and therefore cannot provide information about them (Art. 11 GDPR).</p>
+  <p>You also have the right to lodge a complaint with a data protection supervisory authority (Art. 77 GDPR), for example the one responsible for us: <span class="todo" data-todo>[competent state data protection authority with link]</span>.</p>
+
+  <h2>8. Encryption</h2>
+  <p>The website is only available via HTTPS; requests over unencrypted HTTP are redirected to HTTPS.</p>
+
+  <h2>9. Changes</h2>
+  <p>We update this policy when the website or the legal situation changes. The version published here applies.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-grid">
+    <a class="brand" href="./">
+      <img src="../favicon.svg" alt="" width="34" height="34">
+      <span>MeshUp</span>
+    </a>
+    <nav aria-label="Footer">
+      <ul class="footer-links">
+        <li><a href="./">Home</a></li>
+        <li><a href="imprint.html">Legal notice</a></li>
+        <li><a href="privacy.html" aria-current="page">Privacy policy</a></li>
+        <li><a href="../datenschutz.html" hreflang="de" lang="de">Deutsch</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
