@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+aed3bee1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+7fcf3079 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10409,7 +10409,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+aed3bee1" : "dev";
+  var VERSION = true ? "0.1.0+7fcf3079" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10671,6 +10671,8 @@
     playback_speed: 'Playback speed',
     voice_message: 'Voice message ({duration})',
     radio_message: 'Walkie-talkie',
+    voice_played: 'Played',
+    voice_not_played: 'Not played yet',
     voice_failed: 'Couldn’t play voice message: {error}',
     voice_call: 'Voice call',
     video: 'Video',
@@ -11313,6 +11315,8 @@
     playback_speed: 'Wiedergabegeschwindigkeit',
     voice_message: 'Sprachnachricht ({duration})',
     radio_message: 'Funkspruch',
+    voice_played: 'Abgespielt',
+    voice_not_played: 'Noch nicht abgespielt',
     voice_failed: 'Sprachnachricht nicht abspielbar: {error}',
     voice_call: 'Sprachanruf',
     video: 'Video',
@@ -23866,6 +23870,9 @@ const ICONS = {
   phone: 'M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5-4H7V4h9v14z',
   wifi: 'M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.24 4.24 0 0 0-6 0zm-4-4 2 2a7.07 7.07 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z',
   attach: 'M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5a2.5 2.5 0 0 0 5 0V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z',
+  // Funkspruch (Funkgerät am Handy) an der Sprachnachricht statt des Mikrofons – wie in der App.
+  antenna:
+    'M12 5c-3.87 0-7 3.13-7 7h2c0-2.76 2.24-5 5-5s5 2.24 5 5h2c0-3.87-3.13-7-7-7zm1 9.29c.88-.39 1.5-1.26 1.5-2.29a2.5 2.5 0 0 0-5 0c0 1.02.62 1.9 1.5 2.29v3.3L7.59 21 9 22.41l3-3 3 3L16.41 21 13 17.59v-3.3zM12 1C5.93 1 1 5.93 1 12h2a9 9 0 0 1 18 0h2c0-6.07-4.93-11-11-11z',
   mic: 'M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z',
   delete: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   image: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
@@ -25073,8 +25080,11 @@ function waveBarEls(levels) {
 const speedLabel = (speed) => `${fmtSpeed.format(speed)}×`;
 
 /**
- * Sprachnachricht wie in der App: runder Abspielknopf, Wellenform mit gespieltem Teil in der
- * Akzentfarbe (fließend, je Bild), Klicken oder Ziehen spult, Geschwindigkeit während der Wiedergabe.
+ * Sprachnachricht wie bei WhatsApp (und in der App): rundes Profilbild mit Mikrofon – eigene links, fremde rechts, in
+ * Gruppen das des Absenders –, großes Dreieck ohne Kreis, Wellenform mit Positions-Punkt über die übrige Breite
+ * (gespielter Teil fließend je Bild), darunter links die Dauer bzw. Position, rechts Uhrzeit und Haken. Klicken oder
+ * Ziehen spult; während der Wiedergabe steht statt des Bilds die Tempo-Pille. Das Mikrofon ist grün, solange eine
+ * eingehende ungehört ist, an eigenen grau, bis alle Empfänger sie abgespielt haben (voice.heard), sonst blau.
  */
 function voiceEl(m) {
   const levels = VW.forDisplay(voiceWaveform(m));
@@ -25085,18 +25095,29 @@ function voiceEl(m) {
     h('div', { class: 'wave-bars fill' }, waveBarEls(levels)),
     h('span', { class: 'knob' }),
   );
-  // Funkspruch (Funkgerät am Handy): wie eine Sprachnachricht, mit Kennzeichen.
+  // Funkspruch (Funkgerät am Handy): wie eine Sprachnachricht, mit Kennzeichen und Antenne statt Mikrofon.
   const radio = m.voice?.radio ? h('span', { class: 'radio-badge' }, t('radio_message')) : null;
   // Lange Sprachnachricht (als Datei), die das Handy noch lädt: Antippen stößt das Laden dort an.
   const loading = m.voice?.ready === false;
   const btn = h('button', { class: 'play', title: loading ? t('voice_loading_phone') : t('play') }, icon(loading ? 'download' : 'play'));
   const speed = h('button', { class: 'speed', title: t('playback_speed') }, speedLabel(S.voiceSpeed));
   const unplayed = !m.outgoing && m.voice && m.voice.played === false;
+  const heard = m.outgoing ? m.voice?.heard === true : !unplayed;
+  // Eigene ohne (alle) Quittungen: ob abgespielt, ist unbekannt – dann ohne Angabe.
+  const state = unplayed ? t('voice_not_played') : heard ? t('voice_played') : null;
+  const side = h(
+    'div',
+    { class: 'v-side' },
+    h('div', { class: 'v-photo', role: state ? 'img' : null, title: state, 'aria-label': state }, voiceAvatar(m), h('span', { class: 'v-mic' }, icon(m.voice?.radio ? 'antenna' : 'mic'))),
+    speed,
+  );
   const el = h(
     'div',
-    { class: `voice${unplayed ? ' unplayed' : ''}`, 'data-voice-id': m.id, 'data-ms': String(m.voice?.ms || 0) },
+    { class: `voice${unplayed ? ' unplayed' : ''}${m.outgoing && heard ? ' heard' : ''}`, 'data-voice-id': m.id, 'data-ms': String(m.voice?.ms || 0) },
+    side,
     btn,
-    h('div', { class: 'v-main' }, wave, h('div', { class: 'v-foot' }, h('span', { class: 'dur' }, duration(m.voice?.ms) + (loading ? ` · ${t('voice_loading_phone')}` : '')), radio, speed)),
+    wave,
+    h('div', { class: 'v-foot' }, h('span', { class: 'dur' }, duration(m.voice?.ms) + (loading ? ` · ${t('voice_loading_phone')}` : '')), radio, metaEl(m)),
   );
   btn.onclick = () => toggleVoice(m);
   speed.onclick = (e) => {
@@ -25106,6 +25127,19 @@ function voiceEl(m) {
   wireVoiceSeek(wave, m);
   syncVoiceEl(el);
   return el;
+}
+
+/**
+ * Profilbild an der Sprachnachricht: das eigene (in anonymen Gruppen keins) bzw. das des Absenders – in Gruppen nur, wenn
+ * es einen Einzelchat mit ihm gibt (dort kennt das Handy das Bild), sonst seine Initialen.
+ */
+function voiceAvatar(m) {
+  const chat = currentChat();
+  if (m.outgoing) {
+    return chat?.anonymous ? avatar(null, 48, null, m.senderKey) : avatar(S.profile?.avatarId, 48, S.profile?.name, S.profile?.key || m.senderKey);
+  }
+  const id = chat && !chat.group ? chat.avatarId : S.chats.find((c) => !c.group && c.id === m.senderKey)?.avatarId;
+  return avatar(id ?? null, 48, m.sender, m.senderKey);
 }
 
 /** Audio-Element der Nachricht; es spielt immer nur eine. */
@@ -25135,14 +25169,19 @@ async function voiceAudio(m) {
 
 /**
  * Hier abgespielt: Das Handy markiert die Sprachnachricht als gehört wie beim Abspielen in der App,
- * der Absender erfährt es (ältere Apps kennen „played“ nicht – dann bleibt es beim Punkt). Der Punkt
- * verschwindet sofort.
+ * der Absender erfährt es (ältere Apps kennen „played“ nicht – dann bleibt das Mikrofon grün). Das
+ * Mikrofon wird sofort blau.
  */
 function markVoicePlayed(id) {
   const m = S.msgs.find((x) => x.id === id);
   if (!m || m.outgoing || m.voice?.played !== false) return;
   m.voice = { ...m.voice, played: true };
-  for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(id)}"]`)) el.classList.remove('unplayed');
+  for (const el of document.querySelectorAll(`.voice[data-voice-id="${CSS.escape(id)}"]`)) {
+    el.classList.remove('unplayed');
+    const photo = el.querySelector('.v-photo');
+    photo?.setAttribute('title', t('voice_played'));
+    photo?.setAttribute('aria-label', t('voice_played'));
+  }
   if (S.app.connected) api.rpc('played', { message: id }).catch(() => {});
 }
 
@@ -25504,7 +25543,8 @@ function bubbleEl(m, showSender) {
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.VOICE) {
-    bubble.append(voiceEl(m), metaEl(m));
+    // Uhrzeit und Haken stehen in der Sprachnachricht unten rechts, neben der Dauer.
+    bubble.append(voiceEl(m));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
     bubble.append(videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
