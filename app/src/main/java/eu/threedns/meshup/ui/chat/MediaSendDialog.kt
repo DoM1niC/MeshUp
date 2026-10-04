@@ -41,7 +41,16 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -99,7 +108,8 @@ import eu.threedns.meshup.R
 /**
  * Vorschau vor dem Senden von einem oder mehreren Fotos/Videos (wie bei WhatsApp): seitlich durch die
  * Auswahl wischen, je Teil eine Bildunterschrift, unten die Miniaturen mit „+" zum Ergänzen, eine
- * Qualität für alle. Für Videos wird je Stufe Zielauflösung, Bitrate und Größe vorab berechnet.
+ * Qualität für alle. Für Videos wird je Stufe Zielauflösung, Bitrate und Größe vorab berechnet; vorher ansehen und
+ * spulen lässt sich das Video der gezeigten Seite direkt aus der Galerie-Uri ([rememberPreviewVideo]).
  * Ein einzelnes Foto oder Video lässt sich über die Eins als „Einmal ansehen“ senden ([onSend] mit
  * viewOnce = true) – dann ohne Bildunterschrift, Fotos nie im Original.
  *
@@ -142,6 +152,10 @@ fun MediaSendDialog(
         originalSize = source.sizeOf(current.uri)
         if (current.video) info = source.probeVideo(current.uri)
     }
+    // Vorab ansehen: nur das Video der gezeigten Seite bekommt (beim ersten Abspielen) einen Player.
+    val video = rememberPreviewVideo(current.uri.takeIf { current.video }, info?.durationMs ?: 0L)
+    // Beim Wischen zu einem anderen Foto/Video sofort anhalten (nach dem Seitenwechsel wird der Player freigegeben).
+    LaunchedEffect(pager) { snapshotFlow { pager.isScrollInProgress }.collect { if (it) video.pause() } }
     // Bildunterschriften: Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld des Chats (gleiche Einstellung).
     // Ein Feld je Foto/Video, vorbelegt mit dessen Bildunterschrift (geteilter Text bleibt, wie er ist). Was der Nutzer
     // tippt, geht wie bisher über onItemsChange an den Aufrufer – nicht das Ersetzen beim Senden: Das käme erst nach
@@ -169,6 +183,7 @@ fun MediaSendDialog(
             val text = captions[item.uri]?.finish() ?: item.caption
             item.copy(caption = text?.ifBlank { null }?.takeIf { !viewOnce })
         }
+        video.pause()
         onSend(clean, quality, viewOnce)
     }
     // Hardware-Tastatur in der Bildunterschrift: Enter sendet (Einstellung „Enter zum Senden“) – wie die Senden-Taste auch
@@ -184,7 +199,7 @@ fun MediaSendDialog(
                 .background(Color.Black),
         ) {
             HorizontalPager(pager, key = { items.getOrNull(it)?.uri?.toString() ?: it.toString() }, modifier = Modifier.fillMaxSize()) { p ->
-                items.getOrNull(p)?.let { PreviewPage(it, source) }
+                items.getOrNull(p)?.let { item -> PreviewPage(item, source, video.takeIf { item.video && it.uri == item.uri }) }
             }
             Row(
                 Modifier
@@ -213,6 +228,9 @@ fun MediaSendDialog(
                     .imePadding()
                     .padding(8.dp),
             ) {
+                if (current.video) {
+                    VideoPreviewSeekRow(video, Modifier.padding(bottom = 6.dp))
+                }
                 Text(stringResource(R.string.chat_quality), color = Color(0xFFD1D7DB), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
                 // Verbundene Schaltflächen (M3 Expressive): genau eine Stufe ist gewählt.
                 val levels = MediaQuality.entries
@@ -346,24 +364,107 @@ fun MediaSendDialog(
     }
 }
 
-/** Ein ausgewähltes Foto bzw. Video groß (Video mit Wiedergabe-Symbol). */
+/**
+ * Ein ausgewähltes Foto bzw. Video groß. Ein Video der gezeigten Seite ([video]) lässt sich abspielen: Tippen auf Play
+ * oder aufs Bild spielt bzw. hält an. Das Vorschaubild bleibt darüber, bis der Player sein erstes Bild gezeichnet hat.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PreviewPage(item: PendingMedia, source: MediaPreviewSource) {
+private fun PreviewPage(item: PendingMedia, source: MediaPreviewSource, video: PreviewVideoState?) {
     val preview by produceState<ImageBitmap?>(null, item.uri) {
         value = source.thumbnail(item.uri, if (item.video) "video/*" else "image/*")?.asImageBitmap()
     }
-    Box(Modifier.fillMaxSize()) {
-        preview?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
-        if (item.video) {
-            Icon(
-                Icons.Filled.PlayCircle,
-                null,
-                tint = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(72.dp),
+    val player = video?.player
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (video != null) Modifier.pointerInput(video) { detectTapGestures { video.toggle() } } else Modifier),
+    ) {
+        if (player != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        keepScreenOn = true
+                    }
+                },
+                update = { it.player = player },
+                // Schon freigegebenen Player nicht mehr anfassen (sonst „messages sent after release“).
+                onRelease = { view -> if ((view.player as? ExoPlayer)?.isReleased == false) view.player = null },
+                modifier = Modifier.fillMaxSize(),
             )
         }
+        if (player == null || !video.firstFrame) {
+            preview?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+        }
+        if (item.video) {
+            val playing = video?.playing == true
+            if (playing && video.buffering) {
+                LoadingIndicator(Modifier.align(Alignment.Center).size(56.dp), color = MeshTheme.accent.a300)
+            } else if (!playing) {
+                val description = stringResource(R.string.chat_play)
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .then(if (video != null) Modifier.clickable(onClickLabel = description) { video.toggle() } else Modifier)
+                        .semantics { contentDescription = description },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(40.dp))
+                }
+            }
+            video?.error?.let {
+                Text(
+                    stringResource(R.string.chat_video_cannot_play, it),
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(top = 120.dp, start = 24.dp, end = 24.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Zeitleiste über der Qualitätswahl: aktuelle Zeit, Spulregler, Länge. Die ganze Zeile nimmt Berührungen an, damit ein
+ * Ziehen hier nie zum nächsten Foto/Video wischt.
+ */
+@Composable
+private fun VideoPreviewSeekRow(video: PreviewVideoState, modifier: Modifier = Modifier) {
+    val duration = video.duration
+    val shown = video.seeking?.let { VideoTime.target(it, duration) } ?: video.position
+    val playLabel = stringResource(if (video.playing) R.string.chat_pause else R.string.chat_play)
+    Row(
+        modifier
+            .fillMaxWidth()
+            // Treffer für die Zeile, ohne etwas zu verbrauchen: Der Regler bekommt alles, der Pager darunter nichts.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+            .padding(start = 4.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = { video.toggle() }) {
+            Icon(if (video.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, playLabel, tint = Color.White)
+        }
+        Text(VideoTime.clock(shown), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        VideoSeekBar(
+            state = video.seekBar,
+            color = MeshTheme.accent.a400,
+            onValueChange = { video.seekTo(it) },
+            onValueChangeFinished = { video.seekFinished() },
+            enabled = duration > 0,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp),
+        )
+        Text(VideoTime.clock(duration), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
