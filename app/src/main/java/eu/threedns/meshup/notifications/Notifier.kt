@@ -331,12 +331,16 @@ class Notifier(
         val unread = list
         // Netz-Chats (über eine Bridge): Gruppen und Kanäle wie Gruppen, Einzelchats mit dem Namen laut Bridge.
         val network = conv.type == ConversationType.NETWORK
-        val isGroup = conv.type == ConversationType.GROUP || (network && conv.peerKey == null)
-        val title = when {
-            isGroup -> conv.title ?: Strings.get(R.string.data_group)
-            network -> conv.title?.takeIf { it.isNotBlank() } ?: contactName(conv.peerKey!!)
-            else -> contactName(conv.peerKey!!)
-        }
+        val isGroup = NotificationHead.isGroup(conv)
+        // Nur ein Hinweis ohne ungelesene Nachricht (etwa „Du bist der Gruppe beigetreten“): In Gruppen spricht der Chat
+        // selbst, mit Gruppenname und -bild – nicht „~<Gruppen-ID>“ (NotificationHead).
+        val head = NotificationHead.of(
+            conv,
+            hintOnly = unread.isEmpty(),
+            peerName = if (isGroup) null else contactName(conv.peerKey!!),
+            groupFallback = Strings.get(R.string.data_group),
+        )
+        val title = head.title
         if (network) ensureNetworkChannel()
         val profile = settings.profile.value
         val me = Person.Builder()
@@ -345,8 +349,8 @@ class Notifier(
             .setIcon(personIcon(profile.name, profile.name, profile.avatarPath))
             .build()
         val style = NotificationCompat.MessagingStyle(me)
-            .setConversationTitle(if (isGroup) title else null)
-            .setGroupConversation(isGroup)
+            .setConversationTitle(if (head.groupStyle) title else null)
+            .setGroupConversation(head.groupStyle)
         val persons = HashMap<String, Person>()
         // Namen wie im Chat: Kontakt, sonst der Name aus dem Gruppenstand – anonyme Mitglieder sind bewusst keine Kontakte.
         val memberNames = if (isGroup) db.groups().members(conversationId).associate { it.memberKey to it.name } else emptyMap()
@@ -364,7 +368,12 @@ class Notifier(
         var lastText: CharSequence = fallbackText ?: Strings.get(R.string.notif_new_activity)
         var lastTime = System.currentTimeMillis()
         if (unread.isEmpty()) {
-            style.addMessage(lastText, lastTime, person(conv.peerKey ?: conv.id))
+            val speaker = if (head.hintFromChat) {
+                Person.Builder().setKey(conv.id).setName(title).setIcon(personIcon(title, conv.id, conv.avatarPath)).build()
+            } else {
+                person(conv.peerKey ?: conv.id)
+            }
+            style.addMessage(lastText, lastTime, speaker)
         }
         for (m in unread) {
             val viewOnce = eu.threedns.meshup.data.ViewOnce.kindOf(m)
@@ -723,7 +732,10 @@ class Notifier(
         val conv = db.conversations().get(conversationId) ?: return
         val isGroup = conv.type == ConversationType.GROUP
         if (conv.muted || (isGroup && !s.reactionNotificationsGroup) || (!isGroup && !s.reactionNotificationsDirect)) return
-        val who = contactName(reactorKey)
+        // Wie im Chat: Kontakt, sonst der Name aus dem Gruppenstand (nicht „~<Schlüssel>“ für Mitglieder ohne Kontakt).
+        val who = db.contacts().get(reactorKey)?.displayName()
+            ?: (if (isGroup) db.groups().members(conversationId).firstOrNull { it.memberKey == reactorKey }?.name?.ifBlank { null } else null)
+            ?: contactName(reactorKey)
         val id = reactionId(conversationId)
         val open = PendingIntent.getActivity(
             context,
@@ -731,7 +743,7 @@ class Notifier(
             openChatIntent(conversationId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val title = if (isGroup) conv.title ?: Strings.get(R.string.data_group) else who
+        val title = if (isGroup) conv.title?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.data_group) else who
         val text = if (isGroup) {
             Strings.get(R.string.notif_reaction_group, who, emoji, preview.take(60))
         } else {
