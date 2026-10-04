@@ -29,6 +29,9 @@ import kotlinx.coroutines.launch
  *   adb shell am broadcast $D --es cmd format --es lang de      Nachricht mit allen Formaten bei Lena (nach den Demodaten)
  *   adb shell am broadcast $D --es cmd voice --es lang de       Sprachnachrichten in allen Zuständen bei Lena und in den
  *                                                              Wanderfreunden, abspielbar (nach den Demodaten)
+ *   adb shell am broadcast $D --es cmd stories-light --es lang de  Status auf Hellem (weißes Foto und Video, Textstatus
+ *                                                              auf Weiß, Gelb, Hellgrau, eigene mit Aufrufen) – für
+ *                                                              den Status-Betrachter (nach den Demodaten)
  *   adb shell am broadcast $D --es cmd clear                    Demodaten entfernen
  *
  * Gleich nach der Installation ist die App „gestoppt“ – dann zusätzlich `-f 0x20` (auch gestoppte Pakete).
@@ -54,6 +57,7 @@ class DemoDataReceiver : BroadcastReceiver() {
                     "theme" -> theme?.let { container.settings.setTheme(it) }
                     "format" -> demo.formatSample(intent.getStringExtra("lang") ?: "de")
                     "voice" -> demo.voiceSample(intent.getStringExtra("lang") ?: "de")
+                    "stories-light" -> demo.lightStories(intent.getStringExtra("lang") ?: "de")
                     "desktop-name" -> {
                         // Verknüpfte Computer umbenennen (sonst steht der echte Rechnername im Bildschirmfoto).
                         val store = LinkedDesktopStore(container.settings)

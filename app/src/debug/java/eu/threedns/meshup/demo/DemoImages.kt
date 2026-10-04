@@ -23,7 +23,8 @@ import kotlin.random.Random
  * jeder Runde gleich aus.
  */
 object DemoImages {
-    enum class Scene { LAKE_SUNSET, ALPINE_DAY, BEACH, CITY_NIGHT, FOREST_FOG, AURORA }
+    /** [SNOW]: fast ganz weiß (Himmel und Schneefeld) – zum Prüfen der Bedienelemente des Status-Betrachters auf Hellem. */
+    enum class Scene { LAKE_SUNSET, ALPINE_DAY, BEACH, CITY_NIGHT, FOREST_FOG, AURORA, SNOW }
 
     /** Motive für Profilbilder (Gruppen bekommen eigene, passend zum Thema). */
     enum class Motif { SUN_HILLS, PEAK, FLOWER, WAVES, PLANET, LEAF, MOON, BOKEH, HEART, MUSIC, HOUSE }
@@ -44,6 +45,7 @@ object DemoImages {
             Scene.CITY_NIGHT -> cityNight(c, width.toFloat(), height.toFloat(), r)
             Scene.FOREST_FOG -> forestFog(c, width.toFloat(), height.toFloat(), r)
             Scene.AURORA -> aurora(c, width.toFloat(), height.toFloat(), r)
+            Scene.SNOW -> snow(c, width.toFloat(), height.toFloat(), r)
         }
         grain(c, width, height, r)
         return bmp
@@ -396,6 +398,34 @@ object DemoImages {
     }
 
     /** Feines Korn – gemalte Flächen wirken sonst wie Vektorgrafik. */
+    /**
+     * Verschneite Ebene bei Hochnebel: oben weißer Himmel, unten weißes Schneefeld, dazwischen blasse Hügel und ein paar
+     * dunkle Tannen – oben und unten fast reines Weiß, wo im Status-Betrachter Balken, Name und Antwortfeld liegen.
+     */
+    private fun snow(c: Canvas, w: Float, h: Float, r: Random) {
+        val u = min(w, h)
+        val horizon = h * 0.55f
+        vertical(c, 0f, horizon, w, intArrayOf(0xFFFFFFFF.toInt(), 0xFFFDFEFF.toInt(), 0xFFEEF3F8.toInt()), floatArrayOf(0f, 0.55f, 1f))
+        val far = ridge(w, horizon - u * 0.08f, u * 0.12f, r, detail = 6)
+        c.drawPath(ridgePath(w, horizon, far, horizon), paint(0xFFDCE3EB.toInt()))
+        val near = ridge(w, horizon - u * 0.02f, u * 0.06f, r, detail = 6)
+        c.drawPath(ridgePath(w, horizon + 2, near, horizon + 2), paint(0xFFE7ECF2.toInt()))
+        vertical(c, horizon, h, w, intArrayOf(0xFFF1F5F9.toInt(), 0xFFFFFFFF.toInt()), floatArrayOf(0f, 0.35f))
+        // Tannen am Horizont, nach hinten kleiner und blasser.
+        repeat(9) {
+            val x = w * (0.08f + r.nextFloat() * 0.84f)
+            val size = u * (0.07f + r.nextFloat() * 0.09f)
+            pine(c, x, horizon + size * 0.08f, size, mix(0xFF2E4636.toInt(), 0xFFB7C4BE.toInt(), r.nextFloat() * 0.6f))
+        }
+        // Schneeverwehungen: zarte bläuliche Schatten auf dem Feld.
+        val drift = paint(0x22A9BCD0).apply { maskFilter = BlurMaskFilter(u * 0.02f, BlurMaskFilter.Blur.NORMAL) }
+        repeat(4) {
+            val y = horizon + (h - horizon) * (0.12f + r.nextFloat() * 0.3f)
+            val x = w * r.nextFloat()
+            c.drawOval(RectF(x - w * 0.35f, y, x + w * 0.35f, y + u * 0.025f), drift)
+        }
+    }
+
     private fun grain(c: Canvas, w: Int, h: Int, r: Random) {
         val p = paint()
         repeat(w * h / 90) {

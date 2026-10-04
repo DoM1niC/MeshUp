@@ -765,79 +765,97 @@ class DemoData(private val c: AppContainer) {
 
     // ------------------------------------------------------------------ Status
 
-    private suspend fun stories() {
-        suspend fun imageStory(slot: String?, id: String, scene: Scene, seed: Int, caption: String, created: Long, viewed: Boolean) {
-            val bitmap = DemoImages.scene(scene, 1080, 1920, seed)
-            val storyId = DEMO_PREFIX + id
+    /**
+     * Foto-Status aus einem gemalten Motiv; [slot] null = eigener. [network] wie bei [textStory]. [height]: 1920 (16:9)
+     * oder so hoch wie ein Handy-Bildschirm (2340) – dann reicht das Foto bis unter Balken und Antwortfeld.
+     */
+    private suspend fun imageStory(
+        slot: String?,
+        id: String,
+        scene: Scene,
+        seed: Int,
+        caption: String,
+        created: Long,
+        viewed: Boolean,
+        network: String? = null,
+        height: Int = 1920,
+    ) {
+        val bitmap = DemoImages.scene(scene, 1080, height, seed)
+        val storyId = DEMO_PREFIX + id
+        db.stories().insert(
+            StoryEntity(
+                id = storyId,
+                authorKey = slot?.let { key(it) } ?: me,
+                kind = StoryKind.IMAGE,
+                text = caption,
+                mediaPath = media.saveMessageImage("story_$storyId", DemoImages.jpeg(bitmap, 84)),
+                width = bitmap.width,
+                height = bitmap.height,
+                createdAt = created,
+                sentAt = created,
+                expiresAt = created + Stories.TTL_MS,
+                viewed = viewed,
+                network = network,
+            ),
+        )
+    }
+
+    /** Textstatus; [slot] null = eigener. [network]: aus dem Netz einer Bridge (fremd) bzw. dort gepostet (eigen). */
+    private suspend fun textStory(slot: String?, id: String, text: String, background: Int, font: Int, created: Long, viewed: Boolean, network: String? = null) {
+        db.stories().insert(
+            StoryEntity(
+                id = DEMO_PREFIX + id,
+                authorKey = slot?.let { key(it) } ?: me,
+                kind = StoryKind.TEXT,
+                text = text,
+                background = background,
+                font = font,
+                createdAt = created,
+                sentAt = created,
+                expiresAt = created + Stories.TTL_MS,
+                viewed = viewed,
+                network = network,
+            ),
+        )
+    }
+
+    /**
+     * Video-Status mit Ton (Lautsprecher-Symbol, Speichern): kurzes Video aus den Debug-Assets – mit ffmpeg erzeugt,
+     * Farbverlauf und Töne, 6 s – als eigene P2P-Datei wie beim Senden. [asset]: demo_story.mp4 (bunt, 360 × 640) bzw.
+     * demo_story_light.mp4 (fast weiß, 360 × 780 – so hoch wie ein Handy-Bildschirm).
+     */
+    private suspend fun videoStory(slot: String, id: String, caption: String, created: Long, viewed: Boolean, asset: String = "demo_story.mp4") {
+        val storyId = DEMO_PREFIX + id
+        val file = File(c.app.cacheDir, asset)
+        c.app.assets.open(asset).use { input -> file.outputStream().use { input.copyTo(it) } }
+        try {
+            val uri = Uri.fromFile(file)
+            val thumb = c.compressor.thumbnail(uri, "video/mp4")
+            val info = c.compressor.probe(uri)
+            val offer = file.inputStream().use { c.transfers.prepareOutgoing(it, "Status_$storyId.mp4", "video/mp4", file.length(), Stories.envelopeTag(storyId)) }
             db.stories().insert(
                 StoryEntity(
                     id = storyId,
-                    authorKey = slot?.let { key(it) } ?: me,
-                    kind = StoryKind.IMAGE,
-                    text = caption,
-                    mediaPath = media.saveMessageImage("story_$storyId", DemoImages.jpeg(bitmap, 84)),
-                    width = bitmap.width,
-                    height = bitmap.height,
-                    createdAt = created,
-                    sentAt = created,
-                    expiresAt = created + Stories.TTL_MS,
-                    viewed = viewed,
-                ),
-            )
-        }
-
-        suspend fun textStory(slot: String, id: String, text: String, background: Int, font: Int, created: Long, viewed: Boolean) {
-            db.stories().insert(
-                StoryEntity(
-                    id = DEMO_PREFIX + id,
                     authorKey = key(slot),
-                    kind = StoryKind.TEXT,
-                    text = text,
-                    background = background,
-                    font = font,
+                    kind = StoryKind.VIDEO,
+                    text = caption,
+                    mediaPath = thumb?.first?.let { media.saveThumbnail("story_$storyId", it) },
+                    fileId = offer.fileId.toHex(),
+                    width = info?.width ?: 360,
+                    height = info?.height ?: 640,
+                    durationMs = (info?.durationMs ?: 6000L).toInt(),
                     createdAt = created,
                     sentAt = created,
                     expiresAt = created + Stories.TTL_MS,
                     viewed = viewed,
                 ),
             )
+        } finally {
+            file.delete()
         }
+    }
 
-        /**
-         * Video-Status mit Ton (Lautsprecher-Symbol, Speichern): kurzes Video aus den Debug-Assets – mit ffmpeg erzeugt,
-         * Farbverlauf und zwei abwechselnde Töne, 6 s, 360 × 640 – als eigene P2P-Datei wie beim Senden.
-         */
-        suspend fun videoStory(slot: String, id: String, caption: String, created: Long, viewed: Boolean) {
-            val storyId = DEMO_PREFIX + id
-            val file = File(c.app.cacheDir, "demo_story.mp4")
-            c.app.assets.open("demo_story.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
-            try {
-                val uri = Uri.fromFile(file)
-                val thumb = c.compressor.thumbnail(uri, "video/mp4")
-                val info = c.compressor.probe(uri)
-                val offer = file.inputStream().use { c.transfers.prepareOutgoing(it, "Status_$storyId.mp4", "video/mp4", file.length(), Stories.envelopeTag(storyId)) }
-                db.stories().insert(
-                    StoryEntity(
-                        id = storyId,
-                        authorKey = key(slot),
-                        kind = StoryKind.VIDEO,
-                        text = caption,
-                        mediaPath = thumb?.first?.let { media.saveThumbnail("story_$storyId", it) },
-                        fileId = offer.fileId.toHex(),
-                        width = info?.width ?: 360,
-                        height = info?.height ?: 640,
-                        durationMs = (info?.durationMs ?: 6000L).toInt(),
-                        createdAt = created,
-                        sentAt = created,
-                        expiresAt = created + Stories.TTL_MS,
-                        viewed = viewed,
-                    ),
-                )
-            } finally {
-                file.delete()
-            }
-        }
-
+    private suspend fun stories() {
         // Der Status muss noch laufen: höchstens knapp 24 Stunden alt, relativ zu jetzt.
         val now = System.currentTimeMillis()
         fun ago(minutes: Int) = minOf(now, reference) - minutes * minute
@@ -856,6 +874,37 @@ class DemoData(private val c: AppContainer) {
             val t = ago(150 - i * 20)
             db.stories().upsertView(StoryViewEntity(mine, key(slot), t, liked = liked, likedAt = if (liked) t + 5000 else 0))
         }
+    }
+
+    /**
+     * Status auf Hellem für Bildschirmfotos des Status-Betrachters (Balken, Name, Symbole, Aufrufe und Antwortfeld müssen
+     * lesbar bleiben): bei Mehmet ein fast weißes Foto, bei Mia ein fast weißes Video, bei Lukas Textstatus aus WhatsApp
+     * auf Weiß und Gelb, dazu eigene – ein weißes Foto und ein in WhatsApp geposteter Textstatus auf Hellgrau, beide mit
+     * Aufrufen. Braucht die Demodaten; bewusst nicht Teil von [seed], damit die Bildschirmfotos der Landingpage bleiben.
+     */
+    suspend fun lightStories(lang: String) {
+        de = !lang.startsWith("en")
+        people.forEach { keys[it.slot] = demoKey(it.slot) }
+        if (db.conversations().get(key("lena")) == null) {
+            Log.w(TAG, "Helle Status: erst Demodaten anlegen")
+            return
+        }
+        val now = System.currentTimeMillis()
+        fun ago(minutes: Int) = now - minutes * minute
+        // Fotos und Video so hoch wie ein Handy-Bildschirm: Weiß liegt dann direkt unter Balken, Kopf und Antwortfeld.
+        imageStory("mehmet", "mehmet-snow", Scene.SNOW, 46, tr("Neuschnee über Nacht ❄️", "Fresh snow overnight ❄️"), ago(30), viewed = false, height = 2340)
+        videoStory("mia", "mia-light", tr("Morgenlicht ☀️", "Morning light ☀️"), ago(25), viewed = false, asset = "demo_story_light.mp4")
+        textStory("lukas", "lukas-white", tr("Heute ganz in Weiß 🤍", "All white today 🤍"), 0xFFFFFFFF.toInt(), 0, ago(20), viewed = false, network = "whatsapp")
+        textStory("lukas", "lukas-yellow", tr("Sonne satt! 🌻", "Sunshine all day! 🌻"), 0xFFFFEB3B.toInt(), 1, ago(15), viewed = false, network = "whatsapp")
+        imageStory(null, "me-snow", Scene.SNOW, 47, tr("Winterspaziergang ⛄", "Winter walk ⛄"), ago(12), viewed = true, height = 2340)
+        textStory(null, "me-light", tr("Gruß vom Handy 📱", "Hello from my phone 📱"), 0xFFE0E0E0.toInt(), 0, ago(10), viewed = true, network = "whatsapp")
+        for (story in listOf("me-snow", "me-light")) {
+            listOf("lena" to true, "jonas" to false, "sophie" to false).forEachIndexed { i, (slot, liked) ->
+                val t = ago(9 - i * 2)
+                db.stories().upsertView(StoryViewEntity(DEMO_PREFIX + story, key(slot), t, liked = liked, likedAt = if (liked) t + 5000 else 0))
+            }
+        }
+        Log.i(TAG, "Helle Status angelegt")
     }
 
     companion object {
