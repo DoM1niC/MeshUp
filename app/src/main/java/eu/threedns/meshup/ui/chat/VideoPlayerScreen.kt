@@ -7,10 +7,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -34,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -69,9 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import eu.threedns.meshup.files.MediaExport
@@ -89,12 +82,6 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.util.Strings
 
 private val SPEEDS = listOf(1f, 1.5f, 2f, 0.5f)
-
-/** „00:04“, ab einer Stunde „1:33:24“ – wie in Videoplayern üblich. */
-private fun clock(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
-}
 
 private fun speedLabel(speed: Float) = "%.1fx".format(java.util.Locale.getDefault(), speed)
 
@@ -153,13 +140,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
         return
     }
     val player = remember(softwareDecoder, mime) {
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        if (softwareDecoder) {
-            renderers.setMediaCodecSelector { mime, secure, tunneling ->
-                MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
-            }
-        }
-        ExoPlayer.Builder(context, renderers).build().apply {
+        ExoPlayer.Builder(context, videoRenderers(context, softwareDecoder)).build().apply {
             val source = ProgressiveMediaSource.Factory(P2PDataSource.Factory(transfers, fileId))
                 .createMediaSource(
                     MediaItem.Builder()
@@ -232,7 +213,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
             position = player.currentPosition
             duration = player.duration.takeIf { it > 0 } ?: 0L
             // Die Zeitleiste folgt der Wiedergabe, solange niemand am Regler zieht.
-            if (seeking == null) seekBar.value = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+            if (seeking == null) seekBar.value = VideoTime.fraction(position, duration)
             if (controls && player.isPlaying && System.currentTimeMillis() - lastTouch > 3000) controls = false
             delay(200)
         }
@@ -370,43 +351,25 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val shown = seeking?.let { (it * duration).toLong() } ?: position
-                    Text(clock(shown), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Slider(
+                    val shown = seeking?.let { VideoTime.target(it, duration) } ?: position
+                    Text(VideoTime.clock(shown), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    VideoSeekBar(
                         state = seekBar,
+                        color = accent.a400,
                         onValueChange = {
                             lastTouch = System.currentTimeMillis()
                             seekBar.value = it
                             seeking = it
                         },
                         onValueChangeFinished = {
-                            seeking?.let { player.seekTo((it * duration).toLong()) }
+                            seeking?.let { player.seekTo(VideoTime.target(it, duration)) }
                             seeking = null
-                        },
-                        // Schlanke Linie mit rundem Punkt statt des dicken Material-Reglers.
-                        thumb = {
-                            Box(
-                                Modifier
-                                    .size(14.dp)
-                                    .background(accent.a400, CircleShape),
-                            )
-                        },
-                        track = { state ->
-                            val fraction = state.coercedValueAsFraction
-                            Canvas(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp),
-                            ) {
-                                drawLine(Color.White.copy(alpha = 0.35f), Offset(0f, size.height / 2), Offset(size.width, size.height / 2), size.height, StrokeCap.Round)
-                                drawLine(accent.a400, Offset(0f, size.height / 2), Offset(size.width * fraction, size.height / 2), size.height, StrokeCap.Round)
-                            }
                         },
                         modifier = Modifier
                             .weight(1f)
                             .padding(horizontal = 10.dp),
                     )
-                    Text(clock(duration), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(VideoTime.clock(duration), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Box(
                         Modifier
                             .padding(start = 8.dp)
