@@ -8,19 +8,18 @@
  *
  *   node tools/web-e2e.js [--dir <Datenordner>] [--http-port 47490] [--debug-port 9390] [--keep] [--shots <Ordner>]
  *
- * Geprüft: Kopplung per QR-Inhalt über den Node, Chatliste, Senden und Empfangen, Bild und Datei herunterladen,
+ * Geprüft: Kopplung per QR-Inhalt über den Node, Chatliste, Senden und Empfangen, Sprachanruf (AudioWorklet aus dem
+ * Web-Build unter der CSP, Ton hin und als Echo zurück, Mikrofon von Chromium simuliert), Bild und Datei herunterladen,
  * Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da (ohne Geheimnis), zweiter Tab
  * („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel).
  */
 const fs = require('node:fs');
-const http = require('node:http');
 const path = require('node:path');
-const zlib = require('node:zlib');
 const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
 const { KeyPair } = require('../src/shared/noise');
-const { connectPhone, phoneAtRelay, parsePairing, demoHandler, DemoFiles } = require('./phone-sim');
+const { connectPhone, phoneAtRelay, parsePairing, demoHandler, DemoFiles, DemoCalls } = require('./phone-sim');
 const { build } = require('./build-web');
+const { Page, serveSite, startWindow, waitFor, sleep, png } = require('./web-harness');
 const { Relay } = require('../../relay/src/relay');
 const { KeyPair: RelayKeyPair } = require('../../relay/src/noise');
 const { WakeProxy } = require('../../relay/src/wake');
@@ -30,165 +29,12 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
 };
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok: !!ok, detail });
   console.log(`${ok ? '✔' : '✘'} ${name}${detail ? ` – ${detail}` : ''}`);
   return !!ok;
-}
-
-async function waitFor(what, fn, timeout = 10000, interval = 100) {
-  const until = Date.now() + timeout;
-  let last;
-  for (;;) {
-    try {
-      last = await fn();
-      if (last) return last;
-    } catch (e) {
-      last = e;
-    }
-    if (Date.now() > until) throw new Error(`Zeitüberschreitung: ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
-    await sleep(interval);
-  }
-}
-
-/** Kleines PNG ohne Abhängigkeiten: [pixel](x, y) → [r, g, b]. */
-function png(width, height, pixel) {
-  const raw = Buffer.alloc((width * 3 + 1) * height);
-  for (let y = 0; y < height; y++) {
-    raw[y * (width * 3 + 1)] = 0;
-    for (let x = 0; x < width; x++) raw.set(pixel(x, y), y * (width * 3 + 1) + 1 + x * 3);
-  }
-  const chunk = (type, data) => {
-    const head = Buffer.alloc(8);
-    head.writeUInt32BE(data.length, 0);
-    head.write(type, 4, 'ascii');
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(zlib.crc32(Buffer.concat([head.subarray(4), data])) >>> 0, 0);
-    return Buffer.concat([head, data, crc]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-}
-
-/** Eine Seite über das DevTools-Protokoll. */
-class Page {
-  static async open(port, exclude = []) {
-    const target = await waitFor(
-      'Seite von MeshUp im Browser',
-      async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && /\/web\//.test(t.url) && !exclude.includes(t.id)),
-      30000,
-      250,
-    );
-    const ws = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      ws.onopen = resolve;
-      ws.onerror = reject;
-    });
-    const page = new Page(ws, target.id);
-    await page.send('Runtime.enable');
-    await page.send('Page.enable');
-    // Benachrichtigungen: kein echtes Fenster auf dem Bildschirm – mitschreiben und als erlaubt melden.
-    await page.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `(() => {
-        window.__notes = [];
-        class FakeNotification {
-          constructor(title, options = {}) { this.title = title; this.options = options; window.__notes.push({ title, body: options.body, tag: options.tag, icon: options.icon }); }
-          close() {}
-          static requestPermission() { return Promise.resolve('granted'); }
-        }
-        FakeNotification.permission = 'granted';
-        window.Notification = FakeNotification;
-      })();`,
-    });
-    return page;
-  }
-
-  constructor(ws, id) {
-    this.ws = ws;
-    this.id = id;
-    this.next = 1;
-    this.pending = new Map();
-    this.problems = [];
-    ws.onmessage = (e) => {
-      const m = JSON.parse(e.data);
-      if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
-        this.problems.push(`error: ${m.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
-      } else if (m.method === 'Runtime.exceptionThrown') {
-        this.problems.push(`exception: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
-      }
-      const p = this.pending.get(m.id);
-      if (!p) return;
-      this.pending.delete(m.id);
-      if (m.error) p.reject(new Error(m.error.message));
-      else p.resolve(m.result);
-    };
-  }
-
-  send(method, params = {}) {
-    const id = this.next++;
-    this.ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
-  }
-
-  async eval(expression, timeoutMs = 8000) {
-    const r = await Promise.race([
-      this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }),
-      sleep(timeoutMs).then(() => {
-        throw new Error('Seite antwortet nicht');
-      }),
-    ]);
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
-    return r.result.value;
-  }
-
-  async reload() {
-    await this.send('Page.reload', { ignoreCache: true });
-  }
-
-  async shot(file) {
-    if (!file) return;
-    const r = await this.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(file, Buffer.from(r.data, 'base64'));
-  }
-
-  close() {
-    this.ws.close();
-  }
-}
-
-/** Web-Build ausliefern wie auf meshup.3xd.eu: unter /web/, mit der strengen CSP (Mesh-Node hier lokal). */
-function serveSite(dir, port, wsUrl) {
-  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
-  const csp = `default-src 'self'; connect-src 'self' ${wsUrl.replace(/\/ws$/, '')}; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
-  const server = http.createServer((req, res) => {
-    const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/web') {
-      res.writeHead(301, { location: '/web/' });
-      return res.end();
-    }
-    const rel = url.pathname.startsWith('/web/') ? url.pathname.slice(5) || 'index.html' : null;
-    const file = rel && !rel.includes('..') ? path.join(dir, rel) : null;
-    if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile() || rel === 'README.md') {
-      res.writeHead(404);
-      return res.end();
-    }
-    res.writeHead(200, {
-      'content-type': types[path.extname(file)] || 'application/octet-stream',
-      'content-security-policy': csp,
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'no-referrer',
-      'cache-control': 'no-cache',
-      ...(rel === 'sw.js' ? { 'service-worker-allowed': '/web/' } : {}),
-    });
-    return fs.createReadStream(file).pipe(res);
-  });
-  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({ server, csp })));
 }
 
 async function main() {
@@ -221,17 +67,8 @@ async function main() {
   const { server, csp } = await serveSite(site, httpPort, wsUrl);
   check('Web-Build und Auslieferung mit strenger CSP', built.files.includes('app.js') && built.files.includes('sw.js'), csp);
 
-  const log = fs.createWriteStream(path.join(dir, 'electron.log'));
-  const env = { ...process.env, MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1' };
-  delete env.ELECTRON_RUN_AS_NODE;
   const pageUrl = `http://127.0.0.1:${httpPort}/web/?relay=${encodeURIComponent(wsUrl)}`;
-  const electron = spawn(require('electron'), [path.join(__dirname, 'web-e2e-window.js'), '--url', pageUrl, '--dir', path.join(dir, 'electron'), '--downloads', downloads, '--cdp-port', String(debugPort)], { env, stdio: ['pipe', 'pipe', 'pipe'] });
-  const electronOut = [];
-  electron.stdout.on('data', (d) => {
-    electronOut.push(d.toString());
-    log.write(d);
-  });
-  electron.stderr.pipe(log);
+  const electron = startWindow({ url: pageUrl, dir: path.join(dir, 'electron'), downloads, cdpPort: debugPort, log: path.join(dir, 'electron.log') });
 
   // Handy: Demo-Chats plus ein Chat mit Bild und Datei.
   const base = demoHandler();
@@ -244,9 +81,11 @@ async function main() {
   const msg = (id, o) => ({ id, outgoing: false, sender: 'Web-Test', senderKey: 'e5'.repeat(32), kind: 0, text: '', time: Date.now() - 60000, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], ...o });
   const webMessages = [msg('w1', { text: 'Hallo Browser!' }), msg('img1', { kind: 1, image: { w: 64, h: 48 } }), msg('f1', { kind: 5, file: files.json('f1') })];
   const sent = [];
+  const calls = new DemoCalls(chats);
   const handler = async (req) => {
     const r = await files.handle(req);
     if (r !== undefined) return r;
+    if (req.t.startsWith('call')) return calls.handle(req);
     if (req.t === 'open' && req.chat === 'web1') return { chat: 'web1', messages: webMessages };
     if (req.t === 'media' && req.message === 'img1') return { mime: 'image/png', data: image.toString('base64') };
     if (req.t === 'send') {
@@ -264,7 +103,9 @@ async function main() {
   const connect = async (desktopKey, secret) => {
     const socket = await phone.tunnel(desktopKey.toString('hex'));
     conn = await connectPhone({ socket, desktopKey, identity: phoneKeys, secret, name: 'Annas Handy', handler, features });
+    calls.attach(conn);
     conn.send({ t: 'event', e: 'chats', chats });
+    conn.send({ t: 'event', e: 'call', call: null });
     return conn;
   };
 
@@ -306,6 +147,38 @@ async function main() {
     check('Empfangen: Nachricht vom Handy erscheint', true);
     await page.shot(shots && path.join(shots, 'web-3-chat.png'));
 
+    // Sprachanruf wie am Computer: AudioWorklet (callcodec.js, callworklet.js aus dem Web-Build), Ton ans Handy, Echo zurück.
+    const audioIn = [];
+    conn.onMessage((m) => m.t === 'ca' && audioIn.push(m));
+    await page.eval(`startCall(S.chats.find((c) => c.id === 'aa11'), false).then(() => true)`, 15000);
+    await waitFor('Anruf verbunden', () => page.eval(`!!CALL.call && CALL.call.phase === 'connected' && MeshCallAudio.running`), 15000);
+    const heard = await waitFor('Ton hin und zurück', async () => {
+      if (audioIn.length < 50) return null;
+      const last = await page.eval('MeshCallAudio.last');
+      const peer = (last?.peers || []).find(([, , st]) => st?.received > 20);
+      return peer ? { sent: audioIn.length, received: peer[2].received, played: peer[2].played, mic: await page.eval('MeshCallAudio.micOk') } : null;
+    }, 15000);
+    await page.shot(shots && path.join(shots, 'web-3b-anruf.png'));
+    check('Sprachanruf im Browser: Ton ans Handy und als Echo zurück', heard.mic && heard.played > 0, JSON.stringify(heard));
+    await page.eval('hangUp()');
+    await waitFor('Anruf beendet', () => page.eval(`!CALL.call || CALL.call.phase === 'ended'`), 10000);
+    await waitFor('Kein Anruf mehr', () => page.eval(`!CALL.call && !CALL.pending`), 10000);
+
+    // Videoanruf: Kamera (simuliert) → VideoEncoder → Handy, Echo zurück → VideoDecoder.
+    const videoIn = [];
+    conn.onMessage((m) => m.t === 'cv' && videoIn.push(m));
+    await page.eval(`startCall(S.chats.find((c) => c.id === 'aa11'), true).then(() => true)`, 15000);
+    await waitFor('Videoanruf verbunden', () => page.eval(`!!CALL.call && CALL.call.phase === 'connected' && !!CALL.video`), 15000);
+    const video = await waitFor('Bild hin und zurück', async () => {
+      const st = await page.eval(`({ sent: CALL.video.sender.stats, rx: [...CALL.video.receivers.values()].map((r) => r.stats) })`);
+      const rx = st.rx.find((r) => r.decoded > 5);
+      return videoIn.length > 5 && rx ? { frames: videoIn.length, sent: st.sent.sent, size: st.sent.size, decoded: rx.decoded } : null;
+    }, 20000);
+    await page.shot(shots && path.join(shots, 'web-3c-videoanruf.png'));
+    check('Videoanruf im Browser: Bild ans Handy und als Echo dekodiert', video.decoded > 5, JSON.stringify(video));
+    await page.eval('hangUp()');
+    await waitFor('Videoanruf beendet', () => page.eval(`!CALL.call || CALL.call.phase === 'ended'`), 10000);
+
     // Benachrichtigung: neue ungelesene Nachricht in einem anderen Chat.
     const lucas = chats.find((c) => c.id === 'aa11');
     conn.send({ t: 'event', e: 'chats', chats: chats.map((c) => (c.id === 'aa11' ? { ...c, unread: 1, lastText: 'Bist du da?' } : c)) });
@@ -314,11 +187,11 @@ async function main() {
 
     // Bild herunterladen: „Speichern unter …“ am Bild.
     await page.eval(`saveMessageFile(S.msgs.find((m) => m.id === 'img1'))`);
-    const imgFile = await waitFor('Bild im Download-Ordner', () => fs.readdirSync(downloads).find((f) => /^MeshUp_.*\.jpg$/.test(f) && electronOut.join('').includes(`DOWNLOAD completed ${f}`)), 10000);
+    const imgFile = await waitFor('Bild im Download-Ordner', () => fs.readdirSync(downloads).find((f) => /^MeshUp_.*\.jpg$/.test(f) && electron.output().includes(`DOWNLOAD completed ${f}`)), 10000);
     check('Bild herunterladen (Blob, Download)', fs.readFileSync(path.join(downloads, imgFile)).equals(image), `${imgFile}, ${image.length} Byte`);
     // Datei in Stücken (2 MiB) vom Handy und speichern.
     await page.eval(`saveMessageFile(S.msgs.find((m) => m.id === 'f1'))`);
-    await waitFor('Datei im Download-Ordner', () => electronOut.join('').includes('DOWNLOAD completed Bericht.pdf'), 20000);
+    await waitFor('Datei im Download-Ordner', () => electron.output().includes('DOWNLOAD completed Bericht.pdf'), 20000);
     check('Datei in Stücken herunterladen', fs.readFileSync(path.join(downloads, 'Bericht.pdf')).equals(fileBytes), `${fileBytes.length} Byte, ${files.log.filter((l) => l.t === 'fileChunk').length} Stücke`);
 
     // Entwurf bleibt über das Neuladen (localStorage).
@@ -352,8 +225,8 @@ async function main() {
     await waitFor('Wieder verbunden nach Weckruf', () => page.eval(`S.app.connected`), 15000);
 
     // Zweiter Tab: zeigt den Hinweis, „Hier verwenden“ übernimmt; der erste zeigt dann den Hinweis.
-    electron.stdin.write('open\n');
-    second = await Page.open(debugPort, [page.id]);
+    electron.open();
+    second = await Page.open(debugPort, { exclude: [page.id] });
     const cover = await waitFor('Hinweis im zweiten Tab', () => second.eval(`document.querySelector('.web-cover h2')?.textContent`), 15000);
     check('Zweiter Tab: „in anderem Tab geöffnet“', /anderen Tab|another tab/.test(cover), cover);
     await second.shot(shots && path.join(shots, 'web-5-zweiter-tab.png'));
@@ -389,8 +262,7 @@ async function main() {
     second?.close();
     conn?.close();
     phone?.close();
-    electron.stdin.write('quit\n');
-    setTimeout(() => electron.kill(), 3000).unref();
+    electron.quit();
     server.close();
     relay.close();
   }

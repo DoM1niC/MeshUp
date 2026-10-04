@@ -242,7 +242,7 @@
     <string name="settings_linked_unreachable">Computer not reachable</string>
     <string name="settings_linked_scan_title">Scan QR code</string>
     <string name="settings_linked_invalid_code">This isn\'t a MeshUp Desktop code</string>
-    <string name="settings_linked_scan_hint">Scan the QR code in MeshUp Desktop on your computer.</string>
+    <string name="settings_linked_scan_hint">Scan the QR code in MeshUp Desktop on your computer or in MeshUp in the browser.</string>
     <string name="settings_linked_none">No devices linked yet</string>
     <!-- %1$d = Anzahl Geräte (mindestens 1) -->
     <plurals name="settings_linked_count">
@@ -254,7 +254,7 @@
     <string name="settings_linked_add">Link a device</string>
     <string name="settings_linked_header">LINKED DEVICES</string>
     <string name="settings_linked_tap_hint">Tap a device to rename it or log out.</string>
-    <string name="settings_linked_security_info">Linked devices can read all your chats and write in your name. The connection is end-to-end encrypted (Noise) and runs directly over your Wi-Fi or VPN, without a server. You can rename or log out devices at any time.</string>
+    <string name="settings_linked_security_info">Linked devices can read all your chats and write in your name. The connection is end-to-end encrypted (Noise) and runs directly over your Wi-Fi or VPN – or, for MeshUp in the browser (meshup.3xd.eu/web), through a mesh node that only forwards encrypted data. You can rename or log out devices at any time.</string>
     <!-- %1$s = Name des Computers -->
     <string name="settings_linked_confirm_title">Link with “%1$s”?</string>
     <string name="settings_linked_confirm_text">The computer will then be able to read your chats and write in your name for as long as it is linked.</string>

@@ -19,6 +19,9 @@ const arg = (name) => {
 
 app.setPath('userData', path.resolve(arg('dir')));
 app.commandLine.appendSwitch('remote-debugging-port', String(arg('cdp-port')));
+// Anrufe: Mikrofon und Kamera simuliert Chromium (Testton und Testbild) – nie die echten Geräte.
+app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
 const windows = [];
 
 function open() {
@@ -38,8 +41,8 @@ app.whenReady().then(() => {
     item.setSavePath(path.join(path.resolve(arg('downloads')), item.getFilename()));
     item.once('done', (_ev, state) => console.log(`DOWNLOAD ${state} ${item.getFilename()}`));
   });
-  // Mikrofon, Kamera, Benachrichtigungen: nichts davon echt (die Benachrichtigungen ersetzt der Test in der Seite).
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  // Mikrofon und Kamera nur die simulierten (siehe oben); Benachrichtigungen ersetzt der Test in der Seite.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'media'));
   open();
   readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (line.trim() === 'open') open();

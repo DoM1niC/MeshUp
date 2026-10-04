@@ -242,7 +242,7 @@
     <string name="settings_linked_unreachable">Computer nicht erreichbar</string>
     <string name="settings_linked_scan_title">QR-Code scannen</string>
     <string name="settings_linked_invalid_code">Das ist kein Code von MeshUp Desktop</string>
-    <string name="settings_linked_scan_hint">Scanne den QR-Code in MeshUp Desktop auf deinem Computer.</string>
+    <string name="settings_linked_scan_hint">Scanne den QR-Code in MeshUp Desktop auf deinem Computer oder in MeshUp im Browser.</string>
     <string name="settings_linked_none">Noch kein Gerät verknüpft</string>
     <!-- %1$d = Anzahl Geräte (mindestens 1) -->
     <plurals name="settings_linked_count">
@@ -254,7 +254,7 @@
     <string name="settings_linked_add">Gerät hinzufügen</string>
     <string name="settings_linked_header">VERKNÜPFTE GERÄTE</string>
     <string name="settings_linked_tap_hint">Tippe auf ein Gerät, um es umzubenennen oder abzumelden.</string>
-    <string name="settings_linked_security_info">Verknüpfte Geräte können alle deine Chats lesen und in deinem Namen schreiben. Die Verbindung ist Ende-zu-Ende-verschlüsselt (Noise) und läuft direkt über dein WLAN oder VPN, ohne Server. Du kannst die Geräte jederzeit umbenennen oder abmelden.</string>
+    <string name="settings_linked_security_info">Verknüpfte Geräte können alle deine Chats lesen und in deinem Namen schreiben. Die Verbindung ist Ende-zu-Ende-verschlüsselt (Noise) und läuft direkt über dein WLAN oder VPN – oder, für MeshUp im Browser (meshup.3xd.eu/web), über einen Mesh-Node, der nur verschlüsselte Daten weiterreicht. Du kannst die Geräte jederzeit umbenennen oder abmelden.</string>
     <!-- %1$s = Name des Computers -->
     <string name="settings_linked_confirm_title">Mit „%1$s“ verknüpfen?</string>
     <string name="settings_linked_confirm_text">Der Computer kann dann deine Chats lesen und in deinem Namen schreiben, solange er verknüpft ist.</string>
