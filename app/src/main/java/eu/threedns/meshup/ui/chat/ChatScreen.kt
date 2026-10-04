@@ -415,7 +415,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val netSync by vm.netSync.collectAsStateWithLifecycle()
     val mediaProblems by vm.mediaProblems.collectAsStateWithLifecycle()
     val netCaps = remember(conversation?.capabilities) { eu.threedns.meshup.networks.NetCaps.parse(conversation?.capabilities) }
-    // Netz-Chat: Kann die Bridge Kontakte und Termine senden (Bridge-Link 1.2, rich.v1)? Name des Netzes für die Blasen.
+    // Netz-Chat: Kann die Bridge Kontakte und Termine senden (Bridge-Link 1.3, rich.v1)? Name des Netzes für die Blasen.
     val netCards by vm.netCards.collectAsStateWithLifecycle()
     val netLabel = conversation?.takeIf { isNetwork }?.let { container.networks.displayName(it.network) }
     val netGroup = isNetwork && conversation?.peerKey == null

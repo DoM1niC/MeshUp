@@ -334,7 +334,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val netSync: StateFlow<eu.threedns.meshup.networks.Networks.SyncView?> =
         combine(c.networks.sync, conversation) { sync, conv -> conv?.bridgeKey?.let { sync[it] }?.takeIf { it.active } }.state(null)
 
-    /** Netz-Chat: Die Bridge kann Kontakte und Termine senden (Bridge-Link 1.2, rich.v1). */
+    /** Netz-Chat: Die Bridge kann Kontakte und Termine senden (Bridge-Link 1.3, rich.v1). */
     val netCards: StateFlow<Boolean> = combine(conversation, c.db.net().observeBridges()) { conv, bridges ->
         val key = conv?.takeIf { it.type == ConversationType.NETWORK }?.bridgeKey ?: return@combine false
         bridges.firstOrNull { it.key == key }?.let { eu.threedns.meshup.networks.Networks.RICH in c.networks.featuresOf(it) } == true

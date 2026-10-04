@@ -7,7 +7,7 @@
  *  - Richtung Geräte: NetEvent.inner = ein vorhandener Payload (Message, Edit, Delete, Reaction, Vote, ChatTimer), dessen
  *    ID die Ereignis-ID ist; was sich nicht abbilden lässt, wird ein Systemhinweis (NetNotice).
  *  - Richtung Bridge: NetSend.inner (Message, Edit, Delete, Reaction, Vote, ChatTimer) → NetContent.
- *  - P7 (Bridge-Link 1.2, rich.v1): Standort mit Name, Adresse und Live-Kennung, Kontakte (vCard), Termine (iCalendar),
+ *  - P7 (Bridge-Link 1.3, rich.v1): Standort mit Name, Adresse und Live-Kennung, Kontakte (vCard), Termine (iCalendar),
  *    Umfragen und Stimmen in beide Richtungen. Stimmen tragen beim Netz die Options-IDs, in MeshUp den Index der Antwort.
  *  - Kompatibilitätsmodus (Übergang bis P3): ein Ereignis als Textzeile „[WA] Name: Text“ für Apps ohne Net*-Payloads.
  *

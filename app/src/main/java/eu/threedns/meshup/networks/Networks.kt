@@ -959,7 +959,7 @@ class Networks(
         return sendNet(bridge, chat, txn, Payload.Vote(m.id, choices, at = at))
     }
 
-    /** Kann die Bridge dieses Chats Kontakte und Termine senden (Bridge-Link 1.2, rich.v1)? */
+    /** Kann die Bridge dieses Chats Kontakte und Termine senden (Bridge-Link 1.3, rich.v1)? */
     suspend fun canSendCards(conv: ConversationEntity): Boolean = conv.bridgeKey?.let { net.bridge(it) }?.let { RICH in featuresOf(it) } == true
 
     /** Optionale Teile des Bridge-Links einer Bridge (aus NetHello). */

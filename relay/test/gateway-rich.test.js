@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * P7 (Bridge-Link 1.2, rich.v1): Standort mit Name, Adresse und Live-Kennung, Kontakte (vCard), Termine (iCalendar),
+ * P7 (Bridge-Link 1.3, rich.v1): Standort mit Name, Adresse und Live-Kennung, Kontakte (vCard), Termine (iCalendar),
  * Umfragen und Stimmen in beide Richtungen – Übersetzung NetContent ⇄ Payload und der Weg durch das Gateway mit
  * simulierter Bridge (fake-bridge.js) und simuliertem App-Gerät (sim-device.js).
  */
