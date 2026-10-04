@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+7899a748 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+ecae0ee1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10419,7 +10419,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+7899a748" : "dev";
+  var VERSION = true ? "0.1.0+ecae0ee1" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -12361,7 +12361,7 @@
  *      Standort, Umfragen und Karten in Netz-Chats: Umfragen erstellen (ohne Laufzeit) und abstimmen, location mit
  *      inNetwork (Beginn eines Live-Standorts, den nur die App des Netzes weiterführt), Name und Anschrift im Text
  *      Ohne neue Stufe: eigene Status, die im Netz selbst gepostet wurden (status.own), mit network/netLabel („In …
- *      gepostet“); „storyDelete“ antwortet dann mit netDeleted
+ *      gepostet“); „storyDelete“ antwortet dann mit netDeleted; bei zwei eigenen Logins des Netzes netAccount („· …2414“)
  *  13  Online-Status in Netz-Chats: status an Netz-Einzelchats und in chatInfo („online“, „zuletzt online …“), Anfrage
  *      „netWatch“ {chat, watching} – der Computer meldet, dass er (Fenster fokussiert) in einen Netz-Chat schaut
  *  14  Menü zum Chat in der Chatliste (chatmenu.js): „chatUnread“ {chat, unread} – als ungelesen bzw. gelesen markieren
@@ -21411,13 +21411,14 @@ function openStoryViewer(authorKey, storyId = null) {
           { class: 'sv-who' },
           h('b', {}, a.mine ? t('my_status') : a.name),
           // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“; eigene, die
-          // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“.
+          // im Netz selbst gepostet wurden (status.own, etwa am Handy in WhatsApp), mit „In … gepostet“ – bei zwei eigenen
+          // Logins des Netzes mit der Nummer (netAccount, „· …2414“).
           h(
             'span',
             {},
             chatTime(s.created),
             s.network && !a.mine ? netBadge(s) : null,
-            a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}` : null,
+            a.mine && s.network ? ` · ${t('posted_in_network', { name: s.netLabel || s.network })}${s.netAccount ? ` · ${s.netAccount}` : ''}` : null,
             a.mine && !s.network && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null,
           ),
         ),
