@@ -72,6 +72,12 @@ object FrameType {
     const val GAP = 0x27
     const val TYPING = 0x30
     const val PRESENCE = 0x31
+
+    /**
+     * Netze über eine Bridge: „tippt …“ in einem Netz-Chat ([eu.threedns.meshup.mesh.protocol.NetSignal], CBOR) – nur zwischen
+     * Bridge und den Geräten ihres Besitzers. Ältere Versionen ignorieren den Typ.
+     */
+    const val NET_SIGNAL = 0x32
     const val CALL_SIGNAL = 0x40
     const val CALL_AUDIO = 0x41
     const val CALL_VIDEO = 0x42

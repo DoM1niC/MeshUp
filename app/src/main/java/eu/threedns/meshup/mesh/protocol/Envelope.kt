@@ -108,14 +108,15 @@ object EnvelopeCrypto {
     fun verifyAck(envelopeAckHash: ByteArray, ackSecret: ByteArray): Boolean =
         ackSecret.size == 32 && Crypto.constantTimeEquals(ackHashOf(ackSecret), envelopeAckHash)
 
+    /** [ephemeral] nur für Testvektoren (GatewayVectorsTest) – sonst immer frisch. */
     fun seal(
         sender: KeyPair,
         recipientKey: ByteArray,
         payload: ByteArray,
         createdAt: Long,
         ttlMillis: Long,
+        ephemeral: KeyPair = KeyPair.generate(),
     ): SealedEnvelope {
-        val ephemeral = KeyPair.generate()
         // Das Quittungsgeheimnis kennen nur Absender und Empfänger. Der Empfänger
         // veröffentlicht es nach dem Öffnen; Weiterleitende prüfen es gegen ackHash
         // und dürfen den Umschlag dann verwerfen.

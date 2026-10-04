@@ -582,7 +582,299 @@ sealed class Payload {
         val items: List<PseudonymItem> = emptyList(),
         val devices: List<PseudonymDevice>? = null,
     ) : Payload()
+
+    // Netze über eine Bridge (Plan „MeshUp-Bridges“ §5.4) – WhatsApp und später Signal, Telegram, Discord. Die Bridge ist
+    // ein eigener Kontakt B des Kontos (meshup-bridge + Gateway im Mesh-Node-Code, siehe relay/README.md, „Gateway“), kein
+    // Gerät: Sie bekommt die Geräteliste wie jeder Kontakt und versiegelt je Gerät. Feldnamen wie im Bridge-Link der Bridge
+    // (docs/bridge-link.md), IDs unverändert von dort (Chat „!…:bridge.meshup.invalid“, Ereignis „$…“, Ghost „@netz_…“);
+    // die Ereignis-IDs sind zugleich die Nachrichten-IDs. Frei geformte Maps der Bridge (Fähigkeiten, Befehlsdaten) stehen
+    // als JSON-Text darin, damit spätere Felder nichts brechen.
+    //
+    // Ältere Versionen kennen die Typen nicht und verwerfen sie still (die Quittung kommt trotzdem). Das Gateway schickt
+    // sie nur Geräten, die [Hello.FEATURE_NETWORKS] nennen. Diese Version kennt Schema und Kodierung, zeigt aber noch nichts
+    // an (die Oberfläche kommt später, P3) – IncomingHandler überliest die Typen wie eine ältere Version.
+
+    /** Bridge → Geräte: wer die Bridge ist – nach der Kopplung, wenn sich etwas ändert, und für neue Geräte. */
+    @Serializable
+    @SerialName("net-hello")
+    data class NetHello(
+        /** Version von meshup-bridge; leer, solange das Gateway die Bridge noch nie erreicht hat. */
+        val version: String = "",
+        /** Quellcode der Bridge (AGPL §13). */
+        val sourceUrl: String = "",
+        /** Netzbibliotheken und ihre Versionen (Modul → Version). */
+        val upstream: Map<String, String> = emptyMap(),
+        val networks: List<NetNetwork> = emptyList(),
+        /** Version des Gateways. */
+        val gateway: String = "",
+        /** Das Gateway ist gerade mit der Bridge verbunden. */
+        val connected: Boolean = false,
+        /** Optionale Teile des Bridge-Links, die beide Seiten können (z. B. "media.v1"). */
+        val features: List<String> = emptyList(),
+    ) : Payload()
+
+    /** Bridge → Geräte: Zustand eines Logins ([state] etwa CONNECTED, TRANSIENT_DISCONNECT, BAD_CREDENTIALS, LOGGED_OUT). */
+    @Serializable
+    @SerialName("net-state")
+    data class NetState(
+        val login: String,
+        val network: String,
+        val state: String,
+        val error: String? = null,
+        val message: String? = null,
+        val remoteName: String? = null,
+        val phone: String? = null,
+        val at: Long = 0,
+    ) : Payload()
+
+    /**
+     * Bridge → Geräte: ein Schritt des Logins ([type]: user_input, cookies, display_and_wait, webauthn, complete, error,
+     * cancelled) – flüchtig, geht nur an verbundene Geräte. Die App rendert ihn generisch (Plan §5.6).
+     */
+    @Serializable
+    @SerialName("net-login")
+    data class NetLoginStep(
+        val process: String,
+        val type: String,
+        val network: String = "",
+        val flow: String = "",
+        val step: String? = null,
+        val instructions: String? = null,
+        val display: NetLoginDisplay? = null,
+        val fields: List<NetLoginField> = emptyList(),
+        /** WebAuthn-Optionen als JSON-Bytes. */
+        @ByteString val webauthn: ByteArray? = null,
+        /** Cookie-Login: Seite für die WebView. */
+        val url: String? = null,
+        /** Bei [type] complete: der neue Login. */
+        val loginId: String? = null,
+        val error: NetError? = null,
+    ) : Payload()
+
+    /** Gerät → Bridge: Login beginnen ([flow] aus [NetNetwork.loginFlows]; [override] = Login, der neu angemeldet wird). */
+    @Serializable
+    @SerialName("net-login-start")
+    data class NetLoginStart(val flow: String, val network: String? = null, val override: String? = null) : Payload()
+
+    /** Gerät → Bridge: Eingaben, Cookies bzw. WebAuthn-Antwort (JSON-Bytes) für den laufenden Schritt. */
+    @Serializable
+    @SerialName("net-login-submit")
+    data class NetLoginSubmit(
+        val process: String,
+        val input: Map<String, String> = emptyMap(),
+        val cookies: Map<String, String> = emptyMap(),
+        @ByteString val webauthn: ByteArray? = null,
+    ) : Payload()
+
+    @Serializable
+    @SerialName("net-login-cancel")
+    data class NetLoginCancel(val process: String) : Payload()
+
+    /** Gerät → Bridge: abmelden – entfernt das verknüpfte Gerät beim Netz. */
+    @Serializable
+    @SerialName("net-logout")
+    data class NetLogout(val login: String) : Payload()
+
+    /**
+     * Bridge → Geräte: vollständiger Stand eines Chats ([kind]: dm, group, status, channel, space). [caps] = Fähigkeiten des
+     * Chats (Auszug aus den RoomFeatures der Bridge) als JSON-Text, [disappearingMs] = Timer (0 = aus).
+     */
+    @Serializable
+    @SerialName("net-chat")
+    data class NetChat(
+        val chatId: String,
+        val network: String,
+        val kind: String,
+        val login: String? = null,
+        val remoteId: String? = null,
+        val name: String? = null,
+        val topic: String? = null,
+        val avatar: String? = null,
+        val dmWith: String? = null,
+        val members: List<NetMember> = emptyList(),
+        val parent: String? = null,
+        val caps: String? = null,
+        val disappearingMs: Long = 0,
+        val userLocal: NetUserLocal? = null,
+    ) : Payload()
+
+    /** Bridge → Geräte: Chat entfernt. */
+    @Serializable
+    @SerialName("net-chat-gone")
+    data class NetChatGone(val chatId: String, val reason: String? = null) : Payload()
+
+    /** Bridge → Geräte: ein Kontakt im Netz („Ghost“); [identifiers] etwa „tel:+49…“. */
+    @Serializable
+    @SerialName("net-ghost")
+    data class NetGhost(
+        val ghostId: String,
+        val network: String,
+        val name: String? = null,
+        val avatar: String? = null,
+        val identifiers: List<String> = emptyList(),
+        val isBot: Boolean = false,
+    ) : Payload()
+
+    /**
+     * Bridge → Geräte: ein Ereignis in einem Netz-Chat. [inner] = ein kodierter, schon vorhandener Payload ([Message],
+     * [Edit], [Delete], [Reaction], [ChatTimer] …; dessen ID = [eventId]), sonst [notice] (Anruf, nicht unterstützter
+     * Inhalt). [fromMe] = vom eigenen Konto (auf dem Handy im Netz oder von einem MeshUp-Gerät, dann mit [txn] = die ID der
+     * gesendeten Nachricht – erst dieses Echo heißt „gesendet“). [silent] = nicht benachrichtigen (stumme Chats, Status).
+     */
+    @Serializable
+    @SerialName("net-ev")
+    data class NetEvent(
+        val chatId: String,
+        val eventId: String,
+        val sender: String,
+        val at: Long,
+        val network: String = "",
+        val login: String? = null,
+        val fromMe: Boolean = false,
+        val txn: String? = null,
+        @ByteString val inner: ByteArray? = null,
+        val notice: NetNotice? = null,
+        val silent: Boolean = false,
+    ) : Payload()
+
+    /** Bridge → Geräte: [reader] hat bis [upTo] gelesen bzw. es wurde zugestellt ([delivered]). */
+    @Serializable
+    @SerialName("net-rr")
+    data class NetReceipt(
+        val chatId: String,
+        val reader: String,
+        val upTo: String,
+        val at: Long = 0,
+        val delivered: Boolean = false,
+    ) : Payload()
+
+    /** Bridge → Geräte: Ergebnis einer Sendung ([txn] aus [NetSend]); [deliveredTo] = beim Netz zugestellt an. */
+    @Serializable
+    @SerialName("net-ack")
+    data class NetAck(
+        val chatId: String,
+        val ok: Boolean,
+        val txn: String? = null,
+        val eventId: String? = null,
+        val error: NetError? = null,
+        val deliveredTo: List<String> = emptyList(),
+    ) : Payload()
+
+    /** Bridge → Geräte: ein Stück Verlauf eines Chats. */
+    @Serializable
+    @SerialName("net-bf")
+    data class NetBackfill(
+        val chatId: String,
+        val events: List<NetEvent> = emptyList(),
+        val forward: Boolean = false,
+        val more: Boolean = false,
+    ) : Payload()
+
+    /**
+     * Gerät → Bridge: senden. [txn] = ID der Nachricht in MeshUp (Idempotenzschlüssel), [inner] = kodierter Payload
+     * ([Message], [Edit], [Delete], [Reaction], [Vote] …). Das Ergebnis kommt als [NetAck] und als Echo [NetEvent].
+     */
+    @Serializable
+    @SerialName("net-send")
+    data class NetSend(
+        val chatId: String,
+        val txn: String,
+        @ByteString val inner: ByteArray,
+        val login: String? = null,
+    ) : Payload()
+
+    /** Gerät → Bridge: gelesen bis [eventId]; das Gateway spiegelt es als [NetReceipt] an die anderen Geräte. */
+    @Serializable
+    @SerialName("net-read")
+    data class NetRead(val chatId: String, val eventId: String, val at: Long = 0) : Payload()
+
+    /**
+     * Gerät → Bridge: Verwaltungsbefehl ([cmd] etwa contacts, resolve_identifier, create_dm, create_group, leave), [args]
+     * als JSON-Text. Antwort [NetResult] mit derselben [id].
+     */
+    @Serializable
+    @SerialName("net-cmd")
+    data class NetCommand(val id: String, val cmd: String, val args: String? = null) : Payload()
+
+    /** Bridge → Gerät: Antwort auf [NetCommand] bzw. [NetPair] ([id] "net-pair"); [data] als JSON-Text. */
+    @Serializable
+    @SerialName("net-result")
+    data class NetResult(val id: String, val ok: Boolean, val error: NetError? = null, val data: String? = null) : Payload()
+
+    /**
+     * Gerät → Bridge: Kopplung mit dem Einmalgeheimnis aus dem Kopplungslink (meshup://bridge?…&s=…). Der erste gültige
+     * Kontakt bindet das Konto als Besitzer; danach nimmt die Bridge nur noch von dessen Geräten etwas an.
+     */
+    @Serializable
+    @SerialName("net-pair")
+    data class NetPair(@ByteString val secret: ByteArray, val name: String = "") : Payload()
+
+    /** Gerät → Bridge: Kopplung aufheben. */
+    @Serializable
+    @SerialName("net-unpair")
+    data class NetUnpair(val at: Long) : Payload()
 }
+
+/** Ein Netz der Bridge ([Payload.NetHello]); [caps] als JSON-Text. */
+@Serializable
+data class NetNetwork(
+    val id: String,
+    val displayName: String,
+    val loginFlows: List<NetLoginFlow> = emptyList(),
+    val caps: String? = null,
+)
+
+@Serializable
+data class NetLoginFlow(val id: String, val name: String, val description: String = "")
+
+/** Fehler der Bridge ([code] siehe docs/bridge-link.md §7 der Bridge, z. B. not_logged_in, too_old, unsupported). */
+@Serializable
+data class NetError(val code: String, val message: String? = null, val retryable: Boolean = false)
+
+/** Was die App bei einem Login-Schritt anzeigt ([type] qr, code, emoji). */
+@Serializable
+data class NetLoginDisplay(val type: String, val data: String? = null, val expiresAt: Long = 0)
+
+@Serializable
+data class NetLoginField(
+    val id: String,
+    val type: String,
+    val name: String,
+    val description: String? = null,
+    val pattern: String? = null,
+    val options: List<String> = emptyList(),
+)
+
+/** Mitglied eines Netz-Chats ([membership] join, invite, leave …; [role] admin, member). */
+@Serializable
+data class NetMember(val id: String, val name: String? = null, val membership: String = "join", val role: String? = null)
+
+/** Nutzerbezogener Stand eines Netz-Chats; [mutedUntil] -1 = für immer. */
+@Serializable
+data class NetUserLocal(
+    val pinned: Boolean = false,
+    val archived: Boolean = false,
+    val mutedUntil: Long = 0,
+    val markedUnread: Boolean = false,
+    val readUpTo: String? = null,
+)
+
+/** Systemhinweis in einem Netz-Chat ([kind] call, system, unsupported …). */
+@Serializable
+data class NetNotice(val kind: String, val text: String)
+
+/**
+ * „tippt …“ bzw. „nimmt auf …“ in einem Netz-Chat – Frame NET_SIGNAL (0x32), nur über direkte Verbindungen zwischen Bridge
+ * und Geräten. Die vorhandenen TYPING-Frames kennen keine Netz-Chats. Ältere Versionen ignorieren den Frame-Typ.
+ */
+@Serializable
+data class NetSignal(
+    val chatId: String,
+    val typing: Boolean,
+    val user: String? = null,
+    val recording: Boolean = false,
+    val timeoutMs: Long = 0,
+)
 
 /**
  * Logische Uhr eines Eintrags im Abgleich ([Payload.OwnGroup], [Payload.OwnBroadcast]): Name des Eintrags und Zeitpunkt
@@ -796,6 +1088,13 @@ data class Hello(
          * Ein Pseudonym bekommen nur eigene Geräte, deren Hello das nennt.
          */
         const val FEATURE_DEVICE_GROUPS = 16
+
+        /**
+         * Netze über eine Bridge (Plan „MeshUp-Bridges“, P3): versteht die Net*-Payloads ([Payload.NetEvent] …) und den Frame
+         * NET_SIGNAL. Nur dann schickt das Gateway sie; Geräte ohne das Merkmal bekommen höchstens Textnachrichten im
+         * Kompatibilitätsmodus. Diese Version nennt es noch nicht – erst die mit der Oberfläche.
+         */
+        const val FEATURE_NETWORKS = 32
 
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS

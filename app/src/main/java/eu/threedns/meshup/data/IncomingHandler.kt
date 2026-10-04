@@ -467,6 +467,11 @@ class IncomingHandler(
             is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnReceipts,
             is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
+            // Netze über eine Bridge: Schema steht, die Oberfläche kommt später (P3) – bis dahin wie eine ältere Version überlesen.
+            is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetLoginStart, is Payload.NetLoginSubmit,
+            is Payload.NetLoginCancel, is Payload.NetLogout, is Payload.NetChat, is Payload.NetChatGone, is Payload.NetGhost,
+            is Payload.NetEvent, is Payload.NetReceipt, is Payload.NetAck, is Payload.NetBackfill, is Payload.NetSend,
+            is Payload.NetRead, is Payload.NetCommand, is Payload.NetResult, is Payload.NetPair, is Payload.NetUnpair -> Unit
         }
         if (bridged) Log.d(TAG, "Vom Hauptgerät weitergereicht: ${content::class.simpleName} von ${senderKey.take(8)}")
     }

@@ -1,0 +1,516 @@
+package eu.threedns.meshup.mesh
+
+import eu.threedns.meshup.crypto.Crypto
+import eu.threedns.meshup.crypto.HandshakePattern
+import eu.threedns.meshup.crypto.HandshakeState
+import eu.threedns.meshup.crypto.KeyPair
+import eu.threedns.meshup.crypto.XEdDSA
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.devices.DeviceListRules
+import eu.threedns.meshup.mesh.link.FrameType
+import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.DeviceEntry
+import eu.threedns.meshup.mesh.protocol.DeviceKind
+import eu.threedns.meshup.mesh.protocol.DeviceListBody
+import eu.threedns.meshup.mesh.protocol.DeviceListCodec
+import eu.threedns.meshup.mesh.protocol.Envelope
+import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
+import eu.threedns.meshup.mesh.protocol.Hello
+import eu.threedns.meshup.mesh.protocol.LinkProfile
+import eu.threedns.meshup.mesh.protocol.LocationInfo
+import eu.threedns.meshup.mesh.protocol.NetError
+import eu.threedns.meshup.mesh.protocol.NetLoginDisplay
+import eu.threedns.meshup.mesh.protocol.NetLoginField
+import eu.threedns.meshup.mesh.protocol.NetLoginFlow
+import eu.threedns.meshup.mesh.protocol.NetMember
+import eu.threedns.meshup.mesh.protocol.NetNetwork
+import eu.threedns.meshup.mesh.protocol.NetNotice
+import eu.threedns.meshup.mesh.protocol.NetSignal
+import eu.threedns.meshup.mesh.protocol.NetUserLocal
+import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.mesh.protocol.PollInfo
+import eu.threedns.meshup.mesh.protocol.PresenceSignal
+import eu.threedns.meshup.mesh.protocol.SignedDeviceList
+import eu.threedns.meshup.mesh.protocol.TypingSignal
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+
+/**
+ * Testvektoren für das Bridge-Gateway (relay/src/gateway, Plan „MeshUp-Bridges“ P2): Das Gateway spricht das
+ * MeshUp-Protokoll in JavaScript nach – Noise X, Umschläge mit Auffüllen und Quittung, CBOR wie kotlinx, Hello,
+ * Gerätelisten mit XEdDSA, SecureLink. Dieser Test erzeugt dafür feste Vektoren aus den Quellen der App (feste Schlüssel,
+ * feste Ephemerals, fester Zufall beim Signieren) und vergleicht sie mit relay/test/vectors/kotlin.json; die JS-Tests
+ * (relay/test/vectors.test.js) prüfen dieselbe Datei gegen ihren Nachbau.
+ *
+ * Ändert sich ein Format, schlägt dieser Test fehl. Neu erzeugen mit
+ *   MESHUP_WRITE_VECTORS=1 gradle.sh "$PWD" :app:testDebugUnitTest --tests '*GatewayVectorsTest*'
+ * und danach `cd relay && npm test`.
+ */
+class GatewayVectorsTest {
+
+    private val file = File("../relay/test/vectors/kotlin.json")
+
+    @Test
+    fun vectorsMatchTheCommittedFile() {
+        val text = pretty.encodeToString(JsonElement.serializer(), vectors()) + "\n"
+        if (System.getenv("MESHUP_WRITE_VECTORS") != null) {
+            file.parentFile.mkdirs()
+            file.writeText(text)
+            return
+        }
+        assertTrue("${file.path} fehlt – mit MESHUP_WRITE_VECTORS=1 erzeugen", file.exists())
+        assertEquals("Formate geändert – Vektoren neu erzeugen (siehe Klassenkommentar)", file.readText(), text)
+    }
+
+    @Test
+    fun deviceListVectorsAreJudgedLikeTheApp() {
+        // Die erwarteten Ergebnisse stammen aus DeviceListRules.check selbst – hier nur, dass die Fälle wirklich verschieden sind.
+        val lists = deviceLists()
+        assertTrue(lists.any { it.valid } && lists.count { !it.valid } >= 4)
+    }
+
+    // ---------------------------------------------------------------- Schlüssel
+
+    private fun key(name: String): KeyPair = KeyPair.fromPrivate(Crypto.sha256("MeshUp-vector/$name".toByteArray()))
+
+    private fun random64(name: String): ByteArray = Crypto.sha512("MeshUp-vector-random/$name".toByteArray())
+
+    private val account = key("account-a")
+    private val phone2 = key("device-d1")
+    private val desktop = key("device-d2")
+    private val revokedDevice = key("device-revoked")
+    private val bridge = key("bridge-b")
+    private val stranger = key("stranger")
+
+    private val t0 = 1_791_090_200_000L
+
+    private fun keysJson() = buildJsonObject {
+        for ((name, k) in listOf("a" to account, "d1" to phone2, "d2" to desktop, "r" to revokedDevice, "b" to bridge, "x" to stranger)) {
+            put(name, buildJsonObject {
+                put("private", k.privateKey.toHex())
+                put("public", k.publicKey.toHex())
+            })
+        }
+    }
+
+    // ---------------------------------------------------------------- Noise X und Umschläge
+
+    private fun noiseX(): JsonObject {
+        val e = key("noise-x-ephemeral")
+        val prologue = "MeshUp-vector-prologue".toByteArray()
+        val payload = "Noise_X von A an B".toByteArray()
+        val hs = HandshakeState(HandshakePattern.X, true, prologue, account, e, bridge.publicKey)
+        val message = hs.writeMessage(payload)
+        val resp = HandshakeState(HandshakePattern.X, false, prologue, bridge)
+        assertTrue(resp.readMessage(message).contentEquals(payload))
+        return buildJsonObject {
+            put("initiatorStatic", account.privateKey.toHex())
+            put("initiatorEphemeral", e.privateKey.toHex())
+            put("responderStatic", bridge.privateKey.toHex())
+            put("prologue", prologue.toHex())
+            put("payload", payload.toHex())
+            put("message", message.toHex())
+            put("handshakeHash", hs.handshakeHash.toHex())
+        }
+    }
+
+    private fun envelopes(): JsonArray = buildJsonArray {
+        val cases = listOf(
+            Triple("bridge-to-account", bridge to account, Codec.encodePayload(Payload.Message("m-1", t0, text = "[WA] Anna: Hallo"))),
+            Triple("account-to-bridge", account to bridge, Codec.encodePayload(Payload.Message("m-2", t0 + 1, text = "@Anna Hallo zurück"))),
+            Triple("empty-payload", phone2 to bridge, ByteArray(0)),
+            Triple("block-boundary", bridge to desktop, ByteArray(124) { it.toByte() }),
+        )
+        for ((name, pair, payload) in cases) {
+            val (sender, recipient) = pair
+            val e = key("envelope-ephemeral/$name")
+            val sealed = EnvelopeCrypto.seal(sender, recipient.publicKey, payload, t0, MeshEngine.ENVELOPE_TTL_MS, e)
+            val opened = EnvelopeCrypto.open(recipient, Envelope.decode(sealed.envelope.encode()))
+            assertTrue(opened.payload.contentEquals(payload))
+            add(buildJsonObject {
+                put("name", name)
+                put("sender", sender.privateKey.toHex())
+                put("recipient", recipient.privateKey.toHex())
+                put("ephemeral", e.privateKey.toHex())
+                put("createdAt", t0)
+                put("ttl", MeshEngine.ENVELOPE_TTL_MS)
+                put("payload", payload.toHex())
+                put("envelope", sealed.envelope.encode().toHex())
+                put("id", sealed.envelope.id.toHex())
+                put("tag", sealed.envelope.tag.toHex())
+                put("ackSecret", sealed.ackSecret.toHex())
+                put("sealedSize", EnvelopeCrypto.sealedSize(payload.size))
+            })
+        }
+    }
+
+    // ---------------------------------------------------------------- Payloads (CBOR wie kotlinx)
+
+    /** JSON-Fassung zum Vergleich der Felder: ByteArray als Zahlenliste (Bytes mit Vorzeichen), Standardwerte fehlen. */
+    private val json = Json {
+        encodeDefaults = false
+        classDiscriminator = "#type"
+    }
+    private val pretty = Json { prettyPrint = true }
+
+    private fun <T> entry(name: String, serializer: KSerializer<T>, value: T, bytes: ByteArray) = buildJsonObject {
+        put("name", name)
+        put("hex", bytes.toHex())
+        put("json", json.encodeToJsonElement(serializer, value))
+    }
+
+    private fun payload(name: String, p: Payload) = entry(name, Payload.serializer(), p, Codec.encodePayload(p))
+
+    private val text = Payload.Message("$" + "evt1:bridge.meshup.invalid", t0, text = "Hallo 👋 – Grüße")
+
+    private fun payloads(): JsonArray = buildJsonArray {
+        val list = signedList()
+        add(payload("msg-text", text))
+        add(
+            payload(
+                "msg-full",
+                Payload.Message(
+                    id = "m-full",
+                    sentAt = t0 + 5,
+                    text = "Wohin?",
+                    replyTo = "m-0",
+                    forwarded = true,
+                    location = LocationInfo(52.5200066, 13.404954, accuracy = 4.5f),
+                    expiresInMs = 86_400_000,
+                    poll = PollInfo(listOf("Ja", "Nein", "Vielleicht"), multiple = false),
+                    image = byteArrayOf(0, 1, 23, 24, 127, -128, -1, 100),
+                    imageWidth = 2,
+                    imageHeight = 4,
+                    waveform = byteArrayOf(0, 64, -1),
+                    audioDurationMs = 3006,
+                ),
+            ),
+        )
+        add(payload("msg-group", Payload.Message("m-g", t0, groupId = "6f1c3c1e-0000-4000-8000-000000000001", text = "In der Gruppe")))
+        add(payload("read", Payload.ReadReceipt(listOf("m-1", "m-2"), t0 + 9)))
+        add(payload("profile", Payload.Profile(name = "Anna", version = 3, intro = true, pushEndpoint = "https://push.example.org/upAbC?up=1")))
+        add(payload("profile-bridge", Payload.Profile(name = "WhatsApp-Bridge", about = "Gateway", version = 1)))
+        add(payload("delete", Payload.Delete(listOf("m-1"))))
+        add(payload("edit", Payload.Edit("m-1", "Hallo (bearbeitet)", t0 + 60_000)))
+        add(payload("react", Payload.Reaction("m-1", "👍", at = t0 + 1)))
+        add(payload("react-removed", Payload.Reaction("m-1", "", at = t0 + 2)))
+        add(payload("vote", Payload.Vote("m-full", listOf(0, 2), at = t0 + 3)))
+        add(payload("timer", Payload.ChatTimer(disappearingMs = 604_800_000, at = t0)))
+        add(payload("devices", Payload.DeviceList.of(list)))
+        add(payload("md", Payload.MultiDevice(2, Codec.encodePayload(text), Hello.FEATURES)))
+        add(
+            payload(
+                "mdd",
+                Payload.FromDevice(
+                    listVersion = 0,
+                    inner = Codec.encodePayload(Payload.Message("m-d1", t0, text = "Vom Zweitgerät")),
+                    senderVersion = 2,
+                    listBody = list.body,
+                    listSig = list.sig,
+                    push = "https://push.example.org/upD1?up=1",
+                    features = Hello.FEATURES,
+                ),
+            ),
+        )
+        add(payload("mdd-short", Payload.FromDevice(listVersion = 2, inner = Codec.encodePayload(Payload.ReadReceipt(listOf("x"), t0)), senderVersion = 2)))
+        // Netze über eine Bridge
+        add(
+            payload(
+                "net-hello",
+                Payload.NetHello(
+                    version = "0.1.0",
+                    sourceUrl = "https://git.3dns.eu/dominic/meshup-bridge",
+                    upstream = mapOf("go.mau.fi/mautrix-whatsapp" to "v0.2609.0", "maunium.net/go/mautrix" to "v0.26.0"),
+                    networks = listOf(
+                        NetNetwork(
+                            "whatsapp",
+                            "WhatsApp",
+                            listOf(NetLoginFlow("phone", "Kopplungscode", "Mit Telefonnummer"), NetLoginFlow("qr", "QR-Code")),
+                            caps = """{"disappearing_messages":true}""",
+                        ),
+                    ),
+                    gateway = "0.1.0",
+                    connected = true,
+                    features = listOf("media.v1", "login.v1"),
+                ),
+            ),
+        )
+        add(payload("net-state", Payload.NetState("4935017672414", "whatsapp", "CONNECTED", remoteName = "+4935017672414", at = t0)))
+        add(
+            payload(
+                "net-login",
+                Payload.NetLoginStep(
+                    process = "p1",
+                    type = "display_and_wait",
+                    network = "whatsapp",
+                    flow = "phone",
+                    step = "fi.mau.whatsapp.login.phone_code",
+                    instructions = "Code in WhatsApp eingeben",
+                    display = NetLoginDisplay("code", "ABCD-EFGH", t0 + 180_000),
+                    fields = listOf(NetLoginField("phone_number", "phone_number", "Telefonnummer", pattern = "^\\+[0-9]+$")),
+                    webauthn = "{}".toByteArray(),
+                ),
+            ),
+        )
+        add(payload("net-login-start", Payload.NetLoginStart("phone", "whatsapp")))
+        add(payload("net-login-submit", Payload.NetLoginSubmit("p1", input = mapOf("phone_number" to "+4935017672414"))))
+        add(payload("net-login-cancel", Payload.NetLoginCancel("p1")))
+        add(payload("net-logout", Payload.NetLogout("4935017672414")))
+        add(
+            payload(
+                "net-chat",
+                Payload.NetChat(
+                    chatId = "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+                    network = "whatsapp",
+                    kind = "dm",
+                    login = "4935017672414",
+                    remoteId = "227100908883975@lid",
+                    name = "Dominic",
+                    dmWith = "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+                    members = listOf(NetMember("@whatsapp_lid-227100908883975:bridge.meshup.invalid", "Dominic"), NetMember("@a_00000000:bridge.meshup.invalid", role = "admin")),
+                    caps = """{"edit":1,"reaction_count":1}""",
+                    disappearingMs = 86_400_000,
+                    userLocal = NetUserLocal(pinned = true, mutedUntil = -1, readUpTo = "\$evt0:bridge.meshup.invalid"),
+                ),
+            ),
+        )
+        add(payload("net-chat-gone", Payload.NetChatGone("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", "deleted")))
+        add(payload("net-ghost", Payload.NetGhost("@whatsapp_lid-227100908883975:bridge.meshup.invalid", "whatsapp", "Dominic", identifiers = listOf("tel:+491701234567"))))
+        val event = Payload.NetEvent(
+            chatId = "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+            eventId = text.id,
+            sender = "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+            at = t0,
+            network = "whatsapp",
+            login = "4935017672414",
+            inner = Codec.encodePayload(text),
+        )
+        add(payload("net-ev", event))
+        add(payload("net-ev-echo", event.copy(eventId = "\$echo:bridge.meshup.invalid", sender = "@a_00000000:bridge.meshup.invalid", fromMe = true, txn = "m-2")))
+        add(payload("net-ev-notice", Payload.NetEvent("!c:bridge.meshup.invalid", "\$call:bridge.meshup.invalid", "@whatsapp_x:bridge.meshup.invalid", t0, notice = NetNotice("call", "Eingehender Anruf"), silent = true)))
+        add(payload("net-rr", Payload.NetReceipt("!c:bridge.meshup.invalid", "@whatsapp_x:bridge.meshup.invalid", "\$echo:bridge.meshup.invalid", t0 + 7)))
+        add(payload("net-ack", Payload.NetAck("!c:bridge.meshup.invalid", ok = true, txn = "m-2", eventId = "\$echo:bridge.meshup.invalid", deliveredTo = listOf("@whatsapp_x:bridge.meshup.invalid"))))
+        add(payload("net-ack-error", Payload.NetAck("!c:bridge.meshup.invalid", ok = false, txn = "m-3", error = NetError("too_old", "Bearbeiten nur 15 min", false))))
+        add(payload("net-bf", Payload.NetBackfill("!c:bridge.meshup.invalid", listOf(event, event.copy(eventId = "\$e2:bridge.meshup.invalid", silent = true)), more = true)))
+        add(payload("net-send", Payload.NetSend("!c:bridge.meshup.invalid", "m-2", Codec.encodePayload(Payload.Message("m-2", t0, text = "Antwort", replyTo = text.id)))))
+        add(payload("net-read", Payload.NetRead("!c:bridge.meshup.invalid", text.id, t0 + 8)))
+        add(payload("net-cmd", Payload.NetCommand("c1", "resolve_identifier", """{"identifier":"+491701234567"}""")))
+        add(payload("net-result", Payload.NetResult("c1", true, data = """{"chatId":"!c:bridge.meshup.invalid"}""")))
+        add(payload("net-result-error", Payload.NetResult("net-pair", false, NetError("not_allowed", "Kopplung abgelaufen"))))
+        add(payload("net-pair", Payload.NetPair(ByteArray(16) { (it * 17).toByte() }, "Pixel")))
+        add(payload("net-unpair", Payload.NetUnpair(t0)))
+    }
+
+    private fun hellos(): JsonArray = buildJsonArray {
+        fun hello(name: String, h: Hello) = add(entry(name, Hello.serializer(), h, Codec.cbor.encodeToByteArray(Hello.serializer(), h)))
+        hello("hello-app", Hello(name = "Anna", about = "Hier", devices = 2, features = Hello.FEATURES))
+        hello("hello-secondary", Hello(name = "Anna", avatarHash = ByteArray(32) { it.toByte() }, devices = 2, features = Hello.FEATURES, account = account.publicKey))
+        hello("hello-gateway", Hello(name = "WhatsApp-Bridge", about = "Gateway", relay = false, features = 7))
+        hello("hello-old", Hello(name = "Alt"))
+    }
+
+    private fun frames(): JsonArray = buildJsonArray {
+        val profile = LinkProfile("WhatsApp-Bridge", pushEndpoint = null)
+        add(entry("link-profile", LinkProfile.serializer(), profile, Codec.cbor.encodeToByteArray(LinkProfile.serializer(), profile)))
+        val profile2 = LinkProfile("Anna", "Hier", avatar = byteArrayOf(1, 2, -3), pushEndpoint = "https://push.example.org/upAbC?up=1")
+        add(entry("link-profile-full", LinkProfile.serializer(), profile2, Codec.cbor.encodeToByteArray(LinkProfile.serializer(), profile2)))
+        val signal = NetSignal("!c:bridge.meshup.invalid", typing = true, user = "@whatsapp_x:bridge.meshup.invalid", timeoutMs = 6000)
+        add(entry("net-signal", NetSignal.serializer(), signal, Codec.cbor.encodeToByteArray(NetSignal.serializer(), signal)))
+        val typing = TypingSignal(typing = true)
+        add(entry("typing", TypingSignal.serializer(), typing, Codec.cbor.encodeToByteArray(TypingSignal.serializer(), typing)))
+        val presence = PresenceSignal(true, 1234)
+        add(entry("presence", PresenceSignal.serializer(), presence, Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), presence)))
+    }
+
+    // ---------------------------------------------------------------- Gerätelisten und XEdDSA
+
+    private val listLabel = "MeshUp-devices/1".toByteArray()
+    private val proofLabel = "MeshUp-device/1".toByteArray()
+
+    private fun proof(device: KeyPair, of: KeyPair = account) = XEdDSA.sign(device.privateKey, proofLabel + of.publicKey, random64("proof/${device.publicKey.toHex()}"))
+
+    private fun sign(signer: KeyPair, body: DeviceListBody, name: String): SignedDeviceList {
+        val bytes = DeviceListCodec.encodeBody(body)
+        return SignedDeviceList(bytes, XEdDSA.sign(signer.privateKey, listLabel + bytes, random64("list/$name")))
+    }
+
+    private fun body(version: Long, devices: List<DeviceEntry>, revoked: List<ByteArray> = emptyList(), of: KeyPair = account) =
+        DeviceListBody(DeviceListCodec.FORMAT, of.publicKey, version, t0 - 3_600_000, devices, revoked)
+
+    private val self = DeviceEntry(account.publicKey, DeviceKind.PHONE, DeviceEntry.PRIMARY, t0 - 86_400_000)
+
+    private fun entryOf(device: KeyPair, kind: Int, proof: ByteArray? = proof(device)) = DeviceEntry(device.publicKey, kind, 0, t0 - 7_200_000, proof)
+
+    /** Die Liste, mit der die Mehrgeräte-Payloads oben arbeiten: A, ein zweites Handy, ein Computer; ein Gerät widerrufen. */
+    private fun signedList() = sign(account, body(2, listOf(self, entryOf(phone2, DeviceKind.PHONE), entryOf(desktop, DeviceKind.DESKTOP)), listOf(revokedDevice.publicKey)), "v2")
+
+    private class ListCase(val name: String, val signed: SignedDeviceList, val valid: Boolean, val json: JsonObject)
+
+    private fun deviceLists(): List<ListCase> {
+        val cases = listOf(
+            "single" to sign(account, body(1, listOf(self)), "v1"),
+            "three-devices" to signedList(),
+            "v3-revokes-d1" to sign(account, body(3, listOf(self, entryOf(desktop, DeviceKind.DESKTOP)), listOf(revokedDevice.publicKey, phone2.publicKey)), "v3"),
+            "bad-signature" to signedList().let { SignedDeviceList(it.body, it.sig.copyOf().also { s -> s[5] = (s[5].toInt() xor 1).toByte() }) },
+            "signed-by-other" to sign(stranger, body(2, listOf(self)), "other"),
+            "missing-proof" to sign(account, body(2, listOf(self, entryOf(phone2, DeviceKind.PHONE, proof = null))), "noproof"),
+            "proof-for-other-account" to sign(account, body(2, listOf(self, entryOf(phone2, DeviceKind.PHONE, proof(phone2, stranger)))), "foreignproof"),
+            "two-primaries" to sign(account, body(2, listOf(self, entryOf(phone2, DeviceKind.PHONE).copy(flags = DeviceEntry.PRIMARY))), "twoprimary"),
+            "revoked-and-listed" to sign(account, body(2, listOf(self, entryOf(phone2, DeviceKind.PHONE)), listOf(phone2.publicKey)), "revlisted"),
+        )
+        return cases.map { (name, signed) ->
+            val check = DeviceListRules.check(account.publicKey.toHex(), signed)
+            val valid = check is DeviceListRules.Check.Valid
+            ListCase(
+                name,
+                signed,
+                valid,
+                buildJsonObject {
+                    put("name", name)
+                    put("account", account.publicKey.toHex())
+                    put("encoded", DeviceListCodec.encode(signed).toHex())
+                    put("body", signed.body.toHex())
+                    put("sig", signed.sig.toHex())
+                    put("valid", valid)
+                    if (check is DeviceListRules.Check.Invalid) put("reason", check.reason)
+                    if (check is DeviceListRules.Check.Valid) {
+                        put("version", check.list.version)
+                        put("devices", buildJsonArray { check.list.devices.forEach { add(JsonPrimitive(it.key)) } })
+                        put("revoked", buildJsonArray { check.list.revoked.forEach { add(JsonPrimitive(it)) } })
+                        put("primary", check.list.devices.single { it.primary }.key)
+                    }
+                },
+            )
+        }
+    }
+
+    private fun xeddsa(): JsonArray = buildJsonArray {
+        val message = "MeshUp-devices/1 Beispiel".toByteArray()
+        for ((name, k) in listOf("account" to account, "device" to phone2, "bridge" to bridge)) {
+            val random = random64("xeddsa/$name")
+            val sig = XEdDSA.sign(k.privateKey, message, random)
+            assertTrue(XEdDSA.verify(k.publicKey, message, sig))
+            add(buildJsonObject {
+                put("name", name)
+                put("private", k.privateKey.toHex())
+                put("public", k.publicKey.toHex())
+                put("random", random.toHex())
+                put("message", message.toHex())
+                put("signature", sig.toHex())
+                put("valid", true)
+            })
+        }
+        val good = XEdDSA.sign(account.privateKey, message, random64("xeddsa/account"))
+        fun bad(name: String, public: ByteArray, msg: ByteArray, sig: ByteArray) = add(buildJsonObject {
+            put("name", name)
+            put("public", public.toHex())
+            put("message", msg.toHex())
+            put("signature", sig.toHex())
+            put("valid", XEdDSA.verify(public, msg, sig))
+        })
+        bad("wrong-message", account.publicKey, "anders".toByteArray(), good)
+        bad("wrong-key", phone2.publicKey, message, good)
+        bad("flipped-s", account.publicKey, message, good.copyOf().also { it[40] = (it[40].toInt() xor 4).toByte() })
+        bad("small-order-zero", ByteArray(32), message, good)
+        bad("small-order-one", ByteArray(32).also { it[0] = 1 }, message, good)
+        // u = p = 2^255 − 19: nicht kanonisch.
+        bad("non-canonical-u", ByteArray(32) { (if (it == 31) 0x7f else if (it == 0) 0xed else 0xff).toByte() }, message, good)
+    }
+
+    // ---------------------------------------------------------------- SecureLink
+
+    /** Wie SecureLink.handshake und SecureLink.send, mit festen Ephemerals: Bytes auf der Leitung, beide Richtungen. */
+    private fun secureLink(): JsonObject {
+        val prologue = "MeshUp-link/1".toByteArray()
+        val magic = byteArrayOf('M'.code.toByte(), 'S'.code.toByte(), 'H'.code.toByte(), 'U'.code.toByte(), 1)
+        val eI = key("link-ephemeral-initiator")
+        val eR = key("link-ephemeral-responder")
+        val helloI = Hello(name = "Anna", devices = 1, features = Hello.FEATURES)
+        val helloR = Hello(name = "WhatsApp-Bridge", relay = false, features = 7)
+        val init = HandshakeState(HandshakePattern.XX, true, prologue, account, eI)
+        val resp = HandshakeState(HandshakePattern.XX, false, prologue, bridge, eR)
+        val m1 = init.writeMessage(ByteArray(0))
+        resp.readMessage(m1)
+        val m2 = resp.writeMessage(Codec.cbor.encodeToByteArray(Hello.serializer(), helloR))
+        init.readMessage(m2)
+        val m3 = init.writeMessage(Codec.cbor.encodeToByteArray(Hello.serializer(), helloI))
+        resp.readMessage(m3)
+        val (iSend, _) = init.split()
+        val (rSend, _) = resp.split()
+        fun noise(m: ByteArray) = ByteBuffer.allocate(2 + m.size).putShort(m.size.toShort()).put(m).array()
+        fun frame(cipher: eu.threedns.meshup.crypto.CipherState, type: Int, body: ByteArray): ByteArray {
+            val out = ByteArrayOutputStream()
+            val f = byteArrayOf(type.toByte()) + body
+            var offset = 0
+            while (true) {
+                val n = minOf(CHUNK, f.size - offset)
+                val last = offset + n >= f.size
+                val plain = byteArrayOf(if (last) 1 else 0) + f.copyOfRange(offset, offset + n)
+                out.write(noise(cipher.encryptWithAd(ByteArray(0), plain)))
+                offset += n
+                if (last) break
+            }
+            return out.toByteArray()
+        }
+        val ping = frame(iSend, FrameType.PING, ByteArray(0))
+        val envelope = EnvelopeCrypto.seal(account, bridge.publicKey, Codec.encodePayload(text), t0, MeshEngine.ENVELOPE_TTL_MS, key("link-envelope")).envelope.encode()
+        val env = frame(iSend, FrameType.ENVELOPE, envelope)
+        val big = ByteArray(CHUNK + 1000) { (it % 251).toByte() }
+        val bigFrame = frame(rSend, FrameType.FILE_CHUNK, big)
+        val done = frame(rSend, FrameType.DONE, ByteArray(48) { it.toByte() })
+        return buildJsonObject {
+            put("initiatorStatic", account.privateKey.toHex())
+            put("responderStatic", bridge.privateKey.toHex())
+            put("initiatorEphemeral", eI.privateKey.toHex())
+            put("responderEphemeral", eR.privateKey.toHex())
+            put("helloInitiator", Codec.cbor.encodeToByteArray(Hello.serializer(), helloI).toHex())
+            put("helloResponder", Codec.cbor.encodeToByteArray(Hello.serializer(), helloR).toHex())
+            put("initiatorWire", (magic + noise(m1) + noise(m3)).toHex())
+            put("responderWire", noise(m2).toHex())
+            put("handshakeHash", init.handshakeHash.toHex())
+            put("framesInitiator", buildJsonArray {
+                add(buildJsonObject { put("type", FrameType.PING); put("body", ""); put("wire", ping.toHex()) })
+                add(buildJsonObject { put("type", FrameType.ENVELOPE); put("body", envelope.toHex()); put("wire", env.toHex()) })
+            })
+            put("framesResponder", buildJsonArray {
+                add(buildJsonObject {
+                    put("type", FrameType.FILE_CHUNK)
+                    put("bodyPattern", "i % 251, ${big.size} Byte")
+                    put("wireSha256", Crypto.sha256(bigFrame).toHex())
+                    put("wireSize", bigFrame.size)
+                })
+                add(buildJsonObject { put("type", FrameType.DONE); put("body", ByteArray(48) { it.toByte() }.toHex()); put("wire", done.toHex()) })
+            })
+        }
+    }
+
+    private fun vectors(): JsonObject = buildJsonObject {
+        put("comment", "Erzeugt von app/src/test/java/eu/threedns/meshup/mesh/GatewayVectorsTest.kt – nicht von Hand ändern.")
+        put("keys", keysJson())
+        put("noiseX", noiseX())
+        put("envelopes", envelopes())
+        put("payloads", payloads())
+        put("hellos", hellos())
+        put("frames", frames())
+        put("deviceLists", JsonArray(deviceLists().map { it.json }))
+        put("xeddsa", xeddsa())
+        put("secureLink", secureLink())
+    }
+
+    private companion object {
+        const val CHUNK = 60_000
+    }
+}
