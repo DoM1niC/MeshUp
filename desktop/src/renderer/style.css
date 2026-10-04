@@ -633,6 +633,21 @@ button {
   color: var(--accent);
 }
 
+/* Häkchen der eigenen letzten Nachricht – gelesen blau wie in der App. */
+.chat-row .preview .tick {
+  width: 18px;
+  height: 18px;
+  color: var(--tick);
+}
+
+.chat-row .preview .tick.read {
+  color: var(--tick-read);
+}
+
+.chat-row .preview .tick.failed {
+  color: var(--danger);
+}
+
 .chat-row .badge {
   min-width: 20px;
   height: 20px;
@@ -1052,6 +1067,15 @@ button {
 
 .meta.on-image .tick {
   color: #fff;
+}
+
+/* Auch auf Bild, Video und Album: gelesen blau (hell genug für die dunkle Unterlage), fehlgeschlagen rot. */
+.meta.on-image .tick.read {
+  color: #4da6ff;
+}
+
+.meta.on-image .tick.failed {
+  color: #ff6b81;
 }
 
 .quote {

@@ -15,7 +15,9 @@ contextBridge.exposeInMainWorld('meshup', {
   unlink: () => ipcRenderer.invoke('unlink'),
   refreshPairing: () => ipcRenderer.invoke('refresh-pairing'),
   wakePhone: () => ipcRenderer.invoke('wake-phone'),
+  // Benachrichtigung zu einer Nachricht (je Chat eine, ersetzt die vorige); schließen, wenn der Chat gelesen ist (ohne Chat: alle).
   notify: (n) => ipcRenderer.send('notify', n),
+  closeNotifications: (chat) => ipcRenderer.send('notify-close', chat ?? null),
   badge: (count) => ipcRenderer.send('badge', count),
   openExternal: (url) => ipcRenderer.send('open-external', url),
   onState: on('state'),

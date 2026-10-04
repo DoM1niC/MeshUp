@@ -226,6 +226,10 @@ class WebClient {
     this.calls = new WebCalls(this);
     this.callsSupported = callsSupported();
     this.icons = new Map();
+    /** Benachrichtigungen zu Nachrichten: Chat → stehende (je Chat eine), Chat → Kennung der noch ladenden. */
+    this.chatNotes = new Map();
+    this.chatNotesPending = new Map();
+    this.chatNotesSeq = 0;
     this.sosKnown = new Set();
     this.qrCache = { uri: null, svg: null };
     this.drafts = new DraftMap();
@@ -311,6 +315,9 @@ class WebClient {
       console.log(`Verbunden mit ${session.phoneName || 'Handy'} über ${this.relayLabel} (Stufe ${session.api ?? 'unbekannt'}${session.appVersion ? `, ${session.appVersion}` : ''})`);
       this.waker.reset();
       clearTimeout(this.wakeTimer);
+      // Neue Verbindung: Die Oberfläche erfährt es vor dem ersten Ereignis – die erste Chatliste ist der Rückstau
+      // (renderer/notifyrules.js).
+      this.emit('event', { e: 'session', since: this.linkState.since });
       session.on('event', (m) => {
         if (this.calls.onEvent(m)) return;
         this.onSos(m);
@@ -539,12 +546,18 @@ class WebClient {
     return icon || 'icon-192.png';
   }
 
-  /** Systembenachrichtigung (Notification API), wenn erlaubt; Klick holt die Seite nach vorn und öffnet den Chat. */
-  async showNotification({ title, body, avatarId = null, chat = null, silent = false, tag = null, urgent = false }) {
+  /**
+   * Systembenachrichtigung (Notification API), wenn erlaubt; Klick holt die Seite nach vorn und öffnet den Chat.
+   * wanted: nach dem Laden des Profilbilds noch einmal gefragt – false, und sie erscheint nicht (inzwischen gelesen).
+   */
+  async showNotification({ title, body, avatarId = null, chat = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null }) {
     if (typeof Notification !== 'function' || Notification.permission !== 'granted') return null;
     const icon = await this.iconFor(avatarId);
+    if (wanted && !wanted()) return null;
+    const name = tag || (chat ? `chat-${chat}` : undefined);
     try {
-      const note = new Notification(String(title || 'MeshUp'), { body: String(body || ''), icon, silent, tag: tag || (chat ? `chat-${chat}` : undefined), requireInteraction: urgent });
+      // renotify: Dieselbe Kennung ersetzt die vorige Benachrichtigung des Chats – und meldet sich trotzdem wieder.
+      const note = new Notification(String(title || 'MeshUp'), { body: String(body || ''), icon, silent, tag: name, renotify: !!(renotify && name), requireInteraction: urgent });
       note.onclick = () => {
         window.focus();
         note.close();
@@ -553,6 +566,37 @@ class WebClient {
       return note;
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * Benachrichtigung zu einer Nachricht wie am Computer (main/chatnotes.js): je Chat eine (Tag „chat-…“), die nächste
+   * ersetzt sie; dieselbe Nachricht (key) nicht zweimal. Wird der Chat gelesen, während das Profilbild noch lädt,
+   * erscheint sie nicht mehr.
+   */
+  async notifyChat({ title, body, avatarId = null, chat, key = null, silent = false }) {
+    if (key && this.chatNotes.get(chat)?.meshKey === key) return;
+    const ticket = ++this.chatNotesSeq;
+    this.chatNotesPending.set(chat, ticket);
+    const note = await this.showNotification({ title, body, avatarId, chat, silent, renotify: true, wanted: () => this.chatNotesPending.get(chat) === ticket });
+    if (this.chatNotesPending.get(chat) === ticket) this.chatNotesPending.delete(chat);
+    if (!note) return;
+    note.meshKey = key;
+    // Die vorige mit demselben Tag hat der Browser schon ersetzt.
+    this.chatNotes.set(chat, note);
+    note.onclose = () => {
+      if (this.chatNotes.get(chat) === note) this.chatNotes.delete(chat);
+    };
+  }
+
+  /** Chat gelesen (am Handy oder hier), stumm, abgemeldet: seine Benachrichtigung schließen; chat null = alle. */
+  closeChatNotes(chat = null) {
+    const chats = chat == null ? [...new Set([...this.chatNotes.keys(), ...this.chatNotesPending.keys()])] : [chat];
+    for (const id of chats) {
+      this.chatNotesPending.delete(id);
+      const note = this.chatNotes.get(id);
+      this.chatNotes.delete(id);
+      note?.close();
     }
   }
 
@@ -573,6 +617,7 @@ class WebClient {
   async logout() {
     const session = this.endpoint?.session;
     this.endpoint?.unlink({ notify: true });
+    this.closeChatNotes();
     if (session) await Promise.race([new Promise((resolve) => session.once('close', resolve)), sleep(2500)]);
     this.shutdown();
     this.local.clear();
@@ -619,9 +664,10 @@ class WebClient {
         return c.state();
       }),
       notify: (n) => {
-        if (!n) return;
-        c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, chat: n.chat ? String(n.chat) : null, silent: !!n.silent });
+        if (!n || !n.chat) return;
+        c.notifyChat({ title: n.title, body: n.body, avatarId: n.avatarId, chat: String(n.chat), key: n.key ? String(n.key) : null, silent: !!n.silent });
       },
+      closeNotifications: (chat) => c.closeChatNotes(chat == null ? null : String(chat)),
       badge: (count) => {
         const n = Math.max(0, Number(count) || 0);
         document.title = n ? `(${n}) MeshUp` : 'MeshUp';

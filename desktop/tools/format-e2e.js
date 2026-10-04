@@ -275,7 +275,8 @@ async function main() {
     check('Chatliste: Suche findet „bis gleich“ in „*Bis* _gleich_“', found === 1, String(found));
 
     // ------------------------------------------------------------ Benachrichtigungen (Chat nicht offen)
-    const notes = () => (fs.existsSync(notesFile) ? fs.readFileSync(notesFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+    // Nur die Benachrichtigungen – ohne Schließen ({t: 'close'}) und Zähler am Symbol ({t: 'badge'}).
+    const notes = () => (fs.existsSync(notesFile) ? fs.readFileSync(notesFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []).filter((n) => !n.t);
     chats = chats.map((c) =>
       c.id === 'fmt1'
         ? { ...c, unread: 1, lastText: '*Wichtig:* _bitte_ ~nicht~ `vergessen`\n- Brot\n- *Milch*', lastTime: Date.now() }

@@ -2,7 +2,8 @@
 /* global MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
-   musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed */
+   musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
+   MeshNotify */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -127,7 +128,12 @@ const S = {
   // Im Browser überstehen Entwürfe das Neuladen (src/web/api.js), am Computer bleiben sie im Speicher.
   drafts: api.drafts?.() ?? new Map(),
   focused: document.hasFocus(),
-  unreadSeen: null,
+  // Wann benachrichtigen, wann schließen, Zähler am Symbol (notifyrules.js).
+  notifier: new MeshNotify.ChatNotifier(),
+  // Zählt die Chatlisten vom Handy: Kam während „chats“ (loadAll) schon eine neuere, gilt die Antwort nicht mehr.
+  chatsSeq: 0,
+  // Beginn der aktuellen Verbindung (link.since) – ändert er sich, ist es eine neue Sitzung.
+  session: null,
   avatars: new Map(),
   media: new Map(),
   audio: null,
@@ -1859,6 +1865,9 @@ function mergeLatest(list) {
 async function openChat(id) {
   if (!id) return;
   closeFloating();
+  // Hier geöffnet: Die Benachrichtigung des Chats ist erledigt (das Handy meldet ihn gleich als gelesen).
+  S.notifier.opened(id);
+  api.closeNotifications?.(id);
   if (S.open !== id) {
     const input = document.getElementById('input');
     if (S.open && input && !S.editing) S.drafts.set(S.open, input.value);
@@ -2229,17 +2238,17 @@ async function send() {
 // ------------------------------------------------------------------ Daten vom Handy
 
 function onChats(chats) {
-  const before = S.unreadSeen;
-  S.unreadSeen = new Map(chats.map((c) => [c.id, c.unread]));
-  if (before) {
-    for (const c of chats) {
-      const prev = before.get(c.id) ?? 0;
-      const visible = S.open === c.id && S.focused;
-      // Ohne Markierungszeichen der Formatierung – Benachrichtigungen können nicht formatieren.
-      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: plainPreview(c.lastText, c.lastKind) || t('new_message'), chat: c.id, avatarId: c.avatarId || null });
-    }
+  // Nicht melden, was das Fenster gerade zeigt, während es vorn ist.
+  const visible = S.focused ? S.open : null;
+  const r = S.notifier.update(chats, { visible });
+  r.close.forEach((id) => api.closeNotifications?.(id));
+  for (const { chat: c, key, unread } of r.notify) {
+    // Ohne Markierungszeichen der Formatierung – Benachrichtigungen können nicht formatieren. Je Chat eine: Mit
+    // mehreren Ungelesenen steht ihre Zahl hinter dem Namen.
+    const title = unread > 1 ? `${c.title} (${unread > 99 ? '99+' : unread})` : c.title;
+    api.notify({ title, body: plainPreview(c.lastText, c.lastKind) || t('new_message'), chat: c.id, key, avatarId: c.avatarId || null });
   }
-  api.badge(chats.filter((c) => !c.muted).reduce((n, c) => n + c.unread, 0));
+  api.badge(r.badge);
   S.chats = chats;
   renderChatList();
   updateConversationHead();
@@ -2247,10 +2256,16 @@ function onChats(chats) {
 }
 
 async function loadAll() {
+  const seq = S.chatsSeq;
   try {
     const [profile, chats] = await Promise.all([api.rpc('profile'), api.rpc('chats')]);
     S.profile = profile;
-    onChats(chats.chats);
+    // Inzwischen kam eine Liste per Ereignis – sie ist mindestens so neu wie diese Antwort (sonst wüsste die
+    // Oberfläche kurz einen älteren Stand: schon Gelesenes als ungelesen, eine zweite Benachrichtigung).
+    if (S.chatsSeq === seq) {
+      S.chatsSeq++;
+      onChats(chats.chats);
+    }
     renderSidebar();
     if (S.open) openChat(S.open);
     else renderComposer();
@@ -2264,8 +2279,13 @@ function onEvent(m) {
   else if (m.e === 'stories') {
     S.stories = m.authors;
     if (S.sideMode === 'status') renderSidebar();
-  } else if (m.e === 'chats') onChats(m.chats);
-  else if (m.e === 'messages' && m.chat === S.open) {
+  } else if (m.e === 'chats') {
+    S.chatsSeq++;
+    onChats(m.chats);
+  } else if (m.e === 'session') {
+    // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
+    S.notifier.connected(m.since);
+  } else if (m.e === 'messages' && m.chat === S.open) {
     mergeLatest(m.messages);
     renderMessages();
     applyChatExtras(m);
@@ -2311,6 +2331,10 @@ function onState(st) {
   const wasPaired = S.app?.paired;
   const before = linkSignature(S.app);
   S.app = st;
+  // Neue Sitzung – auch eine, die die bisherige ersetzt (anderer Weg, das Handy hat neu verbunden): alles neu laden.
+  const session = st.connected ? st.link?.since || -1 : null;
+  const fresh = !!st.connected && (!wasConnected || session !== S.session);
+  S.session = session;
   refreshRelinkDialog();
   // Ohne Handy kein Anruf am Computer (das Handy schickt den Stand nach dem Verbinden neu).
   if (wasConnected && !st.connected) onCallDisconnected();
@@ -2319,7 +2343,11 @@ function onState(st) {
     S.chats = [];
     S.open = null;
     S.msgs = [];
-    S.unreadSeen = null;
+    S.session = null;
+    // Abgemeldet: keine Benachrichtigung und kein Zähler bleiben stehen.
+    S.notifier.reset();
+    api.closeNotifications?.(null);
+    api.badge(0);
     renderPairing();
     return;
   }
@@ -2332,7 +2360,10 @@ function onState(st) {
   // Neues Fenster während eines Anrufs: Stand aus dem Hauptprozess übernehmen.
   if (st.connected && st.call) onCallSnapshot(st.call);
   renderComposer();
-  if (st.connected && !wasConnected) loadAll();
+  if (fresh) {
+    if (st.link?.since) S.notifier.connected(st.link.since);
+    loadAll();
+  }
 }
 
 document.addEventListener('click', (e) => {

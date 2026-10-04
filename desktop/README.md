@@ -102,6 +102,17 @@ Was geht:
   verschwindet auch aus den Benachrichtigungen des Handys. Benachrichtigungen zu Nachrichten,
   Anrufen und Notrufen zeigen unter Windows und Linux das **Profilbild** des Absenders bzw. der
   Gruppe, rund ausgeschnitten (ohne Profilbild das Symbol von MeshUp)
+- **Benachrichtigungen wie bei WhatsApp Desktop** (`renderer/notifyrules.js`, `main/chatnotes.js`):
+  nur zu neuen, ungelesenen, fremden Nachrichten in nicht stummen Chats, nicht zum offenen Chat bei
+  Fenster vorn; je Nachricht höchstens einmal (gemerkt über die ID der letzten Nachricht, `lastId`,
+  auch über ein neues Verbinden hinweg); kein **Rückstau** – nach dem Verbinden nur, was höchstens eine
+  Minute vorher ankam. Je Chat **eine** Benachrichtigung, die nächste Nachricht ersetzt sie (Windows
+  und macOS über dieselbe Kennung, Linux schließt die alte). **Am Handy gelesen** (oder hier, stumm
+  geschaltet, Chat weg): Sie verschwindet – auch aus der Liste der Arbeitsfläche, deren Zahl Docks
+  wie Ubuntu Dock und Dash to Dock zeigen. **Zähler am Symbol** = ungelesene Nachrichten in nicht
+  stummen Chats, wie in der App: macOS im Dock, Linux über die LauncherEntry-Schnittstelle (passend zu
+  `meshup.desktop`), bei 0 weg. Getrennt vom Handy bleibt der letzte Stand stehen (wie die Chatliste);
+  abgemeldet bzw. beendet verschwinden Zähler und Benachrichtigungen
 - **Notrufe:** Empfängt das Handy einen Notruf (von einem Kontakt oder aus der Nähe), zeigt MeshUp
   ihn sofort – Hinweisfenster mit Name, Text, Herkunft und Standort (OpenStreetMap im Browser),
   „Gesehen“ und „Ich komme“ antworten über das Handy; dazu Systembenachrichtigung und Blinken, auch
@@ -384,7 +395,9 @@ und denselben Node nutzen (Standard `mesh-node1.3xd.eu:47480` = `wss://mesh-node
   gelesen. „Speichern unter …“ und „Öffnen“ werden Downloads des Browsers (Bilder, PDFs, Videos öffnet er im
   neuen Tab).
 - Benachrichtigungen über die Notification API – erst nach Erlaubnis; die Seite fragt dezent unten links
-  („Einschalten“/„Später“). Zähler im Tab-Titel und, als installierte App, am Symbol (Badging API).
+  („Einschalten“/„Später“). Dieselben Regeln wie am Computer: je Chat eine (Tag `chat-…`, meldet sich beim
+  Ersetzen wieder), am Handy gelesen verschwindet sie. Zähler im Tab-Titel und, als installierte App, am Symbol
+  (Badging API).
 - **Anrufe** laufen mit demselben Code wie am Computer (getUserMedia, AudioWorklet aus `callcodec.js` und
   `callworklet.js`, WebCodecs mit `MediaStreamTrackProcessor`), also in Chrome, Edge, Brave und anderen
   Chromium-Browsern – Sprach- und Videoanruf samt Bildschirm teilen (die Auswahl macht der Browser). Firefox
@@ -455,7 +468,7 @@ node tools/video-e2e.js --shots build-test/shots  # Videos im Chat Ende zu Ende 
 node tools/music-e2e.js --dir "$PWD/build-test/music" --shots build-test/shots  # Musik im Chat: Formate, Spulen, eine Tonquelle, Speichern (Ports 47556, 9414)
 node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # Umfragen: verwerfen?, Details live, Laufzeit, beenden (Ports 47545, 9403)
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # Live-Standort anfragen: teilen, auf dem Handy bestätigen, ablehnen, Ablauf, ältere App (Ports 47547, 9405)
-node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild (Ports 47525, 9383)
+node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild, kein Rückstau, je Nachricht eine, am Handy gelesen → geschlossen und Zähler 0, blaue Haken eigener Nachrichten (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
 node tools/msginfo-e2e.js --dir "$PWD/build-test/msginfo" --shots build-test/shots  # Nachrichteninfo: Grund und Zustellweg, Uhr an der Blase (Ports 47575, 9433)
@@ -539,8 +552,9 @@ Für Tests ohne sichtbares Fenster: `MESHUP_DATA_DIR` (eigener Datenordner),
 ausgeben), `MESHUP_OPEN_CHAT=<id>` (Chat nach dem Verbinden öffnen), `MESHUP_HIDDEN=1`
 (Fenster nie zeigen, gezeichnet wird offscreen – zum Steuern über `--remote-debugging-port`),
 `MESHUP_NO_TRAY=1` (kein Symbol im Infobereich), `MESHUP_NOTIFY_LOG=datei.jsonl` (Benachrichtigungen
-nicht zeigen, sondern als JSON-Zeilen in die Datei schreiben, das Profilbild als PNG daneben – ohne
-diese Variable zeigt ein unsichtbarer Lauf keine), `MESHUP_OPEN_LOG=datei.jsonl` (Dateien nicht mit
+nicht zeigen, sondern als JSON-Zeilen in die Datei schreiben, das Profilbild als PNG daneben, dazu
+`{t: 'close'}` beim Schließen und `{t: 'badge'}` für den Zähler am Symbol – ohne diese Variable zeigt
+ein unsichtbarer Lauf keine; den Zähler am Dock setzen Testläufe nie), `MESHUP_OPEN_LOG=datei.jsonl` (Dateien nicht mit
 der Standard-App öffnen, sondern ihren Pfad als JSON-Zeile schreiben), `MESHUP_SAVE_DIR=<Ordner>`
 („Speichern unter“ ohne Dialog in diesen Ordner), `MESHUP_FAKE_SCREEN=1` (Bildschirm teilen mit
 Testbild statt echtem Bildschirm, ohne Auswahl des Systems) sowie `MESHUP_NO_UPDATE=1` und

@@ -22,6 +22,7 @@ const { startDesktopEntry } = require('./desktopentry');
 const { CallBridge, ScreenPicker, isWayland } = require('./call');
 const { SosBridge } = require('./sos');
 const { NotificationIcons } = require('./notifyicon');
+const { ChatNotifications } = require('./chatnotes');
 const { PhoneWaker, validEndpoint } = require('./wake');
 const { TEXTS } = require('../shared/texts');
 const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
@@ -36,7 +37,8 @@ const ICON_SVG = path.join(__dirname, '..', 'web', 'icons', 'icon.svg');
 const SHOT = process.env.MESHUP_SCREENSHOT || null;
 // Für automatische Tests: Fenster nie zeigen (Steuerung über --remote-debugging-port).
 const HIDDEN = !!process.env.MESHUP_HIDDEN;
-// Für Tests: Benachrichtigungen nicht zeigen, sondern als JSON-Zeilen in diese Datei schreiben (Bild als PNG daneben).
+// Für Tests: Benachrichtigungen nicht zeigen, sondern als JSON-Zeilen in diese Datei schreiben (Bild als PNG daneben);
+// ebenso, wann eine geschlossen wird ({t: 'close'}) und der Zähler am Symbol ({t: 'badge'}).
 const NOTIFY_LOG = process.env.MESHUP_NOTIFY_LOG || null;
 // Für Tests: Dateien nicht mit der Standard-App öffnen, sondern ihren Pfad als JSON-Zeile in diese Datei schreiben –
 // und „Speichern unter“ ohne Dialog in diesen Ordner.
@@ -69,9 +71,11 @@ let screens = null;
 let sos = null;
 /** Runde Profilbilder für Benachrichtigungen (notifyicon.js). */
 let icons = null;
-/** Zuletzt gezeigte Benachrichtigungen – festhalten, sonst räumt der Garbage Collector sie samt Klick weg. */
-let notes = [];
+/** Benachrichtigungen zu Nachrichten, je Chat höchstens eine (chatnotes.js). */
+let chatNotes = null;
 let notesLogged = 0;
+/** Zuletzt gesetzter Zähler am Symbol (null = noch keiner). */
+let badgeShown = null;
 /**
  * Verbindung zum Handy für die Oberfläche: 'connected', 'sleeping' (Handy verstummt – schläft
  * vermutlich), 'lost' (Verbindung getrennt) oder 'waiting'. since = seit wann.
@@ -231,26 +235,62 @@ function showWindow() {
   win.focus();
 }
 
+/** Testläufe mit MESHUP_NOTIFY_LOG: eine JSON-Zeile anhängen. */
+function logNote(entry) {
+  fs.appendFileSync(NOTIFY_LOG, `${JSON.stringify(entry)}\n`);
+}
+
 /**
- * Systembenachrichtigung zu einer Nachricht. Unsichtbare Testläufe (MESHUP_HIDDEN) zeigen keine; mit
- * MESHUP_NOTIFY_LOG=<datei> schreiben sie stattdessen je eine JSON-Zeile, das Profilbild als PNG daneben.
+ * Systembenachrichtigung zu einer Nachricht (für chatnotes.js). Unsichtbare Testläufe (MESHUP_HIDDEN) zeigen keine; mit
+ * MESHUP_NOTIFY_LOG=<datei> schreiben sie stattdessen je eine JSON-Zeile, das Profilbild als PNG daneben, und beim
+ * Schließen {t: 'close', chat}.
  */
-function showNotification(options, chat, onClick) {
+function createNotification(options, chat) {
   if (NOTIFY_LOG) {
-    const entry = { title: options.title, body: options.body, chat, icon: 'app' };
-    if (options.icon && options.icon !== ICON && typeof options.icon.toPNG === 'function') {
-      const file = `${NOTIFY_LOG}.${++notesLogged}.png`;
-      fs.writeFileSync(file, options.icon.toPNG());
-      entry.icon = { file, ...options.icon.getSize() };
-    }
-    fs.appendFileSync(NOTIFY_LOG, `${JSON.stringify(entry)}\n`);
-    return;
+    const handlers = new Map();
+    let open = false;
+    return {
+      on: (event, fn) => handlers.set(event, fn),
+      show() {
+        const entry = { title: options.title, body: options.body, chat, icon: 'app' };
+        if (options.icon && options.icon !== ICON && typeof options.icon.toPNG === 'function') {
+          const file = `${NOTIFY_LOG}.${++notesLogged}.png`;
+          fs.writeFileSync(file, options.icon.toPNG());
+          entry.icon = { file, ...options.icon.getSize() };
+        }
+        logNote(entry);
+        open = true;
+      },
+      close() {
+        if (!open) return;
+        open = false;
+        logNote({ t: 'close', chat });
+        handlers.get('close')?.();
+      },
+    };
   }
-  if (HIDDEN || SHOT || !Notification.isSupported()) return;
-  const note = new Notification(options);
-  note.on('click', onClick);
-  note.show();
-  notes = [...notes.slice(-9), note];
+  if (HIDDEN || SHOT || !Notification.isSupported()) return { on() {}, show() {}, close() {} };
+  return new Notification(options);
+}
+
+/**
+ * Zähler am Symbol: Dock bzw. Starter (macOS; Linux über die LauncherEntry-Schnittstelle, die Ubuntu Dock,
+ * Dash to Dock und KDE auswerten – passend zu meshup.desktop, siehe desktopentry.js; 0 nimmt ihn weg) und Infobereich.
+ * Testläufe fassen das Dock des Nutzers nie an; mit MESHUP_NOTIFY_LOG landet der Zähler als {t: 'badge'} in der Datei.
+ */
+function setBadge(count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (n === badgeShown) return;
+  badgeShown = n;
+  tray?.setUnread(n);
+  tray?.applyOverlay(win);
+  if (NOTIFY_LOG) logNote({ t: 'badge', count: n });
+  if (HIDDEN || SHOT || NOTIFY_LOG) return;
+  try {
+    app.setBadgeCount(n);
+  } catch {
+    // Windows: kein Zähler am Symbol (dort das Overlay der Taskleiste)
+  }
 }
 
 function plural(text, count) {
@@ -298,6 +338,9 @@ function openExternal(url) {
 }
 
 function wireSession(session) {
+  // Neue Verbindung: Die Oberfläche erfährt es vor dem ersten Ereignis dieser Sitzung – deren erste Chatliste ist der
+  // Rückstau (renderer/notifyrules.js). Der Zustand (pushState) kommt erst etwas später.
+  win?.webContents.send('event', { e: 'session', since: link.since });
   session.on('event', (m) => {
     // Ton und Bild eines Anrufs gehen auf eigenem Weg in die Oberfläche (main/call.js).
     if (calls.onEvent(m)) return;
@@ -568,6 +611,7 @@ async function start() {
   server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion(), relay: RELAY });
   // Profilbilder in Benachrichtigungen: rund ausgeschnitten vom Handy, sonst das Symbol von MeshUp.
   icons = new NotificationIcons({ nativeImage, request: (avatarId) => server.session?.request('avatar', { avatarId }), fallback: ICON });
+  chatNotes = new ChatNotifications({ create: createNotification });
   const iconFor = (avatarId) => icons.get(avatarId);
   calls = new CallBridge({
     window: () => win,
@@ -666,21 +710,31 @@ async function start() {
   });
   ipcMain.on('open-external', (_e, url) => openExternal(String(url)));
   ipcMain.on('notify', async (_e, n) => {
-    if (!n) return;
+    if (!n || !n.chat) return;
+    const chat = String(n.chat);
+    const key = n.key ? String(n.key) : null;
+    const ticket = chatNotes.begin(chat, key);
+    if (ticket === null) return;
     // Mit dem Profilbild des Absenders bzw. der Gruppe (Windows und Linux), sonst dem Symbol von MeshUp.
     const icon = await icons.get(n.avatarId);
-    const chat = n.chat ? String(n.chat) : null;
-    showNotification({ title: String(n.title || 'MeshUp'), body: String(n.body || ''), icon, silent: !!n.silent }, chat, () => {
-      showWindow();
-      if (chat) win.webContents.send('open-chat', chat);
-    });
+    const options = { title: String(n.title || 'MeshUp'), body: String(n.body || ''), icon, silent: !!n.silent };
+    chatNotes.show(
+      chat,
+      ticket,
+      options,
+      () => {
+        showWindow();
+        win.webContents.send('open-chat', chat);
+      },
+      key,
+    );
   });
-  ipcMain.on('badge', (_e, count) => {
-    const n = Math.max(0, Number(count) || 0);
-    app.setBadgeCount(n);
-    tray?.setUnread(n);
-    tray?.applyOverlay(win);
+  // Gelesen (am Handy oder hier), stumm, abgemeldet: Benachrichtigung des Chats schließen; ohne Chat alle.
+  ipcMain.on('notify-close', (_e, chat) => {
+    if (chat == null) chatNotes.closeAll();
+    else chatNotes.close(String(chat));
   });
+  ipcMain.on('badge', (_e, count) => setBadge(count));
   wireFiles();
   wireScreenShare();
 
@@ -710,6 +764,8 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('before-quit', () => {
     quitting = true;
+    // Ohne MeshUp erfährt niemand mehr, was am Handy gelesen wird – keine Benachrichtigungen stehen lassen.
+    chatNotes?.closeAll();
     tray?.destroy();
     tray = null;
     server?.stop();

@@ -73,9 +73,10 @@ class Page {
       await page.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `(() => {
           window.__notes = [];
+          window.__closed = [];
           class FakeNotification {
-            constructor(title, options = {}) { this.title = title; this.options = options; window.__notes.push({ title, body: options.body, tag: options.tag, icon: options.icon }); }
-            close() {}
+            constructor(title, options = {}) { this.title = title; this.options = options; window.__notes.push({ title, body: options.body, tag: options.tag, icon: options.icon, renotify: options.renotify }); }
+            close() { window.__closed.push(this.options.tag || null); this.onclose?.(); }
             static requestPermission() { return Promise.resolve('granted'); }
           }
           FakeNotification.permission = 'granted';

@@ -212,9 +212,22 @@ async function main() {
 
     // Benachrichtigung: neue ungelesene Nachricht in einem anderen Chat.
     const lucas = chats.find((c) => c.id === 'aa11');
-    conn.send({ t: 'event', e: 'chats', chats: chats.map((c) => (c.id === 'aa11' ? { ...c, unread: 1, lastText: 'Bist du da?' } : c)) });
+    const fromLucas = { ...lucas, unread: 1, lastText: 'Bist du da?', lastOutgoing: false, lastTime: Date.now() };
+    const withLucas = (fields = {}) => chats.map((c) => (c.id === 'aa11' ? { ...fromLucas, ...fields } : c));
+    conn.send({ t: 'event', e: 'chats', chats: withLucas() });
     const note = await waitFor('Benachrichtigung', () => page.eval(`window.__notes.find((n) => n.body === 'Bist du da?')`));
     check('Benachrichtigung (Notification API)', note.title === lucas.title, JSON.stringify(note));
+    check('Je Chat eine: Tag des Chats, meldet sich beim Ersetzen wieder', note.tag === 'chat-aa11' && note.renotify === true, JSON.stringify(note));
+    // Dasselbe Ereignis noch einmal: keine zweite Benachrichtigung. Dann am Handy gelesen: Sie verschwindet, der Zähler
+    // im Tab-Titel zählt den Chat nicht mehr.
+    const unreadNow = chats.filter((c) => !c.muted).reduce((n, c) => n + c.unread, 0);
+    check('Zähler im Tab-Titel', (await page.eval('document.title')) === `(${unreadNow + 1}) MeshUp`, await page.eval('document.title'));
+    conn.send({ t: 'event', e: 'chats', chats: withLucas() });
+    await sleep(500);
+    check('Doppeltes Ereignis: keine zweite Benachrichtigung', (await page.eval(`window.__notes.filter((n) => n.body === 'Bist du da?').length`)) === 1);
+    conn.send({ t: 'event', e: 'chats', chats: withLucas({ unread: 0 }) });
+    await waitFor('Benachrichtigung geschlossen', () => page.eval(`window.__closed.includes('chat-aa11')`));
+    check('Am Handy gelesen: Benachrichtigung geschlossen, Zähler im Titel zurück', (await page.eval('document.title')) === (unreadNow ? `(${unreadNow}) MeshUp` : 'MeshUp'), await page.eval('document.title'));
 
     // Bild herunterladen: „Speichern unter …“ am Bild.
     await page.eval(`saveMessageFile(S.msgs.find((m) => m.id === 'img1'))`);

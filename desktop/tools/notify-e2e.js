@@ -3,14 +3,20 @@
 /**
  * Ende-zu-Ende-Test der Benachrichtigungen am Computer ohne echtes Handy. Startet MeshUp unsichtbar
  * mit MESHUP_NOTIFY_LOG (Benachrichtigungen landen als JSON-Zeilen in einer Datei statt auf dem
- * Bildschirm), koppelt ein simuliertes Handy (phone-sim.js) mit Chats mit und ohne Profilbild und
- * meldet neue Nachrichten. Geprüft wird: Titel und Text, das Profilbild des Absenders bzw. der
- * Gruppe – mittig quadratisch zugeschnitten, 128 × 128, rund mit durchsichtigen Ecken –, das Symbol
- * von MeshUp ohne Bild, stumme Chats ohne Benachrichtigung und dass ein Bild nur einmal geladen wird.
+ * Bildschirm, ebenso das Schließen {t: 'close'} und der Zähler am Symbol {t: 'badge'} – das Dock des
+ * Nutzers bleibt unberührt), koppelt ein simuliertes Handy (phone-sim.js) mit Chats mit und ohne
+ * Profilbild und meldet neue Nachrichten. Geprüft wird: Titel und Text, das Profilbild des Absenders
+ * bzw. der Gruppe – mittig quadratisch zugeschnitten, 128 × 128, rund mit durchsichtigen Ecken –, das
+ * Symbol von MeshUp ohne Bild, stumme Chats ohne Benachrichtigung, dass ein Bild nur einmal geladen
+ * wird und die Regeln aus renderer/notifyrules.js: kein Rückstau nach dem Verbinden (nur ganz frische
+ * Nachrichten), je Nachricht genau eine Benachrichtigung, je Chat eine (die nächste ersetzt sie),
+ * doppelte Ereignisse ohne zweite, am Handy gelesen schließt sie und setzt den Zähler zurück, keine
+ * zum offenen Chat bei Fenster vorn. Dazu der Lese-Stand eigener Nachrichten: Eine eigene Bildnachricht
+ * wird am Handy gelesen – der Haken auf dem Bild und in der Chatliste wird blau.
  *
  *   node tools/notify-e2e.js [--dir <Datenordner>] [--port 47525] [--debug-port 9383] [--keep] [--shots <Ordner>]
  *
- * --shots legt die runden Bilder als PNG ab.
+ * --shots legt die runden Bilder und ein Bildschirmfoto mit dem blauen Haken als PNG ab.
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -133,6 +139,7 @@ async function main() {
   const shots = arg('shots', null);
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const notesFile = path.join(dir, 'notes.jsonl');
+  fs.rmSync(notesFile, { force: true });
   const log = fs.createWriteStream(path.join(dir, 'electron.log'));
   const env = {
     ...process.env,
@@ -170,18 +177,28 @@ async function main() {
     const asked = [];
     const base = { lastKind: 0, lastOutgoing: false, lastStatus: 3, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false };
     const now = Date.now();
+    // Wie ein neueres Handy mit lastId (Kennung der letzten Nachricht). „Alt“ hat zwei ungelesene Nachrichten von vor
+    // 20 Minuten – Rückstau, zu dem es beim Verbinden keine Benachrichtigung geben darf.
     let chats = [
-      { ...base, id: 'aa11', title: 'Anna Berger', group: false, peerKey: 'a1'.repeat(32), avatarId: 'anna.jpg', lastText: 'Hallo!', lastTime: now - 60000, unread: 0 },
-      { ...base, id: 'g1', title: 'Gartenfreunde', group: true, avatarId: 'garten.jpg', lastText: 'Tom: Morgen?', lastTime: now - 50000, unread: 0 },
-      { ...base, id: 'bb22', title: 'Ben', group: false, peerKey: 'b2'.repeat(32), avatarId: null, lastText: 'Ok', lastTime: now - 40000, unread: 0 },
-      { ...base, id: 'cc33', title: 'Leise', group: false, peerKey: 'c3'.repeat(32), avatarId: 'anna.jpg', lastText: 'pst', lastTime: now - 30000, unread: 0, muted: true },
+      { ...base, id: 'aa11', title: 'Anna Berger', group: false, peerKey: 'a1'.repeat(32), avatarId: 'anna.jpg', lastText: 'Hallo!', lastTime: now - 60000, lastId: 'aa11-0', unread: 0 },
+      { ...base, id: 'g1', title: 'Gartenfreunde', group: true, avatarId: 'garten.jpg', lastText: 'Tom: Morgen?', lastTime: now - 50000, lastId: 'g1-0', unread: 0 },
+      { ...base, id: 'bb22', title: 'Ben', group: false, peerKey: 'b2'.repeat(32), avatarId: null, lastText: 'Ok', lastTime: now - 40000, lastId: 'bb22-0', unread: 0 },
+      { ...base, id: 'cc33', title: 'Leise', group: false, peerKey: 'c3'.repeat(32), avatarId: 'anna.jpg', lastText: 'pst', lastTime: now - 30000, lastId: 'cc33-0', unread: 0, muted: true },
+      { ...base, id: 'dd44', title: 'Alt', group: false, peerKey: 'd4'.repeat(32), avatarId: null, lastText: 'Von vorhin', lastTime: now - 20 * 60000, lastId: 'dd44-0', unread: 2 },
     ];
+    // Verlauf von Ben: eine eigene Bildnachricht ohne Bildunterschrift (Zeit und Haken liegen auf dem Bild).
+    const message = (fields) => ({ outgoing: false, sender: 'Ben', senderKey: 'b2'.repeat(32), kind: 0, text: null, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], ...fields });
+    let benMessages = [message({ id: 'bb22-0', text: 'Ok', time: now - 40000 }), message({ id: 'img1', outgoing: true, sender: 'Du', senderKey: '', kind: 1, time: now - 30000, status: 2, image: { w: 160, h: 100 } })];
     const handler = (req) => {
       switch (req.t) {
         case 'profile':
           return { name: 'Ich', about: '', key: 'ab'.repeat(32), shortId: 'abcd1234', avatarId: null };
         case 'chats':
           return { chats };
+        case 'open':
+          return { chat: req.chat, messages: req.chat === 'bb22' ? benMessages : [], pins: [], canPin: false, scheduled: [], exactAlarms: true };
+        case 'media':
+          return { data: anna.toString('base64'), mime: 'image/png' };
         case 'avatar': {
           asked.push(req.avatarId);
           const bytes = avatars[req.avatarId];
@@ -198,21 +215,37 @@ async function main() {
           throw new Error('Nur auf dem Handy');
       }
     };
-    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity: KeyPair.generate(), secret: link.secret, name: 'Simuliertes Handy', handler });
+    const identity = KeyPair.generate();
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: link.secret, name: 'Simuliertes Handy', handler });
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
     await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
-    await waitFor('Chatliste', () => page.eval('S.chats?.length === 4'));
+    await waitFor('Chatliste', () => page.eval('S.chats?.length === 5'));
+    // Wie die App schickt das Handy nach dem Verbinden die Liste auch von sich aus.
+    const send = () => phone.send({ t: 'event', e: 'chats', chats });
+    send();
+    await sleep(800);
+    const entries = () => (fs.existsSync(notesFile) ? fs.readFileSync(notesFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+    // Benachrichtigungen (ohne t), geschlossene und der zuletzt gesetzte Zähler am Symbol.
+    const notes = () => entries().filter((e) => !e.t);
+    const closes = () => entries().filter((e) => e.t === 'close');
+    const badge = () => entries().filter((e) => e.t === 'badge').pop()?.count ?? null;
+    check('Rückstau beim Verbinden: keine Benachrichtigung (zwei alte Ungelesene)', notes().length === 0, JSON.stringify(notes()));
+    check('Zähler am Symbol: Ungelesene ohne stumme Chats', badge() === 2, String(badge()));
+
     // Ab hier sind die Zähler bekannt; neue ungelesene Nachrichten melden.
-    const notes = () => (fs.existsSync(notesFile) ? fs.readFileSync(notesFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+    let seq = 0;
     const bump = (id, text) => {
-      chats = chats.map((c) => (c.id === id ? { ...c, unread: c.unread + 1, lastText: text, lastTime: Date.now() } : c));
+      chats = chats.map((c) => (c.id === id ? { ...c, unread: c.unread + 1, lastText: text, lastTime: Date.now(), lastId: `${id}-${++seq}` } : c));
+    };
+    const patch = (id, fields) => {
+      chats = chats.map((c) => (c.id === id ? { ...c, ...fields } : c));
     };
     bump('aa11', 'Kommst du heute?');
     bump('g1', 'Tom: Grillen um 18 Uhr');
     bump('bb22', 'Bin da');
     bump('cc33', 'stumm');
-    phone.send({ t: 'event', e: 'chats', chats });
+    send();
     await waitFor('drei Benachrichtigungen', () => notes().length >= 3);
     await sleep(500);
     const first = notes();
@@ -221,6 +254,7 @@ async function main() {
     check('Titel und Text wie in der Chatliste', byChat.aa11?.title === 'Anna Berger' && byChat.aa11?.body === 'Kommst du heute?' && byChat.g1?.title === 'Gartenfreunde', JSON.stringify(byChat.aa11));
     check('Mit Profilbild: Absender und Gruppe, 128 × 128', byChat.aa11?.icon?.width === 128 && byChat.aa11?.icon?.height === 128 && byChat.g1?.icon?.width === 128, JSON.stringify([byChat.aa11?.icon, byChat.g1?.icon]));
     check('Ohne Profilbild: Symbol von MeshUp', byChat.bb22?.icon === 'app', JSON.stringify(byChat.bb22?.icon));
+    check('Zähler zählt mit (stummer Chat nicht)', badge() === 5, String(badge()));
 
     // Die Bilder in der Oberfläche auswerten (Canvas): rund, mittig zugeschnitten.
     const inspect = (file) =>
@@ -249,14 +283,140 @@ async function main() {
     }
 
     // Zweite Nachricht von Anna: Bild aus dem Zwischenspeicher, keine neue Anfrage. (Die Oberfläche
-    // holt die Profilbilder für die Chatliste selbst – darum zählen nur die Anfragen ab hier.)
+    // holt die Profilbilder für die Chatliste selbst – darum zählen nur die Anfragen ab hier.) Je Chat eine
+    // Benachrichtigung: Die erste wird geschlossen, die neue trägt die Zahl der Ungelesenen im Titel.
     const askedBefore = asked.length;
     bump('aa11', 'Hallo?');
-    phone.send({ t: 'event', e: 'chats', chats });
+    send();
     await waitFor('vierte Benachrichtigung', () => notes().length >= 4);
     const fourth = notes()[3];
     check('Nächste Nachricht wieder mit Profilbild', fourth.chat === 'aa11' && fourth.icon?.width === 128, JSON.stringify(fourth));
     check('Profilbild beim zweiten Mal aus dem Zwischenspeicher', asked.length === askedBefore && asked.includes('anna.jpg') && asked.includes('garten.jpg'), JSON.stringify(asked));
+    const order = entries()
+      .filter((e) => e.chat === 'aa11')
+      .map((e) => e.t || 'show');
+    check('Je Chat eine: die vorige wird ersetzt (geschlossen), Zahl im Titel', order.join(',') === 'show,close,show' && fourth.title === 'Anna Berger (2)' && fourth.body === 'Hallo?', `${order.join(',')} · ${fourth.title}`);
+
+    // Doppeltes Ereignis: dieselbe Liste noch zweimal, dann eine mit höherer Zahl, aber derselben letzten Nachricht.
+    send();
+    send();
+    patch('aa11', { unread: 3 });
+    send();
+    await sleep(800);
+    check('Doppeltes Ereignis: keine zweite Benachrichtigung', notes().length === 4, notes().map((n) => n.chat).join(', '));
+
+    // Stummer Chat: auch weitere Nachrichten ohne Benachrichtigung.
+    bump('cc33', 'noch leiser');
+    send();
+    await sleep(600);
+    check('Stummer Chat: keine Benachrichtigung', !notes().some((n) => n.chat === 'cc33'), notes().map((n) => n.chat).join(', '));
+
+    // Am Handy gelesen: Benachrichtigung schließen, Zähler zurück.
+    patch('aa11', { unread: 0 });
+    send();
+    await waitFor('Anna geschlossen', () => closes().filter((c) => c.chat === 'aa11').length >= 2);
+    await sleep(300);
+    check('Am Handy gelesen: Benachrichtigung des Chats geschlossen, die anderen nicht', closes().filter((c) => c.chat === 'aa11').length === 2 && closes().length === 2, JSON.stringify(closes()));
+    check('Zähler ohne den gelesenen Chat', badge() === 4, String(badge()));
+    for (const id of ['g1', 'bb22', 'dd44']) patch(id, { unread: 0 });
+    send();
+    await waitFor('alle geschlossen', () => closes().length >= 4);
+    await sleep(300);
+    check('Alles am Handy gelesen: alle geschlossen, Zähler 0', closes().length === 4 && badge() === 0, `${closes().map((c) => c.chat).join(', ')} · Zähler ${badge()}`);
+    // Verspätete Liste mit dem alten Stand: die gelesene Nachricht nicht wieder melden.
+    patch('g1', { unread: 1 });
+    send();
+    patch('g1', { unread: 0 });
+    send();
+    await sleep(600);
+    check('Verspätete Liste: gelesene Nachricht nicht wieder gemeldet', notes().length === 4, notes().map((n) => n.chat).join(', '));
+
+    // Chat offen und Fenster vorn: keine Benachrichtigung (den Fokus stellt der Test nach – das Fenster ist unsichtbar).
+    await page.eval("S.focused = true; openChat('bb22'); true");
+    await waitFor('Ben offen', () => page.eval(`!!document.querySelector('.msg[data-id="img1"]')`));
+    bump('bb22', 'Siehst du das?');
+    send();
+    await sleep(800);
+    check('Offener Chat bei Fenster vorn: keine Benachrichtigung', notes().length === 4, notes().map((n) => n.chat).join(', '));
+    await page.eval('S.focused = false; true');
+    patch('bb22', { unread: 0 });
+    send();
+
+    // ------------------------------------------------------------ Lese-Stand eigener Nachrichten
+    const tick = () =>
+      page.eval(`(() => {
+        const t = document.querySelector('.msg[data-id="img1"] .meta.on-image .tick');
+        const row = [...document.querySelectorAll('.chat-row')].find((r) => r.textContent.includes('Ben'));
+        const lt = row?.querySelector('.preview .tick');
+        const info = (el) => (el ? { read: el.classList.contains('read'), color: getComputedStyle(el).color, w: el.getBoundingClientRect().width } : null);
+        return t ? { ...info(t), list: info(lt) } : null;
+      })()`);
+    const blue = (c) => {
+      const m = /rgba?\((\d+), (\d+), (\d+)/.exec(c || '');
+      return !!m && Number(m[3]) > 150 && Number(m[3]) > Number(m[1]) + 60;
+    };
+    const before = await tick();
+    check('Eigenes Bild zugestellt: Haken auf dem Bild noch nicht blau', before && !before.read && !blue(before.color), JSON.stringify(before));
+    // Ben sieht das Bild: Das Handy schickt den neuen Stand (Ereignis „messages“ des offenen Chats und die Chatliste).
+    benMessages = benMessages.map((m) => (m.id === 'img1' ? { ...m, status: 3 } : m));
+    phone.send({ t: 'event', e: 'messages', chat: 'bb22', messages: benMessages, pins: [], canPin: false, scheduled: [], exactAlarms: true });
+    patch('bb22', { lastOutgoing: true, lastStatus: 3, lastKind: 1, lastText: '📷 Foto', lastId: 'img1', lastTime: Date.now() });
+    send();
+    const after = await waitFor('Haken gelesen', async () => {
+      const r = await tick();
+      return r?.read && r.list?.read ? r : null;
+    });
+    check('Am Handy gelesen: Haken auf dem Bild blau', after.read && blue(after.color), JSON.stringify(after));
+    check('Chatliste: Haken der eigenen letzten Nachricht blau', after.list?.read && blue(after.list.color) && after.list.w <= 20, JSON.stringify(after.list));
+    if (shots) {
+      const shot = await page.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(shots, 'haken-gelesen.png'), Buffer.from(shot.data, 'base64'));
+    }
+    await page.eval('closeChat(); true');
+
+    // ------------------------------------------------------------ Neu verbinden: Rückstau
+    const shownBefore = notes().length;
+    phone.close();
+    await waitFor('getrennt', () => page.eval('S.app?.connected === false'), 15000);
+    // Inzwischen auf dem Handy: in „Alt“ eine Nachricht von vor 3 Minuten, ein neuer Chat mit einer von vor
+    // 10 Minuten – beides Rückstau, längst auf dem Handy gemeldet. Bei den Gartenfreunden eine von eben.
+    const reconnectAt = Date.now();
+    patch('dd44', { unread: 1, lastText: 'Noch da?', lastTime: reconnectAt - 3 * 60000, lastId: 'dd44-spaet' });
+    chats = [...chats, { ...base, id: 'ee55', title: 'Neu', group: false, peerKey: 'e5'.repeat(32), avatarId: null, lastText: 'Hallo von früher', lastTime: reconnectAt - 10 * 60000, lastId: 'ee55-1', unread: 1 }];
+    bump('g1', 'Tom: Bin gleich da');
+    phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret: null, name: 'Simuliertes Handy', handler });
+    await waitFor('wieder verbunden', () => page.eval('S.app?.connected === true'), 15000);
+    send();
+    await waitFor('Chatliste nach dem Verbinden', () => page.eval('S.chats?.length === 6'));
+    await sleep(1000);
+    const backlog = notes().slice(shownBefore);
+    check('Rückstau nach dem Wiederverbinden: nur die frische Nachricht', backlog.length === 1 && backlog[0].chat === 'g1', backlog.map((n) => n.chat).join(', '));
+    check('Zähler nach dem Wiederverbinden', badge() === 3, String(badge()));
+    // Danach wieder live: Die nächste Nachricht in „Alt“ wird gemeldet.
+    bump('dd44', 'Hallo?');
+    send();
+    await waitFor('Alt gemeldet', () => notes().length >= shownBefore + 2);
+    check('Nach dem Rückstau: neue Nachricht wieder gemeldet', notes().pop().chat === 'dd44', JSON.stringify(notes().pop()));
+
+    // ------------------------------------------------------------ Verbindung ersetzt
+    // Das Handy verbindet neu, bevor der Computer das Ende der alten Verbindung bemerkt (anderes Netz). Die neue
+    // Sitzung kennt den offenen Chat nicht – die Oberfläche lädt neu, sonst kämen dessen Haken nie mehr an.
+    await page.eval("openChat('bb22'); true");
+    await waitFor('Ben wieder offen', () => page.eval(`!!document.querySelector('.msg[data-id="img1"]')`));
+    const askedNew = [];
+    phone = await connectPhone({
+      address: `127.0.0.1:${port}`,
+      desktopKey: link.key,
+      identity,
+      secret: null,
+      name: 'Simuliertes Handy',
+      handler: (req) => {
+        askedNew.push(req.t);
+        return handler(req);
+      },
+    });
+    await waitFor('offener Chat über die neue Verbindung geladen', () => askedNew.includes('open') && askedNew.includes('chats'), 10000).catch(() => null);
+    check('Ersetzte Verbindung: Chatliste und offener Chat neu geladen', askedNew.includes('open') && askedNew.includes('chats'), askedNew.join(', '));
     check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
   } catch (e) {
     check('Ablauf ohne Ausnahme', false, e.message);
