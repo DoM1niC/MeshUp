@@ -150,8 +150,13 @@ class MediaFiles(private val context: Context) {
         error("Bild passt auch verkleinert nicht in eine Nachricht")
     }
 
-    /** Fertig bearbeitetes Status-Bild (Text, Zeichnungen schon eingebrannt) als JPEG, ohne Kameradaten. */
-    fun encodeStory(bitmap: Bitmap): EncodedImage {
+    /**
+     * Fertig bearbeitetes Status-Bild (Text, Zeichnungen schon eingebrannt) als JPEG, ohne Kameradaten. Durchsichtiges
+     * (PNG, WebP – auch vom Computer, DesktopApi „storyPost“) auf Weiß wie bei Chat-Fotos, sonst würde es schwarz; das
+     * JPEG ist zugleich das Vorschaubild des Status.
+     */
+    fun encodeStory(edited: Bitmap): EncodedImage {
+        val bitmap = edited.withWhiteBackground()
         var maxSide = 1600
         var current = bitmap.scaleDown(maxSide)
         var q = 85
@@ -170,6 +175,12 @@ class MediaFiles(private val context: Context) {
 
     /** Für den Zuschnitt-Editor: richtig gedreht, längste Seite höchstens 2048 px. */
     fun loadForCrop(uri: Uri): Bitmap? = OrientedImages.decode(context, uri, 2048)
+
+    /**
+     * Für den Status-Editor: wie [loadForCrop], Durchsichtiges schon auf Weiß – der Editor zeigt so, was gesendet wird
+     * (sonst schwarze Flächen hinter einer PNG, im fertigen Status dann weiß).
+     */
+    fun loadForStory(uri: Uri): Bitmap? = loadForCrop(uri)?.withWhiteBackground()
 
     /** Zugeschnittenes Profilbild (quadratisch) als JPEG. */
     fun encodeAvatar(cropped: Bitmap): ByteArray =

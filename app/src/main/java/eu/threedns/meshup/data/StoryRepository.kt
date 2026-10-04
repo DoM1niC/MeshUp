@@ -15,6 +15,7 @@ import eu.threedns.meshup.files.MediaPreparation
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoPresets
+import eu.threedns.meshup.files.withWhiteBackground
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.networks.NetStories
@@ -722,7 +723,8 @@ class StoryRepository(
         val story = stories.byFile(fileId)?.takeIf { it.kind == StoryKind.IMAGE && it.network != null } ?: return
         val bytes = withContext(Dispatchers.IO) {
             val bitmap = eu.threedns.meshup.files.OrientedImages.decode(transfers().decryptedCopy(fileId), NET_IMAGE_SIDE) ?: return@withContext null
-            java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+            // Als JPEG gespeichert: Durchsichtiges auf Weiß wie bei eigenen Status, nicht schwarz.
+            java.io.ByteArrayOutputStream().also { bitmap.withWhiteBackground().compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
         } ?: return
         val old = story.mediaPath
         val path = media.saveMessageImage("story_${story.id}", bytes)

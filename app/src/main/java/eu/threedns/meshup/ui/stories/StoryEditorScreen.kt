@@ -167,7 +167,8 @@ fun StoryEditorScreen(
             aspect = info?.let { if (it.height > 0) it.width.toFloat() / it.height else null } ?: (9f / 16f)
             tooLong = (info?.durationMs ?: 0) > Stories.MAX_VIDEO_MS
         } else {
-            val b = withContext(Dispatchers.IO) { container.media.loadForCrop(uri) }
+            // Durchsichtige PNG auf Weiß wie im fertigen Status (MediaFiles.encodeStory) – nicht auf Schwarz.
+            val b = withContext(Dispatchers.IO) { container.media.loadForStory(uri) }
             bitmap = b
             aspect = b?.let { it.width.toFloat() / it.height }
             if (b == null) nav.back()
