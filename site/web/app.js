@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+480939e2 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+6b2815aa – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 12;
+        const API_LEVEL = 13;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8057,13 +8057,15 @@
         const LEVEL_5 = "broadcast";
         const LEVEL_6 = "pollClose";
         const LEVEL_7 = "locationRequest locationShare locationDecline";
+        const LEVEL_13 = "netWatch";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
             ...LEVEL_3.split(" ").map((t2) => [t2, 3]),
             ...LEVEL_5.split(" ").map((t2) => [t2, 5]),
             ...LEVEL_6.split(" ").map((t2) => [t2, 6]),
-            ...LEVEL_7.split(" ").map((t2) => [t2, 7])
+            ...LEVEL_7.split(" ").map((t2) => [t2, 7]),
+            ...LEVEL_13.split(" ").map((t2) => [t2, 13])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -8084,7 +8086,8 @@
           networks: 10,
           netMedia: 11,
           netStatus: 12,
-          netPolls: 12
+          netPolls: 12,
+          netPresence: 13
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10409,7 +10412,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+480939e2" : "dev";
+  var VERSION = true ? "0.1.0+6b2815aa" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10797,6 +10800,7 @@
     net_security_title: 'Encrypted up to your bridge',
     net_business: 'Business: {name}',
     net_last_seen: 'last seen {when}',
+    view_photo: 'View profile photo',
     contacts: 'Contacts',
     copy_image: 'Copy image',
     copy_text: 'Copy',
@@ -11441,6 +11445,7 @@
     net_security_title: 'Verschlüsselt bis zu deiner Bridge',
     net_business: 'Unternehmen: {name}',
     net_last_seen: 'zuletzt online {when}',
+    view_photo: 'Profilbild ansehen',
     contacts: 'Kontakte',
     copy_image: 'Bild kopieren',
     copy_text: 'Kopieren',
@@ -11908,6 +11913,8 @@
  *      Kontakte in anderen Netzen, „storyViews“ mit netLabel
  *      Standort, Umfragen und Karten in Netz-Chats: Umfragen erstellen (ohne Laufzeit) und abstimmen, location mit
  *      inNetwork (Beginn eines Live-Standorts, den nur die App des Netzes weiterführt), Name und Anschrift im Text
+ *  13  Online-Status in Netz-Chats: status an Netz-Einzelchats und in chatInfo („online“, „zuletzt online …“), Anfrage
+ *      „netWatch“ {chat, watching} – der Computer meldet, dass er (Fenster fokussiert) in einen Netz-Chat schaut
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -11917,7 +11924,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 12;
+  const API_LEVEL = 13;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -11931,6 +11938,7 @@
   const LEVEL_5 = 'broadcast';
   const LEVEL_6 = 'pollClose';
   const LEVEL_7 = 'locationRequest locationShare locationDecline';
+  const LEVEL_13 = 'netWatch';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -11940,6 +11948,7 @@
       ...LEVEL_5.split(' ').map((t) => [t, 5]),
       ...LEVEL_6.split(' ').map((t) => [t, 6]),
       ...LEVEL_7.split(' ').map((t) => [t, 7]),
+      ...LEVEL_13.split(' ').map((t) => [t, 13]),
     ]),
   );
 
@@ -11963,6 +11972,7 @@
     netMedia: 11,
     netStatus: 12,
     netPolls: 12,
+    netPresence: 13,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -16349,6 +16359,38 @@ function openViewer(messageId) {
   show();
 }
 
+/** Profilbild groß (Kontakt-, Gruppen- und Netz-Info) – in derselben Ansicht wie Fotos, ohne Blättern. */
+function openAvatarViewer(avatarId, title) {
+  const loading = loadAvatar(avatarId);
+  if (!loading) return;
+  closeFloating();
+  document.querySelector('.viewer')?.closeViewer?.();
+  document.querySelector('.viewer')?.remove();
+  const img = h('img', { alt: '' });
+  const body = h('div', { class: 'v-body' }, img);
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  };
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const tools = h('div', { class: 'v-tools' }, h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')));
+  const overlay = h(
+    'div',
+    { class: 'viewer', onclick: (e) => { if (e.target === overlay || e.target === body) close(); } },
+    h('div', { class: 'v-head' }, h('div', { class: 'v-info' }, h('b', {}, title || '')), tools),
+    body,
+  );
+  overlay.closeViewer = close;
+  document.addEventListener('keydown', onKey, true);
+  overlayRoot().append(overlay);
+  loading.then((url) => { img.src = url; }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+}
+
 // ------------------------------------------------------------------ Sprachnachrichten aufnehmen
 
 /** So viele Live-Pegel hält die Anzeige vor (8 s; mehr passt nicht in die Leiste). */
@@ -18949,6 +18991,25 @@ function panelHead(title) {
   return h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('close'), onclick: closePanel }, icon('close')), h('h3', {}, title));
 }
 
+/** Großes Profilbild der Info: anklickbar, wenn es eins gibt – öffnet es groß (openAvatarViewer, media.js). */
+function heroAvatar(avatarId, name, colorKey, group) {
+  const el = avatar(avatarId ?? null, 200, name, colorKey, group);
+  if (!avatarId) return el;
+  const open = () => openAvatarViewer(avatarId, name);
+  el.style.cursor = 'pointer';
+  el.title = t('view_photo');
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.addEventListener('click', open);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      open();
+    }
+  });
+  return el;
+}
+
 /**
  * Info zu einem Netz-Chat (Stufe 10): Name, Plakette, Kennungen, Teilnehmer und die ehrliche Kennzeichnung – keine
  * Kurzkennung, keine Sicherheitsnummer, kein „bestätigt“, keine Anrufe.
@@ -18963,14 +19024,19 @@ function networkInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      avatar(info.avatarId ?? null, 200, info.title, c?.id, !!info.group),
+      heroAvatar(info.avatarId, info.title, c?.id, !!info.group),
       h('h2', {}, info.title),
       h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: label }))),
       // Telefonnummer lesbar (ab Stufe 11 „phones“), sonst die Kennungen wie bisher.
       (info.phones?.length ? info.phones : info.identifiers)?.length ? h('div', { class: 'info-sub' }, (info.phones?.length ? info.phones : info.identifiers).join(' · ')) : null,
       // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
       info.business ? h('div', { class: 'info-sub' }, t('net_business', { name: info.business })) : null,
-      info.lastSeen ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() })) : null,
+      // Ab Stufe 13 der Online-Status wie im Kopf („online“, „zuletzt online …“), sonst „zuletzt online“ der Info.
+      info.status
+        ? h('div', { class: 'info-sub' }, info.status)
+        : info.lastSeen
+          ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() }))
+          : null,
     ),
     info.about
       ? h(
@@ -19003,7 +19069,7 @@ function contactInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      avatar(info.avatarId, 200, name, info.key),
+      heroAvatar(info.avatarId, name, info.key),
       h('h2', {}, name),
       info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
       h('div', { class: 'info-id' }, shortIdText(info.shortId)),
@@ -19032,7 +19098,7 @@ function groupInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      avatar(info.avatarId, 200, info.title, c?.id, true),
+      heroAvatar(info.avatarId, info.title, c?.id, true),
       h('h2', {}, info.title),
       h('div', { class: 'info-sub' }, t('group_members', { count: info.members.length })),
       info.admin && info.active ? h('button', { class: 'link-btn', onclick: () => renameDialog(c, info.title) }, t('rename_group')) : null,
@@ -24708,8 +24774,9 @@ function infoTitle(c) {
 /** Zeile unter dem Namen im Kopf: tippt bzw. nimmt auf, „Gruppe“ oder der Online-Status vom Handy – sonst leer, nie null. */
 function chatSubtitle(chat) {
   if (chat?.typing) return chat.recording ? t('recording_audio') : t('typing');
-  // Netz-Chat über eine Bridge (Stufe 10): „über WhatsApp“ statt Online-Status bzw. „Gruppe“.
-  if (chat?.network) return t('via_network', { name: chat.netLabel || chat.network });
+  // Netz-Chat über eine Bridge (Stufe 10): „über WhatsApp“ statt „Gruppe“; im Einzelchat ab Stufe 13 der Online-Status
+  // wie bei MeshUp-Kontakten, solange das Handy ihn kennt.
+  if (chat?.network) return !chat.group && typeof chat.status === 'string' && chat.status ? chat.status : t('via_network', { name: chat.netLabel || chat.network });
   if (chat?.group) return t('group');
   return typeof chat?.status === 'string' ? chat.status : '';
 }
@@ -25766,6 +25833,7 @@ async function openChat(id) {
     S.scheduled = [];
     renderChatList();
     renderConversation();
+    syncNetWatch();
   }
   if (!S.app.connected) return;
   try {
@@ -25793,6 +25861,30 @@ function closeChat() {
   if (S.app.connected) api.rpc('close').catch(() => {});
   renderChatList();
   renderConversation();
+  syncNetWatch();
+}
+
+/**
+ * Online-Status in Netz-Chats (Stufe 13): Ist das Fenster vorn und ein Netz-Chat offen, schaut der Computer hin – das
+ * Handy meldet es der Bridge (alle 30 s wiederholt). Solange ist man im Netz „online“, sonst nicht.
+ */
+const NW = { chat: null, timer: null };
+function syncNetWatch() {
+  const chat = currentChat();
+  const able = S.app?.connected && (S.app?.phoneApi ?? 0) >= MeshPhoneCompat.FEATURE_LEVEL.netPresence;
+  const want = able && S.focused && chat?.network && chat.netKind !== 'status' && chat.netKind !== 'space' ? chat.id : null;
+  if (want === NW.chat) return;
+  const prev = NW.chat;
+  NW.chat = want;
+  clearInterval(NW.timer);
+  NW.timer = null;
+  if (!able) return; // Verbindung weg: Das Handy vergisst es selbst.
+  const send = (id, watching) => api.rpc('netWatch', { chat: id, watching }).catch(() => {});
+  if (prev && !want) send(prev, false);
+  if (want) {
+    send(want, true);
+    NW.timer = setInterval(() => NW.chat && send(NW.chat, true), 30000);
+  }
 }
 
 async function loadMore() {
@@ -26133,6 +26225,7 @@ function onChats(chats) {
   S.chats = chats;
   renderChatList();
   updateConversationHead();
+  syncNetWatch();
   if (S.open && S.focused && currentChat()?.unread > 0) markRead();
 }
 
@@ -26308,6 +26401,7 @@ setInterval(() => {
   api.onFocus((focused) => {
     S.focused = focused;
     if (focused) markRead();
+    syncNetWatch();
   });
   onState(await api.state());
 })();
