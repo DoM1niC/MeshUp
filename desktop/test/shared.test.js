@@ -314,3 +314,35 @@ test('Socket-Adapter: WebSocket des Browsers verhält sich wie ein net.Socket', 
   free.close();
   await assert.rejects(WebSocketSocket.connect(`ws://127.0.0.1:${freePort}/ws`, { timeoutMs: 2000 }), (e) => e.code === 'NODE_UNREACHABLE' || e.code === 'NODE_TIMEOUT');
 });
+
+test('Computer unterwegs (Vorschau): MeshUp am Computer zusätzlich über den Mesh-Node (TCP), QR-Code mit a= und r=1', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { DesktopServer } = require('../src/main/link');
+  const { Store } = require('../src/main/store');
+  const node = await startNode();
+  t.after(() => node.relay.close());
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-unterwegs-')));
+  const server = new DesktopServer({ identity: store.identity(), store, name: 'Laptop', port: 0, relay: `127.0.0.1:${node.port}` });
+  await server.start();
+  t.after(() => server.stop());
+  const link = server.startRelay();
+  await waitFor(() => link.state === 'online');
+  const pairing = parsePairing(server.pairing().uri);
+  assert.ok(pairing.relay && pairing.addresses.length > 0, 'Adressen im lokalen Netz und Mesh-Node');
+
+  // Das Handy ist nicht im selben Netz: Tunnel über den Node, darin die Kopplung mit dem Geheimnis.
+  const phoneKeys = KeyPair.generate();
+  const computerKey = server.identity.publicKey.toString('hex');
+  const phone = await phoneAtRelay({ host: '127.0.0.1', port: node.port, identity: phoneKeys, watch: [computerKey] });
+  t.after(() => phone.close());
+  const session = once(server, 'session');
+  const conn = await connectPhone({ socket: await phone.tunnel(computerKey), desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', features: { api: 9 } });
+  t.after(() => conn.close());
+  await session;
+  assert.equal(store.phone.key, bytes.hex(phoneKeys.publicKey));
+  // Gekoppelt: Der Computer beobachtet das Handy am Node – beide sehen sich.
+  await phone.waitOnline(computerKey);
+  await waitFor(() => link.isOnline(store.phone.key));
+});

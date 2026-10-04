@@ -39,6 +39,8 @@ const NOTIFY_LOG = process.env.MESHUP_NOTIFY_LOG || null;
 // und „Speichern unter“ ohne Dialog in diesen Ordner.
 const OPEN_LOG = process.env.MESHUP_OPEN_LOG || null;
 const SAVE_DIR = process.env.MESHUP_SAVE_DIR || null;
+// Vorschau „Computer unterwegs“: zusätzlich über diesen Mesh-Node erreichbar (host:port, z. B. mesh-node1.3xd.eu:47480).
+const RELAY = process.env.MESHUP_RELAY || null;
 if (process.env.MESHUP_DATA_DIR) app.setPath('userData', process.env.MESHUP_DATA_DIR);
 // Für Tests: Bildschirm teilen ohne echten Bildschirm und ohne Auswahl des Systems – Chromiums
 // Testquelle (DesktopMediaID::kFakeId = -3) liefert ein bewegtes Testbild.
@@ -555,7 +557,7 @@ async function start() {
   store = new Store(app.getPath('userData'), codec());
   const identity = store.identity();
   const extra = (process.env.MESHUP_EXTRA_ADDR || '').split(',').map((s) => s.trim()).filter(Boolean);
-  server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion() });
+  server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion(), relay: RELAY });
   // Profilbilder in Benachrichtigungen: rund ausgeschnitten vom Handy, sonst das Symbol von MeshUp.
   icons = new NotificationIcons({ nativeImage, request: (avatarId) => server.session?.request('avatar', { avatarId }), fallback: ICON });
   const iconFor = (avatarId) => icons.get(avatarId);
@@ -605,6 +607,10 @@ async function start() {
     pushState();
   });
   await server.start();
+  if (RELAY) {
+    console.log(`Auch über den Mesh-Node ${RELAY} erreichbar (Vorschau)`);
+    server.startRelay().on('state', (s) => console.log(`Mesh-Node ${RELAY}: ${s}`));
+  }
   // Schläft das Handy (Push-Modus), wecken, falls es sich nicht bald von selbst meldet.
   if (store.phone) wakeSoon(8000);
   // Weiter wecken, solange das Fenster offen und das Handy weg ist (wake.js verteilt die Versuche).
