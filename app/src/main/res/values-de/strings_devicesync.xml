@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mehrgeräte Phase 5b: Vordergrunddienst, solange sich die eigenen Geräte abgleichen (Koppeln, Fotos, Lückenfüller) -->
+    <string name="device_sync_channel">Deine Geräte</string>
+    <string name="device_sync_channel_desc">Erscheint, solange MeshUp ein Gerät verknüpft oder mit deinen anderen Geräten nachholt, was fehlt – damit die Übertragung auch im Hintergrund weiterläuft.</string>
+    <string name="device_sync_adding">Gerät wird hinzugefügt</string>
+    <string name="device_sync_linking">Mit deinem Konto verknüpfen</string>
+    <string name="device_sync_media">Fotos in voller Größe werden geladen</string>
+    <string name="device_sync_gaps">Abgleich mit deinen Geräten</string>
+    <string name="device_sync_progress">%1$d %%</string>
+    <string name="device_sync_keep">Läuft auch im Hintergrund weiter</string>
+</resources>

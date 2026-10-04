@@ -233,14 +233,20 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         aborted = false
         dismissed = false
         _adding.value = AddState(code, null)
+        // Phase 5b: Vordergrunddienst, damit die Kopplung auch im Hintergrund weiterläuft.
+        c.syncWork.begin(WORK_ADD, DeviceSyncWork.Kind.ADDING)
         job = scope.launch {
-            val reason = runCatching { runAdd(code) }.getOrElse {
-                Log.e(TAG, "Kopplung fehlgeschlagen", it)
-                PairProtocol.Reason.FAILED
+            try {
+                val reason = runCatching { runAdd(code) }.getOrElse {
+                    Log.e(TAG, "Kopplung fehlgeschlagen", it)
+                    PairProtocol.Reason.FAILED
+                }
+                if (reason != null) showAdd(AddState(code, null, reason))
+                session = null
+                refreshStored()
+            } finally {
+                c.syncWork.end(WORK_ADD)
             }
-            if (reason != null) showAdd(AddState(code, null, reason))
-            session = null
-            refreshStored()
         }
     }
 
@@ -346,6 +352,7 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
                         sent = step.sent
                         total = step.total
                     }
+                    if (step is PairingPrimary.State.Sending) c.syncWork.progress(WORK_ADD, step.sent, step.total)
                     // Neu verbunden: Anmelden und die schon beantwortete Rückfrage zeigt die Oberfläche als „verbinde neu“.
                     val again = answered != null && (step is PairingPrimary.State.Authenticating || step is PairingPrimary.State.Confirm)
                     showAdd(AddState(code, step, sent = sent, total = total, reconnecting = again))
@@ -442,12 +449,18 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         aborted = false
         dismissed = false
         _linking.value = LinkState(null, PairingSecondary.State.Waiting)
+        // Phase 5b: Vordergrunddienst – legt man dieses Gerät während der Kopplung weg, läuft die Übertragung weiter.
+        c.syncWork.begin(WORK_LINK, DeviceSyncWork.Kind.LINKING)
         job = scope.launch {
-            runCatching { runLink() }.onFailure {
-                Log.e(TAG, "Verknüpfen fehlgeschlagen", it)
-                showLink(LinkState(_linking.value?.code, PairingSecondary.State.Failed(PairProtocol.Reason.FAILED, false)))
+            try {
+                runCatching { runLink() }.onFailure {
+                    Log.e(TAG, "Verknüpfen fehlgeschlagen", it)
+                    showLink(LinkState(_linking.value?.code, PairingSecondary.State.Failed(PairProtocol.Reason.FAILED, false)))
+                }
+                session = null
+            } finally {
+                c.syncWork.end(WORK_LINK)
             }
-            session = null
         }
     }
 
@@ -502,7 +515,12 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
             },
         )
         session = secondary
-        val states = scope.launch { secondary.state.collect { showLink(LinkState(code, it)) } }
+        val states = scope.launch {
+            secondary.state.collect {
+                if (it is PairingSecondary.State.Receiving) c.syncWork.progress(WORK_LINK, it.received, it.total)
+                showLink(LinkState(code, it))
+            }
+        }
         val watch = watchLink(secondary) { secondary.peer }
         val result = secondary.run()
         watch.cancel()
@@ -522,6 +540,7 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
      */
     private fun stopForRestart() {
         MeshService.stop(c.app)
+        DeviceSyncService.stop(c.app)
         c.engine.stop()
     }
 
@@ -589,10 +608,15 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
     fun fetchFullMedia() {
         if (fetchJob?.isActive == true || c.local.isPrimary) return
         _fetching.value = FetchState(running = true)
+        c.syncWork.begin(WORK_FETCH, DeviceSyncWork.Kind.MEDIA)
         fetchJob = scope.launch {
-            _fetching.value = runCatching { runFetch() }.getOrElse {
-                Log.e(TAG, "Nachladen fehlgeschlagen", it)
-                FetchState(running = false, reason = PairProtocol.Reason.FAILED)
+            try {
+                _fetching.value = runCatching { runFetch() }.getOrElse {
+                    Log.e(TAG, "Nachladen fehlgeschlagen", it)
+                    FetchState(running = false, reason = PairProtocol.Reason.FAILED)
+                }
+            } finally {
+                c.syncWork.end(WORK_FETCH)
             }
         }
     }
@@ -628,6 +652,7 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
                     }
                     override fun progress(received: Long, total: Long) {
                         _fetching.value = FetchState(true, received, total, applied)
+                        c.syncWork.progress(WORK_FETCH, received, total)
                     }
                 },
             )
@@ -680,6 +705,8 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
             },
         )
         if (fetches.putIfAbsent(peer, serving) != null) return
+        val work = WORK_SERVE + peer.take(16)
+        c.syncWork.begin(work, DeviceSyncWork.Kind.MEDIA)
         scope.launch {
             val watch = watchLink(serving) { peer }
             try {
@@ -688,6 +715,7 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
                 watch.cancel()
                 fetches.remove(peer, serving)
                 file.delete()
+                c.syncWork.end(work)
             }
         }
     }
@@ -732,5 +760,11 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         private const val RECONNECT_MS = 3 * 60_000L
         private const val RECONNECT_PAUSE_MS = 2_000L
         private const val PROGRESS_LOG_STEP = 4L * 1024 * 1024
+
+        /** Aufgaben für den Vordergrunddienst (DeviceSyncWork). */
+        private const val WORK_ADD = "add"
+        private const val WORK_LINK = "link"
+        private const val WORK_FETCH = "fetch"
+        private const val WORK_SERVE = "serve:"
     }
 }

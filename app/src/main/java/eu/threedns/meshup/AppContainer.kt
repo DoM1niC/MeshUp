@@ -225,6 +225,12 @@ class AppContainer(val app: Application) {
     )
 
     /**
+     * Mehrgeräte Phase 5b: Was gerade zwischen den eigenen Geräten läuft (Koppeln, Fotos nachladen, Lückenfüller) – solange
+     * etwas läuft, hält der Vordergrunddienst die App im Hintergrund wach.
+     */
+    val syncWork = eu.threedns.meshup.devices.DeviceSyncWork { eu.threedns.meshup.devices.DeviceSyncService.start(app) }
+
+    /**
      * Mehrgeräte: ein neues Gerät mit diesem Konto koppeln (Hauptgerät) bzw. dieses Gerät mit einem bestehenden Konto
      * verknüpfen (Einrichtung); dazu Abmelden eines Zweitgeräts.
      */

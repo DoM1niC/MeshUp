@@ -333,6 +333,13 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Mehrgeräte: Koppeln, Fotos nachladen und Lückenfüller zwischen den eigenen Geräten laufen im Hintergrund weiter
+             („dataSync“, sonst „connectedDevice“ – beides nur, solange etwas läuft). -->
+        <service
+            android:name=".devices.DeviceSyncService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|connectedDevice" />
+
         <!-- Videos umwandeln und große Dateien zum Senden vorbereiten, ohne dass Android die App beendet:
              ab Android 15 „mediaProcessing“, davor „dataSync“ (beide ab Android 15 mit Zeitlimit). -->
         <service

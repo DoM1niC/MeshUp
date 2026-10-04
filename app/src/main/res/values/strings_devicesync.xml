@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Multi-device phase 5b: foreground service while own devices sync (pairing, full-size photos, gap filler) -->
+    <string name="device_sync_channel">Your devices</string>
+    <string name="device_sync_channel_desc">Shown while MeshUp links a device or catches up with your other devices – so the transfer keeps running in the background.</string>
+    <string name="device_sync_adding">Adding device</string>
+    <string name="device_sync_linking">Linking to your account</string>
+    <string name="device_sync_media">Loading full-size photos</string>
+    <string name="device_sync_gaps">Catching up with your devices</string>
+    <string name="device_sync_progress">%1$d %%</string>
+    <string name="device_sync_keep">Keeps running in the background</string>
+</resources>
