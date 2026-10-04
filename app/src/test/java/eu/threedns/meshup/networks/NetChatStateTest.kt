@@ -45,10 +45,10 @@ class NetChatStateTest {
         // Ein zweiter Login in einem anderen Netz zählt nicht.
         assertNull(NetChatState.loginLabel("49350144044", "whatsapp", listOf(a, login("tg1", network = "telegram"))))
         // Zwei Nummern: die letzten vier Ziffern.
-        assertEquals("…4044", NetChatState.loginLabel("49350144044", "whatsapp", listOf(a, b)))
-        assertEquals("…2414", NetChatState.loginLabel("4935017672414", "whatsapp", listOf(a, b)))
+        assertEquals(NetChatState.LABEL_PREFIX + "4044", NetChatState.loginLabel("49350144044", "whatsapp", listOf(a, b)))
+        assertEquals(NetChatState.LABEL_PREFIX + "2414", NetChatState.loginLabel("4935017672414", "whatsapp", listOf(a, b)))
         // Ohne Kennung: Ziffern aus der Login-ID (WhatsApp: die Nummer); ganz ohne Ziffern der Name im Netz.
-        assertEquals("…2414", NetChatState.loginLabel("4935017672414", "whatsapp", listOf(a, login("4935017672414"))))
+        assertEquals(NetChatState.LABEL_PREFIX + "2414", NetChatState.loginLabel("4935017672414", "whatsapp", listOf(a, login("4935017672414"))))
         assertEquals("Zweitkonto", NetChatState.loginLabel("x", "whatsapp", listOf(a, login("x", name = "Zweitkonto"))))
         // Login unbekannt (Status-Chat ohne netLogin).
         assertNull(NetChatState.loginLabel(null, "whatsapp", listOf(a, b)))

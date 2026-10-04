@@ -25,6 +25,9 @@ object NetChatState {
     /** So viele Ziffern zeigt [loginLabel] – genug, um zwei eigene Nummern auseinanderzuhalten. */
     const val LABEL_DIGITS = 4
 
+    /** Vor den Ziffern: Auslassung und Wortverbinder (U+2060), damit „…2414“ nicht nach dem „…“ umbricht. */
+    const val LABEL_PREFIX = "…\u2060"
+
     /**
      * Kurzname eines Logins, wenn es im selben Netz derselben Bridge mehrere gibt ([logins]), etwa für „In WhatsApp
      * gepostet · …2414“: die letzten Ziffern der Nummer (Kennung, sonst Login-ID wie bei WhatsApp), ohne Ziffern der Name im
@@ -38,7 +41,7 @@ object NetChatState {
         val digits = listOfNotNull(login?.remoteProfile, loginId, login?.remoteName)
             .map { s -> s.filter { it.isDigit() } }
             .firstOrNull { it.length >= LABEL_DIGITS }
-        if (digits != null) return "…" + digits.takeLast(LABEL_DIGITS)
+        if (digits != null) return LABEL_PREFIX + digits.takeLast(LABEL_DIGITS)
         return login?.remoteName?.takeIf { it.isNotBlank() } ?: loginId
     }
 }

@@ -16,7 +16,7 @@
     <!-- Eigener Status, der im Netz selbst gepostet wurde (Bridge-Link status.own, etwa am Handy in WhatsApp). -->
     <string name="story_posted_in_net">In %1$s gepostet</string>
     <!-- Dasselbe bei zwei eigenen Konten in diesem Netz: über welches (etwa „In WhatsApp gepostet · …2414“). -->
-    <string name="story_posted_in_net_account">In %1$s gepostet · %2$s</string>
+    <string name="story_posted_in_net_account">In %1$s gepostet ·\u00A0%2$s</string>
     <string name="story_delete_confirm_net">Diesen Status auch bei %1$s löschen?</string>
     <string name="story_delete_confirm_local">%1$s ist gerade nicht erreichbar. Den Status nur in MeshUp entfernen? Bei %1$s bleibt er bestehen.</string>
     <string name="net_status_delete_failed">Bei %1$s nicht gelöscht (%2$s) – dort bleibt der Status bestehen.</string>
