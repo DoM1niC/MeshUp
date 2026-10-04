@@ -81,7 +81,7 @@ class CallBridge {
     const session = this.session();
     if (!session || !Array.isArray(fragments) || !fragments.length || fragments.length > MAX_FRAGMENTS) return;
     if (!fragments.every((f) => f instanceof Uint8Array)) return;
-    if (session.socket.writableLength > VIDEO_BACKLOG) {
+    if (session.backlog > VIDEO_BACKLOG) {
       this.webContents()?.send('event', { t: 'event', e: 'callVideoDrop' });
       return;
     }

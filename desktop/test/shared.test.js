@@ -1,0 +1,316 @@
+'use strict';
+
+/*
+ * Geteilter Protokoll-Code (src/shared) – am Computer (Node) und in der Browser-Variante: nicht exportierbarer
+ * WebCrypto-Schlüssel, WebSocket statt TCP, Tunnel über einen echten Mesh-Node (relay/src) mit dem simulierten
+ * Handy auf der anderen Seite (TCP wie die App).
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const net = require('node:net');
+const bytes = require('../src/shared/bytes');
+const { KeyPair, HandshakeState } = require('../src/shared/noise');
+const { LinkEndpoint } = require('../src/shared/link');
+const { RelayLink } = require('../src/shared/relay');
+const { WebSocketSocket } = require('../src/shared/wssocket');
+const { PhoneWaker } = require('../src/shared/wake');
+const { connectPhone, phoneAtRelay, parsePairing } = require('../tools/phone-sim');
+const { Relay } = require('../../relay/src/relay');
+const { KeyPair: RelayKeyPair } = require('../../relay/src/noise');
+const { WakeProxy } = require('../../relay/src/wake');
+const vector = require('./noise_xx_vector.json');
+
+const once = (emitter, event) => new Promise((resolve) => emitter.once(event, (...args) => resolve(args)));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Gespeichertes Handy im Speicher – wie WebStore im Browser bzw. Store am Computer. */
+function memoryStore() {
+  return {
+    phone: null,
+    setPhone(p) {
+      this.phone = p;
+    },
+    touchPhone(name, details = {}) {
+      if (this.phone) this.phone = { ...this.phone, ...details, name: name || this.phone.name, lastSeen: Date.now() };
+    },
+    clearPhone() {
+      this.phone = null;
+    },
+  };
+}
+
+test('Bytes: Base64, Base64url, Hex wie Buffer, Vergleich in konstanter Zeit', () => {
+  for (const n of [0, 1, 2, 3, 4, 31, 32, 33, 1000]) {
+    const b = Buffer.from(Array.from({ length: n }, (_, i) => (i * 37 + n) & 0xff));
+    assert.equal(bytes.base64(b), b.toString('base64'));
+    assert.equal(bytes.base64url(b), b.toString('base64url'));
+    assert.equal(bytes.hex(b), b.toString('hex'));
+    assert.deepEqual(bytes.fromBase64(b.toString('base64')), b);
+    assert.deepEqual(bytes.fromBase64(b.toString('base64url')), b);
+    assert.deepEqual(bytes.fromHex(b.toString('hex')), b);
+  }
+  assert.ok(Buffer.isBuffer(bytes.concat([Uint8Array.of(1), Uint8Array.of(2)])), 'unter Node Buffer');
+  assert.ok(bytes.equal(Uint8Array.of(1, 2), Buffer.from([1, 2])));
+  assert.ok(!bytes.equal(Uint8Array.of(1, 2), Uint8Array.of(1, 3)));
+  assert.ok(!bytes.equal(Uint8Array.of(1, 2), Uint8Array.of(1)));
+  assert.ok(!bytes.equal(null, Uint8Array.of(1)));
+  assert.throws(() => bytes.fromBase64('a$b'));
+  assert.equal(bytes.text(bytes.utf8('Grüße 👋')), 'Grüße 👋');
+});
+
+test('Noise asynchron (Browser-Variante) liefert dieselben Bytes wie die cacophony-Testvektoren', async () => {
+  const hex = (s) => Buffer.from(s, 'hex');
+  const init = new HandshakeState({ initiator: true, prologue: hex(vector.init_prologue), s: KeyPair.fromPrivate(hex(vector.init_static)), e: KeyPair.fromPrivate(hex(vector.init_ephemeral)) });
+  const resp = new HandshakeState({ initiator: false, prologue: hex(vector.resp_prologue), s: KeyPair.fromPrivate(hex(vector.resp_static)), e: KeyPair.fromPrivate(hex(vector.resp_ephemeral)) });
+  for (let i = 0; i < 3; i++) {
+    const m = vector.messages[i];
+    const [sender, receiver] = i % 2 === 0 ? [init, resp] : [resp, init];
+    assert.deepEqual(await sender.writeMessageAsync(hex(m.payload)), hex(m.ciphertext), `Nachricht ${i}`);
+    assert.deepEqual(await receiver.readMessageAsync(hex(m.ciphertext)), hex(m.payload));
+  }
+  assert.deepEqual(init.handshakeHash, hex(vector.handshake_hash));
+});
+
+test('Nicht exportierbarer WebCrypto-Schlüssel: Handshake geht, auslesen nicht', async () => {
+  const browser = await KeyPair.generateNonExtractable();
+  assert.ok(browser, 'WebCrypto X25519 verfügbar');
+  assert.equal(browser.privateKey, null);
+  assert.equal(browser.cryptoKey.extractable, false);
+  await assert.rejects(globalThis.crypto.subtle.exportKey('pkcs8', browser.cryptoKey));
+  assert.throws(() => browser.dh(KeyPair.generate().publicKey), /asynchron/);
+
+  // Browser antwortet (wie gegenüber dem Handy), die Gegenseite rechnet synchron mit rohem Schlüssel.
+  const phone = KeyPair.generate();
+  const prologue = bytes.utf8('MeshUp-desktop/1');
+  const init = new HandshakeState({ initiator: true, prologue, s: phone });
+  const resp = new HandshakeState({ initiator: false, prologue, s: browser });
+  await resp.readMessageAsync(init.writeMessage());
+  assert.equal(bytes.text(init.readMessage(await resp.writeMessageAsync(bytes.utf8('{"name":"Browser"}')))), '{"name":"Browser"}');
+  assert.equal(bytes.text(await resp.readMessageAsync(init.writeMessage(bytes.utf8('hallo')))), 'hallo');
+  assert.deepEqual(init.remoteStaticKey, browser.publicKey);
+  assert.deepEqual(resp.remoteStaticKey, phone.publicKey);
+  const a = init.split();
+  const b = resp.split();
+  assert.equal(bytes.text(b.recv.decryptWithAd(new Uint8Array(0), a.send.encryptWithAd(new Uint8Array(0), bytes.utf8('x')))), 'x');
+});
+
+test('QR-Code des Browsers: ohne Adressen, mit r=1 – ältere Handys können ihn nicht nutzen', () => {
+  const endpoint = new LinkEndpoint({ identity: KeyPair.generate(), store: memoryStore(), name: 'Browser (Firefox, Linux)', relay: 'mesh-node1.3xd.eu' });
+  endpoint.rotateSecret();
+  const p = endpoint.pairing();
+  endpoint.stop();
+  assert.match(p.uri, /^meshup:\/\/link\?k=[\w-]{43}&s=[\w-]{22}&r=1&n=Browser%20\(Firefox%2C%20Linux\)&v=1$/);
+  assert.deepEqual(p.addresses, []);
+  const parsed = parsePairing(p.uri);
+  assert.ok(parsed.relay);
+  assert.deepEqual(parsed.addresses, []);
+  assert.equal(parsed.name, 'Browser (Firefox, Linux)');
+});
+
+/** Mesh-Node mit WebSocket wie auf dem Router; Browser per WebSocket (globales WebSocket wie im Browser). */
+async function startNode({ waker = null } = {}) {
+  const relay = new Relay({ identity: RelayKeyPair.generate(), name: 'test-node', waker });
+  const port = await relay.listen(0, '127.0.0.1');
+  const wsPort = await relay.listenWs(0, '127.0.0.1', { origins: ['*'] });
+  return { relay, port, url: `ws://127.0.0.1:${wsPort}/ws` };
+}
+
+/** Wie MeshUp im Browser: Schlüssel aus WebCrypto, LinkEndpoint, angemeldet am Node per WebSocket. */
+async function startBrowser(url, { identity = null, store = memoryStore() } = {}) {
+  const keys = identity || (await KeyPair.generateNonExtractable());
+  const endpoint = new LinkEndpoint({ identity: keys, store, name: 'Browser (Test, Linux)', kind: 'browser', relay: 'test-node' });
+  const link = new RelayLink({
+    dial: () => WebSocketSocket.connect(url),
+    identity: keys,
+    onTunnel: (socket) => endpoint.accept(socket).catch((e) => {
+      socket.destroy();
+      endpoint.emit('rejected', e);
+    }),
+    backoff: [50, 100],
+  });
+  endpoint.rotateSecret();
+  link.start();
+  if (store.phone) link.watch([store.phone.key]);
+  endpoint.on('paired', (s) => link.watch([s.phoneKey]));
+  await waitFor(() => link.state === 'online');
+  return { keys, endpoint, link, store, stop: () => (link.stop(), endpoint.stop()) };
+}
+
+async function waitFor(fn, timeout = 5000) {
+  const until = Date.now() + timeout;
+  while (!fn()) {
+    if (Date.now() > until) throw new Error('Zeitüberschreitung');
+    await wait(10);
+  }
+}
+
+test('Browser ↔ Handy über den Mesh-Node: koppeln, anfragen, Erreichbarkeit, neu verbinden ohne Geheimnis', async (t) => {
+  const node = await startNode();
+  t.after(() => node.relay.close());
+  const browser = await startBrowser(node.url);
+  t.after(() => browser.stop());
+  const pairing = parsePairing(browser.endpoint.pairing().uri);
+  assert.deepEqual(pairing.key, Buffer.from(browser.keys.publicKey));
+
+  // Handy: am Node angemeldet (TCP), fragt einen Tunnel zum Browser an und koppelt darin mit dem Geheimnis.
+  const phoneKeys = KeyPair.generate();
+  const phoneKey = bytes.hex(phoneKeys.publicKey);
+  const browserKey = bytes.hex(browser.keys.publicKey);
+  const phone = await phoneAtRelay({ host: '127.0.0.1', port: node.port, identity: phoneKeys, watch: [browserKey] });
+  t.after(() => phone.close());
+  const handler = (req) => {
+    if (req.t === 'chats') return { chats: [{ id: 'c1', title: 'Ben' }] };
+    throw new Error('unbekannt');
+  };
+  const session = once(browser.endpoint, 'session');
+  const first = await connectPhone({ socket: await phone.tunnel(browserKey), desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler, features: { api: 9, calls: 1 } });
+  const [s] = await session;
+  assert.equal(first.info.kind, 'browser', 'Art im Handshake');
+  assert.equal(first.info.name, 'Browser (Test, Linux)');
+  assert.equal(browser.store.phone.key, phoneKey);
+  assert.match(s.address, /^127\.0\.0\.1:\d+$/, 'Tunnel über den Node');
+  assert.deepEqual(await s.request('chats'), { chats: [{ id: 'c1', title: 'Ben' }] });
+
+  // Gekoppelt: Beide beobachten einander und sehen sich am Node.
+  await phone.waitOnline(browserKey);
+  await waitFor(() => browser.link.isOnline(phoneKey));
+
+  // Große Ereignisse in mehreren Stücken durch WebSocket und Tunnel.
+  const big = 'ü'.repeat(200000);
+  const event = once(s, 'event');
+  first.send({ t: 'event', e: 'messages', chat: 'c1', messages: [{ text: big }] });
+  assert.equal((await event)[0].messages[0].text, big);
+
+  // Tunnel weg (Funkloch): Das Handy baut einen neuen auf, ohne Geheimnis.
+  first.close();
+  await once(browser.endpoint, 'closed');
+  const again = once(browser.endpoint, 'session');
+  const second = await connectPhone({ socket: await phone.tunnel(browserKey), desktopKey: pairing.key, identity: phoneKeys, secret: null, name: 'Annas Handy', handler, features: { api: 9 } });
+  await again;
+  assert.ok(browser.endpoint.session);
+
+  // Abmelden im Browser: Das Handy erfährt es ({t: 'unlinked'}) und vergisst den Browser.
+  const closed = once(browser.endpoint, 'closed');
+  browser.endpoint.unlink({ notify: true });
+  await second.closed;
+  assert.ok(second.unlinkedByComputer);
+  await closed;
+  assert.equal(browser.store.phone, null);
+});
+
+test('Fremdes Handy über den Node wird abgewiesen; ohne Kopplung gilt nur das Geheimnis', async (t) => {
+  const node = await startNode();
+  t.after(() => node.relay.close());
+  const store = memoryStore();
+  store.setPhone({ key: 'ab'.repeat(32), name: 'Annas Handy' });
+  const browser = await startBrowser(node.url, { store });
+  t.after(() => browser.stop());
+  const browserKey = bytes.hex(browser.keys.publicKey);
+  const stranger = KeyPair.generate();
+  const phone = await phoneAtRelay({ host: '127.0.0.1', port: node.port, identity: stranger, watch: [browserKey] });
+  t.after(() => phone.close());
+  const rejected = once(browser.endpoint, 'rejected');
+  const messages = [];
+  const conn = await connectPhone({ socket: await phone.tunnel(browserKey), desktopKey: Buffer.from(browser.keys.publicKey), identity: stranger, secret: null });
+  conn.onMessage((m) => messages.push(m));
+  const [e] = await rejected;
+  assert.equal(e.reason, 'unknown-phone');
+  await conn.closed;
+  assert.deepEqual(messages, [{ t: 'rejected', reason: 'unknown-phone' }]);
+  // Erreichbarkeit sieht der Fremde nicht: Der Browser beobachtet nur sein Handy.
+  await wait(50);
+  assert.ok(!phone.online.has(browserKey));
+});
+
+test('Weckruf aus dem Browser über den Node (wake.js) – mit den Abständen des Computers', async (t) => {
+  const seen = [];
+  const push = http.createServer((req, res) => {
+    seen.push({ url: req.url, urgency: req.headers.urgency });
+    req.resume();
+    res.writeHead(201);
+    res.end();
+  });
+  await new Promise((resolve) => push.listen(0, '127.0.0.1', resolve));
+  t.after(() => push.close());
+  const host = `127.0.0.1:${push.address().port}`;
+  const node = await startNode({ waker: new WakeProxy({ hosts: [host], insecure: true }) });
+  t.after(() => node.relay.close());
+  const browser = await startBrowser(node.url);
+  t.after(() => browser.stop());
+  assert.deepEqual(browser.link.wakeHosts, [host]);
+  // validEndpoint verlangt https mit Hostnamen – der Test-Push-Server spricht http, darum direkt über den Node.
+  assert.deepEqual(await browser.link.wake(`http://${host}/upX?up=1`), { status: 'sent', retryAfter: undefined });
+  assert.deepEqual(seen, [{ url: '/upX?up=1', urgency: 'high' }]);
+  assert.equal((await browser.link.wake('https://ntfy.example/up1')).status, 'not-allowed');
+
+  // PhoneWaker mit send: dieselben Abstände wie am Computer, der POST geht über den Node.
+  const sent = [];
+  let now = 0;
+  const waker = new PhoneWaker({ now: () => now, send: async (url) => (sent.push(url), true) });
+  assert.equal(await waker.wake('https://push.example.org/upA?up=1'), true);
+  assert.equal(await waker.wake('https://push.example.org/upA?up=1'), null, 'noch nicht fällig');
+  now = 60000;
+  assert.equal(await waker.wake('https://push.example.org/upA?up=1'), true);
+  assert.deepEqual(sent, ['https://push.example.org/upA?up=1', 'https://push.example.org/upA?up=1']);
+});
+
+test('Node weg und wieder da: Der Browser meldet sich von selbst neu an und sieht sein Handy wieder', async (t) => {
+  const identity = RelayKeyPair.generate();
+  let relay = new Relay({ identity, name: 'n' });
+  const port = await relay.listen(0, '127.0.0.1');
+  const wsPort = await relay.listenWs(0, '127.0.0.1', { origins: ['*'] });
+  const url = `ws://127.0.0.1:${wsPort}/ws`;
+  const phoneKeys = KeyPair.generate();
+  const store = memoryStore();
+  store.setPhone({ key: bytes.hex(phoneKeys.publicKey), name: 'Handy' });
+  const browser = await startBrowser(url, { store });
+  t.after(() => browser.stop());
+  const browserKey = bytes.hex(browser.keys.publicKey);
+  let phone = await phoneAtRelay({ host: '127.0.0.1', port, identity: phoneKeys, watch: [browserKey] });
+  await waitFor(() => browser.link.isOnline(store.phone.key));
+
+  const states = [];
+  browser.link.on('state', (s) => states.push(s));
+  phone.close();
+  relay.close();
+  await waitFor(() => browser.link.state !== 'online');
+  assert.ok(!browser.link.isOnline(store.phone.key));
+
+  relay = new Relay({ identity, name: 'n' });
+  t.after(() => relay.close());
+  await relay.listen(port, '127.0.0.1');
+  await relay.listenWs(wsPort, '127.0.0.1', { origins: ['*'] });
+  phone = await phoneAtRelay({ host: '127.0.0.1', port, identity: phoneKeys, watch: [browserKey] });
+  t.after(() => phone.close());
+  await waitFor(() => browser.link.isOnline(store.phone.key), 8000);
+  assert.equal(browser.link.state, 'online');
+  assert.ok(states.includes('connecting') || states.includes('offline'));
+});
+
+test('Socket-Adapter: WebSocket des Browsers verhält sich wie ein net.Socket', async (t) => {
+  // Kleiner Echo-WebSocket-Server über den Node-Teil des Mesh-Nodes (ws.js).
+  const { WsServer } = require('../../relay/src/ws');
+  const server = new WsServer({ origins: ['*'], onSocket: (ws) => ws.pipe(ws) });
+  const port = await server.listen(0);
+  t.after(() => server.close());
+  const socket = await WebSocketSocket.connect(`ws://127.0.0.1:${port}/ws`);
+  assert.equal(socket.label, `127.0.0.1:${port}`);
+  const got = [];
+  socket.on('data', (d) => got.push(d));
+  assert.ok(socket.write(bytes.utf8('hallo ')));
+  socket.write(bytes.utf8('welt'));
+  await waitFor(() => bytes.text(bytes.concat(got)) === 'hallo welt');
+  assert.ok(Buffer.isBuffer(got[0]));
+  const closed = once(socket, 'close');
+  socket.end(bytes.utf8('!'));
+  await closed;
+  assert.equal(socket.write(bytes.utf8('zu spät')), false);
+  await assert.rejects(WebSocketSocket.connect(`ws://127.0.0.1:${port}/falsch`), /Mesh-Node/);
+  // Ein Port ohne Dienst: sauberer Fehler statt Hänger.
+  const free = net.createServer();
+  await new Promise((r) => free.listen(0, '127.0.0.1', r));
+  const freePort = free.address().port;
+  free.close();
+  await assert.rejects(WebSocketSocket.connect(`ws://127.0.0.1:${freePort}/ws`, { timeoutMs: 2000 }), (e) => e.code === 'NODE_UNREACHABLE' || e.code === 'NODE_TIMEOUT');
+});

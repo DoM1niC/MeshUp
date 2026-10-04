@@ -47,7 +47,7 @@ function setup({ backlog = 0, visible = true, focused = true, quiet = false, ico
       },
     },
   };
-  const session = { socket: { writableLength: backlog }, trySend: (m) => sent.push(m) };
+  const session = { socket: { writableLength: backlog }, get backlog() { return this.socket.writableLength; }, trySend: (m) => sent.push(m) };
   class FakeNotification {
     static isSupported() {
       return true;

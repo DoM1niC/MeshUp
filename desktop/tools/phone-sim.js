@@ -34,6 +34,8 @@ function parsePairing(uri) {
     key: Buffer.from(p.get('k'), 'base64url'),
     secret: Buffer.from(p.get('s'), 'base64url'),
     addresses: (p.get('a') || '').split(',').filter(Boolean),
+    // r=1: auch (bzw. nur) über den Mesh-Node erreichbar – MeshUp im Browser.
+    relay: p.get('r') === '1',
     name: p.get('n') || 'Computer',
   };
 }
@@ -42,15 +44,19 @@ function parsePairing(uri) {
  * Verbindet sich als Handy. secret = null für eine bereits gekoppelte Verbindung; features geht
  * zusätzlich ins Hello (z. B. {calls: 1} für Anrufe über den Computer, {api: 4, appVersion, push}).
  * setSilent(true) lässt das Handy verstummen (keine Pongs, keine Antworten) – wie ein Handy, das
- * eingeschlafen ist, während die Verbindung offen bleibt.
+ * eingeschlafen ist, während die Verbindung offen bleibt. Statt address geht auch ein schon offener
+ * socket – etwa ein Tunnel über den Mesh-Node (connectViaRelay).
  */
-async function connectPhone({ address, desktopKey, identity, secret, name = 'Testhandy', handler = () => ({}), features = {} }) {
-  const [host, port] = [address.slice(0, address.lastIndexOf(':')), Number(address.slice(address.lastIndexOf(':') + 1))];
-  const socket = net.connect({ host, port });
-  await new Promise((resolve, reject) => {
-    socket.once('connect', resolve);
-    socket.once('error', reject);
-  });
+async function connectPhone({ address, socket: given = null, desktopKey, identity, secret, name = 'Testhandy', handler = () => ({}), features = {} }) {
+  let socket = given;
+  if (!socket) {
+    const [host, port] = [address.slice(0, address.lastIndexOf(':')), Number(address.slice(address.lastIndexOf(':') + 1))];
+    socket = net.connect({ host, port });
+    await new Promise((resolve, reject) => {
+      socket.once('connect', resolve);
+      socket.once('error', reject);
+    });
+  }
   const reader = new Reader(socket);
   socket.write(MAGIC);
   const hs = new HandshakeState({ initiator: true, prologue: PROLOGUE, s: identity });
@@ -77,6 +83,8 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
 
   const listeners = new Set();
   let silent = false;
+  // Wie DesktopBridge.kt ab Stufe 9: Meldet sich der Computer ab ({t: 'unlinked'}), vergisst ihn das Handy.
+  let unlinkedByComputer = false;
   const closed = (async () => {
     try {
       for (;;) {
@@ -88,6 +96,11 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
         }
         const m = JSON.parse(Buffer.concat(parts).toString());
         listeners.forEach((l) => l(m));
+        if (m.t === 'unlinked') {
+          unlinkedByComputer = true;
+          socket.destroy();
+          break;
+        }
         if (silent) continue;
         if (m.t === 'ping') write({ t: 'pong' });
         else if (m.t !== 'pong' && typeof m.id === 'number') {
@@ -115,6 +128,69 @@ async function connectPhone({ address, desktopKey, identity, secret, name = 'Tes
     close: () => socket.destroy(),
     closed,
     socket,
+    get unlinkedByComputer() {
+      return unlinkedByComputer;
+    },
+  };
+}
+
+/**
+ * Am Mesh-Node angemeldet bleiben wie das Handy (RelayTransport.kt): Steuerverbindung per TCP mit dem eigenen
+ * Schlüssel, den Computer bzw. Browser beobachten (watch), Erreichbarkeit verfolgen. tunnel() fragt einen Tunnel
+ * an (connect), öffnet die Datenverbindung und liefert den Socket – darin dann connectPhone({socket}).
+ */
+async function phoneAtRelay({ host, port, identity, watch = [] }) {
+  const { RelayControl, MAGIC_DATA } = require('../src/shared/relay');
+  const dial = () =>
+    new Promise((resolve, reject) => {
+      const s = net.connect({ host, port });
+      s.once('connect', () => resolve(s));
+      s.once('error', reject);
+    });
+  const control = await RelayControl.connect(await dial(), identity);
+  const online = new Set();
+  const changes = new Set();
+  control.on('message', (m) => {
+    if (m.t === 'online') {
+      online.clear();
+      (m.keys || []).forEach((k) => online.add(k));
+    } else if (m.t === 'presence') {
+      if (m.online) online.add(m.key);
+      else online.delete(m.key);
+    } else {
+      return;
+    }
+    changes.forEach((fn) => fn());
+  });
+  control.send({ t: 'watch', keys: watch });
+  return {
+    control,
+    online,
+    /** Wartet, bis key am Node erreichbar ist (gegenseitig beobachtet). */
+    waitOnline(key, timeoutMs = 10000) {
+      if (online.has(key)) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          changes.delete(check);
+          reject(new Error(`${key.slice(0, 8)} nicht am Mesh-Node`));
+        }, timeoutMs);
+        function check() {
+          if (!online.has(key)) return;
+          clearTimeout(timer);
+          changes.delete(check);
+          resolve();
+        }
+        changes.add(check);
+      });
+    },
+    async tunnel(key) {
+      const reply = await control.request({ t: 'connect', key });
+      if (!reply || reply.t !== 'ready') throw new Error(`Kein Tunnel zu ${key.slice(0, 8)} (${reply?.t || 'keine Antwort'})`);
+      const socket = await dial();
+      socket.write(Buffer.concat([MAGIC_DATA, Buffer.from(reply.token, 'base64')]));
+      return socket;
+    },
+    close: () => control.close(),
   };
 }
 
@@ -707,7 +783,7 @@ function demoFiles(dir, onChange) {
   return files;
 }
 
-module.exports = { connectPhone, parsePairing, demoHandler, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor };
+module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor };
 
 /** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
 const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);

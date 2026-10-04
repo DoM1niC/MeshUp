@@ -23,13 +23,16 @@
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
     "bonjour-service": "1.4.4",
     "electron-updater": "6.8.10",
     "qrcode": "1.5.4"
   },
   "devDependencies": {
     "electron": "44.5.1",
-    "electron-builder": "26.17.0"
+    "electron-builder": "26.17.0",
+    "esbuild": "0.28.2"
   },
   "build": {
     "appId": "eu.threedns.meshup.desktop",
