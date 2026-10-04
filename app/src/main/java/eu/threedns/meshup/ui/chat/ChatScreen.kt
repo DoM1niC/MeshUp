@@ -494,12 +494,14 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
     val youName = stringResource(R.string.poll_you)
     // Stabil halten: als Parameter jeder Blase würde ein neues Lambda alle Blasen neu zeichnen.
-    val pollPerson: (String) -> PollPerson = remember(members, senderAvatars, peer, myAvatar, myName, anonymousName, youName, isGroup) {
+    // Einzelchat in einem Netz (P6, etwa das Status-Zitat einer Antwort): kein MeshUp-Kontakt – der Name ist der des Chats.
+    val netPeerName = conversation?.title?.takeIf { isNetwork && !netGroup && it.isNotBlank() }
+    val pollPerson: (String) -> PollPerson = remember(members, senderAvatars, peer, myAvatar, myName, anonymousName, youName, isGroup, netPeerName) {
         { key ->
             when {
                 key == vm.selfKey -> PollPerson(youName, if (anonymousName != null) null else myAvatar, key, avatarName = anonymousName ?: myName)
                 isGroup -> PollPerson(members.firstOrNull { it.memberKey == key }?.name?.ifBlank { null } ?: ("~" + key.take(8)), senderAvatars[key], key)
-                else -> PollPerson(peer?.displayName() ?: ("~" + key.take(8)), peer?.avatarPath, key)
+                else -> PollPerson(peer?.displayName() ?: netPeerName ?: ("~" + key.take(8)), peer?.avatarPath, key)
             }
         }
     }
