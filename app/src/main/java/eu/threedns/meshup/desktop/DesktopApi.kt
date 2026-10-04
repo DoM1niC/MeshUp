@@ -519,6 +519,8 @@ internal class DesktopApi(
             "lastOutgoing" to row.lastOutgoing,
             "lastStatus" to row.lastStatus,
             "lastTime" to (if (row.lastKind != null) c.lastActivity else 0L),
+            // Kennung der letzten Nachricht: Der Computer benachrichtigt je Nachricht höchstens einmal (notifyrules.js).
+            "lastId" to c.lastMessageId?.takeIf { row.lastKind != null },
             "unread" to c.unreadCount,
             "muted" to c.muted,
             "pinned" to c.pinned,
