@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+2f4e4d96 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+753e6e7d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10315,6 +10315,8 @@
               return session.request("storyPost", { upload: r.upload, size: r.size, caption: caption || null, ...alsoNet ? { alsoNet: true } : {} }, 6e4);
             }),
             mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
+            // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei) – aus dem Speicher bzw. geladen.
+            mediaBytes: call(async (ref, name) => new Uint8Array(await (await media(ref, name, false)).blob.arrayBuffer())),
             // Videos und Musik: Im Browser erst ganz geladen (Fortschritt über onTransfer), dann aus dem Speicher.
             mediaStream: call(async (ref, name) => {
               const cached = c.cache.get(ref, name);
@@ -10419,7 +10421,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+2f4e4d96" : "dev";
+  var VERSION = true ? "0.1.0+753e6e7d" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -16806,7 +16808,8 @@ window.addEventListener('resize', () => hideEmojiSuggest());
  * Fotos als Datei – wie FileContent in MessageBubble.kt: Eine Datei-Nachricht mit Bild-MIME (Qualität „Original“, „Als
  * Dokument“ gesendet, Original von einem anderen Handy) zeigt die Blase als Bild mit dem Vorschaubild vom Handy statt
  * als Dateizeile. Das Vollbild zeigt die Datei selbst, wenn sie auf dem Handy liegt und das Format anzeigbar ist, sonst
- * das Vorschaubild. Dazu die Entscheidung beim Anhängen: Foto, Video oder Datei (Sendedialog, media.js).
+ * das Vorschaubild. Dazu die Entscheidung beim Anhängen: Foto, Video oder Datei (Sendedialog, media.js), mit welcher
+ * Qualität der Sendedialog öffnet und was „Bild kopieren“ im Vollbild nimmt.
  *
  * Läuft in der Oberfläche (window.MeshImageFile) und unter Node (test/imagefile.test.js).
  */
@@ -16855,6 +16858,32 @@ window.addEventListener('resize', () => hideEmojiSuggest());
     return !!file && file.complete === true && VIEWABLE.test(mimeOf(file.mime));
   }
 
+  /** Stufen im Sendedialog wie in der App (Reihenfolge von MediaQuality, Namen wie in „sendMedia“). */
+  const QUALITIES = Object.freeze(['low', 'medium', 'high', 'original']);
+
+  /**
+   * Qualität, mit der ein neuer Sendedialog öffnet: wie in der App jedes Mal die Vorauswahl aus den Einstellungen des
+   * Handys (mediaQuality im Profil, DesktopProtocol.qualityName) – eine Wahl im Dialog gilt nur für diesen. Ältere Handys
+   * schicken sie nicht: dann „Mittel“, die Vorgabe der App.
+   */
+  function defaultQuality(profile) {
+    const q = profile?.mediaQuality;
+    return QUALITIES.includes(q) ? q : 'medium';
+  }
+
+  /**
+   * „Bild kopieren“ bei einem Foto als Datei: die Datei selbst, sobald sie im Vollbild geladen ist (fullLoaded) und der
+   * Browser sie anzeigen kann – sonst das Vorschaubild vom Handy (lädt nichts nach, die Datei kann groß sein).
+   */
+  function copySource(file, fullLoaded) {
+    return fullLoaded && fullImage(file) ? 'file' : 'thumb';
+  }
+
+  /** Muss das Bild vor dem Kopieren in ein PNG umgerechnet werden? Die Zwischenablage am Computer nimmt nur PNG und JPEG. */
+  function needsPng(mime) {
+    return !/^image\/(png|jpeg)$/.test(mimeOf(mime));
+  }
+
   /** Seitenverhältnis der Blase wie bei Fotos (0,6 … 1,9); ohne Maße quadratisch. */
   function ratio(file) {
     const w = Number(file?.w) || 0;
@@ -16862,7 +16891,7 @@ window.addEventListener('resize', () => hideEmojiSuggest());
     return w > 0 && h > 0 ? Math.min(1.9, Math.max(0.6, w / h)) : 1;
   }
 
-  return { KIND_FILE, isImageMime, attachmentKind, showsAsImage, fullImage, ratio };
+  return { KIND_FILE, QUALITIES, isImageMime, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
 });
 
 
@@ -16878,7 +16907,7 @@ window.addEventListener('resize', () => hideEmojiSuggest());
  * kopieren und die Vollbildansicht. Übertragen wird im Hauptprozess (src/main/files.js).
  */
 
-const QUALITIES = ['low', 'medium', 'high', 'original'];
+const QUALITIES = MeshImageFile.QUALITIES;
 const MAX_ATTACH = 30;
 
 const isVideo = (mime) => /^video\//.test(mime || '');
@@ -17027,7 +17056,9 @@ function openSendDialog(initial) {
   document.querySelector('.send-dialog')?.remove();
   const items = initial.slice(0, MAX_ATTACH);
   let index = 0;
-  let quality = S.quality || 'medium';
+  // Wie in der App: jedes Mal die Vorauswahl aus den Einstellungen des Handys – eine Wahl gilt nur für diesen Dialog
+  // (früher merkte sich der Computer sie für die ganze Sitzung, nach einmal „Original“ ging jedes Bild als Datei).
+  let quality = MeshImageFile.defaultQuality(S.profile);
   const replyTo = S.replyTo?.id || null;
 
   const stage = h('div', { class: 'sd-stage' });
@@ -17095,7 +17126,7 @@ function openSendDialog(initial) {
         ? [
             h('span', {}, t('quality')),
             ...QUALITIES.map((q) =>
-              h('button', { class: q === quality ? 'on' : '', onclick: () => { quality = q; S.quality = q; render(); } }, t(`quality_${q}`)),
+              h('button', { class: q === quality ? 'on' : '', onclick: () => { quality = q; render(); } }, t(`quality_${q}`)),
             ),
           ]
         : []),
@@ -17278,6 +17309,43 @@ async function copyImageMessage(m) {
   }
 }
 
+/** Bild (Bytes eines beliebigen anzeigbaren Formats) als PNG – über eine Bitmap, ohne Netz und ohne die CSP zu berühren. */
+async function pngBytes(bytes) {
+  const bitmap = await createImageBitmap(new Blob([bytes]));
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error(t('photo_unavailable'));
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    bitmap.close();
+  }
+}
+
+/**
+ * „Bild kopieren“ bei einem Foto als Datei (Qualität „Original“): die Datei selbst, sobald sie im Vollbild geladen ist
+ * (fullLoaded), sonst das Vorschaubild vom Handy. Formate, die die Zwischenablage am Computer nicht nimmt (WebP, GIF …),
+ * gehen als PNG.
+ */
+async function copyImageFileMessage(m, fullLoaded) {
+  try {
+    let bytes = null;
+    let mime = 'image/jpeg';
+    if (MeshImageFile.copySource(m.file, fullLoaded) === 'file') {
+      bytes = await api.mediaBytes({ message: m.id }, m.file.name || 'image').catch(() => null);
+      if (bytes) mime = m.file.mime;
+    }
+    if (!bytes) bytes = await mediaBytes(`${m.id}#thumb`, { message: m.id, thumb: true });
+    await api.copyImage(MeshImageFile.needsPng(mime) ? await pngBytes(bytes) : bytes);
+    toast(t('image_copied'));
+  } catch (err) {
+    toast(errorText(err));
+  }
+}
+
 // ------------------------------------------------------------------ Vollbild
 
 /** Fotos (auch als Datei, etwa in „Original“) und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
@@ -17348,14 +17416,19 @@ function openViewer(messageId) {
     next.hidden = index === list.length - 1;
     info.replaceChildren(h('b', {}, senderOf(m)), h('span', {}, fmtTime.format(m.time)));
     const save = h('button', { class: 'icon-btn', title: t('save_as'), onclick: () => saveMessageFile(m) }, icon('download'));
-    const copy = m.kind === KIND.IMAGE ? h('button', { class: 'icon-btn', title: t('copy_image'), onclick: () => copyImageMessage(m) }, icon('copy')) : null;
+    const imageFile = MeshImageFile.showsAsImage(m);
+    // Foto als Datei: kopiert wird die Datei, sobald das Vollbild sie geladen hat, vorher das Vorschaubild.
+    const shown = imageFile ? viewerImageFile(m, () => current === m) : null;
+    const copy = m.kind === KIND.IMAGE || imageFile
+      ? h('button', { class: 'icon-btn', title: t('copy_image'), onclick: () => (imageFile ? copyImageFileMessage(m, shown.fullLoaded()) : copyImageMessage(m)) }, icon('copy'))
+      : null;
     tools.replaceChildren(...[copy, save, h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close'))].filter(Boolean));
     if (m.kind === KIND.IMAGE) {
       const img = h('img', { alt: '' });
       body.replaceChildren(img);
       loadMedia(m.id, { message: m.id }).then((url) => { if (current === m) setImageSource(img, url); }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
-    } else if (MeshImageFile.showsAsImage(m)) {
-      body.replaceChildren(viewerImageFile(m, () => current === m));
+    } else if (imageFile) {
+      body.replaceChildren(shown.img);
     } else {
       body.replaceChildren(viewerVideo(m));
     }
@@ -17369,7 +17442,7 @@ function openViewer(messageId) {
 /**
  * Foto als Datei im Vollbild: sofort das Vorschaubild vom Handy, dann die Datei selbst in voller Größe (liegt sie noch
  * nicht auf dem Handy oder kann der Browser das Format nicht anzeigen, bleibt es beim Vorschaubild). still() sagt, ob
- * dieses Foto noch gezeigt wird.
+ * dieses Foto noch gezeigt wird. Liefert das Bild und fullLoaded() – zeigt es schon die Datei (für „Bild kopieren“)?
  */
 function viewerImageFile(m, still) {
   // Durchsichtiges (PNG) auf Schachbrett statt auf dem abgedunkelten Chat dahinter.
@@ -17387,7 +17460,7 @@ function viewerImageFile(m, still) {
       })
       .catch(() => {});
   }
-  return img;
+  return { img, fullLoaded: () => full };
 }
 
 /** Profilbild groß (Kontakt-, Gruppen- und Netz-Info) – in derselben Ansicht wie Fotos, ohne Blättern. */
@@ -26002,7 +26075,6 @@ const S = {
   mutedStoriesOpen: false,
   contacts: null,
   contactQuery: '',
-  quality: 'medium',
   recording: null,
   lastTyping: 0,
   // Chat-Extras (extras.js): angepinnte und geplante Nachrichten des offenen Chats.
