@@ -1241,9 +1241,9 @@
     return text[plural.select(Number(params.count) || 0)] ?? text.other;
   }
 
-  /** Übersetzter Text; {name} wird durch params.name ersetzt. */
+  /** Übersetzter Text; {name} wird durch params.name ersetzt – fehlt der Wert (null/undefined), bleibt die Stelle leer statt „null“. */
   function t(key, params = {}) {
-    return pick(key, params).replace(/\{(\w+)\}/g, (m, name) => (Object.hasOwn(params, name) ? String(params[name]) : m));
+    return pick(key, params).replace(/\{(\w+)\}/g, (m, name) => (Object.hasOwn(params, name) ? String(params[name] ?? '') : m));
   }
 
   /** Wie t, aber als Liste – Platzhalter werden nicht zu Text, z. B. für fett gesetzte Elemente. */

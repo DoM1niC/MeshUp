@@ -152,7 +152,7 @@ function renderPinBar() {
       { class: 'pin-bar-inner', title: `${t('jump_to_message')} · ${t('pinned_until', { time: fmtFull.format(p.until) })}`, onclick: open },
       segments,
       h('span', { class: 'pin-icon' }, icon('pin')),
-      h('div', { class: 'pin-main' }, h('div', { class: 'pin-label' }, label), h('div', { class: 'pin-text' }, `${p.sender}: `, previewNodes(p.text, p.kind))),
+      h('div', { class: 'pin-main' }, h('div', { class: 'pin-label' }, label), h('div', { class: 'pin-text' }, p.sender ? `${p.sender}: ` : null, previewNodes(p.text, p.kind))),
       unpin,
     ),
   );

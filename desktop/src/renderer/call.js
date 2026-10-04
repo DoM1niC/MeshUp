@@ -849,7 +849,8 @@ function callStage(c, subject, here, videoHere) {
   placeholder.classList.add('call-placeholder');
   const remoteNote = c.phase === 'connected' && !c.remoteCamera ? h('div', { class: 'call-notice' }, t(c.remotePaused ? 'call_remote_paused' : 'call_remote_camera_off')) : null;
   if (remoteNote) placeholder.append(remoteNote);
-  stage.append(CALL.canvas, placeholder, info, preview('call-preview'), CALL.screen?.stream ? screenPill() : null);
+  // Ohne geteilten Bildschirm kein Hinweis – leere Plätze heraus, append machte aus null sonst den Text „null“.
+  stage.append(...[CALL.canvas, placeholder, info, preview('call-preview'), CALL.screen?.stream ? screenPill() : null].filter(Boolean));
   renderCallVideo(stage);
   return stage;
 }

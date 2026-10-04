@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
+/* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo */
 
 /*
@@ -203,7 +203,9 @@ function openSendDialog(initial) {
           ]
         : []),
     );
-    strip.replaceChildren(
+    // Bei voller Auswahl ohne „+“ – setChildren lässt den leeren Platz weg (replaceChildren machte daraus „null“).
+    setChildren(
+      strip,
       ...items.map((it, i) =>
         h(
           'div',

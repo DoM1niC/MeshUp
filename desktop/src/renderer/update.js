@@ -68,7 +68,7 @@
   const { lang = 'en', locale = 'en' } = window.MeshI18n || {};
   const texts = Object.hasOwn(TEXTS, lang) ? TEXTS[lang] : TEXTS.en;
   const t = (key, params = {}) =>
-    (texts[key] ?? TEXTS.en[key] ?? key).replace(/\{(\w+)\}/g, (m, name) => (Object.hasOwn(params, name) ? String(params[name]) : m));
+    (texts[key] ?? TEXTS.en[key] ?? key).replace(/\{(\w+)\}/g, (m, name) => (Object.hasOwn(params, name) ? String(params[name] ?? '') : m));
   const percentFormat = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
   const percent = (p) => percentFormat.format((Number(p) || 0) / 100);
   const reason = (code) => t(`error_${code || 'FAILED'}`);
@@ -166,7 +166,8 @@
           el('span', { class: 'update-long' }, t('ready_text', { version: st.next })),
         ),
         el('button', { class: 'update-action', disabled: restarting, onclick: install }, restarting ? t('restarting') : t('restart')),
-        restarting ? null : close,
+        // Beim Neustart ohne ✕ – leere Plätze heraus, replaceChildren machte aus null sonst den Text „null“.
+        ...(restarting ? [] : [close]),
       );
     } else if (st.status === 'failed') {
       banner.replaceChildren(

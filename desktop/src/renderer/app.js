@@ -179,11 +179,22 @@ function h(tag, props, ...children) {
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const c of children.flat()) {
-    if (c == null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
+  el.append(...childNodes(children));
   return el;
+}
+
+/** Kinder für h() und setChildren(): Listen werden flach, null/undefined/false fallen weg, der Rest wird Knoten bzw. Text. */
+function childNodes(children) {
+  return children.flat().filter((c) => c != null && c !== false).map((c) => (c instanceof Node ? c : document.createTextNode(String(c))));
+}
+
+/**
+ * Wie el.replaceChildren(…), aber leere Plätze fallen weg wie in h(). replaceChildren, append & Co. machen aus null
+ * den Text „null“ – so stand im Kopf des Gesprächs „null“ unter dem Namen, sobald sich der Chat änderte und der
+ * Kontakt keinen Online-Status hatte.
+ */
+function setChildren(el, ...children) {
+  el.replaceChildren(...childNodes(children));
 }
 
 function icon(name, cls = '') {
@@ -796,6 +807,19 @@ function infoTitle(c) {
   return c?.group ? t('group_info') : c?.broadcast ? t('broadcast_info') : t('contact_info');
 }
 
+/** Zeile unter dem Namen im Kopf: tippt bzw. nimmt auf, „Gruppe“ oder der Online-Status vom Handy – sonst leer, nie null. */
+function chatSubtitle(chat) {
+  if (chat?.typing) return chat.recording ? t('recording_audio') : t('typing');
+  if (chat?.group) return t('group');
+  return typeof chat?.status === 'string' ? chat.status : '';
+}
+
+/** Name und Zeile darunter im Kopf des Gesprächs (beim Öffnen und bei jeder neuen Chatliste). */
+function convWhoNodes(chat) {
+  const status = chatSubtitle(chat);
+  return [h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null];
+}
+
 function renderConversation() {
   const conv = document.getElementById('conversation');
   if (!conv) return;
@@ -804,11 +828,10 @@ function renderConversation() {
     conv.replaceChildren(welcome());
     return;
   }
-  const status = chat?.typing ? (chat.recording ? t('recording_audio') : t('typing')) : chat?.group ? t('group') : chat?.status || '';
   const head = h(
     'div',
     { class: 'conv-head' },
-    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null)),
+    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, convWhoNodes(chat))),
     h('div', { class: 'call-btns', id: 'call-btns' }, callButtons(chat)),
     h('button', { class: 'icon-btn', id: 'conv-search', title: lockTitle('search', t('search_in_chat')), disabled: !S.app.connected || !canUse('search'), onclick: () => openPanel('search') }, icon('search')),
     h('button', { class: 'icon-btn', id: 'conv-menu', title: lockTitle('manage', t('menu')), disabled: !S.app.connected || !canUse('manage'), onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),
@@ -859,10 +882,8 @@ function updateConversationHead() {
   const conv = document.getElementById('conversation');
   const head = conv?.querySelector('.conv-head');
   if (!head) return;
-  const chat = currentChat();
-  const status = chat?.typing ? (chat.recording ? t('recording_audio') : t('typing')) : chat?.group ? t('group') : chat?.status || '';
   const who = head.querySelector('.who');
-  who?.replaceChildren(h('div', { class: 'name' }, chat?.title || ''), status ? h('div', { class: `status${chat?.typing ? ' typing' : ''}` }, status) : null);
+  if (who) setChildren(who, convWhoNodes(currentChat()));
   refreshCallHead();
 }
 
