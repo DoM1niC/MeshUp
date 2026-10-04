@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
+/* global MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview */
@@ -701,7 +701,8 @@ function openMainMenu(anchor) {
 function visibleChats() {
   const q = S.query.trim().toLowerCase();
   return S.chats.filter((c) => {
-    if (q && !c.title.toLowerCase().includes(q) && !(c.lastText || '').toLowerCase().includes(q)) return false;
+    // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
+    if (q && !c.title.toLowerCase().includes(q) && !MeshTextFormat.matches(c.lastText || '', q)) return false;
     if (S.filter === 'unread') return c.unread > 0;
     if (S.filter === 'favorites') return c.favorite;
     if (S.filter === 'groups') return c.group;
@@ -740,7 +741,7 @@ function renderChatList() {
     ...chats.map((c) => {
       const preview = c.typing
         ? h('span', { class: 'typing' }, c.recording ? t('recording_audio') : t('typing'))
-        : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, c.lastText || '')];
+        : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
       const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, avatarKind(c)), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
       return h(
         'div',
@@ -986,17 +987,32 @@ function scrollToBottom(smooth = false) {
   if (box) box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
 }
 
+/**
+ * Nachrichtentext wie in der App formatiert (*fett*, _kursiv_, ~durchgestrichen~, ```Monospace```, `Code`, Zitat und
+ * Listen – textformat.js), Links anklickbar, auch in formatierten Stellen. Nur DOM-Knoten, nie innerHTML.
+ */
 function textWithLinks(text) {
-  const out = [];
-  let last = 0;
-  for (const link of MeshLinks.findLinks(text)) {
-    if (link.start < last) continue;
-    out.push(text.slice(last, link.start));
-    out.push(h('a', { href: '#', 'data-url': link.url, title: link.url }, text.slice(link.start, link.end)));
-    last = link.end;
-  }
-  out.push(text.slice(last));
-  return out;
+  return MeshTextFormat.render(text || '', { links: MeshLinks.findLinks });
+}
+
+/** Formatiert wird wie in der App nur Text und Bildunterschriften – keine Dateinamen, Systemtexte o. Ä. */
+function formatsKind(kind) {
+  return kind === KIND.TEXT || kind === KIND.IMAGE;
+}
+
+/** Vorschau in einer Zeile (Chatliste, Zitat, angepinnt): formatiert ohne Markierungen, ohne Links und Blöcke. */
+function previewNodes(text, kind) {
+  return formatsKind(kind) ? MeshTextFormat.render(text || '', { compact: true }) : [text || ''];
+}
+
+/** Mehrzeilig außerhalb der Blase (gemerkt, geplant): formatiert samt Zitat und Listen, ohne Links. */
+function formattedNodes(text, kind = KIND.TEXT) {
+  return formatsKind(kind) ? MeshTextFormat.render(text || '') : [text || ''];
+}
+
+/** Benachrichtigungen und Suchtreffer: Text ohne Markierungen (nur bei Text und Bildunterschriften). */
+function plainPreview(text, kind) {
+  return formatsKind(kind) ? MeshTextFormat.plain(text || '') : text || '';
 }
 
 /** Kopie einer eigenen Rundnachricht im Einzelchat: kleines Megafon wie in der App. */
@@ -1018,7 +1034,8 @@ function statusTick(m) {
 
 /** Zitat; thumb (quoteThumb) zeigt rechts ein kleines Vorschaubild wie in der App. */
 function quoteEl(reply, thumb = null) {
-  const main = [h('div', { class: 'q-name' }, reply.sender || ''), h('div', { class: 'q-text' }, reply.text || '')];
+  // Text und Bildunterschriften formatiert wie in der Blase (reply.kind vom Handy bzw. der zitierten Nachricht).
+  const main = [h('div', { class: 'q-name' }, reply.sender || ''), h('div', { class: 'q-text' }, previewNodes(reply.text, reply.kind))];
   if (!thumb) return h('div', { class: 'quote' }, main);
   return h('div', { class: 'quote with-thumb' }, h('div', { class: 'q-main' }, main), thumb);
 }
@@ -1563,7 +1580,7 @@ function bubbleEl(m, showSender) {
     // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
     const target = m.reply.id ? S.msgs.find((x) => x.id === m.reply.id) : null;
     const thumb = quoteThumb(target);
-    const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target) } : m.reply, thumb);
+    const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target), kind: target.kind } : m.reply, thumb);
     if (m.reply.id) {
       q.classList.add('clickable');
       q.title = t('jump_to_message');
@@ -1858,8 +1875,16 @@ function renderComposer() {
       composerChanged();
     },
     onpaste: (e) => onPaste(e),
+    onselect: () => updateFormatBar(input),
+    onkeyup: () => updateFormatBar(input),
+    onmouseup: () => updateFormatBar(input),
+    onblur: () => updateFormatBar(input),
     onkeydown: (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      const marker = formatShortcut(e);
+      if (marker) {
+        e.preventDefault();
+        applyFormat(input, marker);
+      } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         if (S.editing) saveEdit(input.value);
         else send();
@@ -1889,14 +1914,14 @@ function renderComposer() {
     top = h(
       'div',
       { class: 'reply-bar edit' },
-      h('div', { class: 'quote' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, S.editing.text || '')),
+      h('div', { class: 'quote' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, previewNodes(S.editing.text, KIND.TEXT))),
       h('button', { class: 'icon-btn', title: t('cancel_edit'), onclick: () => { S.editing = null; renderComposer(); } }, icon('close')),
     );
   } else if (S.replyTo) {
     top = h(
       'div',
       { class: 'reply-bar' },
-      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo) }, quoteThumb(S.replyTo)),
+      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo), kind: S.replyTo.kind }, quoteThumb(S.replyTo)),
       h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
     );
   }
@@ -1920,7 +1945,7 @@ function renderComposer() {
   const active = document.activeElement;
   const keepFocus = active !== document.body && box.contains(active);
   const caret = active?.id === 'input' && active.value === input.value ? [active.selectionStart, active.selectionEnd] : [input.value.length, input.value.length];
-  const row = h('div', { class: 'compose-row' }, h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);
+  const row = h('div', { class: 'compose-row' }, formatBar(input), h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);
   box.replaceChildren(...[top, row].filter(Boolean));
   if (wasReady) {
     action.classList.add('ready');
@@ -1932,6 +1957,80 @@ function renderComposer() {
     input.setSelectionRange(...caret);
   }
   requestAnimationFrame(() => autosize(input));
+}
+
+// ------------------------------------------------------------------ Formatieren wie bei WhatsApp
+
+/** Tastenkürzel: Strg+B fett, Strg+I kursiv, Strg+Umschalt+X durchgestrichen, Strg+Umschalt+M Monospace (Mac: ⌘). */
+const FORMATS = [
+  { marker: '*', key: 'b', shift: false, label: 'B', title: 'format_bold' },
+  { marker: '_', key: 'i', shift: false, label: 'I', title: 'format_italic' },
+  { marker: '~', key: 'x', shift: true, label: 'S', title: 'format_strike' },
+  { marker: '```', key: 'm', shift: true, label: '</>', title: 'format_mono' },
+];
+const shortcutLabel = (f) => `${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}${f.shift ? 'Shift+' : ''}${f.key.toUpperCase()}`;
+
+function formatShortcut(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return null;
+  const key = (e.key || '').toLowerCase();
+  return FORMATS.find((f) => f.key === key && f.shift === e.shiftKey)?.marker || null;
+}
+
+/**
+ * Auswahl im Feld umschließen bzw. die Markierung entfernen (MeshTextFormat.toggle). Ersetzt wird nur der geänderte
+ * Teil per insertText – so bleibt Strg+Z möglich, und das input-Ereignis merkt den Entwurf und schaltet den Knopf um.
+ */
+function applyFormat(input, marker) {
+  const before = input.value;
+  const r = MeshTextFormat.toggle(before, input.selectionStart, input.selectionEnd, marker);
+  input.focus();
+  if (r.text !== before) {
+    let from = 0;
+    while (from < before.length && from < r.text.length && before[from] === r.text[from]) from++;
+    let endOld = before.length;
+    let endNew = r.text.length;
+    while (endOld > from && endNew > from && before[endOld - 1] === r.text[endNew - 1]) {
+      endOld--;
+      endNew--;
+    }
+    input.setSelectionRange(from, endOld);
+    const done = document.execCommand('insertText', false, r.text.slice(from, endNew));
+    if (!done || input.value !== r.text) {
+      input.value = r.text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+  input.setSelectionRange(r.start, r.end);
+  updateFormatBar(input);
+}
+
+/** Kleine Formatleiste über dem Feld, solange darin Text markiert ist. */
+function formatBar(input) {
+  const bar = h(
+    'div',
+    { class: 'format-bar', id: 'format-bar', hidden: true, role: 'toolbar', 'aria-label': t('format') },
+    FORMATS.map((f) =>
+      h(
+        'button',
+        {
+          class: `fmt-btn fmt-${f.title}`,
+          title: `${t(f.title)} (${shortcutLabel(f)})`,
+          'aria-label': t(f.title),
+          // Fokus und Auswahl im Feld behalten.
+          onmousedown: (e) => e.preventDefault(),
+          onclick: () => applyFormat(input, f.marker),
+        },
+        f.label,
+      ),
+    ),
+  );
+  return bar;
+}
+
+function updateFormatBar(input) {
+  const bar = document.getElementById('format-bar');
+  if (!bar) return;
+  bar.hidden = !(document.activeElement === input && input.selectionStart !== input.selectionEnd && input.value.slice(input.selectionStart, input.selectionEnd).trim());
 }
 
 /**
@@ -2080,7 +2179,8 @@ function onChats(chats) {
     for (const c of chats) {
       const prev = before.get(c.id) ?? 0;
       const visible = S.open === c.id && S.focused;
-      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: c.lastText || t('new_message'), chat: c.id, avatarId: c.avatarId || null });
+      // Ohne Markierungszeichen der Formatierung – Benachrichtigungen können nicht formatieren.
+      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: plainPreview(c.lastText, c.lastKind) || t('new_message'), chat: c.id, avatarId: c.avatarId || null });
     }
   }
   api.badge(chats.filter((c) => !c.muted).reduce((n, c) => n + c.unread, 0));

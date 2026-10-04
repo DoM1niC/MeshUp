@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
-   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort */
+   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -72,7 +72,7 @@ function starredRows(list, withChat) {
       'button',
       { class: `starred-row ${m.outgoing ? 'out' : 'in'}`, title: t('jump_to_message'), onclick: () => jumpTo(m.chat, m.id) },
       h('div', { class: 'starred-head' }, h('span', { class: 'starred-who' }, withChat ? starredRoute(m) : m.sender), h('span', { class: 'starred-time' }, chatTime(m.time))),
-      h('div', { class: 'starred-bubble' }, h('span', { class: 'starred-text' }, m.text || ''), h('span', { class: 'starred-meta' }, icon('star'), fmtTime.format(m.time))),
+      h('div', { class: 'starred-bubble' }, h('span', { class: 'starred-text' }, formattedNodes(m.text, m.kind)), h('span', { class: 'starred-meta' }, icon('star'), fmtTime.format(m.time))),
     ),
   );
 }
@@ -152,7 +152,7 @@ function renderPinBar() {
       { class: 'pin-bar-inner', title: `${t('jump_to_message')} · ${t('pinned_until', { time: fmtFull.format(p.until) })}`, onclick: open },
       segments,
       h('span', { class: 'pin-icon' }, icon('pin')),
-      h('div', { class: 'pin-main' }, h('div', { class: 'pin-label' }, label), h('div', { class: 'pin-text' }, `${p.sender}: ${p.text || ''}`)),
+      h('div', { class: 'pin-main' }, h('div', { class: 'pin-label' }, label), h('div', { class: 'pin-text' }, `${p.sender}: `, previewNodes(p.text, p.kind))),
       unpin,
     ),
   );
@@ -344,7 +344,7 @@ function renderScheduledPanel(panel) {
       'div',
       { class: 'sched-row' },
       h('div', { class: 'sched-when-label' }, t('sched_at', { time: scheduledLabel(s.at) })),
-      h('div', { class: 'sched-row-text' }, s.text),
+      h('div', { class: 'sched-row-text' }, formattedNodes(s.text)),
       h(
         'div',
         { class: 'sched-actions' },

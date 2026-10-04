@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
-   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle */
+   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -504,12 +504,13 @@ function renderSearchPanel(panel) {
   show();
 }
 
+/** Suchtreffer: Text ohne Markierungen der Formatierung, der Treffer hervorgehoben (auch „*fett*“ findet „fett“). */
 function highlight(text, q) {
-  if (!q) return text;
-  const i = text.toLowerCase().indexOf(q.toLowerCase());
-  if (i < 0) return text;
-  const start = Math.max(0, i - 40);
-  return [start > 0 ? '…' : '', text.slice(start, i), h('mark', {}, text.slice(i, i + q.length)), text.slice(i + q.length, i + q.length + 120)];
+  const shown = MeshTextFormat.plain(text);
+  const hit = q ? MeshTextFormat.find(shown, q) : null;
+  if (!hit) return shown;
+  const start = Math.max(0, hit.start - 40);
+  return [start > 0 ? '…' : '', shown.slice(start, hit.start), h('mark', {}, shown.slice(hit.start, hit.end)), shown.slice(hit.end, hit.end + 120)];
 }
 
 /** Globale Suche in der Seitenleiste: Nachrichten unter den passenden Chats. */
@@ -1024,12 +1025,12 @@ function openStoryViewer(authorKey, storyId = null) {
       ].filter(Boolean),
     );
     if (s.kind === STORY_KIND.TEXT) {
-      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, s.text || '');
+      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, MeshTextFormat.render(s.text || '', { compact: true }));
       stage.replaceChildren(text);
       fitTextStory(text, s.textScale);
     } else if (s.kind === STORY_KIND.IMAGE) {
       const img = h('img', { alt: '' });
-      stage.replaceChildren(...[img, s.text ? h('div', { class: 'sv-caption' }, s.text) : null].filter(Boolean));
+      stage.replaceChildren(...[img, s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null].filter(Boolean));
       loadStoryMedia(s).then((url) => { img.src = url; }).catch(() => stage.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
     } else {
       setPaused(true);
@@ -1040,7 +1041,7 @@ function openStoryViewer(authorKey, storyId = null) {
           if (authors[ai]?.stories[si] !== s) return;
           const v = h('video', { src: url, autoplay: true, playsinline: true });
           v.onended = () => step(1);
-          stage.replaceChildren(...[v, s.text ? h('div', { class: 'sv-caption' }, s.text) : null].filter(Boolean));
+          stage.replaceChildren(...[v, s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null].filter(Boolean));
           paused = false;
           started = performance.now();
         })

@@ -612,6 +612,8 @@ internal class DesktopApi(
                     obj(
                         "id" to m.id,
                         "sender" to if (m.outgoing) Strings.get(R.string.data_you) else (p.senderName ?: ChatRepository.fallbackName(m.senderKey)),
+                        // Art – der Computer formatiert Text und Bildunterschriften wie die App (*fett* …), Dateinamen nicht.
+                        "kind" to m.kind,
                         "text" to messagePreview(m, p.fileName, p.fileMime),
                         "until" to p.pinUntil,
                     )

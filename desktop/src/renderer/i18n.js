@@ -190,6 +190,12 @@
     // Eingabe
     message_placeholder: 'Message',
     composer_waiting: 'Waiting for your phone …',
+    // Formatieren wie bei WhatsApp (Leiste über dem Feld bei markiertem Text)
+    format: 'Format',
+    format_bold: 'Bold',
+    format_italic: 'Italic',
+    format_strike: 'Strikethrough',
+    format_mono: 'Monospace',
     emoji: 'Emoji',
     you: 'You',
     cancel_reply: 'Cancel reply',
@@ -789,6 +795,12 @@
     // Eingabe
     message_placeholder: 'Nachricht schreiben',
     composer_waiting: 'Warte auf das Handy …',
+    // Formatieren wie bei WhatsApp (Leiste über dem Feld bei markiertem Text)
+    format: 'Formatieren',
+    format_bold: 'Fett',
+    format_italic: 'Kursiv',
+    format_strike: 'Durchgestrichen',
+    format_mono: 'Monospace',
     emoji: 'Emoji',
     you: 'Du',
     cancel_reply: 'Antwort verwerfen',

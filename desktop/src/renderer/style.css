@@ -935,6 +935,36 @@ button {
   color: var(--accent);
 }
 
+/* Formatierung wie bei WhatsApp (textformat.js): Monospace, Code, Zitat- und Listenzeilen. */
+.fmt-code,
+.fmt-mono {
+  font-family: ui-monospace, 'Cascadia Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.fmt-code {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 4px;
+  padding: 0 3px;
+}
+
+.fmt-line {
+  display: block;
+}
+
+.fmt-quote {
+  border-inline-start: 3px solid color-mix(in srgb, currentColor 35%, transparent);
+  padding-inline-start: 8px;
+  margin: 2px 0;
+}
+
+/* Hängender Einzug: umgebrochene Zeilen stehen unter dem Text, nicht unter „• “ bzw. „1. “. */
+.fmt-bullet,
+.fmt-numbered {
+  padding-inline-start: 1.1em;
+  text-indent: -1.1em;
+}
+
 .deleted {
   font-style: italic;
   color: var(--text-2);
@@ -1527,6 +1557,59 @@ button {
   display: flex;
   align-items: flex-end;
   gap: 8px;
+  position: relative;
+}
+
+/* Formatleiste über dem Feld, solange Text markiert ist (Strg+B/I, Strg+Umschalt+X/M). */
+.format-bar {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 56px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--panel);
+  border-radius: 10px;
+  box-shadow: var(--menu-shadow);
+  z-index: 5;
+}
+
+.format-bar[hidden] {
+  display: none;
+}
+
+.fmt-btn {
+  min-width: 34px;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.fmt-btn:hover {
+  background: var(--hover);
+}
+
+.fmt-btn.fmt-format_bold {
+  font-weight: 700;
+}
+
+.fmt-btn.fmt-format_italic {
+  font-style: italic;
+}
+
+.fmt-btn.fmt-format_strike {
+  text-decoration: line-through;
+}
+
+.fmt-btn.fmt-format_mono {
+  font-family: ui-monospace, 'Cascadia Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
 }
 
 .compose-box {
