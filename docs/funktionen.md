@@ -78,6 +78,10 @@ Prüfsummen.
   Zeichen gehen nicht verloren –, und was getippt war, übersteht Drehen und hell/dunkel
   (`util/Emoticons.kt`, `ui/components/EmoticonTyping.kt`, am Computer `emoticons.js`, gemeinsame Tabelle
   und Testfälle in `app/src/test/resources/emoticon_cases.json`)
+- **Enter zum Senden** (Einstellungen → Chats): Die Senden-Taste der Bildschirmtastatur schickt ab; mit einer
+  Hardware-Tastatur (Bluetooth/USB, Chromebook, Tablet mit Tastatur) wie bei WhatsApp Enter, Umschalt+Enter macht
+  einen Zeilenumbruch. Strg+Enter sendet immer, auch wenn Enter umbricht. Im Eingabefeld, beim Bearbeiten (Enter
+  speichert) und in Antworten auf einen Status; leeres Feld: Enter tut nichts (`ui/chat/EnterKey.kt`)
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
@@ -186,7 +190,10 @@ Prüfsummen.
   Eingabefeld, Dateien mit Bestätigung. Mehrere Chats: alles auf einmal im Hintergrund;
   Videos und Dateien werden dabei nur einmal vorbereitet und gehen mit demselben P2P-Manifest
   an alle. Geteilte Dateien kopiert MeshUp sofort in den eigenen Cache – das Leserecht der
-  teilenden App endet, bevor im Hintergrund gesendet ist
+  teilenden App endet, bevor im Hintergrund gesendet ist. „Senden an …“ übersteht, dass Android die
+  App im Hintergrund beendet (Speicher, entzogene Berechtigung): Kopien bzw. geteilte Adressen liegen im
+  gespeicherten Zustand der Seite (`share/ShareSnapshot.kt`); ist nichts mehr zu retten, schließt sie
+  gleich mit „Teilen abgebrochen – bitte erneut teilen“
 - **Direct Share:** die letzten Chats stehen direkt im Teilen-Menü von Android, die Auswahl
   führt gleich in den Chat; eigener Eintrag **„Als Status teilen“** für Fotos, Videos und Text
   (mehrere nacheinander im Status-Editor)
