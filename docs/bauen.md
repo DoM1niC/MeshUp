@@ -121,8 +121,8 @@ und `-t image/jpeg`). Die App-Shortcuts zeigt `adb shell cmd shortcut get-shortc
 Debug-Builds (nicht Release/Nightly) legen auf Wunsch Demodaten für Bildschirmfotos an – erfundene Kontakte mit
 zufällig aussehenden, aber festen Schlüsseln, Gruppen, Verläufe über mehrere Tage (zugestellt/gelesen samt
 Zustellweg), selbst gemalte Fotos und Profilbilder, Sprachnachrichten, Reaktionen, Umfrage, Visitenkarte, Standorte,
-Status und Anrufliste, auf Deutsch oder Englisch. Alles geht über die DAOs der App, gesendet wird nichts; ein neuer
-Lauf ersetzt die Demodaten des letzten, andere Chats bleiben
+Status (auch ein Video mit Ton) und Anrufliste, auf Deutsch oder Englisch. Alles geht über die DAOs der App, gesendet
+wird nichts; ein neuer Lauf ersetzt die Demodaten des letzten, andere Chats bleiben
 (`app/src/debug/java/eu/threedns/meshup/demo/`):
 
 ```bash

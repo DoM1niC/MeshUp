@@ -204,6 +204,17 @@ Prüfsummen.
   eingebrannt
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten; Antworten landen mit
   Status-Zitat im Chat, bei eigenen Status die Aufrufe
+- **Ton der Video-Status:** Lautsprecher-Symbol oben (wie bei Instagram/WhatsApp, auch bei Status aus
+  einem anderen Netz). Antippen schaltet den Ton aus bzw. an; die Wahl gilt für alle folgenden
+  Video-Status und übersteht Neustarts, bis man wieder umschaltet. Ohne eigene Wahl folgt der Ton dem
+  Handy: lautlos, Vibration, „Bitte nicht stören“ oder Medienlautstärke 0 – stumm, sonst mit Ton (live,
+  auch beim Umschalten während des Ansehens). Stumm holt sich das Video keinen Audiofokus, laufende Musik
+  spielt weiter; die Lauter-Taste hebt die Stummschaltung auf. Am Computer Klick bzw. Taste M, gemerkt
+  im Browser-Speicher; sperrt der Browser Ton ohne Klick, läuft es stumm, ein Klick schaltet ihn ein
+- **Speichern** (⋮ im Betrachter, am Computer das Download-Symbol): eigene und fremde Status, auch aus
+  einem anderen Netz – Fotos nach „Pictures/MeshUp“, Videos nach „Movies/MeshUp“ (ohne
+  Speicherberechtigung), Textstatus als Bild (PNG 1080 × 1920, so wie angezeigt). Ein Video auf Abruf,
+  das noch nicht da ist, wird gespeichert, sobald es geladen ist. Der Verfasser erfährt davon nichts
 - **Tipp auf das Status-Zitat** einer Antwort öffnet den Status genau dort – in beide Richtungen,
   eigene mit Aufrufen und Likes, auch von stummgeschalteten Kontakten; zurück geht es in den Chat.
   Ist er abgelaufen oder gelöscht, steht im Zitat „Status nicht mehr verfügbar“
@@ -415,7 +426,7 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   Sprachnachrichten aufnehmen, Umfragen, Gruppen, Broadcast-Listen (anlegen, schreiben,
   Empfänger verwalten), Suche, Chatinfo, Nachrichteninfo (Leiste rechts, wie in der App, mit
   Zustellweg und dem Grund, warum eine Nachricht noch unterwegs ist – die Uhr an der Blase führt hin), Status
-  ansehen, liken und posten,
+  ansehen, liken, speichern und posten,
   Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
   Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
   Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; Nachrichten planen

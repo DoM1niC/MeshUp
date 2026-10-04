@@ -2,6 +2,7 @@ package eu.threedns.meshup.demo
 
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.net.Uri
 import android.util.Log
 import androidx.room3.withWriteTransaction
 import eu.threedns.meshup.AppContainer
@@ -33,6 +34,7 @@ import eu.threedns.meshup.data.db.StoryViewEntity
 import eu.threedns.meshup.delivery.DeliveryPath
 import eu.threedns.meshup.demo.DemoImages.Motif
 import eu.threedns.meshup.demo.DemoImages.Scene
+import java.io.File
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
@@ -213,6 +215,8 @@ class DemoData(private val c: AppContainer) {
         val lastPeer = runCatching { peerFile.readText().trim() }.getOrNull()?.takeIf { it.length == 64 }
         val contactKeys = people.map { demoKey(it.slot) } + listOfNotNull(peerKey, lastPeer)
         val conversations = contactKeys + groupSlots.map { demoGroup(it) }
+        // Videos der Status liegen als P2P-Datei vor – nach dem Aufräumen der Datenbank löschen.
+        val storyFiles = mutableListOf<String>()
         db.withWriteTransaction {
             for (id in conversations) {
                 val ids = db.messages().idsUpTo(id, Long.MAX_VALUE)
@@ -229,6 +233,7 @@ class DemoData(private val c: AppContainer) {
             for (key in contactKeys + me) {
                 val stories = db.stories().byAuthor(key).filter { key != me || it.id.startsWith(DEMO_PREFIX) }
                 stories.forEach { media.delete(it.mediaPath) }
+                stories.mapNotNullTo(storyFiles) { it.fileId }
                 db.stories().deleteViews(stories.map { it.id })
                 db.stories().delete(stories.map { it.id })
             }
@@ -236,6 +241,7 @@ class DemoData(private val c: AppContainer) {
             lastPeer?.let { db.contacts().delete(it) }
         }
         peerFile.delete()
+        storyFiles.forEach { runCatching { c.transfers.delete(it) } }
         // Profilbilder und Banner liegen unter dem Schlüssel (bzw. der Gruppen-ID) als Besitzer.
         conversations.forEach {
             media.deleteAvatar(it)
@@ -797,6 +803,41 @@ class DemoData(private val c: AppContainer) {
             )
         }
 
+        /**
+         * Video-Status mit Ton (Lautsprecher-Symbol, Speichern): kurzes Video aus den Debug-Assets – mit ffmpeg erzeugt,
+         * Farbverlauf und zwei abwechselnde Töne, 6 s, 360 × 640 – als eigene P2P-Datei wie beim Senden.
+         */
+        suspend fun videoStory(slot: String, id: String, caption: String, created: Long, viewed: Boolean) {
+            val storyId = DEMO_PREFIX + id
+            val file = File(c.app.cacheDir, "demo_story.mp4")
+            c.app.assets.open("demo_story.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+            try {
+                val uri = Uri.fromFile(file)
+                val thumb = c.compressor.thumbnail(uri, "video/mp4")
+                val info = c.compressor.probe(uri)
+                val offer = file.inputStream().use { c.transfers.prepareOutgoing(it, "Status_$storyId.mp4", "video/mp4", file.length(), Stories.envelopeTag(storyId)) }
+                db.stories().insert(
+                    StoryEntity(
+                        id = storyId,
+                        authorKey = key(slot),
+                        kind = StoryKind.VIDEO,
+                        text = caption,
+                        mediaPath = thumb?.first?.let { media.saveThumbnail("story_$storyId", it) },
+                        fileId = offer.fileId.toHex(),
+                        width = info?.width ?: 360,
+                        height = info?.height ?: 640,
+                        durationMs = (info?.durationMs ?: 6000L).toInt(),
+                        createdAt = created,
+                        sentAt = created,
+                        expiresAt = created + Stories.TTL_MS,
+                        viewed = viewed,
+                    ),
+                )
+            } finally {
+                file.delete()
+            }
+        }
+
         // Der Status muss noch laufen: höchstens knapp 24 Stunden alt, relativ zu jetzt.
         val now = System.currentTimeMillis()
         fun ago(minutes: Int) = minOf(now, reference) - minutes * minute
@@ -809,6 +850,7 @@ class DemoData(private val c: AppContainer) {
         imageStory("mama", "mama", Scene.FOREST_FOG, 45, tr("Herbst im Wald 🍂", "Autumn in the woods 🍂"), ago(4 * 60), viewed = true)
         imageStory("paul", "paul", Scene.CITY_NIGHT, 43, tr("Gestern auf der Bühne 🎸", "On stage last night 🎸"), ago(10 * 60), viewed = true)
         imageStory(null, "me", Scene.AURORA, 44, tr("Polarlichter! 💚", "Northern lights! 💚"), ago(160), viewed = true)
+        videoStory("ben", "ben-video", tr("Abendrunde im Park 🌳🎶", "Evening run in the park 🌳🎶"), ago(40), viewed = false)
         val mine = DEMO_PREFIX + "me"
         listOf("lena" to true, "jonas" to false, "sophie" to true, "clara" to false, "mama" to true).forEachIndexed { i, (slot, liked) ->
             val t = ago(150 - i * 20)

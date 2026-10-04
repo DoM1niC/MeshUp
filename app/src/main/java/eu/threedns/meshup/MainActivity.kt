@@ -4,6 +4,7 @@ import android.content.Intent
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -178,6 +179,12 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         // Auch nach dem System-Dialog zur Akku-Optimierung (die App bleibt dabei im Vordergrund): Stand neu lesen, ggf. nachfragen.
         container.battery.onAppVisible()
+    }
+
+    /** Lautstärketasten auch an die Oberfläche melden (etwa „lauter“ hebt im Status die Stummschaltung auf) – ohne sie zu verbrauchen. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        eu.threedns.meshup.ui.components.VolumeKeys.dispatch(event)
+        return super.dispatchKeyEvent(event)
     }
 
     /**

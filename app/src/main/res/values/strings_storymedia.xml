@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ton der Video-Status (Lautsprecher-Symbol im Betrachter): Beschreibung der Handlung -->
+    <string name="story_sound_on">Turn sound on</string>
+    <string name="story_sound_off">Turn sound off</string>
+    <!-- Status speichern -->
+    <string name="story_save">Save</string>
+    <string name="story_save_waiting">Still loading – it will be saved as soon as it\'s here</string>
+    <string name="story_save_not_loaded">Couldn\'t load the status, so it wasn\'t saved</string>
+</resources>

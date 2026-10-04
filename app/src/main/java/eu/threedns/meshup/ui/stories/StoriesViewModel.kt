@@ -12,6 +12,7 @@ import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryViewEntity
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.util.Strings
@@ -217,6 +218,22 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     fun reply(story: StoryEntity, text: String, onDone: (Boolean) -> Unit) = viewModelScope.launch {
         val sent = runCatching { c.repository.sendStoryReply(story.authorKey, story.id, text) }.onFailure { Log.w("Stories", "Antwort auf Status", it) }.getOrNull()
         onDone(sent != null)
+    }
+
+    /**
+     * Status in der Galerie ablegen ([StorySaver]) – läuft im App-Bereich weiter, auch wenn der Betrachter schon zu ist (ein
+     * Video auf Abruf kann noch laden). [onWaiting]: Es lädt noch; [onDone]: Meldung zum Schluss. Der Verfasser erfährt nichts.
+     */
+    fun save(story: StoryEntity, textImage: Bitmap?, onWaiting: () -> Unit, onDone: (String) -> Unit) = c.appScope.launch {
+        val result = runCatching {
+            StorySaver(c.transfers, c.mediaExport).save(story, textImage) { withContext(Dispatchers.Main) { onWaiting() } }
+        }.onFailure { Log.w("Stories", "Speichern fehlgeschlagen", it) }.getOrDefault(StorySaver.Result.Failed)
+        val message = when (result) {
+            is StorySaver.Result.Saved -> MediaExport.savedMessage(result.folder)
+            StorySaver.Result.NotLoaded -> Strings.get(R.string.story_save_not_loaded)
+            StorySaver.Result.Failed -> Strings.get(R.string.files_save_failed)
+        }
+        withContext(Dispatchers.Main) { onDone(message) }
     }
 
     fun setPrivacy(mode: Int, keys: Set<String>) = viewModelScope.launch { c.settings.setStoryPrivacy(mode, keys) }

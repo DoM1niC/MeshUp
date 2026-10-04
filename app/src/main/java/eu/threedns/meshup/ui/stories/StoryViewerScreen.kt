@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
@@ -79,9 +81,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -100,6 +104,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -139,6 +145,9 @@ import kotlinx.coroutines.withContext
  * Status aus einem anderen Netz über eine Bridge (P6) tragen die Plakette „über …“; Antworten gehen dort als Nachricht mit
  * Status-Zitat in den Einzelchat, ein Herz gibt es nicht (das Netz kennt keine Reaktionen auf Status). Eigene, die auch
  * dorthin gingen, zeigen „Auch bei …“, und unter „Gesehen von“ stehen die Betrachter von dort mit dabei.
+ *
+ * Bei Video-Status oben das Lautsprecher-Symbol ([rememberStorySound]): Ton aus/an gilt für alle folgenden, ohne eigene Wahl
+ * folgt er dem Klingelmodus. Im Menü ⋮ „Speichern“ für jeden Status ([StorySaver]) – der Verfasser erfährt davon nichts.
  */
 @Composable
 fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null) {
@@ -188,7 +197,9 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     var confirmDelete by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmMute by remember { mutableStateOf(false) }
-    val paused = holding || typing || showViews || confirmDelete || menu || confirmMute
+    var saving by remember { mutableStateOf(false) }
+    val paused = holding || typing || showViews || confirmDelete || menu || confirmMute || saving
+    val sound = rememberStorySound()
     val authorName = people[author]?.name ?: ("~" + author.take(8))
     val muted = author in settings.storyMuted
     val progress = remember(current.id) { Animatable(0f) }
@@ -215,6 +226,32 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     val onDragEnd by rememberUpdatedState { if (dragY > 300f) nav.back() else dragY = 0f }
 
     LaunchedEffect(current.id) { if (!own) vm.markViewed(current.id) }
+    LaunchedEffect(current.id) { if (current.kind == StoryKind.VIDEO) sound.refresh(context) }
+    // Textstatus speichern: als Bild, so wie er hier zu sehen ist.
+    val saveText = if (current.kind == StoryKind.TEXT) eu.threedns.meshup.ui.chat.previewText(current.text.orEmpty()) else null
+    val fontResolver = LocalFontFamilyResolver.current
+    val fontScale = LocalDensity.current.fontScale
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+
+    // Speichern pausiert wie ein Menü; lädt ein Video erst noch, läuft der Status weiter, die Meldung kommt später.
+    fun save(story: StoryEntity) {
+        menu = false
+        saving = true
+        val textImage = saveText?.let {
+            runCatching { renderTextStory(it, story.background, story.font, story.textScale, fontResolver, screenWidthDp.toFloat(), fontScale) }.getOrNull()
+        }
+        vm.save(
+            story,
+            textImage,
+            onWaiting = {
+                saving = false
+                Toast.makeText(context, R.string.story_save_waiting, Toast.LENGTH_LONG).show()
+            },
+        ) { message ->
+            saving = false
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
     // Foto aus dem Netz, das als Angebot kam (P6) und noch nicht geladen ist: jetzt holen – bis dahin die Vorschau.
     LaunchedEffect(current.id) {
         val fileId = current.fileId
@@ -257,7 +294,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                     Image(image, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 }
             }
-            StoryKind.VIDEO -> StoryVideo(current, paused, onProgress = { scope.launch { progress.snapTo(it) } }, onEnd = { onNext() })
+            StoryKind.VIDEO -> StoryVideo(current, paused, sound.muted, onProgress = { scope.launch { progress.snapTo(it) } }, onEnd = { onNext() })
             else -> TextStoryContent(current.text.orEmpty(), current.background, current.font, current.textScale)
         }
 
@@ -322,12 +359,24 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                         }
                     }
                 }
+                // Lautsprecher wie bei Instagram/WhatsApp: nur bei Video-Status (auch aus einem anderen Netz).
+                if (current.kind == StoryKind.VIDEO) {
+                    IconButton(onClick = { sound.toggle() }) {
+                        Icon(
+                            if (sound.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            stringResource(if (sound.muted) R.string.story_sound_on else R.string.story_sound_off),
+                            tint = Color.White,
+                        )
+                    }
+                }
                 if (own) {
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.story_delete), tint = Color.White) }
-                } else {
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), tint = Color.White) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), tint = Color.White) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.story_save)) }, onClick = { save(current) })
+                        if (!own) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(if (muted) R.string.story_unmute else R.string.story_mute)) },
                                 onClick = {
@@ -637,10 +686,16 @@ fun storyFont(font: Int): FontFamily = when (font) {
     else -> FontFamily.SansSerif
 }
 
-/** Videostatus über die P2P-Datei (streamt schon beim Laden); meldet Fortschritt und Ende. */
+/** Mit Ton: Medien-Wiedergabe mit Audiofokus (andere Apps halten an bzw. werden leiser). */
+private val STORY_AUDIO = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+
+/**
+ * Videostatus über die P2P-Datei (streamt schon beim Laden); meldet Fortschritt und Ende. [muted]: Lautstärke 0 und kein
+ * Audiofokus – laufende Musik (auch die anderer Apps) wird nicht unterbrochen.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun StoryVideo(story: StoryEntity, paused: Boolean, onProgress: (Float) -> Unit, onEnd: () -> Unit) {
+private fun StoryVideo(story: StoryEntity, paused: Boolean, muted: Boolean, onProgress: (Float) -> Unit, onEnd: () -> Unit) {
     val context = LocalContext.current
     val end by rememberUpdatedState(onEnd)
     val report by rememberUpdatedState(onProgress)
@@ -649,6 +704,7 @@ private fun StoryVideo(story: StoryEntity, paused: Boolean, onProgress: (Float) 
     // Scheitert ein Hardware-Decoder (etwa im Emulator), mit Software-Decoder neu starten.
     var softwareDecoder by remember(story.id) { mutableStateOf(false) }
     var buffering by remember(story.id) { mutableStateOf(true) }
+    val silent by rememberUpdatedState(muted)
     val player = remember(story.id, softwareDecoder) {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
         if (softwareDecoder) {
@@ -656,7 +712,9 @@ private fun StoryVideo(story: StoryEntity, paused: Boolean, onProgress: (Float) 
                 MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
             }
         }
-        ExoPlayer.Builder(context, renderers).build().apply {
+        // Gleich mit dem richtigen Ton anfangen, nicht erst einen Augenblick laut.
+        ExoPlayer.Builder(context, renderers).setAudioAttributes(STORY_AUDIO, !silent).build().apply {
+            volume = if (silent) 0f else 1f
             setMediaSource(
                 ProgressiveMediaSource.Factory(P2PDataSource.Factory(transfers, fileId))
                     .createMediaSource(MediaItem.Builder().setUri("meshup-file://$fileId").setMimeType(MimeTypes.VIDEO_MP4).build()),
@@ -683,8 +741,13 @@ private fun StoryVideo(story: StoryEntity, paused: Boolean, onProgress: (Float) 
         }
     }
     LaunchedEffect(player, paused) { player.playWhenReady = !paused }
-    // Immer nur eine Tonquelle: Ein Status-Video mit Ton hält Musik und Sprachnachrichten an.
-    eu.threedns.meshup.ui.components.SingleSoundSource(player)
+    LaunchedEffect(player, muted) {
+        player.volume = if (muted) 0f else 1f
+        player.setAudioAttributes(STORY_AUDIO, !muted)
+        android.util.Log.d("StoryVideo", "Ton ${if (muted) "aus" else "an"} (Lautstärke ${player.volume}, Audiofokus ${!muted})")
+    }
+    // Immer nur eine Tonquelle: Ein Status-Video mit Ton hält Musik und Sprachnachrichten an – ein stummes nicht.
+    eu.threedns.meshup.ui.components.SingleSoundSource(player, muted)
     LaunchedEffect(player) {
         while (isActive) {
             val duration = player.duration.takeIf { it > 0 } ?: story.durationMs.toLong()
