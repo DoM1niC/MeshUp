@@ -314,6 +314,18 @@ async function menuToggles(page) {
   }
 }
 
+/** Der gewählte Filter der Chatliste übersteht ein Neuladen (localStorage), danach wieder „Alle“. */
+async function filterRemembered(page) {
+  const pick = (label) => page.eval(`[...document.querySelectorAll('.filters button')].find((b) => b.textContent === '${label}').click()`);
+  const on = () => page.eval("document.querySelector('.filters button.on')?.textContent");
+  await pick('Gruppen');
+  await page.send('Page.reload');
+  await waitFor('verbunden nach dem Neuladen', () => page.eval('S.app?.connected === true && !!document.querySelector(".filters button.on")'), 15000);
+  check('Filter der Chatliste übersteht ein Neuladen', (await on()) === 'Gruppen', await on());
+  await pick('Alle');
+  await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length >= 50"));
+}
+
 const SIDE = { box: '#sidebar', head: '#sidebar .side-head' };
 
 async function round(page, width, height, shots) {
@@ -441,6 +453,7 @@ async function main() {
     await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length >= 50"));
 
     await menuToggles(page);
+    await filterRemembered(page);
     await round(page, 1100, 720, shots);
     // Kleinste Fenstergröße (minWidth/minHeight in main.js)
     await round(page, 820, 560, shots);

@@ -97,6 +97,21 @@ private enum class ChatFilter(@StringRes val label: Int) {
     GROUPS(R.string.home_filter_groups),
 }
 
+/** Gewählter Filter der Chatliste – übersteht einen Neustart der App (wie bei WhatsApp). */
+private class ChatFilterPrefs(context: android.content.Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("chat_list", android.content.Context.MODE_PRIVATE)
+
+    val filter: ChatFilter get() = ChatFilter.entries.firstOrNull { it.name == prefs.getString(FILTER, null) } ?: ChatFilter.ALL
+    val network: String? get() = prefs.getString(NETWORK, null)
+
+    fun save(filter: ChatFilter, network: String?) = prefs.edit().putString(FILTER, filter.name).putString(NETWORK, network).apply()
+
+    private companion object {
+        const val FILTER = "filter"
+        const val NETWORK = "network"
+    }
+}
+
 @Composable
 fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String) -> Unit) {
     val nav = LocalNavigator.current
@@ -106,18 +121,27 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     val settings by vm.settings.collectAsStateWithLifecycle()
     val storyRings by vm.storyRings.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val filterPrefs = remember { ChatFilterPrefs(context) }
+    var filter by rememberSaveable { mutableStateOf(filterPrefs.filter) }
     // Netze über eine Bridge: Filter je Netz (nur wenn eine Bridge gekoppelt ist und es Netz-Chats gibt).
-    var netFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var netFilter by rememberSaveable { mutableStateOf(filterPrefs.network) }
     val chatNetworks by vm.chatNetworks.collectAsStateWithLifecycle()
     val networkNames by vm.networkNames.collectAsStateWithLifecycle()
     val netTyping by vm.netTyping.collectAsStateWithLifecycle()
-    LaunchedEffect(chatNetworks) { if (netFilter != null && netFilter !in chatNetworks) netFilter = null }
+    // Gemerkter Netz-Filter gilt erst, wenn das Netz (wieder) Chats hat – die Liste ist beim Start kurz leer, deshalb nicht
+    // vergessen, nur nicht anwenden.
+    val activeNet = netFilter?.takeIf { it in chatNetworks }
+    fun choose(f: ChatFilter, network: String?) {
+        filter = f
+        netFilter = network
+        filterPrefs.save(f, network)
+    }
     val hits by vm.messageHits.collectAsStateWithLifecycle()
     LaunchedEffect(query) { vm.messageQuery.value = query }
 
     val visible = chats.filter { row ->
-        val matchesFilter = netFilter?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
+        val matchesFilter = activeNet?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
             ChatFilter.ALL -> true
             ChatFilter.UNREAD -> row.conversation.unreadCount > 0
             ChatFilter.FAVORITES -> row.conversation.favorite
@@ -139,11 +163,8 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
             ) {
                 items(ChatFilter.entries) { f ->
                     FilterChip(
-                        selected = filter == f && netFilter == null,
-                        onClick = {
-                            filter = f
-                            netFilter = null
-                        },
+                        selected = filter == f && activeNet == null,
+                        onClick = { choose(f, null) },
                         label = { Text(stringResource(f.label)) },
                         shape = RoundedCornerShape(50),
                         border = null,
@@ -156,8 +177,8 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 }
                 items(chatNetworks) { n ->
                     FilterChip(
-                        selected = netFilter == n,
-                        onClick = { netFilter = if (netFilter == n) null else n },
+                        selected = activeNet == n,
+                        onClick = { choose(filter, if (activeNet == n) null else n) },
                         label = { Text(networkNames[n] ?: n.replaceFirstChar { it.titlecase() }) },
                         leadingIcon = { Icon(Icons.Outlined.Hub, null, Modifier.size(16.dp)) },
                         shape = RoundedCornerShape(50),
