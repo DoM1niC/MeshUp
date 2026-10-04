@@ -78,10 +78,34 @@ object OrientedImages {
     )
 
     /** Größe wie angezeigt und Format einer Datei; null = kein lesbares Bild. */
-    fun header(file: File): Header? {
+    fun header(file: File): Header? = headerOr(
+        { ImageDecoder.createSource(file) },
+        open = { file.inputStream() },
+        exif = { ExifInterface(file).orientation() },
+    )
+
+    /**
+     * Wie [header] für ein Bild hinter [uri] (content://, file://) – etwa die echten Maße eines Fotos, das unverändert
+     * als Datei geht (Qualität „Original“), ohne es ganz zu dekodieren.
+     */
+    fun header(context: Context, uri: Uri): Header? {
+        val resolver = context.contentResolver
+        return headerOr(
+            { ImageDecoder.createSource(resolver, uri) },
+            open = { resolver.openInputStream(uri) },
+            exif = {
+                val fromDescriptor = runCatching {
+                    resolver.openFileDescriptor(uri, "r")?.use { ExifInterface(it.fileDescriptor).orientation() }
+                }.getOrNull()
+                fromDescriptor ?: resolver.openInputStream(uri)?.use { ExifInterface(it).orientation() }
+            },
+        )
+    }
+
+    private fun headerOr(source: () -> ImageDecoder.Source, open: () -> InputStream?, exif: () -> Int?): Header? {
         var header: Header? = null
         try {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { _, info, _ ->
+            ImageDecoder.decodeBitmap(source()) { _, info, _ ->
                 header = Header(info.size.width, info.size.height, info.mimeType)
                 // Nur den Kopf: hier abbrechen, bevor Pixel dekodiert werden.
                 throw HeaderRead()
@@ -89,11 +113,11 @@ object OrientedImages {
         } catch (_: HeaderRead) {
         } catch (e: Exception) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            runCatching { BitmapFactory.decodeFile(file.path, bounds) }
+            runCatching { open()?.use { BitmapFactory.decodeStream(it, null, bounds) } }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val heif = runCatching { file.inputStream().use { HeifTransforms.read(it) } }.getOrNull()
+            val heif = runCatching { open()?.use { HeifTransforms.read(it) } }.getOrNull()
             val orientation = heif?.orientation?.exif
-                ?: runCatching { ExifInterface(file).orientation() }.getOrNull()
+                ?: runCatching { exif() }.getOrNull()
                 ?: ExifInterface.ORIENTATION_NORMAL
             val (w, h) = ImageOrientation.of(orientation).orientedSize(bounds.outWidth, bounds.outHeight)
             return Header(w, h, bounds.outMimeType)

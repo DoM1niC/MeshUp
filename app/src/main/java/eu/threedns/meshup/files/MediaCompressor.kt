@@ -248,6 +248,14 @@ class MediaCompressor(private val context: Context) {
     }.getOrNull()?.takeIf { it in 1f..240f }
 
     /**
+     * Echte Maße eines Fotos wie angezeigt (Drehung berücksichtigt), ohne es zu dekodieren; null = nicht lesbar. Für das
+     * Datei-Angebot eines Originals – [thumbnail] liefert nur die Maße des Vorschaubilds. Nicht auf dem Hauptthread.
+     */
+    fun imageSize(uri: Uri): Pair<Int, Int>? = runCatching { OrientedImages.header(context, uri) }.getOrNull()
+        ?.takeIf { it.width > 0 && it.height > 0 }
+        ?.let { it.width to it.height }
+
+    /**
      * Vorschaubild als JPEG samt Breite und Höhe (Video: erstes Bild, Foto: verkleinert). Beides steht wie angezeigt:
      * MediaMetadataRetriever dreht Videobilder selbst, Fotos dreht [OrientedImages] (EXIF bzw. HEIF) – so stimmen
      * Vorschau und Seitenverhältnis der Blase auch beim Empfänger.

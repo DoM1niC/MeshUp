@@ -861,12 +861,16 @@ class ChatRepository(
             if (audio != null) audio.coverJpeg(80)?.let { it to (0 to 0) } else compressor.thumbnail(uri, mime)
         }
         val video = if (mime.startsWith("video/")) withContext(Dispatchers.IO) { compressor.probe(uri) } else null
+        // Foto als Datei („Original“): die echten Maße, nicht die des Vorschaubilds – sonst nannte WhatsApp über die Bridge
+        // 480×315 statt 640×420 ([OfferSize]).
+        val image = if (audio == null && mime.startsWith("image/")) withContext(Dispatchers.IO) { compressor.imageSize(uri) } else null
+        val (width, height) = eu.threedns.meshup.files.OfferSize.of(video?.let { it.width to it.height }, image, thumb?.second)
         val input = withContext(Dispatchers.IO) { compressor.open(uri) } ?: return null
         val offer = transfers().prepareOutgoing(input, name, mime, size, id, onProgress).copy(
             // „Einmal ansehen“: kein Vorschaubild – weder beim Empfänger noch hier.
             thumbnail = thumb?.first?.takeIf { !viewOnce },
-            width = video?.width ?: thumb?.second?.first ?: 0,
-            height = video?.height ?: thumb?.second?.second ?: 0,
+            width = width,
+            height = height,
             durationMs = video?.durationMs?.toInt() ?: audio?.durationMs ?: 0,
         )
         try {
