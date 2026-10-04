@@ -6,6 +6,7 @@ import eu.threedns.meshup.crypto.HandshakeState
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.XEdDSA
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.db.StoryKind
 import eu.threedns.meshup.devices.DeviceListRules
 import eu.threedns.meshup.mesh.link.FrameType
 import eu.threedns.meshup.mesh.protocol.Codec
@@ -354,6 +355,16 @@ class GatewayVectorsTest {
         add(payload("net-send-photo", Payload.NetSend("!c:bridge.meshup.invalid", "m-4", Codec.encodePayload(Payload.Message("m-4", t0, text = "Foto", image = byteArrayOf(-1, -40, -1, -32, 0, 16, -1, -39), imageWidth = 1600, imageHeight = 1200)))))
         add(payload("net-cmd-media-request", Payload.NetCommand("media_request:1", "media_request", """{"fileId":"000102030405060708090a0b0c0d0e0f"}""")))
         add(payload("net-result-file", Payload.NetResult("file:000102030405060708090a0b0c0d0e0f", false, NetError("media_expired", "Media is no longer available"))))
+        // P6: Status in beide Richtungen (Status-Chat der Bridge).
+        val statusChat = "!c3RhdHVzQGJyb2FkY2FzdA:bridge.meshup.invalid"
+        val textStory = Payload.Story("\$st:bridge.meshup.invalid", t0, StoryKind.TEXT, "Schönen Sonntag!", background = 0xFF1F7A72.toInt(), font = 2, expiresInMs = 86_400_000)
+        add(payload("net-ev-story-text", event.copy(chatId = statusChat, eventId = textStory.id, inner = Codec.encodePayload(textStory), silent = true)))
+        val videoStory = Payload.Story("\$stv:bridge.meshup.invalid", t0, StoryKind.VIDEO, file = remoteOffer, width = 720, height = 1280, durationMs = 14_000, expiresInMs = 86_400_000)
+        add(payload("net-ev-story-video", event.copy(chatId = statusChat, eventId = videoStory.id, inner = Codec.encodePayload(videoStory), silent = true)))
+        val ownStory = Payload.Story("story-1", t0, StoryKind.TEXT, "Neu bei MeshUp", background = 0xFF0078D4.toInt(), font = 1, expiresInMs = 86_400_000)
+        add(payload("net-send-story", Payload.NetSend(statusChat, "story-1", Codec.encodePayload(ownStory))))
+        add(payload("net-rr-story-view", Payload.NetReceipt(statusChat, "@whatsapp_lid-227100908883975:bridge.meshup.invalid", "\$own:bridge.meshup.invalid", t0 + 9)))
+        add(payload("net-read-story", Payload.NetRead(statusChat, textStory.id, t0 + 10)))
     }
 
     private fun hellos(): JsonArray = buildJsonArray {

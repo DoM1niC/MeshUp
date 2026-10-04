@@ -539,6 +539,13 @@ data class StoryEntity(
     val viewed: Boolean = false,
     /** Status aus einem anderen Netz über eine Bridge: das Netz (etwa „whatsapp“), [authorKey] ist dann eine `x:`-ID. */
     val network: String? = null,
+    /**
+     * Status im Netz einer Bridge (P6): der Status-Chat (App-ID `x:<b8>:<raum>`) und die Ereignis-ID der Bridge. Bei
+     * Status aus dem Netz immer gesetzt; bei eigenen, die auch dorthin gingen, [netChatId] beim Senden und [netEventId],
+     * sobald die Bridge ihn bestätigt.
+     */
+    val netChatId: String? = null,
+    val netEventId: String? = null,
 )
 
 /**

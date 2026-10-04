@@ -1,0 +1,114 @@
+package eu.threedns.meshup.networks
+
+import eu.threedns.meshup.data.AccountSync
+import eu.threedns.meshup.data.AppSettings
+import eu.threedns.meshup.data.Stories
+import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.data.db.StoryKind
+import eu.threedns.meshup.ui.stories.StoryLists
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Status über eine Bridge (P6): IDs, Ablauf, Gestaltung, wann eigene Status ins Netz dürfen, Statusliste, Stummschalten. */
+class NetStoriesTest {
+    private val bridge = "0f755c8482a01c7614362811728c17161c11c1c6c8c8bdadd37d091410e81030"
+    private val ghost = NetIds.ghost(bridge, "whatsapp", "@whatsapp_lid-227100908883975:bridge.meshup.invalid")
+
+    @Test
+    fun storyIdsAreStableAndLookLikeOtherStoryIds() {
+        val id = NetStories.storyId(bridge, "\$U3RhdHVz:bridge.meshup.invalid")
+        assertEquals(id, NetStories.storyId(bridge, "\$U3RhdHVz:bridge.meshup.invalid"))
+        assertNotEquals(id, NetStories.storyId(bridge, "\$anderer:bridge.meshup.invalid"))
+        assertNotEquals(id, NetStories.storyId("1$bridge".take(64), "\$U3RhdHVz:bridge.meshup.invalid"))
+        // Wie andere Status-IDs (StoryRepository.ID): Buchstaben, Ziffern, höchstens 64 Zeichen.
+        assertTrue(Regex("^[A-Za-z0-9-]{1,64}$").matches(id))
+        assertEquals(32, id.length)
+    }
+
+    @Test
+    fun expiryCountsFromTheNetworkTime() {
+        val now = 2_000_000_000_000L
+        assertEquals(now - 3_600_000 + Stories.TTL_MS, NetStories.expiresAt(now - 3_600_000, now))
+        // Uhr des Netzes in der Zukunft bzw. unbekannt: ab jetzt.
+        assertEquals(now + Stories.TTL_MS, NetStories.expiresAt(now + 60_000, now))
+        assertEquals(now + Stories.TTL_MS, NetStories.expiresAt(0, now))
+        // Vor mehr als 24 h: schon abgelaufen.
+        assertTrue(NetStories.expiresAt(now - Stories.TTL_MS - 1, now) <= now)
+    }
+
+    @Test
+    fun anyOpaqueBackgroundAndKnownFonts() {
+        assertEquals(0xFF1F7A72.toInt(), NetStories.background(0xFF1F7A72.toInt()))
+        // WhatsApp kennt mehr Farben als MeshUp – bleiben, aber immer deckend.
+        assertEquals(0xFF123456.toInt(), NetStories.background(0x00123456))
+        assertEquals(Stories.BACKGROUNDS.first(), NetStories.background(0))
+        assertEquals(2, NetStories.font(2))
+        assertEquals(0, NetStories.font(7))
+        assertEquals(0, NetStories.font(-1))
+    }
+
+    @Test
+    fun ownStatusOnlyWhereTheBridgeMaySendIt() {
+        val caps = """{"disappearingMessages":true,"ffmpeg":false,"statusReceive":true,"statusSend":true}"""
+        val features = listOf("media.v1", "status.v1")
+        assertTrue(NetStories.canSend(true, features, caps, listOf("CONNECTED")))
+        // Unterbrochen kann noch senden (das Gateway wartet), abgemeldet bzw. gesperrt nicht.
+        assertTrue(NetStories.canSend(true, features, caps, listOf("TRANSIENT_DISCONNECT")))
+        assertFalse(NetStories.canSend(true, features, caps, listOf("LOGGED_OUT")))
+        assertFalse(NetStories.canSend(true, features, caps, listOf("BAD_CREDENTIALS")))
+        assertFalse(NetStories.canSend(true, features, caps, emptyList()))
+        assertFalse(NetStories.canSend(false, features, caps, listOf("CONNECTED")))
+        // Ältere Bridge (ohne status.v1 bzw. ohne Angabe) oder Senden abgeschaltet.
+        assertFalse(NetStories.canSend(true, listOf("media.v1"), caps, listOf("CONNECTED")))
+        assertFalse(NetStories.canSend(true, features, """{"statusReceive":true,"statusSend":false}""", listOf("CONNECTED")))
+        assertFalse(NetStories.canSend(true, features, null, listOf("CONNECTED")))
+        assertTrue(NetCaps.statusReceive(caps))
+        assertFalse(NetCaps.statusSend("kaputt"))
+    }
+
+    @Test
+    fun ghostIdsCanBeRecovered() {
+        assertEquals("@whatsapp_lid-227100908883975:bridge.meshup.invalid", NetIds.ghostIdOf(ghost))
+        assertNull(NetIds.ghostIdOf("a".repeat(64)))
+        assertNull(NetIds.ghostIdOf(NetIds.chat(bridge, "!raum:bridge.meshup.invalid")))
+        // Ungewöhnliche IDs stehen nur als Prüfsumme da – die lässt sich nicht umkehren.
+        assertNull(NetIds.ghostIdOf(NetIds.ghost(bridge, "whatsapp", "@whatsapp_mit leerzeichen:bridge.meshup.invalid")))
+    }
+
+    @Test
+    fun networkAuthorsAppearInTheStatusListAndCanBeFiltered() {
+        val me = "0".repeat(64)
+        val anna = "a".repeat(64)
+        fun story(id: String, author: String, at: Long, network: String? = null) =
+            StoryEntity(id = id, authorKey = author, kind = StoryKind.TEXT, text = "x", createdAt = at, sentAt = at, expiresAt = at + 1_000_000, network = network)
+        val list = listOf(story("s1", anna, 100), story("s2", ghost, 300, "whatsapp"), story("s3", me, 400), story("s4", "b".repeat(64), 500))
+        val authors = StoryLists.authors(list, me, visible = setOf(anna), muted = emptySet())
+        // Kontakte im Netz gehören dazu (die Bridge bekommt nur die Status der Kontakte dort), Unbekannte aus MeshUp nicht.
+        assertEquals(listOf(ghost, anna), authors.map { it.key })
+        assertEquals("whatsapp", authors.first().network)
+        assertEquals(listOf(anna), StoryLists.filtered(authors, StoryLists.MESHUP).map { it.key })
+        assertEquals(listOf(ghost), StoryLists.filtered(authors, "whatsapp").map { it.key })
+        assertEquals(2, StoryLists.filtered(authors, null).size)
+        // Stummgeschaltet wie MeshUp-Kontakte: in den eigenen Abschnitt, ohne Ring in der Chatliste.
+        val muted = StoryLists.sections(StoryLists.authors(list, me, setOf(anna), muted = setOf(ghost)))
+        assertEquals(listOf(ghost), muted.muted.map { it.key })
+        assertEquals(setOf(anna), StoryLists.rings(list, setOf(anna), setOf(ghost), 200).keys)
+        assertEquals(setOf(anna, ghost), StoryLists.rings(list, setOf(anna), emptySet(), 200).keys)
+    }
+
+    @Test
+    fun mutingANetworkContactSyncsAcrossOwnDevices() {
+        val key = AccountSync.storyMutedKey(ghost)
+        assertTrue(AccountSync.isSynced(key))
+        val muted = AccountSync.decode(AppSettings(), key, "1")
+        assertEquals(setOf(ghost), muted?.storyMuted)
+        assertEquals("1", AccountSync.encode(muted!!, key))
+        // Nur echte Kontakt-IDs: Chats im Netz und Unsinn nicht.
+        assertFalse(AccountSync.isSynced(AccountSync.storyMutedKey(NetIds.chat(bridge, "!raum:bridge.meshup.invalid"))))
+        assertFalse(AccountSync.isSynced(AccountSync.storyMutedKey("x:zz:whatsapp:1")))
+    }
+}

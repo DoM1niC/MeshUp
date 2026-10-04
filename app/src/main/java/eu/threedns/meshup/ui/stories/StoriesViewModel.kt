@@ -11,6 +11,16 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryViewEntity
+import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.networks.NetIds
+import eu.threedns.meshup.networks.Networks
+import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +34,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Status eines Kontakts für die Liste: alle aktuellen, ob noch ungesehene dabei sind, der neueste, ob stummgeschaltet. */
-data class AuthorStories(val key: String, val stories: List<StoryEntity>, val unseen: Boolean, val latest: Long, val muted: Boolean = false)
+data class AuthorStories(val key: String, val stories: List<StoryEntity>, val unseen: Boolean, val latest: Long, val muted: Boolean = false) {
+    /** Netz der Status (P6: Kontakt in einem anderen Netz über eine Bridge, etwa „whatsapp“); null = MeshUp. */
+    val network: String? get() = stories.firstNotNullOfOrNull { it.network }
+}
+
+/**
+ * Wer zu einem Status gehört (Verfasser bzw. Betrachter): Name und Profilbild – ein MeshUp-Kontakt oder (P6) ein Kontakt
+ * in einem anderen Netz, dann mit [network] für die Plakette „über …“.
+ */
+data class StoryPerson(val name: String, val avatarPath: String?, val network: String? = null)
 
 /** Abschnitte der Statusliste wie bei WhatsApp: neue, angesehene und ganz unten die stummgeschalteten. */
 data class StorySections(
@@ -40,10 +59,11 @@ data class StorySections(
 object StoryLists {
     /**
      * Wie bei WhatsApp nur Status gespeicherter, nicht blockierter Kontakte ([visible]) – gelöschte verschwinden;
-     * je Verfasser, der mit dem neuesten Status zuerst. [muted]: stummgeschaltete Kontakte.
+     * je Verfasser, der mit dem neuesten Status zuerst. [muted]: stummgeschaltete Kontakte. Status aus einem anderen Netz
+     * über eine Bridge (P6, x:-IDs) gehören immer dazu: Die Bridge bekommt nur die Status der Kontakte im Netz.
      */
     fun authors(stories: List<StoryEntity>, myKey: String, visible: Set<String>, muted: Set<String>): List<AuthorStories> =
-        stories.filter { it.authorKey != myKey && it.authorKey in visible }
+        stories.filter { it.authorKey != myKey && visibleAuthor(it.authorKey, visible) }
             .groupBy { it.authorKey }
             .map { (key, own) -> AuthorStories(key, own.sortedBy { it.createdAt }, own.any { !it.viewed }, own.maxOf { it.createdAt }, key in muted) }
             .sortedByDescending { it.latest }
@@ -54,6 +74,22 @@ object StoryLists {
         viewed = authors.filter { !it.unseen && !it.muted },
         muted = authors.filter { it.muted },
     )
+
+    /** Gehört [key] in die Statusliste? Gespeicherte Kontakte ([visible]) und Kontakte in anderen Netzen. */
+    fun visibleAuthor(key: String, visible: Set<String>): Boolean = key in visible || NetIds.isExternal(key)
+
+    /**
+     * Nur ein Teil der Statusliste (P6, Filter über der Liste): [filter] null = alle, [MESHUP] = nur MeshUp-Kontakte, sonst
+     * nur die Kontakte dieses Netzes.
+     */
+    fun filtered(authors: List<AuthorStories>, filter: String?): List<AuthorStories> = when (filter) {
+        null -> authors
+        MESHUP -> authors.filter { it.network == null }
+        else -> authors.filter { it.network == filter }
+    }
+
+    /** Filter „nur MeshUp“. */
+    const val MESHUP = "meshup"
 
     /** Wer nach [key] automatisch weiterläuft: die übrigen neuen – stummgeschaltete nie. */
     fun queueAfter(sections: StorySections, key: String): List<String> =
@@ -67,7 +103,7 @@ object StoryLists {
      * „schon gesehen“, was nicht stimmt).
      */
     fun rings(stories: List<StoryEntity>, visible: Set<String>, muted: Set<String>, now: Long): Map<String, List<Boolean>> =
-        stories.filter { it.expiresAt > now && it.authorKey in visible && it.authorKey !in muted }
+        stories.filter { it.expiresAt > now && visibleAuthor(it.authorKey, visible) && it.authorKey !in muted }
             .groupBy { it.authorKey }
             .mapValues { (_, list) -> list.sortedBy { it.createdAt }.map { it.viewed } }
 }
@@ -102,13 +138,59 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     val savedContacts: StateFlow<List<ContactEntity>> =
         c.db.contacts().observeSaved().map { list -> list.filter { !it.blocked } }.state(emptyList())
 
+    /** Filter der Statusliste (P6): null = alle, [StoryLists.MESHUP] bzw. ein Netz. */
+    val filter = MutableStateFlow<String?>(null)
+
+    private val authors: StateFlow<List<AuthorStories>> = combine(stories, savedContacts, c.settings.settings) { list, saved, s ->
+        StoryLists.authors(list, myKey, saved.mapTo(HashSet()) { it.key }, s.storyMuted)
+    }.state(emptyList())
+
+    /** Netze, aus denen gerade Status da sind (P6) – nur dann zeigt die Liste ihre Filter. */
+    val storyNetworks: StateFlow<List<String>> = authors.map { list -> list.mapNotNull { it.network }.distinct().sorted() }.state(emptyList())
+
     /** Neue, angesehene und stummgeschaltete Status – nur von gespeicherten, nicht blockierten Kontakten. */
-    val sections: StateFlow<StorySections> = combine(stories, savedContacts, c.settings.settings) { list, saved, s ->
-        StoryLists.sections(StoryLists.authors(list, myKey, saved.mapTo(HashSet()) { it.key }, s.storyMuted))
+    val sections: StateFlow<StorySections> = combine(authors, filter) { list, f ->
+        StoryLists.sections(StoryLists.filtered(list, f))
     }.state(StorySections())
 
     val contacts: StateFlow<Map<String, ContactEntity>> =
         c.repository.allContacts().map { list -> list.associateBy { it.key } }.state(emptyMap())
+
+    /**
+     * Kontakte in anderen Netzen, die Status zeigen bzw. eigene ansahen (P6). Fehlt ein Profilbild, holt die App es
+     * (NetCommand „avatar“).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val extPeople = combine(stories, repo.observeOwnViews()) { list, views ->
+        (list.map { it.authorKey } + views.map { it.viewerKey }).filter { NetIds.isExternal(it) }.distinct().sorted()
+    }.distinctUntilChanged().flatMapLatest { ids ->
+        if (ids.isEmpty()) flowOf(emptyList()) else c.db.net().observeExtContactsIn(ids)
+    }
+
+    /** Name und Profilbild je Schlüssel bzw. x:-ID – MeshUp-Kontakte und (P6) Kontakte in anderen Netzen. */
+    val people: StateFlow<Map<String, StoryPerson>> = combine(contacts, extPeople) { meshup, ext ->
+        meshup.mapValues { (_, c) -> StoryPerson(c.displayName(), c.avatarPath) } +
+            ext.associate { x ->
+                val phone = c.networks.identifiersOf(x).firstOrNull { it.startsWith("tel:") }?.removePrefix("tel:")
+                x.id to StoryPerson(x.name?.takeIf { it.isNotBlank() } ?: phone ?: Strings.get(R.string.net_unknown_contact), x.avatarPath, x.network)
+            }
+    }.state(emptyMap())
+
+    /** Wohin eigene Status auch gehen können (P6): die Bridge, deren Netz Status senden darf; null = keine. */
+    val netStatusTarget: StateFlow<Networks.StatusTarget?> = c.networks.statusTargets.map { it.firstOrNull() }.state(c.networks.statusTargets.value.firstOrNull())
+
+    /** Eigene Status, die das Netz nicht annahm (Hinweis). */
+    val statusProblems: SharedFlow<String> = c.networks.statusProblems
+
+    /** Name eines Netzes für die Plakette „über …“. */
+    fun networkName(network: String?): String = c.networks.displayName(network)
+
+    init {
+        // Profilbilder der Kontakte in anderen Netzen, die in der Statusliste stehen, nachholen.
+        viewModelScope.launch {
+            extPeople.collect { list -> list.filter { it.avatar != null && it.avatarPath == null }.forEach { c.networks.ensureAvatar(it) } }
+        }
+    }
 
     /** Wer meine Status angesehen hat, je Status (neueste zuerst), samt Likes. */
     val views: StateFlow<Map<String, List<StoryViewEntity>>> =
@@ -131,18 +213,22 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     /** Status eines Kontakts stummschalten bzw. wieder zeigen – rein lokal. */
     fun setMuted(key: String, muted: Boolean) = c.appScope.launch { c.settings.setStoryMuted(key, muted) }
 
+    // Status aus einem anderen Netz (P6): ChatRepository schickt die Antwort mit Status-Zitat über die Bridge.
     fun reply(story: StoryEntity, text: String, onDone: (Boolean) -> Unit) = viewModelScope.launch {
-        onDone(runCatching { c.repository.sendStoryReply(story.authorKey, story.id, text) }.getOrNull() != null)
+        val sent = runCatching { c.repository.sendStoryReply(story.authorKey, story.id, text) }.onFailure { Log.w("Stories", "Antwort auf Status", it) }.getOrNull()
+        onDone(sent != null)
     }
 
     fun setPrivacy(mode: Int, keys: Set<String>) = viewModelScope.launch { c.settings.setStoryPrivacy(mode, keys) }
 
     // Senden läuft im App-Bereich weiter, auch wenn man den Editor schon verlassen hat.
-    fun postImage(bitmap: Bitmap, caption: String?) = c.appScope.launch { post { repo.postImage(bitmap, caption) } }
+    // [alsoNet] (P6): auch als Status im Netz einer Bridge (Schalter „Auch als WhatsApp-Status“).
+    fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false) = c.appScope.launch { post { repo.postImage(bitmap, caption, alsoNet) } }
 
-    fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?) = c.appScope.launch { post { repo.postVideo(uri, overlay, caption) } }
+    fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false) = c.appScope.launch { post { repo.postVideo(uri, overlay, caption, alsoNet) } }
 
-    fun postText(text: String, background: Int, font: Int, textScale: Float) = c.appScope.launch { post { repo.postText(text, background, font, textScale) } }
+    fun postText(text: String, background: Int, font: Int, textScale: Float, alsoNet: Boolean = false) =
+        c.appScope.launch { post { repo.postText(text, background, font, textScale, alsoNet) } }
 
     private suspend fun post(block: suspend () -> String?) {
         val ok = runCatching { block() }.onFailure { Log.w("Stories", "Senden fehlgeschlagen", it) }.getOrNull() != null

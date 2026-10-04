@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,6 +151,9 @@ fun StoryEditorScreen(
     val nav = LocalNavigator.current
     val vm: StoriesViewModel = viewModel { StoriesViewModel(container) }
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val netTarget by vm.netStatusTarget.collectAsStateWithLifecycle()
+    // „Auch als WhatsApp-Status“ (P6): vorbelegt laut Einstellung unter Verbundene Netze.
+    var alsoNet by rememberSaveable { mutableStateOf(settings.netStatusDefault) }
     val uri = remember(uriString) { Uri.parse(uriString) }
 
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -211,11 +215,12 @@ fun StoryEditorScreen(
         val list = overlays.toList()
         val lines = strokes.toList()
         val text = caption.trim().ifBlank { null }
+        val net = alsoNet && netTarget != null
         if (video) {
-            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines), text)
+            vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines), text, alsoNet = net)
         } else {
             val base = bitmap ?: return
-            vm.postImage(renderStoryImage(base, list, lines), text)
+            vm.postImage(renderStoryImage(base, list, lines), text, alsoNet = net)
         }
         // Mehrere geteilte Fotos/Videos: das nächste im eigenen Editor, sonst zurück.
         val next = queue.firstOrNull()
@@ -442,6 +447,9 @@ fun StoryEditorScreen(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
+                netTarget?.let { target ->
+                    NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PrivacyChip(settings.storyPrivacy) { nav.open(StoryPrivacySettings) }
                     Spacer(Modifier.weight(1f))

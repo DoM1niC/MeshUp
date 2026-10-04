@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 23
+const val DB_VERSION = 24
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -207,6 +207,17 @@ val MIGRATION_NET_INFO = Migration(22, 23) { connection ->
     connection.execSQL("ALTER TABLE `ext_contacts` ADD COLUMN `infoAt` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 23 → 24: Status in beide Richtungen über eine Bridge (Plan „MeshUp-Bridges“ P6) – Status-Chat und Ereignis-ID der
+ * Bridge an Status aus dem Netz und an eigenen, die auch dorthin gingen (stories.netChatId, netEventId). Nur neue
+ * Spalten (NetStoriesMigrationTest vergleicht mit den Schema-Dateien); in sich geschlossen, damit sie sich beim
+ * Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_NET_STORIES = Migration(23, 24) { connection ->
+    connection.execSQL("ALTER TABLE `stories` ADD COLUMN `netChatId` TEXT")
+    connection.execSQL("ALTER TABLE `stories` ADD COLUMN `netEventId` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -278,7 +289,7 @@ abstract class AppDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
                     MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
-                    MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO,
+                    MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
                 )
                 .build()
     }

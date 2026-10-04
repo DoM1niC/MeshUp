@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -36,12 +38,14 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +74,6 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.StoryEntity
-import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.ui.chat.AttachColors
 import eu.threedns.meshup.ui.chat.AttachOption
 import eu.threedns.meshup.ui.chat.AttachmentSheet
@@ -80,6 +83,7 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.StoryEditor
 import eu.threedns.meshup.ui.nav.StoryViewer
 import eu.threedns.meshup.ui.nav.TextStory
+import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.MeshTheme
 import java.io.File
 import kotlin.math.min
@@ -87,20 +91,30 @@ import kotlin.math.min
 /**
  * Tab „Aktuelles": eigener Status, neueste und angesehene Updates der Kontakte (wie bei WhatsApp), ganz unten
  * eingeklappt die stummgeschalteten. Langes Drücken auf einen Kontakt schaltet seine Status stumm bzw. wieder laut.
+ * Status von Kontakten in einem anderen Netz über eine Bridge (P6) stehen gemischt dabei, mit der Plakette „über …“;
+ * dann gibt es oben Filter (alle, MeshUp, je Netz).
  */
 @Composable
 fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
     val nav = LocalNavigator.current
     val mine by vm.mine.collectAsStateWithLifecycle()
     val sections by vm.sections.collectAsStateWithLifecycle()
-    val contacts by vm.contacts.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val networks by vm.storyNetworks.collectAsStateWithLifecycle()
+    val filter by vm.filter.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val profile by vm.profile.collectAsStateWithLifecycle()
     val uploading by vm.uploading.collectAsStateWithLifecycle()
     val recent = sections.recent
     val viewed = sections.viewed
     var mutedOpen by rememberSaveable { mutableStateOf(false) }
     var muteTarget by remember { mutableStateOf<AuthorStories?>(null) }
-    fun name(key: String) = contacts[key]?.displayName() ?: ("~" + key.take(8))
+    fun name(key: String) = people[key]?.name ?: ("~" + key.take(8))
+    fun badge(a: AuthorStories) = a.network?.let { vm.networkName(it) }
+    // Eigener Status, den das Netz nicht annahm: kurzer Hinweis (er bleibt ein MeshUp-Status).
+    LaunchedEffect(Unit) { vm.statusProblems.collect { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() } }
+    // Ohne Status aus einem Netz kein Filter (der zuletzt gewählte gilt nicht mehr).
+    LaunchedEffect(networks) { if (filter != null && filter != StoryLists.MESHUP && filter !in networks) vm.filter.value = null }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 160.dp)) {
         item {
@@ -159,10 +173,28 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
                 }
             }
         }
+        if (networks.isNotEmpty()) {
+            item(key = "filter") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    FilterChip(selected = filter == null, onClick = { vm.filter.value = null }, label = { Text(stringResource(R.string.story_filter_all)) })
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip(selected = filter == StoryLists.MESHUP, onClick = { vm.filter.value = StoryLists.MESHUP }, label = { Text(stringResource(R.string.story_filter_meshup)) })
+                    for (n in networks) {
+                        Spacer(Modifier.width(8.dp))
+                        FilterChip(selected = filter == n, onClick = { vm.filter.value = n }, label = { Text(vm.networkName(n)) })
+                    }
+                }
+            }
+        }
         if (recent.isNotEmpty()) {
             item { SectionLabel(stringResource(R.string.story_recent)) }
             items(recent, key = { "r" + it.key }) { a ->
-                AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath, onLongClick = { muteTarget = a }) {
+                AuthorRow(a, name(a.key), people[a.key]?.avatarPath, badge(a), onLongClick = { muteTarget = a }) {
                     nav.open(StoryViewer(a.key, StoryLists.queueAfter(sections, a.key)))
                 }
             }
@@ -170,7 +202,7 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
         if (viewed.isNotEmpty()) {
             item { SectionLabel(stringResource(R.string.story_viewed)) }
             items(viewed, key = { "v" + it.key }) { a ->
-                AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath, onLongClick = { muteTarget = a }) { nav.open(StoryViewer(a.key)) }
+                AuthorRow(a, name(a.key), people[a.key]?.avatarPath, badge(a), onLongClick = { muteTarget = a }) { nav.open(StoryViewer(a.key)) }
             }
         }
         // Stummgeschaltete: eingeklappt ganz unten; sie laufen nie automatisch nach den anderen.
@@ -178,7 +210,7 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
             item(key = "muted") { MutedHeader(sections.muted.size, mutedOpen) { mutedOpen = !mutedOpen } }
             if (mutedOpen) {
                 items(sections.muted, key = { "m" + it.key }) { a ->
-                    AuthorRow(a, name(a.key), contacts[a.key]?.avatarPath, onLongClick = { muteTarget = a }) { nav.open(StoryViewer(a.key)) }
+                    AuthorRow(a, name(a.key), people[a.key]?.avatarPath, badge(a), onLongClick = { muteTarget = a }) { nav.open(StoryViewer(a.key)) }
                 }
             }
         }
@@ -233,8 +265,9 @@ private fun MutedHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
     }
 }
 
+/** Eine Zeile der Statusliste; [network] = Name des Netzes (Plakette „über …“) bei Kontakten über eine Bridge. */
 @Composable
-private fun AuthorRow(a: AuthorStories, name: String, avatarPath: String?, onLongClick: () -> Unit, onClick: () -> Unit) {
+private fun AuthorRow(a: AuthorStories, name: String, avatarPath: String?, network: String?, onLongClick: () -> Unit, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -248,7 +281,13 @@ private fun AuthorRow(a: AuthorStories, name: String, avatarPath: String?, onLon
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(Format.listTime(a.latest), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(Format.listTime(a.latest), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (network != null) {
+                    Spacer(Modifier.width(8.dp))
+                    NetBadge(network)
+                }
+            }
         }
     }
 }

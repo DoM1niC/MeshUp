@@ -98,6 +98,8 @@ fun NetworksScreen(pairUri: String?) {
     val peers by container.engine.peers.collectAsStateWithLifecycle()
     val sync by networks.sync.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle()
+    val statusTargets by networks.statusTargets.collectAsStateWithLifecycle()
+    val statusTarget = statusTargets.firstOrNull()
     var scanning by rememberSaveable { mutableStateOf(false) }
     var unpairFor by remember { mutableStateOf<BridgeEntity?>(null) }
     var logoutFor by remember { mutableStateOf<NetLoginEntity?>(null) }
@@ -225,6 +227,27 @@ fun NetworksScreen(pairUri: String?) {
                     }
                     Spacer(Modifier.width(12.dp))
                     Switch(checked = settings.netMediaAuto, onCheckedChange = { v -> scope.launch { container.settings.setNetMediaAuto(v) } })
+                }
+                // Status (P6): eigene standardmäßig auch als Status im Netz – nur, wenn eine Bridge Status senden darf.
+                statusTarget?.let { target ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { scope.launch { container.settings.setNetStatusDefault(!settings.netStatusDefault) } }
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.net_status_default, target.displayName), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.net_status_default_summary, target.displayName),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = settings.netStatusDefault, onCheckedChange = { v -> scope.launch { container.settings.setNetStatusDefault(v) } })
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))

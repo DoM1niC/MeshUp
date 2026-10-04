@@ -122,6 +122,8 @@ data class AppSettings(
     val mediaQuality: Int = 1,
     /** Netz-Chats: Medien gleich laden (wie in MeshUp-Chats bis 50 MB) oder erst auf Abruf – dann holt auch die Bridge nichts. */
     val netMediaAuto: Boolean = true,
+    /** Eigene Status standardmäßig auch als Status im Netz einer Bridge (etwa WhatsApp), P6 – Standard aus. */
+    val netStatusDefault: Boolean = false,
     // Datenschutz
     val profilePhotoVisibility: Int = Visibility.EVERYONE,
     val aboutVisibility: Int = Visibility.EVERYONE,
@@ -257,6 +259,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val relayLimit = intPreferencesKey("relay_limit_mb")
         val lan = booleanPreferencesKey("lan_enabled")
         val netMediaAuto = booleanPreferencesKey("net_media_auto")
+        val netStatusDefault = booleanPreferencesKey("net_status_default")
         val bluetooth = booleanPreferencesKey("bluetooth_enabled")
         val background = booleanPreferencesKey("run_in_background")
         val notifications = booleanPreferencesKey("notifications")
@@ -343,6 +346,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         relayLimitMb = this[Keys.relayLimit] ?: 64,
         lanEnabled = this[Keys.lan] ?: true,
         netMediaAuto = this[Keys.netMediaAuto] ?: true,
+        netStatusDefault = this[Keys.netStatusDefault] ?: false,
         bluetoothEnabled = this[Keys.bluetooth] ?: true,
         runInBackground = this[Keys.background] ?: true,
         notifications = this[Keys.notifications] ?: true,
@@ -524,6 +528,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setRelayLimitMb(v: Int) = edit { it[Keys.relayLimit] = v }
     suspend fun setLanEnabled(v: Boolean) = edit { it[Keys.lan] = v }
     suspend fun setNetMediaAuto(v: Boolean) = edit { it[Keys.netMediaAuto] = v }
+    suspend fun setNetStatusDefault(v: Boolean) = edit { it[Keys.netStatusDefault] = v }
     suspend fun setBluetoothEnabled(v: Boolean) = edit { it[Keys.bluetooth] = v }
     suspend fun setMeshNodesEnabled(v: Boolean) = edit { it[Keys.meshNodesEnabled] = v }
 

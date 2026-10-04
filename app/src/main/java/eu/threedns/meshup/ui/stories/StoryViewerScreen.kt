@@ -114,13 +114,13 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Stories
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryKind
-import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.files.P2PDataSource
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.LightSystemBarIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -135,6 +135,10 @@ import kotlinx.coroutines.withContext
  * Herz zum Liken, bei eigenen die Aufrufe samt Likes. Danach geht es mit dem nächsten Kontakt aus
  * [queue] weiter. Aus dem Status-Zitat einer Antwort geöffnet, beginnt er bei [storyId] (ohne [queue]:
  * nach dem letzten Status dieses Kontakts zurück in den Chat).
+ *
+ * Status aus einem anderen Netz über eine Bridge (P6) tragen die Plakette „über …“; Antworten gehen dort als Nachricht mit
+ * Status-Zitat in den Einzelchat, ein Herz gibt es nicht (das Netz kennt keine Reaktionen auf Status). Eigene, die auch
+ * dorthin gingen, zeigen „Auch bei …“, und unter „Gesehen von“ stehen die Betrachter von dort mit dabei.
  */
 @Composable
 fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null) {
@@ -145,7 +149,8 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     val context = LocalContext.current
     val vm: StoriesViewModel = viewModel { StoriesViewModel(container) }
     val all by vm.loadedStories.collectAsStateWithLifecycle()
-    val contacts by vm.contacts.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val netTarget by vm.netStatusTarget.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val views by vm.views.collectAsStateWithLifecycle()
@@ -184,7 +189,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     var menu by remember { mutableStateOf(false) }
     var confirmMute by remember { mutableStateOf(false) }
     val paused = holding || typing || showViews || confirmDelete || menu || confirmMute
-    val authorName = contacts[author]?.displayName() ?: ("~" + author.take(8))
+    val authorName = people[author]?.name ?: ("~" + author.take(8))
     val muted = author in settings.storyMuted
     val progress = remember(current.id) { Animatable(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
@@ -210,6 +215,11 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     val onDragEnd by rememberUpdatedState { if (dragY > 300f) nav.back() else dragY = 0f }
 
     LaunchedEffect(current.id) { if (!own) vm.markViewed(current.id) }
+    // Foto aus dem Netz, das als Angebot kam (P6) und noch nicht geladen ist: jetzt holen – bis dahin die Vorschau.
+    LaunchedEffect(current.id) {
+        val fileId = current.fileId
+        if (current.kind == StoryKind.IMAGE && fileId != null) runCatching { container.transfers.startDownload(fileId) }
+    }
 
     // Fotos und Text: fester Takt. Videos melden ihren Fortschritt selbst.
     if (current.kind != StoryKind.VIDEO) {
@@ -288,12 +298,29 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.story_close), tint = Color.White) }
                 val name = if (own) stringResource(R.string.story_you) else authorName
-                val avatar = if (own) profile.avatarPath else contacts[author]?.avatarPath
+                val avatar = if (own) profile.avatarPath else people[author]?.avatarPath
                 Avatar(avatar, 38.dp, name = if (own) profile.name else name, colorKey = author)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(Format.listTime(current.createdAt), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(Format.listTime(current.createdAt), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+                        val network = current.network
+                        when {
+                            network != null -> {
+                                Spacer(Modifier.width(8.dp))
+                                NetBadge(vm.networkName(network))
+                            }
+                            own && current.netChatId != null -> {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    stringResource(R.string.story_also_on_net, netTarget?.displayName ?: vm.networkName(null)),
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
                 }
                 if (own) {
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, stringResource(R.string.story_delete), tint = Color.White) }
@@ -358,11 +385,13 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 val likedNow = current.id in liked
                 ReplyBar(
                     liked = likedNow,
+                    // Status aus einem anderen Netz: kein Herz – das Netz kennt keine Reaktionen auf Status.
+                    canLike = current.network == null,
                     onLike = { vm.setLiked(current.id, !likedNow) },
                     onFocus = { typing = it },
                     onSend = { text ->
                         vm.reply(current, text) { ok ->
-                            if (ok) Toast.makeText(context, R.string.story_reply_sent, Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, if (ok) R.string.story_reply_sent else R.string.story_reply_failed, Toast.LENGTH_SHORT).show()
                         }
                         focus.clearFocus()
                     },
@@ -403,12 +432,16 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 )
                 else -> LazyColumn(Modifier.navigationBarsPadding()) {
                     items(list2, key = { it.viewerKey }) { v ->
-                        val c = contacts[v.viewerKey]
-                        val name = c?.displayName() ?: ("~" + v.viewerKey.take(8))
+                        // MeshUp-Kontakte und (P6) Betrachter aus dem Netz, gemischt nach Zeit; die aus dem Netz mit Plakette.
+                        val p = people[v.viewerKey]
+                        val name = p?.name ?: ("~" + v.viewerKey.take(8))
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(c?.avatarPath, 40.dp, name = name, colorKey = v.viewerKey)
+                            Avatar(p?.avatarPath, 40.dp, name = name, colorKey = v.viewerKey)
                             Spacer(Modifier.width(12.dp))
-                            Text(name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column(Modifier.weight(1f)) {
+                                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                p?.network?.let { NetBadge(vm.networkName(it), Modifier.padding(top = 2.dp)) }
+                            }
                             if (v.liked) {
                                 Icon(Icons.Filled.Favorite, stringResource(R.string.story_liked), tint = LikeRed, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(10.dp))
@@ -470,9 +503,9 @@ private fun Modifier.pointerInputs(
         },
     )
 
-/** Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz, beim Schreiben „Senden“. */
+/** Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. */
 @Composable
-private fun ReplyBar(liked: Boolean, onLike: () -> Unit, onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
+private fun ReplyBar(liked: Boolean, canLike: Boolean, onLike: () -> Unit, onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     Row(
         Modifier
@@ -506,7 +539,7 @@ private fun ReplyBar(liked: Boolean, onLike: () -> Unit, onFocus: (Boolean) -> U
                 onSend(text)
                 text = ""
             }) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), tint = Color.White) }
-        } else {
+        } else if (canLike) {
             LikeButton(liked, onLike)
         }
     }

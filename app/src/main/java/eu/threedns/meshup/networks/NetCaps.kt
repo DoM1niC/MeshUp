@@ -59,6 +59,19 @@ data class NetCaps(
             )
         }
 
+        /**
+         * Netz-Fähigkeiten aus dem NetHello (NetNetwork.caps, Bridge-Link 1.2): Empfängt das Netz Status, darf die Bridge
+         * eigene senden? Ohne Angabe (ältere Bridge) nicht.
+         */
+        fun statusSend(networkCaps: String?): Boolean = flag(networkCaps, "statusSend")
+
+        fun statusReceive(networkCaps: String?): Boolean = flag(networkCaps, "statusReceive")
+
+        private fun flag(text: String?, key: String): Boolean {
+            if (text.isNullOrBlank()) return false
+            return runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()?.bool(key) ?: false
+        }
+
         /** Stufe ≥ 1 (teilweise oder voll) heißt „geht“; null = keine Angabe. */
         private fun JsonObject.level(key: String): Boolean? = (this[key] as? JsonPrimitive)?.intOrNull?.let { it >= 1 }
 

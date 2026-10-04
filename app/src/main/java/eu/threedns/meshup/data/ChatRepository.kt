@@ -360,6 +360,11 @@ class ChatRepository(
     /** Antwort auf einen Status: als Nachricht im Einzelchat mit dem Verfasser, mit Zitat des Status. */
     suspend fun sendStoryReply(authorKey: String, storyId: String, text: String): String? {
         val trimmed = text.trim().takeIf { it.isNotEmpty() } ?: return null
+        // Status aus einem anderen Netz (P6): Antwort mit Status-Zitat in den Einzelchat im Netz (über die Bridge).
+        if (NetIds.isExternal(authorKey)) {
+            val story = db.stories().get(storyId)?.takeIf { it.authorKey == authorKey } ?: return null
+            return networks?.replyToStatus(story, trimmed.take(MAX_TEXT))
+        }
         ensureContact(authorKey)
         val conv = ensureDirectConversation(authorKey)
         return sendMessage(conv.id, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, null, Extras(storyId = storyId))

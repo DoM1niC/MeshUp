@@ -26,6 +26,7 @@ object NetIds {
     private val SAFE = Regex("[A-Za-z0-9._=\\-]{1,96}")
     private val NETWORK = Regex("[a-z0-9]{1,32}")
     private val HEX_KEY = Regex("[0-9a-fA-F]{64}")
+    private val HASHED = Regex("[0-9a-f]{32}")
 
     /** Eine ID aus einem anderen Netz (Kontakt oder Chat)? null und leer sind es nicht. */
     fun isExternal(id: String?): Boolean = id != null && id.startsWith(PREFIX)
@@ -61,6 +62,17 @@ object NetIds {
     /** Netz einer Ghost-ID der Bridge („@whatsapp_lid-1:…“ → „whatsapp“); null, wenn sie keins erkennen lässt. */
     fun networkOf(ghostId: String): String? =
         localpart(ghostId, '@').substringBefore('_', "").lowercase().takeIf { NETWORK.matches(it) }
+
+    /**
+     * Ghost-ID der Bridge zu einer Kontakt-ID [id] (`x:<b8>:<netz>:<id>` → „@<netz>_<id>:bridge.meshup.invalid“), soweit
+     * sie sich umkehren lässt – nicht, wenn die ID eine Prüfsumme ist (dann null). Für create_dm ohne bekannten Ghost.
+     */
+    fun ghostIdOf(id: String): String? {
+        if (!isExternal(id)) return null
+        val parts = id.removePrefix(PREFIX).split(':')
+        if (parts.size != 3 || !NETWORK.matches(parts[1]) || parts[2].isEmpty() || HASHED.matches(parts[2])) return null
+        return "@${parts[1]}_${parts[2]}:$SERVER"
+    }
 
     /** Die Bridge, zu der eine `x:`-ID gehört – als Kurzkennung (b8); null bei anderen IDs. */
     fun tagOf(id: String): String? = id.takeIf { isExternal(it) }?.removePrefix(PREFIX)?.substringBefore(':')?.takeIf { it.length == 8 }

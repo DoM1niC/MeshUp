@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Status in beide Richtungen über eine eigene Bridge (Plan „MeshUp-Bridges“ P6); %1$s = Name des Netzes laut Bridge. -->
+    <string name="story_also_net">Also as %1$s status</string>
+    <string name="story_also_net_hint">Who sees it on %1$s is decided by your status privacy in %1$s. Your MeshUp selection applies to MeshUp only.</string>
+    <string name="story_also_on_net">Also on %1$s</string>
+    <string name="story_filter_all">All</string>
+    <string name="story_filter_meshup">MeshUp</string>
+    <string name="story_reply_failed">Reply not sent – is the bridge reachable?</string>
+    <string name="story_privacy_net_note">Applies to MeshUp only. Who sees your status on %1$s is decided by your status privacy in %1$s.</string>
+    <string name="net_status_failed">Status not sent to %1$s: %2$s</string>
+    <string name="net_status_default">Status also to %1$s by default</string>
+    <string name="net_status_default_summary">When you create a status, “Also as %1$s status” is already switched on. Who sees it there is decided by your status privacy in %1$s.</string>
+    <string name="story_net_on">On</string>
+    <string name="story_net_off">Off</string>
+</resources>

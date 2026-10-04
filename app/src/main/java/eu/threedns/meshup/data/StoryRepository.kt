@@ -17,6 +17,7 @@ import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.networks.NetStories
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +30,21 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
+
+/**
+ * Status im Netz einer Bridge (Plan „MeshUp-Bridges“ P6) – umgesetzt von Networks, das umgekehrt die Status aus dem Netz
+ * hier ablegt (siehe [StoryRepository.receiveNet]).
+ */
+interface NetStatusSink {
+    /** Eigenen Status auch als Status im Netz senden; false, wenn es gerade nicht geht (keine Bridge, Bridge lehnt ab). */
+    suspend fun postStatus(storyId: String, payload: Payload.Story): Boolean
+
+    /** Eigenen Status auch im Netz löschen. */
+    suspend fun deleteStatus(story: StoryEntity)
+
+    /** Status aus dem Netz angesehen: dem Netz „gesehen“ melden (nur mit Lesebestätigungen). */
+    suspend fun markStatusViewed(story: StoryEntity)
+}
 
 /**
  * Status (Stories): eigene posten, die von Kontakten empfangen, nach 24 Stunden aufräumen.
@@ -60,6 +76,12 @@ class StoryRepository(
     /** Aufrufe und Likes nacheinander zusammenführen (Handy und Computer können gleichzeitig liken). */
     private val viewLock = Mutex()
 
+    /**
+     * Status im Netz einer Bridge (P6): eigene auch dorthin, „gesehen“ für die von dort. Wird gesetzt, sobald es
+     * Networks gibt (das umgekehrt dieses Repository braucht).
+     */
+    @Volatile var net: NetStatusSink? = null
+
     /** Kontakte, die ein anderes eigenes Gerät gespeichert hat: Ihre laufenden Status liefert jenes nach, nicht dieses. */
     private val skipShare: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
@@ -80,8 +102,8 @@ class StoryRepository(
 
     // ---------------------------------------------------------------- Posten
 
-    /** Foto (Text, Zeichnungen und Emojis schon eingebrannt). */
-    suspend fun postImage(bitmap: Bitmap, caption: String?): String {
+    /** Foto (Text, Zeichnungen und Emojis schon eingebrannt); [alsoNet]: auch als Status im Netz einer Bridge (P6). */
+    suspend fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false): String {
         val image = withContext(Dispatchers.Default) { media.encodeStory(bitmap) }
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -99,15 +121,14 @@ class StoryRepository(
             viewed = true,
         )
         stories.insert(story)
-        distribute(
-            id,
-            Payload.Story(id, now, StoryKind.IMAGE, story.text, image = image.bytes, width = image.width, height = image.height, expiresInMs = Stories.TTL_MS),
-        )
+        val payload = Payload.Story(id, now, StoryKind.IMAGE, story.text, image = image.bytes, width = image.width, height = image.height, expiresInMs = Stories.TTL_MS)
+        distribute(id, payload)
+        if (alsoNet) postNet(id, payload)
         return id
     }
 
     /** Textstatus; [textScale]: Schriftgröße relativ zur automatischen (per Pinch gewählt, 1 = automatisch). */
-    suspend fun postText(text: String, background: Int, font: Int, textScale: Float = 1f): String? {
+    suspend fun postText(text: String, background: Int, font: Int, textScale: Float = 1f, alsoNet: Boolean = false): String? {
         val body = clean(text) ?: return null
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -129,8 +150,19 @@ class StoryRepository(
                 viewed = true,
             ),
         )
-        distribute(id, Payload.Story(id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS, textScale = scale))
+        val payload = Payload.Story(id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS, textScale = scale)
+        distribute(id, payload)
+        if (alsoNet) postNet(id, payload)
         return id
+    }
+
+    /**
+     * Eigenen Status auch ins Netz einer Bridge (P6). Scheitert es, bleibt er ein MeshUp-Status; den Grund zeigt Networks
+     * (Hinweis im Status-Tab).
+     */
+    private suspend fun postNet(id: String, payload: Payload.Story) {
+        val ok = runCatching { net?.postStatus(id, payload) ?: false }.onFailure { Log.w(TAG, "Status ${id.take(8)} nicht ins Netz", it) }.getOrDefault(false)
+        if (!ok) Log.i(TAG, "Status ${id.take(8)} nur in MeshUp")
     }
 
     /**
@@ -138,11 +170,11 @@ class StoryRepository(
      * dann P2P anbieten – unter dem Vordergrunddienst ([MediaPreparation]), damit Android die App
      * dabei nicht beendet. [uploading] 0..1 beim Umkodieren.
      */
-    suspend fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?): String? {
+    suspend fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false): String? {
         _uploading.value = 0f
         try {
             return prep.item(PreparationProgress.Kind.STATUS, null) { report ->
-                prepareVideo(uri, overlay, caption, report) { _uploading.value = it }
+                prepareVideo(uri, overlay, caption, report, alsoNet) { _uploading.value = it }
             }
         } finally {
             _uploading.value = null
@@ -150,7 +182,7 @@ class StoryRepository(
     }
 
     /** [report]: Fortschritt für die Benachrichtigung – Umwandeln fast alles, Verschlüsseln den Rest. */
-    private suspend fun prepareVideo(uri: Uri, overlay: Bitmap?, caption: String?, report: (Float) -> Unit, uploading: (Float) -> Unit): String? {
+    private suspend fun prepareVideo(uri: Uri, overlay: Bitmap?, caption: String?, report: (Float) -> Unit, alsoNet: Boolean, uploading: (Float) -> Unit): String? {
         val onProgress = { p: Float ->
             uploading(p)
             report(p * 0.95f)
@@ -197,10 +229,10 @@ class StoryRepository(
                 viewed = true,
             )
             stories.insert(story)
-            distribute(
-                id,
-                Payload.Story(id, now, StoryKind.VIDEO, story.text, file = offer, width = offer.width, height = offer.height, durationMs = offer.durationMs, expiresInMs = Stories.TTL_MS),
-            )
+            // Das Netz bekommt dasselbe Angebot: Das Gateway lädt die Blöcke von hier wie ein Empfänger.
+            val payload = Payload.Story(id, now, StoryKind.VIDEO, story.text, file = offer, width = offer.width, height = offer.height, durationMs = offer.durationMs, expiresInMs = Stories.TTL_MS)
+            distribute(id, payload)
+            if (alsoNet) postNet(id, payload)
             return id
         } finally {
             video.delete()
@@ -214,6 +246,8 @@ class StoryRepository(
         val payload = Payload.StoryDelete(listOf(id))
         // Auch auf den anderen eigenen Geräten weg (mirror).
         outbox.announce(outbox.sealToChat(null, recipients(), payload, messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS, mirror = true).all)
+        // Ging er auch ins Netz einer Bridge: dort ebenso löschen.
+        if (story.netChatId != null) runCatching { net?.deleteStatus(story) }.onFailure { Log.w(TAG, "Status ${id.take(8)} im Netz nicht gelöscht", it) }
     }
 
     /** Fremden Status angesehen: merken und – mit Lesebestätigungen – dem Verfasser sagen. */
@@ -221,6 +255,12 @@ class StoryRepository(
         val story = stories.get(id) ?: return
         if (story.authorKey == myKey || story.viewed) return
         stories.markViewed(id)
+        // Status aus dem Netz einer Bridge: „gesehen“ geht ans Netz (gleiche Regel wie bei WhatsApp); die anderen eigenen
+        // Geräte erfahren es über die Bridge (NetRead wird gespiegelt), nicht über den MeshUp-Abgleich.
+        if (story.network != null) {
+            if (settings.settings.value.readReceipts) runCatching { net?.markStatusViewed(story) }.onFailure { Log.w(TAG, "Gesehen ans Netz", it) }
+            return
+        }
         val payload = Payload.StoryView(originalId(story), System.currentTimeMillis())
         val ttl = (story.expiresAt - System.currentTimeMillis()).coerceIn(60_000L, Stories.TTL_MS)
         // Mehrgeräte: auf den anderen eigenen Geräten auch angesehen – unabhängig von Lesebestätigungen.
@@ -246,6 +286,8 @@ class StoryRepository(
         viewLock.withLock {
             val story = stories.get(id) ?: return
             if (story.authorKey == myKey || identities.isMine(story.authorKey)) return
+            // Likes gibt es bei Status aus anderen Netzen nicht (die Bridge lehnt Reaktionen auf Status ab).
+            if (story.network != null) return
             val old = stories.view(id, myKey)
             if ((old?.liked ?: false) == liked) return
             val now = System.currentTimeMillis()
@@ -309,6 +351,8 @@ class StoryRepository(
         for (s in stories.active(now)) {
             val remaining = s.expiresAt - now
             if (remaining < MIN_RESEND_MS) continue
+            // Status aus dem Netz einer Bridge bekommt das neue Gerät von der Bridge selbst.
+            if (s.network != null) continue
             val payload = ownDevicePayload(s, remaining) ?: continue
             val tag = Stories.envelopeTag(s.id)
             runCatching {
@@ -545,6 +589,141 @@ class StoryRepository(
         remove(list)
     }
 
+    // ---------------------------------------------------------------- Status im Netz einer Bridge (P6)
+
+    /** Status über die Ereignis-ID der Bridge (Antworten darauf, Aufrufe, Löschen). */
+    suspend fun byNetEvent(eventId: String): StoryEntity? = stories.byNetEvent(eventId)
+
+    /**
+     * Status eines Kontakts aus dem Netz einer Bridge ([author] = x:-ID des Ghosts) im Status-Chat [netChatId]: Text mit
+     * Hintergrund und Schrift, Foto (in der Nachricht oder als Angebot) bzw. Video als Angebot – das lädt erst, wenn man
+     * es ansieht; das Vorschaubild ist gleich da. Läuft 24 Stunden ab der Zeit des Netzes ([at]). Keine Benachrichtigung.
+     */
+    suspend fun receiveNet(bridgeKey: String, author: String, network: String, netChatId: String, eventId: String, at: Long, s: Payload.Story) {
+        val now = System.currentTimeMillis()
+        val expiresAt = NetStories.expiresAt(at, now)
+        if (expiresAt <= now) return
+        val id = NetStories.storyId(bridgeKey, eventId)
+        if (stories.get(id) != null) return
+        val text = s.text?.take(Stories.MAX_TEXT)
+        var mediaPath: String? = null
+        var fileId: String? = null
+        when (s.kind) {
+            StoryKind.IMAGE -> {
+                val image = s.image
+                val offer = s.file
+                when {
+                    image != null && image.size <= MediaFiles.MAX_IMAGE_BYTES * 2 -> mediaPath = media.saveMessageImage("story_$id", image)
+                    offer != null && offer.mime.startsWith("image/") -> {
+                        // Großes Bild: Angebot des Gateways (oft ohne Prüfsummen); bis es da ist, zeigt der Betrachter die Vorschau.
+                        val auto = settings.settings.value.netMediaAuto && offer.size <= AUTO_DOWNLOAD_BYTES
+                        fileId = transfers().registerIncoming(offer, Stories.envelopeTag(id), autoDownload = auto, verifyByKey = offer.hashes.isEmpty()) ?: return
+                        mediaPath = offer.thumbnail?.takeIf { it.size <= 200 * 1024 }?.let { media.saveThumbnail("story_$id", it) }
+                    }
+                    else -> return
+                }
+            }
+            StoryKind.VIDEO -> {
+                val offer = s.file?.takeIf { it.mime.startsWith("video/") } ?: return
+                // Video auf Abruf: Das Gateway holt es erst bei der Bridge, wenn der Betrachter es abspielt.
+                fileId = transfers().registerIncoming(offer, Stories.envelopeTag(id), autoDownload = false, verifyByKey = offer.hashes.isEmpty()) ?: return
+                mediaPath = offer.thumbnail?.takeIf { it.size <= 200 * 1024 }?.let { media.saveThumbnail("story_$id", it) }
+            }
+            StoryKind.TEXT -> if (text.isNullOrBlank()) return
+            else -> return
+        }
+        val sentAt = at.takeIf { it in 1..now } ?: now
+        val inserted = stories.insert(
+            StoryEntity(
+                id = id,
+                authorKey = author,
+                kind = s.kind,
+                text = text,
+                background = NetStories.background(s.background),
+                font = NetStories.font(s.font),
+                textScale = Stories.textScale(s.textScale),
+                mediaPath = mediaPath,
+                fileId = fileId,
+                width = s.width.coerceIn(0, 10_000),
+                height = s.height.coerceIn(0, 10_000),
+                durationMs = s.durationMs.coerceAtLeast(0),
+                createdAt = sentAt,
+                sentAt = sentAt,
+                expiresAt = expiresAt,
+                network = network,
+                netChatId = netChatId,
+                netEventId = eventId,
+            ),
+        )
+        if (inserted == -1L) media.delete(mediaPath)
+    }
+
+    /** Eigener Status ist im Netz angekommen (Bestätigung bzw. Echo der Bridge mit der Status-ID als Kennung). */
+    suspend fun linkNet(storyId: String, netChatId: String, eventId: String?) {
+        val story = stories.get(storyId)?.takeIf { it.authorKey == myKey } ?: return
+        if (eventId.isNullOrBlank() || story.netEventId == eventId) return
+        stories.setNet(storyId, netChatId, eventId)
+    }
+
+    /** Eigener Status geht gleich ins Netz (Status-Chat [netChatId]) – so findet die Bestätigung ihn wieder. */
+    suspend fun markNetPending(storyId: String, netChatId: String) {
+        stories.get(storyId)?.takeIf { it.authorKey == myKey } ?: return
+        stories.setNet(storyId, netChatId, null)
+    }
+
+    /** Die Bridge hat einen eigenen Status abgelehnt: er bleibt nur in MeshUp. Liefert true, wenn es ihn gab. */
+    suspend fun netFailed(storyId: String): Boolean {
+        val story = stories.get(storyId)?.takeIf { it.authorKey == myKey && it.netChatId != null } ?: return false
+        stories.setNet(story.id, null, null)
+        return true
+    }
+
+    /** Kontakte im Netz haben ihre Status gelöscht ([eventIds] im Status-Chat [netChatId]). */
+    suspend fun receiveNetDelete(netChatId: String, eventIds: List<String>) {
+        val ids = eventIds.take(100)
+        if (ids.isEmpty()) return
+        remove(stories.byNetEvents(ids).filter { it.network != null && it.netChatId == netChatId })
+    }
+
+    /** [viewer] (x:-ID) hat einen eigenen Status im Netz angesehen – zählt wie ein Aufruf aus MeshUp („Gesehen von“). */
+    suspend fun receiveNetView(eventId: String, viewer: String, at: Long) {
+        val story = stories.byNetEvent(eventId)?.takeIf { it.authorKey == myKey } ?: return
+        viewLock.withLock {
+            val now = System.currentTimeMillis()
+            val old = stories.view(story.id, viewer)
+            val merged = Stories.mergeView(old, story.id, viewer, at.takeIf { it > 0 } ?: now, null, now)
+            if (merged != old) stories.upsertView(merged)
+        }
+    }
+
+    /** Status aus dem Netz auf einem anderen eigenen Gerät (bzw. im Netz selbst) angesehen: hier ebenso. */
+    suspend fun receiveNetSeen(eventId: String) {
+        val story = stories.byNetEvent(eventId)?.takeIf { it.network != null } ?: return
+        if (!story.viewed) stories.markViewed(story.id)
+    }
+
+    /** Foto eines Status aus dem Netz ist ganz da (Angebot): das Bild ersetzt die Vorschau. */
+    suspend fun onFileComplete(fileId: String) {
+        val story = stories.byFile(fileId)?.takeIf { it.kind == StoryKind.IMAGE && it.network != null } ?: return
+        val bytes = withContext(Dispatchers.IO) {
+            val bitmap = eu.threedns.meshup.files.OrientedImages.decode(transfers().decryptedCopy(fileId), NET_IMAGE_SIDE) ?: return@withContext null
+            java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+        } ?: return
+        val old = story.mediaPath
+        val path = media.saveMessageImage("story_${story.id}", bytes)
+        stories.setMediaPath(story.id, path)
+        if (old != null && old != path) media.delete(old)
+    }
+
+    /** Bridge entkoppelt ([tag] = ihre Kurzkennung): ihre Status weg, eigene gelten nur noch in MeshUp. */
+    suspend fun forgetBridge(tag: String) {
+        val prefix = "x:$tag:"
+        val list = stories.ofBridge(prefix)
+        remove(list.filter { it.authorKey.startsWith(prefix) })
+        list.filter { it.authorKey == myKey }.forEach { stories.setNet(it.id, null, null) }
+    }
+
+
     // ---------------------------------------------------------------- Aufräumen
 
     /** Abgelaufene Status samt Bildern, Videoblöcken und Ansichten entfernen. */
@@ -567,6 +746,8 @@ class StoryRepository(
         private const val TAG = "Stories"
         private val ID = Regex("^[A-Za-z0-9-]{1,64}$")
         private const val AUTO_DOWNLOAD_BYTES = 30L * 1024 * 1024
+        /** Fotos aus dem Netz, die als Angebot kamen, werden höchstens so groß gespeichert (längere Seite). */
+        private const val NET_IMAGE_SIDE = 2048
         /** Status, die gleich ablaufen, lohnen das Nachliefern nicht mehr. */
         private const val MIN_RESEND_MS = 5 * 60_000L
 

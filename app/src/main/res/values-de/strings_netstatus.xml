@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Status in beide Richtungen über eine eigene Bridge (Plan „MeshUp-Bridges“ P6); %1$s = Name des Netzes laut Bridge. -->
+    <string name="story_also_net">Auch als %1$s-Status</string>
+    <string name="story_also_net_hint">Wer ihn bei %1$s sieht, bestimmt deine Status-Datenschutzeinstellung in %1$s. Die MeshUp-Auswahl gilt nur für MeshUp.</string>
+    <string name="story_also_on_net">Auch bei %1$s</string>
+    <string name="story_filter_all">Alle</string>
+    <string name="story_filter_meshup">MeshUp</string>
+    <string name="story_reply_failed">Antwort nicht gesendet – ist die Bridge erreichbar?</string>
+    <string name="story_privacy_net_note">Gilt nur für MeshUp. Wer deinen Status bei %1$s sieht, bestimmt deine Status-Datenschutzeinstellung in %1$s.</string>
+    <string name="net_status_failed">Status nicht an %1$s gesendet: %2$s</string>
+    <string name="net_status_default">Status standardmäßig auch an %1$s</string>
+    <string name="net_status_default_summary">Beim Erstellen eines Status ist „Auch als %1$s-Status“ schon eingeschaltet. Wer ihn dort sieht, bestimmt deine Status-Datenschutzeinstellung in %1$s.</string>
+    <string name="story_net_on">Ein</string>
+    <string name="story_net_off">Aus</string>
+</resources>

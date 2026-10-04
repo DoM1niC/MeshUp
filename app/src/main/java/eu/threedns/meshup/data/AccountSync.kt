@@ -43,10 +43,13 @@ object AccountSync {
 
     private val KEY = Regex("^[0-9a-f]{64}$")
 
+    /** Kontakt in einem Netz über eine Bridge (`x:<b8>:<netz>:<id>`, NetIds.ghost) – auch seine Status lassen sich stummschalten. */
+    private val NET_CONTACT = Regex("^x:[0-9a-f]{8}:[a-z0-9]{1,32}:[A-Za-z0-9._=\\-]{1,96}$")
+
     fun storyMutedKey(contact: String) = STORY_MUTED_PREFIX + contact
 
     /** Gehört [key] zu den abgeglichenen Einstellungen? */
-    fun isSynced(key: String): Boolean = key in KEYS || (key.startsWith(STORY_MUTED_PREFIX) && KEY.matches(key.removePrefix(STORY_MUTED_PREFIX)))
+    fun isSynced(key: String): Boolean = key in KEYS || (key.startsWith(STORY_MUTED_PREFIX) && key.removePrefix(STORY_MUTED_PREFIX).let { KEY.matches(it) || NET_CONTACT.matches(it) })
 
     /** Wert von [key] in [s] als Text; null = kein abgeglichener Name. */
     fun encode(s: AppSettings, key: String): String? = when (key) {

@@ -275,3 +275,18 @@ test('Übersetzung: Payload.Story ⇄ story (Vorzeichen, Schrift, Rückfall)', (
   assert.equal(translate.hasMedia({ $type: 'story', kind: STORY.VIDEO, file: {} }), true);
   assert.equal(translate.hasMedia({ $type: 'story', kind: STORY.TEXT, text: 'x' }), false);
 });
+
+test('Wie die App: Status-Payloads Byte für Byte wie Payload.kt (Kotlin-Vektoren)', () => {
+  const K = require('./vectors/kotlin.json');
+  const vec = (name) => payload.decodePayload(Buffer.from(K.payloads.find((v) => v.name === name).hex, 'hex'));
+  // Text-Status aus dem Netz: dieselben Bytes wie Payload.Story in der App.
+  const ev = vec('net-ev-story-text');
+  const built = translate.contentToPayload({ eventId: ev.eventId, at: ev.at, inner: { type: 'story', text: 'Schönen Sonntag!', background: 0xff1f7a72, textColor: 0xffffffff, font: 2 } }).inner;
+  assert.equal(payload.encodePayload(built).toString('hex'), Buffer.from(ev.inner).toString('hex'));
+  // Eigener Status aus der App → story für die Bridge.
+  const send = vec('net-send-story');
+  assert.deepEqual({ ...translate.payloadToContent(payload.decodePayload(send.inner)) }, { type: 'story', text: 'Neu bei MeshUp', background: 0xff0078d4, textColor: 0xffffffff, font: 1 });
+  // Video-Status: das Angebot liest die App wie jedes Datei-Angebot.
+  const video = payload.decodePayload(vec('net-ev-story-video').inner);
+  assert.deepEqual([video.$type, video.kind, video.width, video.height, video.durationMs, video.file.hashes.length], ['story', STORY.VIDEO, 720, 1280, 14000, 0]);
+});

@@ -791,6 +791,30 @@ interface StoryDao {
 
     @Query("DELETE FROM story_views WHERE storyId IN (:ids)")
     suspend fun deleteViews(ids: List<String>)
+
+    // --- Status im Netz einer Bridge (P6) ---
+
+    /** Status über die Ereignis-ID der Bridge (fremder aus dem Netz oder eigener, der auch dorthin ging). */
+    @Query("SELECT * FROM stories WHERE netEventId = :eventId LIMIT 1")
+    suspend fun byNetEvent(eventId: String): StoryEntity?
+
+    @Query("SELECT * FROM stories WHERE netEventId IN (:eventIds)")
+    suspend fun byNetEvents(eventIds: List<String>): List<StoryEntity>
+
+    /** Eigener Status geht auch ins Netz ([netChatId]) bzw. ist dort angekommen ([netEventId]); null = nicht (mehr). */
+    @Query("UPDATE stories SET netChatId = :netChatId, netEventId = :netEventId WHERE id = :id")
+    suspend fun setNet(id: String, netChatId: String?, netEventId: String?)
+
+    /** Status, deren Foto bzw. Video die Datei [fileId] ist. */
+    @Query("SELECT * FROM stories WHERE fileId = :fileId LIMIT 1")
+    suspend fun byFile(fileId: String): StoryEntity?
+
+    @Query("UPDATE stories SET mediaPath = :path WHERE id = :id")
+    suspend fun setMediaPath(id: String, path: String?)
+
+    /** Status einer Bridge: aus ihren Netzen ([prefix] = `x:<b8>:`) bzw. eigene, die auch dorthin gingen. */
+    @Query("SELECT * FROM stories WHERE authorKey LIKE :prefix || '%' OR netChatId LIKE :prefix || '%'")
+    suspend fun ofBridge(prefix: String): List<StoryEntity>
 }
 
 @Dao
@@ -1652,6 +1676,14 @@ interface NetDao {
     /** Einzelchat mit einem Kontakt im Netz (x:-ID), falls es ihn gibt. */
     @Query("SELECT * FROM conversations WHERE type = 3 AND peerKey = :peer LIMIT 1")
     suspend fun chatWith(peer: String): ConversationEntity?
+
+    /** Status-Chat einer Bridge in einem Netz (P6), falls sie ihn schon gemeldet hat. */
+    @Query("SELECT * FROM conversations WHERE type = 3 AND bridgeKey = :bridgeKey AND network = :network AND netKind = 'status' LIMIT 1")
+    suspend fun statusChat(bridgeKey: String, network: String): ConversationEntity?
+
+    /** Kontakte im Netz zu diesen IDs – Verfasser und Betrachter von Status (P6). */
+    @Query("SELECT * FROM ext_contacts WHERE id IN (:ids)")
+    fun observeExtContactsIn(ids: List<String>): Flow<List<ExtContactEntity>>
 
     @Query("UPDATE conversations SET netArchived = :archived WHERE id = :id AND type = 3")
     suspend fun setNetArchived(id: String, archived: Boolean)

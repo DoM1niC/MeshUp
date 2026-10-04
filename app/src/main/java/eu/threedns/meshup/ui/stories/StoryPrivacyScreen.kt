@@ -49,6 +49,7 @@ fun StoryPrivacyScreen() {
     val vm: StoriesViewModel = viewModel { StoriesViewModel(container) }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val contacts by vm.savedContacts.collectAsStateWithLifecycle()
+    val netTarget by vm.netStatusTarget.collectAsStateWithLifecycle()
     // Auswahl für „außer"/„nur": erst mit „Fertig" gespeichert.
     var choosing by remember { mutableStateOf<Int?>(null) }
     var selection by remember { mutableStateOf(emptySet<String>()) }
@@ -130,6 +131,15 @@ fun StoryPrivacyScreen() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             )
+            // Status auch ins Netz einer Bridge (P6): Dort gilt dessen Status-Privatsphäre, nicht diese Auswahl.
+            netTarget?.let { target ->
+                Text(
+                    stringResource(R.string.story_privacy_net_note, target.displayName),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                )
+            }
         }
     }
 }

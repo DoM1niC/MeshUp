@@ -5,6 +5,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -75,6 +76,9 @@ fun TextStoryScreen(initialText: String = "") {
     val nav = LocalNavigator.current
     val vm: StoriesViewModel = viewModel { StoriesViewModel(container) }
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val netTarget by vm.netStatusTarget.collectAsStateWithLifecycle()
+    // „Auch als WhatsApp-Status“ (P6): vorbelegt laut Einstellung unter Verbundene Netze.
+    var alsoNet by rememberSaveable { mutableStateOf(settings.netStatusDefault) }
     var text by rememberSaveable { mutableStateOf(initialText.take(Stories.MAX_TEXT)) }
     var background by rememberSaveable { mutableIntStateOf(0) }
     var font by rememberSaveable { mutableIntStateOf(0) }
@@ -134,26 +138,30 @@ fun TextStoryScreen(initialText: String = "") {
                 Icon(Icons.Filled.Palette, stringResource(R.string.story_background), tint = Color.White)
             }
         }
-        Row(
+        Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            PrivacyChip(settings.storyPrivacy) { nav.open(StoryPrivacySettings) }
-            Spacer(Modifier.weight(1f))
-            if (text.isNotBlank()) {
-                FloatingActionButton(
-                    onClick = {
-                        vm.postText(text, color, font, shown)
-                        nav.back()
-                    },
-                    containerColor = Color.White,
-                    contentColor = Color(color),
-                    modifier = Modifier.clip(CircleShape),
-                ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send)) }
+            netTarget?.let { target ->
+                NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PrivacyChip(settings.storyPrivacy) { nav.open(StoryPrivacySettings) }
+                Spacer(Modifier.weight(1f))
+                if (text.isNotBlank()) {
+                    FloatingActionButton(
+                        onClick = {
+                            vm.postText(text, color, font, shown, alsoNet = alsoNet && netTarget != null)
+                            nav.back()
+                        },
+                        containerColor = Color.White,
+                        contentColor = Color(color),
+                        modifier = Modifier.clip(CircleShape),
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send)) }
+                }
             }
         }
     }
