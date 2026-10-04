@@ -254,6 +254,8 @@ async function main() {
 
     const problems = [...page.problems, ...second.problems].filter((p) => !/Verbindung abgelehnt|Service Worker/.test(p));
     check('Keine Fehler in der Seite', problems.length === 0, problems.slice(0, 3).join(' | '));
+    const csp = [...(await page.eval('window.__csp')), ...(await second.eval('window.__csp'))];
+    check('Keine Verstöße gegen die CSP', csp.length === 0, csp.slice(0, 3).join(' | '));
   } catch (e) {
     check('Ablauf', false, e.message);
     await page?.shot(path.join(dir, 'fehler.png')).catch(() => {});

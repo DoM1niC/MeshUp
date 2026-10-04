@@ -16,17 +16,20 @@ Datei. Nichts hier verändern; die Dateien sind gebaut, nicht von Hand geschrieb
 
 ## Ausliefern
 
-Der Node-Server der Landingpage liefert den Ordner unter `/web/` aus (`/web` → 301 auf `/web/`, `/web/` →
-`index.html`), mit diesen Kopfzeilen für **alle** Antworten unter `/web/`:
+Der Node-Server der Landingpage (`site/server.js`) liefert den Ordner unter `/web/` aus (`/web/` →
+`index.html`) und setzt dafür schon eine eigene Regel (`PATH_RULES`, Präfix `/web/`). Die Seite braucht genau
+diese CSP – strenger geht nicht, lockern darf man sie nicht:
 
 ```
-Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' wss://mesh-node1.3xd.eu; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; connect-src 'self' wss://mesh-node1.3xd.eu; worker-src 'self' blob:; media-src 'self' blob:; upgrade-insecure-requests
+Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=(), browsing-topics=()
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
-Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()
 Cross-Origin-Opener-Policy: same-origin
 Cache-Control: no-cache
 ```
+
+(Ein anderer Server muss dieselben Kopfzeilen für alle Antworten unter `/web/` setzen.)
 
 - `connect-src` erlaubt nur den eigenen Mesh-Node: der WebSocket `wss://mesh-node1.3xd.eu/ws`. Weckrufe gehen
   über diesen WebSocket an den Node (`{t: "wake"}`), nicht per POST aus dem Browser. Ein anderer Node (eigener
@@ -39,7 +42,7 @@ Cache-Control: no-cache
   `.svg` → `image/svg+xml`, `.png` → `image/png`, `.html` → `text/html; charset=utf-8`.
 - `Cache-Control: no-cache` für alles (die Dateinamen tragen keine Prüfsumme); der Service Worker fragt ohnehin
   zuerst das Netz. Kein `HSTS` nötig, wenn Caddy auf dem Router es für `meshup.3xd.eu` schon setzt.
-- `README.md` muss nicht ausgeliefert werden.
+- `README.md` muss nicht ausgeliefert werden (schadet aber nicht, es steht nichts Geheimes darin).
 
 ## Was der Mesh-Node dafür braucht
 

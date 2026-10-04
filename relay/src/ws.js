@@ -31,6 +31,8 @@ const EMPTY = Buffer.alloc(0);
 const MAX_FRAME = 4 * 1024 * 1024;
 const PING_MS = 30000;
 const DEAD_MS = 75000;
+/** So viel darf für Steuerrahmen (Pong) höchstens ungelesen auf der Leitung liegen. */
+const MAX_BACKLOG = 1024 * 1024;
 /** Nach dem eigenen Close so lange auf das der Gegenseite warten. */
 const CLOSE_LINGER_MS = 2000;
 const DEFAULT_ORIGINS = Object.freeze(['https://meshup.3xd.eu', 'http://localhost', 'http://127.0.0.1', 'http://[::1]']);
@@ -329,6 +331,11 @@ class WsSocket extends Duplex {
 
   sendControl(opcode, payload) {
     if (this.raw.destroyed || !this.raw.writable || this.closeSent) return;
+    // Liest die Gegenseite nicht (Ping-Flut ohne Lesen), staut sich nichts bei uns auf.
+    if (this.raw.writableLength > MAX_BACKLOG) {
+      this.destroy(Object.assign(new Error('WebSocket liest nicht'), { code: 'WS_BACKLOG' }));
+      return;
+    }
     this.writeFrame(opcode, payload.subarray(0, 125));
   }
 

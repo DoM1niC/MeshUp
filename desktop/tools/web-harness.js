@@ -80,6 +80,9 @@ class Page {
           }
           FakeNotification.permission = 'granted';
           window.Notification = FakeNotification;
+          // Verstöße gegen die CSP mitschreiben (stehen sonst nur im Log des Browsers).
+          window.__csp = [];
+          document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));
         })();`,
       });
     }
@@ -139,9 +142,12 @@ class Page {
   }
 }
 
-/** CSP wie für https://meshup.3xd.eu/web/ (site/web/README.md) – mit dem Mesh-Node relayOrigin. */
+/**
+ * CSP wie für https://meshup.3xd.eu/web/ (site/server.js, site/web/README.md) – mit dem Mesh-Node relayOrigin, ohne
+ * upgrade-insecure-requests (hier läuft alles über http://127.0.0.1 und ws://).
+ */
 function cspFor(relayOrigin) {
-  return `default-src 'self'; connect-src 'self' ${relayOrigin}; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
+  return `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; connect-src 'self' ${relayOrigin}; worker-src 'self' blob:; media-src 'self' blob:`;
 }
 
 /** Web-Build ausliefern wie auf meshup.3xd.eu: unter /web/, mit der strengen CSP (Mesh-Node wsUrl). */

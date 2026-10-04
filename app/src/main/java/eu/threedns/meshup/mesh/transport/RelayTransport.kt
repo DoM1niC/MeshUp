@@ -310,12 +310,14 @@ class RelayTransport(
     /** [epoch] = Stand der Netzwechsel beim Verbinden; [dir] = offene Verzeichnis-Anfragen (falls angeboten). */
     private suspend fun serve(node: String, link: RelayControl, epoch: Long, dir: DirectoryLink?) {
         val linkRefs = ConcurrentHashMap<Int, CompletableDeferred<String?>>()
+        val requester = AtomicReference<(suspend (String) -> String?)?>(null)
         try {
-            serveControl(node, link, epoch, dir, linkRefs)
+            serveControl(node, link, epoch, dir, linkRefs, requester)
         } finally {
-            linkRequesters.remove(node)
             linkRefs.values.forEach { it.complete(null) }
-            setLinkOnline(node, emptySet())
+            // Nach stop()/start() kann schon die nächste Verbindung zu diesem Node eingetragen sein – die bleibt.
+            requester.get()?.let { linkRequesters.remove(node, it) }
+            if (!linkRequesters.containsKey(node)) setLinkOnline(node, emptySet())
         }
     }
 
@@ -325,6 +327,7 @@ class RelayTransport(
         epoch: Long,
         dir: DirectoryLink?,
         linkRefs: ConcurrentHashMap<Int, CompletableDeferred<String?>>,
+        requester: AtomicReference<(suspend (String) -> String?)?>,
     ) = coroutineScope {
         val refs = ConcurrentHashMap<Int, String>()
         val nextRef = AtomicInteger(1)
@@ -376,7 +379,7 @@ class RelayTransport(
         }
 
         // Tunnel zu einem verknüpften Computer bzw. Browser (openLink): connect, Antwort ready mit Token oder unavailable.
-        linkRequesters[node] = { key ->
+        val requestLink: suspend (String) -> String? = { key ->
             val ref = nextRef.getAndIncrement()
             val reply = CompletableDeferred<String?>()
             linkRefs[ref] = reply
@@ -387,6 +390,8 @@ class RelayTransport(
                 linkRefs.remove(ref)
             }
         }
+        requester.set(requestLink)
+        linkRequesters[node] = requestLink
         launch { requests.collect { requestTunnel(it, CALL_TUNNEL_RETRY_MS) } }
         launch {
             // Verknüpfte Computer zuerst – sie fallen nie aus der Liste, auch bei sehr vielen Kontakten.
