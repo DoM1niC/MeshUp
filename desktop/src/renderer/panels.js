@@ -155,7 +155,7 @@ async function renderPanel() {
   try {
     const info = await api.rpc('chatInfo', { chat });
     if (S.open !== chat || S.panel !== 'info') return;
-    panel.replaceChildren(panelHead(infoTitle(info)), info.broadcast ? broadcastInfoEl(info) : info.group ? groupInfoEl(info) : contactInfoEl(info));
+    panel.replaceChildren(panelHead(infoTitle(info)), info.network ? networkInfoEl(info) : info.broadcast ? broadcastInfoEl(info) : info.group ? groupInfoEl(info) : contactInfoEl(info));
   } catch (e) {
     panel.replaceChildren(panelHead(t('contact_info')), h('div', { class: 'panel-body empty-list' }, errorText(e)));
   }
@@ -168,6 +168,38 @@ function starredAction() {
 
 function panelHead(title) {
   return h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('close'), onclick: closePanel }, icon('close')), h('h3', {}, title));
+}
+
+/**
+ * Info zu einem Netz-Chat (Stufe 10): Name, Plakette, Kennungen, Teilnehmer und die ehrliche Kennzeichnung – keine
+ * Kurzkennung, keine Sicherheitsnummer, kein „bestätigt“, keine Anrufe.
+ */
+function networkInfoEl(info) {
+  const c = currentChat();
+  const label = info.netLabel || info.network;
+  const members = [...(info.members || [])].sort((a, b) => (b.me - a.me) || (b.admin - a.admin) || a.name.localeCompare(b.name));
+  return h(
+    'div',
+    { class: 'panel-body' },
+    h(
+      'div',
+      { class: 'info-hero' },
+      avatar(null, 200, info.title, c?.id, !!info.group),
+      h('h2', {}, info.title),
+      h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: label }))),
+      info.identifiers?.length ? h('div', { class: 'info-sub' }, info.identifiers.join(' · ')) : null,
+    ),
+    h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('net_security_title')), h('div', {}, info.security || '')),
+    h('div', { class: 'info-card' }, starredAction()),
+    info.group && members.length
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h('div', { class: 'info-label' }, t('group_members', { count: members.length })),
+          members.map((mm) => h('div', { class: 'member-row' }, avatar(null, 40, mm.name, null), h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)), mm.admin ? h('span', { class: 'chip' }, t('admin')) : null)),
+        )
+      : null,
+  );
 }
 
 function contactInfoEl(info) {

@@ -1,0 +1,183 @@
+package eu.threedns.meshup.ui.networks
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.nav.Chat
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+/**
+ * Info zu einem Netz-Chat bzw. einem Kontakt in einem anderen Netz ([id] = `x:`-ID, Plan „MeshUp-Bridges“ §7.5): Name,
+ * Plakette, Kennungen (Telefonnummer), Teilnehmer und die ehrliche Kennzeichnung – keine Sicherheitsnummer, kein
+ * „verifiziert“, keine Anrufe über MeshUp.
+ */
+@Composable
+fun NetInfoScreen(id: String) {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val scope = rememberCoroutineScope()
+    val repo = container.repository
+    val net = container.db.net()
+    val conversation by repo.conversation(id).collectAsStateWithLifecycle(null)
+    val conv = conversation?.takeIf { it.type == ConversationType.NETWORK }
+    // Kontakt: der Ghost selbst bzw. das Gegenüber eines Einzelchats.
+    val contactId = if (conv != null) conv.peerKey else id
+    val contactFlow = remember(contactId) { contactId?.let { net.observeExtContact(it) } ?: flowOf(null) }
+    val contact by contactFlow.collectAsStateWithLifecycle(null)
+    val members by repo.groupMembers(id).collectAsStateWithLifecycle(emptyList())
+    val network = conv?.network ?: contact?.network
+    val networkName = rememberNetworkName(network)
+    val group = conv != null && conv.peerKey == null
+    val title = conv?.title?.takeIf { it.isNotBlank() } ?: contact?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact)
+    val identifiers = remember(contact) { contact?.let { container.networks.identifiersOf(it) }.orEmpty() }
+    val bridges by net.observeBridges().collectAsStateWithLifecycle(emptyList())
+    val bridgeName = bridges.firstOrNull { it.key == (conv?.bridgeKey ?: contact?.bridgeKey) }?.name
+    // Einzelchat mit diesem Kontakt (von der Info eines Gruppenmitglieds aus).
+    val dmFlow = remember(id, conv) { if (conv == null) repo.chatList() else flowOf(emptyList()) }
+    val chats by dmFlow.collectAsStateWithLifecycle(emptyList())
+    val dm = chats.firstOrNull { it.conversation.type == ConversationType.NETWORK && it.conversation.peerKey == id }?.conversation
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) } },
+                title = { Text(stringResource(if (group) R.string.net_info_group else R.string.net_info_contact)) },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(16.dp))
+            Avatar(null, 112.dp, group = group, name = title, colorKey = id)
+            Spacer(Modifier.height(12.dp))
+            Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+            Spacer(Modifier.height(6.dp))
+            NetBadge(networkName)
+            // Kennungen im Netz: Telefonnummer bzw. Benutzername.
+            val shown = identifiers.map { it.removePrefix("tel:").removePrefix("mailto:") }
+            if (shown.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(shown.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (group) {
+                Text(
+                    pluralStringResource(R.plurals.net_info_members, members.size, members.size),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            conv?.netKind?.takeIf { it == "channel" }?.let {
+                Text(stringResource(R.string.net_channel_read_only), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(16.dp))
+            NetSecurityCard(networkName, network, Modifier.padding(horizontal = 16.dp))
+            bridgeName?.let {
+                Text(
+                    stringResource(R.string.net_info_bridge, it),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            if (conv != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { scope.launch { repo.setMuted(conv.id, !conv.muted) } }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(28.dp))
+                    Text(stringResource(R.string.net_info_mute), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = conv.muted, onCheckedChange = { scope.launch { repo.setMuted(conv.id, it) } })
+                }
+            } else if (dm != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { nav.open(Chat(dm.id)) }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Chat, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(28.dp))
+                    Text(stringResource(R.string.net_info_open_chat), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            if (group && members.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.net_info_participants),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    for (m in members.sortedWith(compareByDescending<eu.threedns.meshup.data.db.GroupMemberEntity> { it.admin }.thenBy { it.name.lowercase() })) {
+                        val mine = container.identities.isMine(m.memberKey)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !mine) { nav.open(eu.threedns.meshup.ui.nav.NetInfo(m.memberKey)) }
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val name = if (mine) stringResource(R.string.chat_you) else m.name.ifBlank { stringResource(R.string.net_unknown_contact) }
+                            Avatar(null, 40.dp, name = name, colorKey = m.memberKey)
+                            Spacer(Modifier.width(14.dp))
+                            Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            if (m.admin) Text(stringResource(R.string.net_info_admin), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

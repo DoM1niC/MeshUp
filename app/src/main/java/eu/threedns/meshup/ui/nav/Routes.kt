@@ -112,6 +112,21 @@ data class LinkedDevices(val pairUri: String? = null) : NavKey
 @Serializable
 data object LinkAccount : NavKey
 
+/**
+ * „Verbundene Netze“ (Einstellungen → Erweitert): Bridges koppeln und ihre Logins verwalten (Plan „MeshUp-Bridges“ §5.6, §5.7);
+ * [pairUri] = gerade gescannter bzw. geöffneter Kopplungslink (meshup://bridge?…).
+ */
+@Serializable
+data class Networks(val pairUri: String? = null) : NavKey
+
+/** Login einer Bridge in einem Netz (generischer Login-Renderer); [override] = bestehender Login, der neu verbunden wird. */
+@Serializable
+data class NetLogin(val bridgeKey: String, val network: String, val flow: String? = null, val override: String? = null) : NavKey
+
+/** Info zu einem Netz-Chat bzw. einem Kontakt in einem Netz (x:-ID) – mit der ehrlichen Kennzeichnung, ohne Sicherheitsnummer. */
+@Serializable
+data class NetInfo(val id: String) : NavKey
+
 /** Unterseite der Einstellungen (siehe SettingsPages). */
 @Serializable
 data class SettingsPage(val page: String) : NavKey

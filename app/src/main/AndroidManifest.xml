@@ -152,6 +152,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="meshup" android:host="pair" />
             </intent-filter>
+            <!-- Netze über eine Bridge: Kopplungslink (meshup://bridge?k&s&a&n&v=1, „Verbundene Netze“). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="meshup" android:host="bridge" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.nfc.action.NDEF_DISCOVERED" />
                 <category android:name="android.intent.category.DEFAULT" />

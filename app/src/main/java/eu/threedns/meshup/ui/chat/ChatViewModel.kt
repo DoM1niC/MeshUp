@@ -234,10 +234,20 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     private val live = combine(c.engine.peers, c.engine.typing, c.engine.presence, c.settings.settings, Strings.locale, ::Live)
 
-    val header: StateFlow<ChatHeader> = combine(conversation, peer, members, memberContacts, live) { conv, contact, members, contacts, live ->
+    private val baseHeader: Flow<ChatHeader> = combine(conversation, peer, members, memberContacts, live) { conv, contact, members, contacts, live ->
         val (peers, typing, presence, settings, _) = live
         val isGroup = conv?.type == ConversationType.GROUP
-        if (conv?.type == ConversationType.BROADCAST) {
+        if (conv?.type == ConversationType.NETWORK) {
+            // Netz-Chat: Name laut Bridge, Untertitel „über …“ (siehe [header]); keine Präsenz, kein Profilbild (kommt später).
+            ChatHeader(
+                title = conv.title?.takeIf { it.isNotBlank() } ?: conv.peerKey?.let { repo.displayName(it) } ?: Strings.get(R.string.chat_group),
+                subtitle = "",
+                avatarPath = null,
+                isGroup = conv.peerKey == null,
+                online = false,
+                transport = null,
+            )
+        } else if (conv?.type == ConversationType.BROADCAST) {
             // Wie bei WhatsApp: Name der Liste („3 Empfänger“), darunter die Empfänger.
             val names = members.map { m -> contacts[m.memberKey]?.displayName() ?: m.name.ifBlank { ChatRepository.fallbackName(m.memberKey) } }
             ChatHeader(
@@ -286,6 +296,24 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
                 typing = peerTyping,
             )
         }
+    }
+
+    /** Kopf des Chats; in Netz-Chats mit „schreibt …“ (NET_SIGNAL) bzw. „über …“ und den Teilnehmern. */
+    val header: StateFlow<ChatHeader> = combine(baseHeader, c.networks.typing, c.networks.networkNames) { h, typing, _ ->
+        val conv = conversation.value?.takeIf { it.type == ConversationType.NETWORK } ?: return@combine h
+        val via = Strings.get(R.string.net_badge_via, c.networks.displayName(conv.network))
+        val t = typing[conv.id]
+        val subtitle = when {
+            t != null && conv.peerKey == null && t.user != null ->
+                Strings.plural(if (t.recording) R.plurals.chat_header_group_recording else R.plurals.chat_header_group_typing, 1, repo.displayName(t.user))
+            t != null -> Strings.get(if (t.recording) R.string.chat_header_recording else R.string.chat_header_typing)
+            conv.peerKey == null -> {
+                val names = members.value.filter { !c.identities.isMine(it.memberKey) }.map { m -> m.name.takeIf { it.isNotBlank() } ?: repo.displayName(m.memberKey) }
+                if (names.isEmpty()) via else "$via · " + (names + Strings.get(R.string.chat_you)).joinToString()
+            }
+            else -> via
+        }
+        h.copy(subtitle = subtitle, typing = t != null)
     }.state(ChatHeader("", "", null, false, false, null))
 
     /** Ungelesene beim Öffnen — für den Trenner „N ungelesene Nachrichten". */
@@ -831,7 +859,12 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
 
     private fun recipients(): List<String> {
         val conv = conversation.value ?: return emptyList()
-        return if (conv.type == ConversationType.GROUP) members.value.map { it.memberKey }.filter { !c.identities.isMine(it) } else listOfNotNull(conv.peerKey)
+        return when (conv.type) {
+            ConversationType.GROUP -> members.value.map { it.memberKey }.filter { !c.identities.isMine(it) }
+            // Netz-Chats: niemand direkt (Tippen geht als NET_SIGNAL an die Bridge).
+            ConversationType.NETWORK -> emptyList()
+            else -> listOfNotNull(conv.peerKey)
+        }
     }
 
     // ---------------------------------------------------------------- Aktionen
@@ -927,7 +960,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     suspend fun nameOf(key: String): String = repo.displayName(key)
 
     fun startCall(video: Boolean = false): String? {
-        val key = conversation.value?.peerKey ?: return null
+        // Netz-Chats: keine Anrufe über MeshUp (die Knöpfe fehlen dort ohnehin).
+        val key = conversation.value?.takeIf { it.type != ConversationType.NETWORK }?.peerKey ?: return null
         return c.calls.startCall(key, video)
     }
 
@@ -950,7 +984,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         c.db.calls().get(messageId.removePrefix("call-"))?.video == true
 
     fun addContact() = viewModelScope.launch {
-        val key = conversation.value?.peerKey ?: return@launch
+        val key = conversation.value?.peerKey?.takeIf { eu.threedns.meshup.networks.NetIds.isKey(it) } ?: return@launch
         repo.addContact(key, peer.value?.name ?: "", verified = false)
     }
 

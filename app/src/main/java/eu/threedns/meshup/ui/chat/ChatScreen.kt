@@ -56,6 +56,7 @@ import androidx.compose.material.icons.outlined.AddIcCall
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenuItem
@@ -404,11 +405,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     val isGroup = conversation?.type == ConversationType.GROUP
     val isBroadcast = conversation?.type == ConversationType.BROADCAST
+    // Netz-Chat über eine Bridge: Fähigkeiten laut Bridge, keine Anrufe, kein Funkgerät, bisher nur Text.
+    val isNetwork = conversation?.type == ConversationType.NETWORK
+    val netCaps = remember(conversation?.capabilities) { eu.threedns.meshup.networks.NetCaps.parse(conversation?.capabilities) }
+    val netGroup = isNetwork && conversation?.peerKey == null
     val complete = loaded && !vm.canLoadMore
     // Bis die erste Seite da ist, bleibt die Liste leer. Sonst merkt sie sich den Hinweis zur
     // Verschlüsselung als Anker und springt nach dem Laden ganz nach oben statt zum Neuesten.
-    val items = remember(messages, isGroup, complete, loaded) {
-        if (loaded) buildItems(messages, isGroup, vm.unreadAtOpen, complete) else emptyList()
+    val items = remember(messages, isGroup, netGroup, complete, loaded) {
+        if (loaded) buildItems(messages, isGroup || netGroup, vm.unreadAtOpen, complete) else emptyList()
     }
     val currentItems by androidx.compose.runtime.rememberUpdatedState(items)
 
@@ -769,9 +774,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 else -> false
                             }
                         }
-                        val info = selected.size == 1 && selected[0].message.outgoing && !selected[0].message.deleted &&
+                        val info = !isNetwork && selected.size == 1 && selected[0].message.outgoing && !selected[0].message.deleted &&
                             selected[0].message.kind != MessageKind.CALL
-                        val editable = selected.size == 1 && eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
+                        val editable = selected.size == 1 && !isNetwork && eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
                         val pinnable = selected.size == 1 && vm.canPin && eu.threedns.meshup.data.Pins.canPin(selected[0].message)
                         // Eigene, noch offene Umfrage: „Umfrage beenden“.
                         val closable = selected.size == 1 && selected[0].message.kind == MessageKind.POLL &&
@@ -912,6 +917,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 .fillMaxWidth()
                                 .clickable {
                                     when {
+                                        isNetwork -> nav.open(eu.threedns.meshup.ui.nav.NetInfo(conversationId))
                                         isGroup -> nav.open(GroupInfo(conversationId))
                                         isBroadcast -> nav.open(BroadcastInfo(conversationId))
                                         else -> conversation?.peerKey?.let { nav.open(ContactInfo(it)) }
@@ -942,8 +948,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     },
                     actions = {
                         if (radioAvailable(conversation, peer?.blocked == true)) RadioActionButton(radioOpen) { radioOpen = !radioOpen }
-                        if (isBroadcast) {
-                            // Broadcast-Listen: keine Anrufe.
+                        if (isBroadcast || isNetwork) {
+                            // Broadcast-Listen und Netz-Chats: keine Anrufe über MeshUp.
                         } else if (!isGroup) {
                             val callTint = if (header.online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             IconButton(onClick = { startCall(video = true) }) {
@@ -965,6 +971,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                         Text(
                                             stringResource(
                                                 when {
+                                                    isNetwork -> R.string.net_chat_info
                                                     isGroup -> R.string.chat_menu_group_info
                                                     isBroadcast -> R.string.bc_info
                                                     else -> R.string.chat_menu_view_contact
@@ -975,6 +982,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     onClick = {
                                         menu = false
                                         when {
+                                            isNetwork -> nav.open(eu.threedns.meshup.ui.nav.NetInfo(conversationId))
                                             isGroup -> nav.open(GroupInfo(conversationId))
                                             isBroadcast -> nav.open(BroadcastInfo(conversationId))
                                             else -> conversation?.peerKey?.let { nav.open(ContactInfo(it)) }
@@ -1000,18 +1008,21 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                     )
                                 }
                                 // Broadcast-Listen: Es gilt die Nachrichtendauer jedes Einzelchats, und es kommt nichts herein.
+                                // Netz-Chats: Der Timer kommt aus dem Netz (Umstellen folgt später).
                                 if (!isBroadcast) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.chat_disappearing_messages)) },
-                                        onClick = { menu = false; timerDialog = true },
-                                    )
+                                    if (!isNetwork) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.chat_disappearing_messages)) },
+                                            onClick = { menu = false; timerDialog = true },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text(stringResource(if (conversation?.muted == true) R.string.chat_menu_unmute else R.string.chat_menu_mute)) },
                                         onClick = { menu = false; vm.setMuted(conversation?.muted != true) },
                                     )
                                 }
                                 DropdownMenuItem(text = { Text(stringResource(R.string.chat_menu_clear)) }, onClick = { menu = false; vm.clearChat() })
-                                if (!isGroup && !isBroadcast) {
+                                if (!isGroup && !isBroadcast && !isNetwork) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(if (peer?.blocked == true) R.string.chat_menu_unblock else R.string.chat_menu_block)) },
                                         onClick = { menu = false; vm.setBlocked(peer?.blocked != true) },
@@ -1130,7 +1141,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             transfer = m.fileId?.let { transferStates[it] },
                                             reactions = if (item.album != null) ids.flatMap { reactions[it].orEmpty() } else reactions[m.id].orEmpty(),
                                             highlight = searchQuery,
-                                            avatarGutter = isGroup,
+                                            avatarGutter = isGroup || netGroup,
                                             poll = polls[m.id],
                                             pollVotes = pollVotes[m.id].orEmpty(),
                                             pollPerson = pollPerson,
@@ -1223,7 +1234,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                     null
                                                 },
                                                 onAvatar = members.firstOrNull { it.memberKey == m.senderKey }
-                                                    ?.takeIf { isGroup && !it.anonymous && selection.isEmpty() }
+                                                    ?.takeIf { (isGroup || netGroup) && !it.anonymous && selection.isEmpty() }
                                                     ?.let { member -> { nav.open(ContactInfo(member.memberKey)) } },
                                                 // Während der Auswahl markiert Antippen die Nachricht, statt abzustimmen.
                                                 onVote = { choices -> if (selection.isEmpty()) vm.vote(m.id, choices) else toggle() },
@@ -1272,7 +1283,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 }
                                 is ChatItem.Day -> CenterChip(Format.dayHeader(item.time), heading = true)
                                 is ChatItem.Unread -> UnreadDivider(item.count)
-                                ChatItem.Encryption -> EncryptionNotice()
+                                ChatItem.Encryption -> if (isNetwork) NetEncryptionNotice(conversation?.network) { nav.open(eu.threedns.meshup.ui.nav.NetInfo(conversationId)) } else EncryptionNotice()
                             }
                         }
                     }
@@ -1311,6 +1322,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     isGroup && conversation?.active == false && conversation?.groupVersion == 0L ->
                         BottomNotice(stringResource(R.string.chat_waiting_notice)) {}
                     isGroup && conversation?.active == false -> BottomNotice(stringResource(R.string.chat_not_member_notice)) {}
+                    // Netz-Chats: verlassene Gruppen und Kanäle (nur lesen) – geschrieben wird dort im Netz selbst.
+                    isNetwork && conversation?.active == false -> BottomNotice(stringResource(R.string.chat_not_member_notice)) {}
+                    isNetwork && conversation?.netKind == "channel" -> BottomNotice(stringResource(R.string.net_channel_read_only)) {}
+                    // Schreiben in Netz-Chats folgt (P4).
+                    isNetwork -> BottomNotice(stringResource(R.string.net_read_only)) {}
                     else -> ChatInputBar(
                         field = field,
                         onFieldChange = {
@@ -1471,7 +1487,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             AnchoredReactionBar(
                 visible = selectedMessage != null && !reactionBarHidden && bubbleOnScreen && !selectedMessage.deleted &&
                     selectedMessage.kind != MessageKind.SYSTEM && selectedMessage.kind != MessageKind.CALL &&
-                    !(isGroup && conversation?.active == false) && !isBroadcast,
+                    !(isGroup && conversation?.active == false) && !isBroadcast && !isNetwork,
                 bubble = {
                     barBubble?.takeIf { barKey == null || it.first == barKey }?.second?.translate(-chatOrigin)
                 },
@@ -1751,7 +1767,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     if (deleteDialog) {
         val selected = messages.filter { it.message.id in selection }
         val canForAll = selected.isNotEmpty() && selected.all {
-            it.message.outgoing && !it.message.deleted && it.message.kind != MessageKind.CALL && it.message.kind != MessageKind.SYSTEM
+            it.message.outgoing && !it.message.deleted && it.message.kind != MessageKind.CALL && it.message.kind != MessageKind.SYSTEM && !isNetwork
         }
         AlertDialog(
             onDismissRequest = { deleteDialog = false },
@@ -1976,6 +1992,34 @@ private fun PreparingCard(p: ChatViewModel.Preparing, onCancel: () -> Unit) {
         }
         IconButton(onClick = onCancel) {
             Icon(Icons.Filled.Close, stringResource(R.string.chat_cancel), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * Netz-Chat statt „Ende-zu-Ende-verschlüsselt“: ehrlich, wie weit die MeshUp-Verschlüsselung reicht (Plan „MeshUp-Bridges“ §7.5);
+ * Tippen öffnet die Info mit der ganzen Erklärung.
+ */
+@Composable
+private fun NetEncryptionNotice(network: String?, onClick: () -> Unit) {
+    val colors = MeshTheme.chat
+    val name = eu.threedns.meshup.ui.networks.rememberNetworkName(network)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+                .background(colors.systemChip, RoundedCornerShape(8.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Hub, null, Modifier.size(14.dp), tint = colors.onSystemChip)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                stringResource(R.string.net_chat_notice, name),
+                color = colors.onSystemChip,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+            )
         }
     }
 }

@@ -96,6 +96,9 @@ sealed interface AppEvent {
     data class JoinLink(val invite: GroupInvite) : AppEvent
     data class DesktopLink(val uri: String) : AppEvent
 
+    /** Kopplungslink einer Bridge (meshup://bridge?…) – „Verbundene Netze“. */
+    data class BridgeLink(val uri: String) : AppEvent
+
     /** Benachrichtigung eines automatischen Backups angetippt. */
     data object OpenBackup : AppEvent
 
@@ -233,6 +236,11 @@ class MainActivity : ComponentActivity() {
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) (application as MeshUpApp).container.updater.startUpdate()
             Intent.ACTION_VIEW, NfcAdapter.ACTION_NDEF_DISCOVERED -> {
                 val data = intent.dataString ?: return
+                // Netze über eine Bridge: Kopplungslink (unauffällig, nur wer ihn hat, sieht „Verbundene Netze“).
+                if (eu.threedns.meshup.networks.BridgePairing.looksLike(data)) {
+                    events.trySend(AppEvent.BridgeLink(data))
+                    return
+                }
                 // Computer koppeln – mit „Mehrgeräte (Vorschau)“ auch ein neues Handy (beides unter Verknüpfte Geräte).
                 val phone = eu.threedns.meshup.devices.PairCode.looksLike(data) && (application as MeshUpApp).container.settings.settings.value.multiDevicePreview
                 if (DesktopPairing.parse(data) != null || phone) {
@@ -294,6 +302,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     is AppEvent.ContactLink -> pendingCard = event
                     is AppEvent.JoinLink -> pendingInvite = event.invite
                     is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
+                    is AppEvent.BridgeLink -> navigator.open(eu.threedns.meshup.ui.nav.Networks(event.uri))
                     AppEvent.OpenBackup -> if (backStack.lastOrNull() !is eu.threedns.meshup.ui.nav.Backup) navigator.open(eu.threedns.meshup.ui.nav.Backup())
                     AppEvent.OpenSos -> if (backStack.lastOrNull() != eu.threedns.meshup.ui.nav.Sos) navigator.open(eu.threedns.meshup.ui.nav.Sos)
                     is AppEvent.Share -> navigator.open(event.key)
@@ -357,6 +366,9 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entry<eu.threedns.meshup.ui.nav.DiscoverySettings> { eu.threedns.meshup.ui.discovery.DiscoveryScreen() }
                 entry<SettingsPage> { SettingsPageScreen(it.page) }
                 entry<LinkedDevices> { LinkedDevicesScreen(it.pairUri) }
+                entry<eu.threedns.meshup.ui.nav.Networks> { eu.threedns.meshup.ui.networks.NetworksScreen(it.pairUri) }
+                entry<eu.threedns.meshup.ui.nav.NetLogin> { eu.threedns.meshup.ui.networks.NetLoginScreen(it.bridgeKey, it.network, it.flow, it.override) }
+                entry<eu.threedns.meshup.ui.nav.NetInfo> { eu.threedns.meshup.ui.networks.NetInfoScreen(it.id) }
                 entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen() }
                 entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                 entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }

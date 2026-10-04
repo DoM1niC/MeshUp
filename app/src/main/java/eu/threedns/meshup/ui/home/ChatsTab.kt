@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.ShareLocation
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -106,15 +107,22 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     val storyRings by vm.storyRings.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
+    // Netze über eine Bridge: Filter je Netz (nur wenn eine Bridge gekoppelt ist und es Netz-Chats gibt).
+    var netFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    val chatNetworks by vm.chatNetworks.collectAsStateWithLifecycle()
+    val networkNames by vm.networkNames.collectAsStateWithLifecycle()
+    val netTyping by vm.netTyping.collectAsStateWithLifecycle()
+    LaunchedEffect(chatNetworks) { if (netFilter != null && netFilter !in chatNetworks) netFilter = null }
     val hits by vm.messageHits.collectAsStateWithLifecycle()
     LaunchedEffect(query) { vm.messageQuery.value = query }
 
     val visible = chats.filter { row ->
-        val matchesFilter = when (filter) {
+        val matchesFilter = netFilter?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
             ChatFilter.ALL -> true
             ChatFilter.UNREAD -> row.conversation.unreadCount > 0
             ChatFilter.FAVORITES -> row.conversation.favorite
-            ChatFilter.GROUPS -> row.conversation.type == ConversationType.GROUP
+            ChatFilter.GROUPS -> row.conversation.type == ConversationType.GROUP ||
+                (row.conversation.type == ConversationType.NETWORK && row.conversation.peerKey == null)
         }
         val q = query.trim()
         // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
@@ -131,9 +139,27 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
             ) {
                 items(ChatFilter.entries) { f ->
                     FilterChip(
-                        selected = filter == f,
-                        onClick = { filter = f },
+                        selected = filter == f && netFilter == null,
+                        onClick = {
+                            filter = f
+                            netFilter = null
+                        },
                         label = { Text(stringResource(f.label)) },
+                        shape = RoundedCornerShape(50),
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
+                    )
+                }
+                items(chatNetworks) { n ->
+                    FilterChip(
+                        selected = netFilter == n,
+                        onClick = { netFilter = if (netFilter == n) null else n },
+                        label = { Text(networkNames[n] ?: n.replaceFirstChar { it.titlecase() }) },
+                        leadingIcon = { Icon(Icons.Outlined.Hub, null, Modifier.size(16.dp)) },
                         shape = RoundedCornerShape(50),
                         border = null,
                         colors = FilterChipDefaults.filterChipColors(
@@ -162,7 +188,8 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 onStory = { row.conversation.peerKey?.let { nav.open(StoryViewer(it)) } },
                 // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“.
                 online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings),
-                typing = typingText(row, typing)?.let { stringResource(it) },
+                typing = typingText(row, typing, netTyping)?.let { stringResource(it) },
+                network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
                 selected = id in selection,
                 onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
                 onLongClick = { onToggleSelect(id) },
@@ -190,8 +217,9 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                 ) {
                     Icon(Icons.Outlined.Lock, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(4.dp))
+                    // Mit Netz-Chats ehrlich: Die laufen nur bis zur eigenen Bridge verschlüsselt (Plan „MeshUp-Bridges“ §7.5).
                     Text(
-                        stringResource(R.string.home_footer_encrypted),
+                        stringResource(if (chats.any { it.conversation.type == ConversationType.NETWORK }) R.string.net_home_footer else R.string.home_footer_encrypted),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -203,8 +231,16 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
 
 /** Text-Ressource für „schreibt …“ bzw. „nimmt Sprachnachricht auf …“ in der Chatliste oder null. */
 @StringRes
-private fun typingText(row: ChatListRow, typing: Map<String, TypingState>): Int? {
+private fun typingText(row: ChatListRow, typing: Map<String, TypingState>, netTyping: Map<String, eu.threedns.meshup.networks.Networks.Typing>): Int? {
     val c = row.conversation
+    if (c.type == ConversationType.NETWORK) {
+        val t = netTyping[c.id] ?: return null
+        val group = c.peerKey == null
+        return when {
+            t.recording -> if (group) R.string.home_someone_recording else R.string.home_recording
+            else -> if (group) R.string.home_someone_typing else R.string.home_typing
+        }
+    }
     return if (c.type == ConversationType.DIRECT) {
         typing[c.peerKey]?.takeIf { it.groupId == null }?.let { if (it.recording) R.string.home_recording else R.string.home_typing }
     } else {
@@ -219,6 +255,8 @@ private fun typingText(row: ChatListRow, typing: Map<String, TypingState>): Int?
 
 fun ChatListRow.title(): String = when (conversation.type) {
     ConversationType.GROUP -> conversation.title ?: Strings.get(R.string.home_group)
+    // Netz-Chat: Name laut Bridge (Einzelchat: Kontakt, Gruppe: Gruppenname).
+    ConversationType.NETWORK -> conversation.title?.takeIf { it.isNotBlank() } ?: Strings.get(if (conversation.peerKey == null) R.string.home_group else R.string.net_unknown_contact)
     ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(conversation.title, memberCount)
     else -> peerAlias?.takeIf { it.isNotBlank() } ?: peerName?.takeIf { it.isNotBlank() }
         ?: ChatRepository.fallbackName(conversation.peerKey ?: "")
@@ -266,6 +304,8 @@ private fun ChatRow(
     onStory: () -> Unit,
     online: Boolean,
     typing: String?,
+    /** Netz-Chat über eine Bridge: Name des Netzes für die Plakette „über …“; sonst null. */
+    network: String? = null,
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -282,7 +322,7 @@ private fun ChatRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            val group = c.type == ConversationType.GROUP
+            val group = c.type == ConversationType.GROUP || (network != null && c.peerKey == null)
             if (c.type == ConversationType.BROADCAST) {
                 Avatar(null, AvatarList, icon = Icons.Filled.Campaign)
             } else if (storyRing != null && !group) {
@@ -313,14 +353,18 @@ private fun ChatRow(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    row.title(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        row.title(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    // Plakette „über WhatsApp“ mit neutralem Symbol (kein Logo des Netzes).
+                    if (network != null) eu.threedns.meshup.ui.networks.NetBadge(network, Modifier.padding(start = 6.dp, end = 4.dp))
+                }
                 Text(
                     Format.listTime(c.lastActivity.takeIf { row.lastKind != null } ?: 0),
                     style = MaterialTheme.typography.bodySmall,
@@ -380,7 +424,7 @@ private fun Preview(row: ChatListRow) {
         StatusTicks(row.lastStatus ?: 0, size = 17.dp)
         Spacer(Modifier.width(3.dp))
     }
-    val isGroup = row.conversation.type == ConversationType.GROUP
+    val isGroup = row.conversation.type == ConversationType.GROUP || (row.conversation.type == ConversationType.NETWORK && row.conversation.peerKey == null)
     if (isGroup && row.lastOutgoing == false && row.lastKind != MessageKind.SYSTEM && row.lastSenderName != null) {
         Text("${row.lastSenderName}: ", color = variant, style = style, maxLines = 1)
     }
@@ -472,6 +516,7 @@ private fun SearchHitRow(hit: SearchHit, query: String, onClick: () -> Unit) {
     val title = when {
         hit.type == ConversationType.GROUP -> hit.title ?: stringResource(R.string.home_group)
         hit.type == ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(hit.title, hit.memberCount)
+        hit.type == ConversationType.NETWORK -> hit.title ?: stringResource(R.string.net_unknown_contact)
         else -> hit.peerAlias?.takeIf { it.isNotBlank() } ?: hit.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(hit.conversationId)
     }
     // Text und Bildunterschriften formatiert wie in der Blase; gesucht wird im angezeigten Text (auch ohne Markierungen).

@@ -268,6 +268,7 @@ private fun ScanTab(
     onMessage: (String) -> Unit,
     allowPaste: Boolean,
 ) {
+    val nav = LocalNavigator.current
     val context = LocalContext.current
     val activity = LocalActivity.current
     val clipboard = LocalClipboard.current
@@ -302,6 +303,11 @@ private fun ScanTab(
         ) {
             if (cameraGranted) {
                 QrScanner(Modifier.fillMaxSize()) { text ->
+                    // Kopplungslink einer Bridge (Netze): gleich „Verbundene Netze“.
+                    if (eu.threedns.meshup.networks.BridgePairing.looksLike(text) && allowPaste) {
+                        nav.replace(eu.threedns.meshup.ui.nav.Networks(text))
+                        return@QrScanner
+                    }
                     val card = ContactCard.find(text)
                     val invite = GroupInvite.find(text)
                     if (card != null) {

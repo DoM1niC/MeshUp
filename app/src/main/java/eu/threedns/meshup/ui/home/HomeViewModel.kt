@@ -28,6 +28,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val calls = stateOf(c.db.calls().observeAll(), emptyList())
     val peers: StateFlow<List<ConnectedPeer>> = c.engine.peers
     val typing = c.engine.typing
+
+    /** Netze über eine Bridge: Tippen in Netz-Chats, Namen der Netze und welche Netze Chats haben (Plakette, Filter). */
+    val netTyping = c.networks.typing
+    val networkNames = c.networks.networkNames
+    val chatNetworks: StateFlow<List<String>> = stateOf(c.db.net().observeChatNetworks(), emptyList())
     val presence = c.engine.presence
     val unreadChats = stateOf(c.repository.unreadChats, 0)
 

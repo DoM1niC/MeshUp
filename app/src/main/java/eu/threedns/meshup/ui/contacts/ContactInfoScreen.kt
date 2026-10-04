@@ -117,6 +117,11 @@ import eu.threedns.meshup.ui.components.MeshDropdownMenu
 /** Kontaktinfo im Stil von WhatsApp: großes Bild, Aktionen als Pillen, flache Liste. */
 @Composable
 fun ContactInfoScreen(key: String) {
+    // Kontakt in einem anderen Netz (x:…, über eine Bridge): eigene Info ohne Schlüssel, Sicherheitsnummer und Anrufe.
+    if (!eu.threedns.meshup.networks.NetIds.isKey(key)) {
+        eu.threedns.meshup.ui.networks.NetInfoScreen(key)
+        return
+    }
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current

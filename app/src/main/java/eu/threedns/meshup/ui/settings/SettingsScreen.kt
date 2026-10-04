@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.Sos
 import androidx.compose.material.icons.outlined.Wifi
@@ -130,6 +131,7 @@ object SettingsPages {
     const val NOTIFICATIONS = "benachrichtigungen"
     const val CONNECTIONS = "verbindungen"
     const val STORAGE = "speicher"
+    const val ADVANCED = "erweitert"
     const val HELP = "hilfe"
 }
 
@@ -193,6 +195,7 @@ fun SettingsScreen() {
             ) { nav.open(eu.threedns.meshup.ui.nav.EmergencySettings) }
             CategoryRow(Icons.Outlined.DataUsage, stringResource(R.string.settings_storage), stringResource(R.string.settings_storage_summary)) { nav.open(SettingsPage(SettingsPages.STORAGE)) }
             LanguageRow()
+            CategoryRow(Icons.Outlined.Tune, stringResource(R.string.settings_advanced), stringResource(R.string.settings_advanced_summary)) { nav.open(SettingsPage(SettingsPages.ADVANCED)) }
             CategoryRow(Icons.AutoMirrored.Outlined.HelpOutline, stringResource(R.string.settings_help), stringResource(R.string.settings_help_summary)) { nav.open(SettingsPage(SettingsPages.HELP)) }
             Spacer(Modifier.height(24.dp))
         }
@@ -212,6 +215,7 @@ fun SettingsPageScreen(page: String) {
             SettingsPages.NOTIFICATIONS -> R.string.settings_notifications
             SettingsPages.CONNECTIONS -> R.string.settings_connections
             SettingsPages.STORAGE -> R.string.settings_storage
+            SettingsPages.ADVANCED -> R.string.settings_advanced
             else -> R.string.settings_help
         },
     )
@@ -237,6 +241,7 @@ fun SettingsPageScreen(page: String) {
                 SettingsPages.NOTIFICATIONS -> NotificationsPage()
                 SettingsPages.CONNECTIONS -> ConnectionsPage()
                 SettingsPages.STORAGE -> StoragePage()
+                SettingsPages.ADVANCED -> AdvancedPage()
                 else -> HelpPage()
             }
             Spacer(Modifier.height(24.dp))
@@ -833,6 +838,23 @@ private fun UpdateSection() {
         )
     }
     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/**
+ * Erweitert: Dinge, die die meisten nie brauchen – bisher „Verbundene Netze“ (andere Messenger über eine eigene Bridge,
+ * Plan „MeshUp-Bridges“). Bewusst unauffällig: nur eine Zeile, Einzelheiten erst auf der eigenen Seite.
+ */
+@Composable
+private fun AdvancedPage() {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
+    val paired = bridges.count { it.pairedAt > 0 }
+    ClickRow(
+        Icons.Outlined.Hub,
+        stringResource(R.string.net_title),
+        if (paired == 0) stringResource(R.string.net_settings_summary_none) else pluralStringResource(R.plurals.net_settings_summary, paired, paired),
+    ) { nav.open(eu.threedns.meshup.ui.nav.Networks()) }
 }
 
 @Composable

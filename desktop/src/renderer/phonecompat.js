@@ -19,6 +19,8 @@
  *   9  Über den Mesh-Node: QR-Code mit r=1 (MeshUp im Browser nur so), das Handy verbindet sich durch einen Tunnel
  *      (shared/relay.js); {t: 'unlinked'} vom Computer – das Handy vergisst ihn dann auch; {t: 'pushOk', push: null},
  *      wenn der Computer eine Adresse nicht wecken kann
+ *  10  Netz-Chats über eine Bridge: an Chats network, netLabel, netKind (Plakette „über …“, keine Anrufe), chatInfo mit
+ *      security (Kennzeichnung) und members nur mit Namen
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -28,7 +30,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 9;
+  const API_LEVEL = 10;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -70,6 +72,7 @@
     broadcast: 5,
     pollEnd: 6,
     locationRequest: 7,
+    networks: 10,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
