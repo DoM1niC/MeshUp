@@ -97,6 +97,9 @@ import eu.threedns.meshup.R
  * Qualität für alle. Für Videos wird je Stufe Zielauflösung, Bitrate und Größe vorab berechnet.
  * Ein einzelnes Foto oder Video lässt sich über die Eins als „Einmal ansehen“ senden ([onSend] mit
  * viewOnce = true) – dann ohne Bildunterschrift, Fotos nie im Original.
+ *
+ * Gewählte Stufe und „Einmal ansehen“ meldet der Dialog über [onQualityChange] und [onViewOnceChange], damit der
+ * Aufrufer sie über einen Neustart des Prozesses retten kann ([initialQuality], [initialViewOnce]).
  */
 @Composable
 fun MediaSendDialog(
@@ -109,9 +112,14 @@ fun MediaSendDialog(
     onSend: (items: List<PendingMedia>, quality: MediaQuality, viewOnce: Boolean) -> Unit,
     /** „Einmal ansehen“ anbieten (nicht beim Teilen an mehrere Chats). */
     allowViewOnce: Boolean = true,
+    onQualityChange: (MediaQuality) -> Unit = {},
+    initialViewOnce: Boolean = false,
+    onViewOnceChange: (Boolean) -> Unit = {},
 ) {
     var quality by remember { mutableStateOf(initialQuality) }
-    var viewOnceChosen by remember { mutableStateOf(false) }
+    var viewOnceChosen by remember { mutableStateOf(initialViewOnce) }
+    val currentOnQualityChange by rememberUpdatedState(onQualityChange)
+    LaunchedEffect(Unit) { snapshotFlow { quality }.collect { currentOnQualityChange(it) } }
     val viewOnce = viewOnceChosen && items.size == 1 && allowViewOnce
     val pager = rememberPagerState { items.size }
     val scope = rememberCoroutineScope()
@@ -266,7 +274,10 @@ fun MediaSendDialog(
                         if (items.size == 1 && allowViewOnce) {
                             val description = stringResource(if (viewOnce) R.string.vo_toggle_on else R.string.vo_toggle_off)
                             IconButton(
-                                onClick = { viewOnceChosen = !viewOnceChosen },
+                                onClick = {
+                                    viewOnceChosen = !viewOnceChosen
+                                    onViewOnceChange(viewOnceChosen)
+                                },
                                 modifier = Modifier.semantics { contentDescription = description },
                             ) {
                                 Box(

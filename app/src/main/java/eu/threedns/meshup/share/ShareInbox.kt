@@ -103,6 +103,14 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
         if (parts <= 0) close(id) else holds[id] = Hold(parts)
     }
 
+    /**
+     * Wie [hold] für Dialoge, die nach einem Neustart zurückkommen (Sendedialog im Chat): Hält die Sitzung schon jemand (nur
+     * die Aktivität war neu, der Prozess lief weiter), bleibt es dabei – samt laufendem Senden. Ohne Teile: Kopien gleich weg.
+     */
+    fun holdAgain(id: String, parts: Int) {
+        if (parts <= 0) close(id) else holds.putIfAbsent(id, Hold(parts))
+    }
+
     /** Ein Teil aus [hold] ist erledigt; [sending] = das Senden, nach dem die Kopien weg dürfen. */
     fun release(id: String, sending: Job? = null) {
         val hold = holds[id] ?: return

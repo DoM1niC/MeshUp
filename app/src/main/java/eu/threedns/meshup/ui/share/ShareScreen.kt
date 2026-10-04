@@ -77,6 +77,7 @@ import eu.threedns.meshup.ui.chat.CompressorPreviews
 import eu.threedns.meshup.ui.chat.MAX_ALBUM_ITEMS
 import eu.threedns.meshup.ui.chat.MediaSendDialog
 import eu.threedns.meshup.ui.chat.PendingMedia
+import eu.threedns.meshup.ui.chat.PendingMediaStateSaver
 import eu.threedns.meshup.ui.chat.failureText
 import eu.threedns.meshup.ui.chat.fileIcon
 import eu.threedns.meshup.ui.chat.resolveTargets
@@ -203,9 +204,11 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
     var sending by remember { mutableStateOf(false) }
-    // Mehrere Ziele mit Fotos/Videos: der Sendedialog, danach alles im Hintergrund.
-    var pendingMedia by remember { mutableStateOf<List<PendingMedia>?>(null) }
-    var pendingTargets by remember { mutableStateOf(listOf<String>()) }
+    // Mehrere Ziele mit Fotos/Videos: der Sendedialog, danach alles im Hintergrund. Übersteht samt Bildunterschriften und
+    // Qualität einen Neustart des Prozesses – die Kopien kommen mit der Sitzung zurück (sessionSaver).
+    var pendingMedia by rememberSaveable(saver = PendingMediaStateSaver) { mutableStateOf<List<PendingMedia>?>(null) }
+    var pendingTargets by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var pendingQuality by rememberSaveable { mutableStateOf<String?>(null) }
     val previews = remember { CompressorPreviews(container.compressor) }
     val groupLabel = stringResource(R.string.chat_group)
     val net = rememberNetPicker()
@@ -327,22 +330,37 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
         }
     }
 
-    pendingMedia?.let { items ->
+    // Nach einem Neustart erst, wenn die Kopien wieder da sind – und nur mit dem, was es dort noch gibt.
+    val copies = content?.items?.map { it.uri }?.toSet()
+    val shownMedia = if (copies == null) null else pendingMedia?.filter { it.uri in copies }
+    LaunchedEffect(shownMedia?.isEmpty()) {
+        if (shownMedia?.isEmpty() == true) {
+            pendingMedia = null
+            pendingQuality = null
+        }
+    }
+    shownMedia?.takeIf { it.isNotEmpty() }?.let { items ->
         val anonymous = pendingTargets.any { id -> chats.firstOrNull { it.conversation.id == id }?.conversation?.selfKey != null }
         MediaSendDialog(
             items = items,
-            initialQuality = MediaQuality.entries.getOrElse(settings.mediaQuality) { MediaQuality.MEDIUM }
+            initialQuality = (pendingQuality?.let { q -> MediaQuality.entries.firstOrNull { it.name == q } }
+                ?: MediaQuality.entries.getOrElse(settings.mediaQuality) { MediaQuality.MEDIUM })
                 .let { if (anonymous && it == MediaQuality.ORIGINAL) MediaQuality.HIGH else it },
+            onQualityChange = { pendingQuality = it.name },
             source = previews,
             onItemsChange = { pendingMedia = it },
             onAddMore = null,
-            onDismiss = { pendingMedia = null },
+            onDismiss = {
+                pendingMedia = null
+                pendingQuality = null
+            },
             allowViewOnce = false,
             onSend = { list, quality, _ ->
                 if (anonymous && quality == MediaQuality.ORIGINAL) {
                     scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_anonymous_files)) }
                 } else {
                     pendingMedia = null
+                    pendingQuality = null
                     container.shareSender.send(sessionId, pendingTargets, null, list, content?.files.orEmpty(), quality)
                     done(pendingTargets.size)
                 }

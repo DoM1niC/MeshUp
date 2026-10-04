@@ -26,10 +26,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,11 +51,11 @@ fun fileIcon(mime: String): ImageVector = when {
 
 /**
  * Bestätigung vor dem Senden geteilter Dateien (Dokumente, Audio …): Namen und Größen, dazu eine
- * Bildunterschrift für die erste Datei.
+ * Bildunterschrift für die erste Datei. Was der Nutzer dort tippt, meldet [onCaptionChange] – der Aufrufer rettet es über
+ * einen Neustart des Prozesses ([SendDialogs]).
  */
 @Composable
-fun SharedFilesDialog(files: List<SharedItem>, initialCaption: String, onDismiss: () -> Unit, onSend: (String) -> Unit) {
-    var caption by rememberSaveable { mutableStateOf(initialCaption) }
+fun SharedFilesDialog(files: List<SharedItem>, caption: String, onCaptionChange: (String) -> Unit, onDismiss: () -> Unit, onSend: (String) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(pluralStringResource(R.plurals.share_files_title, files.size, files.size)) },
@@ -91,7 +87,7 @@ fun SharedFilesDialog(files: List<SharedItem>, initialCaption: String, onDismiss
                 Spacer(Modifier.height(2.dp))
                 OutlinedTextField(
                     value = caption,
-                    onValueChange = { caption = it },
+                    onValueChange = onCaptionChange,
                     placeholder = { Text(stringResource(R.string.chat_caption_hint)) },
                     maxLines = 3,
                     shape = RoundedCornerShape(16.dp),

@@ -315,8 +315,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     var voiceViewOnce by remember { mutableStateOf(false) }
     // Gerade geöffnetes „Einmal ansehen“ (Stand vor dem Öffnen, mit Medium).
     var viewOnceOpen by remember { mutableStateOf<eu.threedns.meshup.data.db.MessageEntity?>(null) }
+    // Sendedialoge (Fotos/Videos, geteilte Dateien) – überstehen einen Neustart des Prozesses samt Geteiltem (SendDialogs).
+    val sendDialogs = rememberSendDialogs(container.shareInbox)
     // Ausgewählte Fotos/Videos vor dem Senden (mehrere = Album); null = Dialog zu.
-    var pendingMedia by remember { mutableStateOf<List<PendingMedia>?>(null) }
+    var pendingMedia by sendDialogs.media
     var deleteDialog by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var selectionMenu by remember { mutableStateOf(false) }
@@ -366,11 +368,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
     // An MeshUp Geteiltes: Fotos/Videos in den Sendedialog, Dateien zur Bestätigung, Text ins Eingabefeld.
     var shareTaken by rememberSaveable { mutableStateOf(false) }
-    var sharedFiles by remember { mutableStateOf<SharedFiles?>(null) }
+    var sharedFiles by sendDialogs.files
     // Teilen-Sitzung, aus der die Fotos/Videos im Sendedialog bzw. die Dateien stammen: Sind beide Dialoge
     // erledigt und ist das Senden durch, löscht ShareInbox die Kopien gleich – nicht erst nach sechs Stunden.
-    var shareMedia by remember { mutableStateOf<String?>(null) }
-    var shareFiles by remember { mutableStateOf<String?>(null) }
+    var shareMedia by sendDialogs.shareMedia
+    var shareFiles by sendDialogs.shareFiles
     LaunchedEffect(share) {
         if (share == null || shareTaken) return@LaunchedEffect
         shareTaken = true
@@ -396,11 +398,24 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         }
         if (content.skipped > 0) snackbar.showSnackbar(Strings.plural(R.plurals.share_skipped, content.skipped, content.skipped))
     }
-    // Chat verlassen, während ein Dialog mit Geteiltem offen war: dessen Kopien braucht niemand mehr.
+    // Nach einem Neustart des Prozesses (Android beendet ihn im Hintergrund, stellt den Chat beim Zurückkehren aber wieder
+    // her): offene Sendedialoge mit denselben Fotos, Bildunterschriften und derselben Qualität zurückholen – Geteiltes aus
+    // den Kopien bzw. neu aus der Quelle. Ist es nicht zu retten, schließt der Dialog mit „Teilen abgebrochen – bitte erneut teilen“.
+    LaunchedEffect(sendDialogs) {
+        val restored = sendDialogs.restore(context.applicationContext, container.shareInbox) ?: return@LaunchedEffect
+        when {
+            restored.lost -> snackbar.showSnackbar(Strings.get(R.string.share_gone))
+            restored.missing > 0 -> snackbar.showSnackbar(Strings.plural(R.plurals.share_skipped, restored.missing, restored.missing))
+        }
+    }
+    // Chat verlassen, während ein Dialog mit Geteiltem offen war: dessen Kopien braucht niemand mehr. Wird nur die Aktivität
+    // neu aufgebaut (Design, Sprache, „Aktivitäten nicht speichern“), kommt der Dialog zurück – die Kopien bleiben.
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
-            shareMedia?.let { container.shareInbox.release(it) }
-            shareFiles?.let { container.shareInbox.release(it) }
+            if (!context.recreatingActivity()) {
+                shareMedia?.let { container.shareInbox.release(it) }
+                shareFiles?.let { container.shareInbox.release(it) }
+            }
         }
     }
     // Unten in der Liste? Dann rückt sie bei neuen Nachrichten selbst vor, und die gelten gleich als gelesen (LiveRead; nur
@@ -1576,8 +1591,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     pendingMedia?.let { media ->
         MediaSendDialog(
             items = media,
-            initialQuality = MediaQuality.entries.getOrElse(settings.mediaQuality) { MediaQuality.MEDIUM }
+            // Gewählte Stufe und „Einmal ansehen“ liegen in sendDialogs: Nach einem Neustart ist der Dialog wieder wie vorher.
+            initialQuality = (sendDialogs.quality.value ?: MediaQuality.entries.getOrElse(settings.mediaQuality) { MediaQuality.MEDIUM })
                 .let { if (anonymousName != null && it == MediaQuality.ORIGINAL) MediaQuality.HIGH else it },
+            onQualityChange = { sendDialogs.quality.value = it },
+            initialViewOnce = sendDialogs.viewOnce.value,
+            onViewOnceChange = { sendDialogs.viewOnce.value = it },
             source = vm,
             // Netz-Chats: „einmal ansehen“ nimmt die Bridge nicht an.
             allowViewOnce = !isNetwork,
@@ -1591,7 +1610,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 )
             },
             onDismiss = {
-                pendingMedia = null
+                sendDialogs.closeMedia()
                 shareMedia?.let { container.shareInbox.release(it) }
                 shareMedia = null
             },
@@ -1608,7 +1627,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     else -> vm.sendAlbum(items, quality, replyTo?.message?.id, { msg -> scope.launch { snackbar.showSnackbar(msg) } }, viewOnce)
                         .also { replyTo = null }
                 }
-                pendingMedia = null
+                sendDialogs.closeMedia()
                 // Geteilte Kopien erst löschen, wenn das Senden sie gelesen hat.
                 shareMedia?.let { container.shareInbox.release(it, sending) }
                 shareMedia = null
@@ -1620,7 +1639,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     sharedFiles?.takeIf { pendingMedia == null }?.let { shared ->
         SharedFilesDialog(
             files = shared.items,
-            initialCaption = shared.caption,
+            caption = shared.caption,
+            // Die Bildunterschrift liegt in sendDialogs und übersteht so auch einen Neustart des Prozesses.
+            onCaptionChange = { caption -> sharedFiles = sharedFiles?.copy(caption = caption) },
             onDismiss = {
                 sharedFiles = null
                 shareFiles?.let { container.shareInbox.release(it) }
