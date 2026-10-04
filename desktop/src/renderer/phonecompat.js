@@ -15,7 +15,10 @@
  *   6  Umfragen mit Laufzeit und beenden (poll mit „endsAt“, Anfrage „pollClose“)
  *   7  Bitte um den Live-Standort (Anfragen „locationRequest“, „locationShare“, „locationDecline“; Blasen der Art 8)
  *   8  Neue Push-Adresse während der Verbindung ({t: 'push', push} vom Handy, Bestätigung {t: 'pushOk', push};
- *      main/link.js) – vorher kam sie nur im Hello
+ *      shared/link.js) – vorher kam sie nur im Hello
+ *   9  Über den Mesh-Node: QR-Code mit r=1 (MeshUp im Browser nur so), das Handy verbindet sich durch einen Tunnel
+ *      (shared/relay.js); {t: 'unlinked'} vom Computer – das Handy vergisst ihn dann auch; {t: 'pushOk', push: null},
+ *      wenn der Computer eine Adresse nicht wecken kann
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -25,7 +28,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 8;
+  const API_LEVEL = 9;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */

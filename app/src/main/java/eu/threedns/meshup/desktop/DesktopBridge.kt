@@ -22,6 +22,7 @@ import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.mesh.MeshEngine
+import eu.threedns.meshup.mesh.transport.RelayTransport
 import eu.threedns.meshup.mesh.transport.defaultNetworkChanges
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CancellationException
@@ -93,6 +94,11 @@ import kotlin.coroutines.resume
  *
  * Was Benachrichtigung und „Verknüpfte Geräte“ zeigen und ob der Vordergrunddienst wegen eines Computers
  * läuft, entscheidet [LinkPresence] (verbunden, „Verbindet mit …“, „nicht erreichbar seit …“).
+ *
+ * Über den Mesh-Node (ab Stufe [DesktopProtocol.RELAY_API], QR-Code mit r=1 – MeshUp im Browser nur so): Das Handy
+ * beobachtet den Computer am Node ([RelayTransport.setLinkKeys]); ist er dort, holt es sich einen Tunnel
+ * ([RelayTransport.openLink]) und verbindet sich darin wie im lokalen Netz – derselbe Handshake, dieselbe Sitzung,
+ * dieselben Wartezeiten. Im lokalen Netz wird es trotzdem zuerst versucht, wenn der Computer Adressen hat.
  */
 class DesktopBridge(
     private val context: Context,
@@ -112,6 +118,8 @@ class DesktopBridge(
     sos: eu.threedns.meshup.sos.SosManager,
     notifier: eu.threedns.meshup.notifications.Notifier,
     delivery: eu.threedns.meshup.delivery.PendingDeliveries,
+    /** Mesh-Nodes: Computer bzw. Browser, die nur dort erreichbar sind (LinkedDesktop.relay). */
+    private val relay: RelayTransport,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -195,6 +203,18 @@ class DesktopBridge(
         }
         runCatching { ContextCompat.registerReceiver(context, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED) }
             .onFailure { Log.w(TAG, "Bildschirm-Ereignisse nicht verfügbar", it) }
+        // Ein verknüpfter Computer bzw. Browser ist (wieder) am Mesh-Node: gleich durch einen Tunnel verbinden.
+        scope.launch {
+            var before = emptySet<String>()
+            relay.linkOnline.collect { now ->
+                val fresh = now - before - _connected.value.keys
+                before = now
+                if (fresh.isNotEmpty()) {
+                    Log.i(TAG, "Am Mesh-Node erreichbar: ${fresh.joinToString { it.take(8) }}")
+                    wake(restart = true)
+                }
+            }
+        }
     }
 
     private fun sync(devices: List<LinkedDesktop>) {
@@ -206,7 +226,9 @@ class DesktopBridge(
         trying.update { it.filterKeys { key -> key in keys } }
         heard.update { it.filterKeys { key -> key in keys } }
         devices.forEach { d -> jobs.computeIfAbsent(d.key) { scope.launch { runDevice(d.key) } } }
-        if (devices.isEmpty()) stopDiscovery() else startDiscovery()
+        // Über den Mesh-Node erreichbare (MeshUp im Browser): dort beobachten; im lokalen Netz nur suchen, wenn einer Adressen hat.
+        relay.setLinkKeys(devices.filter { it.relay }.map { it.key }.toSet())
+        if (devices.none { it.addresses.isNotEmpty() }) stopDiscovery() else startDiscovery()
     }
 
     /**
@@ -277,7 +299,7 @@ class DesktopBridge(
      */
     suspend fun pair(p: DesktopPairing): Result<String> = withContext(Dispatchers.IO) {
         var candidates = p.addresses.mapNotNull { a -> parseAddress(a)?.let { a to it } }
-        if (candidates.isEmpty()) return@withContext Result.failure(IOException(Strings.get(R.string.desktop_error_no_address)))
+        if (candidates.isEmpty() && !p.relay) return@withContext Result.failure(IOException(Strings.get(R.string.desktop_error_no_address)))
         var error: Exception? = null
         while (candidates.isNotEmpty()) {
             val (addr, socket) = firstReachable(candidates.map { it.second }) ?: break
@@ -292,46 +314,95 @@ class DesktopBridge(
                 error = e
                 continue
             }
-            // Antwortet der Desktop nicht (Geheimnis abgelaufen → er legt auf), bricht der Wächter ab.
-            val watchdog = scope.launch {
-                delay(CONFIRM_TIMEOUT_MS)
-                link.close()
-            }
-            try {
-                link.send(JsonObject(mapOf("t" to JsonPrimitive("ping"))))
-                val buffered = ArrayList<JsonObject>()
-                while (true) {
-                    val m = link.receive()
-                    DesktopProtocol.rejection(m)?.let { throw DesktopRejected(it) }
-                    if (m.str("t") == "pong") break
-                    buffered += m
+            when (val r = confirmPairing(p, link, a, hello)) {
+                is PairStep.Done -> return@withContext Result.success(r.name)
+                is PairStep.Failed -> {
+                    error = r.error
+                    // Eine Absage gilt für alle Adressen – und für den Weg über den Mesh-Node.
+                    if (r.rejected) return@withContext Result.failure(r.error)
                 }
-                watchdog.cancel()
-                val keyHex = p.key.toHex()
-                val name = link.remoteInfo.str("name")?.take(64)?.ifBlank { null } ?: p.name
-                pending[keyHex]?.link?.close()
-                pending[keyHex] = Pending(link, a, buffered, hello.str("push"))
-                val now = System.currentTimeMillis()
-                val customName = store.get(keyHex)?.customName
-                // Neu gekoppelt: eine frühere Absage ist damit vergessen.
-                store.upsert(
-                    LinkedDesktop(
-                        keyHex, name, (listOf(a) + p.addresses).distinct(), pairedAt = now, lastSeen = now, customName = customName,
-                        wake = wakeAddress(link, hello.str("push")),
-                    ),
-                )
-                wake(restart = true)
-                return@withContext Result.success(name)
-            } catch (e: Exception) {
-                watchdog.cancel()
-                link.close()
-                val expired = e is DesktopRejected && e.reason == DesktopProtocol.REJECT_PAIRING_EXPIRED
-                error = IOException(Strings.get(if (expired) R.string.desktop_link_pairing_expired else R.string.desktop_error_pairing_rejected), e)
-                // Eine Absage gilt für alle Adressen.
-                if (e is DesktopRejected) break
             }
         }
+        // Im lokalen Netz nicht erreichbar (bzw. MeshUp im Browser): durch einen Tunnel über den Mesh-Node.
+        if (p.relay) pairViaNode(p)?.let { return@withContext it }
         Result.failure(error ?: IOException(Strings.get(R.string.settings_linked_unreachable)))
+    }
+
+    /** Ergebnis eines Kopplungsversuchs über eine Verbindung. */
+    private sealed interface PairStep {
+        class Done(val name: String) : PairStep
+
+        class Failed(val error: Exception, val rejected: Boolean) : PairStep
+    }
+
+    /**
+     * Kopplung über den Mesh-Node: Mesh-Nodes müssen an und verbunden sein; dann ein Tunnel zum Schlüssel aus dem QR-Code
+     * (beobachtet wird er noch nicht – der Node vermittelt trotzdem), darin derselbe Handshake mit dem Geheimnis.
+     */
+    private suspend fun pairViaNode(p: DesktopPairing): Result<String>? {
+        val s = settings.settings.value
+        if (!s.meshNodesEnabled || s.meshNodes.isEmpty()) return Result.failure(IOException(Strings.get(R.string.desktop_link_relay_off)))
+        // Gerade erst eingeschaltet bzw. Netz gewechselt: kurz auf die Steuerverbindung warten.
+        withTimeoutOrNull(NODE_WAIT_MS) { relay.nodeSessions.first { it.isNotEmpty() } }
+        val keyHex = p.key.toHex()
+        val tunnel = relay.openLink(keyHex) ?: return Result.failure(IOException(Strings.get(R.string.desktop_link_relay_unreachable)))
+        val hello = hello(p.secret)
+        val link = try {
+            closeOnCancel(tunnel.socket) { DesktopLink.handshake(tunnel.socket, identity, p.key, hello) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Result.failure(IOException(Strings.get(R.string.desktop_link_relay_unreachable), e))
+        }
+        return when (val r = confirmPairing(p, link, LinkAddress.node(tunnel.node), hello)) {
+            is PairStep.Done -> Result.success(r.name)
+            is PairStep.Failed -> Result.failure(r.error)
+        }
+    }
+
+    /**
+     * Nach dem Handshake: Erfolgreich ist die Kopplung erst, wenn der Computer das Geheimnis angenommen und auf ein Ping
+     * geantwortet hat. Dann wird er gespeichert und die Verbindung als erste Sitzung übernommen.
+     */
+    private suspend fun confirmPairing(p: DesktopPairing, link: DesktopLink, address: String, hello: JsonObject): PairStep {
+        // Antwortet der Desktop nicht (Geheimnis abgelaufen → er legt auf), bricht der Wächter ab.
+        val watchdog = scope.launch {
+            delay(CONFIRM_TIMEOUT_MS)
+            link.close()
+        }
+        return try {
+            link.send(JsonObject(mapOf("t" to JsonPrimitive("ping"))))
+            val buffered = ArrayList<JsonObject>()
+            while (true) {
+                val m = link.receive()
+                DesktopProtocol.rejection(m)?.let { throw DesktopRejected(it) }
+                if (m.str("t") == "pong") break
+                buffered += m
+            }
+            watchdog.cancel()
+            val keyHex = p.key.toHex()
+            val name = link.remoteInfo.str("name")?.take(64)?.ifBlank { null } ?: p.name
+            pending[keyHex]?.link?.close()
+            pending[keyHex] = Pending(link, address, buffered, hello.str("push"))
+            val now = System.currentTimeMillis()
+            val customName = store.get(keyHex)?.customName
+            // Neu gekoppelt: eine frühere Absage ist damit vergessen.
+            store.upsert(
+                LinkedDesktop(
+                    keyHex, name, (if (LinkAddress.isNode(address)) p.addresses else listOf(address) + p.addresses).distinct(), pairedAt = now, lastSeen = now,
+                    customName = customName, wake = wakeAddress(link, hello.str("push")), relay = p.relay,
+                    kind = link.remoteInfo.str("kind")?.take(16),
+                ),
+            )
+            wake(restart = true)
+            PairStep.Done(name)
+        } catch (e: Exception) {
+            watchdog.cancel()
+            link.close()
+            if (e is CancellationException) throw e
+            val expired = e is DesktopRejected && e.reason == DesktopProtocol.REJECT_PAIRING_EXPIRED
+            PairStep.Failed(IOException(Strings.get(if (expired) R.string.desktop_link_pairing_expired else R.string.desktop_error_pairing_rejected), e), e is DesktopRejected)
+        }
     }
 
     /** Abmelden; ist der Computer gerade verbunden, erfährt er es (ab Stufe 4 vergisst er das Handy dann). */
@@ -445,7 +516,7 @@ class DesktopBridge(
             (listOfNotNull(discovered[d.discoveryId]) + d.addresses.mapNotNull { parseAddress(it) }).distinctBy { label(it) }
         }
         while (candidates.isNotEmpty()) {
-            val (addr, socket) = firstReachable(candidates) ?: return null
+            val (addr, socket) = firstReachable(candidates) ?: break
             candidates = candidates - addr
             try {
                 val hello = hello(null)
@@ -457,7 +528,23 @@ class DesktopBridge(
                 Log.d(TAG, "Desktop unter ${label(addr)}: ${e.message}")
             }
         }
-        return null
+        return if (d.relay) connectViaNode(d) else null
+    }
+
+    /** Durch einen Tunnel über den Mesh-Node – nur, wenn der Computer bzw. Browser gerade dort gemeldet ist. */
+    private suspend fun connectViaNode(d: LinkedDesktop): Pending? {
+        if (d.key !in relay.linkOnline.value) return null
+        val tunnel = relay.openLink(d.key) ?: return null
+        return try {
+            val hello = hello(null)
+            val link = closeOnCancel(tunnel.socket) { DesktopLink.handshake(tunnel.socket, identity, d.key.hexToBytes(), hello) }
+            Pending(link, LinkAddress.node(tunnel.node), emptyList(), hello.str("push"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Desktop über Mesh-Node ${tunnel.node}: ${e.message}")
+            null
+        }
     }
 
     /**
@@ -767,6 +854,13 @@ class DesktopBridge(
         private fun dispatch(scope: CoroutineScope, message: JsonObject) {
             DesktopProtocol.rejection(message)?.let { throw DesktopRejected(it) }
             accept()
+            if (DesktopProtocol.unlinked(message)) {
+                // Der Computer hat sich abgemeldet (ab Stufe 9, etwa „Abmelden“ im Browser): ihn hier ebenfalls vergessen.
+                Log.i(TAG, "Desktop $deviceName hat sich abgemeldet – wird entfernt")
+                this@DesktopBridge.scope.launch { store.remove(remoteKeyHex) }
+                link.close()
+                return
+            }
             when (message.str("t")) {
                 "ping" -> {
                     // Im Standby weckt das Paket die CPU nur kurz – wach halten, bis die Antwort raus ist.
@@ -825,6 +919,9 @@ class DesktopBridge(
         private const val QUICK_CLOSE_LIMIT = 3
 
         private const val DISCOVERY_RESTART_MS = 15_000L
+
+        /** Koppeln über den Mesh-Node: so lange auf eine Steuerverbindung warten. */
+        private const val NODE_WAIT_MS = 10_000L
         private const val PONG_WAKE_MS = 2_000L
 
         /** So oft wird „zuletzt aktiv“ gespeichert, solange ein Computer verbunden ist. */

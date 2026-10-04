@@ -25,4 +25,9 @@
     <string name="desktop_link_status_unreachable">Nicht erreichbar seit %1$s</string>
     <string name="desktop_link_status_unreachable_never">Nicht erreichbar</string>
     <string name="desktop_link_last_active">Zuletzt aktiv</string>
+    <!-- Über den Mesh-Node (MeshUp im Browser, QR-Code mit r=1) -->
+    <string name="desktop_link_relay_off">Dieser Computer ist über einen Mesh-Node erreichbar – schalte zuerst „Mesh-Nodes“ ein (Einstellungen → Mesh-Nodes).</string>
+    <string name="desktop_link_relay_unreachable">Über den Mesh-Node nicht erreichbar – ist die Seite noch offen, und nutzen Handy und Browser denselben Mesh-Node?</string>
+    <string name="desktop_link_connection">Verbindung</string>
+    <string name="desktop_link_via_node">Über Mesh-Node</string>
 </resources>

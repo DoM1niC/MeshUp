@@ -37,7 +37,7 @@ test('Nötige Stufe je Anfrage und Funktion', () => {
   assert.ok(!C.supports(6, 'locationRequest'), 'Bitte um den Live-Standort erst ab Stufe 7');
   assert.ok(C.supports(7, 'locationRequest'));
   assert.ok(C.supports(null, 'locationRequest'));
-  assert.equal(C.API_LEVEL, 8, 'Stufe 8: neue Push-Adresse während der Verbindung');
+  assert.equal(C.API_LEVEL, 9, 'Stufe 9: über den Mesh-Node, Abmelden vom Computer');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

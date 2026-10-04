@@ -1,7 +1,5 @@
 package eu.threedns.meshup.desktop
 
-import android.net.Uri
-import android.util.Base64
 import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.toHex
@@ -40,32 +38,75 @@ data class LinkedDesktop(
      * (ab Stufe [DesktopProtocol.WAKE_API]). null: ohne Push verbunden bzw. ein älterer Computer.
      */
     val wake: String? = null,
+    /**
+     * Auch (bzw. nur) über den Mesh-Node erreichbar (QR-Code mit r=1, ab Stufe [DesktopProtocol.RELAY_API]) – etwa
+     * MeshUp im Browser: Das Handy beobachtet den Schlüssel am Node und verbindet sich durch einen Tunnel
+     * (RelayTransport.openLink), sobald er dort ist.
+     */
+    val relay: Boolean = false,
+    /** Art laut Handshake („browser“ für MeshUp im Browser), sonst null (Computer). */
+    val kind: String? = null,
 ) {
     /** Kennung im mDNS-Eintrag des Desktops: SHA-256 des Schlüssels, erste 16 Hex-Zeichen. */
     val discoveryId: String get() = shortDiscoveryId(key)
 
     val displayName: String get() = customName?.takeIf { it.isNotBlank() } ?: name
+
+    /** MeshUp im Browser (eigenes Symbol unter „Verknüpfte Geräte“). */
+    val isBrowser: Boolean get() = kind == DesktopProtocol.KIND_BROWSER
+
+    /**
+     * Erfolgreich verbunden über [address]: nach vorn in die Liste – außer bei einem Tunnel über den Mesh-Node
+     * ([LinkAddress.isNode]), der ist keine Adresse, die man im lokalen Netz anwählen könnte.
+     */
+    fun reachedAt(address: String): List<String> =
+        if (LinkAddress.isNode(address)) addresses else (listOf(address) + addresses).distinct().take(8)
+}
+
+/** Woher eine Verbindung kam: „host:port“ im lokalen Netz oder „node:<Mesh-Node>“ für einen Tunnel. */
+object LinkAddress {
+    const val NODE_PREFIX = "node:"
+
+    fun node(node: String): String = "$NODE_PREFIX$node"
+
+    fun isNode(address: String): Boolean = address.startsWith(NODE_PREFIX)
 }
 
 fun shortDiscoveryId(keyHex: String): String = Crypto.sha256(keyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()).toHex().take(16)
 
-/** Inhalt des QR-Codes der Desktop-App: `meshup://link?k=…&s=…&a=…&n=…&v=1`. */
-class DesktopPairing(val key: ByteArray, val secret: ByteArray, val addresses: List<String>, val name: String) {
+/**
+ * Inhalt des QR-Codes der Desktop-App: `meshup://link?k=…&s=…&a=…&n=…&v=1`, dazu `r=1`, wenn der Computer auch über den
+ * Mesh-Node erreichbar ist (MeshUp im Browser: nur `r=1`, ohne Adressen). Ohne Android-Klassen, damit es sich testen lässt.
+ */
+class DesktopPairing(val key: ByteArray, val secret: ByteArray, val addresses: List<String>, val name: String, val relay: Boolean = false) {
     companion object {
-        fun parse(text: String): DesktopPairing? = runCatching {
-            val uri = Uri.parse(text.trim())
+        fun parse(text: String, defaultName: () -> String = { Strings.get(R.string.desktop_default_name) }): DesktopPairing? = runCatching {
+            val uri = java.net.URI(text.trim())
             if (uri.scheme != "meshup" || uri.host != "link") return null
-            val key = decode(uri.getQueryParameter("k") ?: return null)
-            val secret = decode(uri.getQueryParameter("s") ?: return null)
+            val query = queryOf(uri.rawQuery.orEmpty())
+            val key = decode(query["k"] ?: return null)
+            val secret = decode(query["s"] ?: return null)
             if (key.size != 32 || secret.size != 16) return null
-            val addresses = uri.getQueryParameter("a").orEmpty().split(',').map { it.trim() }.filter { it.contains(':') }.take(8)
-            if (addresses.isEmpty()) return null
-            DesktopPairing(key, secret, addresses, uri.getQueryParameter("n")?.take(64)?.ifBlank { null } ?: Strings.get(R.string.desktop_default_name))
+            val addresses = query["a"].orEmpty().split(',').map { it.trim() }.filter { it.contains(':') }.take(8)
+            val relay = query["r"] == "1"
+            // Ohne Adresse und ohne Mesh-Node käme das Handy nie hin.
+            if (addresses.isEmpty() && !relay) return null
+            DesktopPairing(key, secret, addresses, query["n"]?.take(64)?.ifBlank { null } ?: defaultName(), relay)
         }.getOrNull()
 
-        private fun decode(s: String): ByteArray = Base64.decode(s, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        /** Parameter der Abfrage, dekodiert (der Computer kodiert mit encodeURIComponent: kein „+“ für Leerzeichen). */
+        private fun queryOf(raw: String): Map<String, String> = raw.split('&').filter { it.isNotEmpty() }.associate { part ->
+            val i = part.indexOf('=')
+            val name = if (i < 0) part else part.substring(0, i)
+            val value = if (i < 0) "" else part.substring(i + 1)
+            decodeComponent(name) to decodeComponent(value)
+        }
 
-        fun encode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        private fun decodeComponent(s: String): String = java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
+
+        private fun decode(s: String): ByteArray = java.util.Base64.getUrlDecoder().decode(s.trimEnd('='))
+
+        fun encode(bytes: ByteArray): String = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 }
 
@@ -102,7 +143,7 @@ class LinkedDesktopStore(private val settings: SettingsRepository) {
                 d
             } else {
                 d.copy(
-                    addresses = (listOf(address) + d.addresses).distinct().take(8),
+                    addresses = d.reachedAt(address),
                     lastSeen = System.currentTimeMillis(),
                     rejection = null,
                     rejectedAt = 0,

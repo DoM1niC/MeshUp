@@ -25,4 +25,9 @@
     <string name="desktop_link_status_unreachable">Unreachable since %1$s</string>
     <string name="desktop_link_status_unreachable_never">Unreachable</string>
     <string name="desktop_link_last_active">Last active</string>
+    <!-- Über den Mesh-Node (MeshUp im Browser, QR-Code mit r=1) -->
+    <string name="desktop_link_relay_off">This computer is reached via a mesh node – turn on “Mesh nodes” first (Settings → Mesh nodes).</string>
+    <string name="desktop_link_relay_unreachable">Not reachable via the mesh node – is the page still open, and do the phone and browser use the same mesh node?</string>
+    <string name="desktop_link_connection">Connection</string>
+    <string name="desktop_link_via_node">Via mesh node</string>
 </resources>

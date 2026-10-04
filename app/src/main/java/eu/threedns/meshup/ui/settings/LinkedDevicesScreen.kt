@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -484,7 +485,7 @@ private fun DeviceRow(d: LinkedDesktop, online: Boolean, status: LinkPresence.St
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DeviceIcon(online, 48)
+        DeviceIcon(online, 48, d.isBrowser)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(d.displayName, style = MaterialTheme.typography.bodyLarge)
@@ -501,8 +502,9 @@ private fun DeviceRow(d: LinkedDesktop, online: Boolean, status: LinkPresence.St
     }
 }
 
+/** Computer bzw. – für MeshUp im Browser – Weltkugel; mit grünem Punkt, solange verbunden. */
 @Composable
-private fun DeviceIcon(online: Boolean, size: Int) {
+private fun DeviceIcon(online: Boolean, size: Int, browser: Boolean = false) {
     Box {
         Box(
             Modifier
@@ -511,7 +513,7 @@ private fun DeviceIcon(online: Boolean, size: Int) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Outlined.Computer,
+                if (browser) Icons.Outlined.Language else Icons.Outlined.Computer,
                 null,
                 tint = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size((size / 2).dp),
@@ -556,7 +558,7 @@ private fun DeviceSheet(
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            DeviceIcon(online, 72)
+            DeviceIcon(online, 72, device.isBrowser)
             Spacer(Modifier.height(12.dp))
             Text(device.displayName, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Text(
@@ -580,6 +582,8 @@ private fun DeviceSheet(
                 val lastSeen = maxOf(device.lastSeen, status?.lastSeen ?: 0)
                 if (!online && lastSeen > 0) DetailRow(stringResource(R.string.desktop_link_last_active), Format.fullDateTime(lastSeen))
                 device.addresses.firstOrNull()?.let { DetailRow(stringResource(R.string.settings_linked_last_address), it) }
+                // MeshUp im Browser bzw. Computer unterwegs: erreichbar über den Mesh-Node statt im lokalen Netz.
+                if (device.relay) DetailRow(stringResource(R.string.desktop_link_connection), stringResource(R.string.desktop_link_via_node))
                 DetailRow(stringResource(R.string.settings_linked_device_id), device.discoveryId.chunked(4).joinToString(" "))
             }
             Spacer(Modifier.height(20.dp))

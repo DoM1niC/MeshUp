@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -77,6 +79,10 @@ import java.util.concurrent.atomic.AtomicReference
  * [nodeSessions]; [directoryRequest] schickt ihnen dir-register/-remove/-lookup (siehe Discovery).
  *
  * Angemeldet wird mit dem Schlüssel dieses Geräts ([device]; auf dem Hauptgerät D0 = Konto).
+ *
+ * Verknüpfte Computer bzw. Browser, die über den Node erreichbar sind (MeshUp im Browser, [setLinkKeys]), beobachtet die
+ * Steuerverbindung mit; sie sind keine Mesh-Geräte: Ist einer am Node, steht er in [linkOnline], und DesktopBridge holt sich
+ * mit [openLink] einen Tunnel, in dem sie das Desktop-Protokoll spricht. Tunnel zu ihnen baut nur das Handy auf.
  */
 class RelayTransport(
     private val device: KeyPair,
@@ -113,6 +119,54 @@ class RelayTransport(
 
     /** Tunnel, um die von außen gebeten wird ([connectTo]). */
     private val requests = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /** Verknüpfte Computer bzw. Browser über den Node ([setLinkKeys]) – beobachtet, aber keine Mesh-Geräte. */
+    private val linkKeys = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Je verbundenem Node: welche [linkKeys] dort gerade gemeldet sind. */
+    private val linkOnlineByNode = ConcurrentHashMap<String, Set<String>>()
+    private val _linkOnline = MutableStateFlow<Set<String>>(emptySet())
+
+    /** [linkKeys], die gerade an einem verbundenen Node sind (gegenseitig beobachtet) – per [openLink] erreichbar. */
+    val linkOnline: StateFlow<Set<String>> = _linkOnline.asStateFlow()
+
+    /** Je verbundenem Node: Tunnel zu einem Schlüssel anfragen (connect) – liefert das Token oder null. */
+    private val linkRequesters = ConcurrentHashMap<String, suspend (String) -> String?>()
+
+    /** Ein Tunnel zu einem verknüpften Computer: Datenverbindung [socket] über [node]. */
+    class LinkTunnel(val socket: Socket, val node: String)
+
+    /** Diese Computer bzw. Browser am Node beobachten (DesktopBridge: verknüpfte mit „über Mesh-Node“). */
+    fun setLinkKeys(keys: Set<String>) {
+        linkKeys.value = keys
+    }
+
+    private fun setLinkOnline(node: String, keys: Set<String>) {
+        synchronized(linkOnlineByNode) {
+            if (keys.isEmpty()) linkOnlineByNode.remove(node) else linkOnlineByNode[node] = keys
+            _linkOnline.value = linkOnlineByNode.values.flatten().toSet()
+        }
+    }
+
+    /**
+     * Tunnel zu einem verknüpften Computer bzw. Browser [key]: über den Node, an dem er gemeldet ist, sonst der Reihe nach
+     * über alle verbundenen (zum Koppeln – dann beobachtet ihn noch niemand). Im Tunnel spricht das Handy als Initiator das
+     * Desktop-Protokoll (DesktopLink.handshake). null: an keinem verbundenen Node erreichbar.
+     */
+    suspend fun openLink(key: String): LinkTunnel? {
+        for (node in RelayLinks.nodeOrder(linkOnlineByNode, linkRequesters.keys.toList(), key)) {
+            val request = linkRequesters[node] ?: continue
+            val token = try {
+                request(key)
+            } catch (e: CancellationException) {
+                if (!currentCoroutineContext().isActive) throw e
+                null
+            } ?: continue
+            val socket = runCatching { runInterruptible(Dispatchers.IO) { RelayControl.openDataSocket(node, token) } }.getOrNull() ?: continue
+            return LinkTunnel(socket, node)
+        }
+        return null
+    }
 
     /**
      * Tunnel zu [key] anfragen, ohne dass er beobachtet wird oder etwas für ihn wartet – für die Kopplung eines neuen
@@ -174,6 +228,11 @@ class RelayTransport(
         links.clear()
         failed.clear()
         directoryLinks.clear()
+        linkRequesters.clear()
+        synchronized(linkOnlineByNode) {
+            linkOnlineByNode.clear()
+            _linkOnline.value = emptySet()
+        }
         _nodeSessions.value = emptyMap()
         _state.value = TransportState.Off
     }
@@ -249,7 +308,24 @@ class RelayTransport(
     private fun currentScopeActive() = scope?.isActive == true
 
     /** [epoch] = Stand der Netzwechsel beim Verbinden; [dir] = offene Verzeichnis-Anfragen (falls angeboten). */
-    private suspend fun serve(node: String, link: RelayControl, epoch: Long, dir: DirectoryLink?) = coroutineScope {
+    private suspend fun serve(node: String, link: RelayControl, epoch: Long, dir: DirectoryLink?) {
+        val linkRefs = ConcurrentHashMap<Int, CompletableDeferred<String?>>()
+        try {
+            serveControl(node, link, epoch, dir, linkRefs)
+        } finally {
+            linkRequesters.remove(node)
+            linkRefs.values.forEach { it.complete(null) }
+            setLinkOnline(node, emptySet())
+        }
+    }
+
+    private suspend fun serveControl(
+        node: String,
+        link: RelayControl,
+        epoch: Long,
+        dir: DirectoryLink?,
+        linkRefs: ConcurrentHashMap<Int, CompletableDeferred<String?>>,
+    ) = coroutineScope {
         val refs = ConcurrentHashMap<Int, String>()
         val nextRef = AtomicInteger(1)
         val pendingSince = ConcurrentHashMap<String, Long>()
@@ -299,10 +375,23 @@ class RelayTransport(
             }
         }
 
+        // Tunnel zu einem verknüpften Computer bzw. Browser (openLink): connect, Antwort ready mit Token oder unavailable.
+        linkRequesters[node] = { key ->
+            val ref = nextRef.getAndIncrement()
+            val reply = CompletableDeferred<String?>()
+            linkRefs[ref] = reply
+            try {
+                withContext(Dispatchers.IO) { ask(obj("t" to "connect", "key" to key, "ref" to ref)) }
+                withTimeoutOrNull(LINK_REPLY_MS) { reply.await() }
+            } finally {
+                linkRefs.remove(ref)
+            }
+        }
         launch { requests.collect { requestTunnel(it, CALL_TUNNEL_RETRY_MS) } }
         launch {
-            watchKeys.collect { keys ->
-                link.send(obj("t" to "watch", "keys" to JsonArray(keys.filter { it != myKey }.take(MAX_WATCH).map { JsonPrimitive(it) })))
+            // Verknüpfte Computer zuerst – sie fallen nie aus der Liste, auch bei sehr vielen Kontakten.
+            combine(watchKeys, linkKeys) { keys, links -> RelayLinks.watchList(keys, links, myKey, MAX_WATCH) }.distinctUntilChanged().collect { keys ->
+                link.send(obj("t" to "watch", "keys" to JsonArray(keys.map { JsonPrimitive(it) })))
             }
         }
         launch {
@@ -388,13 +477,20 @@ class RelayTransport(
                 "ping" -> link.send(obj("t" to "pong"))
                 "pong" -> askedAt.set(0)
                 "online" -> {
-                    val keys = m["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
-                    online.retainAll(keys.toSet())
-                    online += keys
-                    keys.forEach { onPeerOnline(it) }
+                    val (computers, peers) = RelayLinks.split(m["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(), linkKeys.value)
+                    setLinkOnline(node, computers)
+                    online.retainAll(peers)
+                    online += peers
+                    peers.forEach { onPeerOnline(it) }
                 }
                 "presence" -> {
                     val key = m.str("key") ?: continue
+                    if (key in linkKeys.value) {
+                        // Verknüpfter Computer bzw. Browser: nur merken – verbinden tut DesktopBridge.
+                        val now = linkOnlineByNode[node].orEmpty()
+                        setLinkOnline(node, if (m["online"]?.jsonPrimitive?.contentOrNull == "true") now + key else now - key)
+                        continue
+                    }
                     if (m["online"]?.jsonPrimitive?.contentOrNull == "true") {
                         online += key
                         // Neu angemeldet: Anfragen an die alte Steuerverbindung laufen ins Leere.
@@ -407,6 +503,10 @@ class RelayTransport(
                 "ready" -> {
                     askedAt.set(0)
                     val ref = m["ref"]?.jsonPrimitive?.intOrNull ?: continue
+                    linkRefs.remove(ref)?.let {
+                        it.complete(m.str("token"))
+                        continue
+                    }
                     val key = refs.remove(ref) ?: continue
                     val token = m.str("token") ?: continue
                     launch {
@@ -421,6 +521,8 @@ class RelayTransport(
                     }
                 }
                 "incoming" -> {
+                    // Verknüpfte Computer fragen keine Tunnel an – das tut immer das Handy (openLink).
+                    if (m.str("from") in linkKeys.value) continue
                     val token = m.str("token") ?: continue
                     Log.d(TAG, "Tunnel von ${m.str("from")?.take(8)} angeboten")
                     launch {
@@ -430,7 +532,7 @@ class RelayTransport(
                     }
                 }
                 // Nicht erreichbar: keine Sperre bis zum nächsten Versuch, der kommt ohnehin erst später.
-                "unavailable" -> m["ref"]?.jsonPrimitive?.intOrNull?.also { askedAt.set(0) }?.let { refs.remove(it) }?.let {
+                "unavailable" -> m["ref"]?.jsonPrimitive?.intOrNull?.also { askedAt.set(0) }?.also { linkRefs.remove(it)?.complete(null) }?.let { refs.remove(it) }?.let {
                     pendingSince.remove(it)
                     Log.d(TAG, "${it.take(8)} ist nicht am Mesh-Node")
                 }
@@ -471,6 +573,9 @@ class RelayTransport(
         private const val WANTED_EVERY_TICKS = 4
         private const val MAX_WATCH = 5000
         private const val DIRECTORY_TIMEOUT_MS = 10_000L
+
+        /** So lange auf ready bzw. unavailable für einen Tunnel zu einem verknüpften Computer warten. */
+        private const val LINK_REPLY_MS = 6_000L
         const val DEFAULT_PORT = 47480
 
         /** "host", "host:port" oder "[IPv6]:port"; ohne Port gilt der Standard-Port der Nodes. */
@@ -501,6 +606,26 @@ class RelayTransport(
 
         private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
     }
+}
+
+/**
+ * Reine Logik zu verknüpften Computern am Node (testbar ohne Netz): was beobachtet wird, was davon Computer sind, über
+ * welchen Node ein Tunnel zuerst versucht wird.
+ */
+internal object RelayLinks {
+    /** Beobachtete Schlüssel: verknüpfte Computer zuerst (sie dürfen nie wegfallen), dann Kontakte; ohne den eigenen. */
+    fun watchList(contacts: Set<String>, links: Set<String>, myKey: String, max: Int): List<String> =
+        (links + contacts).filter { it != myKey }.distinct().take(max)
+
+    /** Gemeldete Schlüssel aufteilen: verknüpfte Computer und Mesh-Geräte. */
+    fun split(keys: Collection<String>, links: Set<String>): Pair<Set<String>, Set<String>> {
+        val (computers, peers) = keys.partition { it in links }
+        return computers.toSet() to peers.toSet()
+    }
+
+    /** Verbundene Nodes, die zuerst, an denen [key] gerade gemeldet ist. */
+    fun nodeOrder(onlineByNode: Map<String, Set<String>>, connected: List<String>, key: String): List<String> =
+        connected.sortedBy { if (key in onlineByNode[it].orEmpty()) 0 else 1 }
 }
 
 /** Fähigkeiten des Nodes aus der Handshake-Nachricht 2 (z. B. "dir"); ältere Nodes: keine. */
@@ -614,7 +739,10 @@ private class RelayControl private constructor(
         }
 
         /** Datenverbindung zum Token: danach ein durchgereichter Tunnel zum anderen Gerät. */
-        fun openData(node: String, tokenBase64: String): SocketStream {
+        fun openData(node: String, tokenBase64: String): SocketStream = SocketStream(openDataSocket(node, tokenBase64))
+
+        /** Wie [openData], aber der rohe Socket – für den Tunnel zu einem verknüpften Computer (DesktopLink). */
+        fun openDataSocket(node: String, tokenBase64: String): Socket {
             val socket = open(node)
             try {
                 val token = Base64.getDecoder().decode(tokenBase64)
@@ -622,7 +750,7 @@ private class RelayControl private constructor(
                     write(MAGIC_DATA + token)
                     flush()
                 }
-                return SocketStream(socket)
+                return socket
             } catch (e: Exception) {
                 runCatching { socket.close() }
                 throw e

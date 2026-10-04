@@ -17,13 +17,17 @@ import kotlinx.serialization.json.JsonObject
  *     Art 8 „locationRequest“ mit state, until, canAnswer; „locationShare“ antwortet mit started oder confirmOnPhone)
  *  8. Neue Push-Adresse während der Verbindung: `{t: "push", push}` vom Handy (null = Push aus), der Computer
  *     merkt sie sich und bestätigt mit `{t: "pushOk", push}`
+ *  9. Über den Mesh-Node: QR-Code mit `r=1` (MeshUp im Browser nur so, ohne Adressen) – das Handy beobachtet den Computer am
+ *     Node und verbindet sich durch einen Tunnel (RelayTransport.openLink), darin dasselbe Protokoll. Meldet der Computer
+ *     das Handy ab, schickt er vorher `{t: "unlinked"}` – das Handy vergisst ihn dann ebenfalls (wie umgekehrt). Kann er
+ *     eine Push-Adresse nicht wecken, bestätigt er `{t: "pushOk", push: null}`.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 8
+    const val API_LEVEL = 9
     const val VERSION = 1
     const val CALLS = 1
 
@@ -59,6 +63,15 @@ internal object DesktopProtocol {
         "appVersion" to appVersion,
         "push" to push,
     )
+
+    /** Ab dieser Stufe verbindet sich das Handy auch über den Mesh-Node (QR-Code mit r=1) und versteht `{t: "unlinked"}`. */
+    const val RELAY_API = 9
+
+    /** Art im Handshake des Computers: MeshUp im Browser (eigenes Symbol, „Browser“ statt „Computer“). */
+    const val KIND_BROWSER = "browser"
+
+    /** Hat der Computer das Handy abgemeldet (ab Stufe [RELAY_API])? Dann vergisst es ihn ebenfalls. */
+    fun unlinked(message: JsonObject): Boolean = message.str("t") == "unlinked"
 
     /** Neue Push-Adresse für den verbundenen Computer ([push] = null: Push ist aus, er kann das Handy nicht mehr wecken). */
     fun pushUpdate(push: String?): JsonObject = obj("t" to "push", "push" to push)
