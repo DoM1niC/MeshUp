@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+42d74c86 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+89c0cca6 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10409,7 +10409,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+42d74c86" : "dev";
+  var VERSION = true ? "0.1.0+89c0cca6" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -23928,12 +23928,22 @@ function storedVoiceSpeed() {
   }
 }
 
+/** Zuletzt gewählter Filter der Chatliste – übersteht einen Neustart (wie bei WhatsApp). */
+function storedChatFilter() {
+  try {
+    const v = localStorage.getItem('chatFilter');
+    return ['all', 'unread', 'favorites', 'groups'].includes(v) ? v : 'all';
+  } catch {
+    return 'all';
+  }
+}
+
 /** Zustand der Oberfläche. Nachrichten des offenen Chats chronologisch in msgs. */
 const S = {
   app: null,
   profile: null,
   chats: [],
-  filter: 'all',
+  filter: storedChatFilter(),
   query: '',
   open: null,
   msgs: [],
@@ -24381,7 +24391,7 @@ function renderSidebar() {
     'div',
     { class: 'filters' },
     [['all', t('filter_all')], ['unread', t('filter_unread')], ['favorites', t('filter_favorites')], ['groups', t('filter_groups')]].map(([key, label]) =>
-      h('button', { class: S.filter === key ? 'on' : '', onclick: () => { S.filter = key; renderSidebar(); } }, label),
+      h('button', { class: S.filter === key ? 'on' : '', onclick: () => setChatFilter(key) }, label),
     ),
   );
   side.replaceChildren(...[head, banner, outdatedBanner(st), otherPhoneNote(st), search, filters, h('div', { class: 'chat-list', id: 'chat-list' })].filter(Boolean));
@@ -24576,6 +24586,17 @@ function openMainMenu(anchor) {
     ),
   );
   placeNear(menu, anchor, false);
+}
+
+/** Filter der Chatliste wählen und für den nächsten Start merken. */
+function setChatFilter(key) {
+  S.filter = key;
+  try {
+    localStorage.setItem('chatFilter', key);
+  } catch {
+    // nur für diese Sitzung
+  }
+  renderSidebar();
 }
 
 function visibleChats() {
