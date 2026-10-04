@@ -3,7 +3,8 @@
 /*
  * Ton und Speichern im Status-Betrachter (panels.js), wie in der App: Das Lautsprecher-Symbol bei Video-Status schaltet
  * den Ton aus und an, die Wahl gilt für alle folgenden und bleibt gemerkt (localStorage), bis man wieder umschaltet –
- * ohne eigene Wahl mit Ton (sperrt der Browser das, stumm). „Speichern“ legt Fotos, Videos und Textstatus (als PNG,
+ * oder zurück auf automatisch stellt (Rechtsklick aufs Symbol, Umschalt+M). Automatisch heißt mit Ton (sperrt der
+ * Browser das, stumm). „Speichern“ legt Fotos, Videos und Textstatus (als PNG,
  * gezeichnet wie angezeigt) als Datei ab; der Verfasser erfährt davon nichts.
  *
  * Läuft in der Oberfläche (window.MeshStoryMedia) und unter Node (test/storymedia.test.js) – das Zeichnen braucht den DOM.
@@ -35,12 +36,25 @@
     }
   }
 
+  /** Eigene Wahl merken; null = zurück auf automatisch (Eintrag entfernt). */
   function saveSound(storage, muted) {
     try {
-      storage().setItem(SOUND_KEY, muted ? 'off' : 'on');
+      if (muted === null) storage().removeItem(SOUND_KEY);
+      else storage().setItem(SOUND_KEY, muted ? 'off' : 'on');
     } catch {
       // Ohne Speicher gilt die Wahl nur bis zum Schließen.
     }
+  }
+
+  /**
+   * Eigene Wahl nach einer Handlung: „toggle“ (Klick aufs Symbol, Taste M) = das Gegenteil von dem, was gerade zu hören
+   * ist (shownMuted); „auto“ (Rechtsklick → „Ton automatisch“ angehakt, Umschalt+M) = keine eigene Wahl mehr; „keep“
+   * („Ton automatisch“ abgehakt) = was gerade zu hören ist, wird zur eigenen Wahl.
+   */
+  function soundAfter(action, manual, shownMuted) {
+    if (action === 'auto') return null;
+    if (action === 'keep') return manual ?? !!shownMuted;
+    return !shownMuted;
   }
 
   /** Stumm anfangen? Nur mit eigener Wahl „stumm“ – automatisch mit Ton (sperrt der Browser das, siehe play in panels.js). */
@@ -162,5 +176,5 @@
     return new Uint8Array(await blob.arrayBuffer());
   }
 
-  return { SOUND_KEY, TEXT_IMAGE, KIND, parseSound, loadSound, saveSound, startMuted, fileName, lineRuns, textStoryPng };
+  return { SOUND_KEY, TEXT_IMAGE, KIND, parseSound, loadSound, saveSound, soundAfter, startMuted, fileName, lineRuns, textStoryPng };
 });

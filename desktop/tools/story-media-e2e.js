@@ -6,7 +6,8 @@
  * erzeugt, H.264 + AAC), Foto und Text. Geprüft wird über das DevTools-Protokoll:
  *
  *  - Lautsprecher-Symbol nur bei Video-Status; ohne eigene Wahl mit Ton,
- *  - Klick bzw. Taste M schaltet video.muted um und merkt es (localStorage), auch über ein Neuladen hinweg,
+ *  - Klick bzw. Taste M schaltet video.muted um und merkt es (localStorage), auch über ein Neuladen hinweg;
+ *    Umschalt+M bzw. Rechtsklick → „Ton automatisch“ (mit Haken) stellt zurück auf automatisch,
  *  - sperrt der Browser Ton ohne Klick (Autoplay), läuft es stumm mit Symbol „stumm“, ein Klick schaltet den Ton ein,
  *  - „Speichern“: Video und Foto genau mit den Bytes vom Handy (das Video aus dem Zwischenspeicher, ohne neuen
  *    Download), Textstatus als PNG 1080 × 1920 in der Farbe des Status – alles in den Test-Ordner (MESHUP_SAVE_DIR).
@@ -98,12 +99,13 @@ class Page {
     return r.result.value;
   }
 
-  async key(key) {
-    const codes = { Escape: [27, 'Escape'], ArrowRight: [39, 'ArrowRight'], m: [77, 'KeyM'] };
+  async key(key, { shift = false } = {}) {
+    const codes = { Escape: [27, 'Escape'], ArrowRight: [39, 'ArrowRight'], m: [77, 'KeyM'], M: [77, 'KeyM'] };
     const [vk, code] = codes[key] || [0, key];
     const text = key.length === 1 ? key : undefined;
-    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
-    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    const modifiers = shift ? 8 : 0;
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text, modifiers, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
     await sleep(80);
   }
 
@@ -247,7 +249,11 @@ async function main() {
       return x.video && x.playing ? x : null;
     }, 15000);
     check('Video-Status: Lautsprecher-Symbol oben, ohne eigene Wahl mit Ton', s.sound && s.muted === false && s.pressed === 'false' && s.stored === null, JSON.stringify(s));
-    check('… beschriftet „Ton ausschalten“ (Taste M im Hinweis)', s.label === 'Ton ausschalten' && s.title === 'Ton ausschalten (M)', JSON.stringify({ label: s.label, title: s.title }));
+    check(
+      '… beschriftet „Ton ausschalten“ (Taste M und Umschalt+M im Hinweis)',
+      s.label === 'Ton ausschalten' && s.title.startsWith('Ton ausschalten (M)\n') && s.title.includes('Umschalt+M'),
+      JSON.stringify({ label: s.label, title: s.title }),
+    );
     check('… und „Speichern“ im Kopf', s.save);
     await page.shot(shots, 'status-video-mit-ton');
 
@@ -263,6 +269,41 @@ async function main() {
     await page.key('m');
     s = await state();
     check('Taste M noch einmal: stumm', s.muted === true && s.stored === 'off', JSON.stringify(s));
+
+    // ------------------------------------------------------------ Zurück auf automatisch
+    await clearToast();
+    await page.key('M', { shift: true });
+    s = await state();
+    check('Umschalt+M: zurück auf automatisch – Eintrag weg, mit Ton', s.stored === null && s.muted === false && s.pressed === 'false', JSON.stringify(s));
+    check('… Hinweis „Ton wieder automatisch“', (await toast()) === 'Ton wieder automatisch', await toast());
+    await page.key('m');
+    const soundMenu = async () => {
+      await page.eval("document.querySelector('.story-viewer .sv-sound').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))");
+      return page.eval(`(() => {
+        const b = document.querySelector('.sv-sound-menu:not(.leaving) .sv-sound-auto');
+        if (!b) return null;
+        const r = b.getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return { text: b.textContent, checked: b.getAttribute('aria-checked'), role: b.getAttribute('role'), onTop: !!top && b.contains(top), icon: getComputedStyle(b.querySelector('.icon')).visibility };
+      })()`);
+    };
+    let menu = await soundMenu();
+    check('Rechtsklick aufs Symbol (eigene Wahl stumm): „Ton automatisch“ ohne Haken, über dem Betrachter', menu?.text === 'Ton automatisch' && menu.checked === 'false' && menu.role === 'menuitemcheckbox' && menu.onTop && menu.icon === 'hidden', JSON.stringify(menu));
+    await page.shot(shots, 'status-ton-automatisch-menue');
+    await page.eval("document.querySelector('.sv-sound-menu:not(.leaving) .sv-sound-auto').click()");
+    s = await state();
+    check('… antippen: automatisch, mit Ton', s.stored === null && s.muted === false && s.pressed === 'false', JSON.stringify(s));
+    menu = await soundMenu();
+    check('Wieder Rechtsklick: mit Haken', menu?.checked === 'true' && menu.icon === 'visible', JSON.stringify(menu));
+    await page.key('Escape');
+    check('… Esc schließt nur das Menü, der Betrachter bleibt', await page.eval("!document.querySelector('.sv-sound-menu:not(.leaving)') && !!document.querySelector('.story-viewer:not(.leaving)')"));
+    menu = await soundMenu();
+    await page.eval("document.querySelector('.sv-sound-menu:not(.leaving) .sv-sound-auto').click()");
+    s = await state();
+    check('Abhaken hält fest, was zu hören ist (mit Ton, „on“)', s.stored === 'on' && s.muted === false, JSON.stringify(s));
+    await page.key('m');
+    s = await state();
+    check('… danach wieder stumm per M (für die weiteren Prüfungen)', s.stored === 'off' && s.muted === true, JSON.stringify(s));
 
     // ------------------------------------------------------------ Speichern: Video aus dem Zwischenspeicher
     await clearToast();

@@ -7,7 +7,18 @@ const M = require('../src/renderer/storymedia');
 
 function memory(initial = {}) {
   const data = { ...initial };
-  return { data, storage: () => ({ getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); } }) };
+  return {
+    data,
+    storage: () => ({
+      getItem: (k) => (k in data ? data[k] : null),
+      setItem: (k, v) => {
+        data[k] = String(v);
+      },
+      removeItem: (k) => {
+        delete data[k];
+      },
+    }),
+  };
 }
 
 test('Ton: ohne eigene Wahl mit Ton, sonst die gemerkte Wahl', () => {
@@ -33,6 +44,32 @@ test('Ton: Wahl übersteht Neuladen, gesperrter Speicher heißt automatisch', ()
   };
   assert.equal(M.loadSound(blocked), null);
   assert.doesNotThrow(() => M.saveSound(blocked, true));
+});
+
+test('Ton: zurück auf automatisch (Rechtsklick → „Ton automatisch“, Umschalt+M)', () => {
+  const m = memory();
+  M.saveSound(m.storage, true);
+  assert.equal(M.loadSound(m.storage), true);
+  // Automatisch: Eintrag weg, beim nächsten Video-Status (und nach dem Neuladen) wieder mit Ton.
+  M.saveSound(m.storage, M.soundAfter('auto', true, true));
+  assert.equal(M.SOUND_KEY in m.data, false);
+  assert.equal(M.loadSound(m.storage), null);
+  assert.equal(M.startMuted(M.loadSound(m.storage)), false);
+  for (const manual of [true, false, null]) for (const shown of [true, false]) assert.equal(M.soundAfter('auto', manual, shown), null);
+  // Umschalten: das Gegenteil von dem, was zu hören ist (auch wenn der Browser automatisch stumm geschaltet hat).
+  assert.equal(M.soundAfter('toggle', null, false), true);
+  assert.equal(M.soundAfter('toggle', null, true), false);
+  assert.equal(M.soundAfter('toggle', true, true), false);
+  // „Ton automatisch“ abgehakt: was zu hören ist, wird zur eigenen Wahl; eine eigene Wahl bleibt.
+  assert.equal(M.soundAfter('keep', null, false), false);
+  assert.equal(M.soundAfter('keep', null, true), true);
+  assert.equal(M.soundAfter('keep', true, false), true);
+  // Gesperrter Speicher: kein Fehler.
+  assert.doesNotThrow(() =>
+    M.saveSound(() => {
+      throw new Error('SecurityError');
+    }, null),
+  );
 });
 
 test('Speichern: Dateinamen wie in der App, je Art die Endung', () => {

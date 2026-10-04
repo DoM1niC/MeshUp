@@ -1058,10 +1058,10 @@ function openStoryViewer(authorKey, storyId = null) {
   const stage = h('div', { class: 'sv-stage' });
   const foot = h('div', { class: 'sv-foot' });
   const overlay = h('div', { class: 'story-viewer' }, h('div', { class: 'sv-frame' }, bars, head, stage, foot));
-  // Ton der Video-Status: eigene Wahl (gemerkt, bis man wieder umschaltet), sonst mit Ton.
+  // Ton der Video-Status: eigene Wahl (gemerkt, bis man wieder umschaltet oder auf automatisch zurückstellt), sonst mit Ton.
   const storage = () => localStorage;
   let soundChoice = MeshStoryMedia.loadSound(storage);
-  const sound = h('button', { class: 'icon-btn sv-sound', 'aria-keyshortcuts': 'M', onclick: toggleSound });
+  const sound = h('button', { class: 'icon-btn sv-sound', 'aria-keyshortcuts': 'M Shift+M', onclick: toggleSound, oncontextmenu: soundMenu });
   const save = h('button', { class: 'icon-btn sv-save', title: t('save'), 'aria-label': t('save'), onclick: () => saveStory(authors[ai].stories[si]) }, icon('download'));
   // Ändert sich die Fenstergröße, passt sich der Textstatus an (der Rahmen wächst und schrumpft mit dem Fenster).
   const resized = new ResizeObserver(() => {
@@ -1083,11 +1083,16 @@ function openStoryViewer(authorKey, storyId = null) {
       if (e.key === 'Escape') close();
       return;
     }
-    if (e.key === 'Escape') close();
+    // Offenes Menü am Lautsprecher: Escape schließt erst das Menü.
+    if (e.key === 'Escape' && document.querySelector('.sv-sound-menu:not(.leaving)')) closeFloating();
+    else if (e.key === 'Escape') close();
     else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);
-    else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && authors[ai]?.stories[si]?.kind === STORY_KIND.VIDEO) toggleSound();
-    else return;
+    else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && authors[ai]?.stories[si]?.kind === STORY_KIND.VIDEO) {
+      // M schaltet um, Umschalt+M stellt zurück auf automatisch.
+      if (e.shiftKey) chooseSound('auto', true);
+      else toggleSound();
+    } else return;
     e.preventDefault();
     e.stopPropagation();
   }
@@ -1124,22 +1129,63 @@ function openStoryViewer(authorKey, storyId = null) {
     const muted = video ? video.muted : MeshStoryMedia.startMuted(soundChoice);
     const label = t(muted ? 'status_sound_on' : 'status_sound_off');
     sound.replaceChildren(icon(muted ? 'muted' : 'volume'));
-    sound.title = `${label} (M)`;
+    sound.title = `${label} (M)\n${t('status_sound_auto_hint')}`;
     sound.setAttribute('aria-label', label);
     sound.setAttribute('aria-pressed', String(muted));
   }
 
   /** Ton aus bzw. an – gilt ab jetzt für alle Video-Status, auch nach einem Neustart. */
   function toggleSound() {
+    chooseSound('toggle');
+  }
+
+  /**
+   * Eigene Wahl nach einer Handlung (MeshStoryMedia.soundAfter): umschalten, zurück auf automatisch (dann mit Ton –
+   * sperrt der Browser das, stumm wie beim Abspielen) oder den gehörten Stand festhalten. Gilt für alle Video-Status.
+   */
+  function chooseSound(action, notify = false) {
     const video = stage.querySelector('video');
-    const muted = !(video ? video.muted : MeshStoryMedia.startMuted(soundChoice));
-    soundChoice = muted;
-    MeshStoryMedia.saveSound(storage, muted);
+    const shown = video ? video.muted : MeshStoryMedia.startMuted(soundChoice);
+    soundChoice = MeshStoryMedia.soundAfter(action, soundChoice, shown);
+    MeshStoryMedia.saveSound(storage, soundChoice);
+    const muted = soundChoice ?? MeshStoryMedia.startMuted(null);
     if (video) {
       video.muted = muted;
-      if (!muted && !paused && video.paused) video.play().catch(() => {});
+      if (!muted && !paused && video.paused) {
+        video.play().catch((e) => {
+          if (e?.name !== 'NotAllowedError' || !video.isConnected || soundChoice !== null) return;
+          video.muted = true;
+          paintSound();
+          video.play().catch(() => {});
+        });
+      }
     }
     paintSound();
+    if (notify && action === 'auto') toast(t('status_sound_auto_done'));
+  }
+
+  /** Rechtsklick aufs Lautsprecher-Symbol: „Ton automatisch“ mit Haken (wie im Menü ⋮ der App); antippen schaltet um. */
+  function soundMenu(e) {
+    e.preventDefault();
+    closeFloating();
+    const auto = soundChoice === null;
+    const item = h(
+      'button',
+      {
+        class: 'sv-sound-auto',
+        role: 'menuitemcheckbox',
+        'aria-checked': String(auto),
+        title: t('status_sound_auto_hint'),
+        onclick: () => {
+          closeFloating();
+          chooseSound(auto ? 'keep' : 'auto', true);
+        },
+      },
+      h('span', {}, t('status_sound_auto')),
+      icon('check'),
+    );
+    placeNear(h('div', { class: 'menu sv-sound-menu', role: 'menu' }, item), sound, false);
+    item.focus();
   }
 
   /** Abspielen mit dem gewählten Ton; sperrt der Browser Ton ohne Klick (Autoplay), stumm – ein Klick aufs Symbol schaltet ihn ein. */
