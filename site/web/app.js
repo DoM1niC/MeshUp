@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+e398c60 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+69021af – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10366,7 +10366,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+e398c60" : "dev";
+  var VERSION = true ? "0.1.0+69021af" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10683,6 +10683,12 @@
     // Eingabe
     message_placeholder: 'Message',
     composer_waiting: 'Waiting for your phone …',
+    // Formatieren wie bei WhatsApp (Leiste über dem Feld bei markiertem Text)
+    format: 'Format',
+    format_bold: 'Bold',
+    format_italic: 'Italic',
+    format_strike: 'Strikethrough',
+    format_mono: 'Monospace',
     emoji: 'Emoji',
     you: 'You',
     cancel_reply: 'Cancel reply',
@@ -11282,6 +11288,12 @@
     // Eingabe
     message_placeholder: 'Nachricht schreiben',
     composer_waiting: 'Warte auf das Handy …',
+    // Formatieren wie bei WhatsApp (Leiste über dem Feld bei markiertem Text)
+    format: 'Formatieren',
+    format_bold: 'Fett',
+    format_italic: 'Kursiv',
+    format_strike: 'Durchgestrichen',
+    format_mono: 'Monospace',
     emoji: 'Emoji',
     you: 'Du',
     cancel_reply: 'Antwort verwerfen',
@@ -11938,6 +11950,446 @@
 
   window.MeshLinks = { findLinks };
 })();
+
+
+// ---- src/renderer/textformat.js ----
+'use strict';
+
+/*
+ * Textformatierung wie bei WhatsApp – dieselbe Logik wie TextFormat.kt in der App (app/…/meshup/util), beide
+ * prüfen dieselben Fälle (app/src/test/resources/text_format_cases.json): *fett*, _kursiv_, ~durchgestrichen~,
+ * ```Monospace``` (auch über Zeilen), `Code`; Zeilen mit „> “ = Zitat, „- “/„* “ = Aufzählung, „1. “ = Liste.
+ * Markierungen nur an Wortgrenzen, nicht über Zeilenumbrüche (außer ```), verschachtelbar, in Code nichts weiter,
+ * Zeichen in Links zählen nicht (nur an ihrem Ende).
+ *
+ * Dazu die Anzeige als DOM-Knoten (nie innerHTML mit Nutzertext) und das Umschalten für die Tastenkürzel.
+ * Läuft in der Oberfläche (window.MeshTextFormat) und unter Node (test/textformat.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshTextFormat = api;
+})(globalThis, () => {
+  const MARK_CHARS = '*_~`';
+  const EMPHASIS = '*_~';
+  const FENCE = '```';
+  const STYLE_OF = { '*': 'bold', _: 'italic', '~': 'strike' };
+  const SPACE = /[\t\n\v\f\r\p{Zs}\p{Zl}\p{Zp}]/u;
+  const WORD = /[\p{L}\p{Nd}]/u;
+
+  /** Leerraum wie TextFormat.isSpace (je UTF-16-Einheit). */
+  const isSpace = (c) => c !== undefined && SPACE.test(c);
+  /** Buchstabe oder Ziffer wie Character.isLetterOrDigit (je UTF-16-Einheit). */
+  const isWord = (c) => c !== undefined && WORD.test(c);
+
+  /**
+   * Zerlegt text; links = [{start, end}] (z. B. von MeshLinks.findLinks) bleiben ganz. Ergebnis: spans
+   * [{start, end, style}], markers [{start, end, replacement}], lines [{start, end, kind}], links (ohne
+   * Markierungszeichen am Ende), display (angezeigter Text) und toDisplay(stelle).
+   */
+  function parse(text, links = []) {
+    const n = text.length;
+    const guarded = new Uint8Array(n);
+    const atomEnd = new Int32Array(n).fill(-1);
+    const spans = [];
+    const markers = [];
+    const lines = [];
+    const blocks = [];
+    const inLinks = links.map((link) => {
+      const start = Math.min(Math.max(link.start, 0), n);
+      const end = Math.min(Math.max(link.end, start), n);
+      let inner = end;
+      while (inner > start && MARK_CHARS.includes(text[inner - 1])) inner--;
+      for (let p = start; p < inner; p++) guarded[p] = 1;
+      return { start, end };
+    });
+    const free = (from, to) => {
+      for (let p = from; p < to; p++) if (guarded[p]) return false;
+      return true;
+    };
+    const hasContent = (from, to) => {
+      for (let p = from; p < to; p++) if (!isSpace(text[p])) return true;
+      return false;
+    };
+
+    // ```Monospace``` – auch über Zeilen.
+    let i = 0;
+    while (i <= n - 3) {
+      const open = text.indexOf(FENCE, i);
+      if (open < 0) break;
+      const opens = free(open, open + 3) && (open === 0 || (!isWord(text[open - 1]) && text[open - 1] !== '`')) && open + 3 < n && text[open + 3] !== '`';
+      if (!opens) {
+        i = open + 1;
+        continue;
+      }
+      let close = -1;
+      let k = open + 3;
+      for (;;) {
+        const c = text.indexOf(FENCE, k);
+        if (c < 0) break;
+        const closes = free(c, c + 3) && text[c - 1] !== '`' && (c + 3 === n || (!isWord(text[c + 3]) && text[c + 3] !== '`'));
+        if (closes && hasContent(open + 3, c)) {
+          close = c;
+          break;
+        }
+        k = c + 1;
+      }
+      if (close < 0) {
+        i = open + 1;
+        continue;
+      }
+      let contentStart = open + 3;
+      let contentEnd = close;
+      if ((open === 0 || text[open - 1] === '\n') && text[contentStart] === '\n') contentStart++;
+      if ((close + 3 === n || text[close + 3] === '\n') && text[contentEnd - 1] === '\n') contentEnd--;
+      markers.push({ start: open, end: contentStart, replacement: '' }, { start: contentEnd, end: close + 3, replacement: '' });
+      spans.push({ start: contentStart, end: contentEnd, style: 'mono' });
+      atomEnd[open] = close + 3;
+      blocks.push({ start: open, end: close + 3 });
+      i = close + 3;
+    }
+
+    // Zitat, Aufzählung, nummerierte Liste – nicht innerhalb von ```.
+    for (let start = 0; ; ) {
+      let end = text.indexOf('\n', start);
+      if (end < 0) end = n;
+      if (!blocks.some((b) => b.start < start && start < b.end)) {
+        if (text.startsWith('> ', start) && hasContent(start + 2, end)) {
+          lines.push({ start, end, kind: 'quote' });
+          markers.push({ start, end: start + 2, replacement: '' });
+        } else if ((text.startsWith('- ', start) || text.startsWith('* ', start)) && hasContent(start + 2, end)) {
+          lines.push({ start, end, kind: 'bullet' });
+          markers.push({ start, end: start + 2, replacement: '• ' });
+        } else {
+          let d = start;
+          while (d < end && d - start < 3 && text[d] >= '0' && text[d] <= '9') d++;
+          if (d > start && text.startsWith('. ', d) && hasContent(d + 2, end)) lines.push({ start, end, kind: 'numbered' });
+        }
+      }
+      if (end >= n) break;
+      start = end + 1;
+    }
+
+    const opensCode = (j, to) =>
+      !guarded[j] && (j === 0 || (!isWord(text[j - 1]) && text[j - 1] !== '`')) && j + 1 < to && !isSpace(text[j + 1]) && text[j + 1] !== '`';
+    const closeCode = (j, to) => {
+      for (let c = j + 2; c < to; c++) {
+        if (atomEnd[c] >= 0) return -1;
+        if (text[c] === '`' && !guarded[c] && !isSpace(text[c - 1]) && text[c - 1] !== '`' && (c + 1 === n || (!isWord(text[c + 1]) && text[c + 1] !== '`'))) return c;
+      }
+      return -1;
+    };
+    const opens = (j, to) => !guarded[j] && (j === 0 || !isWord(text[j - 1])) && j + 1 < to && !isSpace(text[j + 1]) && text[j + 1] !== text[j];
+    const closeAt = (j, to) => {
+      const c = text[j];
+      for (let k = j + 1; k < to; ) {
+        if (atomEnd[k] >= 0) {
+          k = atomEnd[k];
+          continue;
+        }
+        if (k > j + 1 && text[k] === c && !guarded[k] && !isSpace(text[k - 1]) && (k + 1 >= n || !isWord(text[k + 1]))) return k;
+        k++;
+      }
+      return -1;
+    };
+    const emphasis = (from, to) => {
+      for (let j = from; j < to; ) {
+        if (atomEnd[j] >= 0) {
+          j = atomEnd[j];
+          continue;
+        }
+        const c = text[j];
+        if (EMPHASIS.includes(c) && opens(j, to)) {
+          const close = closeAt(j, to);
+          if (close >= 0) {
+            markers.push({ start: j, end: j + 1, replacement: '' }, { start: close, end: close + 1, replacement: '' });
+            spans.push({ start: j + 1, end: close, style: STYLE_OF[c] });
+            emphasis(j + 1, close);
+            j = close + 1;
+            continue;
+          }
+        }
+        j++;
+      }
+    };
+    const inline = (from, to) => {
+      for (let j = from; j < to; ) {
+        if (atomEnd[j] >= 0) {
+          j = atomEnd[j];
+          continue;
+        }
+        if (text[j] === '`' && opensCode(j, to)) {
+          const close = closeCode(j, to);
+          if (close >= 0) {
+            markers.push({ start: j, end: j + 1, replacement: '' }, { start: close, end: close + 1, replacement: '' });
+            spans.push({ start: j + 1, end: close, style: 'code' });
+            atomEnd[j] = close + 1;
+            j = close + 1;
+            continue;
+          }
+        }
+        j++;
+      }
+      emphasis(from, to);
+    };
+
+    let segment = 0;
+    for (let p = 0; p < n; ) {
+      if (atomEnd[p] >= 0) {
+        p = atomEnd[p];
+        continue;
+      }
+      if (text[p] === '\n') {
+        inline(segment, p);
+        segment = p + 1;
+      }
+      p++;
+    }
+    inline(segment, n);
+
+    spans.sort((a, b) => a.start - b.start || b.end - a.end);
+    // Ein Link endet vor einer Markierung an seinem Ende („*https://x.de*“), sonst bleibt er, wie er ist.
+    const outLinks = inLinks.map((l) => {
+      let end = l.end;
+      for (const mk of markers) if (mk.start >= l.start && mk.start < end) end = mk.start;
+      return { start: l.start, end };
+    });
+    markers.sort((a, b) => a.start - b.start);
+    lines.sort((a, b) => a.start - b.start);
+
+    // Angezeigter Text und Stellen im Original → Stellen darin.
+    const map = new Int32Array(n + 1);
+    const rawOf = [];
+    let display = '';
+    for (let r = 0, mi = 0; r <= n; ) {
+      const m = markers[mi];
+      if (m && m.start === r) {
+        map[r] = display.length;
+        display += m.replacement;
+        for (let k = 0; k < m.replacement.length; k++) rawOf.push(-1);
+        for (let p = m.start + 1; p < m.end; p++) map[p] = display.length;
+        r = m.end;
+        mi++;
+        continue;
+      }
+      map[r] = display.length;
+      if (r < n) {
+        display += text[r];
+        rawOf.push(r);
+      }
+      r++;
+    }
+    /** Bereich des angezeigten Texts → derselbe Text am Stück im Original ({start, end}) oder null (wie Parsed.rawRange). */
+    const rawRange = (start, end) => {
+      if (start < 0 || end > display.length || start >= end) return null;
+      const raw = rawOf[start];
+      if (raw < 0) return null;
+      for (let k = 1; k < end - start; k++) if (rawOf[start + k] !== raw + k) return null;
+      return { start: raw, end: raw + (end - start) };
+    };
+    return { text, spans, markers, lines, links: outLinks, display, toDisplay: (index) => map[Math.min(Math.max(index, 0), n)], rawRange };
+  }
+
+  /** Text ohne Markierungen – für Benachrichtigungen und Suchtreffer. */
+  function plain(text) {
+    if (!text || !/[*_~`>-]/.test(text)) return text || '';
+    return parse(text).display;
+  }
+
+  /** Suchtext ohne Markierungszeichen (wie TextFormat.searchable). */
+  const searchable = (text) => (text || '').replace(/[*_~`]/g, '');
+
+  /** Steht query in text – mit oder ohne Markierungen, Groß und klein egal? */
+  function matches(text, query) {
+    const q = (query || '').trim().toLowerCase();
+    if (!q || (text || '').toLowerCase().includes(q)) return true;
+    const p = searchable(q).trim();
+    return !!p && searchable(text).toLowerCase().includes(p);
+  }
+
+  /** Wo query im angezeigten Text steht (erst wie getippt, sonst ohne Markierungszeichen): {start, end} oder null. */
+  function find(shown, query, from = 0) {
+    const q = (query || '').trim();
+    if (!q) return null;
+    const lower = shown.toLowerCase();
+    for (const candidate of new Set([q, searchable(q).trim()])) {
+      if (!candidate) continue;
+      const at = lower.indexOf(candidate.toLowerCase(), from);
+      if (at >= 0) return { start: at, end: at + candidate.length };
+    }
+    return null;
+  }
+
+  /**
+   * Formatierung der Auswahl [selStart, selEnd) umschalten wie TextFormat.toggle: umschließen bzw. entfernen,
+   * Leerzeichen am Rand außen vor, mehrere Zeilen je Zeile (``` als Ganzes). → {text, start, end}.
+   */
+  function toggle(text, selStart, selEnd, marker) {
+    const a = Math.min(Math.max(Math.min(selStart, selEnd), 0), text.length);
+    const b = Math.min(Math.max(Math.max(selStart, selEnd), 0), text.length);
+    const m = marker.length;
+    if (a === b) return { text: text.slice(0, a) + marker + marker + text.slice(a), start: a + m, end: a + m };
+    const pieces = [];
+    if (marker === FENCE) {
+      pieces.push({ start: a, end: b });
+    } else {
+      for (let s = a; s <= b; ) {
+        let nl = text.indexOf('\n', s);
+        if (nl < 0 || nl > b) nl = b;
+        pieces.push({ start: s, end: nl });
+        s = nl + 1;
+      }
+    }
+    const trimmed = [];
+    for (const p of pieces) {
+      let s = p.start;
+      let e = p.end;
+      while (s < e && isSpace(text[s])) s++;
+      while (e > s && isSpace(text[e - 1])) e--;
+      if (s < e) trimmed.push({ start: s, end: e });
+    }
+    if (!trimmed.length) return { text, start: a, end: b };
+    const marks = trimmed.map((r) => marksAround(text, r, marker));
+    const unwrap = marks.every(Boolean);
+    const edits = [];
+    trimmed.forEach((r, i) => {
+      const found = marks[i];
+      if (unwrap && found) edits.push([found.start, m, ''], [found.end, m, '']);
+      else if (!found) edits.push([r.start, 0, marker], [r.end, 0, marker]);
+    });
+    let out = text;
+    for (const [at, removed, inserted] of [...edits].reverse()) out = out.slice(0, at) + inserted + out.slice(at + removed);
+    return { text: out, start: mapThrough(a, edits, true), end: mapThrough(b, edits, false), edits };
+  }
+
+  /** Umschließt marker den Bereich schon (innen, außen oder gemischt)? {start, end} der beiden Markierungen oder null. */
+  function marksAround(text, r, marker) {
+    const m = marker.length;
+    const lefts = [r.start, r.start - m].filter((p, i) => (i === 0 || p >= 0) && text.startsWith(marker, p));
+    const rights = [r.end - m, r.end].filter((p, i) => (i === 1 || p >= r.start) && text.startsWith(marker, p));
+    for (const left of lefts) for (const right of rights) if (right >= left + m + 1) return { start: left, end: right };
+    return null;
+  }
+
+  function mapThrough(p, edits, after) {
+    let shift = 0;
+    for (const [at, removed, inserted] of edits) {
+      const end = at + removed;
+      if (end < p || (end === p && (removed > 0 || after))) shift += inserted.length - removed;
+      else if (at < p) return at + shift + (after ? inserted.length : 0);
+      else break;
+    }
+    return p + shift;
+  }
+
+  /**
+   * Zerlegen samt Links: find(text) → [{start, end, url}] (z. B. MeshLinks.findLinks). Links im Original bleiben ganz;
+   * dazu die, die erst ohne Markierungen erkennbar sind („_www.x.de_“), wenn sie im Original am Stück stehen.
+   * → { parsed, links: [{start, end, url}] } (Bereiche im Original, sortiert, ohne Überlappung).
+   */
+  function withLinks(text, find) {
+    const found = find ? find(text) : [];
+    const usable = [];
+    for (const l of found) if (!usable.length || l.start >= usable[usable.length - 1].end) usable.push(l);
+    const parsed = parse(text, usable);
+    const links = [];
+    usable.forEach((l, idx) => {
+      const r = parsed.links[idx];
+      if (r.end <= r.start) return;
+      // Endet der Link vor einer Markierung („*https://x.de*“), gilt die Adresse ohne sie.
+      const url = r.end === l.end ? l.url : find(text.slice(r.start, r.end)).find((x) => x.start === 0 && x.end === r.end - r.start)?.url;
+      if (url) links.push({ start: r.start, end: r.end, url });
+    });
+    if (find && parsed.markers.length) {
+      for (const l of find(parsed.display)) {
+        const r = parsed.rawRange(l.start, l.end);
+        if (r && !links.some((x) => x.start < r.end && r.start < x.end)) links.push({ start: r.start, end: r.end, url: l.url });
+      }
+      links.sort((a, b) => a.start - b.start);
+    }
+    return { parsed, links };
+  }
+
+  const TAGS = { bold: 'strong', italic: 'em', strike: 's', mono: 'code', code: 'code' };
+
+  /**
+   * Formatierten Text als DOM-Knoten (nur createElement/createTextNode – nie innerHTML mit Nutzertext).
+   * options: links (Funktion text → [{start, end, url}], sonst keine Links), compact (eine Zeile: keine
+   * Zitat-/Listenblöcke), doc (Dokument, Standard document). Zurück: Liste von Knoten.
+   */
+  function render(text, options = {}) {
+    const doc = options.doc || globalThis.document;
+    const value = text || '';
+    const { parsed, links } = withLinks(value, options.links);
+    const shown = parsed.display;
+    const items = [];
+    for (const s of parsed.spans) items.push({ start: parsed.toDisplay(s.start), end: parsed.toDisplay(s.end), rs: s.start, re: s.end, kind: s.style, prio: 1 });
+    for (const l of links) items.push({ start: parsed.toDisplay(l.start), end: parsed.toDisplay(l.end), rs: l.start, re: l.end, kind: 'link', url: l.url, prio: 2 });
+    items.sort((x, y) => x.rs - y.rs || y.re - x.re || x.prio - y.prio);
+
+    const element = (item) => {
+      if (item.kind === 'link') {
+        const a = doc.createElement('a');
+        a.setAttribute('href', '#');
+        a.setAttribute('data-url', item.url);
+        a.setAttribute('title', item.url);
+        return a;
+      }
+      const el = doc.createElement(TAGS[item.kind]);
+      if (item.kind === 'mono') el.className = 'fmt-mono';
+      if (item.kind === 'code') el.className = 'fmt-code';
+      return el;
+    };
+    /** Inhalt [from, to) des angezeigten Texts – Elemente an diesen Grenzen abgeschnitten, damit alles schachtelt. */
+    const build = (from, to) => {
+      const out = [];
+      const stack = [{ el: null, kids: out, end: to }];
+      let pos = from;
+      const flush = (until) => {
+        if (until > pos) stack[stack.length - 1].kids.push(doc.createTextNode(shown.slice(pos, until)));
+        pos = Math.max(pos, until);
+      };
+      const closeTop = () => {
+        const top = stack[stack.length - 1];
+        flush(top.end);
+        stack.pop();
+        top.el.append(...top.kids);
+        stack[stack.length - 1].kids.push(top.el);
+      };
+      for (const item of items) {
+        const s = Math.max(item.start, from);
+        const e = Math.min(item.end, to);
+        if (s >= e) continue;
+        while (stack.length > 1 && stack[stack.length - 1].end <= s) closeTop();
+        flush(s);
+        stack.push({ el: element(item), kids: [], end: Math.min(e, stack[stack.length - 1].end) });
+      }
+      while (stack.length > 1) closeTop();
+      flush(to);
+      return out;
+    };
+
+    if (options.compact || !parsed.lines.length) return build(0, shown.length);
+    // Zeilen mit Zitat/Liste als eigene Blöcke, dazwischen Text mit den Zeilenumbrüchen.
+    const nodes = [];
+    let pos = 0;
+    for (const line of parsed.lines) {
+      const s = parsed.toDisplay(line.start);
+      const e = parsed.toDisplay(line.end);
+      nodes.push(...build(pos, s));
+      const block = doc.createElement('span');
+      block.className = `fmt-line fmt-${line.kind}`;
+      block.append(...build(s, e));
+      nodes.push(block);
+      // Der Block bricht selbst um – sein Zeilenumbruch fällt weg.
+      pos = shown[e] === '\n' ? e + 1 : e;
+    }
+    nodes.push(...build(pos, shown.length));
+    return nodes;
+  }
+
+  return { MARK_CHARS, parse, withLinks, plain, searchable, matches, find, toggle, render, isSpace };
+});
 
 
 // ---- src/renderer/voicewave.js ----
@@ -15112,7 +15564,7 @@ function pollDialog() {
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
-   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle */
+   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -15615,12 +16067,13 @@ function renderSearchPanel(panel) {
   show();
 }
 
+/** Suchtreffer: Text ohne Markierungen der Formatierung, der Treffer hervorgehoben (auch „*fett*“ findet „fett“). */
 function highlight(text, q) {
-  if (!q) return text;
-  const i = text.toLowerCase().indexOf(q.toLowerCase());
-  if (i < 0) return text;
-  const start = Math.max(0, i - 40);
-  return [start > 0 ? '…' : '', text.slice(start, i), h('mark', {}, text.slice(i, i + q.length)), text.slice(i + q.length, i + q.length + 120)];
+  const shown = MeshTextFormat.plain(text);
+  const hit = q ? MeshTextFormat.find(shown, q) : null;
+  if (!hit) return shown;
+  const start = Math.max(0, hit.start - 40);
+  return [start > 0 ? '…' : '', shown.slice(start, hit.start), h('mark', {}, shown.slice(hit.start, hit.end)), shown.slice(hit.end, hit.end + 120)];
 }
 
 /** Globale Suche in der Seitenleiste: Nachrichten unter den passenden Chats. */
@@ -16135,12 +16588,12 @@ function openStoryViewer(authorKey, storyId = null) {
       ].filter(Boolean),
     );
     if (s.kind === STORY_KIND.TEXT) {
-      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, s.text || '');
+      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, MeshTextFormat.render(s.text || '', { compact: true }));
       stage.replaceChildren(text);
       fitTextStory(text, s.textScale);
     } else if (s.kind === STORY_KIND.IMAGE) {
       const img = h('img', { alt: '' });
-      stage.replaceChildren(...[img, s.text ? h('div', { class: 'sv-caption' }, s.text) : null].filter(Boolean));
+      stage.replaceChildren(...[img, s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null].filter(Boolean));
       loadStoryMedia(s).then((url) => { img.src = url; }).catch(() => stage.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
     } else {
       setPaused(true);
@@ -16151,7 +16604,7 @@ function openStoryViewer(authorKey, storyId = null) {
           if (authors[ai]?.stories[si] !== s) return;
           const v = h('video', { src: url, autoplay: true, playsinline: true });
           v.onended = () => step(1);
-          stage.replaceChildren(...[v, s.text ? h('div', { class: 'sv-caption' }, s.text) : null].filter(Boolean));
+          stage.replaceChildren(...[v, s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null].filter(Boolean));
           paused = false;
           started = performance.now();
         })
@@ -16322,7 +16775,7 @@ function loadStoryMedia(s) {
 // ---- src/renderer/extras.js ----
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
-   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort */
+   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -16394,7 +16847,7 @@ function starredRows(list, withChat) {
       'button',
       { class: `starred-row ${m.outgoing ? 'out' : 'in'}`, title: t('jump_to_message'), onclick: () => jumpTo(m.chat, m.id) },
       h('div', { class: 'starred-head' }, h('span', { class: 'starred-who' }, withChat ? starredRoute(m) : m.sender), h('span', { class: 'starred-time' }, chatTime(m.time))),
-      h('div', { class: 'starred-bubble' }, h('span', { class: 'starred-text' }, m.text || ''), h('span', { class: 'starred-meta' }, icon('star'), fmtTime.format(m.time))),
+      h('div', { class: 'starred-bubble' }, h('span', { class: 'starred-text' }, formattedNodes(m.text, m.kind)), h('span', { class: 'starred-meta' }, icon('star'), fmtTime.format(m.time))),
     ),
   );
 }
@@ -16474,7 +16927,7 @@ function renderPinBar() {
       { class: 'pin-bar-inner', title: `${t('jump_to_message')} · ${t('pinned_until', { time: fmtFull.format(p.until) })}`, onclick: open },
       segments,
       h('span', { class: 'pin-icon' }, icon('pin')),
-      h('div', { class: 'pin-main' }, h('div', { class: 'pin-label' }, label), h('div', { class: 'pin-text' }, `${p.sender}: ${p.text || ''}`)),
+      h('div', { class: 'pin-main' }, h('div', { class: 'pin-label' }, label), h('div', { class: 'pin-text' }, `${p.sender}: `, previewNodes(p.text, p.kind))),
       unpin,
     ),
   );
@@ -16666,7 +17119,7 @@ function renderScheduledPanel(panel) {
       'div',
       { class: 'sched-row' },
       h('div', { class: 'sched-when-label' }, t('sched_at', { time: scheduledLabel(s.at) })),
-      h('div', { class: 'sched-row-text' }, s.text),
+      h('div', { class: 'sched-row-text' }, formattedNodes(s.text)),
       h(
         'div',
         { class: 'sched-actions' },
@@ -20062,7 +20515,7 @@ MeshCallAudio.onLevels(onCallLevels);
 
 // ---- src/renderer/app.js ----
 'use strict';
-/* global MeshLinks, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
+/* global MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview */
@@ -20764,7 +21217,8 @@ function openMainMenu(anchor) {
 function visibleChats() {
   const q = S.query.trim().toLowerCase();
   return S.chats.filter((c) => {
-    if (q && !c.title.toLowerCase().includes(q) && !(c.lastText || '').toLowerCase().includes(q)) return false;
+    // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
+    if (q && !c.title.toLowerCase().includes(q) && !MeshTextFormat.matches(c.lastText || '', q)) return false;
     if (S.filter === 'unread') return c.unread > 0;
     if (S.filter === 'favorites') return c.favorite;
     if (S.filter === 'groups') return c.group;
@@ -20803,7 +21257,7 @@ function renderChatList() {
     ...chats.map((c) => {
       const preview = c.typing
         ? h('span', { class: 'typing' }, c.recording ? t('recording_audio') : t('typing'))
-        : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, c.lastText || '')];
+        : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
       const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, avatarKind(c)), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
       return h(
         'div',
@@ -21049,17 +21503,32 @@ function scrollToBottom(smooth = false) {
   if (box) box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
 }
 
+/**
+ * Nachrichtentext wie in der App formatiert (*fett*, _kursiv_, ~durchgestrichen~, ```Monospace```, `Code`, Zitat und
+ * Listen – textformat.js), Links anklickbar, auch in formatierten Stellen. Nur DOM-Knoten, nie innerHTML.
+ */
 function textWithLinks(text) {
-  const out = [];
-  let last = 0;
-  for (const link of MeshLinks.findLinks(text)) {
-    if (link.start < last) continue;
-    out.push(text.slice(last, link.start));
-    out.push(h('a', { href: '#', 'data-url': link.url, title: link.url }, text.slice(link.start, link.end)));
-    last = link.end;
-  }
-  out.push(text.slice(last));
-  return out;
+  return MeshTextFormat.render(text || '', { links: MeshLinks.findLinks });
+}
+
+/** Formatiert wird wie in der App nur Text und Bildunterschriften – keine Dateinamen, Systemtexte o. Ä. */
+function formatsKind(kind) {
+  return kind === KIND.TEXT || kind === KIND.IMAGE;
+}
+
+/** Vorschau in einer Zeile (Chatliste, Zitat, angepinnt): formatiert ohne Markierungen, ohne Links und Blöcke. */
+function previewNodes(text, kind) {
+  return formatsKind(kind) ? MeshTextFormat.render(text || '', { compact: true }) : [text || ''];
+}
+
+/** Mehrzeilig außerhalb der Blase (gemerkt, geplant): formatiert samt Zitat und Listen, ohne Links. */
+function formattedNodes(text, kind = KIND.TEXT) {
+  return formatsKind(kind) ? MeshTextFormat.render(text || '') : [text || ''];
+}
+
+/** Benachrichtigungen und Suchtreffer: Text ohne Markierungen (nur bei Text und Bildunterschriften). */
+function plainPreview(text, kind) {
+  return formatsKind(kind) ? MeshTextFormat.plain(text || '') : text || '';
 }
 
 /** Kopie einer eigenen Rundnachricht im Einzelchat: kleines Megafon wie in der App. */
@@ -21081,7 +21550,8 @@ function statusTick(m) {
 
 /** Zitat; thumb (quoteThumb) zeigt rechts ein kleines Vorschaubild wie in der App. */
 function quoteEl(reply, thumb = null) {
-  const main = [h('div', { class: 'q-name' }, reply.sender || ''), h('div', { class: 'q-text' }, reply.text || '')];
+  // Text und Bildunterschriften formatiert wie in der Blase (reply.kind vom Handy bzw. der zitierten Nachricht).
+  const main = [h('div', { class: 'q-name' }, reply.sender || ''), h('div', { class: 'q-text' }, previewNodes(reply.text, reply.kind))];
   if (!thumb) return h('div', { class: 'quote' }, main);
   return h('div', { class: 'quote with-thumb' }, h('div', { class: 'q-main' }, main), thumb);
 }
@@ -21626,7 +22096,7 @@ function bubbleEl(m, showSender) {
     // Zitiertes Foto oder Video (wenn geladen): mit Vorschaubild und „🎥 Video“ statt „Datei“.
     const target = m.reply.id ? S.msgs.find((x) => x.id === m.reply.id) : null;
     const thumb = quoteThumb(target);
-    const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target) } : m.reply, thumb);
+    const q = quoteEl(thumb ? { sender: m.reply.sender, text: replyText(target), kind: target.kind } : m.reply, thumb);
     if (m.reply.id) {
       q.classList.add('clickable');
       q.title = t('jump_to_message');
@@ -21921,8 +22391,16 @@ function renderComposer() {
       composerChanged();
     },
     onpaste: (e) => onPaste(e),
+    onselect: () => updateFormatBar(input),
+    onkeyup: () => updateFormatBar(input),
+    onmouseup: () => updateFormatBar(input),
+    onblur: () => updateFormatBar(input),
     onkeydown: (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      const marker = formatShortcut(e);
+      if (marker) {
+        e.preventDefault();
+        applyFormat(input, marker);
+      } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         if (S.editing) saveEdit(input.value);
         else send();
@@ -21952,14 +22430,14 @@ function renderComposer() {
     top = h(
       'div',
       { class: 'reply-bar edit' },
-      h('div', { class: 'quote' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, S.editing.text || '')),
+      h('div', { class: 'quote' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, previewNodes(S.editing.text, KIND.TEXT))),
       h('button', { class: 'icon-btn', title: t('cancel_edit'), onclick: () => { S.editing = null; renderComposer(); } }, icon('close')),
     );
   } else if (S.replyTo) {
     top = h(
       'div',
       { class: 'reply-bar' },
-      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo) }, quoteThumb(S.replyTo)),
+      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo), kind: S.replyTo.kind }, quoteThumb(S.replyTo)),
       h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
     );
   }
@@ -21983,7 +22461,7 @@ function renderComposer() {
   const active = document.activeElement;
   const keepFocus = active !== document.body && box.contains(active);
   const caret = active?.id === 'input' && active.value === input.value ? [active.selectionStart, active.selectionEnd] : [input.value.length, input.value.length];
-  const row = h('div', { class: 'compose-row' }, h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);
+  const row = h('div', { class: 'compose-row' }, formatBar(input), h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);
   box.replaceChildren(...[top, row].filter(Boolean));
   if (wasReady) {
     action.classList.add('ready');
@@ -21995,6 +22473,80 @@ function renderComposer() {
     input.setSelectionRange(...caret);
   }
   requestAnimationFrame(() => autosize(input));
+}
+
+// ------------------------------------------------------------------ Formatieren wie bei WhatsApp
+
+/** Tastenkürzel: Strg+B fett, Strg+I kursiv, Strg+Umschalt+X durchgestrichen, Strg+Umschalt+M Monospace (Mac: ⌘). */
+const FORMATS = [
+  { marker: '*', key: 'b', shift: false, label: 'B', title: 'format_bold' },
+  { marker: '_', key: 'i', shift: false, label: 'I', title: 'format_italic' },
+  { marker: '~', key: 'x', shift: true, label: 'S', title: 'format_strike' },
+  { marker: '```', key: 'm', shift: true, label: '</>', title: 'format_mono' },
+];
+const shortcutLabel = (f) => `${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'}${f.shift ? 'Shift+' : ''}${f.key.toUpperCase()}`;
+
+function formatShortcut(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return null;
+  const key = (e.key || '').toLowerCase();
+  return FORMATS.find((f) => f.key === key && f.shift === e.shiftKey)?.marker || null;
+}
+
+/**
+ * Auswahl im Feld umschließen bzw. die Markierung entfernen (MeshTextFormat.toggle). Ersetzt wird nur der geänderte
+ * Teil per insertText – so bleibt Strg+Z möglich, und das input-Ereignis merkt den Entwurf und schaltet den Knopf um.
+ */
+function applyFormat(input, marker) {
+  const before = input.value;
+  const r = MeshTextFormat.toggle(before, input.selectionStart, input.selectionEnd, marker);
+  input.focus();
+  if (r.text !== before) {
+    let from = 0;
+    while (from < before.length && from < r.text.length && before[from] === r.text[from]) from++;
+    let endOld = before.length;
+    let endNew = r.text.length;
+    while (endOld > from && endNew > from && before[endOld - 1] === r.text[endNew - 1]) {
+      endOld--;
+      endNew--;
+    }
+    input.setSelectionRange(from, endOld);
+    const done = document.execCommand('insertText', false, r.text.slice(from, endNew));
+    if (!done || input.value !== r.text) {
+      input.value = r.text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+  input.setSelectionRange(r.start, r.end);
+  updateFormatBar(input);
+}
+
+/** Kleine Formatleiste über dem Feld, solange darin Text markiert ist. */
+function formatBar(input) {
+  const bar = h(
+    'div',
+    { class: 'format-bar', id: 'format-bar', hidden: true, role: 'toolbar', 'aria-label': t('format') },
+    FORMATS.map((f) =>
+      h(
+        'button',
+        {
+          class: `fmt-btn fmt-${f.title}`,
+          title: `${t(f.title)} (${shortcutLabel(f)})`,
+          'aria-label': t(f.title),
+          // Fokus und Auswahl im Feld behalten.
+          onmousedown: (e) => e.preventDefault(),
+          onclick: () => applyFormat(input, f.marker),
+        },
+        f.label,
+      ),
+    ),
+  );
+  return bar;
+}
+
+function updateFormatBar(input) {
+  const bar = document.getElementById('format-bar');
+  if (!bar) return;
+  bar.hidden = !(document.activeElement === input && input.selectionStart !== input.selectionEnd && input.value.slice(input.selectionStart, input.selectionEnd).trim());
 }
 
 /**
@@ -22143,7 +22695,8 @@ function onChats(chats) {
     for (const c of chats) {
       const prev = before.get(c.id) ?? 0;
       const visible = S.open === c.id && S.focused;
-      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: c.lastText || t('new_message'), chat: c.id, avatarId: c.avatarId || null });
+      // Ohne Markierungszeichen der Formatierung – Benachrichtigungen können nicht formatieren.
+      if (c.unread > prev && !c.muted && !visible) api.notify({ title: c.title, body: plainPreview(c.lastText, c.lastKind) || t('new_message'), chat: c.id, avatarId: c.avatarId || null });
     }
   }
   api.badge(chats.filter((c) => !c.muted).reduce((n, c) => n + c.unread, 0));
