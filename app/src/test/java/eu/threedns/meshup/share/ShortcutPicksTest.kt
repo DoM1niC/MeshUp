@@ -41,6 +41,20 @@ class ShortcutPicksTest {
     }
 
     @Test
+    fun networkChatsLikeTheirMeshUpCounterparts() {
+        val rows = listOf(
+            fx.netGroup("wandern", 300, "Wandergruppe"),
+            fx.netDm("anna", fx.ghost("1"), 200, "Anna WA"),
+            fx.netGroup("alt", 100, "Verlassen", active = false),
+        )
+        // Netz-Gruppen haben kein Gegenüber – trotzdem Shortcut und Direct Share, solange man dabei ist.
+        assertTrue(ShortcutPicks.eligible(rows[0], emptySet()))
+        assertTrue(ShortcutPicks.eligible(rows[1], emptySet()))
+        assertFalse(ShortcutPicks.eligible(rows[2], emptySet()))
+        assertEquals(listOf("Wandergruppe", "Anna WA"), ShortcutPicks.pick(rows, emptySet(), 5).map { fx.title(it) })
+    }
+
+    @Test
     fun shortcutIdsRoundTrip() {
         val id = ConversationShortcuts.idFor("abc")
         assertEquals("abc", ConversationShortcuts.conversationOf(id))

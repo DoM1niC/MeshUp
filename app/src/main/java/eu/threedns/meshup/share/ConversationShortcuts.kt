@@ -44,13 +44,14 @@ object ShortcutPicks {
     /**
      * Darf dieser Chat als Shortcut, in Direct Share oder in Widgets erscheinen? Nie: Pseudonym-Chats
      * (anonyme Gruppen – sie dürfen nicht mit der echten Identität verknüpft sichtbar werden),
-     * blockierte Kontakte und Gruppen, die man verlassen hat.
+     * blockierte Kontakte und Gruppen, die man verlassen hat. Netz-Gruppen (Netz-Chat ohne Gegenüber) wie Gruppen.
      */
     fun eligible(row: ChatListRow, blocked: Set<String>): Boolean {
         val c = row.conversation
         return when {
             c.selfKey != null -> false
             c.type == ConversationType.GROUP -> c.active
+            c.type == ConversationType.NETWORK && c.peerKey == null -> c.active
             else -> c.peerKey != null && c.peerKey !in blocked
         }
     }

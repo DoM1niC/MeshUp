@@ -132,5 +132,10 @@ class WidgetLogicTest {
         assertEquals("~aaaaaaaa", WidgetTexts.title(noName, texts))
         val untitled = fx.group("g", 1, "x").let { it.copy(conversation = it.conversation.copy(title = null)) }
         assertEquals("Gruppe", WidgetTexts.title(untitled, texts))
+        // Netz-Chats: Name laut Bridge statt einer Kurzkennung der x:-ID.
+        assertEquals("Anna WA", WidgetTexts.title(fx.netDm("dm1", fx.ghost("1"), 1, "Anna WA"), texts))
+        assertEquals("Wandergruppe", WidgetTexts.title(fx.netGroup("g1", 1, "Wandergruppe"), texts))
+        val unnamed = fx.netGroup("g2", 1, "x").let { it.copy(conversation = it.conversation.copy(title = null)) }
+        assertEquals("Gruppe", WidgetTexts.title(unnamed, texts))
     }
 }

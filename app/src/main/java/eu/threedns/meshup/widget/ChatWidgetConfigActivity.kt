@@ -104,7 +104,8 @@ private fun ChatPicker(container: eu.threedns.meshup.AppContainer, onCancel: () 
     val blocked = contacts.filter { it.blocked }.mapTo(HashSet()) { it.key }
     val groupLabel = stringResource(R.string.chat_group)
     val targets = chats.filter { ShortcutPicks.eligible(it, blocked) }.map { row ->
-        val group = row.conversation.type == eu.threedns.meshup.data.db.ConversationType.GROUP
+        val group = row.conversation.type == eu.threedns.meshup.data.db.ConversationType.GROUP ||
+            (row.conversation.type == eu.threedns.meshup.data.db.ConversationType.NETWORK && row.conversation.peerKey == null)
         ChatTarget(row.conversation.id, row.title(), if (group) groupLabel else "", if (group) row.conversation.avatarPath else row.peerAvatar, group)
     }
     Scaffold(

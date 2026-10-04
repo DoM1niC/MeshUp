@@ -51,7 +51,9 @@ class WidgetSource(
         WidgetSnapshot(
             chats = rows.filter { ShortcutPicks.eligible(it, blocked) }.map { row ->
                 val c = row.conversation
-                val group = c.type == eu.threedns.meshup.data.db.ConversationType.GROUP
+                // Netz-Gruppen (Netz-Chat ohne Gegenüber) wie Gruppen.
+                val group = c.type == eu.threedns.meshup.data.db.ConversationType.GROUP ||
+                    (c.type == eu.threedns.meshup.data.db.ConversationType.NETWORK && c.peerKey == null)
                 WidgetChat(
                     id = c.id,
                     title = WidgetTexts.title(row, AppTexts),
