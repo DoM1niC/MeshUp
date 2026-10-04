@@ -8,6 +8,7 @@
  *   pair [--replace] [--ttl <min>]   Kopplungslink/QR ausgeben (über den laufenden Dienst, sonst direkt im Datenordner)
  *   status           Zustand als JSON
  *   unpair           Kopplung aufheben
+ *   notify <Text>    Nachricht an alle Geräte des Besitzers (weckt), etwa vor einer Wartung
  *
  * Schalter (oder Umgebung MESHUP_GATEWAY_<NAME>):
  *   --data <dir>            Zustandsverzeichnis (Standard ./data-gateway; systemd: /var/lib/meshup-gateway)
@@ -20,6 +21,8 @@
  *   --compat on|off         Kompatibilitätsmodus (Standard off; Übergang bis zur App mit Bridge-Unterstützung)
  *   --wake-hosts <h,…>      Weckrufe nur an diese Rechner (Standard: alle mit https)
  *   --wake-insecure         Weckrufe auch an http:// (nur Tests, lokaler ntfy)
+ *   --net-devices auto|all  Net*-Payloads nur an Geräte mit Hello.FEATURE_NETWORKS (Standard) bzw. an alle (Prüfung,
+ *                           dass ältere Apps sie still verwerfen)
  *   --control <pfad>        Steuer-Socket für pair/status (Standard <data>/control.sock; systemd: /run/meshup-gateway/control.sock)
  */
 const fs = require('node:fs');
@@ -71,6 +74,7 @@ function options(args) {
     name: opt(args, 'name', 'MeshUp-Bridge'),
     compat: on(opt(args, 'compat', 'off')),
     wakeHosts: list(opt(args, 'wake-hosts', null)),
+    netDevices: opt(args, 'net-devices', 'auto') === 'all' ? 'all' : 'auto',
     wakeInsecure: !!opt(args, 'wake-insecure', false) && opt(args, 'wake-insecure', false) !== 'off',
     control: path.resolve(opt(args, 'control', path.join(dataDir, 'control.sock'))),
   };
@@ -104,6 +108,10 @@ function serveControl(gw, file) {
       try {
         if (req.cmd === 'pair') res = { ok: true, ...gw.startPairing({ ttlMs: req.ttlMs, replace: !!req.replace }) };
         else if (req.cmd === 'status') res = { ok: true, status: gw.status() };
+        else if (req.cmd === 'notify') {
+          if (!gw.owner.bound) throw new Error('Noch kein Besitzer');
+          res = { ok: true, envelopes: gw.sendText(String(req.text || '').slice(0, 4000), { wake: true }).length };
+        }
         else if (req.cmd === 'unpair') {
           for (const d of gw.owner.devices()) gw.queue.clear(d);
           gw.owner.unbind();
@@ -168,8 +176,8 @@ async function main(argv = process.argv.slice(2)) {
   const args = parse(argv);
   const cmd = args._[0] || 'run';
   const o = options(args);
-  if (cmd === 'pair' || cmd === 'status' || cmd === 'unpair') {
-    const req = { cmd, replace: !!args.replace, ttlMs: args.ttl ? Number(args.ttl) * 60000 : undefined };
+  if (cmd === 'pair' || cmd === 'status' || cmd === 'unpair' || cmd === 'notify') {
+    const req = { cmd, replace: !!args.replace, ttlMs: args.ttl ? Number(args.ttl) * 60000 : undefined, text: args._.slice(1).join(' ') };
     let res;
     try {
       res = await askControl(o.control, req);
@@ -177,7 +185,10 @@ async function main(argv = process.argv.slice(2)) {
       res = null;
     }
     if (!res && cmd === 'pair') {
-      // Kein Dienst erreichbar: direkt im Datenordner (der Dienst liest pairing.json bei der nächsten Kopplung neu).
+      // Kein Dienst erreichbar: direkt im Datenordner (der Dienst liest pairing.json bei der nächsten Kopplung neu) – aber
+      // nicht als root in den Ordner eines anderen (flüchtigen) Benutzers, der könnte die Dateien dann nicht mehr lesen.
+      const owner = fs.existsSync(o.dataDir) ? fs.statSync(o.dataDir).uid : null;
+      if (process.getuid?.() === 0 && owner !== null && owner !== 0) throw new Error(`Gateway-Dienst nicht erreichbar (${o.control}) – erst starten: systemctl start meshup-gateway`);
       const identity = loadIdentity(o.dataDir);
       const owners = path.join(o.dataDir, 'owners.json');
       const bound = fs.existsSync(owners) && JSON.parse(fs.readFileSync(owners, 'utf8')).account;
@@ -190,6 +201,7 @@ async function main(argv = process.argv.slice(2)) {
     if (!res.ok) throw new Error(res.error);
     if (cmd === 'pair') printPairing(res);
     else if (cmd === 'status') console.log(JSON.stringify(res.status, null, 2));
+    else if (cmd === 'notify') console.log(`An ${res.envelopes} Gerät(e) unterwegs.`);
     else console.log('Kopplung aufgehoben.');
     return;
   }

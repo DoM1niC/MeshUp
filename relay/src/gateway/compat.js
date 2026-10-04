@@ -487,7 +487,14 @@ class Compat {
     this.data.list = list.map((c) => c.chatId);
     this.save();
     if (!list.length) return f ? `Kein Chat mit „${filter}“.` : 'Noch keine Chats von der Bridge.';
-    return list.map((c, i) => `${i + 1}. ${this.title(c)}${c.kind === 'group' ? ' (Gruppe)' : ''} ${this.label(c.network)}`).join('\n') + '\n\n„@Nr Text“ schreibt an den Chat.';
+    return list.map((c, i) => `${i + 1}. ${this.title(c)}${this.detail(c)} ${this.label(c.network)}`).join('\n') + '\n\n„@Nr Text“ schreibt an den Chat.';
+  }
+
+  /** Zusatz in der Chatliste: Gruppe bzw. Telefonnummer des Gegenübers (gleiche Namen unterscheiden). */
+  detail(c) {
+    if (c.kind === 'group') return ' (Gruppe)';
+    const tel = (c.dmWith && this.gw.state.data.ghosts[c.dmWith]?.identifiers?.find((x) => x.startsWith('tel:'))) || null;
+    return tel ? ` (${tel.slice(4)})` : '';
   }
 
   // ---------------------------------------------------------------- Aufräumen

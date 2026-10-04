@@ -44,6 +44,7 @@ const LOGIN_TTL_MS = 10 * 60 * 1000;
 const DIRECT_PUSH_LIMIT = 500;
 const INVENTORY_LIMIT = 1000;
 const SWEEP_MS = 60000;
+const PRE_PAIRING_MS = 15 * 60 * 1000;
 /** So weit zurück gehen beim Verbindungsaufbau die eigenen Quittungen noch einmal raus. */
 const DONE_SYNC_MS = 24 * 3600 * 1000;
 /** Netz-Ereignisse in einem Umschlag: lieber teilen als zu groß werden (Envelope.MAX_SIZE 768 KiB). */
@@ -130,10 +131,20 @@ class Gateway {
       this.bridge.on('disconnected', () => this.onBridgeDisconnected());
       this.bridge.on('volatile', (msg) => this.onBridgeVolatile(msg));
     }
+    /** Vor der Kopplung empfangene Push-Adressen und Gerätelisten je Gerät (nur im Speicher, 15 min). */
+    this.prePairing = new Map();
     /** Umschlag-IDs, die gerade verarbeitet werden (doppelt ankommend). */
     this.processing = new Set();
     /** Laufende Übertragungen der Warteschlange je Verbindung. */
     this.flushing = new Map();
+  }
+
+  /**
+   * Bekommt das Gerät Net*-Payloads? Ja, wenn es Hello.FEATURE_NETWORKS nennt – oder mit --net-devices all (nur zum
+   * Prüfen, dass ältere Apps die Typen still verwerfen; sie bekommen dann keinen Text im Kompatibilitätsmodus).
+   */
+  speaksNet(device) {
+    return this.o.netDevices === 'all' || this.owner.speaksNet(device);
   }
 
   /** Eigenes Hello: ein Kontakt, der nichts für andere weiterreicht. */
@@ -197,7 +208,7 @@ class Gateway {
       `✓ Gekoppelt mit „${this.name}“. Diese Bridge nimmt ab jetzt nur noch von deinen Geräten Nachrichten an.` +
         (this.compat.enabled ? '\n\nKompatibilitätsmodus ist an: Netz-Nachrichten erscheinen hier als Text. /hilfe zeigt die Befehle.' : '\n\n/hilfe zeigt die Befehle.'),
     );
-    for (const d of this.owner.devices()) if (this.owner.speaksNet(d)) this.sendSnapshot(d);
+    for (const d of this.owner.devices()) if (this.speaksNet(d)) this.sendSnapshot(d);
     return { ok: true };
   }
 
@@ -213,7 +224,7 @@ class Gateway {
     const ids = [];
     for (const device of targets.keys) {
       if (only && !only.includes(device)) continue;
-      const p = this.owner.speaksNet(device) ? forNet : forCompat;
+      const p = this.speaksNet(device) ? forNet : forCompat;
       if (!p) continue;
       const inner = payload.encodePayload(p);
       const bytes = targets.single ? inner : payload.encodePayload({ $type: 'md', listVersion: targets.listVersion, inner, features: FEATURES });
@@ -329,7 +340,9 @@ class Gateway {
       this.waker.connected(device);
       // Hello nennt eine neuere Geräteliste: anfragen (DeviceLists.linkUp).
       if (this.owner.bound && (s.hello.devices || 0) > this.owner.listVersion) s.send(FrameType.DEVICES_REQUEST);
-      if (this.owner.speaksNet(device) && !this.owner.info(device)?.snapshotAt) this.sendSnapshot(device);
+      // Linkprofil anfragen: Es trägt die Push-Adresse dieses Geräts (die App schickt sie nur Kontakten).
+      s.send(FrameType.PROFILE_REQUEST);
+      if (this.speaksNet(device) && !this.owner.info(device)?.snapshotAt) this.sendSnapshot(device);
     }
     this.flushDevice(device);
     // Quittungen der letzten Zeit (MeshEngine.onLinkUp, Schritt 3): Ging eine verloren, weil die Verbindung gerade
@@ -520,6 +533,7 @@ class Gateway {
     let push = null;
     let list = null;
     if (p.$type === 'md' || p.$type === 'mdd') {
+      if (p.$type === 'mdd') this.log(`Absender-Hülle von Gerät ${sender.slice(0, 8)}${p.listBody ? ' mit Geräteliste' : ''}`);
       features = p.features | FEATURE_DEVICE_LISTS | (p.$type === 'mdd' ? FEATURE_MULTI_DEVICE : 0);
       if (p.$type === 'mdd') {
         push = p.push;
@@ -538,13 +552,29 @@ class Gateway {
     const pairingTry = p.$type === 'net-pair' ? p.secret : p.$type === 'msg' ? secretFromText(p.text) : null;
     if (!this.owner.bound || (pairingTry && this.pairing.replace && !this.owner.isOwnerDevice(sender))) {
       if (!pairingTry) {
+        // Vorstellung und Geräteliste kommen gleich nach dem Hinzufügen, also vor dem Code: für die Kopplung merken.
+        if (p.$type === 'profile' || p.$type === 'devices') {
+          const pre = this.prePairing.get(sender) || { at: this.now() };
+          if (p.$type === 'profile') pre.push = p.pushEndpoint;
+          else pre.list = { body: p.body, sig: p.sig };
+          this.prePairing.set(sender, pre);
+          if (this.prePairing.size > 100) this.prePairing.delete(this.prePairing.keys().next().value);
+        }
         this.log(`Inhalt (${p.$type}) von ${sender.slice(0, 8)} vor der Kopplung – verworfen`);
         return 'ack';
       }
       const account = this.accountFor(sender, list);
       if (!account) return 'ack';
       const helloFeatures = ctx.session?.key === sender ? ctx.session.hello.features : 0;
-      const r = await this.bindOwner(account, sender, pairingTry, p.$type === 'net-pair' ? 'NetPair' : 'Code als Text', { list, features, push, helloFeatures });
+      const pre = this.prePairing.get(sender);
+      const fresh = pre && this.now() - pre.at < PRE_PAIRING_MS ? pre : {};
+      const r = await this.bindOwner(account, sender, pairingTry, p.$type === 'net-pair' ? 'NetPair' : 'Code als Text', {
+        list: list || fresh.list,
+        features,
+        push: push || fresh.push,
+        helloFeatures,
+      });
+      if (r.ok) this.prePairing.delete(sender);
       if (!r.ok && p.$type === 'net-pair') {
         // Antwort nur an dieses Gerät, ohne es zu binden: ein Umschlag direkt, ohne Warteschlange des Besitzers.
         this.replyUnbound(sender, { $type: 'net-result', id: 'net-pair', ok: false, error: { code: 'not_allowed', message: r.reason, retryable: false } });
@@ -599,7 +629,7 @@ class Gateway {
       case 'net-pair':
         // Schon gekoppelt: bestätigen und den Schnappschuss schicken.
         this.deliver({ forNet: { $type: 'net-result', id: 'net-pair', ok: true, data: JSON.stringify({ key: this.myKey }) }, forCompat: null, only: [sender] });
-        if (this.owner.speaksNet(sender)) this.sendSnapshot(sender);
+        if (this.speaksNet(sender)) this.sendSnapshot(sender);
         return 'ack';
       case 'net-unpair':
         this.log(`Kopplung aufgehoben von Gerät ${sender.slice(0, 8)}`);
@@ -679,6 +709,7 @@ class Gateway {
 
   /** Sendung an die Bridge, dauerhaft bis zur Antwort; ist die Bridge weg, beim Wiederverbinden erneut (txn macht es idempotent). */
   queueSend(txn, chatId, content, { login, device, compat = false } = {}) {
+    this.log(`Sendung ${String(txn).slice(0, 8)} (${content.type}) von Gerät ${String(device).slice(0, 8)}${compat ? ', Kompatibilitätsmodus' : ''}`);
     this.state.data.outbox[txn] = { chatId, content, login, device, compat, at: this.now(), tries: 0 };
     this.state.save();
     this.trySend(txn);
@@ -846,7 +877,7 @@ class Gateway {
 
   onBridgeVolatile(msg) {
     const b = msg.b || {};
-    const connected = this.owner.devices().filter((d) => this.peers.hasSession(d) && this.owner.speaksNet(d));
+    const connected = this.owner.devices().filter((d) => this.peers.hasSession(d) && this.speaksNet(d));
     if (msg.t === 'net.login') {
       if (connected.length) this.deliver({ forNet: translate.netLoginStep(b), forCompat: null, only: connected, ttl: LOGIN_TTL_MS, kind: 'login' });
       this.compat.onLoginStep(b);
@@ -882,7 +913,7 @@ class Gateway {
       devices: this.owner.devices().map((d) => ({
         key: d,
         connected: this.peers.hasSession(d),
-        net: this.owner.speaksNet(d),
+        net: this.speaksNet(d),
         push: !!this.owner.info(d)?.push,
         queued: this.queue.count(d),
         lastSeen: this.owner.info(d)?.lastSeen || 0,

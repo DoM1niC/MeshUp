@@ -83,8 +83,8 @@ class EnvelopeQueue {
         const file = path.join(folder, name);
         try {
           const raw = fs.readFileSync(file);
-          // Das Gerät steht im Kopf; die AAD braucht es schon zum Öffnen – deshalb im Dateikopf nicht nötig: Ordner = Präfix.
-          const device = this.deviceForFolder(sub.name, raw, id);
+          // Zum Öffnen braucht es das volle Gerät (zusätzliche Daten); der Ordner nennt nur 16 Hex, devices.json den Rest.
+          const device = this.deviceForFolder(sub.name);
           if (!device) throw new Error('Gerät unbekannt');
           const { header, envelope } = this.open(device, id, raw);
           if (header.expiresAt <= now) {

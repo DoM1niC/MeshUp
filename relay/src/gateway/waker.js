@@ -56,7 +56,7 @@ class Waker {
       this.counts.skipped++;
       return false;
     }
-    const s = this.state.get(device) || { at: 0, timer: null };
+    const s = this.state.get(device) || { at: -Infinity, timer: null };
     this.state.set(device, s);
     const wait = s.at + this.interval - this.now();
     if (wait > 0) {
@@ -89,7 +89,10 @@ class Waker {
         this.onGone(device);
         return;
       }
-      if (res.status >= 200 && res.status < 300) this.counts.sent++;
+      if (res.status >= 200 && res.status < 300) {
+        this.counts.sent++;
+        this.log(`Weckruf an ${device.slice(0, 8)} (${new URL(url).host}): ${res.status}`);
+      }
       else {
         this.counts.failed++;
         this.log(`Weckruf an ${device.slice(0, 8)}: ${res.status}`);
