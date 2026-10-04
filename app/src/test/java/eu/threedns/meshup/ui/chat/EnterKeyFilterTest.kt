@@ -101,4 +101,30 @@ class EnterKeyFilterTest {
         assertEquals(Result.PASS, f.onKey(enter = true, type = Type.DOWN, repeat = true, enterToSend = false, hasText = true))
         assertEquals(Result.PASS, f.onKey(enter = true, type = Type.UP, enterToSend = false, hasText = true))
     }
+
+    @Test
+    fun chatNeedsTextCaptionsDoNot() {
+        // Chat, Status-Antwort, Antwort in der Bildansicht: nur mit Text.
+        assertEquals(false, EnterKeyFilter.canSend(""))
+        assertEquals(false, EnterKeyFilter.canSend(" \n "))
+        assertEquals(true, EnterKeyFilter.canSend("Hallo"))
+        // Bildunterschrift im Sendedialog: gesendet wird das Foto bzw. die Datei, der Text kommt nur dazu.
+        assertEquals(true, EnterKeyFilter.canSend("", needsText = false))
+        assertEquals(true, EnterKeyFilter.canSend("Urlaub ☀️", needsText = false))
+    }
+
+    @Test
+    fun enterInAnEmptyCaptionSends() {
+        val f = EnterKeyFilter()
+        val empty = EnterKeyFilter.canSend("", needsText = false)
+        assertEquals(Result.SEND, f.onKey(enter = true, type = Type.DOWN, enterToSend = true, hasText = empty))
+        assertEquals(Result.SWALLOW, f.onKey(enter = true, type = Type.UP, enterToSend = true, hasText = empty))
+        // „Enter zum Senden“ aus: Enter bricht in der Bildunterschrift um, Strg+Enter sendet trotzdem.
+        assertEquals(Result.PASS, f.onKey(enter = true, type = Type.DOWN, enterToSend = false, hasText = empty))
+        assertEquals(Result.PASS, f.onKey(enter = true, type = Type.UP, enterToSend = false, hasText = empty))
+        assertEquals(Result.SEND, f.onKey(enter = true, type = Type.DOWN, ctrl = true, enterToSend = false, hasText = empty))
+        assertEquals(Result.SWALLOW, f.onKey(enter = true, type = Type.UP, enterToSend = false, hasText = empty))
+        // Umschalt+Enter: Zeilenumbruch in der Bildunterschrift.
+        assertEquals(Result.NEW_LINE, f.onKey(enter = true, type = Type.DOWN, shift = true, enterToSend = true, hasText = empty))
+    }
 }

@@ -17,8 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -51,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import eu.threedns.meshup.ui.components.rememberEmoticonTyping
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.flow.flowOf
@@ -132,26 +135,34 @@ fun MediaTopBar(
 /**
  * Unten im Betrachter: Reaktionen der Nachricht, darunter „Antworten“ mit ❤️ 😂 und „+“.
  * [onReplied] wird nach dem Senden aufgerufen (der Betrachter geht dann zurück in den Chat).
+ *
+ * Emoticons werden wie im Chat zu Emojis. Die Senden-Taste der Bildschirmtastatur sendet wie bisher immer; Enter einer
+ * Hardware-Tastatur folgt wie im Chat der Einstellung „Enter zum Senden“ (an: Enter sendet, Umschalt+Enter bricht um;
+ * aus: Enter bricht um; Strg+Enter sendet immer – [rememberEnterKeyHandler]).
  */
 @Composable
 fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifier = Modifier) {
-    val repo = LocalContainer.current.repository
+    val container = LocalContainer.current
+    val repo = container.repository
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
+    val typing = rememberEmoticonTyping(settings.emoticons)
+    val text = typing.state.text
     var picker by remember { mutableStateOf(false) }
     val m = viewer.message
     fun react(emoji: String) {
         scope.launch { repo.react(m.id, if (viewer.mine == emoji) null else emoji) }
     }
     fun send() {
-        val t = text.trim()
-        if (t.isEmpty()) return
-        text = ""
+        if (typing.state.text.isBlank()) return
+        val t = typing.finish().trim()
+        typing.set("")
         scope.launch {
             repo.sendText(m.conversationId, t, replyTo = m.id)
             onReplied()
         }
     }
+    val enterKeys = rememberEnterKeyHandler(typing, settings.enterToSend) { send() }
     Column(
         modifier
             .fillMaxWidth()
@@ -189,14 +200,16 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
             Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
                 if (text.isEmpty()) Text(stringResource(R.string.chat_reply), color = Color(0xFF8696A0), fontSize = 16.sp)
                 BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
+                    state = typing.state,
+                    inputTransformation = typing.inputTransformation,
                     textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                     cursorBrush = SolidColor(MeshTheme.accent.a300),
-                    maxLines = 4,
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { send() }),
-                    modifier = Modifier.fillMaxWidth(),
+                    onKeyboardAction = KeyboardActionHandler { send() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent(enterKeys),
                 )
             }
             if (text.isBlank()) {

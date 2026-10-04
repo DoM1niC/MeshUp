@@ -25,7 +25,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +44,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.threedns.meshup.R
 import eu.threedns.meshup.share.SharedItem
+import eu.threedns.meshup.ui.components.EmoticonTyping
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.ObserveUserText
+import eu.threedns.meshup.ui.nav.LocalContainer
 
 /** An MeshUp geteilte Dateien für einen Chat, mit vorbelegter Bildunterschrift. */
 data class SharedFiles(val items: List<SharedItem>, val caption: String)
@@ -52,10 +63,26 @@ fun fileIcon(mime: String): ImageVector = when {
 /**
  * Bestätigung vor dem Senden geteilter Dateien (Dokumente, Audio …): Namen und Größen, dazu eine
  * Bildunterschrift für die erste Datei. Was der Nutzer dort tippt, meldet [onCaptionChange] – der Aufrufer rettet es über
- * einen Neustart des Prozesses ([SendDialogs]).
+ * einen Neustart des Prozesses ([SendDialogs]). Emoticons werden wie im Chat zu Emojis; mit [enterToSend] („Enter zum
+ * Senden“) sendet Enter wie „Senden“ (Bildschirmtastatur und Hardware-Tastatur, auch ohne Bildunterschrift).
  */
 @Composable
-fun SharedFilesDialog(files: List<SharedItem>, caption: String, onCaptionChange: (String) -> Unit, onDismiss: () -> Unit, onSend: (String) -> Unit) {
+fun SharedFilesDialog(
+    files: List<SharedItem>,
+    caption: String,
+    onCaptionChange: (String) -> Unit,
+    enterToSend: Boolean,
+    onDismiss: () -> Unit,
+    onSend: (String) -> Unit,
+) {
+    val emoticons = LocalContainer.current.settings.settings.collectAsState().value.emoticons
+    // Nicht rememberSaveable: Die Bildunterschrift rettet der Aufrufer (caption) – ein gespeichertes Feld käme sonst nach
+    // einem Neustart womöglich im nächsten, ganz anderen Dialog wieder.
+    val typing = remember { EmoticonTyping(caption) }
+    typing.enabled = emoticons
+    ObserveUserText(typing) { onCaptionChange(it) }
+    fun send() = onSend(typing.finish())
+    val enterKeys = rememberEnterKeyHandler(typing, enterToSend, needsText = false) { send() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(pluralStringResource(R.plurals.share_files_title, files.size, files.size)) },
@@ -86,17 +113,24 @@ fun SharedFilesDialog(files: List<SharedItem>, caption: String, onCaptionChange:
                 }
                 Spacer(Modifier.height(2.dp))
                 OutlinedTextField(
-                    value = caption,
-                    onValueChange = onCaptionChange,
+                    state = typing.state,
+                    inputTransformation = typing.inputTransformation,
                     placeholder = { Text(stringResource(R.string.chat_caption_hint)) },
-                    maxLines = 3,
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
+                    ),
+                    onKeyboardAction = if (enterToSend) KeyboardActionHandler { send() } else null,
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent(enterKeys),
                 )
             }
         },
         confirmButton = {
-            Button(onClick = { onSend(caption) }, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
+            Button(onClick = { send() }, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
                 Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(ButtonDefaults.IconSize))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.chat_send))

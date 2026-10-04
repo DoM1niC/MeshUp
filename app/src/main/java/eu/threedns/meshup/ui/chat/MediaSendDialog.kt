@@ -32,7 +32,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
@@ -98,8 +103,10 @@ import eu.threedns.meshup.R
  * Ein einzelnes Foto oder Video lässt sich über die Eins als „Einmal ansehen“ senden ([onSend] mit
  * viewOnce = true) – dann ohne Bildunterschrift, Fotos nie im Original.
  *
- * Gewählte Stufe und „Einmal ansehen“ meldet der Dialog über [onQualityChange] und [onViewOnceChange], damit der
- * Aufrufer sie über einen Neustart des Prozesses retten kann ([initialQuality], [initialViewOnce]).
+ * Mit „Enter zum Senden“ sendet Enter in der Bildunterschrift wie die Senden-Taste – auf der Bildschirmtastatur und auf
+ * einer Hardware-Tastatur (Umschalt+Enter bricht um, Strg+Enter sendet immer; [rememberEnterKeyHandler]), auch ohne
+ * Bildunterschrift. Gewählte Stufe und „Einmal ansehen“ meldet der Dialog über [onQualityChange] und [onViewOnceChange],
+ * damit der Aufrufer sie über einen Neustart des Prozesses retten kann ([initialQuality], [initialViewOnce]).
  */
 @Composable
 fun MediaSendDialog(
@@ -139,7 +146,8 @@ fun MediaSendDialog(
     // Ein Feld je Foto/Video, vorbelegt mit dessen Bildunterschrift (geteilter Text bleibt, wie er ist). Was der Nutzer
     // tippt, geht wie bisher über onItemsChange an den Aufrufer – nicht das Ersetzen beim Senden: Das käme erst nach
     // onSend an und öffnete den Dialog wieder.
-    val emoticons = LocalContainer.current.settings.settings.collectAsState().value.emoticons
+    val settings = LocalContainer.current.settings.settings.collectAsState().value
+    val emoticons = settings.emoticons
     val captions = remember { HashMap<Uri, EmoticonTyping>() }
     fun captionOf(item: PendingMedia) = captions.getOrPut(item.uri) { EmoticonTyping(item.caption.orEmpty()) }.also { it.enabled = emoticons }
     val caption = captionOf(current)
@@ -154,6 +162,18 @@ fun MediaSendDialog(
             }
         }
     }
+
+    fun send() {
+        // Getippte Emoticons, die noch dastehen (etwa am Ende), wie beim Senden im Chat ersetzen.
+        val clean = items.map { item ->
+            val text = captions[item.uri]?.finish() ?: item.caption
+            item.copy(caption = text?.ifBlank { null }?.takeIf { !viewOnce })
+        }
+        onSend(clean, quality, viewOnce)
+    }
+    // Hardware-Tastatur in der Bildunterschrift: Enter sendet (Einstellung „Enter zum Senden“) – wie die Senden-Taste auch
+    // ohne Bildunterschrift; Umschalt+Enter bricht um, Strg+Enter sendet immer.
+    val enterKeys = rememberEnterKeyHandler(caption, settings.enterToSend, needsText = false) { send() }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Eigenes Fenster: eigener Tastatur-Abstand, der ebenso hängen bleiben könnte.
@@ -265,7 +285,15 @@ fun MediaSendDialog(
                                         textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                                         cursorBrush = SolidColor(MeshTheme.accent.a300),
                                         lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        // Senden-Taste der Bildschirmtastatur wie im Chat (Einstellung „Enter zum Senden“); sonst Zeilenumbruch.
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = KeyboardCapitalization.Sentences,
+                                            imeAction = if (settings.enterToSend) ImeAction.Send else ImeAction.Default,
+                                        ),
+                                        onKeyboardAction = if (settings.enterToSend) KeyboardActionHandler { send() } else null,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onPreviewKeyEvent(enterKeys),
                                     )
                                 }
                             }
@@ -298,14 +326,7 @@ fun MediaSendDialog(
                                 .size(52.dp)
                                 .clip(CircleShape)
                                 .background(MeshTheme.accent.a500)
-                                .clickable {
-                                    // Getippte Emoticons, die noch dastehen (etwa am Ende), wie beim Senden im Chat ersetzen.
-                                    val clean = items.map { item ->
-                                        val text = captions[item.uri]?.finish() ?: item.caption
-                                        item.copy(caption = text?.ifBlank { null }?.takeIf { !viewOnce })
-                                    }
-                                    onSend(clean, quality, viewOnce)
-                                },
+                                .clickable { send() },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Color.White) }
                         if (items.size > 1) {

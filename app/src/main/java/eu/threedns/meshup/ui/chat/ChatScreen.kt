@@ -1642,6 +1642,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             caption = shared.caption,
             // Die Bildunterschrift liegt in sendDialogs und übersteht so auch einen Neustart des Prozesses.
             onCaptionChange = { caption -> sharedFiles = sharedFiles?.copy(caption = caption) },
+            enterToSend = settings.enterToSend,
             onDismiss = {
                 sharedFiles = null
                 shareFiles?.let { container.shareInbox.release(it) }
@@ -2227,6 +2228,9 @@ private fun ChatSearchBar(
                 singleLine = true,
                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                // Enter bzw. die Lupe der Bildschirmtastatur schließt die Tastatur; weiter geht es mit den Pfeilen.
+                keyboardOptions = SearchKeyboardOptions,
+                keyboardActions = rememberSearchKeyboardActions(),
                 decorationBox = { inner ->
                     if (query.isEmpty()) Text(stringResource(R.string.chat_search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                     inner()

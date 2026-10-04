@@ -304,6 +304,9 @@ private fun SearchPill(query: String, onChange: (String) -> Unit) {
                 singleLine = true,
                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                // Enter bzw. die Lupe der Bildschirmtastatur schließt die Tastatur.
+                keyboardOptions = eu.threedns.meshup.ui.chat.SearchKeyboardOptions,
+                keyboardActions = eu.threedns.meshup.ui.chat.rememberSearchKeyboardActions(),
                 modifier = Modifier.fillMaxWidth(),
             )
         }

@@ -1,5 +1,7 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -13,7 +15,9 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
 import eu.threedns.meshup.ui.components.EmoticonTyping
 
 /** Was die Enter-Taste einer Hardware-Tastatur im Eingabefeld tut. */
@@ -108,6 +112,12 @@ class EnterKeyFilter {
     }
 
     companion object {
+        /**
+         * Darf Enter mit diesem Feldinhalt senden ([onKey] `hasText`)? Im Chat nur mit Text; in Bildunterschriften
+         * ([needsText] = false) auch leer – gesendet wird das Foto bzw. die Datei.
+         */
+        fun canSend(text: CharSequence, needsText: Boolean = true): Boolean = !needsText || text.isNotBlank()
+
         /** Was ein Enter-KeyDown mit diesen Umschalttasten tut. */
         fun action(enterToSend: Boolean, shift: Boolean, ctrl: Boolean, alt: Boolean = false, meta: Boolean = false): EnterAction = when {
             alt || meta -> EnterAction.DEFAULT
@@ -124,14 +134,19 @@ class EnterKeyFilter {
  * Enter einer Hardware-Tastatur für ein Eingabefeld mit [EmoticonTyping], als `Modifier.onPreviewKeyEvent(…)` – so sieht
  * die App die Taste vor dem Textfeld und verhindert den Zeilenumbruch. [enterToSend]: Einstellung „Enter sendet“;
  * [onSend]: senden bzw. beim Bearbeiten speichern – nur mit Text im Feld (die Emoticon-Ersetzung macht [onSend] selbst,
- * wie bei der Senden-Taste).
+ * wie bei der Senden-Taste). [needsText] = false: Enter sendet auch bei leerem Feld – für Bildunterschriften im
+ * Sendedialog, wo das Foto bzw. die Datei gesendet wird und der Text nur dazukommt.
+ *
+ * Im Einsatz: Eingabefeld des Chats (auch beim Bearbeiten), Antwort auf einen Status, Antwortfeld der Bildansicht,
+ * Bildunterschrift im Sendedialog für Fotos/Videos und für geteilte Dateien.
  */
 @Composable
-fun rememberEnterKeyHandler(input: EmoticonTyping, enterToSend: Boolean, onSend: () -> Unit): (KeyEvent) -> Boolean {
+fun rememberEnterKeyHandler(input: EmoticonTyping, enterToSend: Boolean, needsText: Boolean = true, onSend: () -> Unit): (KeyEvent) -> Boolean {
     val filter = remember { EnterKeyFilter() }
     val currentEnterToSend by rememberUpdatedState(enterToSend)
     val currentOnSend by rememberUpdatedState(onSend)
     val currentInput by rememberUpdatedState(input)
+    val currentNeedsText by rememberUpdatedState(needsText)
     return remember(filter) {
         { event: KeyEvent ->
             val result = filter.onKey(
@@ -147,7 +162,7 @@ fun rememberEnterKeyHandler(input: EmoticonTyping, enterToSend: Boolean, onSend:
                 alt = event.isAltPressed,
                 meta = event.isMetaPressed,
                 enterToSend = currentEnterToSend,
-                hasText = currentInput.state.text.isNotBlank(),
+                hasText = EnterKeyFilter.canSend(currentInput.state.text, currentNeedsText),
             )
             when (result) {
                 EnterKeyFilter.Result.PASS -> false
@@ -170,4 +185,19 @@ fun EmoticonTyping.insertNewLine() = edit {
     val start = selection.min
     replace(start, selection.max, "\n")
     selection = TextRange(start + 1)
+}
+
+/**
+ * Für einzeilige Suchfelder (Chatliste, „Senden an …“/„Weiterleiten an …“, Suche im Chat): Die Taste der Bildschirmtastatur
+ * zeigt die Lupe, Enter bzw. die Lupe schließt die Tastatur – die Treffer stehen beim Tippen schon da, zu senden gibt es
+ * nichts. Auf einer Hardware-Tastatur löst Enter im einzeiligen Feld dieselbe Aktion aus; eine Bildschirmtastatur ist dann
+ * nicht offen, und es passiert nichts weiter (vorher auch nicht).
+ */
+val SearchKeyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
+
+/** Aktion zu [SearchKeyboardOptions]: Tastatur schließen. */
+@Composable
+fun rememberSearchKeyboardActions(): KeyboardActions {
+    val keyboard = LocalSoftwareKeyboardController.current
+    return remember(keyboard) { KeyboardActions(onSearch = { keyboard?.hide() }) }
 }

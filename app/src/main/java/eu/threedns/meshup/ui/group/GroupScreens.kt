@@ -36,7 +36,11 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -109,6 +113,16 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
     val scope = rememberCoroutineScope()
     val colors = MeshTheme.chat
     val candidates = contacts.filter { it.key !in existingKeys && !it.blocked }
+    // Haken bzw. Enter im Namensfeld: Gruppe anlegen – nur einmal, auch wenn Enter gehalten oder doppelt gedrückt wird.
+    var creating by remember { mutableStateOf(false) }
+    fun create() {
+        if (creating || name.isBlank()) return
+        creating = true
+        scope.launch {
+            val id = container.repository.createGroup(name, selected)
+            nav.openChat(id)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -151,10 +165,7 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                                 nav.back()
                             }
                             !naming -> naming = true
-                            else -> scope.launch {
-                                val id = container.repository.createGroup(name, selected)
-                                nav.openChat(id)
-                            }
+                            else -> create()
                         }
                     },
                     containerColor = colors.fab,
@@ -175,6 +186,9 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                     onValueChange = { name = it.take(64) },
                     label = { Text(stringResource(R.string.group_name)) },
                     singleLine = true,
+                    // Enter (Hardware-Tastatur) bzw. der Haken der Bildschirmtastatur legt die Gruppe an wie der Haken unten.
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { create() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(24.dp))
@@ -616,15 +630,26 @@ fun GroupInfoScreen(groupId: String) {
     }
     if (rename) {
         var value by remember { mutableStateOf(conversation?.title ?: "") }
+        fun save() {
+            if (!rename) return
+            scope.launch { repo.renameGroup(groupId, value) }
+            rename = false
+        }
         AlertDialog(
             onDismissRequest = { rename = false },
             title = { Text(stringResource(R.string.group_name)) },
-            text = { OutlinedTextField(value = value, onValueChange = { value = it.take(64) }, singleLine = true) },
+            text = {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it.take(64) },
+                    singleLine = true,
+                    // Enter bzw. der Haken der Bildschirmtastatur speichert wie „Speichern“.
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
+                )
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    scope.launch { repo.renameGroup(groupId, value) }
-                    rename = false
-                }) { Text(stringResource(R.string.group_save)) }
+                TextButton(onClick = { save() }) { Text(stringResource(R.string.group_save)) }
             },
             dismissButton = { TextButton(onClick = { rename = false }) { Text(stringResource(R.string.group_cancel)) } },
         )

@@ -80,6 +80,9 @@ fun ChatPickerTopBar(
                     singleLine = true,
                     textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    // Enter bzw. die Lupe der Bildschirmtastatur schließt die Tastatur – gesendet wird unten.
+                    keyboardOptions = SearchKeyboardOptions,
+                    keyboardActions = rememberSearchKeyboardActions(),
                     decorationBox = { inner ->
                         if (query.isEmpty()) Text(stringResource(R.string.chat_search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
                         inner()
