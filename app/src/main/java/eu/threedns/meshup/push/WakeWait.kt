@@ -19,6 +19,10 @@ import eu.threedns.meshup.data.db.PendingDevice
  *   meist gar nicht (Handy aus, kein Netz) – dann wartet die Nachricht, und geweckt wird erneut mit wachsenden Abständen,
  *   solange die App ohnehin wach ist. Ein zweiter Weckruf an dasselbe Gerät kommt frühestens nach zwei Minuten
  *   (PushManager.BACKOFF_MS) – ein einzelner Weckruf hält die App also nie länger als [STAY_MS].
+ * - Die Abstände zwischen wiederholten Weckrufen an ein Gerät fangen erst wieder kurz an, wenn Neues für es wartet
+ *   ([freshContent]) bzw. es alles abgeholt hat – nicht schon, weil es sich verbunden hat. Sonst weckte die App ein Gerät,
+ *   das sich zwar verbindet, aber nicht abholt (der Umschlag scheitert dort, der Tunnel bricht ab), nach jedem Einschlafen
+ *   sofort wieder: etwa jede Minute, bis der Umschlag nach 14 Tagen abläuft.
  */
 object WakeWait {
     /** So lange bleibt die App nach einem Weckruf wach, damit der Geweckte abholen kann. */
@@ -31,6 +35,9 @@ object WakeWait {
     /** Bis wann die App auf geweckte Kontakte wartet (ms seit 1970), null = gar nicht (niemand schläft, nie geweckt). */
     fun until(sleepers: Set<String>, lastWakeSentAt: Long): Long? =
         if (sleepers.isEmpty() || lastWakeSentAt <= 0) null else lastWakeSentAt + STAY_MS
+
+    /** Wartet für ein Gerät Neues seit dem letzten Blick ([before] = damals neuester Inhalt, null = noch nie gesehen)? */
+    fun freshContent(before: Long?, latest: Long): Boolean = before == null || latest > before
 
     /** Wartet die App gerade auf einen geweckten Kontakt? */
     fun waiting(sleepers: Set<String>, lastWakeSentAt: Long, now: Long): Boolean = until(sleepers, lastWakeSentAt)?.let { now < it } == true

@@ -100,6 +100,9 @@ class PushManager(
         .map { list -> eu.threedns.meshup.devices.DeviceRouting.wakeTargets(list) }
         .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
+    /** Neuester wartender Inhalt je Gerät beim letzten Blick ([WakeWait.freshContent]). */
+    private val lastContent = ConcurrentHashMap<String, Long>()
+
     /**
      * Geräte mit wartenden Nachrichten, die gerade nicht verbunden, aber per Push weckbar sind – je Gerät: Ein Konto mit
      * mehreren Geräten wird auf jedem geweckt, für das etwas wartet. Nur für Inhalte, nicht für bloße Bestätigungen ([WakeWait]).
@@ -110,7 +113,14 @@ class PushManager(
         endpoints,
     ) { pending, peers, eps ->
         val linked = peers.mapTo(HashSet()) { it.key }
-        peers.forEach { forgetWakes(it.key) }
+        // Abstände neu, wenn Neues wartet oder alles abgeholt ist – nicht schon beim Verbinden (WakeWait.freshContent).
+        val content = pending.filter { !it.receiptOnly }
+        content.forEach { if (WakeWait.freshContent(lastContent.put(it.device, it.latest), it.latest)) forgetWakes(it.device) }
+        val waiting = content.mapTo(HashSet()) { it.device }
+        lastContent.keys.filter { it !in waiting }.forEach {
+            lastContent.remove(it)
+            forgetWakes(it)
+        }
         WakeWait.sleepers(pending, linked, eps.keys)
     }.stateIn(scope, SharingStarted.Eagerly, emptySet())
 
@@ -370,12 +380,17 @@ class PushManager(
         return post(key, url)
     }
 
-    /** Wartende Nachricht: wecken, danach mit wachsenden Abständen erneut, bis er sich meldet. */
+    /**
+     * Wartende Nachricht: wecken, danach mit wachsenden Abständen erneut, bis er abgeholt hat. Neues fängt die Abstände
+     * wieder kurz an – aber höchstens ein Weckruf alle [MIN_REWAKE_MS] (mehrere Nachrichten hintereinander: einer; die
+     * Prüfung alle [RETRY_CHECK_MS] holt ihn nach).
+     */
     private fun maybeWake(key: String) {
         val url = endpoints.value[key] ?: return
         val now = System.currentTimeMillis()
         val count = wakeCount[key] ?: 0
-        if (count > 0 && now - (lastWake[key] ?: 0) < BACKOFF_MS[minOf(count - 1, BACKOFF_MS.lastIndex)]) return
+        val gap = if (count == 0) MIN_REWAKE_MS else BACKOFF_MS[minOf(count - 1, BACKOFF_MS.lastIndex)]
+        if (now - (lastWake[key] ?: 0) < gap) return
         lastWake[key] = now
         wakeCount[key] = count + 1
         scope.launch { post(key, url) }
@@ -436,6 +451,9 @@ class PushManager(
         private const val TIMEOUT_MS = 10_000
         private const val MIN_WAKE_GAP_MS = 5_000L
         private const val RETRY_CHECK_MS = 30_000L
+
+        /** Höchstens so oft ein Weckruf an dasselbe Gerät, auch wenn Neues die Abstände wieder kurz anfangen lässt. */
+        private const val MIN_REWAKE_MS = 30_000L
         /** Abstände zwischen wiederholten Weckrufen an denselben Kontakt. */
         private val BACKOFF_MS = longArrayOf(2 * 60_000L, 5 * 60_000L, 15 * 60_000L, 30 * 60_000L, 60 * 60_000L)
 

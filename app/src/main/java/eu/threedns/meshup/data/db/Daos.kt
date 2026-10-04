@@ -1180,10 +1180,12 @@ interface EnvelopeDao {
      * per Push, und es wird kein Tunnel über einen Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
      * Angabe das Konto selbst (D0 = A, ältere Umschläge). [PendingDevice.receiptOnly]: nur noch Bestätigungen
      * ([eu.threedns.meshup.data.Outbox.RECEIPT_TAG]) – dafür wird ein Tunnel angefragt, geweckt wird niemand (push.WakeWait).
+     * [PendingDevice.latest]: wann der neueste Inhalt (keine Bestätigung) abgelegt wurde – Neues weckt gleich wieder.
      */
     @Query(
         "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
-            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' THEN 1 ELSE 0 END) AS receiptOnly " +
+            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' THEN 1 ELSE 0 END) AS receiptOnly, " +
+            "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' THEN 0 ELSE storedAt END) AS latest " +
             "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
             "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') GROUP BY COALESCE(deviceKey, recipientKey)",
     )
@@ -1231,8 +1233,11 @@ interface EnvelopeDao {
     fun observeOwnOtherCount(): Flow<Int>
 }
 
-/** Ein Gerät, für das eigene Umschläge warten; [receiptOnly] = nur noch Bestätigungen (Lesebestätigung, Zustellweg …). */
-data class PendingDevice(val device: String, val receiptOnly: Boolean)
+/**
+ * Ein Gerät, für das eigene Umschläge warten; [receiptOnly] = nur noch Bestätigungen (Lesebestätigung, Zustellweg …),
+ * [latest] = wann der neueste Inhalt für es abgelegt wurde (ms seit 1970, 0 ohne Inhalt).
+ */
+data class PendingDevice(val device: String, val receiptOnly: Boolean, val latest: Long = 0)
 
 /** Eine eigene Nachricht, die [recipientKey] noch nicht erreicht hat: ältester Umschlag, frühester Ablauf, schon übergeben? */
 data class PendingEnvelopeRow(

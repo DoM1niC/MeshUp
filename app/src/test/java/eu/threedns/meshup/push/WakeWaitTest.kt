@@ -50,6 +50,13 @@ class WakeWaitTest {
     }
 
     @Test
+    fun theBackoffStartsOverOnlyForNewContentNotForAMereConnection() {
+        assertTrue("noch nie gesehen", WakeWait.freshContent(null, 100))
+        assertTrue("Neues abgelegt", WakeWait.freshContent(100, 200))
+        assertFalse("verbunden, aber nichts abgeholt und nichts Neues: Abstände wachsen weiter", WakeWait.freshContent(200, 200))
+    }
+
+    @Test
     fun neverWokenMeansNoWaiting() {
         assertFalse(WakeWait.waiting(setOf(anna), lastWakeSentAt = 0, now = now))
         assertFalse(WakeWait.waiting(emptySet(), lastWakeSentAt = now, now = now))
