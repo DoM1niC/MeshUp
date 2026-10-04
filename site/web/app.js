@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+7fcf3079 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+42d74c86 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10409,7 +10409,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+7fcf3079" : "dev";
+  var VERSION = true ? "0.1.0+42d74c86" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -18810,10 +18810,7 @@ function shortIdText(id) {
 // ------------------------------------------------------------------ Menü im Chatkopf
 
 function openChatMenu(anchor) {
-  // Erneuter Klick auf ⋮ schließt das offene Menü wieder (Umschalter wie bei WhatsApp am Computer).
-  const open = document.querySelector('.menu.chat-menu');
-  closeFloating();
-  if (open) return;
+  if (toggledShut('.menu.chat-menu')) return;
   const c = currentChat();
   if (!c) return;
   const item = (label, fn, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); fn(); } }, label);
@@ -24213,6 +24210,16 @@ function closeFloating() {
   document.querySelectorAll('.msg.menu-open').forEach((el) => el.classList.remove('menu-open'));
 }
 
+/**
+ * Umschalter wie bei WhatsApp am Computer: Ist das Menü (selector) schon offen, schließt der erneute Klick auf seinen
+ * Knopf es nur – true heißt „nicht neu öffnen“. Alles andere Schwebende schließt in jedem Fall.
+ */
+function toggledShut(selector) {
+  const open = document.querySelector(selector);
+  closeFloating();
+  return !!open;
+}
+
 /** el fest neben anchor (Element oder schon gemessenes Rechteck, etwa von einem inzwischen geschlossenen Menü). */
 function placeNear(el, anchor, above = true) {
   document.body.append(el);
@@ -24528,12 +24535,12 @@ function refreshRelinkDialog() {
 }
 
 function openMainMenu(anchor) {
-  closeFloating();
+  if (toggledShut('.menu.main-menu')) return;
   const st = S.app;
   const phone = st.phone;
   const menu = h(
     'div',
-    { class: 'menu' },
+    { class: 'menu main-menu' },
     h(
       'div',
       { class: 'menu-info' },
@@ -25999,7 +26006,7 @@ function composerChanged() {
 }
 
 function openAttachMenu(anchor) {
-  closeFloating();
+  if (toggledShut('.menu.attach-menu')) return;
   const item = (name, label, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
   const lockedItem = (name, label, feature, fn) =>
     h('button', { disabled: !canUse(feature), title: canUse(feature) ? null : lockTitle(feature, label), onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
