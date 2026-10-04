@@ -1,7 +1,8 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
-   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest */
+   renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
+   MeshStoryMedia */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -1018,7 +1019,10 @@ function fitTextStory(el, textScale) {
   fits(low);
 }
 
-/** Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. */
+/**
+ * Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. Bei Video-Status das
+ * Lautsprecher-Symbol (Klick bzw. Taste M, gemerkt – storymedia.js), bei jedem Status „Speichern“.
+ */
 function openStoryViewer(authorKey, storyId = null) {
   closeFloating();
   // Status mit Ton: ein Video im Chat hält an (video.js).
@@ -1044,6 +1048,11 @@ function openStoryViewer(authorKey, storyId = null) {
   const stage = h('div', { class: 'sv-stage' });
   const foot = h('div', { class: 'sv-foot' });
   const overlay = h('div', { class: 'story-viewer' }, h('div', { class: 'sv-frame' }, bars, head, stage, foot));
+  // Ton der Video-Status: eigene Wahl (gemerkt, bis man wieder umschaltet), sonst mit Ton.
+  const storage = () => localStorage;
+  let soundChoice = MeshStoryMedia.loadSound(storage);
+  const sound = h('button', { class: 'icon-btn sv-sound', 'aria-keyshortcuts': 'M', onclick: toggleSound });
+  const save = h('button', { class: 'icon-btn sv-save', title: t('save'), 'aria-label': t('save'), onclick: () => saveStory(authors[ai].stories[si]) }, icon('download'));
   // Ändert sich die Fenstergröße, passt sich der Textstatus an (der Rahmen wächst und schrumpft mit dem Fenster).
   const resized = new ResizeObserver(() => {
     const text = stage.querySelector('.sv-text');
@@ -1067,6 +1076,7 @@ function openStoryViewer(authorKey, storyId = null) {
     if (e.key === 'Escape') close();
     else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);
+    else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && authors[ai]?.stories[si]?.kind === STORY_KIND.VIDEO) toggleSound();
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -1096,6 +1106,69 @@ function openStoryViewer(authorKey, storyId = null) {
     const fill = bars.querySelector('.on i');
     if (fill) fill.style.width = `${Math.min(100, p * 100)}%`;
     if (!video && p >= 1) step(1);
+  }
+
+  /** Symbol nach dem Ton des Videos (lädt es noch: nach der Wahl). */
+  function paintSound() {
+    const video = stage.querySelector('video');
+    const muted = video ? video.muted : MeshStoryMedia.startMuted(soundChoice);
+    const label = t(muted ? 'status_sound_on' : 'status_sound_off');
+    sound.replaceChildren(icon(muted ? 'muted' : 'volume'));
+    sound.title = `${label} (M)`;
+    sound.setAttribute('aria-label', label);
+    sound.setAttribute('aria-pressed', String(muted));
+  }
+
+  /** Ton aus bzw. an – gilt ab jetzt für alle Video-Status, auch nach einem Neustart. */
+  function toggleSound() {
+    const video = stage.querySelector('video');
+    const muted = !(video ? video.muted : MeshStoryMedia.startMuted(soundChoice));
+    soundChoice = muted;
+    MeshStoryMedia.saveSound(storage, muted);
+    if (video) {
+      video.muted = muted;
+      if (!muted && !paused && video.paused) video.play().catch(() => {});
+    }
+    paintSound();
+  }
+
+  /** Abspielen mit dem gewählten Ton; sperrt der Browser Ton ohne Klick (Autoplay), stumm – ein Klick aufs Symbol schaltet ihn ein. */
+  function playVideo(video) {
+    video.muted = MeshStoryMedia.startMuted(soundChoice);
+    paintSound();
+    video.play().catch((e) => {
+      if (video.muted || e?.name !== 'NotAllowedError' || !video.isConnected) return;
+      video.muted = true;
+      paintSound();
+      video.play().catch(() => {});
+    });
+  }
+
+  /**
+   * Status als Datei ablegen – Foto und Video wie zum Anzeigen geladen, Textstatus als PNG. Der Verfasser erfährt nichts.
+   * Pausiert solange, wie ein Menü.
+   */
+  async function saveStory(s) {
+    const resume = !paused;
+    setPaused(true);
+    try {
+      const name = MeshStoryMedia.fileName(s.kind, s.created);
+      let saved;
+      if (s.kind === STORY_KIND.VIDEO) {
+        // Dieselbe Datei wie zum Abspielen (meist schon im Zwischenspeicher), nur unter dem Namen wie in der App.
+        saved = await api.saveFile({ story: s.id }, name, storyVideoName(s));
+      } else if (s.kind === STORY_KIND.IMAGE) {
+        const r = await api.rpc('storyMedia', { story: s.id });
+        saved = await api.saveBytes(new Uint8Array(await b64ToBlob(r.data, r.mime).arrayBuffer()), name);
+      } else {
+        saved = await api.saveBytes(await textStoryImage(s), name);
+      }
+      if (saved) toast(t('saved_to', { path: saved }));
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      if (resume && overlay.isConnected && authors[ai]?.stories[si] === s) setPaused(false);
+    }
   }
 
   function setPaused(v) {
@@ -1132,12 +1205,16 @@ function openStoryViewer(authorKey, storyId = null) {
           // Stufe 12: Status aus einem anderen Netz mit Plakette, eigene, die auch dorthin gingen, mit „Auch bei …“.
           h('span', {}, chatTime(s.created), s.network ? netBadge(s) : null, a.mine && s.alsoNet ? ` · ${t('also_on_network', { name: S.storiesNet?.label || t('network') })}` : null),
         ),
+        s.kind === STORY_KIND.VIDEO ? sound : null,
+        save,
         a.mine ? h('button', { class: 'icon-btn', title: t('delete'), onclick: () => deleteStory(s) }, icon('delete')) : null,
         h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
       ].filter(Boolean),
     );
+    if (s.kind === STORY_KIND.VIDEO) paintSound();
     if (s.kind === STORY_KIND.TEXT) {
-      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, MeshTextFormat.render(s.text || '', { compact: true }));
+      // Ein Kind für das Raster: sonst stünde jedes formatierte Stück (etwa *fett*) in einer eigenen Zeile.
+      const text = h('div', { class: `sv-text font-${s.font}`, style: { background: s.background } }, h('span', {}, MeshTextFormat.render(s.text || '', { compact: true })));
       stage.replaceChildren(text);
       fitTextStory(text, s.textScale);
     } else if (s.kind === STORY_KIND.IMAGE) {
@@ -1148,14 +1225,15 @@ function openStoryViewer(authorKey, storyId = null) {
       setPaused(true);
       const wait = h('div', { class: 'v-msg' }, h('div', { class: 'spinner' }));
       stage.replaceChildren(wait);
-      api.mediaFile({ story: s.id }, `status_${s.id}.mp4`)
+      api.mediaFile({ story: s.id }, storyVideoName(s))
         .then(({ url }) => {
           if (authors[ai]?.stories[si] !== s) return;
-          const v = h('video', { src: url, autoplay: true, playsinline: true });
+          const v = h('video', { src: url, playsinline: true });
           v.onended = () => step(1);
           stage.replaceChildren(...[v, s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null].filter(Boolean));
           paused = false;
           started = performance.now();
+          playVideo(v);
         })
         .catch((e) => stage.replaceChildren(h('div', { class: 'v-msg' }, errorText(e))));
     }
@@ -1310,6 +1388,25 @@ async function toggleLike(s, button) {
     s.liked = !liked;
     paintLike(button, !liked);
     toast(errorText(e));
+  }
+}
+
+/** Name eines Status-Videos im Zwischenspeicher (zum Abspielen und Speichern derselbe). */
+function storyVideoName(s) {
+  return `status_${s.id}.mp4`;
+}
+
+/** Textstatus als PNG wie angezeigt: unsichtbar in Bildgröße anordnen (fitTextStory wie im Betrachter), dann zeichnen. */
+async function textStoryImage(s) {
+  const { width, height } = MeshStoryMedia.TEXT_IMAGE;
+  const text = h('div', { class: `sv-text font-${s.font}` }, h('span', {}, MeshTextFormat.render(s.text || '', { compact: true })));
+  const box = h('div', { 'aria-hidden': 'true', style: { position: 'fixed', left: '-30000px', top: '0', width: `${width}px`, height: `${height}px`, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none' } }, text);
+  document.body.append(box);
+  try {
+    fitTextStory(text, s.textScale);
+    return await MeshStoryMedia.textStoryPng(text, s.background);
+  } finally {
+    box.remove();
   }
 }
 

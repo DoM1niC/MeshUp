@@ -758,7 +758,7 @@ class WebClient {
         if (VIEWABLE.test(entry.blob.type)) window.open(entry.url, '_blank');
         else files.saveBlob(entry.blob, name);
       }),
-      saveFile: call(async (ref, name) => files.saveBlob((await media(ref, name, false)).blob, name)),
+      saveFile: call(async (ref, name, cacheName) => files.saveBlob((await media(ref, cacheName || name, false)).blob, name)),
       saveBytes: call(async (data, name) => files.saveBlob(new Blob([data], { type: mimeOf(name) }), name)),
       // Kontakt bzw. Termin (Karte): als .vcf/.ics herunterladen – das System öffnet sie mit der passenden App.
       openBytes: call(async (data, name) => {

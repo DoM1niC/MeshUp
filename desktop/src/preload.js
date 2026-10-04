@@ -46,7 +46,8 @@ contextBridge.exposeInMainWorld('meshup', {
   mediaStream: (ref, name) => ipcRenderer.invoke('media-stream', ref, name),
   cancelMedia: (ref, name) => ipcRenderer.invoke('media-cancel', ref, name),
   openFile: (ref, name) => ipcRenderer.invoke('open-file', ref, name),
-  saveFile: (ref, name) => ipcRenderer.invoke('save-file', ref, name),
+  // cacheName: Name, unter dem die Datei schon geladen wurde (etwa zum Abspielen) – dann ohne neuen Download.
+  saveFile: (ref, name, cacheName) => ipcRenderer.invoke('save-file', ref, name, cacheName),
   saveBytes: (bytes, name) => ipcRenderer.invoke('save-bytes', bytes, name),
   // Kontakt bzw. Termin (.vcf/.ics) mit der Standard-App öffnen.
   openBytes: (bytes, name) => ipcRenderer.invoke('open-bytes', bytes, name),

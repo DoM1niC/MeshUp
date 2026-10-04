@@ -534,12 +534,14 @@ function wireFiles() {
   });
   handle('media-cancel', (_e, ref, name) => streams.cancel(ref, name));
   handle('open-file', async (_e, ref, name) => openPath(await cached(ref, name)));
-  handle('save-file', async (_e, ref, name) => {
+  // cacheName: unter diesem Namen schon geladen (Status-Video zum Abspielen) – gespeichert wird es unter name.
+  handle('save-file', async (_e, ref, name, cacheName) => {
     const r = await saveDialog(name);
     if (r.canceled || !r.filePath) return null;
-    const file = cache.file(ref, name);
-    if ((await cache.has(file)) || streams.isRunning(ref, name)) {
-      await fsp.copyFile(await cached(ref, name), r.filePath);
+    const source = typeof cacheName === 'string' && cacheName ? cacheName : name;
+    const file = cache.file(ref, source);
+    if ((await cache.has(file)) || streams.isRunning(ref, source)) {
+      await fsp.copyFile(await cached(ref, source), r.filePath);
     } else {
       await files.download(phone(), ref, r.filePath, (received, total) => transferEvent({ ref, kind: 'download', received, total }));
       transferEvent({ ref, kind: 'download', done: true });

@@ -1,0 +1,166 @@
+'use strict';
+
+/*
+ * Ton und Speichern im Status-Betrachter (panels.js), wie in der App: Das Lautsprecher-Symbol bei Video-Status schaltet
+ * den Ton aus und an, die Wahl gilt für alle folgenden und bleibt gemerkt (localStorage), bis man wieder umschaltet –
+ * ohne eigene Wahl mit Ton (sperrt der Browser das, stumm). „Speichern“ legt Fotos, Videos und Textstatus (als PNG,
+ * gezeichnet wie angezeigt) als Datei ab; der Verfasser erfährt davon nichts.
+ *
+ * Läuft in der Oberfläche (window.MeshStoryMedia) und unter Node (test/storymedia.test.js) – das Zeichnen braucht den DOM.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshStoryMedia = api;
+})(globalThis, () => {
+  /** Schlüssel der eigenen Wahl in localStorage: „off“ = stumm, „on“ = mit Ton, fehlt = automatisch. */
+  const SOUND_KEY = 'storySound';
+  /** Textstatus als Bild: Hochformat wie ein Handy-Bildschirm (wie StorySaveNames in der App). */
+  const TEXT_IMAGE = Object.freeze({ width: 1080, height: 1920 });
+  const KIND = Object.freeze({ IMAGE: 0, VIDEO: 1, TEXT: 2 });
+
+  /** Gespeicherte Wahl lesen: true = stumm, false = mit Ton, null = automatisch. */
+  function parseSound(value) {
+    if (value === 'off') return true;
+    if (value === 'on') return false;
+    return null;
+  }
+
+  /** Eigene Wahl aus dem Speicher – privates Fenster oder gesperrter Speicher: automatisch. */
+  function loadSound(storage) {
+    try {
+      return parseSound(storage().getItem(SOUND_KEY));
+    } catch {
+      return null;
+    }
+  }
+
+  function saveSound(storage, muted) {
+    try {
+      storage().setItem(SOUND_KEY, muted ? 'off' : 'on');
+    } catch {
+      // Ohne Speicher gilt die Wahl nur bis zum Schließen.
+    }
+  }
+
+  /** Stumm anfangen? Nur mit eigener Wahl „stumm“ – automatisch mit Ton (sperrt der Browser das, siehe play in panels.js). */
+  function startMuted(manual) {
+    return manual === true;
+  }
+
+  const pad = (n) => String(n).padStart(2, '0');
+
+  /** „MeshUp_Status_20261004_101500.jpg“ – wie beim Speichern in der App, mit der Zeit des Status (Ortszeit). */
+  function fileName(kind, time) {
+    const d = new Date(Number(time) || Date.now());
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const ext = kind === KIND.VIDEO ? 'mp4' : kind === KIND.TEXT ? 'png' : 'jpg';
+    return `MeshUp_Status_${stamp}.${ext}`;
+  }
+
+  /**
+   * Zeichen (Grapheme) mit ihren Rechtecken zu Stücken je Zeile zusammenfassen, die sich am Stück zeichnen lassen: gleiche
+   * Zeile, lückenlos nebeneinander – von links nach rechts oder (Arabisch, Hebräisch) von rechts nach links.
+   * items: [{ text, left, top, right, bottom }] in Textreihenfolge.
+   */
+  function lineRuns(items) {
+    const runs = [];
+    let cur = null;
+    for (const it of items) {
+      if (!it || !it.text || it.text === '\n') continue;
+      const sameLine = cur && Math.abs(it.top - cur.top) < 1 && Math.abs(it.bottom - cur.bottom) < 1;
+      if (sameLine && cur.dir !== 'rtl' && Math.abs(it.left - cur.right) < 1.5) {
+        cur.text += it.text;
+        cur.right = it.right;
+        cur.dir = 'ltr';
+        continue;
+      }
+      if (sameLine && cur.dir !== 'ltr' && Math.abs(it.right - cur.left) < 1.5) {
+        cur.text += it.text;
+        cur.left = it.left;
+        cur.dir = 'rtl';
+        continue;
+      }
+      cur = { text: it.text, left: it.left, top: it.top, right: it.right, bottom: it.bottom, dir: null };
+      runs.push(cur);
+    }
+    return runs;
+  }
+
+  /** Grapheme mit ihrer Stelle im Text ([index, text]) – Emoji mit Hautfarbe oder Familie bleiben ganz. */
+  function* graphemesOf(text) {
+    if (typeof Intl.Segmenter === 'function') {
+      for (const g of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) yield [g.index, g.segment];
+      return;
+    }
+    let i = 0;
+    for (const ch of text) {
+      yield [i, ch];
+      i += ch.length;
+    }
+  }
+
+  /** Durchgestrichen? Die Linie erbt sich nicht als Stil, sie gilt für alles darin – also die Vorfahren bis zum Text ansehen. */
+  function struckThrough(element, top) {
+    for (let e = element; e && e !== top.parentElement; e = e.parentElement) {
+      if (/line-through/.test(getComputedStyle(e).textDecorationLine || '')) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Textstatus als PNG: el ist der fertig angeordnete Text (.sv-text, TEXT_IMAGE groß, panels.js setzt Größe und Rand wie
+   * im Betrachter); gezeichnet wird jedes Stück an seiner Stelle mit Schrift, Farbe, Code-Hintergrund und Durchstreichung.
+   */
+  async function textStoryPng(el, background) {
+    const { width, height } = TEXT_IMAGE;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = background || '#000';
+    ctx.fillRect(0, 0, width, height);
+    const box = el.getBoundingClientRect();
+    const sx = width / (box.width || width);
+    const sy = height / (box.height || height);
+    const range = document.createRange();
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const style = getComputedStyle(node.parentElement);
+      const items = [];
+      for (const [index, text] of graphemesOf(node.data)) {
+        range.setStart(node, index);
+        range.setEnd(node, index + text.length);
+        const r = range.getClientRects()[0];
+        if (!r) continue;
+        items.push({ text, left: r.left - box.left, top: r.top - box.top, right: r.right - box.left, bottom: r.bottom - box.top });
+      }
+      ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const metrics = ctx.measureText('Hg');
+      const ascent = metrics.fontBoundingBoxAscent || parseFloat(style.fontSize) * 0.8;
+      const descent = metrics.fontBoundingBoxDescent || parseFloat(style.fontSize) * 0.2;
+      const shaded = style.backgroundColor && !/^rgba\(.*,\s*0\)$|^transparent$/.test(style.backgroundColor);
+      const struck = struckThrough(node.parentElement, el);
+      for (const run of lineRuns(items)) {
+        const h = run.bottom - run.top;
+        const baseline = run.top + (h - (ascent + descent)) / 2 + ascent;
+        if (shaded) {
+          ctx.fillStyle = style.backgroundColor;
+          ctx.fillRect(run.left * sx, run.top * sy, (run.right - run.left) * sx, h * sy);
+        }
+        ctx.fillStyle = style.color;
+        ctx.textBaseline = 'alphabetic';
+        ctx.direction = run.dir === 'rtl' ? 'rtl' : 'ltr';
+        ctx.textAlign = run.dir === 'rtl' ? 'right' : 'left';
+        ctx.fillText(run.text, (run.dir === 'rtl' ? run.right : run.left) * sx, baseline * sy);
+        if (struck) ctx.fillRect(run.left * sx, (baseline - ascent * 0.3) * sy, (run.right - run.left) * sx, Math.max(2, parseFloat(style.fontSize) / 14) * sy);
+      }
+    }
+    const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG'))), 'image/png'));
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  return { SOUND_KEY, TEXT_IMAGE, KIND, parseSound, loadSound, saveSound, startMuted, fileName, lineRuns, textStoryPng };
+});

@@ -392,6 +392,9 @@
     rename_group: 'Change group name',
     reply_sent: 'Reply sent',
     reply_to_status: 'Reply …',
+    // Lautsprecher-Symbol bei Video-Status (Beschreibung der Handlung)
+    status_sound_on: 'Turn sound on',
+    status_sound_off: 'Turn sound off',
     retry: 'Send again',
     voice_loading_phone: 'loading on the phone',
     save: 'Save',
@@ -1044,6 +1047,8 @@
     rename_group: 'Gruppennamen ändern',
     reply_sent: 'Antwort gesendet',
     reply_to_status: 'Antworten …',
+    status_sound_on: 'Ton einschalten',
+    status_sound_off: 'Ton ausschalten',
     retry: 'Erneut senden',
     voice_loading_phone: 'wird auf dem Handy geladen',
     save: 'Speichern',
