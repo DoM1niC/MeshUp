@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+8bb42047 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+da004c76 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 14;
+        const API_LEVEL = 15;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8059,6 +8059,7 @@
         const LEVEL_7 = "locationRequest locationShare locationDecline";
         const LEVEL_13 = "netWatch";
         const LEVEL_14 = "chatUnread netArchive";
+        const LEVEL_15 = "forwardTargets";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -8067,7 +8068,8 @@
             ...LEVEL_6.split(" ").map((t2) => [t2, 6]),
             ...LEVEL_7.split(" ").map((t2) => [t2, 7]),
             ...LEVEL_13.split(" ").map((t2) => [t2, 13]),
-            ...LEVEL_14.split(" ").map((t2) => [t2, 14])
+            ...LEVEL_14.split(" ").map((t2) => [t2, 14]),
+            ...LEVEL_15.split(" ").map((t2) => [t2, 15])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -8091,7 +8093,8 @@
           netPolls: 12,
           netPresence: 13,
           markUnread: 14,
-          netArchive: 14
+          netArchive: 14,
+          forwardContacts: 15
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10416,7 +10419,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+8bb42047" : "dev";
+  var VERSION = true ? "0.1.0+da004c76" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10864,6 +10867,15 @@
     font: 'Font',
     forward: 'Forward',
     forward_partial: 'Forwarded {sent}, {skipped} not possible',
+    forward_recent: 'Recent chats',
+    forward_groups: 'Groups',
+    forward_broadcasts: 'Broadcast lists',
+    forward_contacts: 'Contacts',
+    forward_via: 'Via {name}',
+    forward_contacts_loading: 'Loading contacts …',
+    forward_empty: 'No chats or contacts yet.',
+    forward_no_results: 'No results for “{query}”.',
+    forward_no_chat: 'Couldn’t start a chat with {names}: {reason}',
     forward_to: 'Forward to …',
     forwarded_to: { one: 'Forwarded to {count} chat', other: 'Forwarded to {count} chats' },
     group_info: 'Group info',
@@ -11549,6 +11561,15 @@
     font: 'Schrift',
     forward: 'Weiterleiten',
     forward_partial: '{sent} weitergeleitet, {skipped} nicht möglich',
+    forward_recent: 'Zuletzt',
+    forward_groups: 'Gruppen',
+    forward_broadcasts: 'Broadcast-Listen',
+    forward_contacts: 'Kontakte',
+    forward_via: 'Über {name}',
+    forward_contacts_loading: 'Kontakte werden geladen …',
+    forward_empty: 'Noch keine Chats oder Kontakte.',
+    forward_no_results: 'Keine Treffer für „{query}“.',
+    forward_no_chat: 'Chat mit {names} nicht möglich: {reason}',
     forward_to: 'Weiterleiten an …',
     forwarded_to: { one: 'An {count} Chat weitergeleitet', other: 'An {count} Chats weitergeleitet' },
     group_info: 'Gruppeninfo',
@@ -12321,6 +12342,12 @@
  *      (Netz-Chats auch im Netz), „netArchive“ {chat, archived} – Netz-Chat im Netz archivieren bzw. zurückholen; an
  *      Netz-Chats netArchived. Ältere Handys: „Als ungelesen markieren“ und „Archivieren“ ausgegraut, „Als gelesen
  *      markieren“ geht dann über „read“
+ *  15  Weiterleiten auch an Kontakte ohne Chat, wie in der App: „forwardTargets“ {query} liefert die Auswahl vom Handy
+ *      ({sections: [{section: recent|contacts|network, network, targets: [{id, title, subtitle, avatarId, group,
+ *      broadcast, netLabel, favorite, newChat}]}], loading} – gesucht wird auf dem Handy, nach Namen und Nummern; loading =
+ *      Netz, dessen Kontaktliste noch kommt), „forward“ mit targets statt chats legt fehlende Chats an (MeshUp-Kontakte,
+ *      über die Bridge Kontakte im Netz, höchstens 15 s) und antwortet zusätzlich mit chats und failed [{title, reason}].
+ *      Ältere Handys: wie bisher nur Chats (aus der Chatliste des Computers)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -12330,7 +12357,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 14;
+  const API_LEVEL = 15;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -12346,6 +12373,7 @@
   const LEVEL_7 = 'locationRequest locationShare locationDecline';
   const LEVEL_13 = 'netWatch';
   const LEVEL_14 = 'chatUnread netArchive';
+  const LEVEL_15 = 'forwardTargets';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -12357,6 +12385,7 @@
       ...LEVEL_7.split(' ').map((t) => [t, 7]),
       ...LEVEL_13.split(' ').map((t) => [t, 13]),
       ...LEVEL_14.split(' ').map((t) => [t, 14]),
+      ...LEVEL_15.split(' ').map((t) => [t, 15]),
     ]),
   );
 
@@ -12383,6 +12412,7 @@
     netPresence: 13,
     markUnread: 14,
     netArchive: 14,
+    forwardContacts: 15,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -19172,10 +19202,21 @@ function deleteDialog(m, ids = [m.id]) {
   overlayRoot().append(overlay);
 }
 
-/** Weiterleiten an einen oder mehrere Chats (wie in der App mit „Weitergeleitet“). */
+/**
+ * Weiterleiten an einen oder mehrere Chats (wie in der App mit „Weitergeleitet“). Ab Stufe 15 wie in der App auch an
+ * Kontakte ohne Chat: Die Auswahl kommt dann vom Handy („forwardTargets“ – Zuletzt, Kontakte und „Über WhatsApp“ mit den
+ * Kontakten des Netzes, Favoriten oben; die Suche nach Namen und Nummern läuft dort), und wer noch keinen Chat hat,
+ * bekommt ihn beim Weiterleiten. Ältere Handys: wie bisher nur die Chats aus der Chatliste.
+ */
 function forwardDialog(messages) {
-  const chosen = new Set();
+  const chosen = new Map(); // ID → Titel (bleibt, auch wenn die Suche das Ziel gerade ausblendet)
   let query = '';
+  let rich = canUse('forwardContacts');
+  let picked = null; // Antwort von „forwardTargets“
+  let asked = 0;
+  let searchTimer = null;
+  let pollTimer = null;
+  let sending = false;
   const list = h('div', { class: 'pick-list' });
   const sendBtn = h('button', { class: 'send', title: t('forward'), disabled: true }, icon('send'));
   const footer = h('div', { class: 'pick-footer' }, h('span', { class: 'pick-names' }), sendBtn);
@@ -19183,40 +19224,125 @@ function forwardDialog(messages) {
     type: 'search',
     placeholder: t('search'),
     oninput: (e) => {
-      query = e.target.value.trim().toLowerCase();
-      render();
+      query = e.target.value.trim();
+      if (!rich) return render();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(load, 200);
     },
   });
+  const close = () => {
+    clearTimeout(searchTimer);
+    clearTimeout(pollTimer);
+    overlay.remove();
+  };
   const overlay = h(
     'div',
-    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
-    h('div', { class: 'dialog pick', role: 'dialog' }, h('div', { class: 'pick-head' }, h('h3', {}, t('forward_to')), h('button', { class: 'icon-btn', onclick: () => overlay.remove() }, icon('close'))), h('label', { class: 'search' }, icon('search'), search), list, footer),
+    { class: 'overlay', onclick: (e) => e.target === overlay && close() },
+    h('div', { class: 'dialog pick', role: 'dialog' }, h('div', { class: 'pick-head' }, h('h3', {}, t('forward_to')), h('button', { class: 'icon-btn', onclick: close }, icon('close'))), h('label', { class: 'search' }, icon('search'), search), list, footer),
   );
 
-  function render() {
-    const chats = S.chats.filter((c) => !c.anonymous && (!c.group || c.active) && (!query || c.title.toLowerCase().includes(query)));
-    list.replaceChildren(
-      ...chats.map((c) =>
-        h(
-          'label',
-          { class: `pick-row${chosen.has(c.id) ? ' on' : ''}` },
-          h('input', { type: 'checkbox', checked: chosen.has(c.id), onchange: (e) => { if (e.target.checked) chosen.add(c.id); else chosen.delete(c.id); render(); } }),
-          avatar(c.avatarId, 40, c.title, c.id, avatarKind(c)),
-          h('span', { class: 'pick-title' }, c.title),
-          // Netz-Chats (über eine Bridge): Plakette „über WhatsApp“ wie in der Chatliste.
-          netBadge(c),
-        ),
-      ),
+  function toggle(id, title, on) {
+    if (on) chosen.set(id, title);
+    else chosen.delete(id);
+    render();
+  }
+
+  function row(id, title, sub, avatarEl, badge) {
+    return h(
+      'label',
+      { class: `pick-row${chosen.has(id) ? ' on' : ''}`, 'data-id': id },
+      h('input', { type: 'checkbox', checked: chosen.has(id), onchange: (e) => toggle(id, title, e.target.checked) }),
+      avatarEl,
+      h('span', { class: 'pick-title' }, title, sub ? h('small', {}, sub) : null),
+      badge,
     );
-    footer.querySelector('.pick-names').textContent = S.chats.filter((c) => chosen.has(c.id)).map((c) => c.title).join(', ');
-    sendBtn.disabled = chosen.size === 0;
+  }
+
+  /** Ältere Handys: die Chats aus der Chatliste des Computers. */
+  function chatRows() {
+    const q = query.toLowerCase();
+    const chats = S.chats.filter((c) => !c.anonymous && (!c.group || c.active) && (!q || c.title.toLowerCase().includes(q)));
+    // Netz-Chats (über eine Bridge): Plakette „über WhatsApp“ wie in der Chatliste.
+    return chats.map((c) => row(c.id, c.title, null, avatar(c.avatarId, 40, c.title, c.id, avatarKind(c)), netBadge(c)));
+  }
+
+  function sectionLabel(sec) {
+    if (sec.section === 'network') return t('forward_via', { name: sec.network || t('forward_contacts') });
+    return t(`forward_${sec.section}`);
+  }
+
+  /** Ab Stufe 15: die Abschnitte vom Handy. */
+  function targetRows() {
+    if (!picked) return [h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }))];
+    const rows = [];
+    for (const sec of picked.sections || []) {
+      rows.push(h('div', { class: 'list-label pick-section' }, sectionLabel(sec)));
+      for (const tg of sec.targets || []) {
+        // Im Abschnitt des Netzes sagt die Überschrift „Über WhatsApp“, sonst die Plakette an der Zeile.
+        const badge = sec.section !== 'network' && tg.netLabel ? netBadge({ network: tg.netLabel, netLabel: tg.netLabel }) : null;
+        const kind = tg.broadcast ? 'broadcast' : !!tg.group;
+        rows.push(row(tg.id, tg.title, tg.subtitle, avatar(tg.avatarId ?? null, 40, tg.title, tg.id, kind), badge));
+      }
+    }
+    if (picked.loading) {
+      const last = (picked.sections || []).at(-1);
+      if (!(last?.section === 'network' && last.network === picked.loading)) rows.push(h('div', { class: 'list-label pick-section' }, t('forward_via', { name: picked.loading })));
+      rows.push(h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('forward_contacts_loading'))));
+    }
+    if (!rows.length) rows.push(h('div', { class: 'empty-list' }, query ? t('forward_no_results', { query }) : t('forward_empty')));
+    return rows;
+  }
+
+  function render() {
+    list.replaceChildren(...(rich ? targetRows() : chatRows()));
+    footer.querySelector('.pick-names').textContent = [...chosen.values()].join(', ');
+    sendBtn.disabled = chosen.size === 0 || sending;
+    sendBtn.classList.toggle('busy', sending);
     footer.classList.toggle('on', chosen.size > 0);
   }
 
-  sendBtn.onclick = async () => {
-    overlay.remove();
+  /** Auswahl vom Handy holen; kommt die Kontaktliste des Netzes noch, kurz darauf noch einmal. */
+  async function load() {
+    const mine = ++asked;
+    clearTimeout(pollTimer);
     try {
-      const r = await api.rpc('forward', { messages: messages.map((m) => m.id), chats: [...chosen] });
+      const r = await api.rpc('forwardTargets', { query });
+      if (mine !== asked || !overlay.isConnected) return;
+      picked = r;
+      render();
+      if (r.loading) pollTimer = setTimeout(load, 1500);
+    } catch {
+      if (mine !== asked || !overlay.isConnected) return;
+      // Kennt das Handy die Anfrage doch nicht: wie bisher nur die Chats.
+      rich = false;
+      render();
+    }
+  }
+
+  async function sendRich() {
+    sending = true;
+    render();
+    try {
+      // Ziele ohne Chat bekommen ihn jetzt (Kontakte im Netz über die Bridge, höchstens 15 s) – solange dreht der Knopf.
+      const r = await api.rpc('forward', { messages: messages.map((m) => m.id), targets: [...chosen.keys()] });
+      close();
+      const notes = [];
+      if (r.failed?.length) notes.push(t('forward_no_chat', { names: r.failed.map((f) => f.title).join(', '), reason: r.failed[0].reason || '' }));
+      if (r.chats) notes.push(r.skipped ? t('forward_partial', { sent: r.sent, skipped: r.skipped }) : t('forwarded_to', { count: r.chats }));
+      toast(notes.join(' · '));
+    } catch (e) {
+      sending = false;
+      if (overlay.isConnected) render();
+      toast(errorText(e));
+    }
+  }
+
+  sendBtn.onclick = async () => {
+    if (!chosen.size || sending) return;
+    if (rich) return sendRich();
+    close();
+    try {
+      const r = await api.rpc('forward', { messages: messages.map((m) => m.id), chats: [...chosen.keys()] });
       toast(r.skipped ? t('forward_partial', { sent: r.sent, skipped: r.skipped }) : t('forwarded_to', { count: chosen.size }));
     } catch (e) {
       toast(errorText(e));
@@ -19224,6 +19350,7 @@ function forwardDialog(messages) {
   };
   overlayRoot().append(overlay);
   render();
+  if (rich) load();
   search.focus();
 }
 
