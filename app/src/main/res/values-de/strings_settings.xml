@@ -50,6 +50,8 @@
     <string name="settings_chats_input">Eingabe</string>
     <string name="settings_enter_to_send">Enter-Taste zum Senden</string>
     <string name="settings_enter_to_send_summary">Mit der Eingabetaste wird die Nachricht gesendet</string>
+    <string name="settings_emoticons">Emoticons in Emojis umwandeln</string>
+    <string name="settings_emoticons_summary">Aus :) wird beim Tippen 🙂, aus &lt;3 ❤️ – die Rücktaste gleich danach holt das Emoticon zurück</string>
     <string name="settings_chats_media">Medien</string>
     <string name="settings_media_quality">Medienqualität beim Senden</string>
     <!-- %1$s = Qualitätsstufe (Niedrig, Mittel …) -->

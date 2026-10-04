@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.Sos
@@ -315,6 +316,9 @@ private fun ChatsPage() {
     Header(stringResource(R.string.settings_chats_input))
     SwitchRow(Icons.Outlined.Sync, stringResource(R.string.settings_enter_to_send), stringResource(R.string.settings_enter_to_send_summary), settings.enterToSend) {
         scope.launch { container.settings.setEnterToSend(it) }
+    }
+    SwitchRow(Icons.Outlined.EmojiEmotions, stringResource(R.string.settings_emoticons), stringResource(R.string.settings_emoticons_summary), settings.emoticons) {
+        scope.launch { container.settings.setEmoticons(it) }
     }
     Header(stringResource(R.string.radio_settings_header))
     SwitchRow(Icons.Outlined.SettingsInputAntenna, stringResource(R.string.radio_settings_enable), stringResource(R.string.radio_settings_enable_summary), settings.radioEnabled) {

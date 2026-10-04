@@ -95,6 +95,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,6 +123,7 @@ import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryKind
 import eu.threedns.meshup.files.P2PDataSource
 import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.EmoticonTyping
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -443,6 +445,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 val likedNow = current.id in liked
                 ReplyBar(
                     liked = likedNow,
+                    emoticons = settings.emoticons,
                     // Status aus einem anderen Netz: kein Herz – das Netz kennt keine Reaktionen auf Status.
                     canLike = current.network == null,
                     onLike = { vm.setLiked(current.id, !likedNow) },
@@ -570,8 +573,11 @@ private fun Modifier.pointerInputs(
 
 /** Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. */
 @Composable
-private fun ReplyBar(liked: Boolean, canLike: Boolean, onLike: () -> Unit, onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+private fun ReplyBar(liked: Boolean, emoticons: Boolean, canLike: Boolean, onLike: () -> Unit, onFocus: (Boolean) -> Unit, onSend: (String) -> Unit) {
+    var field by remember { mutableStateOf(TextFieldValue("")) }
+    val text = field.text
+    // Emoticons wie „:)“ beim Tippen zu Emojis (wie im Eingabefeld des Chats).
+    val typing = remember { EmoticonTyping() }
     Row(
         Modifier
             .fillMaxWidth()
@@ -587,8 +593,8 @@ private fun ReplyBar(liked: Boolean, canLike: Boolean, onLike: () -> Unit, onFoc
         ) {
             if (text.isEmpty()) Text(stringResource(R.string.story_reply_hint), color = Color.White.copy(alpha = 0.75f))
             BasicTextField(
-                value = text,
-                onValueChange = { text = it },
+                value = field,
+                onValueChange = { field = typing.change(field, it, emoticons) },
                 textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                 cursorBrush = SolidColor(Color.White),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -601,8 +607,9 @@ private fun ReplyBar(liked: Boolean, canLike: Boolean, onLike: () -> Unit, onFoc
         Spacer(Modifier.width(8.dp))
         if (text.isNotBlank()) {
             IconButton(onClick = {
-                onSend(text)
-                text = ""
+                onSend(typing.finish(field, emoticons).text)
+                field = TextFieldValue("")
+                typing.reset("")
             }) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send), tint = Color.White) }
         } else if (canLike) {
             LikeButton(liked, onLike)

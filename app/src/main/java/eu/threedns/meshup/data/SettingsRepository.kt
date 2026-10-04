@@ -92,6 +92,8 @@ data class AppSettings(
     /** Muster aus kleinen Symbolen auf dem Standard-Hintergrund. */
     val wallpaperPattern: Boolean = true,
     val enterToSend: Boolean = false,
+    /** Emoticons beim Tippen zu Emojis („:)“ → 🙂, util/Emoticons). */
+    val emoticons: Boolean = true,
     /** Feste Gegenstellen als "host:port" — z. B. über VPN erreichbare Geräte. */
     val manualPeers: Set<String> = emptySet(),
     /** Über Mesh-Nodes im Internet verbinden, wenn nichts Direkteres geht. */
@@ -276,6 +278,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val wallpaperDim = intPreferencesKey("chat_wallpaper_dim")
         val wallpaperPattern = booleanPreferencesKey("chat_wallpaper_pattern")
         val enterToSend = booleanPreferencesKey("enter_to_send")
+        val emoticons = booleanPreferencesKey("emoticons_to_emoji")
         val manualPeers = stringSetPreferencesKey("manual_peers")
         val meshNodesEnabled = booleanPreferencesKey("mesh_nodes_enabled")
         val meshNodes = stringSetPreferencesKey("mesh_nodes")
@@ -364,6 +367,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         wallpaperDim = this[Keys.wallpaperDim] ?: 30,
         wallpaperPattern = this[Keys.wallpaperPattern] ?: true,
         enterToSend = this[Keys.enterToSend] ?: false,
+        emoticons = this[Keys.emoticons] ?: true,
         manualPeers = this[Keys.manualPeers] ?: emptySet(),
         meshNodesEnabled = this[Keys.meshNodesEnabled] ?: true,
         meshNodes = this[Keys.meshNodes] ?: setOf(RelayTransport.DEFAULT_NODE),
@@ -634,6 +638,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setWallpaperDim(v: Int) = edit { it[Keys.wallpaperDim] = v.coerceIn(0, 80) }
     suspend fun setWallpaperPattern(v: Boolean) = edit { it[Keys.wallpaperPattern] = v }
     suspend fun setEnterToSend(v: Boolean) = edit { it[Keys.enterToSend] = v }
+    suspend fun setEmoticons(v: Boolean) = edit { it[Keys.emoticons] = v }
     suspend fun setMediaQuality(v: Int) = edit { it[Keys.mediaQuality] = v }
     suspend fun setDesktopKeepConnected(v: Boolean) = edit { it[Keys.desktopKeepConnected] = v }
 

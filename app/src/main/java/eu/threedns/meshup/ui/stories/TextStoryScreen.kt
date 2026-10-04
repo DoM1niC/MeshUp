@@ -49,8 +49,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -59,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Stories
+import eu.threedns.meshup.ui.components.EmoticonTyping
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.StoryPrivacySettings
@@ -79,7 +82,12 @@ fun TextStoryScreen(initialText: String = "") {
     val netTarget by vm.netStatusTarget.collectAsStateWithLifecycle()
     // „Auch als WhatsApp-Status“ (P6): vorbelegt laut Einstellung unter Verbundene Netze.
     var alsoNet by rememberSaveable { mutableStateOf(settings.netStatusDefault) }
-    var text by rememberSaveable { mutableStateOf(initialText.take(Stories.MAX_TEXT)) }
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        initialText.take(Stories.MAX_TEXT).let { mutableStateOf(TextFieldValue(it, TextRange(it.length))) }
+    }
+    val text = field.text
+    // Emoticons wie „:)“ beim Tippen zu Emojis; ein geteilter Text bleibt, wie er ist.
+    val emoticons = remember { EmoticonTyping(text) }
     var background by rememberSaveable { mutableIntStateOf(0) }
     var font by rememberSaveable { mutableIntStateOf(0) }
     // Gewünschte Größe (Pinch); gezeigt und gesendet wird sie nur so groß, wie der Text auf die Fläche passt.
@@ -112,8 +120,15 @@ fun TextStoryScreen(initialText: String = "") {
                 BasicText(hint, style = TextStoryLayout.style(hint, font, shown, Color.White.copy(alpha = 0.6f)), modifier = Modifier.fillMaxWidth())
             }
             BasicTextField(
-                value = text,
-                onValueChange = { text = it.take(Stories.MAX_TEXT) },
+                value = field,
+                onValueChange = {
+                    val limited = if (it.text.length <= Stories.MAX_TEXT) {
+                        it
+                    } else {
+                        TextFieldValue(it.text.take(Stories.MAX_TEXT), TextRange(minOf(it.selection.start, Stories.MAX_TEXT), minOf(it.selection.end, Stories.MAX_TEXT)))
+                    }
+                    field = emoticons.change(field, limited, settings.emoticons)
+                },
                 textStyle = TextStoryLayout.style(text, font, shown),
                 cursorBrush = SolidColor(Color.White),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -154,7 +169,7 @@ fun TextStoryScreen(initialText: String = "") {
                 if (text.isNotBlank()) {
                     FloatingActionButton(
                         onClick = {
-                            vm.postText(text, color, font, shown, alsoNet = alsoNet && netTarget != null)
+                            vm.postText(emoticons.finish(field, settings.emoticons).text, color, font, shown, alsoNet = alsoNet && netTarget != null)
                             nav.back()
                         },
                         containerColor = Color.White,

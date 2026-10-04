@@ -299,8 +299,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     // Text samt Cursor: nötig, um Emojis an der Cursorstelle einzufügen und beim Bearbeiten ans Ende zu springen.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val text = field.text
+    // Emoticons wie „:)“ beim Tippen zu Emojis; von außen gesetzter Text (Entwurf, Bearbeiten, Geteiltes) bleibt.
+    val emoticons = remember { eu.threedns.meshup.ui.components.EmoticonTyping(field.text) }
     fun setText(value: String) {
         field = TextFieldValue(value, TextRange(value.length))
+        emoticons.reset(value)
+    }
+    /** Vor dem Senden bzw. Planen: getippte Emoticons, die noch dastehen, im Feld ersetzen; der Text danach. */
+    fun finishText(): String {
+        field = emoticons.finish(field, settings.emoticons)
+        return field.text
     }
     var emojiPanel by rememberSaveable { mutableStateOf(false) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -1370,9 +1378,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                     else -> ChatInputBar(
                         field = field,
                         onFieldChange = {
-                            val changed = it.text != field.text
-                            field = it
-                            if (changed) vm.onTextChanged(it.text)
+                            val next = emoticons.change(field, it, settings.emoticons)
+                            val changed = next.text != field.text
+                            field = next
+                            if (changed) vm.onTextChanged(next.text)
                         },
                         enterToSend = settings.enterToSend,
                         reply = editing?.let { e ->
@@ -1416,16 +1425,17 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         recordLevels = recLevels,
                         onSend = {
                             val target = editing
+                            val out = finishText()
                             if (target != null) {
-                                if (field.text.isNotBlank()) {
-                                    vm.editMessage(target.message.id, field.text) { ok ->
+                                if (out.isNotBlank()) {
+                                    vm.editMessage(target.message.id, out) { ok ->
                                         if (!ok) scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_edit_too_late)) }
                                     }
                                     editing = null
                                     setText("")
                                 }
-                            } else if (field.text.isNotBlank()) {
-                                vm.sendText(field.text, replyTo?.message?.id)
+                            } else if (out.isNotBlank()) {
+                                vm.sendText(out, replyTo?.message?.id)
                                 setText("")
                                 replyTo = null
                             }
@@ -1448,7 +1458,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         focusRequester = inputFocus,
                         voiceViewOnce = voiceViewOnce,
                         onVoiceViewOnce = if (isNetwork) null else { v: Boolean -> voiceViewOnce = v },
-                        onSchedule = { scheduleDraft = field.text to replyTo?.message?.id },
+                        onSchedule = { scheduleDraft = finishText() to replyTo?.message?.id },
                         // Netz-Chats: Anhänge und Sprachnachrichten wie sonst (ohne „einmal ansehen“, siehe voiceViewOnce).
                         textOnly = false,
                         record = RecordCallbacks(
@@ -1506,11 +1516,12 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                             val start = minOf(f.selection.start, f.selection.end)
                             val end = maxOf(f.selection.start, f.selection.end)
                             val next = f.text.replaceRange(start, end, emoji)
-                            field = TextFieldValue(next, TextRange(start + emoji.length))
-                            vm.onTextChanged(next)
+                            field = emoticons.change(f, TextFieldValue(next, TextRange(start + emoji.length)), settings.emoticons)
+                            vm.onTextChanged(field.text)
                         },
                         onBackspace = {
-                            field = deleteBeforeCursor(field)
+                            // Gleich nach dem Ersetzen holt auch diese Rücktaste das Emoticon zurück.
+                            field = emoticons.change(field, deleteBeforeCursor(field), settings.emoticons)
                             vm.onTextChanged(field.text)
                         },
                         modifier = Modifier.navigationBarsPadding(),
