@@ -627,7 +627,8 @@ private fun forwardShortcut(row: MessageRow, file: FileStatus?): Boolean {
 /** Große Emojis nur für schlichte Textnachrichten — Antworten und Weitergeleitetes behalten die Blase. */
 private fun bigEmojiAllowed(row: MessageRow): Boolean {
     val m = row.message
-    return m.kind == MessageKind.TEXT && !m.deleted && m.replyToId == null && !m.forwarded && m.linkUrl == null
+    // Status-Antworten (storyId) zeigen ihr Status-Zitat in der Blase – auch eine reine Emoji-Reaktion auf einen Status.
+    return m.kind == MessageKind.TEXT && !m.deleted && m.replyToId == null && m.storyId == null && !m.forwarded && m.linkUrl == null
 }
 
 @Composable

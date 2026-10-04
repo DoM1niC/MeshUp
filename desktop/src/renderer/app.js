@@ -2062,7 +2062,8 @@ function bigEmojiEl(m, count, showSender) {
 }
 
 function plainText(m) {
-  return m.kind === KIND.TEXT && !m.deleted && !m.reply && !m.forwarded && !m.link;
+  // Status-Antworten (story) zeigen ihr Status-Zitat in der Blase – auch eine reine Emoji-Reaktion auf einen Status.
+  return m.kind === KIND.TEXT && !m.deleted && !m.reply && !m.story && !m.forwarded && !m.link;
 }
 
 function groupable(m) {
