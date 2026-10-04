@@ -325,9 +325,12 @@ async function openMessageFile(m) {
 
 async function saveMessageFile(m) {
   try {
-    if (m.kind === KIND.IMAGE) {
+    // Foto bzw. Sprachnachricht (Ogg/Opus, auch Funksprüche): dieselben Bytes wie zum Anzeigen bzw. Abspielen, benannt wie
+    // beim Speichern in der App (ChatRepository.saveMedia). Im Browser lädt saveBytes als Blob herunter.
+    if (m.kind === KIND.IMAGE || m.kind === KIND.VOICE) {
       const data = await mediaBytes(m.id, { message: m.id });
-      const saved = await api.saveBytes(data, `MeshUp_${stamp(m.time)}.jpg`);
+      const name = m.kind === KIND.VOICE ? `MeshUp_Sprachnachricht_${stamp(m.time)}.ogg` : `MeshUp_${stamp(m.time)}.jpg`;
+      const saved = await api.saveBytes(data, name);
       if (saved) toast(t('saved_to', { path: saved }));
       return;
     }

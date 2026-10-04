@@ -49,7 +49,9 @@ Was geht:
   mit festen 16 kbit/s, 15 s vorher ein Hinweis, am Ende wird gesendet (`src/renderer/voicelimits.js`); abspielen mit fließendem Fortschritt, Spulen durch Klicken oder Ziehen und
   Geschwindigkeit 1×/1,5×/2×. Hier abgespielt gilt sie auch auf dem Handy als gehört. Die Wellenform
   rechnet `src/renderer/voicewave.js` genau wie die App; fehlt sie oder ist sie im alten Format
-  (ältere App), wird sie hier aus der Tondatei nachgerechnet und gemerkt
+  (ältere App), wird sie hier aus der Tondatei nachgerechnet und gemerkt. „Speichern unter …“ im Menü
+  der Nachricht legt sie als Ogg/Opus ab, benannt wie in der App (`MeshUp_Sprachnachricht_JJJJMMTT_HHMMSS.ogg`,
+  auch Funksprüche; nicht bei „Einmal ansehen“), im Browser als Download
 - **Umfragen** im Stil der App: abstimmen mit Auswahlkreisen, Profilbildern und Balken,
   Abstimmungsdetails mit Zeitpunkt (offen live: neue Stimmen erscheinen gleich), erstellen mit
   umsortierbaren Optionen – eine angefangene fragt beim Schließen erst „Umfrage verwerfen?“. Ab
@@ -395,7 +397,7 @@ lokalen Netz nicht findet. Ein Schalter in der Oberfläche fehlt noch.
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build
+npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build, kein „null“ als Text in der Oberfläche
 npm run build:web                          # MeshUp im Browser bauen (→ ../site/web)
 node tools/web-e2e.js --shots /tmp/shots   # MeshUp im Browser Ende zu Ende: lokaler Mesh-Node, Seite mit CSP, simuliertes Handy über den Node
 node tools/web-live.js                     # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy (Emulator: Mesh-Node 10.0.2.2:47580)
@@ -444,7 +446,8 @@ sie mit der strengen CSP aus und lädt sie in einem unsichtbaren Electron-Fenste
 Preload (`tools/web-e2e-window.js`). Das simulierte Handy meldet sich wie die App per TCP am Node an und
 verbindet sich durch Tunnel. Geprüft: QR-Code und Hinweise, nicht exportierbarer Schlüssel in IndexedDB,
 Kopplung, Chatliste, Senden und Empfangen, Sprach- und Videoanruf (Mikrofon und Kamera simuliert Chromium,
-Echo vom Handy), Benachrichtigung, Bild und Datei (2 MiB in Stücken) herunterladen, Neuladen → wieder
+Echo vom Handy), Benachrichtigung, Bild, Datei (2 MiB in Stücken) und Sprachnachricht (Menü „Speichern
+unter …“, Ogg aus ffmpeg) herunterladen, Neuladen → wieder
 verbunden ohne Geheimnis, Entwurf bleibt, Weckruf über den Node, zweiter Tab mit „Hier verwenden“, Abmelden
 (Handy bekommt `unlinked`, neuer Schlüssel, nichts mehr gespeichert), keine Fehler in der Seite.
 `tools/web-live.js` startet Mesh-Node (TCP 47580 auf allen Adressen, WebSocket 47583), Seite (47590) und mit
@@ -457,7 +460,10 @@ als Deep Link).
 (48 Balken) und ohne Wellenform. Geprüft wird, dass alte und fehlende nach dem Laden der Tondatei
 genau so nachgerechnet werden wie unter Node, der Fortschritt je Bild läuft, Ziehen spult und die
 gesendete Wellenform zur gesendeten Aufnahme passt; dazu `played` beim ersten Abspielen einer
-ungehörten Nachricht und das rote Ausrufezeichen nicht gesendeter Nachrichten (`retry`, Löschen). In
+ungehörten Nachricht und das rote Ausrufezeichen nicht gesendeter Nachrichten (`retry`, Löschen),
+„Speichern unter …“ im Menü (gleiche Bytes, gültiges Ogg/Opus laut ffprobe, Name wie in der App, Funkspruch ja,
+„Einmal ansehen“ nein; ohne Dialog in `<dir>/saved`) und der Kopf des Gesprächs: „nimmt Sprachnachricht auf …“,
+danach ohne Online-Status nur der Name – nicht „null“. In
 einer anonymen Gruppe nimmt er mit verkürzten Grenzen auf (Hinweis, von selbst gesendet, feste 16 kbit/s
 laut ffprobe); `--anon-full` nimmt die echten 3 Minuten auf und prüft, dass das Ogg in einen Umschlag
 passt. Mit `--before --root <älterer Stand>` nimmt

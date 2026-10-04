@@ -10,6 +10,8 @@
  *  - Karten in der Blase: Name, Firma, erste Nummer, „+3 weitere“, gestapelte Fotos, Kalenderblatt, Zeitzonen-Hinweis,
  *  - Details mit allen Feldern,
  *  - „Kontakt speichern (.vcf)“ schreibt die Datei vom Handy (media mit card: true), „Zum Kalender (.ics)“ öffnet sie,
+ *  - Menü (Rechtsklick) einer Karten-Nachricht mit „Öffnen“ und „Speichern unter …“ wie die Knöpfe, .vcf-Datei ohne
+ *    doppelte Einträge, älteres Handy ohne,
  *  - .vcf-Datei als Karte über die gewohnten Datei-Wege (fileInfo/fileChunk),
  *  - Zitat „👤 …“, älteres Handy: der Text wie bisher,
  *  - hell und dunkel (Bildschirmfotos mit --shots).
@@ -303,6 +305,28 @@ async function main() {
     await page.click('.msg[data-id="e1"] .card-open');
     const opened = await waitFor('ICS geöffnet', () => fs.existsSync(openLog) && fs.readFileSync(openLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((o) => o.file.endsWith('Teamtreffen.ics')), 5000);
     check('„Zum Kalender (.ics)“ öffnet die Datei mit der Standard-App', fs.readFileSync(opened.file, 'utf8') === ICS, opened.file);
+
+    // ------------------------------------------------------------ Menü: Öffnen und Speichern wie an der Karte
+    const menuOf = async (id) => {
+      await page.eval(`(() => {
+        closeFloating();
+        const bubble = document.querySelector('.msg[data-id="${id}"] .bubble');
+        const r = bubble.getBoundingClientRect();
+        bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 10 }));
+      })()`);
+      return page.eval("[...document.querySelectorAll('.menu.with-icons button')].map((b) => b.textContent)");
+    };
+    const eventMenu = await menuOf('e1');
+    check('Menü einer Karten-Nachricht: „Öffnen“ und „Speichern unter …“', eventMenu.includes('Öffnen') && eventMenu.includes('Speichern unter …'), eventMenu.join(', '));
+    await page.eval("[...document.querySelectorAll('.menu.with-icons button')].find((b) => b.textContent === 'Speichern unter …').click()");
+    const savedIcs = path.join(saveDir, 'Teamtreffen.ics');
+    await waitFor('ICS gespeichert', () => fs.existsSync(savedIcs), 5000).catch(() => false);
+    check('… „Speichern unter …“ legt die .ics vom Handy ab', fs.existsSync(savedIcs) && fs.readFileSync(savedIcs, 'utf8') === ICS);
+    const fileMenu = await menuOf('f1');
+    check('.vcf-Datei: „Öffnen“ und „Speichern unter …“ je einmal', fileMenu.filter((x) => x === 'Öffnen').length === 1 && fileMenu.filter((x) => x === 'Speichern unter …').length === 1, fileMenu.join(', '));
+    const oldMenu = await menuOf('o1');
+    check('Älteres Handy (ohne „card“): ohne „Öffnen“ und „Speichern unter …“', !oldMenu.includes('Öffnen') && !oldMenu.includes('Speichern unter …'), oldMenu.join(', '));
+    await page.eval('closeFloating()');
 
     // ------------------------------------------------------------ Details
     await page.click('.msg[data-id="c1"] .card-open');

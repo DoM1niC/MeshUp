@@ -2,7 +2,7 @@
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery */
+   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -30,7 +30,8 @@ function openMessageMenu(m, anchor, point) {
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
     if (!currentChat()?.broadcast) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
   }
-  if (!m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE)) {
+  // Wie in der App: Text, Bildunterschrift bzw. die Frage einer Umfrage.
+  if (!m.deleted && m.text && (m.kind === KIND.TEXT || m.kind === KIND.IMAGE || m.kind === KIND.FILE || m.kind === KIND.POLL)) {
     items.push(menuButton(t('copy_text'), 'copy', () => api.copyText(m.text).then(() => toast(t('text_copied')))));
   }
   // „Einmal ansehen“ lässt sich weder kopieren noch speichern.
@@ -38,9 +39,18 @@ function openMessageMenu(m, anchor, point) {
     items.push(menuButton(t('copy_image'), 'image', () => copyImageMessage(m)));
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m), false, 'files'));
   }
+  // Sprachnachricht bzw. Funkspruch als Ogg/Opus wie „Speichern“ in der App (ohne „voice“ ist es „Einmal ansehen“).
+  if (!m.deleted && m.kind === KIND.VOICE && m.voice && !m.viewOnce) {
+    items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m)));
+  }
   if (!m.deleted && m.kind === KIND.FILE && m.file) {
     items.push(menuButton(t('open'), 'open', () => openMessageFile(m), false, 'files'));
     items.push(menuButton(t('save_as'), 'download', () => saveMessageFile(m), false, 'files'));
+  }
+  // Kontakt bzw. Termin als Karten-Nachricht: wie die Knöpfe in der Karte (.vcf/.ics); als Datei gilt das Menü oben.
+  if (!m.deleted && (m.kind === KIND.CONTACT || m.kind === KIND.EVENT) && m.card && !m.card.file && cardEl(m)) {
+    items.push(menuButton(t('open'), 'open', () => openCard(m)));
+    items.push(menuButton(t('save_as'), 'download', () => saveCard(m)));
   }
   if (m.canStar) items.push(menuButton(m.starred ? t('unstar') : t('star'), 'star', () => setStarred(m, !m.starred)));
   if (m.canPin) items.push(menuButton(m.pinned ? t('unpin') : t('pin'), 'pin', () => setPinned(m, !m.pinned)));

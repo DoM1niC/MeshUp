@@ -12,6 +12,11 @@
  *  - Aufnahme (Mikrofon neben dem leeren Eingabefeld): mitlaufende Wellenform, und die gesendete
  *    Wellenform passt zur gesendeten Aufnahme,
  *  - abgespielt → „played“ ans Handy; nicht gesendet → rotes Ausrufezeichen, erneut senden, löschen,
+ *  - „Speichern unter …“ im Menü (Rechtsklick): Ogg/Opus mit denselben Bytes, benannt wie in der App
+ *    (MeshUp_Sprachnachricht_JJJJMMTT_HHMMSS.ogg, ohne Dialog in <dir>/saved), auch für Funksprüche, nicht bei
+ *    „Einmal ansehen“,
+ *  - Kopf des Gesprächs: Gegenüber nimmt auf → „nimmt Sprachnachricht auf …“, danach ohne Online-Status (null,
+ *    fehlend, leer) nur der Name – nicht „null“ wie bis 2026-10,
  *  - anonyme Gruppe: feste 16 kbit/s, Hinweis kurz vor der Höchstdauer, am Ende von selbst gesendet (mit
  *    verkürzten Grenzen; --anon-full nimmt die echten 3 Minuten auf und prüft, dass das Ogg in einen
  *    Umschlag passt), im Einzelchat weiter 24 kbit/s.
@@ -214,6 +219,10 @@ async function main() {
   const shots = arg('shots', null);
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const before = flag('before');
+  // „Speichern unter …“ ohne Dialog hierhin (MESHUP_SAVE_DIR) – nie in den echten Download-Ordner.
+  const saveDir = path.join(dir, 'saved');
+  fs.rmSync(saveDir, { recursive: true, force: true });
+  fs.mkdirSync(saveDir, { recursive: true });
 
   const audio = prepareAudio(dir);
   const oggBytes = fs.readFileSync(audio.ogg);
@@ -231,6 +240,7 @@ async function main() {
     MESHUP_NO_UPDATE: '1',
     MESHUP_PRINT_PAIRING: '1',
     MESHUP_DATA_DIR: path.join(dir, 'data'),
+    MESHUP_SAVE_DIR: saveDir,
     MESHUP_PORT: String(port),
     MESHUP_EXTRA_ADDR: `10.0.2.2:${port}`,
   };
@@ -277,18 +287,17 @@ async function main() {
     const retried = [];
     const deleted = [];
     const pushMessages = () => setTimeout(() => phone.send({ t: 'event', e: 'messages', chat: 'aa11', messages }), 100);
+    const chats = [
+      { id: 'aa11', title: 'Lucas Brandt', group: false, peerKey: PEER, avatarId: null, lastText: '🎤 Sprachnachricht', lastKind: 3, lastOutgoing: true, lastStatus: 3, lastTime: now - 420000, unread: 0, muted: false, pinned: false, favorite: false, online: true, status: 'online', typing: false, active: true, admin: false },
+      // Anonyme Gruppe: als Pseudonym, ohne Dateien – Sprachnachrichten höchstens 3 Minuten.
+      { id: 'anon1', title: 'Bergwacht anonym', group: true, avatarId: null, lastText: 'Fuchs: Wer ist dabei?', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 900000, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false, active: true, admin: false, anonymous: true },
+    ];
     const handler = (req) => {
       switch (req.t) {
         case 'profile':
           return { name: 'Anna', about: '', key: 'ab'.repeat(32), shortId: 'abcd1234', avatarId: null };
         case 'chats':
-          return {
-            chats: [
-              { id: 'aa11', title: 'Lucas Brandt', group: false, peerKey: PEER, avatarId: null, lastText: '🎤 Sprachnachricht', lastKind: 3, lastOutgoing: true, lastStatus: 3, lastTime: now - 420000, unread: 0, muted: false, pinned: false, favorite: false, online: true, status: 'online', typing: false, active: true, admin: false },
-              // Anonyme Gruppe: als Pseudonym, ohne Dateien – Sprachnachrichten höchstens 3 Minuten.
-              { id: 'anon1', title: 'Bergwacht anonym', group: true, avatarId: null, lastText: 'Fuchs: Wer ist dabei?', lastKind: 0, lastOutgoing: false, lastStatus: 3, lastTime: now - 900000, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false, active: true, admin: false, anonymous: true },
-            ],
-          };
+          return { chats };
         case 'open':
           return { chat: req.chat, messages: req.chat === 'aa11' ? messages : anonMessages };
         case 'more':
@@ -471,6 +480,12 @@ async function main() {
     await waitFor('Nachricht weg', () => page.eval(`!document.querySelector('.msg[data-id="t-fail"]')`), 3000).catch(() => false);
     check('… und die Nachricht ist weg', (await marks()).length === 0 && (await page.eval(`!document.querySelector('.msg[data-id="t-fail"]')`)));
 
+    // ---------------------------------------------------------------- Speichern
+    await saveVoice(page, shots, { messages, pushMessages, base, voice, fresh, oggBytes, now, ms, saveDir });
+
+    // ---------------------------------------------------------------- Kopf des Gesprächs
+    await headStatus(page, shots, { phone, chats });
+
     // ---------------------------------------------------------------- Aufnahme
     await recordAndSend(page, shots, 'aufnahme', sent);
     const file = path.join(dir, 'gesendet.webm');
@@ -504,6 +519,108 @@ async function main() {
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} bestanden`);
   if (failed.length) process.exitCode = 1;
+}
+
+/** Einträge des Nachrichtenmenüs nach Rechtsklick auf die Blase (wie onMessagesContextMenu); das Menü bleibt offen. */
+async function contextMenu(page, id) {
+  await page.eval(`(() => {
+    closeFloating();
+    const bubble = document.querySelector('.msg[data-id="${id}"] .bubble');
+    const r = bubble.getBoundingClientRect();
+    bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 10 }));
+  })()`);
+  return page.eval(`[...document.querySelectorAll('.menu.with-icons button')].map((b) => b.textContent)`);
+}
+
+const clickMenu = (page, label) => page.eval(`[...document.querySelectorAll('.menu.with-icons button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
+
+const pad = (n) => String(n).padStart(2, '0');
+/** Name wie ChatRepository.saveMedia in der App (Ortszeit der Nachricht). */
+const voiceName = (time) => {
+  const d = new Date(time);
+  return `MeshUp_Sprachnachricht_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.ogg`;
+};
+
+/** Ogg mit Opus? Kopf „OggS“ und „OpusHead“, und ffprobe erkennt einen Opus-Tonstrom. */
+function oggOpus(file) {
+  const bytes = fs.readFileSync(file);
+  let codec = '';
+  try {
+    codec = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file], { encoding: 'utf8' }).trim();
+  } catch {
+    codec = 'unlesbar';
+  }
+  return { ok: bytes.subarray(0, 4).toString('latin1') === 'OggS' && bytes.includes(Buffer.from('OpusHead')) && codec === 'opus', codec };
+}
+
+/**
+ * „Speichern unter …“ im Menü einer Sprachnachricht: dieselben Bytes wie vom Handy, als Ogg/Opus mit dem Namen aus der
+ * App; Funksprüche ebenso, „Einmal ansehen“ ohne Speichern.
+ */
+async function saveVoice(page, shots, { messages, pushMessages, base, voice, fresh, oggBytes, now, ms, saveDir }) {
+  // Funkspruch (Funkgerät am Handy) und eine Sprachnachricht „Einmal ansehen“ (das Handy schickt dann kein „voice“).
+  messages.push(
+    { ...base, id: 'v-radio', outgoing: false, time: now - 240000, voice: { ...voice(fresh, true), radio: true } },
+    { ...base, id: 'v-once', outgoing: false, time: now - 230000, voice: null, viewOnce: { kind: 'voice', opened: false, ms } },
+  );
+  pushMessages();
+  await waitFor('Funkspruch und „Einmal ansehen“', () => page.eval(`!!document.querySelector('.voice[data-voice-id="v-radio"]') && !!document.querySelector('.msg[data-id="v-once"]')`), 5000);
+
+  const items = await contextMenu(page, 'v-new');
+  check('Menü einer Sprachnachricht: „Speichern unter …“', items.includes('Speichern unter …'), items.join(', '));
+  await page.shot(shots, 'speichern-menue');
+  await page.shot(shots, 'speichern-menue', true);
+  await clickMenu(page, 'Speichern unter …');
+  const name = voiceName(now - 600000);
+  const file = path.join(saveDir, name);
+  await waitFor('gespeicherte Sprachnachricht', () => fs.existsSync(file) && fs.statSync(file).size === oggBytes.length, 10000, 100).catch(() => false);
+  check('… speichert dieselben Bytes wie vom Handy', fs.existsSync(file) && fs.readFileSync(file).equals(oggBytes), fs.readdirSync(saveDir).join(', '));
+  check('… Name wie in der App (MeshUp_Sprachnachricht_JJJJMMTT_HHMMSS.ogg)', fs.existsSync(file), name);
+  const valid = fs.existsSync(file) ? oggOpus(file) : { ok: false, codec: '–' };
+  check('… gültige Ogg/Opus-Datei', valid.ok, `Codec ${valid.codec}`);
+  const toast = await waitFor('Hinweis', () => page.eval(`document.getElementById('toast')?.textContent || ''`), 3000).catch(() => '');
+  check('… Hinweis „Gespeichert: …“', toast.startsWith('Gespeichert: ') && toast.endsWith(name), `„${toast}“`);
+
+  const radio = await contextMenu(page, 'v-radio');
+  check('Funkspruch: ebenfalls „Speichern unter …“', radio.includes('Speichern unter …'), radio.join(', '));
+  await clickMenu(page, 'Speichern unter …');
+  const radioFile = path.join(saveDir, voiceName(now - 240000));
+  await waitFor('gespeicherter Funkspruch', () => fs.existsSync(radioFile) && fs.statSync(radioFile).size === oggBytes.length, 10000, 100).catch(() => false);
+  check('… und speichert ihn als Ogg/Opus', fs.existsSync(radioFile) && oggOpus(radioFile).ok, path.basename(radioFile));
+
+  const once = await contextMenu(page, 'v-once');
+  check('„Einmal ansehen“: kein „Speichern unter …“', once.length > 0 && !once.includes('Speichern unter …'), once.join(', '));
+  await page.eval('closeFloating()');
+}
+
+/**
+ * Kopf des Gesprächs bei neuer Chatliste (Ereignis „chats“, etwa nach Tippen oder Präsenz): Bis 2026-10 stand dort
+ * „null“, sobald der Kontakt keinen Online-Status hatte – replaceChildren machte aus dem leeren Platz Text.
+ */
+async function headStatus(page, shots, { phone, chats }) {
+  const head = () =>
+    page.eval(`(() => {
+      const who = document.querySelector('.conv-head .who');
+      return { text: who.textContent, status: who.querySelector('.status')?.textContent ?? null, nodes: [...who.childNodes].map((n) => n.nodeName).join() };
+    })()`);
+  const push = async (o) => {
+    const before = JSON.stringify(await page.eval('S.chats'));
+    phone.send({ t: 'event', e: 'chats', chats: chats.map((c) => (c.id === 'aa11' ? { ...c, ...o } : c)) });
+    await waitFor('neue Chatliste', async () => JSON.stringify(await page.eval('S.chats')) !== before, 3000).catch(() => false);
+  };
+  await push({ online: false, status: null, typing: true, recording: true });
+  const recording = await head();
+  check('Kopf: Gegenüber nimmt auf → „nimmt Sprachnachricht auf …“', recording.status === 'nimmt Sprachnachricht auf …', JSON.stringify(recording));
+  for (const [label, o] of [['null', { status: null }], ['fehlt', { status: undefined }], ['leer', { status: '' }]]) {
+    await push({ online: false, typing: false, recording: false, ...o });
+    const shown = await head();
+    if (label === 'null') await page.shot(shots, 'kopf-ohne-status');
+    check(`… danach ohne Online-Status (${label}): nur der Name, kein „null“`, shown.text === 'Lucas Brandt' && shown.status === null && shown.nodes === 'DIV', JSON.stringify(shown));
+  }
+  const words = await page.eval(`[...document.body.innerText.matchAll(/.{0,25}\\b(null|undefined)\\b.{0,25}/g)].map((m) => m[0])`);
+  check('Nirgends „null“ oder „undefined“ als Text auf der Seite', words.length === 0, words.join(' | '));
+  await push({ online: true, status: 'online', typing: false, recording: false });
+  check('… mit Online-Status wieder „online“', (await head()).status === 'online');
 }
 
 /** Opus-Pakete einer Aufnahme (ffprobe): Größen und mittlere Bitrate des Tons ohne Behälter. */

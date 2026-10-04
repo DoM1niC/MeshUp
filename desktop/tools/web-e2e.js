@@ -9,13 +9,15 @@
  *   node tools/web-e2e.js [--dir <Datenordner>] [--http-port 47490] [--debug-port 9390] [--keep] [--shots <Ordner>]
  *
  * Geprüft: Kopplung per QR-Inhalt über den Node, Chatliste, Senden und Empfangen, Sprachanruf (AudioWorklet aus dem
- * Web-Build unter der CSP, Ton hin und als Echo zurück, Mikrofon von Chromium simuliert), Bild und Datei herunterladen,
+ * Web-Build unter der CSP, Ton hin und als Echo zurück, Mikrofon von Chromium simuliert), Bild, Datei und Sprachnachricht
+ * (Menü „Speichern unter …“, Ogg/Opus aus ffmpeg) herunterladen,
  * Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da (ohne Geheimnis), zweiter Tab
  * („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel).
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const { KeyPair } = require('../src/shared/noise');
 const { connectPhone, phoneAtRelay, parsePairing, demoHandler, DemoFiles, DemoCalls } = require('./phone-sim');
 const { build } = require('./build-web');
@@ -78,8 +80,17 @@ async function main() {
   const fileBytes = crypto.randomBytes(2 * 1024 * 1024 + 12345);
   const files = new DemoFiles();
   files.add('f1', { bytes: fileBytes, name: 'Bericht.pdf', mime: 'application/pdf' });
+  // Sprachnachricht wie vom Handy (Ogg/Opus, eine Sekunde Ton).
+  const voiceFile = path.join(dir, 'stimme.ogg');
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000:duration=1', '-c:a', 'libopus', '-b:a', '16k', '-ac', '1', voiceFile]);
+  const voiceBytes = fs.readFileSync(voiceFile);
   const msg = (id, o) => ({ id, outgoing: false, sender: 'Web-Test', senderKey: 'e5'.repeat(32), kind: 0, text: '', time: Date.now() - 60000, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], ...o });
-  const webMessages = [msg('w1', { text: 'Hallo Browser!' }), msg('img1', { kind: 1, image: { w: 64, h: 48 } }), msg('f1', { kind: 5, file: files.json('f1') })];
+  const webMessages = [
+    msg('w1', { text: 'Hallo Browser!' }),
+    msg('img1', { kind: 1, image: { w: 64, h: 48 } }),
+    msg('f1', { kind: 5, file: files.json('f1') }),
+    msg('v1', { kind: 3, text: null, voice: { ms: 1000, waveform: Buffer.alloc(64, 140).toString('base64'), played: true } }),
+  ];
   const sent = [];
   const calls = new DemoCalls(chats);
   const handler = async (req) => {
@@ -88,6 +99,7 @@ async function main() {
     if (req.t.startsWith('call')) return calls.handle(req);
     if (req.t === 'open' && req.chat === 'web1') return { chat: 'web1', messages: webMessages };
     if (req.t === 'media' && req.message === 'img1') return { mime: 'image/png', data: image.toString('base64') };
+    if (req.t === 'media' && req.message === 'v1') return { mime: 'audio/ogg', data: voiceBytes.toString('base64') };
     if (req.t === 'send') {
       sent.push(req);
       webMessages.push(msg(`s${sent.length}`, { outgoing: true, sender: 'Du', text: req.text, time: Date.now(), status: 1 }));
@@ -193,6 +205,20 @@ async function main() {
     await page.eval(`saveMessageFile(S.msgs.find((m) => m.id === 'f1'))`);
     await waitFor('Datei im Download-Ordner', () => electron.output().includes('DOWNLOAD completed Bericht.pdf'), 20000);
     check('Datei in Stücken herunterladen', fs.readFileSync(path.join(downloads, 'Bericht.pdf')).equals(fileBytes), `${fileBytes.length} Byte, ${files.log.filter((l) => l.t === 'fileChunk').length} Stücke`);
+    // Sprachnachricht: Rechtsklick → „Speichern unter …“ lädt das Ogg als Blob herunter, benannt wie in der App.
+    const voiceMenu = await page.eval(`(() => {
+      closeFloating();
+      const bubble = document.querySelector('.msg[data-id="v1"] .bubble');
+      const r = bubble.getBoundingClientRect();
+      bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 10 }));
+      const item = [...document.querySelectorAll('.menu.with-icons button')].find((b) => b.textContent === 'Speichern unter …');
+      if (item) item.click();
+      return !!item;
+    })()`);
+    const voiceSaved = voiceMenu
+      ? await waitFor('Sprachnachricht im Download-Ordner', () => fs.readdirSync(downloads).find((f) => /^MeshUp_Sprachnachricht_\d{8}_\d{6}\.ogg$/.test(f) && electron.output().includes(`DOWNLOAD completed ${f}`)), 10000).catch(() => null)
+      : null;
+    check('Sprachnachricht herunterladen (Menü „Speichern unter …“, Blob)', !!voiceSaved && fs.readFileSync(path.join(downloads, voiceSaved)).equals(voiceBytes), voiceSaved ? `${voiceSaved}, ${voiceBytes.length} Byte` : voiceMenu ? 'kein Download' : 'kein Menüeintrag');
 
     // Entwurf bleibt über das Neuladen (localStorage).
     await page.eval(`(() => { const i = document.getElementById('input'); i.value = 'Entwurf 📝'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
