@@ -22,8 +22,9 @@ import androidx.compose.ui.unit.dp
  * Unterstrich: eine Pille über die volle Breite mit Rand zum Bildschirm, das gewählte Segment gefüllt und mit Häkchen,
  * die anderen nur umrandet.
  *
- * Gewählt ist im dunklen Design hell gefüllt mit dunkler Schrift (wie in Element X und wie der runde Knopf unten
- * rechts), im hellen in der Akzentfarbe mit weißer Schrift – auch mit Farben vom System (Material You).
+ * Gewählt ist farbig getönt in der Akzentfarbe: im hellen Design zart getönt mit dunkler Akzentschrift, im dunklen
+ * kräftig mit heller Schrift (wie der runde Knopf unten rechts) – auch mit Farben vom System (Material You). Der Rand
+ * läuft gleichmäßig um die ganze Pille.
  *
  * Für zwei bis vier kurze Beschriftungen gedacht; bei mehr Optionen werden die Segmente zu schmal – dort bleiben
  * Chips (Filter der Chatliste) bzw. Symbolleisten (Emoji-Gruppen).
@@ -40,13 +41,12 @@ fun MeshSegmentedTabs(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
-    val fill = if (dark) scheme.onSurface else scheme.primary
-    val onFill = if (dark) scheme.surface else scheme.onPrimary
+    val fill = if (dark) scheme.primaryContainer else scheme.secondaryContainer
+    val onFill = if (dark) scheme.onPrimaryContainer else scheme.onSecondaryContainer
     val colors = SegmentedButtonDefaults.colors(
         activeContainerColor = fill,
         activeContentColor = onFill,
-        // Rand in der Füllfarbe: Das gewählte Segment wirkt als eine Fläche, ohne dunklen Strich drumherum.
-        activeBorderColor = fill,
+        activeBorderColor = scheme.outline,
         inactiveContainerColor = Color.Transparent,
         inactiveContentColor = scheme.onSurface,
         inactiveBorderColor = scheme.outline,
