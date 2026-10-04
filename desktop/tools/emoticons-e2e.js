@@ -7,9 +7,10 @@
  *
  *  - Leerzeichen bzw. Umschalt+Enter schließt ab → Emoji, Cursor dahinter; Rücktaste holt das Emoticon zurück und
  *    es bleibt dort; Strg+Z ebenso; Enter sendet ein Emoticon am Ende als Emoji,
- *  - nichts in Links, Uhrzeiten, Code, mitten im Wort, „:Data“; „:-P“ zeigt keine :-Vorschläge, „:bee“ und „:bee:“
- *    gehen wie bisher (ohne doppelt zu ersetzen),
+ *  - nichts in Links, Uhrzeiten, Code, mitten im Wort, „:Data“; „:-P“ und „:Data“ zeigen keine :-Vorschläge (Enter
+ *    sendet), „:bee“ und „:bee:“ gehen wie bisher (ohne doppelt zu ersetzen),
  *  - Neuzeichnen des Eingabefelds behält das Gedächtnis, Bearbeiten (vorbelegter Text bleibt), Text-Status,
+ *  - Bildunterschriften im Sendedialog (je Teil, beim Wechsel und beim Senden ersetzt) und beim Foto-Status,
  *  - Schalter im ⋮-Menü (aus = bleibt, wie getippt), Bildschirmfotos im hellen Schema.
  *
  *   node tools/emoticons-e2e.js --dir <absoluter Datenordner> [--port 47571] [--debug-port 9571] [--keep] [--shots <Ordner>]
@@ -26,6 +27,8 @@ const arg = (name, fallback) => {
   return i >= 0 ? process.argv[i + 1] : fallback;
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Kleines PNG (2 × 2 Pixel) für den Sendedialog und den Foto-Status. */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGPQqDgBRAwQCgAk7gWh8YchJQAAAABJRU5ErkJggg==', 'base64');
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -182,7 +185,7 @@ async function main() {
   try {
     const link = parsePairing(await pairing);
     const demo = demoHandler();
-    const state = { sent: [], edits: [], stories: [] };
+    const state = { sent: [], edits: [], stories: [], media: [] };
     const handler = async (req) => {
       if (req.t === 'send') state.sent.push(req.text);
       if (req.t === 'edit') {
@@ -190,7 +193,13 @@ async function main() {
         return {};
       }
       if (req.t === 'storyPost') {
-        state.stories.push(req.text);
+        // Text-Status: text; Foto-Status: Bildunterschrift (caption).
+        state.stories.push(req.upload ? { caption: req.caption } : req.text);
+        return {};
+      }
+      if (req.t === 'upload') return {};
+      if (req.t === 'sendMedia') {
+        state.media.push(req.items.map((it) => it.caption));
         return {};
       }
       return demo(req);
@@ -276,11 +285,12 @@ async function main() {
     check('„:-P“ zeigt keine :-Vorschläge (vorher 🔛 :on)', s.list === null, JSON.stringify(s.list));
     check('… Enter sendet „Na 😛“', (await sendNow()) === 'Na 😛', JSON.stringify(state.sent.at(-1)));
 
-    // „:Data“ öffnet die :-Vorschläge (Enter übernähme dann wie bisher) – Esc schließt sie, Enter sendet.
+    // „:Data“: Kurzcodes sind kleingeschrieben – keine :-Vorschläge, Enter sendet gleich (vorher übernahm es 📅 o. Ä.).
     await page.typeChars(':Data');
     await nextFrame();
-    await page.key('Escape');
-    check('„:Data“ bleibt beim Senden', (await sendNow()) === ':Data', JSON.stringify(state.sent.at(-1)));
+    s = await get();
+    check('„:Data“ zeigt keine :-Vorschläge', s.list === null, JSON.stringify(s.list));
+    check('… Enter sendet „:Data“, wie getippt', (await sendNow()) === ':Data', JSON.stringify(state.sent.at(-1)));
 
     await page.typeChars('Zeile :(');
     await page.key('Enter', { shift: true });
@@ -354,6 +364,53 @@ async function main() {
     await page.eval(`[...document.querySelectorAll('.story-dialog .buttons button')].at(-1).click()`);
     await waitFor('Status gepostet', () => state.stories.length === 1, 3000).catch(() => false);
     check('… gepostet als „Sonne 🙂 und 👍“', state.stories[0] === 'Sonne 🙂 und 👍', JSON.stringify(state.stories));
+    await sleep(200);
+
+    // ------------------------------------------------------------ Bildunterschriften
+    const pngA = path.join(dir, 'strand.png');
+    const pngB = path.join(dir, 'meer.png');
+    fs.writeFileSync(pngA, PNG);
+    fs.writeFileSync(pngB, PNG);
+    await page.eval(`(async () => {
+      const files = await api.registerPaths(${JSON.stringify([pngA, pngB])});
+      openSendDialog(files.map((f) => attachment(f)));
+    })()`);
+    await waitFor('Sendedialog', () => page.eval(`!!document.querySelector('.send-dialog .sd-caption')`), 5000);
+    const caption = () => page.eval(`document.querySelector('.send-dialog .sd-caption').value`);
+    await page.eval(`document.querySelector('.send-dialog .sd-caption').focus()`);
+    await page.typeChars('Strand :) toll :D');
+    check('Sendedialog: Bildunterschrift „Strand 🙂 toll :D“ beim Tippen', (await caption()) === 'Strand 🙂 toll :D', JSON.stringify(await caption()));
+    await page.eval(`(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; })()`);
+    await page.shot(shots, 'bildunterschrift', await page.eval(`(() => { const r = document.querySelector('.send-dialog .sd-bottom').getBoundingClientRect(); return { x: r.x, y: Math.max(0, r.y - 10), width: r.width, height: r.height + 10 }; })()`));
+    // Zum zweiten Teil: „:D“ am Ende des ersten ist dann fertig getippt.
+    await page.eval(`document.querySelectorAll('.send-dialog .sd-thumb')[1].click()`);
+    await sleep(50);
+    check('… zweiter Teil: eigenes, leeres Feld', (await caption()) === '', JSON.stringify(await caption()));
+    await page.eval(`document.querySelector('.send-dialog .sd-caption').focus()`);
+    await page.typeChars('Meer <3 ');
+    await page.key('Backspace');
+    check('… Rücktaste holt „<3“ zurück', (await caption()) === 'Meer <3', JSON.stringify(await caption()));
+    await page.typeChars(' und ;)');
+    await page.eval(`document.querySelectorAll('.send-dialog .sd-thumb')[0].click()`);
+    await sleep(50);
+    check('Zurück zum ersten Teil: „Strand 🙂 toll 😀“', (await caption()) === 'Strand 🙂 toll 😀', JSON.stringify(await caption()));
+    await page.eval(`document.querySelectorAll('.send-dialog .sd-thumb')[1].click()`);
+    await sleep(50);
+    await page.eval(`document.querySelector('.send-dialog .sd-caption').focus()`);
+    await page.key('Enter');
+    await waitFor('Medien gesendet', () => state.media.length === 1, 8000).catch(() => false);
+    check('Enter sendet: „Strand 🙂 toll 😀“ und „Meer <3 und 😉“ (Zurückgeholtes bleibt)', JSON.stringify(state.media[0]) === JSON.stringify(['Strand 🙂 toll 😀', 'Meer <3 und 😉']), JSON.stringify(state.media));
+    check('… Sendedialog zu', await page.eval(`!document.querySelector('.send-dialog:not(.leaving)')`));
+    await sleep(200);
+
+    await page.eval(`(async () => { const [f] = await api.registerPaths(${JSON.stringify([pngA])}); photoStatusDialog(f); })()`);
+    await waitFor('Foto-Status', () => page.eval(`!!document.querySelector('.story-dialog input.field')`), 5000);
+    await page.typeChars('Abendrot :) herrlich :O');
+    const photoCaption = await page.eval(`document.querySelector('.story-dialog input.field').value`);
+    check('Foto-Status: „Abendrot 🙂 herrlich :O“ beim Tippen', photoCaption === 'Abendrot 🙂 herrlich :O', JSON.stringify(photoCaption));
+    await page.eval(`[...document.querySelectorAll('.story-dialog .buttons button')].at(-1).click()`);
+    await waitFor('Foto-Status gepostet', () => state.stories.length === 2, 8000).catch(() => false);
+    check('… gepostet mit „Abendrot 🙂 herrlich 😮“', state.stories[1]?.caption === 'Abendrot 🙂 herrlich 😮', JSON.stringify(state.stories));
     await sleep(200);
 
     // ------------------------------------------------------------ Schalter im ⋮-Menü

@@ -139,6 +139,23 @@ test('„:“-Muster: am Wortanfang, mindestens 2 Zeichen, nicht in URLs und Uhr
   }
 });
 
+test('„:“-Vorschläge nur bei einem Treffer, der so beginnt wie das Getippte (Rang bis PREFIX_TIER)', () => {
+  const first = (q) => E.search(q)[0];
+  // Kurzcode, Präfix eines Kurzcodes, Teil eines Kurzcodes, Wort im Namen: Liste, Enter übernimmt.
+  assert.equal(first('bee').tier, 0);
+  assert.equal(first('beet').tier, 1);
+  assert.ok(E.search('beetle').some((h) => h.code === 'lady_beetle' && h.tier <= E.PREFIX_TIER), 'Teil eines Kurzcodes');
+  assert.ok(first('biene').tier <= E.PREFIX_TIER);
+  assert.ok(first('herz').tier <= E.PREFIX_TIER);
+  // „:data“ fände nur Verwandtes über Stichwörter (📈) – keine Liste, Enter sendet.
+  assert.ok(E.search('data').length > 0 && first('data').tier > E.PREFIX_TIER, JSON.stringify(E.search('data').slice(0, 3).map((h) => [h.code, h.tier])));
+  // Die Rangfolge stellt passende Treffer vor alle anderen.
+  for (const q of ['bee', 'he', 'sun', 'daumen', 'käfer']) {
+    const tiers = E.search(q).map((h) => h.tier);
+    assert.deepEqual(tiers, [...tiers].sort((a, b) => a - b), q);
+  }
+});
+
 test('„:bee:“ mit schließendem Doppelpunkt: Emoji zum Kurzcode, sonst nichts', () => {
   const c = E.closedCode('Hallo :bee:');
   assert.equal(c.entry.emoji, '🐝');

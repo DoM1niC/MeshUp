@@ -1,6 +1,7 @@
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
-   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource */
+   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
+   MeshEmoticons */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -178,6 +179,9 @@ function openSendDialog(initial) {
       }
     },
   });
+  // Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld (emoticons.js, gleiche Einstellung); was beim Wechsel zu
+  // einem anderen Teil bzw. beim Senden noch dasteht (etwa „:D“ am Ende), wird dann ersetzt (leave, submit).
+  MeshEmoticons.attach(caption);
   const strip = h('div', { class: 'sd-strip' });
   const qualityRow = h('div', { class: 'sd-quality' });
   const sendBtn = h('button', { class: 'send', title: t('send'), onclick: () => submit() }, icon('send'));
@@ -192,6 +196,11 @@ function openSendDialog(initial) {
 
   function currentTitle() {
     return S.chats.find((c) => c.id === chat)?.title || '';
+  }
+
+  /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
+  function leave() {
+    if (items[index]) items[index].caption = MeshEmoticons.finishField(caption);
   }
 
   function close() {
@@ -230,7 +239,7 @@ function openSendDialog(initial) {
       ...items.map((it, i) =>
         h(
           'div',
-          { class: `sd-thumb${i === index ? ' on' : ''}`, onclick: () => { index = i; render(); } },
+          { class: `sd-thumb${i === index ? ' on' : ''}`, onclick: () => { if (i !== index) leave(); index = i; render(); } },
           previewEl(it),
           h('button', { class: 'sd-remove', title: t('remove'), onclick: (e) => { e.stopPropagation(); items.splice(i, 1); render(); } }, icon('close')),
         ),
@@ -243,6 +252,7 @@ function openSendDialog(initial) {
   }
 
   async function addMore() {
+    leave();
     try {
       const files = await api.pickFiles({ media: items.every((it) => it.as !== 'file') });
       for (const f of files) if (items.length < MAX_ATTACH) items.push(attachment(f, items.every((it) => it.as === 'file')));
@@ -255,6 +265,7 @@ function openSendDialog(initial) {
 
   async function submit() {
     if (!items.length) return;
+    leave();
     const list = items.map((it) => ({ token: it.token, bytes: it.bytes, name: it.name, size: it.size, mime: it.mime, as: it.as, caption: (it.caption || '').trim() }));
     close();
     if (S.replyTo?.id === replyTo) S.replyTo = null;

@@ -9,8 +9,9 @@
  *    gezeichnet, Vorschau mit Namen und :kurzcode:, Hautfarbe (gemerkt), Tastatur (Tab, Pfeile, Enter, Esc),
  *    Einfügen am Cursor mit Strg+Z, „Zuletzt verwendet“ nach einer Auswahl als erste Kategorie,
  *  - „:“-Vorschläge: „:bee“ → Liste über dem Feld (🐝 :bee:, 🍺 :beer:, …), ↑/↓, Enter übernimmt ohne zu senden,
- *    Tab, Klick, Esc; „:bee:“ wird sofort zu 🐝 (Strg+Z holt es zurück); „12:30“ und „https://x“ lösen nichts aus;
- *    Entwurf, Bearbeiten, Status-Text,
+ *    Tab, Klick, Esc (das Getippte bleibt, Enter sendet es dann); „:bee:“ wird sofort zu 🐝 (Strg+Z holt es zurück);
+ *    „12:30“, „https://x“, „:Data“ (Großbuchstabe) und „:data“ (kein Treffer, der so beginnt) lösen nichts aus –
+ *    Enter sendet; Entwurf, Bearbeiten, Status-Text,
  *  - Reaktionen: „+“ neben den schnellen Reaktionen öffnet die Auswahl und reagiert,
  *  - hell und dunkel (Bildschirmfotos mit --shots).
  *
@@ -493,6 +494,7 @@ async function main() {
     check('Liste zu: Enter sendet „🐝“', state.sent.at(-1)?.text === '🐝', JSON.stringify(state.sent.map((x) => x.text)));
     await sleep(300);
 
+
     // Bearbeiten.
     await page.eval(`startEdit(S.msgs.find((m) => m.id === 'a3'))`);
     await sleep(100);
@@ -564,6 +566,49 @@ async function main() {
     await page.key('Escape');
     await clearInput();
     await page.emulate(false);
+
+    // ------------------------------------------------------------ Doppelpunkt vor einem Wort
+    // Kurzcodes sind klein, Vorschläge nur mit einem Treffer, der so beginnt (am Ende: Gesendetes verschiebt den Verlauf).
+    const sendNow = async () => {
+      const before = state.sent.length;
+      await page.key('Enter');
+      await waitFor('gesendet', () => state.sent.length > before, 3000).catch(() => false);
+      await sleep(150);
+      await focusInput();
+      return state.sent.length > before ? state.sent.at(-1).text : null;
+    };
+    await waitFor('hell', () => page.eval(`!matchMedia('(prefers-color-scheme: dark)').matches && !!document.getElementById('input')`), 3000);
+    await sleep(300);
+    await clearInput();
+    await focusInput();
+    await page.typeChars('Siehe :Data');
+    await nextFrame();
+    s = await get();
+    check('„:Data“ (Großbuchstabe): keine Liste', !s.list && s.value === 'Siehe :Data', JSON.stringify({ list: s.list?.slice(0, 3), value: s.value }));
+    check('… Enter sendet „Siehe :Data“', (await sendNow()) === 'Siehe :Data', JSON.stringify(state.sent.at(-1)?.text));
+    await page.typeChars(':data');
+    await nextFrame();
+    s = await get();
+    check('„:data“: kein Kurzcode oder Name beginnt so – keine Liste (vorher 📈 über ein Stichwort)', !s.list && s.value === ':data', JSON.stringify({ list: s.list?.slice(0, 3), value: s.value }));
+    check('… Enter sendet „:data“', (await sendNow()) === ':data', JSON.stringify(state.sent.at(-1)?.text));
+    await page.typeChars('Ein :hea');
+    await nextFrame();
+    s = await get();
+    check('„:hea“: Liste (❤️ :heart: beginnt so)', s.list?.some((x) => x.includes(':heart:')), JSON.stringify(s.list?.slice(0, 3)));
+    await page.key('Escape');
+    await nextFrame();
+    s = await get();
+    check('… Esc schließt, „Ein :hea“ bleibt stehen', !s.list && s.value === 'Ein :hea', JSON.stringify({ list: s.list, value: s.value }));
+    check('… Enter sendet dann „Ein :hea“', (await sendNow()) === 'Ein :hea', JSON.stringify(state.sent.at(-1)?.text));
+    await page.typeChars(':biene');
+    await nextFrame();
+    s = await get();
+    check('„:biene“: Liste mit 🐝 (deutscher Name beginnt so)', s.list?.[0]?.startsWith('🐝'), JSON.stringify(s.list?.slice(0, 2)));
+    await page.key('Enter');
+    await sleep(100);
+    s = await get();
+    check('… Enter übernimmt 🐝 ohne zu senden', s.value === '🐝' && !s.list, JSON.stringify(s.value));
+    await clearInput();
 
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));

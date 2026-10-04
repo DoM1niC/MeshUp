@@ -354,7 +354,10 @@ verwendet“ ohne DOM in `src/renderer/emoji.js` (Unit-Tests in `test/emoji.test
   („Marienkäfer“); innerhalb gleich guter Treffer zuletzt Verwendete zuerst.
 - **`:`-Muster:** vor dem `:` nur Textanfang, Leerraum, öffnende Klammer bzw. Anführung oder ein Emoji
   (`:bee::bee:` hintereinander), danach mindestens 2 Zeichen aus Buchstaben, Ziffern, `_`, `+`, `-` – so
-  bleiben `https://…`, `12:30` und `Wort:Wort` stumm. Eingefügt wird per `insertText` (Strg+Z, Entwurf und
+  bleiben `https://…`, `12:30` und `Wort:Wort` stumm. Eine Liste gibt es nur, wenn ein Treffer so beginnt
+  wie das Getippte (Kurzcode, Teil davon oder Wort im Namen, Rang bis `MeshEmoji.PREFIX_TIER`), und nicht bei
+  Großbuchstaben – Kurzcodes sind klein, `:Data` ist ein Wort mit Doppelpunkt davor, Enter sendet dann. Enter
+  übernimmt nur einen solchen Treffer (oder einen mit ↑/↓ gewählten), Esc schließt und das Getippte bleibt. Eingefügt wird per `insertText` (Strg+Z, Entwurf und
   Senden-Knopf wie beim Tippen); nur der getippte schließende `:` ersetzt, Einfügen aus der Zwischenablage
   nicht.
 - **Emoticons** (`src/renderer/emoticons.js`, dieselbe Logik wie `util/Emoticons.kt` in der App, gemeinsame
@@ -363,6 +366,8 @@ verwendet“ ohne DOM in `src/renderer/emoji.js` (Unit-Tests in `test/emoji.test
   es abschließt; beim Senden (`MeshEmoticons.finishField` in `send`, Speichern, Planen, Status) auch, was noch
   dasteht. Nicht in Code, Links, `8:30`, `:Data`; Rücktaste gleich danach oder Strg+Z holt das Emoticon zurück.
   `attachEmojiSuggest` hängt es an jedes Feld mit Vorschlägen; ein Emoticon wie `:-P` zeigt dort keine Liste.
+  Bildunterschriften im Sendedialog (`media.js`, je Teil beim Wechsel und beim Senden abgeschlossen) und beim
+  Foto-Status (`photoStatusDialog`) nutzen `MeshEmoticons.attach` direkt.
   Eingefügter oder vorbelegter Text (Entwurf, Bearbeiten) bleibt; das Gedächtnis übersteht das Neuzeichnen
   des Eingabefelds, solange der Text gleich ist. Abschaltbar im ⋮-Menü (localStorage `emoticons`).
 
@@ -499,8 +504,8 @@ node tools/format-e2e.js --dir "$PWD/build-test/format" --shots build-test/shots
 node tools/desktopentry-e2e.js --dir "$PWD/build-test/desktopentry" --shots build-test/shots  # App-Menü unter Linux: unsichtbar wie aus einer AppImage (Attrappe, XDG_DATA_HOME im Testordner) – .desktop-Datei, Symbole, Schalter im ⋮-Menü, zweiter Start, Abschalten (Ports 47625, 9483)
 node tools/motion-e2e.js --dir "$PWD/build-test/motion" --shots build-test/shots  # Bewegung: Chatwechsel (gemerkte Stelle, Platzhalter), neue Nachrichten, Haken/Reaktion ohne Neuaufbau, Chatliste (FLIP), Menü ⋮, Leiste, Dialog, „Nach unten“, „weniger Bewegung“, Schalter „Animationen“, schmales Fenster; Bildfolgen hell/dunkel (Ports 47635, 9493)
 node tools/perf-bench.js --dir "$PWD/build-test/perf" [--app <älterer desktop-Ordner>]  # Leistung: Chatliste, Chatwechsel, Ereignisse und Scrollen im langen Verlauf (600 Nachrichten) – Hauptthread-Zeit, Layouts, neue Elemente (Ports 47640, 9640)
-node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)
-node tools/emoticons-e2e.js --dir "$PWD/build-test/emoticons" --shots build-test/shots  # Emoticons → Emojis: Leerzeichen/Umschalt+Enter, Senden am Ende, Rücktaste und Strg+Z holen zurück, nichts in Links/8:30/Code, :-P ohne Vorschläge, :bee: einmal, Neuzeichnen, Bearbeiten, Text-Status, Schalter im ⋮-Menü (Ports 47571, 9571)
+node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs/:Data/:data (Enter sendet), Esc lässt das Wort stehen, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)
+node tools/emoticons-e2e.js --dir "$PWD/build-test/emoticons" --shots build-test/shots  # Emoticons → Emojis: Leerzeichen/Umschalt+Enter, Senden am Ende, Rücktaste und Strg+Z holen zurück, nichts in Links/8:30/Code, :-P und :Data ohne Vorschläge, :bee: einmal, Neuzeichnen, Bearbeiten, Text-Status, Bildunterschriften (Sendedialog, Foto-Status), Schalter im ⋮-Menü (Ports 47571, 9571)
 node tools/chatmenu-e2e.js --dir "$PWD/build-test/chatmenu" --shots build-test/shots  # Menü zum Chat in der Chatliste: Rechtsklick an der Maus, Pfeil beim Überfahren, Tastatur, Einträge je Art Chat (auch über eine Bridge), jede Aktion mit Anfrage und gezielt nachgezogener Zeile (FLIP beim Anheften), Rückfragen, Löschen des offenen Chats, ältere App ausgegraut (Ports 47310, 9310)
 node tools/build-emoji.js                  # src/renderer/emojidata.js aus emojibase-data neu erzeugen (nach einem Update; --check prüft nur)
 node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406)

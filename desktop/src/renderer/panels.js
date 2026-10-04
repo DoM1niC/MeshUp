@@ -945,44 +945,50 @@ function textStatusDialog() {
 async function photoStatus() {
   try {
     const files = (await api.pickFiles({ media: true })).filter((f) => /^image\//.test(f.mime));
-    if (!files.length) return;
-    const f = files[0];
-    const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
-    const net = netStatusToggle();
-    const overlay = h(
-      'div',
-      { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
-      h(
-        'div',
-        { class: 'dialog story-dialog', role: 'dialog' },
-        h('div', { class: 'story-preview photo' }, h('img', { src: f.url, alt: '' })),
-        caption,
-        net.el,
-        h(
-          'div',
-          { class: 'buttons' },
-          h('button', { onclick: () => overlay.remove() }, t('cancel')),
-          h('button', {
-            onclick: async () => {
-              overlay.remove();
-              toast(t('status_posting'));
-              try {
-                await api.postStoryImage({ token: f.token, name: f.name, caption: caption.value.trim(), alsoNet: net.checked() });
-                toast(t('status_posted'));
-                loadStories();
-              } catch (e) {
-                toast(errorText(e));
-              }
-            },
-          }, t('post')),
-        ),
-      ),
-    );
-    overlayRoot().append(overlay);
-    caption.focus();
+    if (files.length) photoStatusDialog(files[0]);
   } catch (e) {
     toast(errorText(e));
   }
+}
+
+/** Foto-Status mit Bildunterschrift für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog). */
+function photoStatusDialog(f) {
+  const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
+  // Emoticons wie „:)“ beim Tippen zu Emojis (emoticons.js); was beim Posten noch dasteht, wird dann ersetzt.
+  MeshEmoticons.attach(caption);
+  const net = netStatusToggle();
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog story-dialog', role: 'dialog' },
+      h('div', { class: 'story-preview photo' }, h('img', { src: f.url, alt: '' })),
+      caption,
+      net.el,
+      h(
+        'div',
+        { class: 'buttons' },
+        h('button', { onclick: () => overlay.remove() }, t('cancel')),
+        h('button', {
+          onclick: async () => {
+            const text = MeshEmoticons.finishField(caption).trim();
+            overlay.remove();
+            toast(t('status_posting'));
+            try {
+              await api.postStoryImage({ token: f.token, name: f.name, caption: text, alsoNet: net.checked() });
+              toast(t('status_posted'));
+              loadStories();
+            } catch (e) {
+              toast(errorText(e));
+            }
+          },
+        }, t('post')),
+      ),
+    ),
+  );
+  overlayRoot().append(overlay);
+  caption.focus();
 }
 
 /** Automatische Schriftgröße eines Textstatus nach Länge – wie textStorySize in der App (sp). */

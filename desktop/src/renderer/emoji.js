@@ -29,6 +29,8 @@
   const AFTER = new RegExp(`^${CODE_CHAR}*:?`, 'u');
   const HAS_WORD = /[\p{L}\p{N}]/u;
   const TONES = 5;
+  /** Höchster Rang, bei dem der Treffer mit dem Getippten beginnt (Kurzcode, Teil eines Kurzcodes, Wort im Namen). */
+  const PREFIX_TIER = 3;
   const MAX_RECENT = 32;
   const KEEP_RECENT = 64;
   /** Halbwertszeit von „Zuletzt verwendet“: Einmal heute zählt so viel wie zweimal vor zwei Wochen. */
@@ -154,7 +156,8 @@
   /**
    * Emojis zur Suche query (Name, Kurzcode oder Suchbegriff, englisch oder deutsch), bestes zuerst. Innerhalb
    * gleich guter Treffer liegen zuletzt verwendete vorn (recent: Liste aus recentUse, häufig + kürzlich zuerst),
-   * dann kürzere Kurzcodes, dann die Reihenfolge von Unicode. code = der passende bzw. bevorzugte Kurzcode.
+   * dann kürzere Kurzcodes, dann die Reihenfolge von Unicode. code = der passende bzw. bevorzugte Kurzcode, tier = der
+   * Rang (siehe rank; bis PREFIX_TIER beginnt ein Kurzcode, ein Teil davon oder ein Wort im Namen mit der Suche).
    */
   function search(query, { recent = [], limit = 50, maxVersion = Infinity, now = Date.now() } = {}) {
     const tokens = words(query);
@@ -168,7 +171,7 @@
       if (r) hits.push({ entry, code: r.code || entry.codes[0], tier: r.tier, len: r.len, recent: boost.get(entry) ?? Infinity });
     }
     hits.sort((a, b) => a.tier - b.tier || a.recent - b.recent || a.len - b.len || a.entry.i - b.entry.i);
-    return hits.slice(0, limit).map(({ entry, code }) => ({ entry, code }));
+    return hits.slice(0, limit).map(({ entry, code, tier }) => ({ entry, code, tier }));
   }
 
   /**
@@ -289,5 +292,5 @@
     return supported;
   }
 
-  return { search, colonQuery, closedCode, recentUse, recentTop, withSkin, label, groups, find, byCode, entries: () => entries().list, supportedVersion, fold, MAX_RECENT, source: DATA?.source };
+  return { PREFIX_TIER, search, colonQuery, closedCode, recentUse, recentTop, withSkin, label, groups, find, byCode, entries: () => entries().list, supportedVersion, fold, MAX_RECENT, source: DATA?.source };
 });

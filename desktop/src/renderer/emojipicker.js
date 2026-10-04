@@ -10,9 +10,11 @@
  *    wenn sie in Sicht kommen – das Öffnen bleibt flott. Tastatur: Tab wechselt Suche → Hautfarbe → Leiste →
  *    Emojis, Pfeiltasten wandern, Enter wählt, Esc schließt. Für das Eingabefeld (toggleEmojiPanel, bleibt offen)
  *    und für Reaktionen („+“ neben den schnellen Reaktionen, openReactionPicker).
- *  - attachEmojiSuggest: Nach „:“ und 2 Zeichen am Wortanfang eine Liste über dem Feld (Emoji und :kurzcode:),
- *    ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann nicht), Esc schließt; „:bee:“ wird sofort zu 🐝.
- *    Dazu werden Emoticons wie „:)“ zu Emojis (emoticons.js); „:-P“ zeigt deshalb keine Liste.
+ *  - attachEmojiSuggest: Nach „:“ und 2 Zeichen am Wortanfang eine Liste über dem Feld (Emoji und :kurzcode:) –
+ *    nur, wenn ein Treffer so beginnt wie das Getippte (Kurzcode, Teil davon oder Wort im Namen), und nicht bei
+ *    Großbuchstaben: Kurzcodes sind klein, „:Data“ ist ein Wort mit Doppelpunkt davor, Enter sendet dann wie sonst.
+ *    ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann nicht), Esc schließt, das Getippte bleibt; „:bee:“
+ *    wird sofort zu 🐝. Dazu werden Emoticons wie „:)“ zu Emojis (emoticons.js); „:-P“ zeigt deshalb keine Liste.
  *
  * Eingefügt wird per insertText – Strg+Z macht es rückgängig, und das input-Ereignis merkt wie beim Tippen den
  * Entwurf und schaltet den Senden-Knopf um (composerChanged). „Zuletzt verwendet“ und die Hautfarbe liegen im
@@ -454,8 +456,11 @@ function openReactionPicker(m, anchor) {
 
 // ------------------------------------------------------------------ „:“-Vorschläge im Eingabefeld
 
-/** Offene Liste (es gibt höchstens eine): Feld, Treffer, Auswahl; dismissed = mit Esc geschlossen für diesen „:“. */
-const emojiSuggest = { field: null, el: null, hits: [], sel: 0, query: null, start: -1, dismissed: null };
+/**
+ * Offene Liste (es gibt höchstens eine): Feld, Treffer, Auswahl; moved = Auswahl mit Pfeiltasten bzw. Maus geändert;
+ * dismissed = mit Esc geschlossen für diesen „:“.
+ */
+const emojiSuggest = { field: null, el: null, hits: [], sel: 0, moved: false, query: null, start: -1, dismissed: null };
 
 function hideEmojiSuggest() {
   const s = emojiSuggest;
@@ -473,6 +478,7 @@ function selectEmojiSuggest(i) {
   const s = emojiSuggest;
   if (!s.el) return;
   s.sel = i;
+  s.moved = true;
   for (const [k, item] of [...s.el.children].entries()) {
     item.classList.toggle('selected', k === i);
     item.setAttribute('aria-selected', String(k === i));
@@ -500,8 +506,9 @@ function updateEmojiSuggest(field) {
   const s = emojiSuggest;
   if (document.activeElement !== field || field.selectionStart !== field.selectionEnd) return hideEmojiSuggest();
   const q = MeshEmoji.colonQuery(field.value, field.selectionStart);
-  // „:-P“ ist ein Emoticon (emoticons.js), kein angefangener :kurzcode: – keine Liste, Enter sendet wie sonst.
-  if (!q || MeshEmoticons.before(field.value, field.selectionStart)) {
+  // „:-P“ ist ein Emoticon (emoticons.js), kein angefangener :kurzcode: – keine Liste, Enter sendet wie sonst. Ebenso
+  // „:Data“: Kurzcodes sind kleingeschrieben, mit Großbuchstaben ist es ein Wort mit Doppelpunkt davor.
+  if (!q || /\p{Lu}/u.test(q.query) || MeshEmoticons.before(field.value, field.selectionStart)) {
     s.dismissed = null;
     return hideEmojiSuggest();
   }
@@ -509,9 +516,11 @@ function updateEmojiSuggest(field) {
   if (s.dismissed && s.dismissed.field === field && s.dismissed.prefix === prefix) return hideEmojiSuggest();
   if (s.el && s.field === field && s.query === q.query && s.start === q.start) return undefined;
   const hits = MeshEmoji.search(q.query, { recent: emojiRecent(), limit: 40, maxVersion: MeshEmoji.supportedVersion() });
-  if (!hits.length) return hideEmojiSuggest();
+  // Nur mit einem Treffer, der so beginnt wie das Getippte (:bee → 🐝 :bee:, :biene → 🐝 Biene) – „:data“ fände sonst bloß
+  // Verwandtes (📈 über ein Stichwort), und Enter übernähme es statt zu senden. Die Rangfolge stellt solche Treffer vorn.
+  if (!hits.length || hits[0].tier > MeshEmoji.PREFIX_TIER) return hideEmojiSuggest();
   hideEmojiSuggest();
-  Object.assign(s, { field, hits, sel: 0, query: q.query, start: q.start });
+  Object.assign(s, { field, hits, sel: 0, moved: false, query: q.query, start: q.start });
   const lang = MeshI18n.lang;
   s.el = h(
     'div',
@@ -555,7 +564,11 @@ function emojiSuggestKey(e, field) {
   const n = s.hits.length;
   if (e.key === 'ArrowDown') selectEmojiSuggest((s.sel + 1) % n);
   else if (e.key === 'ArrowUp') selectEmojiSuggest((s.sel + n - 1) % n);
-  else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) acceptEmojiSuggest(s.sel);
+  else if (e.key === 'Enter' && !e.shiftKey && !s.moved && !(s.hits[s.sel]?.tier <= MeshEmoji.PREFIX_TIER)) {
+    // Enter übernimmt nur einen Treffer, der mit dem Getippten beginnt (oder einen mit ↑/↓ gewählten) – sonst sendet es.
+    hideEmojiSuggest();
+    return;
+  } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) acceptEmojiSuggest(s.sel);
   else if (e.key === 'Escape') {
     s.dismissed = { field, prefix: field.value.slice(0, s.start + 1) };
     hideEmojiSuggest();
