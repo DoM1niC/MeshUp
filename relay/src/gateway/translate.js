@@ -389,6 +389,8 @@ function netChat(c) {
           mutedUntil: c.userLocal.mutedUntil || 0,
           markedUnread: !!c.userLocal.markedUnread,
           readUpTo: c.userLocal.readUpTo ?? null,
+          // Seit Bridge-Link 1.6 (favorites.v1); fehlt = Favoriten des Logins unbekannt (nicht „kein Favorit“).
+          favorite: typeof c.userLocal.favorite === 'boolean' ? c.userLocal.favorite : null,
         }
       : null,
   };

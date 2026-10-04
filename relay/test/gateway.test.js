@@ -501,6 +501,42 @@ test('Geräte mit Net*-Payloads: NetPair, Schnappschuss, NetEvent, NetSend mit E
   assert.equal(payload.decodeClass('NetSignal', body).chatId, chatId);
 });
 
+test('Bridge-Link 1.6: markedUnread und Favorit (favorites.v1) im NetChat, NetCommand favorite an die Bridge', async (t) => {
+  const ctx = await setup(t);
+  ctx.bridge.features = [...ctx.bridge.features, 'favorites.v1'];
+  ctx.bridge.client.destroy(); // neu verbinden: hello mit favorites.v1
+  await until(() => ctx.bridge.hellos.length >= 2 && ctx.gw.bridge.connected && ctx.gw.bridge.has('favorites.v1'), 6000, 'hello mit favorites.v1');
+  assert.ok(ctx.bridge.hellos.at(-1).features.includes('favorites.v1'));
+  assert.equal(ctx.bridge.hellos.at(-1).minor, 6);
+  const { chatId, ghostId } = ctx.bridge.setupDm();
+  const aKeys = KeyPair.generate();
+  const a = device(ctx, { keys: aKeys, name: 'A', features: APP_FEATURES | NETWORKS, list: signedList(aKeys, 1, []), listVersion: 1 });
+  await online(ctx, a);
+  const r = ctx.gw.startPairing();
+  a.send(ctx.B, { $type: 'net-pair', secret: Buffer.from(r.bridge.match(/s=([A-Za-z0-9_-]+)/)[1], 'base64url'), name: 'A' });
+  const hello = await a.waitFor((p) => p.$type === 'net-hello', 4000, 'NetHello');
+  assert.ok(hello.payload.features.includes('favorites.v1'));
+  await a.waitFor((p) => p.$type === 'net-result' && p.id === 'net-pair' && p.ok, 4000, 'Kopplung');
+  // Ohne Angabe der Bridge bleibt favorite unbekannt (null), nicht „kein Favorit“.
+  const plain = await a.waitFor((p) => p.$type === 'net-chat' && p.chatId === chatId, 4000, 'NetChat');
+  assert.equal(plain.payload.userLocal, null);
+  const base = { chatId, network: 'whatsapp', kind: 'dm', login: '4935017672414', dmWith: ghostId, members: [] };
+  ctx.bridge.emitDurable('net.chat', { ...base, userLocal: { markedUnread: true, favorite: true } });
+  const fav = await a.waitFor((p) => p.$type === 'net-chat' && p.chatId === chatId && p.userLocal?.favorite === true, 4000, 'Favorit');
+  assert.equal(fav.payload.userLocal.markedUnread, true);
+  ctx.bridge.emitDurable('net.chat', { ...base, userLocal: { pinned: true } });
+  const unknown = await a.waitFor((p) => p.$type === 'net-chat' && p.chatId === chatId && p.userLocal?.pinned, 4000, 'ohne favorite');
+  assert.equal(unknown.payload.userLocal.favorite, null);
+  ctx.bridge.emitDurable('net.chat', { ...base, userLocal: { favorite: false } });
+  await a.waitFor((p) => p.$type === 'net-chat' && p.chatId === chatId && p.userLocal?.favorite === false, 4000, 'kein Favorit');
+  // NetCommand favorite geht unverändert an die Bridge, die Antwort zurück.
+  ctx.bridge.commands = { favorite: (args) => (args.favorite === true ? { chatId: args.chatId } : { error: { code: 'bad_request', message: 'favorite missing' } }) };
+  a.send(ctx.B, { $type: 'net-cmd', id: 'f1', cmd: 'favorite', args: JSON.stringify({ chatId, favorite: true }) });
+  const res = await a.waitFor((p) => p.$type === 'net-result' && p.id === 'f1', 4000, 'NetResult favorite');
+  assert.equal(res.payload.ok, true);
+  assert.equal(JSON.parse(res.payload.data).chatId, chatId);
+});
+
 test('Bridge-Link: seq und ack, Wiederholung nach Abbruch, neue Instanz verlangt einen Schnappschuss', async (t) => {
   const ctx = await setup(t);
   const { chatId } = ctx.bridge.setupDm();

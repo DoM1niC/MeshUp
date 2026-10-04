@@ -885,7 +885,10 @@ data class NetLoginField(
 @Serializable
 data class NetMember(val id: String, val name: String? = null, val membership: String = "join", val role: String? = null)
 
-/** Nutzerbezogener Stand eines Netz-Chats; [mutedUntil] -1 = für immer. */
+/**
+ * Nutzerbezogener Stand eines Netz-Chats; [mutedUntil] -1 = für immer. [favorite] (Bridge-Link 1.6, favorites.v1): steht in
+ * den Favoriten des Netzes – null, solange die Bridge sie nicht kennt (nicht „kein Favorit“).
+ */
 @Serializable
 data class NetUserLocal(
     val pinned: Boolean = false,
@@ -893,6 +896,7 @@ data class NetUserLocal(
     val mutedUntil: Long = 0,
     val markedUnread: Boolean = false,
     val readUpTo: String? = null,
+    val favorite: Boolean? = null,
 )
 
 /** Systemhinweis in einem Netz-Chat ([kind] call, system, unsupported …). */

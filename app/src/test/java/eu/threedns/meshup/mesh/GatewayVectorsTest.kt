@@ -297,6 +297,20 @@ class GatewayVectorsTest {
                 ),
             ),
         )
+        // Bridge-Link 1.6: im Netz als ungelesen markiert, Favorit des Netzes (favorites.v1).
+        add(
+            payload(
+                "net-chat-favorite",
+                Payload.NetChat(
+                    chatId = "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+                    network = "whatsapp",
+                    kind = "dm",
+                    login = "49350144044",
+                    dmWith = "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+                    userLocal = NetUserLocal(markedUnread = true, favorite = true),
+                ),
+            ),
+        )
         add(payload("net-chat-gone", Payload.NetChatGone("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", "deleted")))
         add(payload("net-ghost", Payload.NetGhost("@whatsapp_lid-227100908883975:bridge.meshup.invalid", "whatsapp", "Dominic", identifiers = listOf("tel:+491701234567"))))
         val event = Payload.NetEvent(

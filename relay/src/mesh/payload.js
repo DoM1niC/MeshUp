@@ -83,6 +83,7 @@ const CLASSES = {
     f('mutedUntil', 'long', 0),
     f('markedUnread', 'bool', false),
     f('readUpTo', 'string', null),
+    f('favorite', 'bool', null),
   ],
   NetNotice: [f('kind', 'string'), f('text', 'string')],
   // Frames und Hello (keine Payloads)
