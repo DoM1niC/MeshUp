@@ -3698,6 +3698,11 @@ body:has(.compose-row.recording) .toast {
   text-align: left;
 }
 
+/* Anschrift bzw. Hinweis unter einem Standort (Netz-Chats): mehrzeilig. */
+.loc-sub {
+  white-space: pre-line;
+}
+
 /* Umfragen – wie in der App: Auswahlkreis, Profilbilder der Wählenden, dicker Balken (eigene Wahl in der
    Akzentfarbe), Uhrzeit über der Trennlinie, darunter „Stimmen ansehen“. */
 .bubble.wide {

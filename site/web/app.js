@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+4305b442 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+c1eaab2b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8083,7 +8083,8 @@
           locationRequest: 7,
           networks: 10,
           netMedia: 11,
-          netStatus: 12
+          netStatus: 12,
+          netPolls: 12
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10369,7 +10370,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+4305b442" : "dev";
+  var VERSION = true ? "0.1.0+c1eaab2b" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10656,6 +10657,8 @@
     open_on_phone: 'open on your phone',
     location: 'Location',
     live_location_until: 'Live location until {time}',
+    live_location_in_network: 'Live location (in {name})',
+    live_location_in_network_hint: 'This is where it started – only {name} on the phone shows where it is now.',
     // Bitte um den Live-Standort (Handy ab Funktionsstufe 7)
     locreq_request: 'Request live location',
     locreq_title_out: 'You asked for the live location',
@@ -11296,6 +11299,8 @@
     open_on_phone: 'auf dem Handy öffnen',
     location: 'Standort',
     live_location_until: 'Live-Standort bis {time}',
+    live_location_in_network: 'Live-Standort (in {name})',
+    live_location_in_network_hint: 'Hier steht der Startpunkt – wo er jetzt ist, zeigt nur {name} auf dem Handy.',
     // Bitte um den Live-Standort (Handy ab Funktionsstufe 7)
     locreq_request: 'Live-Standort anfragen',
     locreq_title_out: 'Du hast um den Live-Standort gebeten',
@@ -11858,6 +11863,8 @@
  *  12  Status über eine Bridge: in „stories“ auch Kontakte in anderen Netzen (network, netLabel, canLike: false), eigene mit
  *      alsoNet, dazu netStatus {label, default}; „storyPost“ mit alsoNet („Auch als WhatsApp-Status“), „storyMute“ auch für
  *      Kontakte in anderen Netzen, „storyViews“ mit netLabel
+ *      Standort, Umfragen und Karten in Netz-Chats: Umfragen erstellen (ohne Laufzeit) und abstimmen, location mit
+ *      inNetwork (Beginn eines Live-Standorts, den nur die App des Netzes weiterführt), Name und Anschrift im Text
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -11912,6 +11919,7 @@
     networks: 10,
     netMedia: 11,
     netStatus: 12,
+    netPolls: 12,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -18388,10 +18396,12 @@ function pollDialog() {
   custom.oninput = () => {
     endError.hidden = true;
   };
-  const endsRow = canUse('pollEnd') ? [h('label', { class: 'poll-ends' }, h('span', {}, t('poll_ends')), ends), custom, endError] : [];
+  // Netz-Chats (Stufe 12): ohne Laufzeit – WhatsApp kennt weder Laufzeit noch Beenden.
+  const withEnd = canUse('pollEnd') && !currentChat()?.network;
+  const endsRow = withEnd ? [h('label', { class: 'poll-ends' }, h('span', {}, t('poll_ends')), ends), custom, endError] : [];
   /** Ende in ms nach der Uhr des Computers; null = ohne, NaN = eigener Zeitpunkt ungültig oder vorbei. */
   const endsAt = () => {
-    if (!canUse('pollEnd') || ends.value === 'never') return null;
+    if (!withEnd || ends.value === 'never') return null;
     const now = Date.now();
     if (ends.value === 'custom') {
       const at = new Date(custom.value).getTime();
@@ -25126,16 +25136,25 @@ function locationEl(m) {
       map.replaceChildren(h('img', { src, alt: '' }), h('span', { class: `map-pin${loc.live ? ' live' : ''}` }, icon('place')), h('span', { class: 'map-attr' }, '© OpenStreetMap'));
     })
     .catch(() => {});
-  const sub = loc.live
-    ? t('updated_at', { time: fmtTime.format(loc.updated || m.time) })
-    : `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}`;
-  return h(
-    'div',
-    { class: 'location' },
-    map,
-    loc.live ? h('div', { class: 'live' }, h('span', { class: 'live-dot' }), t('live_location_until', { time: fmtTime.format(loc.until) })) : h('div', { class: 'loc-title' }, t('location')),
-    h('div', { class: 'compose-hint left' }, sub),
-  );
+  // Netz-Chats (Stufe 12): Name und Anschrift bzw. Beschriftung im Text; ein Live-Standort im Netz zeigt nur den Beginn.
+  const lines = String(m.text || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const network = currentChat()?.netLabel || currentChat()?.network || t('location');
+  let title;
+  let sub;
+  if (loc.inNetwork) {
+    title = h('div', { class: 'loc-title' }, t('live_location_in_network', { name: network }));
+    sub = [t('live_location_in_network_hint', { name: network }), ...lines].join('\n');
+  } else if (loc.live) {
+    title = h('div', { class: 'live' }, h('span', { class: 'live-dot' }), t('live_location_until', { time: fmtTime.format(loc.until) }));
+    sub = t('updated_at', { time: fmtTime.format(loc.updated || m.time) });
+  } else {
+    title = h('div', { class: 'loc-title' }, lines[0] || t('location'));
+    sub = lines.length > 1 ? lines.slice(1).join('\n') : `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}`;
+  }
+  return h('div', { class: 'location' }, map, title, h('div', { class: 'compose-hint left loc-sub' }, sub));
 }
 
 function linkCardEl(m) {
@@ -25733,8 +25752,8 @@ function openAttachMenu(anchor) {
     { class: 'menu with-icons attach-menu' },
     item('image', t('photos_videos'), () => pickAndSend(false)),
     item('doc', t('document'), () => pickAndSend(true)),
-    // Umfragen nicht an Broadcast-Listen (abgestimmt würde in jedem Einzelchat für sich) und nicht in Netz-Chats (kommt später).
-    currentChat()?.broadcast || currentChat()?.network ? null : item('poll', t('poll'), () => pollDialog()),
+    // Umfragen nicht an Broadcast-Listen (abgestimmt würde in jedem Einzelchat für sich); in Netz-Chats ab Stufe 12, ohne Laufzeit.
+    currentChat()?.broadcast ? null : currentChat()?.network ? lockedItem('poll', t('poll'), 'netPolls', () => pollDialog()) : item('poll', t('poll'), () => pollDialog()),
     // Bitte um den Live-Standort: nur in Einzelchats; mit älterer App auf dem Handy gesperrt (Stufe 7).
     canRequestLiveLocation() && !currentChat()?.network ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
   );
