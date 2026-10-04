@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nur Debug-Builds: Klartext zum eigenen Rechner (siehe network_security_config_debug.xml) und die
-     FCM-Nachstellung per adb (FcmDebugReceiver). -->
+<!-- Nur Debug-Builds: Klartext zum eigenen Rechner (siehe network_security_config_debug.xml), die
+     FCM-Nachstellung per adb (FcmDebugReceiver) und Demodaten für Bildschirmfotos (DemoDataReceiver). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:networkSecurityConfig="@xml/network_security_config_debug">
         <!-- Nur adb (die Shell hat DUMP, normale Apps nicht) – FCM ohne Firebase-Projekt nachstellen. -->
@@ -10,6 +10,15 @@
             android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="eu.threedns.meshup.debug.FCM" />
+            </intent-filter>
+        </receiver>
+        <!-- Ebenso nur adb: erfundene Kontakte, Chats, Status und Anrufe anlegen bzw. entfernen. -->
+        <receiver
+            android:name=".demo.DemoDataReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="eu.threedns.meshup.DEBUG_DEMO" />
             </intent-filter>
         </receiver>
     </application>

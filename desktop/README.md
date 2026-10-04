@@ -278,6 +278,7 @@ node tools/msginfo-e2e.js --dir "$PWD/build-test/msginfo" --shots build-test/sho
 node tools/panel-e2e.js --dir "$PWD/build-test/panel" --shots build-test/shots  # Lange Listen rechts und links scrollen (Gruppeninfo & Co.), auch bei 820 × 560 (Ports 47585, 9443)
 node tools/dayfloat-e2e.js --dir "$PWD/build-test/dayfloat" --shots build-test/shots  # Schwebendes Datum beim Scrollen: erscheint, weicht dem Trenner, blendet aus (Ports 47576, 9434)
 node tools/composer-e2e.js --dir "$PWD/build-test/composer" --shots build-test/shots  # Mikrofon ↔ Senden-Knopf wie bei Element X: Tippen, Emoji, Senden, Entwurf, Bearbeiten (Ports 47595, 9453)
+node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```

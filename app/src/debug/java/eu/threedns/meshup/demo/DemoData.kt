@@ -1,0 +1,713 @@
+package eu.threedns.meshup.demo
+
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.util.Log
+import androidx.room3.withWriteTransaction
+import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.VoiceWaveform
+import eu.threedns.meshup.crypto.Crypto
+import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.MediaFiles
+import eu.threedns.meshup.data.MyProfile
+import eu.threedns.meshup.data.Polls
+import eu.threedns.meshup.data.Stories
+import eu.threedns.meshup.data.ThemeMode
+import eu.threedns.meshup.data.db.CallEntity
+import eu.threedns.meshup.data.db.CallStatus
+import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.GroupMemberEntity
+import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.data.db.MessageStatus
+import eu.threedns.meshup.data.db.PollEntity
+import eu.threedns.meshup.data.db.PollVoteEntity
+import eu.threedns.meshup.data.db.ReactionEntity
+import eu.threedns.meshup.data.db.ReceiptEntity
+import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.data.db.StoryKind
+import eu.threedns.meshup.data.db.StoryViewEntity
+import eu.threedns.meshup.delivery.DeliveryPath
+import eu.threedns.meshup.demo.DemoImages.Motif
+import eu.threedns.meshup.demo.DemoImages.Scene
+import java.util.Calendar
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Nur Debug-Builds: Demodaten für Bildschirmfotos (Landingpage, Store) – erfundene Kontakte, Gruppen, Verläufe über
+ * mehrere Tage, Fotos, Sprachnachrichten, Reaktionen, Umfrage, Standorte, Status und Anrufliste, auf Deutsch oder
+ * Englisch. Alles geht über die DAOs der App, so ist es genauso konsistent wie echte Daten; gesendet wird nichts
+ * (keine Umschläge, keine Vorstellung bei den erfundenen Kontakten).
+ *
+ * Wiederholbar: Schlüssel, Gruppen- und Nachrichten-IDs sind aus festen Namen abgeleitet (sehen zufällig aus, sind
+ * aber bei jeder Runde gleich). Ein neuer Lauf räumt zuerst die Demodaten des letzten weg – auch die der anderen
+ * Sprache – und legt sie neu an; andere Chats bleiben unberührt. Uhrzeiten beziehen sich auf „heute 09:41“ (wie die
+ * Uhr im Demo-Modus der Statusleiste), ist es noch früher, auf jetzt.
+ *
+ * Auslösen per adb, siehe [DemoDataReceiver].
+ */
+class DemoData(private val c: AppContainer) {
+    private val db = c.db
+    private val media: MediaFiles = c.media
+    private val me = c.myKey
+
+    /** Zwei Sprachen: [de] oder Englisch. */
+    private var de = true
+    private fun tr(german: String, english: String) = if (de) german else english
+
+    private lateinit var res: Resources
+
+    /** Bezugszeit: heute 09:41, höchstens jetzt. */
+    private var reference = 0L
+    private var nine41 = 0L
+
+    // ------------------------------------------------------------------ Personen
+
+    private class Person(
+        val slot: String,
+        val de: String,
+        val en: String,
+        val aboutDe: String,
+        val aboutEn: String,
+        val motif: Motif? = null,
+        val from: Int = 0,
+        val to: Int = 0,
+        /** Banner im Profil (3:1). */
+        val banner: Scene? = null,
+    )
+
+    private val people = listOf(
+        Person("lena", "Lena Hoffmann", "Emma Clarke", "Immer unterwegs 🌍", "Always on the move 🌍", Motif.SUN_HILLS, 0xFFFF8A65.toInt(), 0xFF8E24AA.toInt(), Scene.ALPINE_DAY),
+        Person("jonas", "Jonas Weber", "Noah Turner", "Radfahren, Kaffee, Code ☕", "Cycling, coffee, code ☕", Motif.PEAK, 0xFF4FC3F7.toInt(), 0xFF1565C0.toInt(), Scene.FOREST_FOG),
+        Person("sophie", "Sophie Krüger", "Olivia Bennett", "Lieber Meer als mehr 🌊", "Salt in the air 🌊", Motif.WAVES, 0xFF26C6DA.toInt(), 0xFF00695C.toInt(), Scene.BEACH),
+        Person("mehmet", "Mehmet Yılmaz", "Liam Patel", "Bei der Arbeit", "At work"),
+        Person("clara", "Clara Neumann", "Grace Miller", "📚✨", "📚✨", Motif.FLOWER, 0xFFF48FB1.toInt(), 0xFFAD1457.toInt()),
+        Person("lukas", "Lukas Schmidt", "Ethan Brooks", "Verfügbar", "Available"),
+        Person("paul", "Paul Fischer", "Lucas Reed", "🎸 Proberaum Do 19 Uhr", "🎸 Rehearsal Thu 7 pm", Motif.PLANET, 0xFF7986CB.toInt(), 0xFF283593.toInt()),
+        Person("mia", "Mia Wagner", "Chloe Adams", "Hallo! Ich benutze MeshUp.", "Hey there! I'm using MeshUp."),
+        Person("ben", "Ben Richter", "Jack Wilson", "🏃", "🏃", Motif.LEAF, 0xFF9CCC65.toInt(), 0xFF2E7D32.toInt()),
+        Person("mama", "Mama", "Mom", "❤️", "❤️", Motif.BOKEH, 0xFFFFB74D.toInt(), 0xFFE65100.toInt()),
+        Person("papa", "Papa", "Dad", "", ""),
+        Person("tom", "Tom Becker", "Ryan Cooper", "", ""),
+        Person("nina", "Nina Schulz", "Hannah Price", "🌙", "🌙", Motif.MOON, 0xFF9575CD.toInt(), 0xFF311B92.toInt()),
+    )
+
+    /** Schlüssel je Platz; [peerKey] ersetzt den von „jonas“ – dann ist er die echte zweite Instanz (Anrufe). */
+    private val keys = HashMap<String, String>()
+    private fun key(slot: String) = keys.getValue(slot)
+    private fun name(slot: String) = people.first { it.slot == slot }.let { if (de) it.de else it.en }
+
+    private fun demoKey(slot: String) = Crypto.sha256("meshup-demo/contact/$slot".toByteArray()).toHex()
+    private fun demoGroup(slot: String) = UUID.nameUUIDFromBytes("meshup-demo/group/$slot".toByteArray()).toString()
+    private fun demoId(what: String) = UUID.nameUUIDFromBytes("meshup-demo/$what".toByteArray()).toString()
+
+    private val groupSlots = listOf("hiking", "family", "band", "neighbors")
+
+    // ------------------------------------------------------------------ Ablauf
+
+    /** Legt die Demodaten an; [theme] = ThemeMode oder null (unverändert). */
+    suspend fun seed(lang: String, peerKey: String?, theme: Int?) {
+        de = !lang.startsWith("en")
+        val locale = if (de) Locale.GERMANY else Locale.US
+        res = c.app.createConfigurationContext(Configuration(c.app.resources.configuration).apply { setLocale(locale) }).resources
+        val now = System.currentTimeMillis()
+        nine41 = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 41)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        reference = minOf(now, nine41)
+        people.forEach { keys[it.slot] = demoKey(it.slot) }
+        peerKey?.takeIf { it.length == 64 && it != me }?.let { keys["jonas"] = it }
+
+        clear(peerKey)
+        if (keys["jonas"] != demoKey("jonas")) peerFile.writeText(key("jonas"))
+        profile(theme)
+        contacts()
+        chats()
+        calls()
+        stories()
+        ids["lena"] = key("lena")
+        ids["jonas"] = key("jonas")
+        ids["sophie"] = key("sophie")
+        Log.i(TAG, "Demodaten angelegt (${if (de) "de" else "en"}${if (peerKey != null) ", Jonas = zweite Instanz" else ""})")
+        Log.i(TAG, "Demo-IDs: " + ids.entries.joinToString(" ") { "${it.key}=${it.value}" })
+    }
+
+    /** Merkdatei: die zweite Instanz der letzten Runde – ihr Chat gehört zu den Demodaten. */
+    private val peerFile = media.stateFile("demo-peer")
+
+    /** Entfernt alle Demodaten (auch die einer früheren Runde mit zweiter Instanz). */
+    suspend fun clear(peerKey: String? = null) {
+        val lastPeer = runCatching { peerFile.readText().trim() }.getOrNull()?.takeIf { it.length == 64 }
+        val contactKeys = people.map { demoKey(it.slot) } + listOfNotNull(peerKey, lastPeer)
+        val conversations = contactKeys + groupSlots.map { demoGroup(it) }
+        db.withWriteTransaction {
+            for (id in conversations) {
+                val ids = db.messages().idsUpTo(id, Long.MAX_VALUE)
+                db.messages().mediaPaths(id).forEach { media.delete(it) }
+                db.receipts().deleteForMessages(ids)
+                db.reactions().deleteForConversation(id)
+                db.polls().deleteVotesForConversation(id)
+                db.polls().deleteForConversation(id)
+                db.pins().deleteForConversation(id)
+                db.messages().deleteConversation(id)
+                db.groups().deleteAll(id)
+                db.conversations().delete(id)
+            }
+            for (key in contactKeys + me) {
+                val stories = db.stories().byAuthor(key).filter { key != me || it.id.startsWith(DEMO_PREFIX) }
+                stories.forEach { media.delete(it.mediaPath) }
+                db.stories().deleteViews(stories.map { it.id })
+                db.stories().delete(stories.map { it.id })
+            }
+            people.forEach { db.contacts().delete(demoKey(it.slot)) }
+            lastPeer?.let { db.contacts().delete(it) }
+        }
+        peerFile.delete()
+        // Profilbilder und Banner liegen unter dem Schlüssel (bzw. der Gruppen-ID) als Besitzer.
+        conversations.forEach {
+            media.deleteAvatar(it)
+            media.deleteBanner(it)
+        }
+    }
+
+    private suspend fun profile(theme: Int?) {
+        val (path, hash) = media.saveAvatar("me", DemoImages.jpeg(DemoImages.avatar(Motif.BOKEH, 0xFF4DB6AC.toInt(), 0xFF1E3A8A.toInt(), seed = 7)))
+        val (bannerPath, bannerHash) = media.saveBanner("me", DemoImages.jpeg(DemoImages.scene(Scene.AURORA, MediaFiles.BANNER_WIDTH, MediaFiles.BANNER_WIDTH / 3, 99), 84))
+        // Direkt in die Einstellungen – ChatRepository.updateProfile schickte das Profil auch an Kontakte.
+        c.settings.updateProfile(
+            MyProfile(
+                name = tr("Anna Berger", "Sarah Collins"),
+                about = tr("Hier und jetzt ✨", "Here and now ✨"),
+                avatarPath = path,
+                avatarHash = hash,
+                bannerPath = bannerPath,
+                bannerHash = bannerHash,
+            ),
+        )
+        c.settings.setOnboarded()
+        // Karten in der Chatliste („Nummer verknüpfen“, FCM) gelten als beantwortet.
+        c.settings.setDiscoveryAsked()
+        c.settings.setFcmAsked()
+        theme?.let { c.settings.setTheme(it) }
+    }
+
+    // ------------------------------------------------------------------ Zeit
+
+    /** Uhrzeit [hour]:[minute] vor [daysAgo] Tagen, auf die Bezugszeit verschoben (siehe Klassenbeschreibung). */
+    private fun at(daysAgo: Int, hour: Int, minute: Int): Long {
+        val scripted = Calendar.getInstance().apply {
+            timeInMillis = nine41
+            add(Calendar.DAY_OF_YEAR, -daysAgo)
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+        }.timeInMillis
+        return reference - (nine41 - scripted)
+    }
+
+    private val minute = 60_000L
+
+    // ------------------------------------------------------------------ Kontakte
+
+    private suspend fun contacts() {
+        val now = System.currentTimeMillis()
+        people.forEachIndexed { i, p ->
+            val key = key(p.slot)
+            val avatar = p.motif?.let { media.saveAvatar(key, DemoImages.jpeg(DemoImages.avatar(it, p.from, p.to, seed = i + 1))) }
+            val banner = p.banner?.let { media.saveBanner(key, DemoImages.jpeg(DemoImages.scene(it, MediaFiles.BANNER_WIDTH, MediaFiles.BANNER_WIDTH / 3, 100 + i), 84)) }
+            db.contacts().upsert(
+                ContactEntity(
+                    key = key,
+                    name = if (de) p.de else p.en,
+                    // Hat Vorrang vor dem Profil der zweiten Instanz, falls sie „jonas“ ist.
+                    alias = if (key != demoKey(p.slot)) (if (de) p.de else p.en) else null,
+                    about = if (de) p.aboutDe else p.aboutEn,
+                    avatarPath = avatar?.first,
+                    avatarHash = avatar?.second,
+                    bannerPath = banner?.first,
+                    bannerHash = banner?.second,
+                    // Ein echtes Profil (zweite Instanz) soll Name und Bild nicht überschreiben.
+                    profileVersion = Long.MAX_VALUE / 2,
+                    saved = true,
+                    verified = p.slot in setOf("lena", "jonas", "mama"),
+                    lastSeen = now - (5 + i * 37) * minute,
+                    createdAt = now - (30L + i) * 24 * 60 * minute,
+                ),
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------ Nachrichten
+
+    private val counters = HashMap<String, Int>()
+
+    /** IDs, die das Skript für Bildschirmfotos braucht (stehen am Ende im Log). */
+    private val ids = LinkedHashMap<String, String>()
+    private fun nextId(conv: String) = demoId("msg/$conv/${counters.merge(conv, 1, Int::plus)}")
+
+    private suspend fun insert(m: MessageEntity) {
+        db.messages().insertIgnore(m)
+    }
+
+    /** Empfangsstand für eigene Nachrichten: je Empfänger gesendet, zugestellt (Weg) und gelesen. */
+    private suspend fun receipts(id: String, at: Long, recipients: List<String>, status: Int, paths: Map<String, Triple<Int, Int, Int>> = emptyMap()) {
+        db.receipts().insertAll(
+            recipients.mapIndexed { i, key ->
+                val (sentPath, routeVia, stations) = paths[key] ?: Triple(DeliveryPath.WIFI, 0, -1)
+                val delivered = at + (8 + i * 11) * 1000L
+                ReceiptEntity(
+                    messageId = id,
+                    recipientKey = key,
+                    envelopeId = null,
+                    sentAt = at + 1000,
+                    deliveredAt = delivered.takeIf { status >= MessageStatus.DELIVERED },
+                    readAt = (delivered + (2 + i * 3) * minute).takeIf { status >= MessageStatus.READ },
+                    sentPath = sentPath,
+                    routeVia = routeVia,
+                    routeStations = stations,
+                )
+            },
+        )
+    }
+
+    private suspend fun message(
+        conv: String,
+        from: String?,
+        at: Long,
+        kind: Int = MessageKind.TEXT,
+        text: String? = null,
+        status: Int = MessageStatus.READ,
+        read: Boolean = true,
+        recipients: List<String> = emptyList(),
+        paths: Map<String, Triple<Int, Int, Int>> = emptyMap(),
+        fill: (MessageEntity) -> MessageEntity = { it },
+    ): String {
+        val id = nextId(conv)
+        val outgoing = from == null
+        insert(
+            fill(
+                MessageEntity(
+                    id = id,
+                    conversationId = conv,
+                    senderKey = from ?: me,
+                    outgoing = outgoing,
+                    kind = kind,
+                    text = text,
+                    timestamp = at,
+                    sentAt = at - 2000,
+                    status = if (outgoing) status else MessageStatus.READ,
+                    read = outgoing || read,
+                ),
+            ),
+        )
+        if (outgoing && recipients.isNotEmpty()) receipts(id, at, recipients, status, paths)
+        return id
+    }
+
+    private suspend fun image(
+        conv: String,
+        from: String?,
+        at: Long,
+        scene: Scene,
+        seed: Int,
+        caption: String?,
+        read: Boolean = true,
+        recipients: List<String> = emptyList(),
+        width: Int = 1600,
+        height: Int = 1200,
+    ): String {
+        val bitmap = DemoImages.scene(scene, width, height, seed)
+        val bytes = DemoImages.jpeg(bitmap, 86)
+        return message(conv, from, at, MessageKind.IMAGE, caption, read = read, recipients = recipients) { m ->
+            m.copy(mediaPath = media.saveMessageImage(m.id, bytes), mediaWidth = bitmap.width, mediaHeight = bitmap.height)
+        }
+    }
+
+    /** Sprachnachricht mit glaubwürdiger Wellenform: Silben, Wörter, Atempausen – gerechnet wie bei echten Aufnahmen. */
+    private suspend fun voice(conv: String, from: String?, at: Long, seconds: Int, seed: Int, played: Boolean, read: Boolean = true, recipients: List<String> = emptyList()): String {
+        val r = Random(seed)
+        val frames = FloatArray(seconds * 1000 / VoiceWaveform.FRAME_MS)
+        var i = 0
+        // Sätze aus Wörtern mit Silben; zwischen Sätzen Atempausen. Lautstärke schwankt je Satz und Wort.
+        while (i < frames.size) {
+            val sentence = 0.35f + r.nextFloat() * 0.65f
+            repeat(3 + r.nextInt(6)) {
+                val word = 6 + r.nextInt(14)
+                val loud = sentence * (0.4f + r.nextFloat() * 0.6f)
+                for (k in 0 until word) if (i + k < frames.size) {
+                    val syllable = abs(sin(k * (0.9f + r.nextFloat() * 0.5f)))
+                    frames[i + k] = loud * (0.25f + 0.75f * syllable) * (0.8f + r.nextFloat() * 0.2f)
+                }
+                i += word
+                val gap = 1 + r.nextInt(4)
+                for (k in 0 until gap) if (i + k < frames.size) frames[i + k] = 0.01f + r.nextFloat() * 0.02f
+                i += gap
+            }
+            val breath = 8 + r.nextInt(14)
+            for (k in 0 until breath) if (i + k < frames.size) frames[i + k] = 0.003f + r.nextFloat() * 0.004f
+            i += breath
+        }
+        val waveform = VoiceWaveform.fromFrames(frames)
+        return message(conv, from, at, MessageKind.VOICE, read = read, recipients = recipients) { m ->
+            m.copy(mediaDuration = seconds * 1000, waveform = waveform, played = played)
+        }
+    }
+
+    private suspend fun react(messageId: String, who: String, emoji: String, at: Long) =
+        db.reactions().upsert(ReactionEntity(messageId, who, emoji, at))
+
+    private suspend fun direct(slot: String, pinned: Boolean = false, muted: Boolean = false, favorite: Boolean = false) {
+        val key = key(slot)
+        db.conversations().upsert(
+            ConversationEntity(id = key, type = ConversationType.DIRECT, peerKey = key, createdAt = at(30, 12, 0), lastActivity = 0, pinned = pinned, muted = muted, favorite = favorite),
+        )
+    }
+
+    private suspend fun group(slot: String, title: String, members: List<String>, admins: Set<String>, motif: Motif, from: Int, to: Int, pinned: Boolean = false, muted: Boolean = false): String {
+        val id = demoGroup(slot)
+        val (path, hash) = media.saveAvatar(id, DemoImages.jpeg(DemoImages.avatar(motif, from, to, seed = slot.hashCode())))
+        db.conversations().upsert(
+            ConversationEntity(
+                id = id,
+                type = ConversationType.GROUP,
+                title = title,
+                createdAt = at(20, 18, 0),
+                lastActivity = 0,
+                pinned = pinned,
+                muted = muted,
+                groupVersion = at(20, 18, 0),
+                inviteSecret = if (me in admins) Crypto.randomBytes(16).toHex() else null,
+                avatarPath = path,
+                avatarHash = hash,
+            ),
+        )
+        val myName = tr("Anna Berger", "Sarah Collins")
+        db.groups().upsertAll(
+            (listOf(me) + members.map { key(it) }).map { k ->
+                GroupMemberEntity(id, k, if (k == me) myName else name(members.first { key(it) == k }), admin = k in admins)
+            },
+        )
+        return id
+    }
+
+    /** Letzte Nachricht und Ungelesene aus den eingefügten Nachrichten übernehmen. */
+    private suspend fun finish(conv: String) {
+        val last = db.messages().latestId(conv) ?: return
+        val time = db.messages().get(last)?.timestamp ?: return
+        db.conversations().setLast(conv, last, time)
+        db.conversations().recountUnread(conv)
+    }
+
+    private suspend fun chats() {
+        lena()
+        hiking()
+        jonas()
+        band()
+        sophie()
+        family()
+        simpleChats()
+        neighbors()
+    }
+
+    /** Hauptchat für das Bildschirmfoto „chat“: Text, Foto, Sprachnachricht, Zitat, Reaktionen, Häkchen, Datumstrenner. */
+    private suspend fun lena() {
+        val lena = key("lena")
+        direct("lena", pinned = true)
+        message(lena, lena, at(3, 18, 2), text = tr("Hast du am Wochenende schon was vor?", "Any plans for the weekend?"))
+        message(lena, null, at(3, 18, 10), text = tr("Noch nicht – warum? 😊", "Not yet – why? 😊"), recipients = listOf(lena))
+        message(lena, lena, at(3, 18, 11), text = tr("Wir fahren an den See. Komm doch mit!", "We're heading to the lake. Come along!"))
+        message(lena, null, at(3, 18, 25), text = tr("Ich schau mal, ob ich freibekomme 🤞", "Let me check if I can get the day off 🤞"), recipients = listOf(lena))
+        // Breitformat: So passen Datumstrenner, Foto, Sprachnachricht und Zitat auf einen Bildschirm.
+        val photo = image(lena, lena, at(1, 19, 12), Scene.LAKE_SUNSET, 11, tr("Unser Ausblick heute Abend 😍", "Our view tonight 😍"), width = 1600, height = 900)
+        react(photo, me, "❤️", at(1, 19, 14))
+        message(lena, null, at(1, 19, 15), text = tr("Wow, wie schön! Wo ist das?", "Wow, gorgeous! Where is that?"), recipients = listOf(lena))
+        voice(lena, lena, at(0, 9, 12), 23, seed = 5, played = false)
+        val reply = message(lena, null, at(0, 9, 30), text = tr("Da will ich auch hin! Nimmst du mich nächstes Mal mit? 😄", "I need to go there! Take me along next time? 😄"), recipients = listOf(lena)) {
+            it.copy(replyToId = photo)
+        }
+        react(reply, lena, "😂", at(0, 9, 33))
+        message(lena, lena, at(0, 9, 36), text = tr("Na klar! Samstag geht's los 🚗", "Of course! We're leaving on Saturday 🚗"))
+        message(lena, null, at(0, 9, 38), text = tr("Bis gleich! 😊", "See you soon! 😊"), recipients = listOf(lena), paths = mapOf(lena to Triple(DeliveryPath.BLUETOOTH, 0, -1)))
+        finish(lena)
+    }
+
+    /** Gruppe für „group“ und „offline“: Umfrage, Treffpunkt, Visitenkarte, Zustellwege je Mitglied. */
+    private suspend fun hiking() {
+        val members = listOf("lena", "jonas", "sophie", "mehmet", "clara")
+        val title = tr("Wanderfreunde 🏔️", "Hiking Crew 🏔️")
+        val g = group("hiking", title, members, admins = setOf(me), Motif.PEAK, 0xFF81C784.toInt(), 0xFF1B5E20.toInt(), pinned = true)
+        val keys = members.map { key(it) }
+        message(g, "", at(4, 20, 15), MessageKind.SYSTEM, res.getString(R.string.data_sys_group_created_you, title))
+        message(g, null, at(4, 20, 16), text = tr("Hallo zusammen! Hier planen wir unsere Touren 🥾", "Hi all! Let's plan our hikes here 🥾"), recipients = keys)
+        message(g, key("lena"), at(4, 20, 20), text = tr("Super Idee! 🙌", "Great idea! 🙌"))
+        // Treffpunkt: Ortsmitte am See (öffentlicher Ort).
+        val (lat, lon) = if (de) 47.6587 to 11.3667 else 54.4325 to -2.9631
+        message(g, key("sophie"), at(1, 18, 30), text = tr("Treffpunkt für Samstag 📍", "Meeting point for Saturday 📍"))
+        message(g, key("sophie"), at(1, 18, 31), MessageKind.LOCATION) { it.copy(latitude = lat, longitude = lon, accuracy = 12f) }
+        // Visitenkarte (vCard) – erfunden, mit Nummer aus dem Bereich für fiktive Rufnummern.
+        val cardName = tr("Bergschule Gipfelglück", "Summit Guides")
+        val vcard = buildString {
+            append("BEGIN:VCARD\r\nVERSION:3.0\r\n")
+            append("FN:$cardName\r\nN:;$cardName;;;\r\n")
+            append("ORG:${tr("Bergführer & Kurse", "Mountain guides & courses")}\r\n")
+            append("TEL;TYPE=WORK:${tr("+49 30 23125 555", "+44 20 7946 0958")}\r\n")
+            append("EMAIL:${tr("info@gipfelglueck.example", "hello@summitguides.example")}\r\n")
+            append("END:VCARD\r\n")
+        }
+        message(g, key("mehmet"), at(1, 18, 40), text = tr("Falls wir mal einen Führer brauchen:", "In case we ever need a guide:"))
+        message(g, key("mehmet"), at(1, 18, 41), MessageKind.CONTACT, cardName) { m -> m.copy(mediaPath = media.saveCard(m.id, vcard, contact = true)) }
+        message(g, key("jonas"), at(0, 8, 55), text = tr("Wer kommt am Samstag mit? Stimmt mal ab 👇", "Who's in for Saturday? Vote below 👇"))
+        val poll = message(g, key("jonas"), at(0, 8, 56), MessageKind.POLL, tr("Wohin geht's am Samstag?", "Where are we heading on Saturday?"))
+        val options = if (de) listOf("Herzogstand – Heimgarten", "Rund um den Tegernsee", "Alpspitze (Klettersteig)") else listOf("Eagle Ridge trail", "Loop around Crystal Lake", "Granite Spire via ferrata")
+        db.polls().insert(PollEntity(poll, Polls.encodeOptions(options), multiple = false))
+        db.polls().insertVotes(
+            listOf(
+                PollVoteEntity(poll, key("jonas"), "0", at(0, 8, 57)),
+                PollVoteEntity(poll, key("lena"), "0", at(0, 9, 1)),
+                PollVoteEntity(poll, key("mehmet"), "1", at(0, 9, 4)),
+                PollVoteEntity(poll, key("clara"), "0", at(0, 9, 9)),
+                PollVoteEntity(poll, me, "0", at(0, 9, 11)),
+            ),
+        )
+        // Eigene Nachricht mit Zustellwegen je Mitglied – zeigt in der Nachrichteninfo, dass es ohne Server geht.
+        val routes = mapOf(
+            key("lena") to Triple(DeliveryPath.BLUETOOTH, 0, -1),
+            key("jonas") to Triple(DeliveryPath.WIFI, 0, -1),
+            key("sophie") to Triple(DeliveryPath.RELAYED, DeliveryPath.BLUETOOTH, 2),
+            key("mehmet") to Triple(DeliveryPath.RELAYED, DeliveryPath.WIFI, 1),
+            key("clara") to Triple(DeliveryPath.BLUETOOTH, 0, -1),
+        )
+        val mine = message(g, null, at(0, 9, 16), text = tr("Ich bin dabei! Bringe Brotzeit mit 🥨", "Count me in! I'll bring snacks 🥨"), recipients = keys, paths = routes)
+        react(mine, key("jonas"), "👍", at(0, 9, 18))
+        react(mine, key("lena"), "❤️", at(0, 9, 19))
+        message(g, key("sophie"), at(0, 9, 35), text = tr("Super, dann 7:30 am Parkplatz! 🚗", "Great, 7:30 at the car park then! 🚗"), read = false)
+        message(g, key("clara"), at(0, 9, 37), text = tr("Ich bin auch dabei 🙋‍♀️", "I'm in too 🙋‍♀️"), read = false)
+        finish(g)
+        ids["hiking"] = g
+        ids["hikingMine"] = mine
+        ids["hikingPoll"] = poll
+    }
+
+    private suspend fun jonas() {
+        val jonas = key("jonas")
+        direct("jonas")
+        message(jonas, null, at(1, 17, 40), text = tr("Wie war die Radtour?", "How was the bike ride?"), recipients = listOf(jonas))
+        message(jonas, jonas, at(1, 17, 52), text = tr("Mega! 42 km bei bestem Wetter ☀️", "Amazing! 42 km in perfect weather ☀️"))
+        callEntry(jonas, at(0, 8, 30), outgoing = true, video = true, durationSec = 12 * 60 + 4, status = CallStatus.COMPLETED, id = "jonas-video")
+        voice(jonas, jonas, at(0, 9, 21), 14, seed = 9, played = false, read = false)
+        finish(jonas)
+    }
+
+    private suspend fun band() {
+        val members = listOf("paul", "ben", "mia")
+        val title = tr("Band-Probe 🎸", "Band Practice 🎸")
+        val g = group("band", title, members, admins = setOf(key("paul")), Motif.MUSIC, 0xFFFFB74D.toInt(), 0xFFD84315.toInt())
+        message(g, key("paul"), at(2, 19, 30), text = tr("Danke für gestern, war richtig gut! 🤘", "Thanks for yesterday, that was great! 🤘"))
+        message(g, null, at(2, 19, 41), text = tr("Fand ich auch! Nächstes Mal mit Zugabe 😄", "Agreed! Encore next time 😄"), recipients = members.map { key(it) })
+        message(g, key("ben"), at(0, 8, 40), text = tr("Proberaum ist Donnerstag frei", "The rehearsal room is free on Thursday"), read = false)
+        message(g, key("mia"), at(0, 8, 44), text = tr("Passt mir 👍", "Works for me 👍"), read = false)
+        message(g, key("ben"), at(0, 8, 51), text = tr("Ich bring die neuen Saiten mit", "I'll bring the new strings"), read = false)
+        message(g, key("paul"), at(0, 9, 2), text = tr("Neue Setlist ist online 🎶", "New setlist is up 🎶"), read = false)
+        finish(g)
+    }
+
+    /** Live-Standort für „location“. */
+    private suspend fun sophie() {
+        val sophie = key("sophie")
+        direct("sophie")
+        message(sophie, null, at(0, 8, 10), text = tr("Bist du schon unterwegs?", "Are you on your way?"), recipients = listOf(sophie))
+        message(sophie, sophie, at(0, 8, 20), text = tr("Fast da, hole noch Brezn 🥨", "Almost there, grabbing pastries 🥐"))
+        val (lat, lon) = if (de) 48.1642 to 11.6056 else 51.5313 to -0.1570
+        ids["live"] = message(sophie, sophie, at(0, 8, 47), MessageKind.LOCATION) {
+            it.copy(
+                latitude = lat,
+                longitude = lon,
+                accuracy = 9f,
+                liveUntil = System.currentTimeMillis() + 52 * minute,
+                locationUpdatedAt = System.currentTimeMillis() - minute,
+            )
+        }
+        finish(sophie)
+    }
+
+    private suspend fun family() {
+        val members = listOf("mama", "papa")
+        val title = tr("Familie ❤️", "Family ❤️")
+        val g = group("family", title, members, admins = setOf(key("mama")), Motif.HEART, 0xFFFF8A80.toInt(), 0xFFC62828.toInt(), muted = true)
+        message(g, key("papa"), at(1, 20, 30), text = tr("Sonntag Mittagessen bei uns? 🍝", "Sunday lunch at our place? 🍝"))
+        message(g, null, at(1, 20, 41), text = tr("Wir kommen gerne! ❤️", "We'd love to! ❤️"), recipients = members.map { key(it) })
+        image(g, key("mama"), at(0, 8, 15), Scene.FOREST_FOG, 21, tr("Morgenspaziergang 🌲", "Morning walk 🌲"))
+        finish(g)
+    }
+
+    private suspend fun simpleChats() {
+        val mehmet = key("mehmet")
+        direct("mehmet")
+        message(mehmet, mehmet, at(1, 16, 2), text = tr("Kannst du mir die Unterlagen schicken?", "Could you send me the documents?"))
+        message(mehmet, null, at(1, 16, 20), text = tr("Klar, schicke ich dir heute Abend", "Sure, I'll send them tonight"), recipients = listOf(mehmet))
+        message(mehmet, mehmet, at(1, 21, 5), text = tr("Danke dir, bis morgen! 🙏", "Thanks, see you tomorrow! 🙏"))
+        finish(mehmet)
+
+        val clara = key("clara")
+        direct("clara", favorite = true)
+        message(clara, clara, at(1, 12, 30), text = tr("Und, wie war das Konzert?", "So, how was the concert?"))
+        image(clara, null, at(1, 12, 48), Scene.CITY_NIGHT, 31, tr("Unvergesslich! 🎶", "Unforgettable! 🎶"), recipients = listOf(clara))
+        finish(clara)
+
+        val lukas = key("lukas")
+        direct("lukas")
+        message(lukas, lukas, at(4, 10, 0), text = tr("Hast du kurz Zeit?", "Got a minute?"))
+        message(lukas, null, at(4, 10, 6), text = tr("Gleich, bin noch im Meeting", "In a bit, still in a meeting"), recipients = listOf(lukas))
+        callEntry(lukas, at(1, 11, 15), outgoing = false, video = false, durationSec = 0, status = CallStatus.MISSED, id = "lukas-missed")
+        finish(lukas)
+
+        val paul = key("paul")
+        direct("paul")
+        message(paul, null, at(2, 18, 20), text = tr("Soll ich den Verstärker mitbringen?", "Should I bring the amp?"), recipients = listOf(paul))
+        message(paul, paul, at(2, 18, 30), text = tr("Klingt gut 👍", "Sounds good 👍"))
+        finish(paul)
+
+        val mia = key("mia")
+        direct("mia")
+        message(mia, mia, at(3, 14, 0), text = tr("Hast du das Buch noch? 📖", "Do you still have the book? 📖"))
+        message(mia, null, at(3, 14, 20), text = tr("Ja, bring ich dir mit!", "Yes, I'll bring it!"), recipients = listOf(mia))
+        finish(mia)
+
+        val ben = key("ben")
+        direct("ben")
+        message(ben, ben, at(5, 7, 30), text = tr("Laufen morgen früh? 🏃", "Run tomorrow morning? 🏃"))
+        message(ben, null, at(5, 7, 45), text = tr("Bin dabei, 7 Uhr am Park", "I'm in, 7 am at the park"), recipients = listOf(ben))
+        finish(ben)
+    }
+
+    private suspend fun neighbors() {
+        val members = listOf("tom", "nina", "ben")
+        val title = tr("Nachbarn Lindenstraße 🏡", "Maple Street Neighbors 🏡")
+        val g = group("neighbors", title, members, admins = setOf(key("tom")), Motif.HOUSE, 0xFF90CAF9.toInt(), 0xFF1565C0.toInt())
+        message(g, key("tom"), at(4, 19, 0), text = tr("Hat jemand ein Paket für Nr. 12 angenommen?", "Did anyone take in a parcel for No. 12?"))
+        message(g, key("nina"), at(4, 19, 12), text = tr("Flohmarkt am Sonntag – wer macht mit? 🧺", "Yard sale on Sunday – who's joining? 🧺"))
+        finish(g)
+    }
+
+    // ------------------------------------------------------------------ Anrufe
+
+    private suspend fun callEntry(peer: String, at: Long, outgoing: Boolean, video: Boolean, durationSec: Int, status: Int, id: String, groupId: String? = null) {
+        val call = CallEntity(id = demoId("call/$id"), peerKey = peer, outgoing = outgoing, startedAt = at, durationSec = durationSec, status = status, video = video, groupId = groupId)
+        db.calls().insert(call)
+        if (groupId != null) return
+        val text = res.getString(
+            when {
+                status == CallStatus.MISSED -> if (video) R.string.video_call_missed else R.string.data_call_missed
+                video -> R.string.video_call
+                else -> R.string.data_call_voice
+            },
+        )
+        insert(
+            MessageEntity(
+                id = "call-" + call.id,
+                conversationId = peer,
+                senderKey = if (outgoing) me else peer,
+                outgoing = outgoing,
+                kind = MessageKind.CALL,
+                text = text,
+                mediaDuration = durationSec,
+                timestamp = at,
+                sentAt = at,
+                status = MessageStatus.READ,
+                read = true,
+            ),
+        )
+    }
+
+    private suspend fun calls() {
+        // Nur Anrufliste (ohne Eintrag im Verlauf): sonst stünde er mitten im Hauptchat.
+        listOf(
+            CallEntity(demoId("call/lena"), key("lena"), false, at(1, 19, 40), 7 * 60 + 12, CallStatus.COMPLETED),
+            CallEntity(demoId("call/family"), key("mama"), false, at(2, 19, 0), 23 * 60, CallStatus.COMPLETED, video = true, groupId = demoGroup("family")),
+            CallEntity(demoId("call/mehmet"), key("mehmet"), true, at(2, 9, 10), 3 * 60 + 41, CallStatus.COMPLETED),
+            CallEntity(demoId("call/sophie"), key("sophie"), false, at(3, 20, 5), 15 * 60 + 30, CallStatus.COMPLETED, video = true),
+            CallEntity(demoId("call/paul"), key("paul"), true, at(4, 17, 50), 0, CallStatus.MISSED),
+        ).forEach { db.calls().insert(it) }
+    }
+
+    // ------------------------------------------------------------------ Status
+
+    private suspend fun stories() {
+        suspend fun imageStory(slot: String?, id: String, scene: Scene, seed: Int, caption: String, created: Long, viewed: Boolean) {
+            val bitmap = DemoImages.scene(scene, 1080, 1920, seed)
+            val storyId = DEMO_PREFIX + id
+            db.stories().insert(
+                StoryEntity(
+                    id = storyId,
+                    authorKey = slot?.let { key(it) } ?: me,
+                    kind = StoryKind.IMAGE,
+                    text = caption,
+                    mediaPath = media.saveMessageImage("story_$storyId", DemoImages.jpeg(bitmap, 84)),
+                    width = bitmap.width,
+                    height = bitmap.height,
+                    createdAt = created,
+                    sentAt = created,
+                    expiresAt = created + Stories.TTL_MS,
+                    viewed = viewed,
+                ),
+            )
+        }
+
+        suspend fun textStory(slot: String, id: String, text: String, background: Int, font: Int, created: Long, viewed: Boolean) {
+            db.stories().insert(
+                StoryEntity(
+                    id = DEMO_PREFIX + id,
+                    authorKey = key(slot),
+                    kind = StoryKind.TEXT,
+                    text = text,
+                    background = background,
+                    font = font,
+                    createdAt = created,
+                    sentAt = created,
+                    expiresAt = created + Stories.TTL_MS,
+                    viewed = viewed,
+                ),
+            )
+        }
+
+        // Der Status muss noch laufen: höchstens knapp 24 Stunden alt, relativ zu jetzt.
+        val now = System.currentTimeMillis()
+        fun ago(minutes: Int) = minOf(now, reference) - minutes * minute
+        imageStory("lena", "lena", Scene.ALPINE_DAY, 41, tr("Gipfelglück ⛰️", "On top of the world ⛰️"), ago(110), viewed = false)
+        imageStory("sophie", "sophie", Scene.BEACH, 42, tr("Erinnerungen an den Sommer 🏖️", "Missing summer already 🏖️"), ago(190), viewed = false)
+        textStory("sophie", "sophie-text", tr("Wer kommt mit an die Ostsee? 🌊", "Who's up for a beach weekend? 🌊"), Stories.BACKGROUNDS[2], 1, ago(150), viewed = false)
+        textStory("jonas", "jonas", tr("Neuer Rekord: 42 km mit dem Rad! 🚴", "New record: 42 km by bike! 🚴"), Stories.BACKGROUNDS[0], 2, ago(16 * 60), viewed = false)
+        textStory("clara", "clara", tr("Wer hat Lust auf Kino heute Abend? 🍿", "Anyone up for a movie tonight? 🍿"), Stories.BACKGROUNDS[1], 0, ago(100), viewed = true)
+        textStory("nina", "nina", tr("Flohmarkt Sonntag ab 10 Uhr 🧺", "Yard sale Sunday from 10 am 🧺"), Stories.BACKGROUNDS[4], 2, ago(5 * 60), viewed = false)
+        imageStory("mama", "mama", Scene.FOREST_FOG, 45, tr("Herbst im Wald 🍂", "Autumn in the woods 🍂"), ago(4 * 60), viewed = true)
+        imageStory("paul", "paul", Scene.CITY_NIGHT, 43, tr("Gestern auf der Bühne 🎸", "On stage last night 🎸"), ago(10 * 60), viewed = true)
+        imageStory(null, "me", Scene.AURORA, 44, tr("Polarlichter! 💚", "Northern lights! 💚"), ago(160), viewed = true)
+        val mine = DEMO_PREFIX + "me"
+        listOf("lena" to true, "jonas" to false, "sophie" to true, "clara" to false, "mama" to true).forEachIndexed { i, (slot, liked) ->
+            val t = ago(150 - i * 20)
+            db.stories().upsertView(StoryViewEntity(mine, key(slot), t, liked = liked, likedAt = if (liked) t + 5000 else 0))
+        }
+    }
+
+    companion object {
+        const val TAG = "MeshUpDemo"
+        const val DEMO_PREFIX = "demo-"
+
+        fun themeOf(value: String?): Int? = when (value?.lowercase()) {
+            "dark" -> ThemeMode.DARK
+            "light" -> ThemeMode.LIGHT
+            "system" -> ThemeMode.SYSTEM
+            else -> null
+        }
+    }
+}

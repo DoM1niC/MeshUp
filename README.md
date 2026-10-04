@@ -596,6 +596,31 @@ Teilen an MeshUp lässt sich ohne andere App ausprobieren, etwa mit
 oder mit einem Bild aus dem Medienspeicher (`--eu android.intent.extra.STREAM content://media/…`
 und `-t image/jpeg`). Die App-Shortcuts zeigt `adb shell cmd shortcut get-shortcuts --user 0 eu.threedns.meshup`.
 
+### Demodaten und Bildschirmfotos
+
+Debug-Builds (nicht Release/Nightly) legen auf Wunsch Demodaten für Bildschirmfotos an – erfundene Kontakte mit
+zufällig aussehenden, aber festen Schlüsseln, Gruppen, Verläufe über mehrere Tage (zugestellt/gelesen samt
+Zustellweg), selbst gemalte Fotos und Profilbilder, Sprachnachrichten, Reaktionen, Umfrage, Visitenkarte, Standorte,
+Status und Anrufliste, auf Deutsch oder Englisch. Alles geht über die DAOs der App, gesendet wird nichts; ein neuer
+Lauf ersetzt die Demodaten des letzten, andere Chats bleiben
+(`app/src/debug/java/eu/threedns/meshup/demo/`):
+
+```bash
+D="-a eu.threedns.meshup.DEBUG_DEMO -p eu.threedns.meshup -f 0x20"
+adb shell am broadcast $D --es lang de --es theme dark   # bzw. lang en, theme light/system
+adb shell am broadcast $D --es cmd clear                 # Demodaten entfernen
+```
+
+Die Bildschirmfotos für die Landingpage (`site/assets/screens/`) entstehen mit drei Werkzeugen:
+`tools/screens-android.sh -s emulator-5660 -o <ordner>` stellt einen laufenden Emulator ein (1080×2340, 420 dpi,
+Uhr 09:41, Demo-Modus der Statusleiste, keine Animationen), installiert `app-debug.apk` und `app-peer.apk` und
+fotografiert alle Szenen in beiden Sprachen – im Videoanruf ist die zweite Instanz auf einem zweiten Display das
+Gegenüber, mit der virtuellen Szene der Rückkamera (Emulator mit `-camera-back virtualscene` starten); danach setzt
+es den Emulator zurück. `node desktop/tools/screens.js --out <ordner>` macht dasselbe für MeshUp am Computer
+(unsichtbar, eigener Datenordner, simuliertes Handy mit denselben Demodaten, 1440×900 bei doppelter Pixeldichte).
+`tools/screens-pack.py <ordner>` macht aus den PNGs WebP-Dateien unter 250 KB und schreibt `screens.json`
+(Datei, Gerät, Szene, Design, Sprache, Größe, Alternativtexte, Quellen).
+
 ## Grenzen und Hinweise
 
 - **Reichweite:** Nachrichten erreichen Kontakte über direkte Verbindungen, über andere
@@ -686,4 +711,5 @@ app/src/main/java/eu/threedns/meshup/
   ui/          Compose-Oberfläche (Navigation 3), darin stories/ für Status, Editor und Betrachter
 desktop/       MeshUp Desktop (Electron)
 relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten)
+tools/         Bildschirmfotos für die Landingpage: Android-Szenen am Emulator, WebP und screens.json
 ```
