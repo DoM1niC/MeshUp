@@ -15,6 +15,7 @@
  *  - das schmale Gespräch zwischen den Leisten verdeckt die Leiste nicht (Treffertest), sein Senden-Knopf bleibt drin.
  *
  *   node tools/panel-e2e.js --dir <absoluter Datenordner> [--port 47585] [--debug-port 9443] [--keep] [--shots <Ordner>]
+ *     [--slow <Faktor>]  (Oberfläche per DevTools gebremst, etwa 6 – zum Prüfen auf Wackler)
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -201,6 +202,38 @@ const METRICS = `(sel) => {
 const metrics = (page, sel) => page.eval(`(${METRICS})(${JSON.stringify(sel)})`);
 
 /**
+ * Scrollen der Liste durch eine Taste bzw. das Mausrad abwarten: Bild ab/auf scrollt Chromium weich (Animation). Eine
+ * zweite Taste kurz vor dem Ende dieser Animation verschluckt es – gemessen: Bild auf 160–180 ms nach Bild ab bleibt
+ * ohne Wirkung, die Liste steht danach noch unten. Unter Last sah „Bild ab“ die Liste oft erst so spät (die Abfrage
+ * schlägt erst zu, wenn sie über die Hälfte gescrollt ist), deshalb wackelte „… und mit Bild auf zurück“. [act] löst das
+ * Scrollen aus; danach wird auf `scrollend` der Liste gewartet und darauf, dass scrollTop über drei Abfragen gleich
+ * bleibt (auch falls die Eingabe gar nichts bewegt hat). Liefert, ob scrollend kam.
+ */
+async function scrollAndSettle(page, scroller, act, timeout = 3000) {
+  await page.eval(`(() => {
+    const el = document.querySelector(${JSON.stringify(scroller)});
+    window.__scrollEnded = false;
+    el.addEventListener('scrollend', () => { window.__scrollEnded = true; }, { once: true });
+  })()`);
+  await act();
+  const ended = await waitFor('scrollend', () => page.eval('window.__scrollEnded === true'), timeout, 25).catch(() => false);
+  let last = null;
+  let same = 0;
+  await waitFor(
+    'Liste in Ruhe',
+    async () => {
+      const top = (await metrics(page, scroller)).scrollTop;
+      same = top === last ? same + 1 : 0;
+      last = top;
+      return same >= 2;
+    },
+    timeout,
+    50,
+  ).catch(() => false);
+  return !!ended;
+}
+
+/**
  * Eine Leiste prüfen: box = die Leiste (passt ins Fenster), head = ihre Kopfzeile, scroller = was scrollt, last = der
  * letzte Eintrag. Vor Bild ab wird in die Liste geklickt (spot, kein Knopf, damit nichts aufgeht) – ohne spot kommt
  * der Fokus wie per Tab hinein: auf den ersten Knopf der Liste bzw. die Liste selbst (Listen ohne Knöpfe nimmt
@@ -218,8 +251,9 @@ async function checkScroll(page, label, { box, head, scroller, last, spot }, sho
   await page.eval(`document.querySelector(${JSON.stringify(scroller)}).scrollTop = 0`);
   const x = Math.round((s.left + s.right) / 2);
   const y = Math.round(Math.min(s.bottom, s.vh) - 40);
-  await page.wheel(x, y, 300);
-  const wheeled = await waitFor(`${label}: Mausrad`, async () => (await metrics(page, scroller)).scrollTop > 0, 3000).catch(() => false);
+  // Erst ganz zur Ruhe kommen lassen: Ein weiches Mausrad liefe sonst über das Zurücksetzen unten hinweg weiter.
+  await scrollAndSettle(page, scroller, () => page.wheel(x, y, 300));
+  const wheeled = (await metrics(page, scroller)).scrollTop > 0;
   check(`${label}: scrollt per Mausrad`, wheeled, `scrollTop ${(await metrics(page, scroller)).scrollTop}`);
 
   // Bild ab / Bild auf, nachdem in die Liste geklickt bzw. der Fokus hineingekommen ist
@@ -235,12 +269,16 @@ async function checkScroll(page, label, { box, head, scroller, last, spot }, sho
     })()`);
     check(`${label}: Fokus in der Liste`, focused, await page.eval('document.activeElement?.className || document.activeElement?.tagName'));
   }
-  await page.key('PageDown', 'PageDown', 34);
-  const paged = await waitFor(`${label}: Bild ab`, async () => (await metrics(page, scroller)).scrollTop > s.clientHeight / 2, 3000).catch(() => false);
+  // Bild ab ganz ausrollen lassen, erst dann Bild auf (siehe scrollAndSettle) – geprüft wird weiter genau: mehr als eine
+  // halbe Seite hinunter und danach wieder genau oben.
+  await scrollAndSettle(page, scroller, () => page.key('PageDown', 'PageDown', 34));
+  const paged = (await metrics(page, scroller)).scrollTop > s.clientHeight / 2;
   check(`${label}: scrollt mit Bild ab`, paged, `scrollTop ${(await metrics(page, scroller)).scrollTop}`);
-  await page.key('PageUp', 'PageUp', 33);
-  const back = paged && (await waitFor(`${label}: Bild auf`, async () => (await metrics(page, scroller)).scrollTop === 0, 3000).catch(() => false));
-  check(`${label}: … und mit Bild auf zurück`, back);
+  const ended = paged && (await scrollAndSettle(page, scroller, () => page.key('PageUp', 'PageUp', 33)));
+  const top = (await metrics(page, scroller)).scrollTop;
+  const focus = await page.eval('document.activeElement?.className || document.activeElement?.tagName');
+  const back = paged && top === 0;
+  check(`${label}: … und mit Bild auf zurück`, back, back ? '' : `scrollTop ${top}${ended ? '' : ', ohne scrollend'}, Fokus ${focus}`);
 
   // Ganz nach unten: Kopfzeile steht, letzter Eintrag vollständig zu sehen, die Seite selbst hat sich nicht verschoben
   await page.eval(`(() => { const el = document.querySelector(${JSON.stringify(scroller)}); el.scrollTop = el.scrollHeight; })()`);
@@ -449,6 +487,8 @@ async function main() {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     // Unsichtbares Fenster: Fokus vortäuschen, sonst kommen Tasten nicht an.
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    // --slow <Faktor>: Oberfläche gebremst (wie ein ausgelasteter Rechner) – zum Prüfen auf Wackler.
+    if (arg('slow', null)) await page.send('Emulation.setCPUThrottlingRate', { rate: Number(arg('slow', null)) });
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
     await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length >= 50"));
