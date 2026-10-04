@@ -72,13 +72,13 @@ class Store {
     this.setPhone({ ...this.phone, ...details, name: name || this.phone.name, lastSeen: Date.now() });
   }
 
-  /** Kleine Merker, z. B. „Hinweis zum Infobereich schon gezeigt“. */
+  /** Kleine Merker, z. B. „Hinweis zum Infobereich schon gezeigt“ oder „nicht ins App-Menü“. */
   flag(name) {
     return !!this.readJson('flags.json')?.[name];
   }
 
-  setFlag(name) {
-    this.writeJson('flags.json', { ...(this.readJson('flags.json') || {}), [name]: true });
+  setFlag(name, value = true) {
+    this.writeJson('flags.json', { ...(this.readJson('flags.json') || {}), [name]: !!value });
   }
 
   clearPhone() {

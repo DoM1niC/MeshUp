@@ -18,6 +18,7 @@ const { advertise } = require('./mdns');
 const files = require('./files');
 const { AppTray } = require('./tray');
 const { startUpdater } = require('./updater');
+const { startDesktopEntry } = require('./desktopentry');
 const { CallBridge, ScreenPicker, isWayland } = require('./call');
 const { SosBridge } = require('./sos');
 const { NotificationIcons } = require('./notifyicon');
@@ -28,6 +29,8 @@ const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 files.registerScheme();
 
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
+// Dasselbe Symbol als SVG (aus ihm ist icon.png gerendert) – fürs App-Menü unter Linux (desktopentry.js).
+const ICON_SVG = path.join(__dirname, '..', 'web', 'icons', 'icon.svg');
 // Testhilfen: Fenster unsichtbar lassen, nach ein paar Sekunden ein Bildschirmfoto speichern und
 // beenden; eigener Datenordner; Kopplungs-Link ausgeben; einen Chat nach dem Verbinden öffnen.
 const SHOT = process.env.MESHUP_SCREENSHOT || null;
@@ -555,6 +558,9 @@ function wireScreenShare() {
 async function start() {
   texts = /^de(-|$)/i.test(app.getLocale()) ? TEXTS.de : TEXTS.en;
   store = new Store(app.getPath('userData'), codec());
+  // AppImage unter Linux: Eintrag im App-Menü, damit Dock und Fenster zusammenfinden (abschaltbar).
+  // Früh, damit die Arbeitsfläche die Datei schon kennt, wenn das Fenster erscheint.
+  startDesktopEntry({ store, icon: ICON, svg: ICON_SVG });
   const identity = store.identity();
   const extra = (process.env.MESHUP_EXTRA_ADDR || '').split(',').map((s) => s.trim()).filter(Boolean);
   server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion(), relay: RELAY });

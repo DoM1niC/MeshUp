@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "MeshUp am Computer – verknüpftes Gerät für den MeshUp-Messenger; die Chats bleiben auf dem Handy",
   "main": "src/main/main.js",
+  "desktopName": "meshup.desktop",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "homepage": "https://git.3dns.eu/dom1nic/meshup",
@@ -57,8 +58,9 @@
         "AppImage",
         "deb"
       ],
-      "category": "Network",
+      "category": "Network;InstantMessaging;Chat",
       "icon": "src/assets/icon.png",
+      "syncDesktopName": true,
       "synopsis": "Verknüpftes Gerät für den MeshUp-Messenger",
       "maintainer": "3DNS <info@3dns.eu>"
     },

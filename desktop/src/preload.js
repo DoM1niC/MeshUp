@@ -73,3 +73,9 @@ contextBridge.exposeInMainWorld('meshupUpdate', {
   install: () => ipcRenderer.invoke('update:install'),
   onState: on('update:state'),
 });
+
+// „Im App-Menü anzeigen“ (Linux-AppImage): Hauptprozess in main/desktopentry.js, Menüeintrag in renderer/desktopentry.js.
+contextBridge.exposeInMainWorld('meshupDesktopEntry', {
+  state: () => ipcRenderer.invoke('desktop-entry:state'),
+  set: (enabled) => ipcRenderer.invoke('desktop-entry:set', !!enabled),
+});

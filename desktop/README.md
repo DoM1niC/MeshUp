@@ -100,6 +100,9 @@ Was geht:
   ungelesenen Nachrichten (Windows zusätzlich an der Taskleiste). Schließen lässt MeshUp dort weiter
   laufen, „MeshUp beenden“ im Menü des Symbols beendet
 - **Aktualisiert sich selbst** als AppImage und unter Windows (siehe Automatische Updates)
+- **Im App-Menü und Dock** auch als AppImage unter Linux: trägt sich selbst ein, damit das Dock das
+  richtige Symbol zeigt und sich MeshUp anheften lässt; abschaltbar im Menü ⋮ (siehe Linux: AppImage im
+  App-Menü und Dock)
 - **Verbindung, die hält:** Schläft das Handy oder verschwindet es, merkt der Computer das binnen
   20 bis 45 Sekunden und sagt es ehrlich („Handy schläft – verbinde neu …“); nach dem Aufwachen
   verbindet sich das Handy in wenigen Sekunden neu. Im Push-Modus weckt der Computer ein
@@ -113,7 +116,8 @@ Nach jedem Push auf `main` gebaut, zusammen mit der APK im Release
 [`nightly`](https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly):
 
 - **Linux:** [meshup-desktop-nightly-x86_64.AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage)
-  – ausführbar machen (`chmod +x meshup-desktop-nightly-x86_64.AppImage`) und starten
+  – ausführbar machen (`chmod +x meshup-desktop-nightly-x86_64.AppImage`) und starten; beim
+  ersten Start trägt sie sich ins App-Menü ein (siehe [Linux: AppImage im App-Menü und Dock](#linux-appimage-im-app-menü-und-dock))
 - **Windows:** [meshup-desktop-nightly-setup.exe](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe)
   – nicht signiert, daher fragt SmartScreen beim ersten Mal nach („Weitere Informationen“ →
   „Trotzdem ausführen“)
@@ -139,6 +143,46 @@ Installationspakete (AppImage/deb, unter Windows NSIS, unter macOS dmg):
 npm run dist
 npx electron-builder --win nsis   # Windows-Installer unter Linux: braucht Wine samt wine32
 ```
+
+## Linux: AppImage im App-Menü und Dock
+
+Eine AppImage bringt keine `.desktop`-Datei mit. GNOME, KDE und Co. ordnen ein Fenster aber über
+seine Wayland-app_id bzw. X11-WM_CLASS einer `.desktop`-Datei zu – ohne sie zeigt das Dock nur ein
+Standardsymbol, und anheften geht nicht. Darum (`src/main/desktopentry.js`):
+
+- **Fenster-ID:** `desktopName` in `package.json` ist `meshup.desktop`. Electron setzt daraus
+  `CHROME_DESKTOP`, die Wayland-app_id `meshup` und unter X11 `WM_CLASS` = `"meshup", "meshup"`
+  (nachgeprüft mit Electron 44: `WAYLAND_DEBUG` zeigt `set_app_id("meshup")`, `xprop` die WM_CLASS).
+  `StartupWMClass=meshup` deckt X11 ab, unter Wayland passt zusätzlich der Dateiname zur app_id.
+- **Beim Start als AppImage** legt MeshUp an bzw. bringt auf den neuen Stand (`$XDG_DATA_HOME`,
+  Standard `~/.local/share`):
+  - `applications/meshup.desktop` – Name, Comment (en/de), `Exec="<Pfad der AppImage>" %U`
+    (Leerzeichen und Sonderzeichen nach der Desktop Entry Spec maskiert), `TryExec`, `Icon=meshup`,
+    `StartupWMClass=meshup`, `Categories=Network;InstantMessaging;Chat;`, `Terminal=false`,
+    `StartupNotify=true`. Kein `MimeType=x-scheme-handler/meshup`: `meshup://link?…` steht nur im
+    Kopplungs-QR-Code für das Handy; der Computer kann mit solchen Links nichts anfangen.
+  - `icons/hicolor/<n>x<n>/apps/meshup.png` für 48, 64, 128, 256 und 512 (aus `src/assets/icon.png`)
+    und `icons/hicolor/scalable/apps/meshup.svg`.
+
+  Geschrieben wird nur, wenn sich der Pfad der AppImage oder das Symbol ändern – nach einem Auto-Update
+  meist gar nicht; wird die AppImage verschoben, zieht der nächste Start nach (bis dahin blendet
+  `TryExec` den alten Eintrag aus). Danach werden `update-desktop-database` und
+  `gtk-update-icon-cache` aufgerufen, falls installiert und ihr Cache dort schon existiert – einen neuen
+  Cache legt MeshUp nicht an, weil GTK dessen Alter nur am obersten Ordner misst und ein ungepflegter
+  Cache später Symbole anderer Programme verstecken würde. Fehler landen nur im Protokoll.
+- **Abschalten:** Menü ⋮ → **Im App-Menü anzeigen** (Haken weg) oder `MESHUP_NO_DESKTOP_INTEGRATION=1`
+  – beides entfernt Eintrag und Symbole wieder. Eine eigene Einstellungsseite gibt es nicht; das Symbol
+  im Infobereich wäre der falsche Ort, denn GNOME zeigt den Infobereich ohne Erweiterung gar nicht. Wer
+  die AppImage schon mit AppImageLauncher oder Gear Lever einbindet, schaltet es hier aus. Eine
+  `meshup.desktop` ohne `X-MeshUp-AppImage=true` (also nicht von MeshUp) bleibt unangetastet.
+- **Nicht** angelegt wird im deb-Paket (es installiert seine eigene `/usr/share/applications/meshup.desktop`
+  mit `StartupWMClass=meshup` und `Icon=meshup-desktop` – `linux.syncDesktopName`), beim Entwickeln
+  (`npm start`), in Testläufen (`MESHUP_HIDDEN`, `MESHUP_SCREENSHOT`) und wenn `APPIMAGE` nur geerbt
+  ist, etwa aus dem Terminal von VSCodium (selbst eine AppImage). Zum Testen gibt es
+  `MESHUP_DESKTOP_INTEGRATION=1` – wirkt nur zusammen mit einem eigenen, absoluten `XDG_DATA_HOME`.
+- **Fenster- und Infobereichssymbol:** Fenster und Infobereich tragen `src/assets/icon.png` (das
+  Fenster unter X11 als `_NET_WM_ICON` in 512 px – das zeigen Alt+Tab und Fensterlisten); unter
+  Wayland gibt es kein Fenstersymbol, dort kommt es aus der `.desktop`-Datei.
 
 ## Automatische Updates
 
@@ -351,7 +395,7 @@ lokalen Netz nicht findet. Ein Schalter in der Oberfläche fehlt noch.
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build
+npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build
 npm run build:web                          # MeshUp im Browser bauen (→ ../site/web)
 node tools/web-e2e.js --shots /tmp/shots   # MeshUp im Browser Ende zu Ende: lokaler Mesh-Node, Seite mit CSP, simuliertes Handy über den Node
 node tools/web-live.js                     # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy (Emulator: Mesh-Node 10.0.2.2:47580)
@@ -377,6 +421,7 @@ node tools/panel-e2e.js --dir "$PWD/build-test/panel" --shots build-test/shots  
 node tools/dayfloat-e2e.js --dir "$PWD/build-test/dayfloat" --shots build-test/shots  # Schwebendes Datum beim Scrollen: erscheint, weicht dem Trenner, blendet aus (Ports 47576, 9434)
 node tools/composer-e2e.js --dir "$PWD/build-test/composer" --shots build-test/shots  # Mikrofon ↔ Senden-Knopf wie bei Element X: Tippen, Emoji, Senden, Entwurf, Bearbeiten (Ports 47595, 9453)
 node tools/format-e2e.js --dir "$PWD/build-test/format" --shots build-test/shots  # Formatierung wie bei WhatsApp: Blase, Zitat, Chatliste, Strg+B/I/Umschalt+X/M, Formatleiste, Benachrichtigung ohne Markierungen, XSS als Text (Ports 47615, 9473)
+node tools/desktopentry-e2e.js --dir "$PWD/build-test/desktopentry" --shots build-test/shots  # App-Menü unter Linux: unsichtbar wie aus einer AppImage (Attrappe, XDG_DATA_HOME im Testordner) – .desktop-Datei, Symbole, Schalter im ⋮-Menü, zweiter Start, Abschalten (Ports 47625, 9483)
 node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen

@@ -4963,6 +4963,26 @@ button.member-row:hover {
   background: none;
 }
 
+/* ------------------------------------------------------------ App-Menü unter Linux (desktopentry.js) */
+
+.menu button.desktop-entry-menu {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.desktop-entry-menu .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+  visibility: hidden;
+}
+
+.desktop-entry-menu[aria-checked='true'] .icon {
+  visibility: visible;
+}
+
 /* ------------------------------------------------------------ Anrufe (call.js) */
 
 /* Anrufknöpfe im Chatkopf */
