@@ -713,3 +713,12 @@ desktop/       MeshUp Desktop (Electron)
 relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten)
 tools/         Bildschirmfotos für die Landingpage: Android-Szenen am Emulator, WebP und screens.json
 ```
+
+## Lizenz
+
+MeshUp ist quelloffen und frei für jede nicht-kommerzielle Nutzung – privat, für Forschung und
+Lehre sowie durch gemeinnützige Organisationen, Bildungseinrichtungen und Behörden – unter der
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). Kommerzielle Nutzung nur nach Absprache
+(Kontakt siehe [Impressum](https://meshup.3xd.eu/impressum.html)).
+
+Fremde Bibliotheken behalten ihre eigenen Lizenzen.

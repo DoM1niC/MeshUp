@@ -5,7 +5,7 @@
   "description": "MeshUp am Computer – verknüpftes Gerät für den MeshUp-Messenger; die Chats bleiben auf dem Handy",
   "main": "src/main/main.js",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "homepage": "https://git.3dns.eu/dom1nic/meshup",
   "author": {
     "name": "3DNS",
