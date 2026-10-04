@@ -430,6 +430,10 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   „Unbekannte Anfrage“); ein Computer, der inzwischen mit einem anderen Handy gekoppelt ist
   („Entfernen“, kein Dauerversuch mehr); am Computer „Ein anderes Handy versucht sich zu
   verbinden“ mit „Neu koppeln“ ([Details](../desktop/README.md#verbindung-zum-handy))
+- **Im Browser ohne Installation:** dieselbe Oberfläche unter `https://meshup.3xd.eu/web/` (wie WhatsApp
+  Web, als App installierbar). Das Handy verbindet sich durch einen Tunnel über den Mesh-Node,
+  Ende-zu-Ende-verschlüsselt wie im lokalen Netz; Schlüssel nicht exportierbar im Browser, nur ein Tab,
+  Anrufe in Chromium-Browsern, „Abmelden“ löscht alles ([Details](../desktop/README.md#meshup-im-browser))
 - Nightly als AppImage (Linux) und Installer (Windows), die sich selbst aktualisieren
 
 ## Netz

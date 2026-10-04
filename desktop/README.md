@@ -5,6 +5,10 @@ Server. Die Chats bleiben auf dem Handy. Der Computer lauscht im lokalen Netz, d
 verbindet sich Ende-zu-Ende-verschlüsselt (Noise) und erledigt alles über dieselben Wege wie
 in der App.
 
+Dieselbe Oberfläche gibt es auch **ohne Installation im Browser** unter
+[`https://meshup.3xd.eu/web/`](https://meshup.3xd.eu/web/) – wie WhatsApp Web; das Handy verbindet sich
+dann durch einen Tunnel über den Mesh-Node (siehe [MeshUp im Browser](#meshup-im-browser)).
+
 Was geht:
 - Chats lesen und schreiben, antworten (Klick aufs Zitat springt hin), reagieren, **bearbeiten**
   (auch ↑ im leeren Feld), **löschen** für mich/alle, **weiterleiten**, Nachrichteninfo (mit Zustellweg
@@ -253,10 +257,104 @@ Meldungen aus dem Hauptprozess in `src/main/main.js`. Was vom Handy kommt (Chatv
 „zuletzt online“, Systemmeldungen), erscheint in der Sprache des Handys. Andere Sprache zum
 Ausprobieren: `npm start -- --lang=de` bzw. `--lang=en-US`.
 
+## MeshUp im Browser
+
+Die Oberfläche aus `src/renderer` läuft unverändert bzw. minimal angepasst auch als gewöhnliche Webseite:
+[`https://meshup.3xd.eu/web/`](https://meshup.3xd.eu/web/), ohne Installation, als PWA installierbar. Statt
+Preload und Hauptprozess stellt `src/web` dieselbe `window.meshup`-Schnittstelle bereit (Funktionen wie
+in `src/preload.js`); Protokoll und Kryptografie sind derselbe Code wie am Computer (`src/shared`).
+
+```bash
+npm run build:web                  # → ../site/web (index.html, app.js, app.css, Worklets, sw.js, Manifest, Symbole)
+node tools/build-web.js --out <Ordner> --relay wss://mein-node.example/ws   # anderer Mesh-Node als Standard
+node tools/web-e2e.js --dir "$PWD/build-test/web-e2e" --shots build-test/web-e2e/shots  # Ende zu Ende (Ports 47490, 9390)
+node tools/web-live.js             # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy/Emulator
+```
+
+**Wie das Handy den Browser erreicht.** Browser können weder lauschen noch TCP. Der Browser meldet sich darum
+per WebSocket am Mesh-Node an (`wss://mesh-node1.3xd.eu/ws`, Steuerverbindung `MSHR` 0x01 mit seinem eigenen
+Schlüssel, siehe [relay/README.md](../relay/README.md#websocket-meshup-im-browser)) und beobachtet das
+gekoppelte Handy; das Handy (ab Stufe 9) beobachtet den Browser über seine ohnehin bestehende Verbindung zum
+Node. Ist der Browser da, fragt das Handy einen Tunnel an (`connect`), beide öffnen die Datenverbindung
+(`MSHR` 0x02 + Token), und darin läuft das **unveränderte MSHD-Protokoll** – das Handy ist wie im lokalen Netz
+der Noise-Initiator, Kopplung, Anfragen, Ereignisse und Lebenszeichen sind dieselben. Der QR-Code des Browsers
+hat keine Adressen, dafür `r=1` („über Node“). Neu laden, Netzwechsel, Funkloch: Der Browser meldet sich von
+selbst wieder an, das Handy sieht das sofort und baut einen neuen Tunnel. Das Handy muss „Mesh-Nodes“ an haben
+und denselben Node nutzen (Standard `mesh-node1.3xd.eu:47480` = `wss://mesh-node1.3xd.eu/ws`).
+
+**Was anders ist als am Computer:**
+- Eigener Schlüssel im Browser, möglichst **nicht exportierbar** (WebCrypto X25519, nur `deriveBits`) in
+  IndexedDB – die Seite kann ihn benutzen, aber nicht auslesen; Diffie-Hellman damit läuft asynchron
+  (`writeMessageAsync`/`readMessageAsync` in `src/shared/noise.js`, dieselben Schritte wie synchron). Browser
+  ohne WebCrypto-X25519 bekommen einen rohen Schlüssel, ebenfalls nur in IndexedDB. Gerätename fürs Handy
+  z. B. „Browser (Firefox, Linux)“; unter „Verknüpfte Geräte“ mit Weltkugel und „Über Mesh-Node“.
+- **Nur ein Tab** hält die Verbindung (Web Locks; der Node kennt je Schlüssel nur eine Steuerverbindung). Ein
+  zweiter Tab zeigt „MeshUp ist in einem anderen Tab geöffnet – Hier verwenden“; das übernimmt die Verbindung,
+  der erste zeigt dann denselben Hinweis.
+- Entwürfe überstehen das Neuladen (localStorage), Einstellungen der Oberfläche ebenso; geladene Fotos,
+  Videos und Dateien bleiben **nur im Speicher** (höchstens 512 MiB, älteste zuerst raus) – nichts davon in
+  IndexedDB. Videos und Musik spielen, sobald sie ganz geladen sind (am Computer schon während des Ladens).
+- Dateien: Auswahl, Ziehen & Ablegen, Einfügen von Bildern; abgelegte Dateien werden beim Senden stückweise
+  gelesen. „Speichern unter …“ und „Öffnen“ werden Downloads des Browsers (Bilder, PDFs, Videos öffnet er im
+  neuen Tab).
+- Benachrichtigungen über die Notification API – erst nach Erlaubnis; die Seite fragt dezent unten links
+  („Einschalten“/„Später“). Zähler im Tab-Titel und, als installierte App, am Symbol (Badging API).
+- **Anrufe** laufen mit demselben Code wie am Computer (getUserMedia, AudioWorklet aus `callcodec.js` und
+  `callworklet.js`, WebCodecs mit `MediaStreamTrackProcessor`), also in Chrome, Edge, Brave und anderen
+  Chromium-Browsern – Sprach- und Videoanruf samt Bildschirm teilen (die Auswahl macht der Browser). Firefox
+  und Safari haben `MediaStreamTrackProcessor` nicht im Fenster: Dort sind die Knöpfe gesperrt und sagen
+  „in diesem Browser nicht verfügbar“ (dieselbe Sperre wie bei einer zu alten App). Während eines
+  Videoanrufs bleibt der Bildschirm an (Screen Wake Lock).
+- **Weckruf:** Ein POST an die Push-Adresse des Handys geht aus dem Browser nicht (CSP erlaubt nur den
+  Mesh-Node, Push-Server antworten selten mit CORS). Der Browser bittet stattdessen den Node
+  (`{t: "wake", push}`, [relay/README.md](../relay/README.md#weckrufe-für-den-browser)); die Abstände sind
+  dieselben wie am Computer (`src/shared/wake.js`). Darf der Node an diese Adresse nicht wecken (Rechner nicht
+  freigegeben), bestätigt der Browser dem Handy `{t: "pushOk", push: null}` – das Handy hält die Verbindung
+  dann wie ohne Push, statt einzuschlafen.
+- Kein Infobereich, keine automatischen Updates (der Code kommt bei jedem Laden frisch von der Seite), kein
+  Autostart.
+- **Abmelden** (Menü ⋮): Das Handy bekommt `{t: "unlinked"}` und vergisst den Browser (ab Stufe 9), danach
+  löscht der Browser alles: IndexedDB (Schlüssel, Handy), localStorage, Cache des Service Workers. Neu geladen
+  hat er einen neuen Schlüssel und zeigt einen neuen QR-Code.
+- PWA: `manifest.webmanifest`, Service Worker (`sw.js`) nur fürs App-Gerüst – erst das Netz, der Cache nur ohne
+  Netz; Nachrichten und Dateien laufen über den WebSocket und kommen nie in einen Cache.
+- Mesh-Node: Standard beim Bauen (`--relay`), zum Testen `?relay=ws://127.0.0.1:…/ws` (ws:// nur für localhost,
+  nur für diesen Aufruf, nicht gemerkt). Die CSP der Seite muss den Node erlauben (siehe `site/web/README.md`).
+
+**Computer unterwegs (Vorschau).** Derselbe Weg geht auch für MeshUp am Computer: Mit
+`MESHUP_RELAY=mesh-node1.3xd.eu:47480` meldet er sich zusätzlich (per TCP) am Mesh-Node an, der QR-Code trägt
+neben den Adressen `r=1`, und ein Handy ab Stufe 9 verbindet sich durch einen Tunnel, wenn es den Computer im
+lokalen Netz nicht findet. Ein Schalter in der Oberfläche fehlt noch.
+
+## Sicherheit
+
+- **Ende-zu-Ende:** Zwischen Handy und Computer bzw. Browser läuft immer Noise_XX_25519_ChaChaPoly_SHA256 mit
+  dem Prolog `MeshUp-desktop/1`. Der Mesh-Node reicht im Tunnel nur Chiffretext durch; er sieht, welche
+  Schlüssel verbunden sind, wer wen beobachtet (nur gegenseitig gemeldet) und wann Tunnel entstehen – keine
+  Inhalte. Für Weckrufe aus dem Browser sieht er die Push-Adresse des Handys (wie bei FCM ohnehin das Token).
+- **Kopplung nur mit aktuellem Geheimnis:** 16 Byte aus dem QR-Code, zehn Minuten gültig, koppelt genau ein
+  Handy; danach gilt nur noch dessen Schlüssel. Alle anderen bekommen `{t: "rejected"}`. Der Browser nimmt
+  Tunnel nur nach diesem Handshake an.
+- **Schlüssel:** am Computer über den Schlüsselbund des Systems verschlüsselt (Electron `safeStorage`), im
+  Browser nicht exportierbar in IndexedDB (siehe oben) – nie im localStorage, nie im Netz.
+- **Code von der Seite:** MeshUp im Browser lädt seinen Code bei jedem Aufruf von `https://meshup.3xd.eu`. Wer
+  die Seite (oder den Server) kontrolliert, kontrolliert den Code – das ist bei jeder Web-App so. Die
+  Oberfläche sagt das auf der Kopplungsseite und im Menü („Code von …“); wer das nicht möchte, nimmt die
+  Electron-App. Der Code ist lesbar gebaut (nicht verkleinert) und nennt seine Version (`<meta name="meshup-version">`).
+- **Strenge CSP, keine Inline-Skripte, nichts Fremdes:** Alles liegt unter `/web/`, verbunden wird nur mit
+  dem eigenen Mesh-Node; die vollständige CSP steht in `site/web/README.md`. Der Node prüft zusätzlich die
+  Herkunft (Origin) der WebSocket-Verbindungen.
+- **Fremde oder geteilte Computer:** nach der Nutzung abmelden – das löscht Schlüssel, Kopplung,
+  Einstellungen, Entwürfe und den Cache in diesem Browser, und das Handy vergisst den Browser. Am Handy lässt
+  sich jeder verknüpfte Computer bzw. Browser unter „Verknüpfte Geräte“ jederzeit abmelden.
+
 ## Tests und Werkzeuge
 
 ```bash
-npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming
+npm test                                   # Noise, Kopplung, RPC, Updater, Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build
+npm run build:web                          # MeshUp im Browser bauen (→ ../site/web)
+node tools/web-e2e.js --shots /tmp/shots   # MeshUp im Browser Ende zu Ende: lokaler Mesh-Node, Seite mit CSP, simuliertes Handy über den Node
+node tools/web-live.js                     # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy (Emulator: Mesh-Node 10.0.2.2:47580)
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats und Umfragen
 node tools/phone-sim.js '<Link>' --incoming --video  # … das nach 3 s per Video anruft (Echo)
@@ -294,6 +392,19 @@ der Bedienung folgt. Bildschirm teilen läuft dabei über Chromiums Testquelle s
 Bildschirms (`MESHUP_FAKE_SCREEN=1`) und ohne `--use-fake-ui-for-media-stream` – so gehen
 Kamera, Mikrofon und Bildschirm durch die echten Freigaben der App.
 `tools/call-vectors.js` braucht ein JDK und den Kotlin-Compiler aus dem Gradle-Cache.
+
+`tools/web-e2e.js` (Ports 47490 und 9390, Mesh-Node und WebSocket auf freien Ports) baut die Seite, liefert
+sie mit der strengen CSP aus und lädt sie in einem unsichtbaren Electron-Fenster als gewöhnliche Webseite – ohne
+Preload (`tools/web-e2e-window.js`). Das simulierte Handy meldet sich wie die App per TCP am Node an und
+verbindet sich durch Tunnel. Geprüft: QR-Code und Hinweise, nicht exportierbarer Schlüssel in IndexedDB,
+Kopplung, Chatliste, Senden und Empfangen, Sprach- und Videoanruf (Mikrofon und Kamera simuliert Chromium,
+Echo vom Handy), Benachrichtigung, Bild und Datei (2 MiB in Stücken) herunterladen, Neuladen → wieder
+verbunden ohne Geheimnis, Entwurf bleibt, Weckruf über den Node, zweiter Tab mit „Hier verwenden“, Abmelden
+(Handy bekommt `unlinked`, neuer Schlüssel, nichts mehr gespeichert), keine Fehler in der Seite.
+`tools/web-live.js` startet Mesh-Node (TCP 47580 auf allen Adressen, WebSocket 47583), Seite (47590) und mit
+`--window` ein unsichtbares Fenster, steuerbar über `http://127.0.0.1:47591` (`/state`, `/run`, `/shot`) – so
+lief auch der Test mit der echten App im Emulator (Mesh-Node in der App auf `10.0.2.2:47580`, Kopplungs-Link
+als Deep Link).
 
 `tools/voice-e2e.js` (Ports 47535, 9393 und 9394) nimmt als Mikrofon eine Sprachaufnahme
 (`--audio`, sonst espeak-ng oder Töne aus ffmpeg) und zeigt Sprachnachrichten mit neuer, alter
@@ -347,11 +458,13 @@ als Deep Link an (`adb shell am start -a android.intent.action.VIEW -d '<Link>'`
 Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
 
 - QR-Code: `meshup://link?k=<Schlüssel>&s=<Geheimnis>&a=<host:port,…>&n=<Name>&v=1`
-  (Base64url). Das Geheimnis gilt zehn Minuten und koppelt genau ein Handy.
-- Das Handy verbindet sich per TCP (Standardport 47475) und sendet `MSHD` 0x01.
+  (Base64url). Das Geheimnis gilt zehn Minuten und koppelt genau ein Handy. `r=1`: auch über den
+  Mesh-Node erreichbar (MeshUp im Browser: nur `r=1`, ohne `a`; Handy ab Stufe 9).
+- Das Handy verbindet sich per TCP (Standardport 47475) – bzw. durch einen Tunnel über den Mesh-Node – und
+  sendet `MSHD` 0x01.
   Danach folgt Noise_XX_25519_ChaChaPoly_SHA256 mit dem Prolog `MeshUp-desktop/1`; jede
   Noise-Nachricht ist `u16-Länge | Bytes`. Nachricht 2 trägt `{name, app, version, api,
-  appVersion}`, Nachricht 3 `{name, secret|null, version, calls, api, appVersion, push}`
+  appVersion, kind?}` (`kind: "browser"` für MeshUp im Browser), Nachricht 3 `{name, secret|null, version, calls, api, appVersion, push}`
   (`calls` = 1: Anrufe über den Computer; die übrigen Felder siehe Verbindung zum Handy).
   Ohne gültiges Geheimnis wird nur das schon gekoppelte Handy angenommen; alle anderen bekommen
   vor dem Schließen `{t: "rejected", reason}`.
@@ -400,7 +513,7 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
 Alles ist in beide Richtungen abwärtskompatibel: Neue Felder übergehen ältere Gegenstellen, was
 eine ältere Gegenstelle nicht schickt, wird erschlossen.
 
-- **Lebenszeichen** (`src/main/link.js`, Liveness; auf dem Handy `LinkLiveness` in
+- **Lebenszeichen** (`src/shared/link.js`, Liveness; auf dem Handy `LinkLiveness` in
   `DesktopProtocol.kt`): Es zählt nur, was ankommt – Node rechnete beim Socket-Timeout auch das
   eigene Schreiben mit, die eigenen Pings hielten ein verstummtes Handy früher ewig „verbunden“.
   Der Computer sendet spätestens alle 10 s (Fenster vorn, Anruf, offene Anfrage) bzw. 25 s selbst
@@ -455,14 +568,16 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   dezent „Ein anderes Handy (Name) versucht sich zu verbinden“ mit „Neu koppeln“: Der QR-Code
   erscheint, das bisherige Handy bleibt gekoppelt, bis das neue gescannt hat. Meldet man den
   Computer am Handy ab, während er verbunden ist, schickt das Handy `{t: "unlinked"}` – der
-  Computer vergisst es dann und zeigt wieder den QR-Code.
+  Computer vergisst es dann und zeigt wieder den QR-Code. Umgekehrt genauso: Meldet man am Computer das
+  Handy ab (im Browser: „Abmelden“), bekommt es `{t: "unlinked"}` und vergisst ab Stufe 9 den Computer.
 - **Funktionsstufe** (`api` im Hello, `src/renderer/phonecompat.js`, `DesktopProtocol.kt`):
   1 Chats lesen und schreiben, 2 Fotos, Videos, Dateien, Sprachnachrichten, Umfragen, Bearbeiten,
   Chats verwalten, Gruppen, Kontakte, Suche, Status, 3 Anrufe (`calls`), 4 Fehlercodes, Absage,
   Weckruf-Adresse, Lebenszeichen, 5 Broadcast-Listen (`broadcast`), 6 Umfragen mit Laufzeit und
   beenden (`poll` mit `endsAt`, `pollClose`), 7 Bitte um den Live-Standort (`locationRequest`,
   `locationShare`, `locationDecline`, Blasen der Art 8), 8 neue Push-Adresse während der Verbindung
-  (`push`, `pushOk`). Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
+  (`push`, `pushOk`), 9 über den Mesh-Node (QR-Code mit `r=1`, Tunnel), `{t: "unlinked"}` auch vom Computer
+  ans Handy und `{t: "pushOk", push: null}`, wenn der Computer eine Adresse nicht wecken kann. Ohne `api` gilt `calls` als Stufe 3, sonst fragt der Computer
   einmal mit einer Suche ohne Text nach (Stufe 2) – „Unbekannte Anfrage“ heißt Stufe 1. Ist die App
   auf dem Handy für eine Funktion zu alt, sagt das der Hinweis oben in der Chatliste (mit Version
   und Link zur Nightly), die Knöpfe sind gesperrt, und statt „Unbekannte Anfrage“ heißt es „Dafür

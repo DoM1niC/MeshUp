@@ -31,9 +31,10 @@ app/src/main/java/eu/threedns/meshup/
   lock/        App-Sperre
   ui/          Compose-Oberfläche (Navigation 3), darin stories/ für Status, Editor und Betrachter
   util/        kleine Hilfen für Texte
-desktop/       MeshUp Desktop (Electron)
+desktop/       MeshUp Desktop (Electron) – src/web: dieselbe Oberfläche im Browser, src/shared: Protokoll für beide
 docs/          Ausführliche Dokumentation (diese Dateien)
-relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten)
+relay/         Mesh-Node-Server (Node.js, ohne Abhängigkeiten), mit WebSocket-Zugang für den Browser
 site/          Landingpage meshup.3xd.eu (statische Seiten, Server, Bildschirmfotos)
+site/web/      MeshUp im Browser, gebaut (npm run build:web), für https://meshup.3xd.eu/web/
 tools/         Bildschirmfotos für die Landingpage: Android-Szenen am Emulator, WebP und screens.json
 ```

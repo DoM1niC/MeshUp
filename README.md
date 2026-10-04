@@ -32,6 +32,9 @@ Empfänger – ohne Server, ohne Konto, ohne Telefonnummer.
   Notruf.
 - **Am Computer:** MeshUp Desktop für Linux und Windows, mit dem Handy per QR-Code gekoppelt – auch
   hier ohne Server ([desktop/README.md](desktop/README.md)).
+- **Im Browser ohne Installation:** dieselbe Oberfläche unter https://meshup.3xd.eu/web/, das Handy
+  verbindet sich durch einen Tunnel über den Mesh-Node, Ende-zu-Ende-verschlüsselt
+  ([Details](desktop/README.md#meshup-im-browser)).
 - **Mesh-Node:** erreicht Kontakte über das Internet, wenn WLAN und Bluetooth nicht reichen; einen
   eigenen Node kann jeder betreiben ([relay/README.md](relay/README.md)).
 - **Push statt Dauer-Dienst:** Im Hintergrund schläft MeshUp und wird per UnifiedPush (z. B. ntfy)
