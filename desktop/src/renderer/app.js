@@ -1825,6 +1825,7 @@ function renderComposer() {
     oninput: (e) => {
       autosize(e.target);
       onInputChanged(e.target.value);
+      composerChanged();
     },
     onpaste: (e) => onPaste(e),
     onkeydown: (e) => {
@@ -1869,21 +1870,56 @@ function renderComposer() {
       h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
     );
   }
-  const action = h('button', { class: 'send', id: 'send-btn', disabled: !connected });
-  const update = () => {
-    const mic = !input.value.trim() && !S.editing;
-    action.replaceChildren(icon(mic ? 'mic' : S.editing ? 'check' : 'send'));
-    action.title = mic ? lockTitle('voice', t('record_voice')) : S.editing ? t('save') : t('send');
-    action.disabled = !connected || (mic && !canUse('voice'));
-    action.onclick = mic ? () => startRecording() : () => (S.editing ? saveEdit(input.value) : send());
-  };
+  // Rechts wie bei Element X: leer ein schlichtes Mikrofon, mit Text (oder beim Bearbeiten) der runde
+  // Senden-Knopf – beide am selben Platz, composerChanged() schaltet um.
+  const voiceTitle = lockTitle('voice', t('record_voice'));
+  const mic = h('button', { class: 'icon-btn mic-btn', id: 'mic-btn', title: voiceTitle, 'aria-label': voiceTitle, disabled: !connected || !canUse('voice'), onclick: () => startRecording() }, icon('mic'));
+  const sendTitle = S.editing ? t('save') : t('send');
+  const sendBtn = h(
+    'button',
+    { class: 'send', id: 'send-btn', title: sendTitle, 'aria-label': sendTitle, disabled: !connected, onclick: () => (S.editing ? saveEdit(input.value) : send()) },
+    icon(S.editing ? 'check' : 'send'),
+  );
   // Rechtsklick auf Senden (wie langer Druck in der App): „Senden planen“ (extras.js).
-  action.oncontextmenu = (e) => openSendMenu(action, e);
-  input.addEventListener('input', update);
-  update();
+  sendBtn.oncontextmenu = (e) => openSendMenu(sendBtn, e);
+  const action = h('div', { class: 'compose-action', id: 'compose-action' }, mic, sendBtn);
+  // Neu gezeichnet (nach dem Senden, Bearbeiten, Antworten …): vom bisherigen Knopf aus umschalten, damit
+  // der Senden-Knopf auch dann sichtbar aus- bzw. einblendet.
+  const wasReady = !!box.querySelector('.compose-action.ready');
+  // Fokus war hier (getippt, mit Enter oder per Klick gesendet): im neuen Feld weiterschreiben, wie bei Element X.
+  const active = document.activeElement;
+  const keepFocus = active !== document.body && box.contains(active);
+  const caret = active?.id === 'input' && active.value === input.value ? [active.selectionStart, active.selectionEnd] : [input.value.length, input.value.length];
   const row = h('div', { class: 'compose-row' }, h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);
   box.replaceChildren(...[top, row].filter(Boolean));
+  if (wasReady) {
+    action.classList.add('ready');
+    void action.offsetWidth;
+  }
+  composerChanged();
+  if (keepFocus && connected) {
+    input.focus();
+    input.setSelectionRange(...caret);
+  }
   requestAnimationFrame(() => autosize(input));
+}
+
+/**
+ * Eingabefeld geändert – getippt oder von hier aus gesetzt (Emoji, Senden, Entwurf, Bearbeiten). Den Text
+ * als Entwurf merken (so überlebt er jedes Neuzeichnen) und rechts umschalten: leer das Mikrofon, mit
+ * Text der Senden-Knopf. Nur Leerzeichen und Zeilenumbrüche zählen als leer. Wer input.value selbst
+ * setzt, ruft das hier auf – ein input-Ereignis gibt es dann nicht.
+ */
+function composerChanged() {
+  const input = document.getElementById('input');
+  const action = document.getElementById('compose-action');
+  if (!input || !action) return;
+  if (S.open && !S.editing) S.drafts.set(S.open, input.value);
+  const ready = !!S.editing || !!input.value.trim();
+  action.classList.toggle('ready', ready);
+  // Der ausgeblendete Knopf ist sofort weder klick- noch fokussierbar, auch während er noch ausblendet.
+  document.getElementById('mic-btn').inert = ready;
+  document.getElementById('send-btn').inert = !ready;
 }
 
 function openAttachMenu(anchor) {
@@ -1953,12 +1989,16 @@ function toggleEmojiPanel(input) {
         'button',
         {
           onclick: () => {
-            const start = input.selectionStart ?? input.value.length;
-            const end = input.selectionEnd ?? input.value.length;
-            input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
-            input.selectionStart = input.selectionEnd = start + emoji.length;
-            input.focus();
-            autosize(input);
+            // Inzwischen neu gezeichnet (etwa nach einem Ereignis vom Handy)? Dann ins aktuelle Feld.
+            const field = input.isConnected ? input : document.getElementById('input');
+            if (!field) return;
+            const start = field.selectionStart ?? field.value.length;
+            const end = field.selectionEnd ?? field.value.length;
+            field.value = field.value.slice(0, start) + emoji + field.value.slice(end);
+            field.selectionStart = field.selectionEnd = start + emoji.length;
+            field.focus();
+            // Wie getippt: Höhe, „tippt …“ und Senden-Knopf statt Mikrofon.
+            field.dispatchEvent(new Event('input'));
           },
         },
         emoji,
@@ -1990,7 +2030,12 @@ async function send() {
     toast(t('send_failed', { error: errorText(e) }));
     S.msgs = S.msgs.filter((m) => !(m.id.startsWith('pending-') && m.text === text));
     if (S.open === chat) {
-      document.getElementById('input').value = text;
+      const box = document.getElementById('input');
+      if (box) {
+        box.value = text;
+        autosize(box);
+        composerChanged();
+      }
       renderMessages();
     }
   }

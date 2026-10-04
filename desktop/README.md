@@ -11,7 +11,9 @@ Was geht:
   und dem Grund, warum eine Nachricht noch unterwegs ist; ein Klick auf die Uhr an der Blase öffnet sie –
   ältere Apps liefern beides nicht, dann bleibt es beim bisherigen Text); nicht
   gesendete Nachrichten tragen wie bei WhatsApp ein rotes Ausrufezeichen – ein Klick darauf sendet
-  sie über das Handy **erneut** (beim Album alle nicht gesendeten Teile) oder löscht sie
+  sie über das Handy **erneut** (beim Album alle nicht gesendeten Teile) oder löscht sie. Rechts neben
+  dem Eingabefeld wie bei Element X: leer ein schlichtes Mikrofon, sobald Text da ist der runde
+  Senden-Knopf (blendet kurz ein; Rechtsklick: „Senden planen“); der Entwurf bleibt je Chat erhalten
 - **Fotos, Videos und Dateien senden** – auswählen, hineinziehen oder mit **Strg+V aus der
   Zwischenablage einfügen** (Bildschirmfotos, Bilder aus dem Browser, im Dateimanager kopierte
   Dateien). Vorschau mit Bildunterschrift und Qualität wie in der App; mehrere werden ein Album
@@ -275,6 +277,7 @@ node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # 
 node tools/msginfo-e2e.js --dir "$PWD/build-test/msginfo" --shots build-test/shots  # Nachrichteninfo: Grund und Zustellweg, Uhr an der Blase (Ports 47575, 9433)
 node tools/panel-e2e.js --dir "$PWD/build-test/panel" --shots build-test/shots  # Lange Listen rechts und links scrollen (Gruppeninfo & Co.), auch bei 820 × 560 (Ports 47585, 9443)
 node tools/dayfloat-e2e.js --dir "$PWD/build-test/dayfloat" --shots build-test/shots  # Schwebendes Datum beim Scrollen: erscheint, weicht dem Trenner, blendet aus (Ports 47576, 9434)
+node tools/composer-e2e.js --dir "$PWD/build-test/composer" --shots build-test/shots  # Mikrofon ↔ Senden-Knopf wie bei Element X: Tippen, Emoji, Senden, Entwurf, Bearbeiten (Ports 47595, 9453)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```

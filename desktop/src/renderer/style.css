@@ -1578,6 +1578,54 @@ button {
   height: 22px;
 }
 
+/*
+ * Rechts neben dem Eingabefeld wie bei Element X: leer ein schlichtes Mikrofon, sobald Text da ist (oder
+ * beim Bearbeiten, .ready) der runde Senden-Knopf, der kurz aufploppt. Beide liegen übereinander in einem
+ * festen Platz – nichts verschiebt sich. Ausgeblendet erst am Ende unsichtbar, damit man das Ausblenden sieht.
+ */
+.compose-action {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+}
+
+.compose-action > button {
+  grid-area: 1 / 1;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0, 0, 1),
+    opacity 0.15s linear,
+    visibility 0s;
+}
+
+.compose-action:not(.ready) .send,
+.compose-action.ready .mic-btn {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    transform 0.15s cubic-bezier(0.3, 0, 1, 1),
+    opacity 0.15s linear,
+    visibility 0s 0.15s;
+}
+
+.compose-action:not(.ready) .send {
+  transform: scale(0.4);
+}
+
+.compose-action.ready .mic-btn {
+  transform: scale(0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Ohne Bewegung: nur kurz überblenden. */
+  .compose-action > button,
+  .compose-action:not(.ready) .send,
+  .compose-action.ready .mic-btn {
+    transform: none;
+  }
+}
+
 .compose-hint {
   font-size: 12px;
   color: var(--text-2);

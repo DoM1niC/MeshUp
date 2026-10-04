@@ -9,7 +9,8 @@
  *  - Blase: neue Wellenform unverändert; alte und fehlende rechnet die Oberfläche nach dem Laden der
  *    Tondatei selbst nach – das Ergebnis muss dem unter Node aus ffmpeg-PCM gerechneten entsprechen,
  *  - Abspielen mit fließendem Fortschritt (je Bild), Geschwindigkeit, Spulen durch Ziehen,
- *  - Aufnahme: mitlaufende Wellenform, und die gesendete Wellenform passt zur gesendeten Aufnahme,
+ *  - Aufnahme (Mikrofon neben dem leeren Eingabefeld): mitlaufende Wellenform, und die gesendete
+ *    Wellenform passt zur gesendeten Aufnahme,
  *  - abgespielt → „played“ ans Handy; nicht gesendet → rotes Ausrufezeichen, erneut senden, löschen,
  *  - anonyme Gruppe: feste 16 kbit/s, Hinweis kurz vor der Höchstdauer, am Ende von selbst gesendet (mit
  *    verkürzten Grenzen; --anon-full nimmt die echten 3 Minuten auf und prüft, dass das Ogg in einen
@@ -543,7 +544,7 @@ async function anonymousLimit(page, shots, sent, dir) {
   })()`);
   const count = sent.length;
   const startedAt = Date.now();
-  await page.eval('startRecording()');
+  await clickMic(page);
   await waitFor('Aufnahmeleiste', () => page.eval(`!!document.querySelector('.compose-row.recording')`), 5000);
   const limitMs = full ? 180000 : 6000;
   const warnMs = full ? 15000 : 3000;
@@ -575,9 +576,21 @@ async function anonymousLimit(page, shots, sent, dir) {
   await page.shot(shots, 'anonym-gesendet');
 }
 
+/**
+ * Aufnahme mit dem Mikrofon rechts neben dem leeren Eingabefeld starten. Bis 638a837 (für --before) war es
+ * der Senden-Knopf im Mikrofon-Zustand.
+ */
+async function clickMic(page) {
+  await page.eval(`(() => {
+    const mic = document.getElementById('mic-btn') || document.getElementById('send-btn');
+    if (!mic || mic.disabled || mic.inert) throw new Error('Mikrofon nicht bereit');
+    mic.click();
+  })()`);
+}
+
 /** Aufnahme über die Oberfläche: starten, mitlaufende Wellenform prüfen, senden. */
 async function recordAndSend(page, shots, name, sent) {
-  await page.eval('startRecording()');
+  await clickMic(page);
   await waitFor('Aufnahmeleiste', () => page.eval(`!!document.querySelector('.compose-row.recording')`), 5000);
   await sleep(Number(arg('record-ms', 4500)));
   const drawn = await page.eval(`(() => {
