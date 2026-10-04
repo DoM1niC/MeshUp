@@ -1,0 +1,480 @@
+# Funktionen
+
+Was MeshUp kann, Bereich für Bereich – die Kurzfassung steht in der [README](../README.md). Wie es
+technisch funktioniert, beschreibt [So funktioniert es](so-funktioniert-es.md); wie MeshUp im
+Hintergrund erreichbar bleibt, steht unter [Push und Hintergrund](push-und-hintergrund.md), ein Konto
+auf mehreren Geräten unter [Mehrere Geräte](mehrgeraete.md).
+
+Serverloser Peer-to-Peer-Messenger für Android im Stil von WhatsApp (Akzentfarbe: 3DNS-Blau).
+Kein Server, kein Konto, keine Telefonnummer nötig: Geräte finden sich über WLAN und Bluetooth LE,
+Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-Geräte
+(Mesh, Store-and-forward) zum Empfänger. Wer möchte, verknüpft seine Telefonnummer oder
+E-Mail-Adresse, damit Freunde ihn aus ihrem Adressbuch finden – beim Mesh-Node landen davon nur
+Prüfsummen.
+
+**Inhalt**
+
+- [Chats](#chats): [Nachrichten](#nachrichten) · [Fotos, Videos und Musik](#fotos-videos-und-musik) ·
+  [Sprachnachrichten und Wiedergabe](#sprachnachrichten-und-wiedergabe) · [Benachrichtigungen](#benachrichtigungen)
+- [Teilen, Shortcuts und Widgets](#teilen-shortcuts-und-widgets)
+- [Status (Stories)](#status-stories)
+- [Große Dateien und Videos (P2P)](#große-dateien-und-videos-p2p)
+- [Standort](#standort)
+- [Anrufe](#anrufe)
+- [Funkgerät (Push-to-Talk)](#funkgerät-push-to-talk)
+- [Notruf (SOS)](#notruf-sos)
+- [Kontakte](#kontakte)
+- [Gruppen](#gruppen)
+- [Broadcast-Listen](#broadcast-listen)
+- [Datenschutz](#datenschutz)
+- [Backup und Wiederherstellen](#backup-und-wiederherstellen)
+- [Am Computer (MeshUp Desktop)](#am-computer-meshup-desktop)
+- [Netz](#netz)
+- [Sprache](#sprache)
+- [Updates](#updates)
+
+## Chats
+
+### Nachrichten
+
+- Einzel- und Gruppenchats, Antworten (wischen), Löschen für mich/alle, Kopieren
+- Häkchen wie gewohnt: 🕓 wartet · ✓ an ein Gerät übergeben · ✓✓ zugestellt · blaue ✓✓ gelesen
+- **Nachrichteninfo** wie bei WhatsApp: die Nachricht als Blase auf dem Chat-Hintergrund, darunter
+  „Gelesen“ und „Zugestellt“ mit Zeitpunkt („vor 53 Minuten“), bei Sprachnachrichten „Abgespielt“,
+  bei „Einmal ansehen“ „Geöffnet“; in Gruppen je Mitglied („Gelesen von“, „Zugestellt an“, „Noch
+  nicht zugestellt“). „Abgespielt“ meldet der Empfänger nur mit Lesebestätigungen. Dazu der
+  **Zustellweg** je Empfänger mit Symbol: „über WLAN“, „über Bluetooth“, „über Mesh-Node
+  (Internet)“, „über feste Adresse“ oder „über andere Geräte weitergereicht (2 Stationen), zuletzt
+  über Bluetooth“ – wem das Handy den Umschlag direkt übergeben hat, weiß es selbst; kam er
+  weitergereicht an, meldet der Empfänger Weg und Stationen verschlüsselt zurück (ältere Versionen
+  nicht – dann gilt die eigene Angabe, ohne beides steht nichts da)
+- Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten;
+  beim Scrollen schwebt oben das Datum der obersten Nachricht (wie bei Element X, auch am Computer)
+- Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
+  Nachrichten; Links auch ohne „https://" („3dns.eu")
+- **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
+  direkt über der Nachricht bzw. dem Album –, mit Übersicht, wer wie reagiert hat
+- **Umfragen** wie bei WhatsApp: „Abstimmung erstellen" mit 2–12 Optionen (per Ziehgriff
+  umsortieren), eine oder mehrere wählbar; in der Blase Auswahlkreise, Profilbilder der Wählenden
+  und dicke Balken (eigene Wahl in der Akzentfarbe); „Stimmen ansehen" öffnet die
+  Abstimmungsdetails mit Stern bei den meisten Stimmen und Zeitpunkt („vor 5 Min."); Stimmen
+  lassen sich ändern. Laufzeit „Endet“ (Nie, 1 Stunde, 1 Tag, 3 Tage, 1 Woche oder eigenes Datum) und
+  „Umfrage beenden“ für die eigenen (Details oder Menü der Nachricht): Ab dem Ende stimmt kein Gerät
+  mehr ab (jedes nach seiner Uhr, „Beendet“), zum Ende schickt das Gerät des Erstellers von selbst den
+  Endstand – die anderen übernehmen ihn verbindlich („Endergebnis“), auch wenn unterwegs Stimmen
+  fehlten; kommt er vor der Umfrage an, wartet er bis zu 14 Tage auf sie. Ältere Versionen zeigen die
+  Umfrage wie bisher und verwerfen den Endstand still
+- **Kontakte und Termine teilen** wie bei WhatsApp: „Kontakt“ im Anhänge-Blatt wählt einen oder
+  mehrere Kontakte aus dem Adressbuch (gefragt wird erst beim Antippen; abgelehnt führt ein Knopf in
+  die Einstellungen, ein einzelner Kontakt geht auch ohne Erlaubnis über die Kontakte-App), in der
+  Vorschau lassen sich Nummern, E-Mail, Adresse, Foto … abwählen; „Termin“ zeigt die kommenden
+  Termine des Kalenders mit Suche, wiederkehrende wahlweise mit Wiederholung. Im Chat eine
+  Visitenkarte (Foto bzw. Initialen, Firma, erste Nummer, „+2 weitere“) bzw. ein Kalenderblatt mit
+  der Zeit in der eigenen Zeitzone (Hinweis, wenn die des Termins abweicht); Details mit Anrufen,
+  SMS, E-Mail, Karte, „Zu Kontakten hinzufügen“ und „Zum Kalender hinzufügen“ (ohne Berechtigung)
+  sowie „Als .vcf/.ics speichern“; steht eine Nummer im Verzeichnis der Mesh-Nodes, auch „In MeshUp
+  schreiben“. Empfangene .vcf-/.ics-Dateien werden ebenfalls zur Karte – mit Namen bzw. Titel in
+  Chatliste, Benachrichtigung und Suche –, kleine selbst geschickte auch. Ältere Versionen bekommen
+  den Kontakt bzw. Termin als lesbaren Text
+- **Weiterleiten** von Texten, Fotos, Sprachnachrichten, Standorten, Kontakten, Terminen und großen Dateien an
+  mehrere Chats („Weitergeleitet"); Dateien gehen als dasselbe P2P-Manifest weiter
+- **Suche** im Chat (mit Treffer-Navigation) und über alle Chats
+- **Markierte Nachrichten** (Stern, nur auf dem eigenen Gerät): im Nachrichtenmenü markieren
+  oder die Markierung entfernen, kleiner Stern an der Blase; Übersicht „Markierte Nachrichten"
+  im Hauptmenü und je Chat in der Chat- bzw. Gruppeninfo – Antippen springt zur Nachricht
+- **Angepinnte Nachrichten** für alle im Chat: im Nachrichtenmenü für 24 Stunden, 7 oder 30 Tage
+  anpinnen (bis zu drei, eine vierte löst die älteste ab), Leiste oben im Chat – Antippen springt
+  hin und zeigt danach die nächste, Lösen über ⋮ bzw. das Menü; Hinweis im Verlauf. In Gruppen
+  dürfen Admins immer anpinnen, die anderen je nach Einstellung in der Gruppeninfo (Standard: alle).
+  Ältere Versionen ignorieren angepinnte Nachrichten einfach
+- **Einmal ansehen** für Fotos, Videos und Sprachnachrichten: Schalter mit der Eins im Sendedialog
+  bzw. bei der eingerasteten Aufnahme. Der Empfänger sieht nur „Foto“, „Video“ oder
+  „Sprachnachricht“ mit der Eins, öffnet es genau einmal (Bildschirmfotos gesperrt), danach ist das
+  Medium bei ihm gelöscht; der Absender sieht „Geöffnet“ (wie bei WhatsApp nur mit
+  Lesebestätigungen) und kann es selbst nicht mehr öffnen. Weiterleiten, Speichern, Kopieren,
+  Markieren und Anpinnen gehen nicht, in Galerie, Chatliste und Benachrichtigung erscheint nur die
+  Art. Ältere Versionen bekommen statt des Mediums nur den Hinweis, MeshUp zu aktualisieren
+- **Geplante Nachrichten:** langer Druck auf Senden → „Senden planen“, Tag und Uhrzeit im
+  Material-3-Wähler; über dem Eingabefeld die geplanten des Chats (bearbeiten, löschen, sofort
+  senden). Zum Zeitpunkt geht die Nachricht ganz normal raus – ist niemand erreichbar, wartet sie
+  im Postausgang. Gesendet wird per AlarmManager, auch nach einem Neustart des Geräts: pünktlich mit
+  „Wecker und Erinnerungen“ (SCHEDULE_EXACT_ALARM, die App fragt danach), sonst mit einem
+  10-Minuten-Fenster; bei geöffneter App höchstens 30 Sekunden später
+- **Linkvorschau:** der Absender lädt Titel, Beschreibung und Bild der Seite und schickt
+  sie mit — Empfänger rufen die Seite nie selbst ab
+- **Selbstlöschende Nachrichten** (24 Stunden, 7 oder 90 Tage) je Chat, Standard für neue Chats
+
+### Fotos, Videos und Musik
+
+- Fotos (Niedrig/Mittel/Hoch) mit Bildunterschrift, Vollbild mit Zoom, **EXIF-Details**
+  (Kamera, Belichtung, Aufnahmezeit, ggf. Aufnahmeort); komprimierte Fotos tragen nur
+  unbedenkliche Kameradaten, nie Standort oder Seriennummern
+- **Alben:** bis zu 30 Fotos und Videos auf einmal auswählen, im Sendedialog durchblättern,
+  entfernen oder ergänzen, je Teil eine eigene Bildunterschrift; im Chat als Raster wie bei
+  WhatsApp (ab vier Teilen 2×2 mit „+N"), langes Drücken wählt das ganze Album
+- **Lightbox:** alle Fotos und Videos eines Chats seitlich durchwischen; Videos spielen nur,
+  solange ihre Seite zu sehen ist
+- **Medien speichern** in Galerie (Pictures/Movies/MeshUp), Recordings, Music oder Download
+- **Musik und andere Audiodateien** (MP3, WAV auch 24 Bit/48 kHz, M4A/AAC, Ogg Opus/Vorbis, FLAC)
+  direkt im Chat abspielen: Blase mit Cover, Titel und Interpret aus den Tags (sonst Dateiname),
+  Spulen, Zeit, 1×/1,5×/2×, Typ und Größe; „Speichern“ legt sie unter Music/MeshUp ab, dazu
+  „Öffnen mit …“. Noch nicht geladene spielen schon während des Ladens; Dauer und Cover gehen beim
+  Senden mit. Immer nur eine Tonquelle: Musik, Sprachnachrichten und Videos halten sich gegenseitig
+  an; Audiofokus, Abziehen der Kopfhörer und Anrufe halten die Musik an. Chatliste, Benachrichtigung,
+  Zitat und Antwort zeigen „🎵 Titel – Interpret“ (bis die Datei da ist bzw. ohne Tags den Dateinamen)
+- **„Medien, Links und Doks"** je Chat
+
+### Sprachnachrichten und Wiedergabe
+
+- Sprachnachrichten (Opus): halten zum Aufnehmen, links wischen zum Abbrechen, nach oben
+  zum Einrasten; mitlaufende Wellenform beim Aufnehmen, 1×/1,5×/2×, automatisches Weiterspielen
+- **Wellenform aus dem echten Signal** (Spitzen je 50 ms, Pegel in dB, Rauschboden abgezogen,
+  64 Balken): Stille bleibt flach, leise und laute Stellen unterscheidbar; fließender Fortschritt,
+  Antippen und Ziehen spult. Fehlt sie (ältere Versionen) oder ist sie im alten Format, rechnet
+  die App sie aus der Tondatei nach (`audio/VoiceWaveform.kt`, am Computer `voicewave.js`)
+- **Ohrhörer-Modus:** Handy ans Ohr → Näherungssensor schaltet Bildschirm aus und die
+  Wiedergabe springt eine Sekunde zurück auf die Hörmuschel
+- **Medien-Benachrichtigung** für Sprachnachrichten und Musik: anhalten, weiter und spulen – auch
+  auf dem Sperrbildschirm und über Kopfhörer-Tasten; die Wiedergabe läuft beim Verlassen weiter
+
+### Benachrichtigungen
+
+- **Benachrichtigungen wie bei WhatsApp:** je Chat genau eine mit Name, rundem Profilbild und
+  den neuen Nachrichten (ab Android 11 als Unterhaltung), Antworten und „Als gelesen markieren“
+  direkt darin; eine Zusammenfassung erst, wenn mehrere Chats offen sind
+
+## Teilen, Shortcuts und Widgets
+
+- **An MeshUp teilen:** Text und Links, Fotos, Videos, Audio und beliebige Dateien aus anderen
+  Apps (bis zu 30 auf einmal). „Senden an …“ zeigt, was geteilt wird, darunter „Mein Status“,
+  die letzten Chats, Gruppen, Broadcast-Listen und Kontakte – mit Suche und Mehrfachauswahl. Ein Chat: der
+  gewohnte Sendedialog mit Vorschau, Bildunterschrift und Qualitätswahl, Text landet im
+  Eingabefeld, Dateien mit Bestätigung. Mehrere Chats: alles auf einmal im Hintergrund;
+  Videos und Dateien werden dabei nur einmal vorbereitet und gehen mit demselben P2P-Manifest
+  an alle. Geteilte Dateien kopiert MeshUp sofort in den eigenen Cache – das Leserecht der
+  teilenden App endet, bevor im Hintergrund gesendet ist
+- **Direct Share:** die letzten Chats stehen direkt im Teilen-Menü von Android, die Auswahl
+  führt gleich in den Chat; eigener Eintrag **„Als Status teilen“** für Fotos, Videos und Text
+  (mehrere nacheinander im Status-Editor)
+- **Aus MeshUp teilen:** Texte, Fotos, Sprachnachrichten, fertig geladene Dateien und Videos,
+  Kontakte und Termine (als .vcf bzw. .ics) sowie Standorte (als OpenStreetMap-Link) über das Teilen-Menü von Android – im
+  Nachrichtenmenü, in der Lightbox und unter „Medien, Links und Doks“
+- **App-Shortcuts:** langes Drücken aufs App-Symbol zeigt die letzten Chats mit rundem
+  Profilbild; Nachrichten-Benachrichtigungen erscheinen als Unterhaltung
+- **Widgets** im Stil der Google-Widgets (ab Android 12 in den Farben des Hintergrundbilds,
+  davor in der Akzentfarbe): rund mit dem Profilbild eines Chats und Ungelesen-Plakette (ohne
+  Auswahl das MeshUp-Symbol mit der Zahl ungelesener Chats), als Karte mit den letzten Chats
+  und den Schnellknöpfen „Neuer Chat“ und „Status“, als Kontakt-Reihe mit Status-Ringen.
+  Sie aktualisieren sich bei neuen Nachrichten, beim Lesen und bei neuen Profilbildern oder
+  Status; „Vorschau in Widgets anzeigen“ lässt sich abschalten
+- Pseudonym-Chats und blockierte Kontakte erscheinen nie in Shortcuts, Direct Share oder Widgets
+
+## Status (Stories)
+
+- Fotos, Videos (bis 30 Sekunden, 720p) und Textstatus mit Hintergrundfarben und Schriften,
+  24 Stunden sichtbar; Tab „Aktuelles" mit Ringen um die Profilbilder
+- **Textstatus-Größe:** zwei Finger irgendwo auf der Fläche machen die Schrift (samt Emojis)
+  größer oder kleiner, so weit der Text auf die Fläche passt; der Betrachter zeigt genau diese
+  Größe (bei weniger Platz kleiner statt abgeschnitten), ältere Versionen ihre automatische
+- Editor: Text und Emojis verschieben, zoomen, drehen und auf den Papierkorb ziehen – **wie bei
+  Instagram** reicht ein Finger auf der Ebene, der zweite darf irgendwo liegen (beide daneben:
+  die zuletzt berührte Ebene); kleine Ebenen mit großzügiger Trefferfläche, leichtes Einrasten
+  mit Hilfslinien in der Mitte und bei 0°/90°, Schriftgröße beim Schreiben per Regler. Zeichnen
+  mit Farben, Bildunterschrift – beim Senden genau wie in der Vorschau ins Foto bzw. ins Video
+  eingebrannt
+- Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten; Antworten landen mit
+  Status-Zitat im Chat, bei eigenen Status die Aufrufe
+- **Tipp auf das Status-Zitat** einer Antwort öffnet den Status genau dort – in beide Richtungen,
+  eigene mit Aufrufen und Likes, auch von stummgeschalteten Kontakten; zurück geht es in den Chat.
+  Ist er abgelaufen oder gelöscht, steht im Zitat „Status nicht mehr verfügbar“
+- **Gefällt mir:** Herz neben „Antworten“ – antippen liked (rot, springt kurz auf), nochmal
+  nimmt es zurück; geht auch offline und wird nachgeschickt. Bei eigenen Status stehen in den
+  Aufrufen rote Herzen bei allen, denen er gefällt, oben die Zahl der Likes neben der der
+  Aufrufe – ohne eigene Benachrichtigung. Jede Änderung ist ein neuer „angesehen“-Umschlag mit
+  späterem Zeitpunkt, die letzte gewinnt; ältere Versionen zählen ein Like als Aufruf
+- **Stummschalten** einzelner Kontakte (langes Drücken in der Liste, ⋮ im Betrachter oder
+  Schalter in der Kontaktinfo): Ihre Status stehen eingeklappt unter „Stummgeschaltet“ ganz
+  unten, laufen nicht automatisch nach den anderen und zählen nicht zum Punkt am Tab; in der
+  Chatliste und im Widget bekommen sie wie bei WhatsApp keinen Ring ums Profilbild. Ansehen,
+  Aufrufe und Likes gehen weiter; rein lokal, der Kontakt erfährt nichts
+- Wer den Status sieht: Meine Kontakte, außer …, nur teilen mit …; Videos kommen P2P in Blöcken
+- Neue Kontakte sehen auch laufende Status von vor dem Hinzufügen (mit ihrer Restlaufzeit);
+  gelöschte oder blockierte Kontakte verschwinden aus „Aktuelles"
+
+## Große Dateien und Videos (P2P)
+
+- Dokumente und Videos bis 2 GB, in verschlüsselten Blöcken von Gerät zu Gerät
+  (BitTorrent-ähnlich: jedes Gerät, das Blöcke hat, liefert mit)
+- **P2P-Videoplayer** (Media3/ExoPlayer) streamt schon während des Ladens; Spulen zieht
+  die Blöcke an der neuen Stelle vor
+- **Komprimieren vor dem Senden** in Niedrig (480p) / Mittel (720p) / Hoch (1080p) /
+  Original: Bitrate wird aus Auflösung und Bildrate berechnet, die **Bildrate bleibt**
+  (Media3 Transformer, H.264/AAC); geschätzte Dateigröße je Stufe vorab sichtbar
+- **Umwandeln, auch wenn man die App verlässt:** Dauert das Umwandeln eines Videos oder das
+  Vorbereiten einer großen Datei länger als zwei Sekunden, läuft es als Vordergrunddienst weiter
+  (ab Android 15 „Medienverarbeitung“, darunter „Datensynchronisierung“) – lautlose Benachrichtigung
+  „Video wird vorbereitet … 45 %“ mit Fortschrittsbalken, „2 von 5“ bei Alben und mehreren Videos,
+  **Abbrechen** (die Nachricht bleibt als „nicht gesendet“ mit „Erneut senden“); Antippen öffnet
+  den Chat mit derselben Fortschrittskarte. Kurze Clips, die gleich fertig sind, kommen ohne
+  Benachrichtigung aus. Teilen an mehrere Chats, Status-Videos und Videos vom Computer laufen unter
+  derselben Benachrichtigung; mit App-Sperre ohne Chat-Namen
+
+## Standort
+
+- Aktuellen Standort oder **Live-Standort** (15 Minuten, 1 oder 8 Stunden) senden;
+  Vordergrunddienst überträgt gedrosselt, „Teilen beenden" jederzeit
+- **Live-Karte:** alle, die gerade ihren Live-Standort mit dir teilen (aus allen Chats und
+  Gruppen), dazu dein eigener – mit „aktualisiert vor …" und Entfernung; Antippen zentriert
+  und verfolgt die Person, veraltete Positionen werden grau. Über die Standort-Nachricht oder
+  „Live-Standorte" im Menü (solange jemand teilt)
+- Karte im Material-3-Expressive-Stil: Profilbild-Nadeln, Puls für laufende Live-Standorte,
+  Genauigkeitskreis, eigener Standort als blauer Punkt, Marker gleiten zur neuen Position,
+  im Dunkelmodus dunkle Karte; die Blase zeigt Live-Abzeichen und die Restzeit
+- Schneller und sparsamer: sofort die letzte bekannte Position, dann genauer; Ausreißer und
+  ungenaue Messungen fallen weg; beim Live-Teilen GPS nur in Bewegung, sonst WLAN/Mobilfunk
+- Kartenvorschau in der Blase und Vollbildkarte (OpenStreetMap, osmdroid), „In Karten-App
+  öffnen"; Standort direkt über Android, ohne Google-Dienste
+- **Live-Standort anfragen** (Einzelchats) über das Chat-Menü oder die Standortwahl: „Du hast um
+  den Live-Standort gebeten“ mit Stand – wartet, geteilt, abgelehnt oder nach 24 Stunden abgelaufen;
+  je Chat höchstens eine offene Anfrage. Das Gegenüber sieht „Anna möchte deinen Live-Standort
+  sehen“ mit **Teilen** (15 Minuten, 1 oder 8 Stunden) und **Ablehnen**, die Benachrichtigung
+  „📍 bittet um deinen Live-Standort“ – mit erteilter Standortberechtigung gleich mit „Teilen ·
+  1 Stunde“. Ältere Versionen bekommen einen Text mit dem Weg zum Teilen; teilen sie von Hand,
+  gilt die Anfrage als erledigt
+
+## Anrufe
+
+- Sprachanrufe direkt über die verschlüsselte Verbindung (16-kHz-ADPCM, ~8 KB/s) – auch
+  über Mesh-Nodes; schlafende Kontakte werden vorher per Push geweckt
+- **Videoanrufe:** H.264 über dieselbe Verbindung (WLAN ≈ 640×480 bei 800 kbit/s, über
+  Mesh-Nodes weniger, über Bluetooth nur Ton); eigenes Bild klein und verschiebbar, Kamera
+  an/aus und wechseln, die Bitrate passt sich an; Rückfall auf Software-Codecs
+- **Übersteht Netzwechsel und Funklöcher:** Die Anrufverbindung wird sekündlich geprüft;
+  WLAN → Mobilfunk wechselt in rund einer Sekunde auf den Mesh-Node, nach einem Funkloch geht
+  es sofort weiter. Bis zu 45 s „Verbindung wird wiederhergestellt“ mit leisem Piepen, danach
+  gleichen beide Seiten verpasste Signale ab (aufgelegt, angenommen); zurück im selben WLAN
+  wieder direkt. Bei wackligem Mobilfunk wächst der Jitterpuffer (60–320 ms) und schrumpft
+  wieder, Verzögerung baut er in Sprechpausen ab
+- **Gruppenanrufe** (Ton, bis 8 Teilnehmer): Jeder schickt seinen Ton direkt an jeden, jedes
+  Gerät mischt selbst – kein Server dazwischen. Auswahl, wer angerufen wird; wer das Klingeln
+  verpasst, tritt über „Gruppenanruf läuft · Beitreten“ im Gruppenchat später bei; ein Ring zeigt,
+  wer gerade spricht; abgelehnt, besetzt, aufgelegt und Verbindungsabrisse je Teilnehmer
+- **Gruppen-Videoanrufe** (bis 4 Teilnehmer): jedes Bild direkt an jeden, Raster mit einer Kachel
+  je Teilnehmer; ein Profil für alle (480×360 bzw. 320×240 über Mesh-Nodes), der langsamste Weg
+  entscheidet
+- **Bildschirm teilen** im Video- und Gruppen-Videoanruf: läuft weiter, wenn man die App wechselt;
+  die anderen sehen den Bildschirm ganz statt beschnitten
+- Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio, Hörgeräte), Kabel/USB;
+  ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
+- Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
+- Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
+- **Mehrere Geräte (Vorschau):** Es klingelt auf allen Handys und Tablets eines Kontos, wer zuerst
+  annimmt, telefoniert – Einzelheiten unter [Mehrere Geräte](mehrgeraete.md#anrufe-auf-mehreren-geräten)
+
+## Funkgerät (Push-to-Talk)
+
+- **Standardmäßig aus** – einschalten unter Einstellungen > Chats > Funkgerät. Ausgeschaltet
+  gibt es keinen Funk-Knopf; Funksprüche anderer kommen dann nur als Sprachnachricht an
+- In Einzel- und Gruppenchats: Antenne in der Chat-Leiste, dann **Knopf halten und sprechen** –
+  alle erreichbaren Mitglieder hören dich sofort, oben im Chat steht „Anna spricht …“. Geht
+  auch ganz ohne Internet über WLAN, Bluetooth oder einen Mesh-Node; Ton wie im Anruf (ADPCM,
+  Echo- und Rauschunterdrückung), Wiedergabe über den Lautsprecher wie bei einem Funkgerät
+- **Halbduplex:** Wer spricht, hat den Kanal, alle anderen sehen „belegt“. Drücken zwei
+  gleichzeitig, entscheidet auf allen Geräten dieselbe Regel (wer in einer früheren Sekunde
+  gedrückt hat, sonst der kleinere Schlüssel); der Verlierer hört sofort auf
+- **Kein Funkspruch geht verloren:** Nach dem Loslassen kommt die Aufnahme als Sprachnachricht
+  mit Funk-Kennzeichen bei allen Mitgliedern an (Ende-zu-Ende, auch über das Mesh). Wer live
+  zugehört hat, bekommt sie still als gehört; wer offline war, telefonierte oder den Chat zu
+  hatte, bekommt sie mit Benachrichtigung. Ältere Versionen sehen eine normale Sprachnachricht
+- Empfang bei offenem Chat sofort; mit **„Im Hintergrund hören“** (je Chat) auch bei
+  geschlossener App – die Verbindung bleibt dann offen (Vordergrunddienst mit
+  Medienwiedergabe, „Anna spricht …“ als Benachrichtigung). Während eines Anrufs schweigt der Funk
+
+## Notruf (SOS)
+
+- **Standardmäßig aus** – einschalten unter Einstellungen > Notruf. Ausgeschaltet gibt es keinen
+  Knopf, keine Verknüpfung und keine Notrufe von Fremden; Notrufe von Kontakten, die dich als
+  Notfallkontakt gewählt haben, kommen trotzdem an
+- **SOS-Knopf** oben auf der Startseite und als Verknüpfung am App-Symbol (lange drücken);
+  gegen versehentliches Auslösen **3 Sekunden halten**, optional mit kurzem Text
+- Geht mit Standort an die **Notfallkontakte** (Einstellungen > Notruf) – Ende-zu-Ende, auch
+  über das Mesh und Mesh-Nodes, schlafende werden per Push geweckt – und **nur mit ausdrücklicher
+  Zustimmung** an **alle Geräte in der Nähe**, auch Fremde: Sie reichen den Notruf über WLAN und
+  Bluetooth weiter (Flutung mit eindeutiger ID, Hop-Grenze, Ratenbegrenzung, signiert)
+- Der Standort wird alle paar Minuten aktualisiert (in Bewegung öfter), bis du beendest
+- Empfänger: Vollbild auch über dem Sperrbildschirm, Alarmton auf eigenem Kanal (wiederholt sich
+  bis zur Reaktion), Karte mit beiden Standorten, Entfernung und Richtung, **„Gesehen“** und
+  **„Ich komme“** (auch direkt aus der Benachrichtigung), Navigation; du siehst, wer kommt
+- Notrufe aus der Nähe anzeigen bzw. weiterreichen lässt sich abschalten; MeshUp Desktop zeigt
+  eingehende Notrufe ebenfalls an
+
+## Kontakte
+
+- Hinzufügen per **QR-Code** (Kamera), **NFC** (Handys aneinanderhalten) oder
+  **Einladungslink** über die Zwischenablage/Teilen; QR und NFC gelten als persönlich
+  verifiziert
+- Sicherheitsnummer (60 Ziffern) und Verifizieren per QR-Scan
+- Profil mit Name, Info, **Profilbild und Banner mit Zuschneide-Editor**
+- Kontaktanfragen von Unbekannten mit „Hinzufügen/Blockieren"
+- **Kontakte aus dem Adressbuch finden (freiwillig):** Mit SIM-Karte fragt MeshUp einmal (bei
+  der Einrichtung bzw. als Karte in der Chatliste), ob die eigene Nummer verknüpft werden soll –
+  vorausgefüllt von der SIM, sonst von Hand, dazu optional eine E-Mail-Adresse. Unter
+  Einstellungen > Konto > Telefonnummer und E-Mail ändern, entfernen oder „auffindbar“ abschalten.
+  In „Neuer Chat“ zeigt „Kontakte aus deinem Adressbuch“ (nur auf Wunsch, mit Zugriff auf die
+  Kontakte) alle, die eine dort gespeicherte Nummer oder Adresse verknüpft haben, mit dem Namen
+  aus dem Adressbuch und „Anfrage senden“. Treffer sind unverifiziert; die Gegenseite sieht, dass
+  die Anfrage über ihre Nummer kam, und entscheidet mit „Hinzufügen/Blockieren“
+
+## Gruppen
+
+- Admins, Mitglieder hinzufügen/entfernen, umbenennen, verlassen
+- **Gruppenbild und -banner** mit Zuschneide-Editor (Admins)
+- **Einladungslink/QR-Code** für die Gruppe, zurücksetzbar
+- **Anonym beitreten:** eigenes Pseudonym-Schlüsselpaar nur für diese Gruppe — kein
+  Profilbild, kein Banner, keine Tipp-Signale, nicht mit der echten Identität verknüpfbar
+- **Moderation:** Entfernen (Kick) und Sperren (Ban); beim Sperren eines anonymen
+  Mitglieds wird der Einladungslink automatisch erneuert, damit es nicht mit neuem
+  Pseudonym wiederkommt; Abgelehnte bekommen eine Rückmeldung
+
+## Broadcast-Listen
+
+- „Neuer Broadcast“ im Menü der Chatliste: bis 256 Kontakte (Suche, Zähler), Name automatisch
+  „N Empfänger“, umbenennbar; Empfänger bearbeiten, Liste löschen – die Einzelchats bleiben
+- Jede Nachricht geht einzeln als gewöhnliche Direktnachricht an jeden Empfänger: Sie sehen
+  einander nicht, Antworten landen im Einzelchat, ältere Versionen merken nichts. Die Kopie steht
+  mit kleinem Megafon auch im eigenen Einzelchat; Fotos und Sprachnachrichten liegen trotzdem nur
+  einmal auf der Platte
+- Text, Fotos, Videos, Dateien, Sprachnachrichten, Standort und „Einmal ansehen“; die Haken zeigen
+  den Sammelstatus (den schwächsten), die Nachrichteninfo den Stand je Empfänger; Bearbeiten und
+  „Für alle löschen“ wirken auf alle Kopien
+- Wer dich nicht als Kontakt gespeichert hat, sieht die Nachricht wie eine von Unbekannten – mit
+  „Hinzufügen/Blockieren“
+
+## Datenschutz
+
+- **Online und zuletzt online** wie bei WhatsApp (gegenseitig): „online" heißt App geöffnet
+- Wer Profilbild/Banner und Info sieht: Alle, Meine Kontakte, Niemand – Änderungen wirken
+  bei verbundenen Geräten sofort
+- Lesebestätigungen und Tipp-Anzeige abschaltbar; wer mich zu Gruppen hinzufügen darf
+- Unbekannte Anrufer stummschalten, blockierte Kontakte, laufende Live-Standorte
+- Linkvorschauen und Kartenausschnitte (OpenStreetMap) einzeln abschaltbar
+- Telefonnummer und E-Mail nur auf Wunsch: Sie bleiben auf dem Handy, der Mesh-Node bekommt nur
+  langsame Prüfsummen (Argon2id); das Adressbuch wird nur gelesen, wenn man den Abgleich
+  einschaltet, und Namen oder Nummern verlassen das Gerät nie
+
+## Backup und Wiederherstellen
+
+Zu finden unter Einstellungen > Chats > Chat-Backup.
+
+- Es gibt keinen Server, der etwas aufhebt – darum ein **verschlüsseltes Backup** mit allem, was
+  das Konto ausmacht: Schlüssel samt Pseudonymen, Kontakte, Gruppen, Chats (Schnappschuss der
+  Datenbank), Einstellungen, Profilbilder, Fotos, Sprachnachrichten und Dateien; **Videos auf
+  Wunsch nicht**, mit Größenhinweis
+- **Von Hand** in eine selbst gewählte Datei (Speicherkarte, USB-Stick, Cloud-App – über das
+  Speicherzugriffs-Framework von Android) oder **automatisch** täglich bzw. wöchentlich in einen
+  gewählten Ordner; die neuesten N Backups bleiben, ältere dieses Kontos werden gelöscht.
+  Fortschritt und Fehler als Benachrichtigung, „Jetzt sichern“ jederzeit
+- **Backup-Passwort** mit Mindestanforderungen (10 Zeichen, nicht nur Ziffern, keine Folgen,
+  Wiederholungen oder Allerweltswörter), Stärkeanzeige und „Passwort prüfen“. MeshUp speichert
+  das Passwort nie – nur einen daraus abgeleiteten öffentlichen Schlüssel, mit dem sich Backups
+  verschlüsseln, aber nicht öffnen lassen
+- **Wiederherstellen** beim Einrichten („Aus Backup wiederherstellen“) oder in den
+  Einstellungen (mit Warnung): Passwort prüfen, entschlüsseln, Datenbank, Dateien und Schlüssel
+  in einem Schritt tauschen, neu starten – danach gleiche Kurz-ID, gleiche Kontakte und Chats.
+  „Konto übertragen“ erzeugt Dateien im selben Format
+
+## Am Computer (MeshUp Desktop)
+
+Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschreibt
+[desktop/README.md](../desktop/README.md).
+
+- Electron-App unter [`desktop/`](../desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
+  koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,
+  weiterleiten; **Fotos, Videos und Dateien senden** (auswählen, hineinziehen oder **mit Strg+V
+  aus der Zwischenablage einfügen**), Bilder kopieren und speichern, Videos abspielen;
+  Sprachnachrichten aufnehmen, Umfragen, Gruppen, Broadcast-Listen (anlegen, schreiben,
+  Empfänger verwalten), Suche, Chatinfo, Nachrichteninfo (Leiste rechts, wie in der App, mit
+  Zustellweg und dem Grund, warum eine Nachricht noch unterwegs ist – die Uhr an der Blase führt hin), Status
+  ansehen, liken und posten,
+  Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
+  Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
+  Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; Nachrichten planen
+  (Rechtsklick auf Senden) und die geplanten bearbeiten, löschen oder sofort senden
+- **Videos direkt im Chat** wie bei Telegram am Computer: Klick aufs Vorschaubild spielt in der
+  Blase ab, mit eigener Leiste (Play/Pause, Spulen, Zeit, Ton, Vollbild – läuft in der
+  Vollbildansicht an derselben Stelle weiter). Noch nicht geladene Videos streamen vom Handy:
+  Ladekreis mit Fortschritt, Wiedergabe sobald die ersten Stücke da sind, Spulen holt die Stelle
+  vor, abbrechen jederzeit. Immer nur ein Video mit Ton, Wegscrollen hält an, kurze Videos ohne Ton
+  laufen wie GIFs stumm in Schleife; Leertaste spielt bzw. hält an, Escape verlässt das Vollbild
+- **Anrufe am Computer:** Sprach- und Videoanrufe annehmen und selbst anrufen, Gruppenanrufe
+  als Sprach- oder Videoanruf starten (Auswahl, wer angerufen wird) und laufenden beitreten –
+  im Gruppen-Video ein Raster mit Kachel je Teilnehmer –, den **Bildschirm teilen** (ganzer
+  Bildschirm oder ein Fenster, unter Wayland über die Auswahl des Systems), stumm, Kamera an/aus,
+  das Gerät mitten im Anruf wechseln (Handy ↔ Computer). Der Anruf läuft im Handy; der Computer
+  ist Mikrofon, Lautsprecher, Kamera und Bildschirm
+- **Notrufe am Computer:** Hinweisfenster mit Name, Text, Herkunft und Standort, dazu
+  Systembenachrichtigung und Blinken – „Gesehen“ und „Ich komme“ antworten über das Handy
+- **Symbol im Infobereich** (Windows, Linux) mit Punkt bei Ungelesenen; Schließen lässt MeshUp
+  im Hintergrund weiterlaufen
+- Kein Server: Das Handy verbindet sich im selben Netz (WLAN/VPN) Noise-verschlüsselt mit
+  dem Computer und findet ihn per mDNS wieder; die Chats bleiben auf dem Handy
+- **Verbindung, die hält:** Lebenszeichen in beide Richtungen – schläft das Handy, zeigt der
+  Computer das binnen 20 bis 45 s („Handy schläft – verbinde neu …“); App öffnen, Bildschirm an
+  oder Netzwechsel verbinden in wenigen Sekunden neu (alle Adressen gleichzeitig). Solange der
+  Computer erreichbar ist, hält ein Vordergrunddienst die Verbindung, auch im Standby und ohne
+  Änderung an der Akku-Optimierung („Mit Computer verbunden“, kurz „Verbindet mit …“, dann ehrlich
+  „Computer … nicht erreichbar · zuletzt 14:52“). Mit Push schläft das Handy, wenn der Computer über
+  10 Minuten weg ist – kommt er wieder, weckt er es; ohne Push bleibt der Dienst und sucht immer
+  seltener. Am Computer gelesene Chats verschwinden aus den Benachrichtigungen des Handys
+- **Klare Hinweise:** veraltete App auf dem Handy (mit Link zur Nightly, gesperrte Knöpfe statt
+  „Unbekannte Anfrage“); ein Computer, der inzwischen mit einem anderen Handy gekoppelt ist
+  („Entfernen“, kein Dauerversuch mehr); am Computer „Ein anderes Handy versucht sich zu
+  verbinden“ mit „Neu koppeln“ ([Details](../desktop/README.md#verbindung-zum-handy))
+- Nightly als AppImage (Linux) und Installer (Windows), die sich selbst aktualisieren
+
+## Netz
+
+- Tab „In der Nähe": verbundene Geräte, Transportstatus und **Mesh-Weiterleitung** – Antippen
+  erklärt, warum das Handy verschlüsselte Nachrichten anderer aufbewahrt und weiterreicht (lesen
+  kann sie niemand, gelöscht werden sie, sobald sie angekommen oder abgelaufen sind), wie viel
+  Platz sie belegen dürfen (mit Weg in die Einstellungen) und welche **eigenen Nachrichten noch
+  unterwegs** sind: je Chat Anzahl, seit wann, Ablauf (Umschläge gelten 14 Tage) und der
+  wahrscheinliche Grund. „Mesh-Weiterleitung“ und „weiterreichen“ heißt es für das Mesh,
+  „Weiterleiten“ bleibt das Weiterleiten an einen anderen Chat
+- **Warum noch nicht zugestellt?** Die Uhr an einer eigenen Nachricht antippen (langes Drücken
+  wählt weiter aus): Ein Blatt nennt den Grund, den die App aus dem ableitet, was sie weiß –
+  „Verbunden über WLAN – wird gerade zugestellt“, „Ben wurde vor 3 Min. per Push geweckt – kommt
+  an, sobald sich das Handy meldet“, „Ben ist nicht per Push weckbar – kommt an, sobald Ben
+  MeshUp öffnet oder ein anderes Gerät sie mitbringt“, „Kein Internet – wartet auf ein Gerät in
+  der Nähe“, Mesh-Node aus bzw. nicht erreichbar. Der Mesh-Node bewahrt nichts auf, er vermittelt
+  nur Tunnel zwischen Geräten, die gerade online sind. Dieselben Gründe stehen je Empfänger in der
+  Nachrichteninfo (auch am Computer); die Dienst-Benachrichtigung führt bei „Nachrichten für
+  andere“ zur Erklärung
+- **Mesh-Nodes** (Standard `mesh-node1.3xd.eu`): Kontakte über das Internet erreichen, wenn
+  WLAN und Bluetooth nicht reichen. Der Node vermittelt nur Tunnel zwischen zwei Geräten,
+  darin läuft die normale Noise-Verbindung; er sieht keine Inhalte. Gespeichert wird nur das
+  freiwillige Verzeichnis (Prüfsummen von Telefonnummern bzw. E-Mail-Adressen, siehe
+  [relay/README.md](../relay/README.md#verzeichnis-kontakte-finden)). Eigene Nodes lassen sich
+  eintragen, der Server liegt unter [`relay/`](../relay/)
+- **Netzwechsel in Sekunden:** Schaltet die Gegenseite WLAN oder Bluetooth ab, prüft MeshUp die
+  alte Verbindung kurz per Ping und übernimmt den Tunnel über den Mesh-Node; nach einem
+  Wechsel ins Mobilfunknetz verbindet sich die App sofort neu mit dem Node
+- **Push und Hintergrund:** Im Hintergrund schläft MeshUp und wird bei Bedarf per UnifiedPush oder
+  Firebase Cloud Messaging geweckt; ohne Push hält ein Vordergrunddienst die Verbindung. Die beiden
+  Schalter, die Dienst-Benachrichtigung und die Akku-Optimierung stehen unter
+  [Push und Hintergrund](push-und-hintergrund.md)
+- Feste Adressen (host:port) für Netze ohne Gerätesuche, z. B. VPN/Tailscale/WireGuard
+
+## Sprache
+
+- Englisch und Deutsch, nach Systemsprache oder pro App („App-Sprache" in den Einstellungen)
+
+## Updates
+
+- **Update in der App:** MeshUp sieht beim Start (höchstens alle 6 Stunden) nach einer neueren
+  Nightly und zeigt oben in der Chatliste „Update verfügbar (0.1.x)“ – im Hintergrund
+  gestartet als Benachrichtigung mit „Aktualisieren“. Die APK lädt mit welliger
+  Fortschrittsanzeige, wird per SHA-256, Paketname, Version und Signatur geprüft und nach
+  Bestätigung durch Android installiert; Chats und Einstellungen bleiben erhalten
+- Abgefragt wird nur die feste Release-Adresse, ohne Kennungen; „Automatisch nach Updates
+  suchen“ und „Nach Updates suchen“ unter Einstellungen > Hilfe

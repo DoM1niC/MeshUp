@@ -1,0 +1,68 @@
+# Grenzen und Hinweise
+
+Was MeshUp nicht kann oder nur mit Einschränkungen – ehrlich aufgeschrieben. Die Funktionen stehen
+unter [Funktionen](funktionen.md), die Technik unter [So funktioniert es](so-funktioniert-es.md);
+zurück zur [README](../README.md).
+
+- **Reichweite:** Nachrichten erreichen Kontakte über direkte Verbindungen, über andere
+  MeshUp-Geräte im Mesh, über feste Adressen (z. B. VPN) oder über Mesh-Nodes im Internet.
+  Ohne Mesh-Node müssen beide Geräte einander anders erreichen können.
+- **Mesh-Nodes und Push** sehen Metadaten: Der Node weiß, welche Schlüssel gerade verbunden
+  sind und wer wen beobachtet, der Push-Server, dass ein Gerät geweckt wird – mit FCM also
+  Google (über das Token, ohne Absender) und der Mesh-Node, der den Weckruf weiterreicht.
+  Inhalte sieht niemand davon. Alles lässt sich unter Einstellungen > Verbindungen abschalten.
+- **Push im Schlaf ohne Netz:** Fällt das Internet weg, während MeshUp schläft, merkt Android
+  das einer eingefrorenen App nicht sofort; MeshUp sieht im Schlaf etwa alle 15 Minuten nach
+  (Android bündelt das, im Ruhemodus seltener). Den Vordergrunddienst aus dem Hintergrund zu
+  starten, erlaubt Android nur ohne Akku-Optimierung oder mit „Wecker und Erinnerungen“ –
+  ohne beides bleibt MeshUp dann bis zum nächsten Öffnen über WLAN/Bluetooth unerreichbar.
+- **Kontakte finden ohne SMS-Bestätigung:** Es gibt keinen SMS-Dienst – der Mesh-Node kann
+  nicht prüfen, wem eine Nummer gehört. Wer eine Nummer zuerst verknüpft und erneuert, behält
+  sie (andere erst nach 30 Tagen ohne Erneuerung); eine von Hand eingegebene Nummer, die nicht
+  zur SIM passt, trägt die App nur nach einem Hinweis ein. Treffer sind Vorschläge, nichts
+  geschieht automatisch, die Gegenseite muss annehmen, und die Sicherheitsnummer zeigt, ob es
+  wirklich die Person ist. Telefonnummern haben wenige Möglichkeiten: Wer einen Node betreibt,
+  könnte mit viel Rechenzeit eingetragene Nummern durchprobieren; von außen bremsen die
+  Kontingente des Nodes. Beim Nachschlagen sieht der Node die Prüfsummen aus dem Adressbuch des
+  Fragenden (er speichert sie nicht). Gefunden wird nur, wer beim selben Node eingetragen ist.
+- **Anrufe, Funkgerät und große Dateien** brauchen eine Verbindung zwischen beiden Geräten
+  (direkt oder über einen Mesh-Node); über weitergeleitete Umschläge gehen nur Text, Fotos und
+  Sprachnachrichten – beim Funkgerät die Aufnahme danach. Live geht ein Funkspruch an höchstens
+  16 Mitglieder zugleich (je ~9 KB/s), in anonym beigetretenen Gruppen gibt es kein Funkgerät.
+- **Notruf an Geräte in der Nähe** reicht nur so weit wie WLAN- und Bluetooth-Verbindungen
+  zwischen MeshUp-Geräten (nicht über Mesh-Nodes) und höchstens acht Sprünge; er ersetzt keinen
+  Anruf bei Rettungsdiensten. Wer ihn weiterreicht, sieht Name, Standort und Text. Die
+  Signatur beweist, dass er vom Schlüssel im Notruf stammt – bei Fremden nicht, wer dahintersteht.
+  Den Alarmton bei „Nicht stören“ erlaubt man in den Android-Einstellungen des Kanals „Notrufe“.
+- **Anonymität:** In anonymen Gruppen sind große Dateien deaktiviert (die Blöcke liefen
+  über Verbindungen mit der Hauptidentität). Geräte in direkter Funkreichweite sehen den
+  Profilnamen aus dem Verbindungsaufbau.
+- **Vorwärtsgeheimnis:** Umschläge nutzen pro Nachricht einen neuen ephemeren Schlüssel,
+  aber keinen Double Ratchet; wird ein privater Schlüssel kompromittiert, sind
+  mitgeschnittene Umschläge an ihn lesbar.
+- **Gruppenbeitritt:** Wer über einen Link beitritt, akzeptiert den ersten Gruppenstand nur
+  vom Admin aus dem Link. Wird man dagegen von jemandem *hinzugefügt*, gilt der erste
+  empfangene Gruppenstand — ein böswilliges Mitglied, das ihn schneller zustellt als der
+  echte Admin, könnte so eine Sitzung „vorbelegen". Abhilfe wären von Admins signierte
+  Gruppenstände (offener Punkt).
+- **Karten:** Kartenausschnitte kommen von den Kachelservern von OpenStreetMap — die sehen,
+  welche Gegend angezeigt wird. Abschaltbar unter Datenschutz. Die Kartenbibliothek
+  osmdroid (6.1.20) ist die neueste Version, das Projekt wird aber nicht mehr weiterentwickelt.
+- **Backup:** Ohne Passwort lässt sich ein Backup nicht öffnen – es gibt keine Hintertür.
+  Beim Wiederherstellen fehlt, was seit dem Backup dazukam; danach sollte MeshUp nur noch auf
+  einem Gerät laufen. Ordner-Berechtigung und Backup-Schlüssel gelten je Gerät: nach dem
+  Wiederherstellen auf einem neuen Handy das automatische Backup neu einrichten. Automatische
+  Backups laufen als Job des Systems mit dessen Zeitlimit (etwa 10 Minuten); sehr große
+  Mediensammlungen besser von Hand sichern. Über Cloud-Apps landet die Datei (verschlüsselt)
+  bei deren Anbieter.
+- **Live-Standort** läuft als Vordergrunddienst mit der Berechtigung „während der Nutzung";
+  nach einem Neustart des Geräts nimmt die App ihn beim nächsten Öffnen wieder auf. Auf eine
+  Anfrage teilen geht in der App und über „Teilen“ in der Benachrichtigung (startet der Dienst
+  durch Antippen einer Benachrichtigung, darf er den Standort nutzen); vom Computer aus nur bei
+  offener App, sonst bestätigt man auf dem Handy. Hintergrund-Standort fragt MeshUp nicht an.
+- **Android 17:** Der Zugriff aufs lokale Netz ist eine eigene Berechtigung
+  (`ACCESS_LOCAL_NETWORK`); die App fragt sie beim Start und im Tab „In der Nähe" an.
+- **Bluetooth-LE-L2CAP** verhält sich je nach Hersteller unterschiedlich; WLAN ist der
+  schnellere und robustere Weg.
+- **Emulator:** Der Video-Decoder des Emulators scheitert ohne GPU-Beschleunigung; Player
+  und Kompressor weichen dann automatisch auf Software-Decoder aus.

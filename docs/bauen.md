@@ -1,0 +1,143 @@
+# Bauen und testen
+
+Wie man die Android-App baut, signiert und testet, wie die Nightly entsteht und wie die
+Bildschirmfotos für die Landingpage gemacht werden. Zurück zur [README](../README.md); den
+Desktop-Client baut man nach [desktop/README.md](../desktop/README.md), den Mesh-Node nach
+[relay/README.md](../relay/README.md).
+
+**Inhalt:** [Voraussetzungen und Befehle](#voraussetzungen-und-befehle) · [Varianten](#varianten) ·
+[Versionsnummer](#versionsnummer) · [Signatur](#signatur) · [Nightly (Gitea Actions)](#nightly-gitea-actions) ·
+[Abhängigkeiten](#abhängigkeiten) · [Push über FCM](#push-über-fcm) · [Tests](#tests) ·
+[Testen mit zwei Instanzen](#testen-mit-zwei-instanzen) · [Demodaten und Bildschirmfotos](#demodaten-und-bildschirmfotos)
+
+## Voraussetzungen und Befehle
+
+Voraussetzungen: JDK 21, Android SDK mit Plattform 37.
+
+```bash
+./gradlew :app:assembleDebug        # APK: app/build/outputs/apk/debug/
+./gradlew :app:testDebugUnitTest    # Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag, ADPCM, Videostufen, Backup-Format, Funk, Notruf …)
+./gradlew :app:assemblePeer         # zweite Instanz „MeshUp B" (eigene Paket-ID) für Tests auf einem Gerät
+./gradlew :app:assembleRelease      # Release mit R8: app/build/outputs/apk/release/
+```
+
+## Varianten
+
+| Variante | Befehl | Paket-ID | Name | Wofür |
+|---|---|---|---|---|
+| debug | `./gradlew :app:assembleDebug` | `eu.threedns.meshup` | MeshUp | Entwickeln und Testen; Debug-Key, kein Update in der App (außer mit `MESHUP_UPDATE_URL`, siehe [Versionsnummer](#versionsnummer)), Demodaten für Bildschirmfotos |
+| peer | `./gradlew :app:assemblePeer` | `eu.threedns.meshup.peer` | MeshUp B | zweite Instanz mit eigener Identität auf demselben Gerät |
+| peer2 | `./gradlew :app:assemblePeer2` | `eu.threedns.meshup.peer2` | MeshUp C | dritte Instanz, etwa als Gegenüber zu einem Konto auf debug und peer (Mehrgeräte) |
+| release | `./gradlew :app:assembleRelease` | `eu.threedns.meshup` | MeshUp | mit R8 verkleinert, mit dem Release-Keystore signiert (ohne ihn mit dem Debug-Key und ohne Update in der App); so baut die Nightly |
+
+peer und peer2 bauen auf debug auf. Debug- und Release-Build haben dieselbe Paket-ID, aber
+verschiedene Signaturen – vor dem Wechsel deinstallieren.
+
+## Versionsnummer
+
+Die Nightly-CI setzt `MESHUP_VERSION_CODE` auf die Bauzeit (Minuten seit
+1.1.2024 UTC) und `MESHUP_VERSION_NAME` auf `nightly-JJJJMMTT-HHMM`; lokal gilt die Anzahl der
+Commits (`git rev-list --count HEAD`) mit dem Namen `dev-<Anzahl>`. Debug-Builds bieten kein Update
+an (andere Signatur); zum Testen lässt es sich mit eigener Adresse einschalten, z. B.
+`MESHUP_UPDATE_URL=http://10.0.2.2:8765/meshup-nightly.json ./gradlew :app:assembleDebug`
+(Emulator → Rechner; Debug-Builds erlauben dafür Klartext-HTTP zu 10.0.2.2 und localhost).
+
+## Signatur
+
+Für eine eigene Release-Signatur `keystore.properties` anlegen (NICHT committen),
+Vorlage: [keystore.properties.example](../keystore.properties.example). Alternativ
+`RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` und
+`RELEASE_KEY_PASSWORD` in `local.properties` — so macht es die CI. Ohne beides wird der
+Release-Build mit dem Debug-Key signiert.
+
+## Nightly (Gitea Actions)
+
+[.gitea/workflows/nightly.yml](../.gitea/workflows/nightly.yml) läuft bei jedem Push auf
+`main` (oder von Hand): Unit-Tests, signierte Release-APK, dann wird das Release
+`nightly` neu angelegt und die APK angehängt. Dafür braucht das Repo die Secrets
+`RELEASE_KEYSTORE_BASE64` (`base64 -w0 keystore.jks`), `RELEASE_STORE_PASSWORD`,
+`RELEASE_KEY_ALIAS` und `RELEASE_KEY_PASSWORD`; optional `GITEA_TOKEN`, sonst nimmt der
+Workflow das automatische Token.
+
+Der Workflow hängt die APK unter festem Namen als `meshup-nightly.apk` an (fester Link) und
+`meshup-nightly.json` für das Update in der App: versionCode,
+versionName, Commit, APK-Name, Größe, SHA-256, Signaturzertifikat und Datum.
+
+Danach baut der Job `nightly-desktop` den Desktop-Client (`npm ci`, `npm test`, Wine aus den
+Ubuntu-Paketen für den Windows-Installer) und hängt AppImage, Windows-Installer und die
+Update-Metadaten (`latest-linux.yml`, `latest.yml`, Blockmap) an dasselbe Release; der
+Release-Text bekommt einen Abschnitt mit den Desktop-Links. Weitere Secrets braucht er nicht,
+siehe [desktop/README.md](../desktop/README.md#automatische-updates).
+
+## Abhängigkeiten
+
+Alle Abhängigkeiten stehen in `gradle/libs.versions.toml` auf dem neuesten stabilen Stand
+(Stand Oktober 2026), u. a. AGP 9.4, Kotlin 2.4, Compose BOM 2026.09, Navigation 3,
+Room 3, Media3 1.11, BouncyCastle 1.86. Einzige Ausnahme ist Material 3 1.5.0-alpha29
+(statt 1.4.0 aus der BOM) für die M3-Expressive-Komponenten; es zieht Compose UI/Foundation
+1.13.0-alpha01 mit.
+
+## Push über FCM
+
+Für den Build ist kein Firebase-Projekt nötig. Liegt `app/google-services.json` im Repo, bekommen
+die darin eingetragenen Varianten FCM. Einrichten, die Datei für Tests austauschen
+(`MESHUP_GOOGLE_SERVICES_JSON`) und FCM per adb nachstellen:
+[Push und Hintergrund](push-und-hintergrund.md#fcm-einrichten-eigenes-firebase-projekt).
+
+## Tests
+
+- **App:** `./gradlew :app:testDebugUnitTest` – Unit-Tests (Noise-Vektoren, Protokoll, NFC-Tag,
+  ADPCM, Videostufen, Backup-Format, Funk, Notruf …)
+- **Desktop:** `cd desktop && npm ci && npm test`, siehe
+  [desktop/README.md](../desktop/README.md#tests-und-werkzeuge)
+- **Mesh-Node:** `cd relay && npm test`
+- **Landingpage:** `node --test site/test/` und `node site/tools/check.mjs`, siehe
+  [site/README.md](../site/README.md#ansehen-und-prüfen)
+
+Die Nightly baut nur, wenn die Unit-Tests der App und die Tests des Desktop-Clients durchlaufen.
+
+## Testen mit zwei Instanzen
+
+`app-debug.apk` und `app-peer.apk` lassen sich auf demselben Gerät/Emulator
+installieren. Beide finden sich per mDNS im selben Netz und verbinden sich automatisch.
+Für eine dritte Instanz – etwa ein Gegenüber zu einem Konto auf debug und peer (Mehrgeräte) –
+gibt es die Testvariante `peer2` (`app-peer2.apk`, „MeshUp C“, `eu.threedns.meshup.peer2`).
+Debug-Builds schreiben die eigene Kontaktkarte ins Log (`adb logcat -s MeshUp`), z. B.
+zum Hinzufügen per `adb shell am start -d "meshup://add?…"`.
+
+„Kontakte finden“ lässt sich mit einem lokalen Mesh-Node ausprobieren:
+`node relay/src/index.js --port 47581 --data /tmp/meshup-node`, dann in beiden Instanzen unter
+Einstellungen > Verbindungen `10.0.2.2:47581` als Mesh-Node eintragen (Emulator → Rechner). Die
+SIM des Emulators hat die Nummer `+1 555 521 <Konsolen-Port>`; Adressbuch-Einträge lassen sich
+mit der Kontakte-App oder per `adb shell content insert --uri content://com.android.contacts/…`
+anlegen. `adb logcat -s Discovery` zeigt, wie lange die Prüfsummen gedauert haben.
+
+Teilen an MeshUp lässt sich ohne andere App ausprobieren, etwa mit
+`adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "Hallo"`
+oder mit einem Bild aus dem Medienspeicher (`--eu android.intent.extra.STREAM content://media/…`
+und `-t image/jpeg`). Die App-Shortcuts zeigt `adb shell cmd shortcut get-shortcuts --user 0 eu.threedns.meshup`.
+
+## Demodaten und Bildschirmfotos
+
+Debug-Builds (nicht Release/Nightly) legen auf Wunsch Demodaten für Bildschirmfotos an – erfundene Kontakte mit
+zufällig aussehenden, aber festen Schlüsseln, Gruppen, Verläufe über mehrere Tage (zugestellt/gelesen samt
+Zustellweg), selbst gemalte Fotos und Profilbilder, Sprachnachrichten, Reaktionen, Umfrage, Visitenkarte, Standorte,
+Status und Anrufliste, auf Deutsch oder Englisch. Alles geht über die DAOs der App, gesendet wird nichts; ein neuer
+Lauf ersetzt die Demodaten des letzten, andere Chats bleiben
+(`app/src/debug/java/eu/threedns/meshup/demo/`):
+
+```bash
+D="-a eu.threedns.meshup.DEBUG_DEMO -p eu.threedns.meshup -f 0x20"
+adb shell am broadcast $D --es lang de --es theme dark   # bzw. lang en, theme light/system
+adb shell am broadcast $D --es cmd clear                 # Demodaten entfernen
+```
+
+Die Bildschirmfotos für die Landingpage (`site/assets/screens/`) entstehen mit drei Werkzeugen:
+`tools/screens-android.sh -s emulator-5660 -o <ordner>` stellt einen laufenden Emulator ein (1080×2340, 420 dpi,
+Uhr 09:41, Demo-Modus der Statusleiste, keine Animationen), installiert `app-debug.apk` und `app-peer.apk` und
+fotografiert alle Szenen in beiden Sprachen – im Videoanruf ist die zweite Instanz auf einem zweiten Display das
+Gegenüber, mit der virtuellen Szene der Rückkamera (Emulator mit `-camera-back virtualscene` starten); danach setzt
+es den Emulator zurück. `node desktop/tools/screens.js --out <ordner>` macht dasselbe für MeshUp am Computer
+(unsichtbar, eigener Datenordner, simuliertes Handy mit denselben Demodaten, 1440×900 bei doppelter Pixeldichte).
+`tools/screens-pack.py <ordner>` macht aus den PNGs WebP-Dateien unter 250 KB und schreibt `screens.json`
+(Datei, Gerät, Szene, Design, Sprache, Größe, Alternativtexte, Quellen).

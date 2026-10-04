@@ -1,0 +1,147 @@
+# Mehrere Geräte (Vorschau)
+
+Ein Konto auf mehreren Handys und Tablets: Jedes Gerät hat einen eigenen Schlüssel, Nachrichten und
+Anrufe kommen auf allen an. Noch eine Vorschau, nur mit dem Schalter im Entwickler-Bereich (Hilfe).
+Zurück zur [README](../README.md); die übrige Technik steht unter
+[So funktioniert es](so-funktioniert-es.md).
+
+**Inhalt:** [Konto und Geräteliste](#konto-und-geräteliste) · [Koppeln](#koppeln) ·
+[Lückenfüller](#lückenfüller) · [Nachrichten auf allen Geräten](#nachrichten-auf-allen-geräten) ·
+[Zustand abgleichen](#zustand-abgleichen-phase-4) ·
+[Gruppen, Pseudonyme und Broadcast-Listen](#gruppen-pseudonyme-und-broadcast-listen-phase-7) ·
+[Hauptgerät übertragen oder ersetzen](#hauptgerät-übertragen-oder-ersetzen) · [Backups](#backups) ·
+[Anrufe auf mehreren Geräten](#anrufe-auf-mehreren-geräten)
+
+## Konto und Geräteliste
+
+Konto = bisheriger Schlüssel, jedes weitere Gerät hat einen eigenen; das Konto beglaubigt sie in
+einer signierten, versionierten Geräteliste (XEdDSA, Zustimmung jedes Geräts, Widerrufe dauerhaft),
+die nur Kontakte bekommen.
+
+## Koppeln
+
+Das neue Gerät zeigt einen QR-Code (Geräteschlüssel, Geheimnis, Adressen), das Hauptgerät verbindet
+sich über WLAN, Bluetooth oder Mesh-Node (Frames PAIR/PAIR_DATA) und schickt Profil, Kontakte,
+Gruppen und Verlauf wie ein Backup, aber an den Geräteschlüssel verschlüsselt und ohne
+Kontoschlüssel – Texte und Vorschaubilder oder auch Fotos und Sprachnachrichten in voller Größe
+(Größe je Auswahl vorher, in voller Größe nur über WLAN oder Bluetooth; Videos und Dateien lädt das
+neue Gerät per P2P).
+
+Bricht die Übertragung ab, setzt ein neuer Versuch hinter dem letzten geprüften Block fort (SHA-256
+je Block, Teilstand an Schnappschuss und Konto gebunden, nach 48 Stunden neu); Fotos lassen sich
+später vom Hauptgerät nachladen (FETCH); was das Hauptgerät selbst nicht hat, bleibt über einen
+Neustart „nicht verfügbar“ (erneuter Versuch nach drei Tagen bzw. bei einem anderen Hauptgerät).
+
+Was ab dem Schnappschuss am Hauptgerät ankommt oder entsteht (Nachrichten, Reaktionen, Bearbeiten,
+Löschen, Gruppenstand, Lesestand, Kontakte, Einstellungen), bekommt das neue Gerät nachgeliefert:
+Abgleich und Brücke gehen schon während der Kopplung an das Gerät, das gerade gekoppelt wird; dessen
+Umschläge hält es bis zum Neustart als Zweitgerät zurück, weitergereichte Nachrichten kommen dann
+ohne Benachrichtigung. Laufende Status (eigene und von Kontakten) gehen dabei mit, der Zeitpunkt des
+Schnappschusses bleibt auf beiden Geräten gespeichert.
+
+Ein Vordergrunddienst („dataSync“) hält Koppeln, Nachladen und Abgleich auf beiden Seiten am Laufen,
+auch wenn die App im Hintergrund liegt.
+
+## Lückenfüller
+
+Frame `GAP`, nur zwischen eigenen Geräten. Bei jeder Verbindung – direkt vollständig, über den
+Mesh-Node nur Text – vergleichen beide je Chat und Tag Anzahl und Prüfsumme der Nachrichten samt
+Zustand (90 bzw. 30 Tage, gesendet laut Absender), liefern Fehlendes gezielt nach (gedeckelt je
+Runde, höchstens alle sechs Stunden, die erste Runde nach dem Koppeln sofort, von Hand unter
+Verknüpfte Geräte), gleichen gelöscht, bearbeitet, gelesen, abgespielt und Häkchen nach vorn an und
+tauschen die logischen Uhren von Kontakten, Chats, Gruppenstand und Broadcast-Listen (nie anonyme
+Gruppen), Einstellungen und Profil, wo sie abweichen. Nachgeliefertes behält seine Zeit und seinen
+Lesestand und benachrichtigt nie; „für mich gelöscht“ und geleerte Chats bleiben es.
+
+## Nachrichten auf allen Geräten
+
+Wer die Liste kennt, versiegelt je Gerät einen eigenen Umschlag (✓ an irgendein Gerät, ✓✓ von einem
+geöffnet, blau auf einem gelesen); die eigenen Geräte gleichen Nachrichten, Bearbeiten, Löschen,
+Reaktionen, Stimmen, Anpinnen und Gruppenstand über `own` ab (logische Uhr: die letzte Änderung
+gewinnt).
+
+Zweitgeräte senden in der Absender-Hülle `mdd` samt Liste. Was nur das Hauptgerät erreicht (ältere
+Version, veraltete Liste), reicht es weiter (`bridged`); ein Zweitgerät schickt älteren Gegenübern
+über das Hauptgerät, das als Konto neu versiegelt („Wartet auf dein Hauptgerät“). Push-Adresse und
+Tunnel am Mesh-Node je Gerät.
+
+## Zustand abgleichen (Phase 4)
+
+Abgeglichen werden Lesestand, „abgespielt“ und „Einmal ansehen“ geöffnet – Benachrichtigungen
+verschwinden auf allen Geräten, auch wenn das „gelesen“ vor der Nachricht ankommt –, Kontakte mit
+Alias, Blockierung und Löschen, angeheftet, stumm, Favorit, geleert und gelöscht, Nachrichtendauer,
+Profil, eigene Status samt Ansehen und Likes, Anrufliste (`own-call`, siehe
+[Anrufe](#anrufe-auf-mehreren-geräten)), Häkchen (✓✓ über gesammelte Quittungen) und die
+Konto-Einstellungen, die auch beim Koppeln mitkommen; je Wert gewinnt die letzte Änderung nach einer
+logischen Uhr.
+
+Einen Live-Standort misst nur das Gerät, das ihn begonnen hat, die anderen zeigen ihn mit, „Beenden“
+geht von jedem. Je Gerät bleiben Transporte, Hintergrund und Push, Benachrichtigungston, Design,
+Medienqualität, App-Sperre, Backup-Ordner, verknüpfte Computer und Entwürfe. Wer nur ein Gerät hat,
+schickt nichts davon.
+
+## Gruppen, Pseudonyme und Broadcast-Listen (Phase 7)
+
+Gruppen lassen sich von jedem eigenen Gerät verwalten (anlegen, umbenennen, Bild, Mitglieder,
+Admins, Sperren, Anpinnen-Regel, Einladungslink – der Link nennt weiter das Konto); gegenüber
+älteren Mitgliedern über das Hauptgerät. Die eigenen Geräte gleichen den Gruppenstand als
+`own-group` mit einer logischen Uhr je Eintrag ab, so gelten gleichzeitige Admin-Aktionen beide;
+fehlt dem Stand bei den Mitgliedern (höchste Version, Format unverändert) danach etwas, schickt das
+Hauptgerät ihn neu. Beitrittsanfragen erscheinen auf allen Geräten (ohne Mehrgeräte-Hülle über die
+Brücke) und werden genau einmal entschieden: das Hauptgerät sofort, ein Zweitgerät bzw. ein
+verspätet erreichtes Hauptgerät nach kurzer Wartezeit, wenn bis dahin kein anderes entschieden hat.
+
+Anonyme Gruppen laufen auf allen eigenen Geräten: Das Pseudonym bleibt nach außen ein Schlüssel ohne
+Geräteliste (sie würde mit der Zahl der Geräte einen Fingerabdruck zur Liste des Kontos liefern);
+seinen privaten Schlüssel bekommt ein Gerät nur über eine direkte Verbindung in der Nähe (Frame
+PSEUDONYM, nie über einen Mesh-Node, nie in Umschlägen), frühestens zehn Minuten nach dem Beitritt
+und nach einer zufälligen Wartezeit ab dem Verbindungsaufbau. Danach reicht das Gerät, das einen
+Umschlag an das Pseudonym öffnet, ihn an die anderen weiter (`pseudo`, von P an einen
+Zustellschlüssel je Gerät, den nur die eigenen Geräte kennen – kein Konto- oder Geräteschlüssel,
+gesammelt und zufällig verzögert); frühere Nachrichten bleiben auf dem Gerät, das beigetreten ist.
+
+Broadcast-Listen gleichen sich ab (`own-broadcast`: Name und je Empfänger mit Uhr); die Kopien einer
+Rundnachricht nennen ihr Original, so steht es auf allen Geräten auch in der Liste.
+
+## Hauptgerät übertragen oder ersetzen
+
+**Hauptgerät übertragen** (Verknüpfte Geräte, mit Fingerabdruck bzw. PIN): Der Kontoschlüssel geht
+nur über WLAN oder Bluetooth ans Zweitgerät, das A auch als Geräteschlüssel übernimmt (ältere
+Gegenüber und die Brücke merken nichts); das bisherige bleibt mit frischem Schlüssel Zweitgerät, ein
+Abbruch klärt sich beim nächsten Verbinden oder an der neuen Liste.
+
+**Hauptgerät kaputt oder verloren:** Ein Zweitgerät übernimmt mit dem Kontoschlüssel aus einem
+Backup des Hauptgeräts (neue Liste mit einer Version über alles Bekannte hinaus); bei Diebstahl ist
+ein neues Konto sicherer.
+
+Ein ersetztes Hauptgerät – auch nach dem Wiederherstellen seines Backups auf einem anderen Handy –
+erkennt die neuere Liste (eigene Geräte und Kontakte geben sie ihm, auch im selben WLAN: Eine zweite
+Verbindung desselben Schlüssels, die eine andere Liste nennt, bleibt vor dem Trennen kurz für den
+Listenvergleich offen), verbindet sich nicht mehr und bietet „Daten löschen“ an.
+
+## Backups
+
+Backups je Gerät mit eigener Kennung im Dateinamen, auf Zweitgeräten ohne Kontoschlüssel; nach dem
+Koppeln ein Backup des Hauptgeräts.
+
+## Anrufe auf mehreren Geräten
+
+Es klingelt auf allen Handys und Tablets eines Kontos, schlafende werden je Gerät geweckt; wer
+zuerst annimmt, telefoniert, die anderen verstummen („Auf anderem Gerät angenommen“). Ablehnen auf
+einem Gerät beendet den Anruf überall, und telefoniert ein Gerät, ist das ganze Konto besetzt. Im
+Gruppenanruf (auch Video) tritt je Konto ein Gerät bei. Angerufene sehen immer das Konto, nie ein
+einzelnes Gerät; die Anrufliste stimmt auf allen Geräten (mit Dauer, zum Zurückrufen). Ältere
+App-Versionen kennen Zweitgeräte nicht – sie erreichen das Konto wie bisher über das Hauptgerät, und
+von einem Zweitgerät aus sagt die App, dass man sie vom Hauptgerät anruft.
+
+**Technisch:** Signale, Ton und Bild gehen an Geräte, Teilnehmer sind Konten (Geräteliste). Wer
+anruft, schickt das OFFER an das Konto selbst (D0 = A, auch ältere Versionen) und an jedes verbundene Gerät mit der
+Fähigkeit `FEATURE_DEVICE_CALLS` im Hello, weckt die übrigen je Gerät und klingelt dort nach; das
+erste ACCEPT gewinnt, die anderen bekommen END mit Grund „anderswo angenommen“ (abgelehnt bzw.
+besetzt entsprechend – ein Gerät besetzt heißt: Konto besetzt). Die eigenen Geräte melden einander
+ihren Stand (CALL_SIGNAL `DEVICE_STATE`: telefoniert, frei, abgelehnt).
+
+Im Gruppenanruf lädt man alle passenden Geräte eines Mitglieds ein, je Konto tritt eins bei
+(zugleich zwei: das mit dem größeren Schlüssel geht); Teilnehmerlisten nennen weiter Konten,
+Zweitgeräte anderer Konten nur, wenn alle Mitglieder es verstehen. Wer den Anruf geführt hat,
+gleicht ihn danach über `own-call` ab.
