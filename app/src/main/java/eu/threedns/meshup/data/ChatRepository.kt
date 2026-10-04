@@ -1030,7 +1030,8 @@ class ChatRepository(
     /**
      * Für alle [recipients] versiegeln und verschicken. Passt der Inhalt nicht in einen Umschlag (oder geht
      * sonst etwas schief, etwa weil das Pseudonym fehlt), steht die Nachricht als fehlgeschlagen da – mit
-     * „Erneut senden“ –, statt für immer als ausstehend zu hängen.
+     * „Erneut senden“ –, statt für immer als ausstehend zu hängen. [sync] = false: nur an [recipients], nicht noch einmal
+     * an die eigenen anderen Geräte (Nachreichen an neue Gruppenmitglieder).
      */
     private suspend fun deliver(
         messageId: String,
@@ -1038,16 +1039,18 @@ class ChatRepository(
         conv: ConversationEntity,
         recipients: List<String>,
         broadcast: eu.threedns.meshup.mesh.protocol.BroadcastRef? = null,
+        sync: Boolean = true,
     ): Boolean {
         // Mehrgeräte: Auch ohne Empfänger (Gruppe nur mit mir) bekommen die eigenen anderen Geräte die Nachricht – in einer
         // anonymen Gruppe die mit demselben Pseudonym (Phase 7).
-        val chat = syncChatOf(conv)
+        val chat = syncChatOf(conv).takeIf { sync }
         if (recipients.isEmpty() && chat == null) {
-            conv.selfKey?.let { pseudonyms?.mirror(it, conv.id, payload) }
+            if (sync) conv.selfKey?.let { pseudonyms?.mirror(it, conv.id, payload) }
             return true
         }
+        // Nachreichen ([sync] = false): Die Nachricht selbst ist längst unterwegs – scheitert es, bleibt ihr Stand, wie er ist.
         val sender = senderOf(conv) ?: run {
-            messages.setStatus(messageId, MessageStatus.FAILED)
+            if (sync) messages.setStatus(messageId, MessageStatus.FAILED)
             return false
         }
         val sealed = try {
@@ -1061,6 +1064,7 @@ class ChatRepository(
             } else {
                 android.util.Log.e("ChatRepository", "Nachricht $messageId nicht versiegelt", e)
             }
+            if (!sync) return false
             envelopes.deleteOwnForMessages(listOf(messageId))
             db.ownRelays().deleteForMessages(listOf(messageId))
             messages.setStatus(messageId, MessageStatus.FAILED)
@@ -1074,7 +1078,7 @@ class ChatRepository(
         receipts.insertAll(rows)
         if (deviceRows.isNotEmpty()) receipts.insertDeviceEnvelopes(deviceRows)
         outbox.announce(sealed.all)
-        conv.selfKey?.let { pseudonyms?.mirror(it, conv.id, payload) }
+        if (sync) conv.selfKey?.let { pseudonyms?.mirror(it, conv.id, payload) }
         return true
     }
 
@@ -2139,6 +2143,30 @@ class ChatRepository(
         // Kopie einer Rundnachricht: Sammelstatus des Originals nachziehen.
         Broadcasts.masterIdOf(m)?.let { refreshBroadcastStatus(it) }
         return if (sent) Resend.SENT else Resend.FAILED
+    }
+
+    /**
+     * Neue Mitglieder [keys] von Gruppe [groupId], von denen dieses Gerät erst mit einem späteren Gruppenstand erfährt
+     * (Version [since] = Zeit der Änderung beim Admin): Eigene Nachrichten, die seitdem nur an die alte Mitgliederliste
+     * gingen, bekommen sie jetzt nachgereicht – mit derselben ID, nur an sie und nicht an die eigenen anderen Geräte (die
+     * haben sie längst). Sonst fehlten einem neuen Mitglied genau die ersten Nachrichten nach seinem Beitritt. Welche und
+     * wie viele: [GroupCatchUp]. Liefert die Zahl der nachgereichten Nachrichten.
+     */
+    suspend fun catchUpNewMembers(groupId: String, keys: Collection<String>, since: Long): Int {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return 0
+        val members = groups.members(groupId).map { it.memberKey }.toSet()
+        val fresh = keys.filter { it in members && !identities.isMine(it) }.distinct()
+        if (fresh.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        var sent = 0
+        for (m in messages.outgoingSince(groupId, GroupCatchUp.since(since, now), GroupCatchUp.MAX_MESSAGES)) {
+            if (!GroupCatchUp.eligible(m)) continue
+            val targets = GroupCatchUp.targets(fresh, receipts.forMessage(m.id).map { it.recipientKey }.toSet())
+            if (targets.isEmpty()) continue
+            val payload = retryPayload(m, conv) ?: continue
+            if (deliver(m.id, payload, conv, targets, sync = false)) sent++
+        }
+        return sent
     }
 
     /**

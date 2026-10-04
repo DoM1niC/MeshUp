@@ -1191,8 +1191,11 @@ class IncomingHandler(
 
         val by = memberLabel(senderKey, newMembers, anonymous)
         val oldKeys = oldMembers.map { it.memberKey }.toSet()
+        // Neue Mitglieder, von denen dieses Gerät erst jetzt erfährt (nicht beim ersten eigenen Stand).
+        val joinedNow = if (existing == null || existing.groupVersion <= 0L) emptyList() else (newMembers.keys - oldKeys).filter { !repo.identities.isMine(it) }
         if (own) {
             ownGroupNotes(existing, conv, oldMembers, newMembers, anonymous, u.banned.map { it.key.toHex() }.toSet())
+            catchUpNewMembers(u.groupId, joinedNow, u.version)
             notifyAdopted(u.groupId, self)
             return
         }
@@ -1236,8 +1239,20 @@ class IncomingHandler(
             val text = if (removed.all { it in bannedKeys }) R.string.data_sys_members_removed_banned else R.string.data_sys_members_removed
             repo.addSystemMessage(u.groupId, Strings.get(text, by, names.joinToString()), senderKey)
         }
+        catchUpNewMembers(u.groupId, joinedNow, u.version)
         // Nachrichten neuer Mitglieder, die vor diesem Stand ankamen: jetzt hinter „… hat … hinzugefügt“.
         notifyAdopted(u.groupId, self)
+    }
+
+    /**
+     * Neue Mitglieder [keys] von Gruppe [groupId], von denen dieses Gerät erst mit dem Stand der Version [since] erfährt:
+     * Eigene Nachrichten, die seitdem nur an die alte Mitgliederliste gingen, an sie nachreichen (ChatRepository).
+     */
+    private suspend fun catchUpNewMembers(groupId: String, keys: List<String>, since: Long) {
+        if (keys.isEmpty()) return
+        runCatching { repo.catchUpNewMembers(groupId, keys, since) }
+            .onSuccess { if (it > 0) Log.i(TAG, "Gruppe ${groupId.take(8)}: $it eigene Nachrichten an ${keys.size} neue Mitglieder nachgereicht") }
+            .onFailure { Log.w(TAG, "Nachreichen an neue Mitglieder von ${groupId.take(8)} gescheitert", it) }
     }
 
     /**
@@ -1490,6 +1505,10 @@ class IncomingHandler(
             conversations.upsert(conv.copy(groupVersion = maxOf(now, version + 1)))
             Log.i(TAG, "Gruppe ${u.groupId.take(8)}: gleichzeitige Admin-Aktionen zusammengeführt – das Hauptgerät schickt den Stand neu")
             repo.broadcastGroup(u.groupId)
+        }
+        if (!placeholder) {
+            val oldKeys = oldMembers.map { it.memberKey }.toSet()
+            catchUpNewMembers(u.groupId, (m.members.keys - oldKeys).filter { !repo.identities.isMine(it) }, u.version)
         }
         notifyAdopted(u.groupId, myKey)
     }

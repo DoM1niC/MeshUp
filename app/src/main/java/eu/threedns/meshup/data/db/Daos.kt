@@ -387,6 +387,10 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind NOT IN (2, 4) AND deleted = 0 ORDER BY timestamp DESC LIMIT :limit")
     suspend fun latestForNotification(conversationId: String, limit: Int): List<MessageEntity>
 
+    /** Eigene Nachrichten eines Chats ab [since] (lokale Zeit), älteste zuerst – zum Nachreichen an neue Gruppenmitglieder. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 1 AND deleted = 0 AND kind NOT IN (2, 4) AND timestamp >= :since ORDER BY timestamp LIMIT :limit")
+    suspend fun outgoingSince(conversationId: String, since: Long, limit: Int): List<MessageEntity>
+
     @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
     suspend fun markRead(conversationId: String)
 
