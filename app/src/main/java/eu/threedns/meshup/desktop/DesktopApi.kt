@@ -297,7 +297,7 @@ internal class DesktopApi(
             obj()
         }
         "chatSet" -> chatSet(request)
-        // Stufe 15: Menü zum Chat in der Chatliste (DesktopChatActions).
+        // Stufe 14: Menü zum Chat in der Chatliste (DesktopChatActions).
         DesktopChatActions.UNREAD -> markUnread(request)
         DesktopChatActions.NET_ARCHIVE -> netArchive(request)
         "clearChat" -> {
@@ -572,7 +572,7 @@ internal class DesktopApi(
             "network" to c.network?.takeIf { network },
             "netLabel" to (if (network) repo.networks?.displayName(c.network) else null),
             "netKind" to c.netKind?.takeIf { network },
-            // Stufe 15: im Netz archiviert (Menü der Chatliste); MeshUp zeigt den Chat trotzdem.
+            // Stufe 14: im Netz archiviert (Menü der Chatliste); MeshUp zeigt den Chat trotzdem.
             "netArchived" to (if (network) c.netArchived else null),
             "disappearing" to c.disappearingMs,
             "active" to c.active,
@@ -1394,7 +1394,7 @@ internal class DesktopApi(
         return obj()
     }
 
-    /** Als ungelesen bzw. gelesen markieren (Stufe 15); gelesen: Die Benachrichtigung auf dem Handy verschwindet. */
+    /** Als ungelesen bzw. gelesen markieren (Stufe 14); gelesen: Die Benachrichtigung auf dem Handy verschwindet. */
     private suspend fun markUnread(request: JsonObject): JsonObject {
         val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
         if (!DesktopChatActions.canMarkUnread(conv.type)) fail(R.string.desktop_error_chat_not_allowed)
@@ -1405,7 +1405,7 @@ internal class DesktopApi(
         return obj()
     }
 
-    /** Netz-Chat im Netz archivieren bzw. zurückholen (Stufe 15) – wie der Schalter in der Netz-Info der App. */
+    /** Netz-Chat im Netz archivieren bzw. zurückholen (Stufe 14) – wie der Schalter in der Netz-Info der App. */
     private suspend fun netArchive(request: JsonObject): JsonObject {
         val conv = repo.getConversation(chatOf(request)) ?: fail(R.string.desktop_error_chat_not_found)
         if (!DesktopChatActions.canArchive(conv.type)) fail(R.string.desktop_error_chat_not_allowed)

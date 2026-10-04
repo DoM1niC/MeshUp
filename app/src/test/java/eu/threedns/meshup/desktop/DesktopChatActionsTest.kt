@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Menü zum Chat in der Chatliste am Computer (Stufe 15): Regeln je Art Chat, und Handy und Computer sind sich einig. */
+/** Menü zum Chat in der Chatliste am Computer (Stufe 14): Regeln je Art Chat, und Handy und Computer sind sich einig. */
 class DesktopChatActionsTest {
     @Test
     fun markUnreadForAllChatsButBroadcastLists() {
@@ -48,7 +48,7 @@ class DesktopChatActionsTest {
         val compat = File("../desktop/src/renderer/phonecompat.js").readText()
         val level = Regex("""const API_LEVEL = (\d+);""").find(compat)!!.groupValues[1].toInt()
         assertEquals(DesktopProtocol.API_LEVEL, level)
-        val requests = Regex("""const LEVEL_15 = '([^']*)';""").find(compat)!!.groupValues[1].split(' ').filter { it.isNotEmpty() }
+        val requests = Regex("""const LEVEL_14 = '([^']*)';""").find(compat)!!.groupValues[1].split(' ').filter { it.isNotEmpty() }
         assertEquals(DesktopChatActions.REQUESTS.toSet(), requests.toSet())
     }
 }

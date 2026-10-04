@@ -186,7 +186,7 @@
     <string name="desktop_error_voice">Couldn\'t convert the voice message</string>
     <string name="desktop_error_maps_off">Map previews are turned off on the phone</string>
     <string name="desktop_error_image">Couldn\'t read the image</string>
-    <!-- Menü zum Chat in der Chatliste (Funktionsstufe 15) -->
+    <!-- Menü zum Chat in der Chatliste (Funktionsstufe 14) -->
     <string name="desktop_error_chat_not_allowed">Not possible for this chat</string>
     <string name="desktop_error_net_setting">Not applied in the network – please try again later</string>
     <string name="desktop_sending">Sending from the computer…</string>

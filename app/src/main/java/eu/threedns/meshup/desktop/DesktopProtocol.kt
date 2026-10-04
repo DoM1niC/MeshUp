@@ -45,7 +45,7 @@ import kotlinx.serialization.json.JsonObject
  *     (Fenster fokussiert, Chat offen; alle 30 s wiederholt, `watching: false` beim Verlassen) – das Handy reicht es an
  *     die Bridge weiter: Solange jemand hinschaut, ist man im Netz „online“. Das Profilbild in der Info öffnet sich beim
  *     Anklicken groß (die Bilder kommen wie bisher über „avatar“, schon in voller Größe).
- * 15. Menü zum Chat in der Chatliste ([DesktopChatActions], desktop/src/renderer/chatmenu.js): `{t: "chatUnread", chat,
+ * 14. Menü zum Chat in der Chatliste ([DesktopChatActions], desktop/src/renderer/chatmenu.js): `{t: "chatUnread", chat,
  *     unread}` markiert als ungelesen (Zähler mindestens 1, bis der Chat gelesen wird) bzw. als gelesen – Netz-Chats auch
  *     im Netz (NetCommand „mark_unread“); `{t: "netArchive", chat, archived}` archiviert einen Netz-Chat im Netz bzw. holt
  *     ihn zurück (MeshUp selbst kennt kein Archiv). Netz-Chats tragen in der Chatliste `netArchived`. Fehler
@@ -57,7 +57,7 @@ import kotlinx.serialization.json.JsonObject
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 15
+    const val API_LEVEL = 14
     const val VERSION = 1
     const val CALLS = 1
 

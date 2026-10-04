@@ -67,13 +67,13 @@ test('Netz-Chat: nur, was über die Bridge geht – archivieren im Netz, kein Bl
   assert.deepEqual(byId(archived, 'unarchive').params, { name: 'whatsapp' }, 'ohne netLabel der Name des Netzes');
 });
 
-test('Stufen: ungelesen und archivieren brauchen Stufe 15, als gelesen geht immer, der Rest seit Stufe 2', () => {
+test('Stufen: ungelesen und archivieren brauchen Stufe 14, als gelesen geht immer, der Rest seit Stufe 2', () => {
   const all = [chat(), chat({ group: true, peerKey: null }), chat({ broadcast: true, peerKey: null }), chat({ network: 'whatsapp', peerKey: null, unread: 1 })].flatMap(entries);
   for (const e of all) {
     if (e.feature) assert.ok(Object.hasOwn(C.FEATURE_LEVEL, e.feature), `${e.id}: Funktion ${e.feature} bekannt`);
   }
-  assert.equal(C.FEATURE_LEVEL[byId(chat(), 'unread').feature], 15);
-  assert.equal(C.FEATURE_LEVEL[byId(chat({ network: 'x', peerKey: null }), 'archive').feature], 15);
+  assert.equal(C.FEATURE_LEVEL[byId(chat(), 'unread').feature], 14);
+  assert.equal(C.FEATURE_LEVEL[byId(chat({ network: 'x', peerKey: null }), 'archive').feature], 14);
   assert.equal(byId(chat({ unread: 1 }), 'read').feature, null);
   for (const id of ['info', 'mute', 'pin', 'favorite', 'block', 'clear', 'delete']) assert.equal(C.FEATURE_LEVEL[byId(chat(), id).feature], 2, id);
   // Auf einem Handy mit Stufe 13 ist genau „Als ungelesen markieren“ gesperrt.

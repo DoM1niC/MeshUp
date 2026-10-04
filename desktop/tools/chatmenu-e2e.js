@@ -2,7 +2,7 @@
 
 /**
  * Ende-zu-Ende-Test des Menüs zum Chat in der Chatliste (src/renderer/chatmenu.js): Startet MeshUp unsichtbar, koppelt ein
- * simuliertes Handy (Stufe 15, merkt sich den Stand der Chats und schickt nach jeder Änderung die Chatliste wie
+ * simuliertes Handy (Stufe 14, merkt sich den Stand der Chats und schickt nach jeder Änderung die Chatliste wie
  * DesktopApi.kt) und prüft über das DevTools-Protokoll:
  *
  *  - Rechtsklick öffnet das Menü an der Maus, der Pfeil ⌄ erscheint beim Überfahren und öffnet es darunter (zweiter
@@ -346,7 +346,7 @@ async function run(page, state, shots, reconnectOld) {
   check('… der Chat öffnet dabei nicht, die Zeile bleibt hervorgehoben', (await page.eval('S.open')) === null && (await page.eval(`document.querySelector('${rowSel('bb22')}').classList.contains('menu-open')`)));
   check('Einzelchat: Info, stumm, anheften, ungelesen, Favorit | blockieren, leeren, löschen', JSON.stringify(m.actions) === JSON.stringify(['info', 'mute', 'pin', 'unread', 'favorite', 'block', 'clear', 'delete']) && m.seps === 1, m.actions.join(' '));
   check('… auf Deutsch wie in der App', m.labels.join(' | ') === 'Kontaktinfo | Stummschalten | Chat anheften | Als ungelesen markieren | Zu Favoriten | Kontakt blockieren | Chat leeren | Chat löschen', m.labels.join(' | '));
-  check('… nichts gesperrt (Handy mit Stufe 15)', m.disabled.length === 0 && m.hints.length === 0, m.disabled.join(' '));
+  check('… nichts gesperrt (Handy mit Stufe 14)', m.disabled.length === 0 && m.hints.length === 0, m.disabled.join(' '));
   check('… Fokus im Menü (Pfeiltasten gehen)', m.focus === 'menu', m.focus);
   if (shots) await page.shot(shots, 'menue-einzelchat');
   await page.key('ArrowDown', 'ArrowDown', 40);
@@ -703,7 +703,7 @@ async function main() {
       phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret, name: 'Simuliertes Handy', handler, features: { calls: 1, api, appVersion: `0.1.sim${api}` } });
       state.push = (chats) => phone.send({ t: 'event', e: 'chats', chats });
     };
-    await connect(link.secret, 15);
+    await connect(link.secret, 14);
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
     // Helles Schema fest (dunkle Bildschirmfotos schalten nur kurz um).

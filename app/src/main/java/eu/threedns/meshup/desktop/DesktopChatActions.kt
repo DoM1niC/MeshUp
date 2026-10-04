@@ -3,7 +3,7 @@ package eu.threedns.meshup.desktop
 import eu.threedns.meshup.data.db.ConversationType
 
 /**
- * Menü zu einem Chat in der Chatliste am Computer (Funktionsstufe 15, desktop/src/renderer/chatmenu.js): was dort für
+ * Menü zu einem Chat in der Chatliste am Computer (Funktionsstufe 14, desktop/src/renderer/chatmenu.js): was dort für
  * welche Art Chat geht – dasselbe wie in der App (Mehrfachauswahl in der Chatliste, ⋮ im Chat, Netz-Info). Ohne Android,
  * damit es sich testen lässt; beantwortet werden die Anfragen in [DesktopApi].
  *
@@ -17,7 +17,7 @@ import eu.threedns.meshup.data.db.ConversationType
  */
 internal object DesktopChatActions {
     /** Ab dieser Stufe des Handys gibt es die Anfragen hier (DesktopProtocol.API_LEVEL, phonecompat.js). */
-    const val API = 15
+    const val API = 14
 
     const val UNREAD = "chatUnread"
     const val NET_ARCHIVE = "netArchive"

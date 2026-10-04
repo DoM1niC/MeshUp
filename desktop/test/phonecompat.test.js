@@ -48,17 +48,17 @@ test('Nötige Stufe je Anfrage und Funktion', () => {
   assert.ok(!C.supports(12, 'netPresence'), 'Online-Status in Netz-Chats erst ab Stufe 13');
   assert.ok(C.supports(13, 'netPresence'));
   assert.equal(C.requiredLevel('netWatch'), 13);
-  // Stufe 15: Menü zum Chat in der Chatliste – als ungelesen markieren, im Netz archivieren.
-  for (const t of ['chatUnread', 'netArchive']) assert.equal(C.requiredLevel(t), 15, t);
+  // Stufe 14: Menü zum Chat in der Chatliste – als ungelesen markieren, im Netz archivieren.
+  for (const t of ['chatUnread', 'netArchive']) assert.equal(C.requiredLevel(t), 14, t);
   for (const f of ['markUnread', 'netArchive']) {
-    assert.ok(!C.supports(14, f), `${f} erst ab Stufe 15`);
-    assert.ok(C.supports(15, f), f);
+    assert.ok(!C.supports(13, f), `${f} erst ab Stufe 14`);
+    assert.ok(C.supports(14, f), f);
     assert.ok(C.supports(null, f), `${f}: unbekannte Stufe erst einmal erlaubt`);
   }
   // Was das Menü sonst kann (stumm, anheften, Favorit, leeren, löschen, blockieren, verlassen), gibt es seit Stufe 2.
   for (const t of ['chatSet', 'clearChat', 'deleteChat', 'block', 'group']) assert.equal(C.requiredLevel(t), 2, t);
   assert.equal(C.requiredLevel('read'), 1, 'Als gelesen markieren geht auf älteren Handys über „read“');
-  assert.equal(C.API_LEVEL, 15, 'Stufe 15: Menü zum Chat in der Chatliste');
+  assert.equal(C.API_LEVEL, 14, 'Stufe 14: Menü zum Chat in der Chatliste');
 });
 
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {

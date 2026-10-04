@@ -84,7 +84,7 @@ Was geht:
   Rechtsklick auf die Zeile, Pfeil ⌄ beim Überfahren, Kontextmenü-Taste bzw. Umschalt+F10 – Info,
   stummschalten, anheften, als gelesen bzw. ungelesen markieren, Favorit, blockieren, Gruppe
   verlassen, leeren, löschen (mit Rückfrage); bei Chats über eine Bridge nur, was dorthin geht
-  (dazu „Archivieren“ im anderen Netz). Ungelesen und Archivieren brauchen Stufe 15 auf dem Handy
+  (dazu „Archivieren“ im anderen Netz). Ungelesen und Archivieren brauchen Stufe 14 auf dem Handy
 - **Markierte Nachrichten:** Stern im Nachrichtenmenü setzen oder entfernen; alle markierten über
   das Menü ⋮, die eines Chats in der Chatinfo – ein Klick springt zur Nachricht
 - **Angepinnte Nachrichten:** Leiste oben im Chat (Klick springt hin, × löst), anpinnen für

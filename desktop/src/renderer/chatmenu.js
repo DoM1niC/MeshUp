@@ -15,7 +15,7 @@
  *    Netz (archiviert ist der Chat nur dort, MeshUp zeigt ihn weiter), leeren und löschen nur in MeshUp; Blockieren und
  *    Verlassen kann die App dort nicht.
  *
- * Was eine neuere App auf dem Handy braucht (Stufe 15: ungelesen, archivieren), steht ausgegraut mit Hinweis da; „Als
+ * Was eine neuere App auf dem Handy braucht (Stufe 14: ungelesen, archivieren), steht ausgegraut mit Hinweis da; „Als
  * gelesen markieren“ geht auf älteren Handys über „read“. Nach einer Aktion wird nur die Zeile auf den neuen Stand
  * gebracht (S.chats, renderChatList – dieselben Elemente, Umsortieren beim Anheften gleitet per FLIP); das Handy schickt
  * den Stand gleich darauf ohnehin. Die Regeln (welche Einträge) sind reine Logik: MeshChatMenu, auch unter Node getestet.
@@ -266,7 +266,7 @@ function chatRemoved(id) {
   renderChatList();
 }
 
-/** Was ein Eintrag tut – über dieselben Anfragen wie das ⋮-Menü im Chat bzw. (Stufe 15) chatUnread und netArchive. */
+/** Was ein Eintrag tut – über dieselben Anfragen wie das ⋮-Menü im Chat bzw. (Stufe 14) chatUnread und netArchive. */
 function runChatAction(id, en) {
   const c = S.chats.find((x) => x.id === id);
   if (!c) return;
@@ -307,7 +307,7 @@ function runChatAction(id, en) {
       // Die Benachrichtigung zum Chat ist damit erledigt.
       S.notifier.opened(id);
       api.closeNotifications?.(id);
-      // Ältere Handys (vor Stufe 15): wie beim Öffnen über „read“; neuere heben auch die Markierung im Netz auf.
+      // Ältere Handys (vor Stufe 14): wie beim Öffnen über „read“; neuere heben auch die Markierung im Netz auf.
       return (S.app?.phoneApi ?? 0) >= MeshPhoneCompat.FEATURE_LEVEL.markUnread
         ? rpc('chatUnread', { unread: false }, () => patchChat(id, { unread: 0 }))
         : rpc('read', {}, () => patchChat(id, { unread: 0 }));
