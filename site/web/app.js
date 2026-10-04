@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b83870fa – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+552d1e4b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 10;
+        const API_LEVEL = 11;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8081,7 +8081,8 @@
           broadcast: 5,
           pollEnd: 6,
           locationRequest: 7,
-          networks: 10
+          networks: 10,
+          netMedia: 11
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10367,7 +10368,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+b83870fa" : "dev";
+  var VERSION = true ? "0.1.0+552d1e4b" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10744,6 +10745,8 @@
     via_network: 'via {name}',
     net_badge_title: 'Chat in {name} via your bridge',
     net_security_title: 'Encrypted up to your bridge',
+    net_business: 'Business: {name}',
+    net_last_seen: 'last seen {when}',
     contacts: 'Contacts',
     copy_image: 'Copy image',
     copy_text: 'Copy',
@@ -11377,6 +11380,8 @@
     via_network: 'über {name}',
     net_badge_title: 'Chat in {name} über deine Bridge',
     net_security_title: 'Verschlüsselt bis zu deiner Bridge',
+    net_business: 'Unternehmen: {name}',
+    net_last_seen: 'zuletzt online {when}',
     contacts: 'Kontakte',
     copy_image: 'Bild kopieren',
     copy_text: 'Kopieren',
@@ -11836,6 +11841,9 @@
  *      wenn der Computer eine Adresse nicht wecken kann
  *  10  Netz-Chats über eine Bridge: an Chats network, netLabel, netKind (Plakette „über …“, keine Anrufe), chatInfo mit
  *      security (Kennzeichnung) und members nur mit Namen
+ *  11  Medien in Netz-Chats: Fotos, Videos, Dateien und Sprachnachrichten senden und anzeigen (dieselben Anfragen wie
+ *      sonst, das Handy lädt sie über die Bridge); chatInfo der Netz-Chats mit avatarId, about, aboutAt, business,
+ *      lastSeen und phones
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -11845,7 +11853,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 10;
+  const API_LEVEL = 11;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -11888,6 +11896,7 @@
     pollEnd: 6,
     locationRequest: 7,
     networks: 10,
+    netMedia: 11,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -18716,11 +18725,24 @@ function networkInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      avatar(null, 200, info.title, c?.id, !!info.group),
+      avatar(info.avatarId ?? null, 200, info.title, c?.id, !!info.group),
       h('h2', {}, info.title),
       h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: label }))),
-      info.identifiers?.length ? h('div', { class: 'info-sub' }, info.identifiers.join(' · ')) : null,
+      // Telefonnummer lesbar (ab Stufe 11 „phones“), sonst die Kennungen wie bisher.
+      (info.phones?.length ? info.phones : info.identifiers)?.length ? h('div', { class: 'info-sub' }, (info.phones?.length ? info.phones : info.identifiers).join(' · ')) : null,
+      // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
+      info.business ? h('div', { class: 'info-sub' }, t('net_business', { name: info.business })) : null,
+      info.lastSeen ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() })) : null,
     ),
+    info.about
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h('div', { class: 'info-label' }, t('about')),
+          h('div', {}, info.about),
+          info.aboutAt ? h('div', { class: 'info-sub' }, new Date(info.aboutAt).toLocaleDateString()) : null,
+        )
+      : null,
     h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('net_security_title')), h('div', {}, info.security || '')),
     h('div', { class: 'info-card' }, starredAction()),
     info.group && members.length
@@ -25456,7 +25478,9 @@ function renderComposer() {
     e.stopPropagation();
     toggleEmojiPanel(input);
   };
-  const attachBtn = h('button', { class: 'icon-btn', title: lockTitle('media', t('attach')), disabled: !connected || !!S.editing || !canUse('media') }, icon('attach'));
+  // Netz-Chats: Medien erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge).
+  const mediaFeature = currentChat()?.network ? 'netMedia' : 'media';
+  const attachBtn = h('button', { class: 'icon-btn', title: lockTitle(mediaFeature, t('attach')), disabled: !connected || !!S.editing || !canUse(mediaFeature) }, icon('attach'));
   attachBtn.onclick = (e) => {
     e.stopPropagation();
     openAttachMenu(attachBtn);
@@ -25479,8 +25503,9 @@ function renderComposer() {
   }
   // Rechts wie bei Element X: leer ein schlichtes Mikrofon, mit Text (oder beim Bearbeiten) der runde
   // Senden-Knopf – beide am selben Platz, composerChanged() schaltet um.
-  const voiceTitle = lockTitle('voice', t('record_voice'));
-  const mic = h('button', { class: 'icon-btn mic-btn', id: 'mic-btn', title: voiceTitle, 'aria-label': voiceTitle, disabled: !connected || !canUse('voice'), onclick: () => startRecording() }, icon('mic'));
+  const voiceFeature = currentChat()?.network ? 'netMedia' : 'voice';
+  const voiceTitle = lockTitle(voiceFeature, t('record_voice'));
+  const mic = h('button', { class: 'icon-btn mic-btn', id: 'mic-btn', title: voiceTitle, 'aria-label': voiceTitle, disabled: !connected || !canUse(voiceFeature), onclick: () => startRecording() }, icon('mic'));
   const sendTitle = S.editing ? t('save') : t('send');
   const sendBtn = h(
     'button',
@@ -25614,10 +25639,10 @@ function openAttachMenu(anchor) {
     { class: 'menu with-icons attach-menu' },
     item('image', t('photos_videos'), () => pickAndSend(false)),
     item('doc', t('document'), () => pickAndSend(true)),
-    // Umfragen nicht an Broadcast-Listen: Abgestimmt würde in jedem Einzelchat für sich.
-    currentChat()?.broadcast ? null : item('poll', t('poll'), () => pollDialog()),
+    // Umfragen nicht an Broadcast-Listen (abgestimmt würde in jedem Einzelchat für sich) und nicht in Netz-Chats (kommt später).
+    currentChat()?.broadcast || currentChat()?.network ? null : item('poll', t('poll'), () => pollDialog()),
     // Bitte um den Live-Standort: nur in Einzelchats; mit älterer App auf dem Handy gesperrt (Stufe 7).
-    canRequestLiveLocation() ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
+    canRequestLiveLocation() && !currentChat()?.network ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
   );
   placeNear(menu, anchor, true);
 }
