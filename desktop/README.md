@@ -130,6 +130,13 @@ Was geht:
   schlafendes Handy selbst (siehe Verbindung zum Handy)
 - **Veraltete App auf dem Handy:** klarer Hinweis mit Link zur Nightly, nicht verfügbare Knöpfe
   sind gesperrt und sagen warum; **anderes Handy:** dezenter Hinweis und „Neu koppeln“
+- **Flüssig wie WhatsApp Web** (`renderer/motion.js`): Chatwechsel, neue Nachrichten, Menüs, Dialoge, Hinweise,
+  die Leiste rechts und die Emoji-Auswahl blenden kurz ein und aus (nur transform/opacity, 120–240 ms); rückt
+  ein Chat nach oben, gleitet die Chatliste nach, Plaketten erscheinen und verschwinden weich. Ein schon geöffneter
+  Chat steht beim Zurückwechseln sofort da, an der gemerkten Stelle; beim ersten Öffnen Platzhalter statt leerer
+  Fläche. Neue Stände vom Handy zeichnen nur, was sich geändert hat (ein neuer Haken tauscht nur den Haken – Hover,
+  Textauswahl und laufende Wiedergabe bleiben). Folgt „weniger Bewegung“ des Systems und lässt sich im Menü ⋮ unter
+  „Animationen“ abschalten. Im Browser auch am Handy benutzbar (schmales Fenster: Chatliste oder Gespräch)
 
 ## Download (Nightly)
 
@@ -477,6 +484,8 @@ node tools/dayfloat-e2e.js --dir "$PWD/build-test/dayfloat" --shots build-test/s
 node tools/composer-e2e.js --dir "$PWD/build-test/composer" --shots build-test/shots  # Mikrofon ↔ Senden-Knopf wie bei Element X: Tippen, Emoji, Senden, Entwurf, Bearbeiten (Ports 47595, 9453)
 node tools/format-e2e.js --dir "$PWD/build-test/format" --shots build-test/shots  # Formatierung wie bei WhatsApp: Blase, Zitat, Chatliste, Strg+B/I/Umschalt+X/M, Formatleiste, Benachrichtigung ohne Markierungen, XSS als Text (Ports 47615, 9473)
 node tools/desktopentry-e2e.js --dir "$PWD/build-test/desktopentry" --shots build-test/shots  # App-Menü unter Linux: unsichtbar wie aus einer AppImage (Attrappe, XDG_DATA_HOME im Testordner) – .desktop-Datei, Symbole, Schalter im ⋮-Menü, zweiter Start, Abschalten (Ports 47625, 9483)
+node tools/motion-e2e.js --dir "$PWD/build-test/motion" --shots build-test/shots  # Bewegung: Chatwechsel (gemerkte Stelle, Platzhalter), neue Nachrichten, Haken/Reaktion ohne Neuaufbau, Chatliste (FLIP), Menü ⋮, Leiste, Dialog, „Nach unten“, „weniger Bewegung“, Schalter „Animationen“, schmales Fenster; Bildfolgen hell/dunkel (Ports 47635, 9493)
+node tools/perf-bench.js --dir "$PWD/build-test/perf" [--app <älterer desktop-Ordner>]  # Leistung: Chatliste, Chatwechsel, Ereignisse und Scrollen im langen Verlauf (600 Nachrichten) – Hauptthread-Zeit, Layouts, neue Elemente (Ports 47640, 9640)
 node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)
 node tools/build-emoji.js                  # src/renderer/emojidata.js aus emojibase-data neu erzeugen (nach einem Update; --check prüft nur)
 node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406)

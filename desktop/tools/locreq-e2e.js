@@ -168,6 +168,9 @@ async function main() {
     await page.send('Runtime.enable');
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 680, deviceScaleFactor: 1, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
+    // Geprüft werden Abläufe, nicht Bewegung: Animationen aus (wie „Animationen: Aus“ im Menü), damit Geschlossenes sofort
+    // aus dem DOM ist. Die Übergänge selbst prüft motion-e2e.js.
+    await page.eval('MeshMotion.setEnabled(false)');
     check('Handy meldet Stufe 7', (await page.eval('S.app.phoneApi')) === 7);
 
     const push = async (chat, extra = []) => phone.send({ t: 'event', e: 'messages', chat, messages: [...(await demo({ t: 'open', chat })).messages, ...extra] });

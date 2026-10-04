@@ -131,10 +131,20 @@
       const now = Date.now();
       const active = running(alerts);
       const top = shown();
-      layer.replaceChildren(
-        ...active.slice(0, 3).map((a) => pill(a)),
-        ...(top ? [dialog(top, now)] : []),
-      );
+      const old = layer.querySelector('.sos-overlay:not(.leaving)');
+      const overlay = top ? dialog(top, now) : null;
+      layer.replaceChildren(...active.slice(0, 3).map((a) => pill(a)), ...(overlay ? [overlay] : []));
+      // Das Hinweisfenster blendet beim Erscheinen ein und beim Schließen aus wie die anderen Dialoge (motion.js) – nicht
+      // bei jedem Nachziehen (alle 30 s neu gezeichnet).
+      const motion = window.MeshMotion;
+      if (!motion) return;
+      if (overlay && !old) {
+        motion.enter(overlay, [{ opacity: 0 }, { opacity: 1 }]);
+        motion.enter(overlay.firstChild, [{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }]);
+      } else if (!overlay && old) {
+        layer.append(old);
+        motion.leave(old);
+      }
     }
 
     function pill(a) {

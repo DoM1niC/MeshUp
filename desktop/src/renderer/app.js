@@ -3,7 +3,7 @@
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
-   MeshNotify */
+   MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -179,6 +179,14 @@ const S = {
   canPin: false,
   scheduled: [],
   exactAlarms: true,
+  /** Zuletzt gezeigte Nachrichten je Chat (Chat-ID → {msgs, hasMore, extras, scroll}) – der Wechsel zurück steht sofort. */
+  msgCache: new Map(),
+  /** Chat, dessen Nachrichten gerade zum ersten Mal vom Handy kommen (Platzhalter statt leerer Fläche). */
+  loading: null,
+  /** Stelle, an der der Verlauf beim nächsten Zeichnen stehen soll (gemerkt beim Verlassen des Chats). */
+  restoreScroll: null,
+  /** Chatliste dieser Verbindung schon da? Bis dahin Platzhalter statt „Noch keine Chats“. */
+  chatsLoaded: false,
 };
 
 // ------------------------------------------------------------------ Hilfsfunktionen
@@ -289,10 +297,35 @@ function avatar(avatarId, size, name, colorKey, group = false) {
   }
   const p = loadAvatar(avatarId);
   p?.then((url) => {
-    el.replaceChildren(h('img', { src: url, alt: '' }));
-    el.style.background = 'transparent';
+    const img = h('img', { alt: '' });
+    // Schon einmal geladen: steht sofort da (kein Aufblitzen der Initialen bei jedem Neuzeichnen).
+    if (setImageSource(img, url)) {
+      el.replaceChildren(img);
+      el.style.background = 'transparent';
+      return;
+    }
+    // Zum ersten Mal: über den Initialen einblenden, danach nur noch das Bild.
+    img.classList.add('over');
+    el.append(img);
+    img.addEventListener('load', () => {
+      el.replaceChildren(img);
+      img.classList.remove('over');
+      el.style.background = 'transparent';
+    }, { once: true });
   }).catch(() => {});
   return el;
+}
+
+/**
+ * Bildquelle setzen: Kennt der Browser das Bild schon (gerade geladen, im Speicher), steht es sofort da – true. Sonst
+ * blendet es nach dem Laden kurz ein (Klasse .fade-img, style.css), statt ruckartig zu erscheinen – false.
+ */
+function setImageSource(img, url) {
+  img.src = url;
+  if (img.complete && img.naturalWidth > 0) return true;
+  img.classList.add('fade-img');
+  img.addEventListener('load', () => img.classList.add('loaded'), { once: true });
+  return false;
 }
 
 // Formate der Systemsprache; auf Deutsch wie bisher „09:41“ und „02.10.26“, auf Englisch z. B. „9:41 AM“.
@@ -396,15 +429,15 @@ function scrollToMessage(id) {
 function toast(text) {
   const el = document.getElementById('toast');
   el.textContent = text;
-  el.hidden = false;
+  // Blendet unten ein; ein neuer Hinweis, während der alte noch ausblendet, holt ihn zurück (motion.js).
+  MeshMotion.show(el);
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => {
-    el.hidden = true;
-  }, 3500);
+  toast.timer = setTimeout(() => MeshMotion.hide(el), 3500);
 }
 
+/** Offene Menüs, Reaktionen und die Emoji-Auswahl schließen – sie blenden kurz aus (motion.js). */
 function closeFloating() {
-  document.querySelectorAll('.popover, .menu, .emoji-panel').forEach((el) => el.remove());
+  document.querySelectorAll('.popover:not(.leaving), .menu:not(.leaving), .emoji-panel:not(.leaving)').forEach((el) => el.remove());
   document.querySelectorAll('.msg.menu-open').forEach((el) => el.classList.remove('menu-open'));
 }
 
@@ -413,22 +446,29 @@ function closeFloating() {
  * Knopf es nur – true heißt „nicht neu öffnen“. Alles andere Schwebende schließt in jedem Fall.
  */
 function toggledShut(selector) {
-  const open = document.querySelector(selector);
+  // Ein Menü, das gerade ausblendet (.leaving), zählt nicht mehr als offen.
+  const open = document.querySelector(`${selector}:not(.leaving)`);
   closeFloating();
   return !!open;
 }
 
-/** el fest neben anchor (Element oder schon gemessenes Rechteck, etwa von einem inzwischen geschlossenen Menü). */
+/**
+ * el fest neben anchor (Element oder schon gemessenes Rechteck, etwa von einem inzwischen geschlossenen Menü). Gemessen
+ * wird die Größe ohne die laufende Einblend-Animation (offsetWidth); das Menü wächst aus der Ecke am Anker.
+ */
 function placeNear(el, anchor, above = true) {
   document.body.append(el);
   const a = anchor instanceof Element ? anchor.getBoundingClientRect() : anchor;
-  const r = el.getBoundingClientRect();
-  let left = Math.min(Math.max(8, a.left + a.width / 2 - r.width / 2), window.innerWidth - r.width - 8);
-  let top = above ? a.top - r.height - 8 : a.bottom + 6;
+  const w = el.offsetWidth;
+  const hgt = el.offsetHeight;
+  let left = Math.min(Math.max(8, a.left + a.width / 2 - w / 2), window.innerWidth - w - 8);
+  let top = above ? a.top - hgt - 8 : a.bottom + 6;
   if (top < 8) top = a.bottom + 6;
-  if (top + r.height > window.innerHeight - 8) top = Math.max(8, a.top - r.height - 8);
+  if (top + hgt > window.innerHeight - 8) top = Math.max(8, a.top - hgt - 8);
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
+  const originX = Math.min(Math.max(0, a.left + a.width / 2 - left), w);
+  el.style.transformOrigin = `${Math.round(originX)}px ${top < a.top ? '100%' : '0'}`;
 }
 
 /** Rückfrage mit Abbrechen und [confirm]; ohne [text] nur die Überschrift. [onCancel] auch bei Klick daneben. */
@@ -460,7 +500,10 @@ function dialog({ title, text, confirm, danger, onConfirm, onCancel }) {
 // ------------------------------------------------------------------ Kopplung
 
 function renderPairing() {
+  // Neu auf der Kopplungsseite (abgemeldet, erster Start): blendet ein – nicht beim Nachziehen des Countdowns.
+  const entering = S.layout !== 'pair';
   S.layout = 'pair';
+  if (entering) requestAnimationFrame(() => MeshMotion.enter(document.querySelector('#root > .pair'), [{ opacity: 0 }, { opacity: 1 }], MeshMotion.DUR.slow));
   const st = S.app;
   const minutes = Math.max(1, Math.round((st.pairing.expires - Date.now()) / 60000));
   const root = document.getElementById('root');
@@ -527,15 +570,12 @@ function relayState(st) {
 
 function renderMain() {
   if (S.layout !== 'main') {
+    // Von der Kopplungsseite (gerade gekoppelt) bzw. beim Start: die Hauptansicht blendet ein.
+    const fromPairing = S.layout === 'pair';
     S.layout = 'main';
-    document.getElementById('root').replaceChildren(
-      h(
-        'div',
-        { class: 'app' },
-        h('aside', { class: 'sidebar', id: 'sidebar' }),
-        h('main', { class: 'conversation', id: 'conversation' }),
-      ),
-    );
+    const app = h('div', { class: 'app' }, h('aside', { class: 'sidebar', id: 'sidebar' }), h('main', { class: 'conversation', id: 'conversation' }));
+    document.getElementById('root').replaceChildren(app);
+    MeshMotion.enter(app, fromPairing ? [{ opacity: 0, transform: 'scale(0.98)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0 }, { opacity: 1 }], MeshMotion.DUR.slow);
   }
   renderSidebar();
   renderConversation();
@@ -544,10 +584,22 @@ function renderMain() {
 function renderSidebar() {
   const side = document.getElementById('sidebar');
   if (!side) return;
+  // Neue Ansicht (Neuer Chat, Status, Markierte bzw. zurück zu den Chats): gleitet herein wie bei WhatsApp Web.
+  const switched = side.dataset.mode !== undefined && side.dataset.mode !== S.sideMode;
+  const back = switched && S.sideMode === 'chats';
+  side.dataset.mode = S.sideMode;
+  if (switched) {
+    requestAnimationFrame(() => {
+      for (const el of side.children) MeshMotion.enter(el, [{ opacity: 0, transform: `translateX(${back ? 16 : -16}px)` }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.slow);
+    });
+  }
   if (S.sideMode === 'contacts') return side.replaceChildren(...contactsSidebar());
   if (S.sideMode === 'status') return side.replaceChildren(...statusSidebar());
   if (S.sideMode === 'starred') return side.replaceChildren(...starredSidebar());
   const st = S.app;
+  // Wer gerade im Suchfeld tippt, tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
+  const typing = document.activeElement?.id === 'search' ? document.activeElement : null;
+  const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
   const me = S.profile;
   const head = h(
     'div',
@@ -579,10 +631,17 @@ function renderSidebar() {
     'div',
     { class: 'filters' },
     [['all', t('filter_all')], ['unread', t('filter_unread')], ['favorites', t('filter_favorites')], ['groups', t('filter_groups')]].map(([key, label]) =>
-      h('button', { class: S.filter === key ? 'on' : '', onclick: () => setChatFilter(key) }, label),
+      h('button', { class: S.filter === key ? 'on' : '', 'aria-pressed': String(S.filter === key), onclick: () => setChatFilter(key) }, label),
     ),
   );
-  side.replaceChildren(...[head, banner, outdatedBanner(st), otherPhoneNote(st), search, filters, h('div', { class: 'chat-list', id: 'chat-list' })].filter(Boolean));
+  // Die Liste selbst bleibt stehen (renderChatList aktualisiert nur, was sich geändert hat).
+  const list = document.getElementById('chat-list') || h('div', { class: 'chat-list', id: 'chat-list' });
+  side.replaceChildren(...[head, banner, outdatedBanner(st), otherPhoneNote(st), search, filters, list].filter(Boolean));
+  if (typing) {
+    const input = document.getElementById('search');
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(...caret);
+  }
   renderChatList();
   return undefined;
 }
@@ -591,8 +650,26 @@ function renderSidebar() {
  * Hinweis, solange das Handy nicht verbunden ist – ehrlich: Wartet der Computer, schläft das Handy
  * (keine Lebenszeichen mehr) oder ist die Verbindung abgerissen? Dazu, ob es geweckt wurde.
  */
+/**
+ * Gerade gestartet und das Handy meldet sich meist gleich: so lange weder „Warte auf …“ noch „Chats erscheinen, sobald …“
+ * (sonst blitzt beides bei jedem Start kurz auf und schiebt die Liste) – stattdessen Platzhalter.
+ */
+const STARTED = Date.now();
+const START_GRACE_MS = 1500;
+
+function startGrace(st) {
+  if (st.connected || (st.link?.state || 'waiting') !== 'waiting' || st.otherPhone) return false;
+  const left = STARTED + START_GRACE_MS - Date.now();
+  if (left <= 0) return false;
+  clearTimeout(startGrace.timer);
+  startGrace.timer = setTimeout(() => {
+    if (S.layout === 'main' && !S.app?.connected) renderSidebar();
+  }, left + 20);
+  return true;
+}
+
 function linkBanner(st) {
-  if (st.connected) return null;
+  if (st.connected || startGrace(st)) return null;
   const state = st.link?.state || 'waiting';
   const name = st.phone?.name;
   let title = t('waiting_for', { phone: name || t('your_phone') });
@@ -778,6 +855,7 @@ function openMainMenu(anchor) {
 
 /** Filter der Chatliste wählen und für den nächsten Start merken. */
 function setChatFilter(key) {
+  if (S.filter === key) return;
   S.filter = key;
   try {
     localStorage.setItem('chatFilter', key);
@@ -785,6 +863,7 @@ function setChatFilter(key) {
     // nur für diese Sitzung
   }
   renderSidebar();
+  MeshMotion.enter(document.getElementById('chat-list'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }]);
 }
 
 function visibleChats() {
@@ -816,44 +895,145 @@ function tickIcon(status) {
   }
 }
 
+/** Filter über der Chatliste (Alle, Ungelesen …): die Liste blendet mit dem neuen Inhalt kurz ein. */
+/** Gezeichnete Zeilen der Chatliste je Chat-ID – sie bleiben stehen, nur Geändertes wird neu gezeichnet. */
+const CL = { rows: new Map() };
+
+/** Eine Zeile der Chatliste; _av beschreibt das Profilbild (gleich → das alte Element bleibt, nichts blitzt). */
+function chatRowEl(c) {
+  const preview = c.typing
+    ? h('span', { class: 'typing' }, c.recording ? t('recording_audio') : t('typing'))
+    : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
+  const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, avatarKind(c)), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
+  const row = h(
+    'div',
+    {
+      class: `chat-row${c.id === S.open ? ' active' : ''}${c.unread > 0 ? ' unread' : ''}`,
+      tabindex: '0',
+      'aria-current': c.id === S.open ? 'true' : null,
+      onclick: () => openChat(c.id),
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openChat(c.id);
+        }
+      },
+    },
+    av,
+    h(
+      'div',
+      { class: 'body' },
+      h('div', { class: 'line' }, h('span', { class: 'title', title: c.title }, c.title), netBadge(c), h('span', { class: 'time' }, chatTime(c.lastTime))),
+      h(
+        'div',
+        { class: 'line' },
+        h('span', { class: 'preview' }, preview),
+        c.groupCall ? h('span', { class: 'call-live', title: t('call_group_running') }, icon('call')) : null,
+        c.muted ? icon('muted', 'muted-icon') : null,
+        c.pinned ? icon('pin', 'muted-icon') : null,
+        c.unread > 0 ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : String(c.unread)) : null,
+      ),
+    ),
+  );
+  row._av = JSON.stringify([c.avatarId ?? null, c.title, c.id, avatarKind(c), !!c.online, darkMode.matches]);
+  return row;
+}
+
+/** Stand einer Zeile – ändert er sich, wird sie neu gezeichnet (auch die Uhrzeit „Gestern“ zählt). */
+function chatRowSig(c) {
+  return JSON.stringify([c, c.id === S.open, darkMode.matches, chatTime(c.lastTime)]);
+}
+
+/** Zeile auf den neuen Stand bringen, ohne sie zu ersetzen (Hover, Position für FLIP bleiben); Plakette ein- bzw. aus. */
+function updateChatRow(row, c, animate) {
+  const fresh = chatRowEl(c);
+  if (row._av === fresh._av) fresh.querySelector('.avatar-wrap').replaceWith(row.querySelector('.avatar-wrap'));
+  const oldBadge = row.querySelector('.badge');
+  morph(row, fresh);
+  row._av = fresh._av;
+  const badge = row.querySelector('.badge');
+  if (!animate) return;
+  if (badge && !oldBadge) MeshMotion.enter(badge, [{ opacity: 0, transform: 'scale(0.4)' }, { opacity: 1, transform: 'none' }]);
+  if (oldBadge && !badge) {
+    // Gelesen: Die Plakette schrumpft weg, statt zu verschwinden.
+    row.querySelector('.line:last-child')?.append(oldBadge);
+    MeshMotion.leave(oldBadge);
+  }
+}
+
+/** Platzhalter, solange die erste Chatliste vom Handy unterwegs ist. */
+function chatSkeleton() {
+  return h(
+    'div',
+    { class: 'skeleton-list', 'aria-busy': 'true', 'aria-label': t('loading') },
+    Array.from({ length: 8 }, (_, i) => h('div', { class: 'chat-skel' }, h('span', { class: 'sk-avatar' }), h('div', { class: 'sk-lines' }, h('span', { class: `sk-line w${(i % 3) + 1}` }), h('span', { class: 'sk-line short' })))),
+  );
+}
+
 function renderChatList() {
   const list = document.getElementById('chat-list');
   if (!list) return;
   const chats = visibleChats();
   const hits = searchHitsEl();
   if (!chats.length) {
+    if ((S.app.connected || startGrace(S.app)) && !S.chatsLoaded && !S.chats.length) {
+      if (!list.querySelector('.skeleton-list')) list.replaceChildren(chatSkeleton());
+      return;
+    }
     const text = S.chats.length ? t('no_chats_found') : S.app.connected ? t('no_chats_yet') : t('chats_when_connected');
     list.replaceChildren(...[hits ? null : h('div', { class: 'empty-list' }, text), hits].filter(Boolean));
     return;
   }
-  list.replaceChildren(
-    ...chats.map((c) => {
-      const preview = c.typing
-        ? h('span', { class: 'typing' }, c.recording ? t('recording_audio') : t('typing'))
-        : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
-      const av = h('div', { class: 'avatar-wrap' }, avatar(c.avatarId, 49, c.title, c.id, avatarKind(c)), c.online ? h('span', { class: 'online-dot', title: t('online') }) : null);
-      return h(
-        'div',
-        { class: `chat-row${c.id === S.open ? ' active' : ''}${c.unread > 0 ? ' unread' : ''}`, onclick: () => openChat(c.id) },
-        av,
-        h(
-          'div',
-          { class: 'body' },
-          h('div', { class: 'line' }, h('span', { class: 'title' }, c.title), netBadge(c), h('span', { class: 'time' }, chatTime(c.lastTime))),
-          h(
-            'div',
-            { class: 'line' },
-            h('span', { class: 'preview' }, preview),
-            c.groupCall ? h('span', { class: 'call-live', title: t('call_group_running') }, icon('call')) : null,
-            c.muted ? icon('muted', 'muted-icon') : null,
-            c.pinned ? icon('pin', 'muted-icon') : null,
-            c.unread > 0 ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : String(c.unread)) : null,
-          ),
-        ),
-      );
-    }),
-  );
-  if (hits) list.append(hits);
+  // Wo standen die Zeilen bisher? Rückt ein Chat nach oben, gleiten die anderen an ihren neuen Platz (FLIP).
+  const animate = MeshMotion.enabled() && list.isConnected && !list.querySelector('.skeleton-list');
+  const before = new Map();
+  if (animate) for (const el of list.children) if (el._chat) before.set(el, el.getBoundingClientRect().top);
+  const out = [];
+  const keep = new Set();
+  for (const c of chats) {
+    let row = CL.rows.get(c.id);
+    const sig = chatRowSig(c);
+    if (!row) {
+      row = chatRowEl(c);
+      row._chat = c.id;
+      CL.rows.set(c.id, row);
+    } else if (row._sig !== sig) {
+      updateChatRow(row, c, animate && row.parentNode === list);
+    }
+    row._sig = sig;
+    out.push(row);
+    keep.add(row);
+  }
+  if (hits) out.push(hits);
+  for (const [id, row] of CL.rows) if (!keep.has(row) && !S.chats.some((c) => c.id === id)) CL.rows.delete(id);
+  placeChildren(list, out);
+  if (animate && before.size) MeshMotion.flip(out.filter((el) => el._chat), before, list);
+}
+
+/** Kinder von box in genau diese Reihenfolge bringen – Vorhandenes wird nur verschoben, wenn nötig; der Rest geht. */
+function placeChildren(box, list) {
+  let cursor = box.firstChild;
+  for (const el of list) {
+    if (el === cursor) cursor = cursor.nextSibling;
+    else box.insertBefore(el, cursor);
+  }
+  while (cursor) {
+    const next = cursor.nextSibling;
+    cursor.remove();
+    cursor = next;
+  }
+}
+
+/**
+ * Element auf den Stand von fresh bringen, ohne es zu ersetzen: Klassen, Attribute und Inhalt von fresh. Es bleibt
+ * dasselbe Element (Hover, Position, Verweise); vorübergehende Klassen (aufleuchten, Menü offen) bleiben erhalten.
+ */
+function morph(el, fresh) {
+  const keep = ['flash', 'menu-open'].filter((c) => el.classList.contains(c));
+  for (const a of [...el.attributes]) if (!fresh.hasAttribute(a.name)) el.removeAttribute(a.name);
+  for (const a of fresh.attributes) if (el.getAttribute(a.name) !== a.value) el.setAttribute(a.name, a.value);
+  if (keep.length) el.classList.add(...keep);
+  el.replaceChildren(...fresh.childNodes);
 }
 
 /** Plakette „über WhatsApp“ an Netz-Chats (Stufe 10): neutrales Symbol, Name des Netzes laut Bridge. */
@@ -911,13 +1091,25 @@ function renderConversation() {
   const conv = document.getElementById('conversation');
   if (!conv) return;
   const chat = currentChat();
+  // Schmales Fenster (Browser am Handy): entweder Chatliste oder Gespräch (style.css).
+  document.querySelector('.app')?.classList.toggle('chat-open', !!S.open);
   if (!S.open) {
+    delete conv.dataset.chat;
     conv.replaceChildren(welcome());
+    // Ohne Chat keine Leiste rechts (sie blendet aus).
+    renderPanel();
     return;
   }
+  // Derselbe Chat neu aufgebaut (Verbindung, Design …): Der Verlauf bleibt, wo er war. Ein anderer Chat steht an der
+  // gemerkten Stelle (S.restoreScroll) bzw. unten und blendet kurz ein.
+  const same = conv.dataset.chat === S.open;
+  const anchor = same ? scrollAnchor(document.getElementById('messages')) : S.restoreScroll;
+  S.restoreScroll = null;
+  conv.dataset.chat = S.open;
   const head = h(
     'div',
     { class: 'conv-head' },
+    h('button', { class: 'icon-btn conv-back', title: t('back_to_chats'), 'aria-label': t('back_to_chats'), onclick: () => closeChat() }, icon('back')),
     h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => (S.panel === 'info' ? closePanel() : openPanel('info')) }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, convWhoNodes(chat))),
     h('div', { class: 'call-btns', id: 'call-btns' }, callButtons(chat)),
     h('button', { class: 'icon-btn', id: 'conv-search', title: lockTitle('search', t('search_in_chat')), disabled: !S.app.connected || !canUse('search'), onclick: () => openPanel('search') }, icon('search')),
@@ -946,10 +1138,47 @@ function renderConversation() {
     conv.dataset.drop = '1';
     wireDrop(conv);
   }
-  renderMessages(true);
+  // Erst alles drumherum (Eingabefeld, Sendekarte, Leiste rechts), dann der Verlauf – so steht er gleich an der
+  // richtigen Stelle, statt dass ihn das Eingabefeld danach noch verschiebt.
   renderComposer();
   renderSendingCard();
   renderPanel();
+  renderMessages(!anchor, { restore: anchor });
+  if (stickToBottom.box) stickToBottom.unobserve(stickToBottom.box);
+  stickToBottom.box = messages;
+  stickToBottom.observe(messages);
+  if (!same) MeshMotion.enter(messages, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }]);
+}
+
+/** Wird die Liste niedriger (Antwort-Leiste, mehrzeiliges Eingabefeld, Sendekarte …), bleibt das Ende im Bild. */
+const stickToBottom = new ResizeObserver((entries) => {
+  for (const e of entries) if (S.atBottom && e.target.isConnected) e.target.scrollTop = e.target.scrollHeight;
+});
+
+/**
+ * Stelle im Verlauf: unten, oder die oberste sichtbare Nachricht und ihr Abstand zum oberen Rand. Tagestrenner und
+ * „Ältere laden“ zählen nicht – sie wandern, wenn Älteres dazukommt.
+ */
+function scrollAnchor(box) {
+  if (!box || !box.isConnected) return null;
+  if (box.scrollHeight - box.scrollTop - box.clientHeight < 120) return { bottom: true };
+  const top = box.getBoundingClientRect().top;
+  for (const el of box.children) {
+    if (!el._key || !(el.classList.contains('msg') || el.classList.contains('system'))) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom > top) return { key: el._key, offset: r.top - top };
+  }
+  return { bottom: true };
+}
+
+/** Gemerkte Stelle wiederherstellen; fehlt die Zeile inzwischen, ganz unten. */
+function restoreAnchor(box, a) {
+  const el = a?.key ? MR.rows.get(a.key) : null;
+  if (!el || el.parentNode !== box) {
+    box.scrollTop = box.scrollHeight;
+    return;
+  }
+  box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - a.offset;
 }
 
 /** Rechtsklick auf eine Nachricht: dasselbe Menü wie über ⌄. */
@@ -970,7 +1199,13 @@ function updateConversationHead() {
   const head = conv?.querySelector('.conv-head');
   if (!head) return;
   const who = head.querySelector('.who');
-  if (who) setChildren(who, convWhoNodes(currentChat()));
+  // Nur bei Änderung (Name, tippt, Status) – die Chatliste kommt bei jedem Ereignis neu.
+  const chat = currentChat();
+  const sig = JSON.stringify([chat?.title || '', chatSubtitle(chat), !!chat?.typing]);
+  if (who && who._sig !== sig) {
+    who._sig = sig;
+    setChildren(who, convWhoNodes(chat));
+  }
   refreshCallHead();
 }
 
@@ -981,8 +1216,13 @@ function onMessagesScroll(e) {
   if (box.scrollTop < 160) loadMore();
   S.atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const away = box.scrollHeight - box.scrollTop - box.clientHeight > 300;
+  // „Nach unten“ blendet ein bzw. aus (motion.js) – nur bei einem Wechsel, nicht bei jedem Scroll-Ereignis.
   const btn = document.getElementById('to-bottom');
-  if (btn) btn.hidden = !away;
+  if (btn && btn._away !== away) {
+    btn._away = away;
+    if (away) MeshMotion.show(btn);
+    else MeshMotion.hide(btn);
+  }
   dayFloatScrolled(box);
 }
 
@@ -1090,9 +1330,20 @@ function onMessagesClick(e) {
   }
 }
 
+/**
+ * Ans Ende des Verlaufs. smooth: weich wie bei WhatsApp Web – liegt das Ende weit weg, erst ohne Bewegung bis kurz
+ * davor, dann weich (statt sichtbar durch Hunderte Nachrichten zu rauschen). Ohne Bewegung immer sofort.
+ */
 function scrollToBottom(smooth = false) {
   const box = document.getElementById('messages');
-  if (box) box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  if (!box) return;
+  const end = box.scrollHeight - box.clientHeight;
+  if (!smooth || !MeshMotion.enabled() || end - box.scrollTop <= 0) {
+    box.scrollTop = box.scrollHeight;
+    return;
+  }
+  if (end - box.scrollTop > box.clientHeight * 2.5) box.scrollTop = end - box.clientHeight;
+  box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
 }
 
 /**
@@ -1157,9 +1408,7 @@ function quoteThumb(m) {
   const el = h('div', { class: `q-thumb${video ? ' video' : ''}` }, img, video ? icon('play') : null);
   if (video && !m.file?.thumb) return el;
   (video ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
-    .then((url) => {
-      img.src = url;
-    })
+    .then((url) => setImageSource(img, url))
     .catch(() => {});
   return el;
 }
@@ -1194,7 +1443,7 @@ function imageEl(m) {
   const box = h('div', { class: 'image', style: { width: '330px', maxWidth: '100%', aspectRatio: String(ratio) } }, img);
   loadMedia(m.id, { message: m.id })
     .then((url) => {
-      img.src = url;
+      setImageSource(img, url);
       box.onclick = () => openViewer(m.id);
     })
     .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable'))));
@@ -1601,8 +1850,10 @@ function locationEl(m) {
   const key = `${m.id}#map#${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
   loadMedia(key, { message: m.id, map: true, w: 640, h: 300 })
     .then((src) => {
+      const img = h('img', { alt: '' });
+      setImageSource(img, src);
       map.classList.add('has-image');
-      map.replaceChildren(h('img', { src, alt: '' }), h('span', { class: `map-pin${loc.live ? ' live' : ''}` }, icon('place')), h('span', { class: 'map-attr' }, '© OpenStreetMap'));
+      map.replaceChildren(img, h('span', { class: `map-pin${loc.live ? ' live' : ''}` }, icon('place')), h('span', { class: 'map-attr' }, '© OpenStreetMap'));
     })
     .catch(() => {});
   // Netz-Chats (Stufe 12): Name und Anschrift bzw. Beschriftung im Text; ein Live-Standort im Netz zeigt nur den Beginn.
@@ -1641,7 +1892,11 @@ function linkCardEl(m) {
   );
   if (link.hasImage) {
     loadMedia(`${m.id}#link`, { message: m.id, link: true })
-      .then((url) => card.prepend(h('img', { src: url, alt: '' })))
+      .then((url) => {
+        const img = h('img', { alt: '' });
+        setImageSource(img, url);
+        card.prepend(img);
+      })
       .catch(() => {});
   }
   return card;
@@ -1825,7 +2080,7 @@ function albumTile(m, more) {
   if (video && m.file?.ms && !more) tile.append(h('span', { class: 'tile-dur' }, duration(m.file.ms)));
   if (more) tile.append(h('div', { class: 'more' }, `+${more}`));
   const p = video ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
-  p?.then((url) => { img.src = url; }).catch(() => {});
+  p?.then((url) => setImageSource(img, url)).catch(() => {});
   return tile;
 }
 
@@ -1847,21 +2102,108 @@ function albumBubble(list, showSender) {
   return bubble;
 }
 
-function messageEls() {
+/** Eine Nachricht (bzw. ein Album) als Zeile im Verlauf: Profilbild in Gruppen, Blase, Aktionen beim Überfahren. */
+function messageRow(m, album, first, showSender, group, directAvatars) {
+  const row = h('div', {
+    class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}${(album || [m]).some((x) => x.starred) ? ' starred' : ''}`,
+    'data-id': m.id,
+    'data-ids': album ? album.map((x) => x.id).join(' ') : null,
+    'data-time': m.time,
+  });
+  if (group && !m.outgoing) {
+    // Profilbild nur, wenn es einen Einzelchat mit dem Absender gibt (dort kennt das Handy das Bild).
+    row.append(h('div', { class: 'gutter' }, first ? avatar(directAvatars.get(m.senderKey), 28, m.sender, m.senderKey) : null));
+  }
+  const count = plainText(m) ? emojiCount(m.text) : 0;
+  const content = album ? albumBubble(album, showSender) : count ? bigEmojiEl(m, count, showSender) : bubbleEl(m, showSender);
+  const actions = actionsEl(m);
+  if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
+  else row.append(content, actions);
+  return row;
+}
+
+/** Was eine Zeile außer der Nachricht selbst zeigt (Chat, eigenes Profil, Design, Stufe des Handys) – ändert es sich, wird jede neu gezeichnet. */
+function rowContext(chat) {
+  return JSON.stringify([
+    !!chat?.group,
+    !!chat?.broadcast,
+    chat?.network || null,
+    chat?.netLabel || null,
+    !!chat?.anonymous,
+    chat?.avatarId ?? null,
+    S.profile?.avatarId ?? null,
+    S.profile?.name ?? null,
+    S.profile?.key ?? null,
+    darkMode.matches,
+    S.app?.phoneApi ?? null,
+    S.app?.unsupported ?? null,
+    !!S.app?.connected,
+  ]);
+}
+
+/** Nachricht ohne Haken: Ändert sich nur der, wird er an der Blase getauscht. Fehlgeschlagen zählt mit (rotes Ausrufezeichen). */
+const statusless = (x) => ({ ...x, status: x.status === STATUS.FAILED ? 'failed' : null });
+
+/** Was in der Blase von der Uhr abhängt (Umfrage endet, Bitte um den Standort läuft ab) – stellt auch das nächste Neuzeichnen. */
+function volatileSig(m, now) {
+  if (m.kind === KIND.POLL && m.poll) {
+    schedulePollRender(m.poll, now);
+    return [pollEnded(m.poll, now), pollStatus(m.poll, now)];
+  }
+  if (m.kind === KIND.LOCATION_REQUEST && m.locationRequest) {
+    scheduleLocreqRender(m.locationRequest, now);
+    return [locreqState(m.locationRequest, now), locreqUntil(m.locationRequest.until, now), locreqConfirm.has(m.id), canUse('locationRequest')];
+  }
+  return null;
+}
+
+/** Platzhalter-Blasen, solange der Verlauf zum ersten Mal vom Handy kommt (erscheinen erst nach einem Moment, style.css). */
+function messageSkeleton() {
+  return h(
+    'div',
+    { class: 'msg-skeleton', 'aria-busy': 'true', 'aria-label': t('loading') },
+    [
+      ['in', 'w2'],
+      ['in', 'w3'],
+      ['out', 'w1'],
+      ['in', 'w2'],
+      ['out', 'w3'],
+      ['out', 'w2'],
+    ].map(([dir, w]) => h('div', { class: `sk-bubble ${dir} ${w}` })),
+  );
+}
+
+/**
+ * Der Verlauf als Liste von Zeilen: Schlüssel (Nachrichten-ID, Tag …), Stand (sig; base = derselbe ohne Haken) und wie
+ * man sie baut. renderMessages baut nur Neues bzw. Geändertes.
+ */
+function messageItems() {
   const chat = currentChat();
   const group = !!chat?.group;
   const directAvatars = new Map(S.chats.filter((c) => !c.group).map((c) => [c.id, c.avatarId]));
-  const out = [];
-  if (S.hasMore) out.push(h('div', { class: 'load-more' }, S.loadingMore ? t('loading_older') : ''));
+  const ctx = rowContext(chat);
+  const now = Date.now();
+  const items = [];
+  if (S.hasMore) {
+    items.push({
+      key: 'load-more',
+      sig: String(!!S.loadingMore),
+      build: () => h('div', { class: 'load-more', role: 'status', 'aria-label': S.loadingMore ? t('loading_older') : null }, S.loadingMore ? h('span', { class: 'spinner small' }) : null),
+    });
+  }
+  if (!S.msgs.length && S.loading === S.open) items.push({ key: 'skeleton', sig: '', build: messageSkeleton });
   let prev = null;
   const visualAlbum = (m) => m.album && !m.deleted && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)));
   for (let i = 0; i < S.msgs.length; i++) {
     const m = S.msgs[i];
     const newDay = !prev || !sameDay(prev.time, m.time);
     // Trenner als Überschrift: Mit dem Bildschirmleser springt man von Tag zu Tag (statt der schwebenden Pille).
-    if (newDay) out.push(h('div', { class: 'day', role: 'heading', 'aria-level': '3', 'data-time': m.time }, h('span', {}, dayHeader(m.time))));
+    if (newDay) {
+      const label = dayHeader(m.time);
+      items.push({ key: `day:${new Date(m.time).toDateString()}`, sig: `${label}|${m.time}`, build: () => h('div', { class: 'day', role: 'heading', 'aria-level': '3', 'data-time': m.time }, h('span', {}, label)) });
+    }
     if (m.system) {
-      out.push(h('div', { class: 'system', 'data-time': m.time }, h('span', {}, m.text || '')));
+      items.push({ key: m.id, sig: JSON.stringify([m.text || '', m.time]), build: () => h('div', { class: 'system', 'data-time': m.time }, h('span', {}, m.text || '')) });
       prev = m;
       continue;
     }
@@ -1873,48 +2215,125 @@ function messageEls() {
       if (album.length < 2) album = null;
     }
     const first = newDay || !groupable(prev) || !groupable(m) || prev.senderKey !== m.senderKey || prev.outgoing !== m.outgoing;
-    const row = h('div', {
-      class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}${(album || [m]).some((x) => x.starred) ? ' starred' : ''}`,
-      'data-id': m.id,
-      'data-ids': album ? album.map((x) => x.id).join(' ') : null,
-      'data-time': m.time,
-    });
-    if (group && !m.outgoing) {
-      // Profilbild nur, wenn es einen Einzelchat mit dem Absender gibt (dort kennt das Handy das Bild).
-      row.append(h('div', { class: 'gutter' }, first ? avatar(directAvatars.get(m.senderKey), 28, m.sender, m.senderKey) : null));
-    }
-    const count = plainText(m) ? emojiCount(m.text) : 0;
+    const list = album || [m];
+    const last = list[list.length - 1];
     const showSender = group && first && !m.outgoing;
-    const content = album ? albumBubble(album, showSender) : count ? bigEmojiEl(m, count, showSender) : bubbleEl(m, showSender);
-    const actions = actionsEl(m);
-    if (m.outgoing) row.append(...[actions, failedEl(album || [m]), content].filter(Boolean));
-    else row.append(content, actions);
-    out.push(row);
-    prev = album ? album[album.length - 1] : m;
+    const gutter = group && !m.outgoing ? (first ? (directAvatars.get(m.senderKey) ?? null) : false) : 0;
+    // Zitat mit Vorschaubild: hängt an der zitierten Nachricht, sofern geladen.
+    const target = m.reply?.id ? S.msgs.find((x) => x.id === m.reply.id) || null : null;
+    const base = JSON.stringify([ctx, first, gutter, list.map(statusless), target && statusless(target), volatileSig(m, now)]);
+    items.push({ key: m.id, base, sig: `${base}|${last.status}`, msg: last, out: !!m.outgoing, text: m.text || '', time: m.time, build: () => messageRow(m, album, first, showSender, group, directAvatars) });
+    prev = last;
   }
-  return out;
+  return items;
 }
 
-function renderMessages(toBottom = false) {
+/** Nur der Haken hat sich geändert: ihn tauschen – die Blase bleibt (Hover, Textauswahl, laufende Wiedergabe). */
+function patchStatus(row, m) {
+  for (const meta of row.querySelectorAll('.meta, .emoji-meta')) {
+    const old = [...meta.children].find((c) => c.matches('.tick, .tick-hint'));
+    if (!old) continue;
+    const tick = statusTick(m);
+    if (!tick) {
+      old.remove();
+      continue;
+    }
+    old.replaceWith(tick);
+    MeshMotion.enter(tick, [{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.fast);
+  }
+}
+
+/** Gezeichnete Zeilen des offenen Chats je Schlüssel – bleiben auch, wenn das Gespräch selbst neu aufgebaut wird. */
+const MR = { chat: null, rows: new Map() };
+
+/**
+ * Verlauf auf den Stand von S.msgs bringen. Vorhandene Zeilen bleiben stehen; neu gebaut wird nur, was neu ist oder sich
+ * geändert hat (nur ein anderer Haken: nur der Haken). Die Stelle bleibt: unten bleibt unten (toBottom: ans Ende), sonst
+ * hält der Abstand zum Ende (ältere Nachrichten oben dazu) bzw. restore (scrollAnchor). animate: neue Nachrichten unten
+ * gleiten herein – nicht beim ersten Laden, beim Nachladen älterer oder beim Neuzeichnen einer Blase.
+ */
+function renderMessages(toBottom = false, { animate = false, restore = null } = {}) {
   const box = document.getElementById('messages');
   if (!box) return;
-  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-  const fromBottom = box.scrollHeight - box.scrollTop;
+  if (MR.chat !== S.open) {
+    MR.chat = S.open;
+    MR.rows = new Map();
+  }
+  // Leere Liste (gerade aufgebaut): nichts zu messen – das erspart ein Layout des ganzen Gesprächs.
+  const empty = !box.firstChild;
+  const nearBottom = empty || box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  const fromBottom = empty ? 0 : box.scrollHeight - box.scrollTop;
+  // Mitten im Verlauf: Die oberste sichtbare Zeile bleibt, wo sie ist – egal, ob oben Älteres dazukommt, unten Neues
+  // oder eine Blase dazwischen höher wird (vorher hielt nur der Abstand zum Ende, Neues unten schob den Verlauf).
+  const anchor = toBottom || nearBottom || restore ? null : scrollAnchor(box);
+  const hadRows = !!box.querySelector(':scope > .msg');
   // Ein laufendes Video wird dabei nur umgehängt (videoBox) – den Fokus nimmt es mit (Leertaste).
   const focused = document.activeElement;
-  box.replaceChildren(...messageEls());
+  const items = messageItems();
+  // Eigene Nachricht, die gleich nach dem Senden schon dastand: Die echte vom Handy (gleicher Text, etwa gleiche Zeit)
+  // übernimmt ihre Zeile.
+  const keys = new Set(items.map((it) => it.key));
+  const pending = new Map();
+  for (const [key, el] of MR.rows) if (key.startsWith('pending-') && !keys.has(key)) pending.set(el._text, el);
+  const takesOver = (it) => it.out && pending.has(it.text) && Math.abs((it.time || 0) - (pending.get(it.text)._time || 0)) < 5 * 60000;
+  const out = [];
+  const fresh = new Set();
+  let lastKept = -1;
+  for (const it of items) {
+    let el = MR.rows.get(it.key);
+    if (!el && takesOver(it)) {
+      el = pending.get(it.text);
+      pending.delete(it.text);
+      MR.rows.delete(el._key);
+      el._key = it.key;
+      el._sig = null;
+      MR.rows.set(it.key, el);
+    }
+    if (!el) {
+      el = it.build();
+      el._key = it.key;
+      MR.rows.set(it.key, el);
+      fresh.add(el);
+    } else if (el._sig !== it.sig) {
+      if (it.base && el._base === it.base) patchStatus(el, it.msg);
+      else morph(el, it.build());
+    }
+    el._sig = it.sig;
+    el._base = it.base;
+    el._text = it.text;
+    el._time = it.time;
+    if (!fresh.has(el) && el.parentNode === box) lastKept = out.length;
+    out.push(el);
+  }
+  const keep = new Set(out);
+  for (const [key, el] of MR.rows) if (!keep.has(el)) MR.rows.delete(key);
+  placeChildren(box, out);
   if (focused !== document.activeElement && focused?.isConnected && box.contains(focused)) focused.focus({ preventScroll: true });
   sweepVideos();
-  if (toBottom || nearBottom) box.scrollTop = box.scrollHeight;
+  if (restore && !restore.bottom) restoreAnchor(box, restore);
+  else if (toBottom || nearBottom || restore?.bottom) box.scrollTop = box.scrollHeight;
+  else if (anchor?.key && MR.rows.get(anchor.key)?.parentNode === box) restoreAnchor(box, anchor);
   else box.scrollTop = box.scrollHeight - fromBottom;
-  S.atBottom = toBottom || nearBottom;
+  S.atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  // Neu unten angekommen (eigene oder fremde), solange man unten ist: gleitet kurz herein. Ein ganzer Schwung (nach dem
+  // Verbinden) kommt ohne – das wäre nur Unruhe.
+  if (animate && hadRows && S.atBottom) {
+    const tail = out.slice(lastKept + 1).filter((el) => fresh.has(el));
+    if (tail.length <= 6) tail.forEach((el, i) => MeshMotion.enter(el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], MeshMotion.DUR.base, i * 40));
+  }
 }
 
-// Bilder laden nach dem Scrollen: Wer unten war, bleibt unten.
+// Bilder laden nach dem Scrollen: Wer unten war, bleibt unten. Nachgezogen wird höchstens einmal je Frame, nicht bei
+// jedem geladenen Foto (beim Öffnen kommen oft mehrere zugleich – jedes erzwang sonst ein eigenes Layout).
+let stickFrame = 0;
 document.addEventListener(
   'load',
   (e) => {
-    if (e.target.tagName === 'IMG' && S.atBottom && e.target.closest('#messages')) scrollToBottom();
+    if (e.target.tagName !== 'IMG' || !S.atBottom || stickFrame || !e.target.closest('#messages')) return;
+    stickFrame = requestAnimationFrame(() => {
+      stickFrame = 0;
+      if (S.atBottom) scrollToBottom();
+    });
   },
   true,
 );
@@ -1930,8 +2349,33 @@ function mergeLatest(list) {
   S.msgs = [...S.msgs.filter((m) => m.time < from && !ids.has(m.id)), ...list];
 }
 
+/** So viele Chats merkt sich der Wechsel (zuletzt geöffnete); je Chat höchstens so viele Nachrichten. */
+const MSG_CACHE_CHATS = 30;
+const MSG_CACHE_MESSAGES = 200;
+
+/** Stand des offenen Chats merken, bevor er verlassen wird: Nachrichten, Leisten und die Stelle im Verlauf. */
+function rememberChat() {
+  const id = S.open;
+  if (!id) return;
+  S.msgCache.delete(id);
+  let msgs = S.msgs.filter((m) => !m.id.startsWith('pending-'));
+  if (!msgs.length) return;
+  let hasMore = S.hasMore;
+  if (msgs.length > MSG_CACHE_MESSAGES) {
+    msgs = msgs.slice(-MSG_CACHE_MESSAGES);
+    hasMore = true;
+  }
+  S.msgCache.set(id, { msgs, hasMore, pins: S.pins, canPin: S.canPin, scheduled: S.scheduled, scroll: scrollAnchor(document.getElementById('messages')) });
+  while (S.msgCache.size > MSG_CACHE_CHATS) S.msgCache.delete(S.msgCache.keys().next().value);
+}
+
+/**
+ * Chat öffnen. Schon einmal offen gewesen: steht sofort da, an der gemerkten Stelle (wie bei WhatsApp Web), und wird mit
+ * der Antwort des Handys nur noch auf den neuen Stand gebracht. Zum ersten Mal: Platzhalter, bis der Verlauf da ist.
+ */
 async function openChat(id) {
   if (!id) return;
+  const started = performance.now();
   closeFloating();
   // Hier geöffnet: Die Benachrichtigung des Chats ist erledigt (das Handy meldet ihn gleich als gelesen).
   S.notifier.opened(id);
@@ -1941,29 +2385,56 @@ async function openChat(id) {
     if (S.open && input && !S.editing) S.drafts.set(S.open, input.value);
     stopTyping();
     stopRecording(true);
+    rememberChat();
+    const cached = S.msgCache.get(id);
     S.open = id;
-    S.msgs = [];
-    S.hasMore = false;
+    S.msgs = cached?.msgs || [];
+    S.hasMore = cached?.hasMore || false;
+    S.loading = cached ? null : id;
+    S.restoreScroll = cached?.scroll || null;
     S.replyTo = null;
     S.editing = null;
     S.chatSearch = { query: '', hits: [] };
-    S.pins = [];
+    S.pins = cached?.pins || [];
     S.pinIndex = 0;
-    S.canPin = false;
-    S.scheduled = [];
+    S.canPin = cached?.canPin || false;
+    S.scheduled = cached?.scheduled || [];
     renderChatList();
     renderConversation();
     syncNetWatch();
   }
-  if (!S.app.connected) return;
+  if (!S.app.connected) {
+    if (S.loading === id) {
+      S.loading = null;
+      renderMessages(true);
+    }
+    return;
+  }
   try {
     const r = await api.rpc('open', { chat: id, limit: PAGE });
     if (S.open !== id) return;
-    S.msgs = r.messages;
-    S.hasMore = r.messages.length >= PAGE;
+    const shown = S.msgs.length > 0;
+    const first = S.loading === id;
+    // Steht schon ein Verlauf da (gemerkt, erneut geöffnet) und ist die Antwort nur die neueste Seite: einsortieren –
+    // Älteres und die Stelle bleiben. Sonst (erstes Mal, ganzer kurzer Chat) gilt die Antwort.
+    if (shown && r.messages.length >= PAGE) {
+      mergeLatest(r.messages);
+      S.hasMore = true;
+    } else {
+      S.msgs = r.messages;
+      S.hasMore = r.messages.length >= PAGE;
+    }
+    S.loading = null;
     applyChatExtras(r);
-    renderMessages(true);
+    renderMessages(!shown);
+    // Stand schon der Platzhalter da (Antwort brauchte länger), blendet der Verlauf statt seiner ein; sonst trägt das
+    // Einblenden beim Wechsel.
+    if (first && performance.now() - started > 300) MeshMotion.enter(document.getElementById('messages'), [{ opacity: 0 }, { opacity: 1 }], MeshMotion.DUR.base);
   } catch (e) {
+    if (S.loading === id) {
+      S.loading = null;
+      renderMessages(true);
+    }
     toast(errorText(e));
   }
 }
@@ -1974,10 +2445,12 @@ function closeChat() {
   if (input && !S.editing) S.drafts.set(S.open, input.value);
   stopTyping();
   stopRecording(true);
+  rememberChat();
   S.editing = null;
   S.panel = null;
   S.open = null;
   S.msgs = [];
+  S.loading = null;
   if (S.app.connected) api.rpc('close').catch(() => {});
   renderChatList();
   renderConversation();
@@ -2010,6 +2483,8 @@ function syncNetWatch() {
 async function loadMore() {
   if (S.loadingMore || !S.hasMore || !S.open || !S.msgs.length || !S.app.connected) return;
   S.loadingMore = true;
+  // Ladekreis oben (gleiche Höhe wie ohne – nichts verschiebt sich).
+  renderMessages();
   const chat = S.open;
   try {
     const r = await api.rpc('more', { chat, before: S.msgs[0].time, limit: PAGE });
@@ -2037,13 +2512,78 @@ function composer() {
   return h('div', { class: 'composer', id: 'composer' });
 }
 
+/** Antwort- bzw. Bearbeiten-Leiste über dem Eingabefeld (oder null). */
+function composerTop() {
+  if (S.editing) {
+    return h(
+      'div',
+      { class: 'reply-bar edit' },
+      h('div', { class: 'quote' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, previewNodes(S.editing.text, KIND.TEXT))),
+      h('button', { class: 'icon-btn', title: t('cancel_edit'), onclick: () => { S.editing = null; renderComposer(); } }, icon('close')),
+    );
+  }
+  if (S.replyTo) {
+    return h(
+      'div',
+      { class: 'reply-bar' },
+      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo), kind: S.replyTo.kind }, quoteThumb(S.replyTo)),
+      h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
+    );
+  }
+  return null;
+}
+
+const BAR_IN = [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }];
+
+/**
+ * Leiste über dem Feld auf den neuen Stand bringen: Eine neue gleitet herein, eine weggefallene blendet aus (motion.js),
+ * eine unveränderte bleibt stehen. old: die bisherige (falls da), keepOld: sie gilt weiter.
+ */
+function placeComposerTop(box, old, keepOld) {
+  if (keepOld && old) {
+    if (old.parentNode !== box || box.firstChild !== old) box.prepend(old);
+    return;
+  }
+  const bar = composerTop();
+  if (bar) {
+    if (old?.parentNode === box) old.replaceWith(bar);
+    else box.prepend(bar);
+    MeshMotion.enter(bar, BAR_IN);
+  } else if (old) {
+    if (!old.isConnected) box.prepend(old);
+    MeshMotion.leave(old);
+  }
+}
+
 function renderComposer() {
   const box = document.getElementById('composer');
   if (!box) return;
   const connected = S.app.connected;
+  const recording = !!S.recording && S.recording.chat === S.open;
+  // Netz-Chats: Medien und Sprachnachrichten erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge).
+  const mediaFeature = currentChat()?.network ? 'netMedia' : 'media';
+  const voiceFeature = currentChat()?.network ? 'netMedia' : 'voice';
+  // Was die Eingabezeile bestimmt. Bleibt es gleich (neuer Stand vom Handy, Antworten, Abbrechen …), bleibt das Feld
+  // stehen – mit Fokus, Cursor, Rückgängig und angefangener Eingabe (IME); nur die Leiste darüber wechselt.
+  const rowSig = JSON.stringify([S.open, connected, recording, S.editing?.id ?? null, canUse(mediaFeature), lockTitle(mediaFeature, ''), canUse(voiceFeature), lockTitle(voiceFeature, '')]);
+  const topSig = recording ? null : JSON.stringify(S.editing ? ['edit', S.editing.id, S.editing.text] : S.replyTo ? ['reply', S.replyTo.id, S.replyTo.outgoing, S.replyTo.sender, replyText(S.replyTo), S.replyTo.kind] : null);
+  const oldTop = box.querySelector(':scope > .reply-bar:not(.leaving)');
+  if (box._row === rowSig && box.querySelector(recording ? '.compose-row.recording' : '#input')) {
+    // Fokus im Eingabebereich (Senden geklickt, ✕ an der Leiste …): danach weiter im Feld – wie bisher nach dem Neuzeichnen.
+    const active = document.activeElement;
+    const refocus = active && active.id !== 'input' && active !== document.body && box.contains(active);
+    if (box._top !== topSig) placeComposerTop(box, oldTop, false);
+    box._top = topSig;
+    composerChanged();
+    const input = document.getElementById('input');
+    if (refocus && input && connected) input.focus({ preventScroll: true });
+    return;
+  }
+  box._row = rowSig;
   // Vorschläge gehören zum bisherigen Feld; das neue zeigt sie, sobald es den Fokus hat.
   hideEmojiSuggest();
-  if (S.recording && S.recording.chat === S.open) {
+  if (recording) {
+    box._top = null;
     box.replaceChildren(recordingBar());
     return;
   }
@@ -2089,32 +2629,13 @@ function renderComposer() {
     e.stopPropagation();
     toggleEmojiPanel(input);
   };
-  // Netz-Chats: Medien erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge).
-  const mediaFeature = currentChat()?.network ? 'netMedia' : 'media';
   const attachBtn = h('button', { class: 'icon-btn', title: lockTitle(mediaFeature, t('attach')), disabled: !connected || !!S.editing || !canUse(mediaFeature) }, icon('attach'));
   attachBtn.onclick = (e) => {
     e.stopPropagation();
     openAttachMenu(attachBtn);
   };
-  let top = null;
-  if (S.editing) {
-    top = h(
-      'div',
-      { class: 'reply-bar edit' },
-      h('div', { class: 'quote' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, previewNodes(S.editing.text, KIND.TEXT))),
-      h('button', { class: 'icon-btn', title: t('cancel_edit'), onclick: () => { S.editing = null; renderComposer(); } }, icon('close')),
-    );
-  } else if (S.replyTo) {
-    top = h(
-      'div',
-      { class: 'reply-bar' },
-      quoteEl({ sender: S.replyTo.outgoing ? t('you') : S.replyTo.sender, text: replyText(S.replyTo), kind: S.replyTo.kind }, quoteThumb(S.replyTo)),
-      h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
-    );
-  }
   // Rechts wie bei Element X: leer ein schlichtes Mikrofon, mit Text (oder beim Bearbeiten) der runde
   // Senden-Knopf – beide am selben Platz, composerChanged() schaltet um.
-  const voiceFeature = currentChat()?.network ? 'netMedia' : 'voice';
   const voiceTitle = lockTitle(voiceFeature, t('record_voice'));
   const mic = h('button', { class: 'icon-btn mic-btn', id: 'mic-btn', title: voiceTitle, 'aria-label': voiceTitle, disabled: !connected || !canUse(voiceFeature), onclick: () => startRecording() }, icon('mic'));
   const sendTitle = S.editing ? t('save') : t('send');
@@ -2134,7 +2655,9 @@ function renderComposer() {
   const keepFocus = active !== document.body && box.contains(active);
   const caret = active?.id === 'input' && active.value === input.value ? [active.selectionStart, active.selectionEnd] : [input.value.length, input.value.length];
   const row = h('div', { class: 'compose-row' }, formatBar(input), h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);
-  box.replaceChildren(...[top, row].filter(Boolean));
+  box.replaceChildren(row);
+  placeComposerTop(box, oldTop, box._top === topSig);
+  box._top = topSig;
   if (wasReady) {
     action.classList.add('ready');
     void action.offsetWidth;
@@ -2310,7 +2833,7 @@ async function send() {
   // Sofort anzeigen; die echte Nachricht kommt gleich mit dem nächsten Ereignis vom Handy.
   S.msgs = [...S.msgs, { id: `pending-${Date.now()}`, outgoing: true, sender: t('you'), senderKey: '', kind: KIND.TEXT, text, time: Date.now(), status: STATUS.PENDING, reactions: [] }];
   renderComposer();
-  renderMessages(true);
+  renderMessages(true, { animate: true });
   try {
     await api.rpc('send', { chat, text, replyTo });
   } catch (e) {
@@ -2343,6 +2866,7 @@ function onChats(chats) {
   }
   api.badge(r.badge);
   S.chats = chats;
+  S.chatsLoaded = true;
   renderChatList();
   updateConversationHead();
   syncNetWatch();
@@ -2381,7 +2905,8 @@ function onEvent(m) {
     S.notifier.connected(m.since);
   } else if (m.e === 'messages' && m.chat === S.open) {
     mergeLatest(m.messages);
-    renderMessages();
+    S.loading = null;
+    renderMessages(false, { animate: true });
     applyChatExtras(m);
     markRead();
     // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
@@ -2435,8 +2960,11 @@ function onState(st) {
   if (!st.paired) {
     S.profile = null;
     S.chats = [];
+    S.chatsLoaded = false;
     S.open = null;
     S.msgs = [];
+    S.msgCache.clear();
+    CL.rows.clear();
     S.session = null;
     // Abgemeldet: keine Benachrichtigung und kein Zähler bleiben stehen.
     S.notifier.reset();
@@ -2466,7 +2994,8 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    const layers = [...document.querySelectorAll('.viewer, .overlay')];
+    // Was gerade ausblendet (.leaving), zählt nicht mehr – Escape gilt dem, was darunter offen ist.
+    const layers = [...document.querySelectorAll('.viewer:not(.leaving), .overlay:not(.leaving)')];
     if (layers.length) {
       // Von oben nach unten schließen; ein Dialog mit Eingabe (requestClose) fragt stattdessen erst nach,
       // etwa „Umfrage verwerfen?“ – und dessen Rückfrage schließt Escape allein.
@@ -2477,7 +3006,7 @@ document.addEventListener('keydown', (e) => {
         }
         el.remove();
       }
-    } else if (document.querySelector('.popover, .menu, .emoji-panel')) {
+    } else if (document.querySelector('.popover:not(.leaving), .menu:not(.leaving), .emoji-panel:not(.leaving)')) {
       closeFloating();
     } else if (callLayerOpen()) {
       minimizeCall();

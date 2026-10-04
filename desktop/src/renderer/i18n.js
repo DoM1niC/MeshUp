@@ -122,6 +122,13 @@
     // Unterhaltung
     group: 'Group',
     scroll_down: 'Scroll to bottom',
+    back_to_chats: 'Back to chats',
+    loading: 'Loading…',
+    // Animationen (motion.js): Schalter im Menü ⋮
+    motion: 'Animations',
+    motion_hint: 'Smooth transitions when opening, closing and switching chats',
+    motion_system_off: 'Your system has animations turned off (reduce motion)',
+    on: 'On',
     loading_older: 'Loading older messages…',
     edited: 'Edited',
     forwarded: 'Forwarded',
@@ -767,6 +774,13 @@
     // Unterhaltung
     group: 'Gruppe',
     scroll_down: 'Nach unten',
+    back_to_chats: 'Zurück zu den Chats',
+    loading: 'Wird geladen …',
+    // Animationen (motion.js): Schalter im Menü ⋮
+    motion: 'Animationen',
+    motion_hint: 'Weiche Übergänge beim Öffnen, Schließen und Wechseln der Chats',
+    motion_system_off: 'Dein System hat Animationen ausgeschaltet (weniger Bewegung)',
+    on: 'An',
     loading_older: 'Ältere Nachrichten werden geladen …',
     edited: 'Bearbeitet',
     forwarded: 'Weitergeleitet',

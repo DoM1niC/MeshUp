@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, bytes, loadMedia, saveMessageFile, openMessageFile, fetchToPhone, phoneProgress,
-   pauseVideos, downloadBar, speedLabel, VOICE_SPEEDS, MeshMusicInfo */
+   pauseVideos, downloadBar, speedLabel, VOICE_SPEEDS, MeshMusicInfo, setImageSource */
 
 /*
  * Musik und andere Tondateien im Chat wie in der App: Cover (vom Handy aus den Tags oder das mitgeschickte
@@ -58,7 +58,11 @@ function musicEl(m) {
   const coverParams = info.cover ? { message: m.id, cover: true } : f.thumb ? { message: m.id, thumb: true } : null;
   if (coverParams) {
     loadMedia(`${m.id}#${info.cover ? 'cover' : 'thumb'}`, coverParams)
-      .then((url) => cover.replaceChildren(h('img', { src: url, alt: t('music_cover'), draggable: 'false' })))
+      .then((url) => {
+        const img = h('img', { alt: t('music_cover'), draggable: 'false' });
+        setImageSource(img, url);
+        cover.replaceChildren(img);
+      })
       .catch(() => {});
   }
   const title = MI.title(info.title, name);

@@ -123,6 +123,91 @@ button {
   background: var(--hover);
 }
 
+/* ------------------------------------------------------------ Bewegung (motion.js) */
+
+/*
+ * Wie WhatsApp Web: kurz und dezent, nur transform und opacity. Hereinkommendes animiert hier per CSS (nur ohne
+ * .no-motion an <html> – die setzt motion.js bei „weniger Bewegung“ im System oder „Animationen: Aus“ im Menü ⋮),
+ * Weggehendes blendet motion.js (leave, hide) aus, bevor es verschwindet. Dauern wie MeshMotion.DUR.
+ */
+:root {
+  --motion-fast: 120ms;
+  --motion: 180ms;
+  --motion-slow: 240ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.3, 0, 1, 1);
+}
+
+@keyframes mu-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes mu-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes mu-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes mu-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes mu-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Menüs, Reaktionen, Emoji-Auswahl und Formatleiste wachsen aus ihrem Anker (transform-origin setzt placeNear). */
+:root:not(.no-motion) .menu,
+:root:not(.no-motion) .popover,
+:root:not(.no-motion) .emoji-panel,
+:root:not(.no-motion) .format-bar {
+  animation: mu-pop-in var(--motion) var(--ease);
+}
+
+/*
+ * Dialoge (Modals): Abdunkeln blendet weich ein, der Inhalt wächst kurz von 0,96 auf 1 (beim Schließen umgekehrt,
+ * motion.js). Rückfragen, Auswahl, Vollbild, Status, Senden-Vorschau, Ziehen & Ablegen.
+ */
+:root:not(.no-motion) .overlay,
+:root:not(.no-motion) .viewer,
+:root:not(.no-motion) .story-viewer,
+:root:not(.no-motion) .drop-hint {
+  animation: mu-fade-in var(--motion) var(--ease);
+}
+
+:root:not(.no-motion) .overlay > .dialog,
+:root:not(.no-motion) .story-viewer > .sv-frame,
+:root:not(.no-motion) .viewer > .v-body,
+:root:not(.no-motion) .send-dialog {
+  animation: mu-dialog-in var(--motion) var(--ease);
+}
+
+/* Leiste rechts (Info, Suche, Medien …) gleitet von rechts herein. */
+:root:not(.no-motion) .panel {
+  animation: mu-panel-in var(--motion-slow) var(--ease);
+}
+
+/* Geht gerade (motion.js leave): nimmt keine Klicks mehr an. */
+.leaving {
+  pointer-events: none;
+}
+
 /* ------------------------------------------------------------ Kopplung */
 
 .pair {
@@ -813,22 +898,33 @@ button {
   display: flex;
   flex-direction: column;
   position: relative;
-}
-
-.messages {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px 6% 8px;
+  /* Hintergrund hier statt an der Liste: Beim Chatwechsel blendet nur der Verlauf ein, das Muster bleibt stehen. */
   background-color: var(--wallpaper);
   background-image: radial-gradient(var(--doodle) 1.4px, transparent 1.5px);
   background-size: 22px 22px;
 }
 
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  /* Nie seitlich scrollen – ragt doch einmal etwas heraus, keine Bildlaufleiste unter dem Verlauf. */
+  overflow-x: hidden;
+  padding: 12px 6% 8px;
+}
+
+/* Oben im Verlauf, solange es Älteres gibt: feste Höhe, beim Nachladen ein kleiner Ladekreis – nichts verschiebt sich. */
 .load-more {
-  text-align: center;
+  height: 36px;
+  display: grid;
+  place-items: center;
   color: var(--text-2);
-  font-size: 13px;
-  padding: 6px;
+}
+
+.spinner.small {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+  margin: 0;
 }
 
 .day {
@@ -852,11 +948,13 @@ button {
   pointer-events: none;
   z-index: 2;
   opacity: 0;
-  transition: opacity 0.4s;
+  transform: translateY(-4px);
+  transition: opacity 0.4s, transform 0.4s var(--ease);
 }
 
 .day-float.show {
   opacity: 1;
+  transform: none;
   transition-duration: 0.15s;
 }
 
@@ -2117,7 +2215,8 @@ button {
   position: fixed;
   left: 50%;
   bottom: 28px;
-  transform: translateX(-50%);
+  /* Mitte über translate – transform bleibt frei fürs Ein- und Ausblenden (motion.js). */
+  translate: -50% 0;
   background: #323739;
   color: #fff;
   padding: 11px 20px;
@@ -2890,7 +2989,8 @@ body:has(.compose-row.recording) .toast {
 .wave-bars i {
   flex: 1 1 0;
   max-width: 3px;
-  min-width: 2px;
+  /* Im schmalen Gespräch (Leiste rechts offen) dürfen die Striche dünner werden, statt aus der Blase zu ragen. */
+  min-width: 1px;
   min-height: 3px;
   border-radius: 99px;
   background: var(--wave-rest);
@@ -7239,3 +7339,390 @@ body.has-call-bar #root {
 .net-status-toggle label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .net-status-hint { font-size: 12px; color: var(--text-2); line-height: 1.35; }
 .sv-who .net-badge { margin-left: 6px; }
+
+/* ------------------------------------------------------------ Feinschliff: Bilder, Platzhalter, Zustände, Fokus */
+
+/* Bilder blenden nach dem Laden kurz ein (app.js setImageSource) – schon bekannte stehen sofort da. */
+.fade-img {
+  opacity: 0;
+  transition: opacity var(--motion-slow) var(--ease);
+}
+
+.fade-img.loaded {
+  opacity: 1;
+}
+
+/* Profilbild zum ersten Mal geladen: blendet über den Initialen ein. */
+.avatar img.over {
+  position: absolute;
+  inset: 0;
+}
+
+/*
+ * Platzhalter, solange die erste Chatliste bzw. ein Verlauf zum ersten Mal vom Handy kommt. Sie erscheinen erst nach
+ * einem Moment – kommt die Antwort schnell, sieht man sie nie (kein Aufblitzen).
+ */
+@keyframes mu-delay-show {
+  from {
+    visibility: hidden;
+  }
+}
+
+@keyframes mu-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+:root {
+  --skeleton: color-mix(in srgb, var(--text) 8%, transparent);
+  --shimmer: rgba(255, 255, 255, 0.55);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --shimmer: rgba(255, 255, 255, 0.05);
+  }
+}
+
+.skeleton-list,
+.msg-skeleton {
+  animation: mu-delay-show 0s 300ms both;
+}
+
+:root:not(.no-motion) .skeleton-list,
+:root:not(.no-motion) .msg-skeleton {
+  animation: mu-fade-in var(--motion-slow) var(--ease) 300ms both;
+}
+
+.chat-skel {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 72px;
+  padding: 0 12px 0 14px;
+  margin: 0 6px;
+}
+
+.sk-avatar,
+.sk-line,
+.sk-bubble {
+  position: relative;
+  overflow: hidden;
+  background: var(--skeleton);
+}
+
+.sk-avatar {
+  width: 49px;
+  height: 49px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.sk-lines {
+  flex: 1;
+  display: grid;
+  gap: 10px;
+}
+
+.sk-line {
+  height: 11px;
+  border-radius: 6px;
+  width: 60%;
+}
+
+.sk-line.w2 {
+  width: 74%;
+}
+
+.sk-line.w3 {
+  width: 46%;
+}
+
+.sk-line.short {
+  width: 86%;
+  height: 9px;
+  opacity: 0.7;
+}
+
+/* Verlauf: ein paar Blasen unten, eigene rechts. */
+.msg-skeleton {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-bottom: 6px;
+}
+
+.sk-bubble {
+  height: 36px;
+  width: 200px;
+  max-width: 65%;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 7%, var(--bubble-in));
+  box-shadow: var(--shadow);
+}
+
+.sk-bubble.out {
+  align-self: flex-end;
+  background: color-mix(in srgb, var(--text) 6%, var(--bubble-out));
+}
+
+.sk-bubble.w2 {
+  width: 280px;
+  height: 52px;
+}
+
+.sk-bubble.w3 {
+  width: 140px;
+}
+
+:root:not(.no-motion) .sk-avatar::after,
+:root:not(.no-motion) .sk-line::after,
+:root:not(.no-motion) .sk-bubble::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--shimmer), transparent);
+  transform: translateX(-100%);
+  animation: mu-shimmer 1.4s var(--ease) infinite;
+}
+
+/* Ladekreis in der Leiste rechts (Info lädt): erst nach einem Moment, sonst blitzt er nur auf. */
+.spinner.center {
+  animation:
+    spin 0.9s linear infinite,
+    mu-delay-show 0s 250ms both;
+}
+
+/* Weiche Zustände beim Überfahren und Drücken (nur Farben – kein Layout). */
+.icon-btn,
+.chat-row,
+.menu button,
+.filters button,
+.link-btn,
+.hit,
+.member-row,
+.pick-row,
+.actions button,
+.popover button,
+.dialog .buttons button,
+.starred-row,
+.pill,
+.to-bottom,
+.fmt-btn,
+.failed-mark,
+.ep-cell {
+  transition:
+    background-color var(--motion-fast) linear,
+    color var(--motion-fast) linear;
+}
+
+.icon-btn:active:not(:disabled),
+.chat-row:active,
+.menu button:active:not(:disabled),
+.hit:active,
+.pick-row:active {
+  background: var(--selected);
+}
+
+.filters button:not(.on):hover {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.to-bottom:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+/* Sichtbarer Tastaturfokus (nur bei Tastatur, nicht beim Klicken). */
+:where(button, a[href], [role="button"], [tabindex]:not([tabindex="-1"]), select, input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Dialoge, Vollbild und Status bekommen beim Öffnen den Fokus auf die Fläche (motion.js) – ohne Rahmen ums Ganze. */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* Ganze Zeilen und Menüeinträge: Rahmen innen, sonst schnitte ihn der Rand ab. */
+.chat-row:focus-visible,
+.menu button:focus-visible,
+.hit:focus-visible,
+.member-row:focus-visible,
+.starred-row:focus-visible,
+.info-action:focus-visible {
+  outline-offset: -2px;
+}
+
+.search:focus-within {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* Schalter „Animationen“ im Menü ⋮ (motion.js): rechts der Stand. */
+.menu button.motion-menu {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.motion-state {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* Lange Namen und Titel: eine Zeile mit „…“ statt umzubrechen oder herauszuragen. */
+.panel-head h3,
+.side-head h2,
+.sd-title,
+.hit-line b,
+.pick-title,
+.member-body > div:first-child {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.panel-head h3 {
+  flex: 1;
+}
+
+.toast {
+  max-width: min(80vw, 560px);
+  text-align: center;
+}
+
+/* Bildlaufleisten dezent: schmaler Daumen, dunkler beim Überfahren. */
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(134, 150, 160, 0.6);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(134, 150, 160, 0.45) transparent;
+  }
+}
+
+/* Zurück zur Chatliste: nur im schmalen Fenster (unten). */
+.conv-back {
+  display: none;
+}
+
+/* ------------------------------------------------------------ Schmales Fenster (MeshUp im Browser am Handy) */
+
+/*
+ * Unter 720 px Breite passt nur eine Spalte: ohne offenen Chat die Chatliste, sonst das Gespräch (mit Zurück-Pfeil im
+ * Kopf); die Leiste rechts liegt dann über dem Gespräch. Am Computer ist das Fenster mindestens 820 px breit.
+ */
+@media (max-width: 720px) {
+  .app,
+  .app.with-panel {
+    grid-template-columns: 100%;
+  }
+
+  .app > .sidebar,
+  .app > .conversation,
+  .app > .panel {
+    grid-area: 1 / 1;
+  }
+
+  .app > .sidebar {
+    border-right: 0;
+  }
+
+  .app.chat-open > .sidebar,
+  .app:not(.chat-open) > .conversation {
+    display: none;
+  }
+
+  .app > .panel {
+    position: relative;
+    z-index: 3;
+    border-left: 0;
+  }
+
+  :root:not(.no-motion) .app.chat-open > .conversation {
+    animation: mu-panel-in var(--motion-slow) var(--ease);
+  }
+
+  :root:not(.no-motion) .app:not(.chat-open) > .sidebar {
+    animation: mu-fade-in var(--motion) var(--ease);
+  }
+
+  .conv-back {
+    display: grid;
+    margin-right: -6px;
+  }
+
+  .conv-head {
+    gap: 8px;
+    padding: 0 8px 0 4px;
+    border-left: 0;
+  }
+
+  .composer {
+    border-left: 0;
+    padding: 6px 8px;
+  }
+
+  .messages {
+    padding: 8px 10px 6px;
+  }
+
+  .bubble,
+  .emoji-col,
+  .bubble.album {
+    max-width: 85%;
+  }
+
+  .bubble.wide {
+    width: min(400px, 85%);
+  }
+
+  .voice,
+  .music,
+  .attachment,
+  .location,
+  .call {
+    min-width: 0;
+  }
+
+  .pair {
+    padding: 12px;
+    align-items: start;
+  }
+
+  .pair-card {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 28px 22px;
+    border-radius: 18px;
+  }
+
+  .pair h1 {
+    font-size: 24px;
+  }
+
+  .qr-box {
+    order: -1;
+  }
+
+  .emoji-panel {
+    width: calc(100vw - 24px);
+  }
+
+  .welcome {
+    padding: 24px;
+  }
+}

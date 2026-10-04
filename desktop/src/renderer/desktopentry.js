@@ -62,9 +62,10 @@
       icon('check'),
     );
     menu.insertBefore(item, menu.querySelector('button.danger'));
-    // app.js hat das Menü schon platziert; mit der neuen Zeile darf es nicht aus dem Fenster ragen.
-    const r = menu.getBoundingClientRect();
-    if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`;
+    // app.js hat das Menü schon platziert; mit der neuen Zeile darf es nicht aus dem Fenster ragen (Höhe ohne laufende
+    // Einblend-Animation).
+    const top = parseFloat(menu.style.top) || 0;
+    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - 8 - menu.offsetHeight)}px`;
   }
 
   new MutationObserver((records) => {

@@ -207,7 +207,7 @@ async function main() {
 
     // Anhang-Menü: Umfrage ab Stufe 12, Formular ohne „Endet“.
     await page.eval("openAttachMenu(document.getElementById('compose-action') || document.body)");
-    const pollItem = () => page.eval("[...document.querySelectorAll('.attach-menu button')].find((b) => b.textContent.includes('Umfrage'))?.disabled");
+    const pollItem = () => page.eval("[...document.querySelectorAll('.attach-menu:not(.leaving) button')].find((b) => b.textContent.includes('Umfrage'))?.disabled");
     check('„Umfrage“ im Anhang-Menü des Netz-Chats (Stufe 12)', (await pollItem()) === false, String(await pollItem()));
     await page.eval('closeFloating()');
     await page.eval('pollDialog()');

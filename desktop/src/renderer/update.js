@@ -107,17 +107,21 @@
   }
 
   let toastTimer = null;
-  /** Hinweis unten in der Mitte – dasselbe Element wie in app.js. */
+  /** Hinweis unten in der Mitte – dasselbe Element wie in app.js, blendet wie dort ein und aus (motion.js). */
   function toast(text, ms = 3500) {
     const box = document.getElementById('toast');
     if (!box) return;
     clearTimeout(toastTimer);
-    box.hidden = !text;
-    if (!text) return;
+    const motion = window.MeshMotion;
+    const hide = () => (motion ? motion.hide(box) : (box.hidden = true));
+    if (!text) {
+      hide();
+      return;
+    }
     box.textContent = text;
-    toastTimer = setTimeout(() => {
-      box.hidden = true;
-    }, ms);
+    if (motion) motion.show(box);
+    else box.hidden = false;
+    toastTimer = setTimeout(hide, ms);
   }
 
   let st = null; // letzter Zustand aus dem Hauptprozess
@@ -218,10 +222,12 @@
       );
       menu.insertBefore(item, menu.querySelector('button.danger'));
     }
-    // app.js hat das Menü schon platziert; mit den neuen Zeilen darf es nicht aus dem Fenster ragen.
-    const r = menu.getBoundingClientRect();
-    if (r.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`;
-    if (r.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - 8 - r.width)}px`;
+    // app.js hat das Menü schon platziert; mit den neuen Zeilen darf es nicht aus dem Fenster ragen. Gemessen ohne die
+    // laufende Einblend-Animation (offsetWidth/offsetHeight statt des skalierten Rechtecks).
+    const top = parseFloat(menu.style.top) || 0;
+    const left = parseFloat(menu.style.left) || 0;
+    if (top + menu.offsetHeight > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - 8 - menu.offsetHeight)}px`;
+    if (left + menu.offsetWidth > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - 8 - menu.offsetWidth)}px`;
   }
 
   function apply(next) {

@@ -242,6 +242,9 @@ async function main() {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
     await page.emulate(false);
     await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
+    // Geprüft werden Abläufe, nicht Bewegung: Animationen aus (wie „Animationen: Aus“ im Menü), damit Geschlossenes sofort
+    // aus dem DOM ist. Die Übergänge selbst prüft motion-e2e.js.
+    await page.eval('MeshMotion.setEnabled(false)');
     await page.eval("openChat('aa11')");
     await waitFor('Chat offen', () => page.eval("!!document.querySelector('.msg[data-id=\"a3\"]') && !!document.getElementById('compose-action')"));
     await sleep(300);

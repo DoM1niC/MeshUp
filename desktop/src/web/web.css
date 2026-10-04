@@ -10,6 +10,19 @@
   padding: 24px;
 }
 
+/* Ein- und Ausblenden wie die Dialoge der Oberfläche (style.css, motion.js); ohne Bewegung (.no-motion) sofort. */
+:root:not(.no-motion) .web-cover {
+  animation: mu-fade-in var(--motion) var(--ease);
+}
+
+:root:not(.no-motion) .web-cover-card {
+  animation: mu-dialog-in var(--motion) var(--ease);
+}
+
+:root:not(.no-motion) .web-notify {
+  animation: mu-up-in var(--motion-slow) var(--ease);
+}
+
 .web-cover-card {
   max-width: 440px;
   text-align: center;

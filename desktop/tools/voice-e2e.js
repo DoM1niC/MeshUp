@@ -530,8 +530,8 @@ async function main() {
 
     // ---------------------------------------------------------------- Nicht gesendet
     const marks = () => page.eval(`[...document.querySelectorAll('.msg .failed-mark')].map((b) => b.closest('.msg').dataset.id)`);
-    const menuItems = () => page.eval(`[...document.querySelectorAll('.failed-menu button')].map((b) => b.textContent)`);
-    const menuClick = (label) => page.eval(`[...document.querySelectorAll('.failed-menu button, .overlay .dialog button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
+    const menuItems = () => page.eval(`[...document.querySelectorAll('.failed-menu:not(.leaving) button')].map((b) => b.textContent)`);
+    const menuClick = (label) => page.eval(`[...document.querySelectorAll('.failed-menu:not(.leaving) button, .overlay:not(.leaving) .dialog button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
     check('Nicht gesendet: rotes Ausrufezeichen neben der Blase, sonst keins', JSON.stringify(await marks()) === '["v-fail","t-fail"]', JSON.stringify(await marks()));
     await page.shot(shots, 'nicht-gesendet');
     await page.shot(shots, 'nicht-gesendet', true);
@@ -602,10 +602,10 @@ async function contextMenu(page, id) {
     const r = bubble.getBoundingClientRect();
     bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + 10 }));
   })()`);
-  return page.eval(`[...document.querySelectorAll('.menu.with-icons button')].map((b) => b.textContent)`);
+  return page.eval(`[...document.querySelectorAll('.menu.with-icons:not(.leaving) button')].map((b) => b.textContent)`);
 }
 
-const clickMenu = (page, label) => page.eval(`[...document.querySelectorAll('.menu.with-icons button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
+const clickMenu = (page, label) => page.eval(`[...document.querySelectorAll('.menu.with-icons:not(.leaving) button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
 
 const pad = (n) => String(n).padStart(2, '0');
 /** Name wie ChatRepository.saveMedia in der App (Ortszeit der Nachricht). */

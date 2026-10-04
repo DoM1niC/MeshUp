@@ -67,10 +67,13 @@ function openMessageMenu(m, anchor, point) {
   const menu = h('div', { class: 'menu with-icons' }, items);
   document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`)?.classList.add('menu-open');
   if (point) {
+    // An der Maus; gemessen ohne die laufende Einblend-Animation, es wächst aus der Ecke an der Maus.
     document.body.append(menu);
-    const r = menu.getBoundingClientRect();
-    menu.style.left = `${Math.min(point.x, window.innerWidth - r.width - 8)}px`;
-    menu.style.top = `${Math.min(point.y, window.innerHeight - r.height - 8)}px`;
+    const left = Math.min(point.x, window.innerWidth - menu.offsetWidth - 8);
+    const top = Math.min(point.y, window.innerHeight - menu.offsetHeight - 8);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.style.transformOrigin = `${Math.round(point.x - left)}px ${Math.round(point.y - top)}px`;
   } else {
     placeNear(menu, anchor, false);
   }
@@ -476,6 +479,8 @@ function pollEl(m) {
   schedulePollRender(p, now);
   const most = ended ? Math.max(0, ...p.options.map((o) => o.count)) : 0;
   const vote = (index) => {
+    // Die Blase kann von einer früheren, gleich gebliebenen Liste stammen: am aktuellen Stand abstimmen.
+    const p = (S.msgs.find((x) => x.id === m.id) || m).poll;
     if (pollEnded(p)) return;
     const mine = new Set(p.options.map((o, i) => (o.mine ? i : -1)).filter((i) => i >= 0));
     const had = mine.size > 0;

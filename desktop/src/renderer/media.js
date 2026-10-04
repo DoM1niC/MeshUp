@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
-   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo */
+   videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -261,21 +261,26 @@ function setSending(chat, value) {
   if (chat === S.open) renderSendingCard();
 }
 
+/**
+ * Die Karte blendet ein und am Ende wieder aus (motion.js). Solange sie steht, werden nur Text und Balken nachgezogen –
+ * so gleitet der Balken (vorher wurde er bei jedem Schritt neu gebaut und sprang).
+ */
 function renderSendingCard() {
   const box = document.getElementById('sending-card');
   if (!box) return;
   const s = S.open && S.sending.get(S.open);
   if (!s) {
-    box.replaceChildren();
-    box.hidden = true;
+    MeshMotion.hide(box, () => box.replaceChildren());
     return;
   }
-  box.hidden = false;
   const pct = Math.round((s.progress || 0) * 100);
-  box.replaceChildren(
-    h('div', { class: 'sc-text' }, h('span', {}, s.label || t('sending')), h('span', { class: 'sc-pct' }, `${pct} %`)),
-    h('div', { class: 'wavy' }, h('i', { style: { width: `${pct}%` } })),
-  );
+  if (box.hidden || !box.querySelector('.sc-label')) {
+    box.replaceChildren(h('div', { class: 'sc-text' }, h('span', { class: 'sc-label' }), h('span', { class: 'sc-pct' })), h('div', { class: 'wavy' }, h('i')));
+  }
+  box.querySelector('.sc-label').textContent = s.label || t('sending');
+  box.querySelector('.sc-pct').textContent = `${pct} %`;
+  box.querySelector('.wavy i').style.width = `${pct}%`;
+  MeshMotion.show(box);
 }
 
 function onTransfer(ev) {
@@ -449,7 +454,7 @@ function openViewer(messageId) {
     if (m.kind === KIND.IMAGE) {
       const img = h('img', { alt: '' });
       body.replaceChildren(img);
-      loadMedia(m.id, { message: m.id }).then((url) => { if (current === m) img.src = url; }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+      loadMedia(m.id, { message: m.id }).then((url) => { if (current === m) setImageSource(img, url); }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
     } else {
       body.replaceChildren(viewerVideo(m));
     }

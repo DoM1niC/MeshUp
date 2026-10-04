@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar,
+/* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest */
 
@@ -120,16 +120,26 @@ function closePanel() {
   renderPanel();
 }
 
-/** Info bzw. Suche neben dem Gespräch (wie WhatsApp am Computer). */
+/**
+ * Info bzw. Suche neben dem Gespräch (wie WhatsApp am Computer). Die Leiste gleitet von rechts herein und beim Schließen
+ * wieder hinaus (motion.js); ihre Spalte bleibt so lange stehen.
+ */
 async function renderPanel() {
   const app = document.querySelector('.app');
   let panel = document.getElementById('panel');
   if (!S.panel || !S.open) {
-    panel?.remove();
-    app?.classList.remove('with-panel');
+    if (panel) {
+      MeshMotion.leave(panel, () => {
+        if (!document.getElementById('panel')) app?.classList.remove('with-panel');
+      });
+    } else if (!app?.querySelector('.panel.leaving')) {
+      app?.classList.remove('with-panel');
+    }
     return;
   }
   if (!panel) {
+    // Eine noch ausblendende Leiste macht sofort Platz.
+    app?.querySelectorAll('.panel.leaving').forEach((el) => el.remove());
     panel = h('aside', { class: 'panel', id: 'panel' });
     app?.append(panel);
   }

@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshEmoji, MeshI18n, h, t, closeFloating, placeNear, api, toast, errorText */
+/* global MeshEmoji, MeshI18n, MeshMotion, h, t, closeFloating, placeNear, api, toast, errorText */
 
 /*
  * Emoji-Auswahl und „:“-Vorschläge am Computer und im Browser – wie bei Element bzw. Discord. Suche, Ranking und
@@ -407,6 +407,8 @@ function openEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null,
 
   renderBody();
   showPreview(null);
+  // Schließen blendet aus (motion.js) – auch über dem Eingabefeld, wo die Auswahl nicht direkt in <body> hängt.
+  MeshMotion.animateRemoval(panel);
   if (mount) mount.append(panel);
   else placeNear(panel, anchorRect || anchor, true);
   fillTop();
@@ -417,7 +419,8 @@ function openEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null,
 
 /** Smiley-Knopf im Eingabefeld: Auswahl auf bzw. zu; Gewähltes kommt an den Cursor, das Panel bleibt offen. */
 function toggleEmojiPanel(input) {
-  const existing = document.querySelector('.emoji-panel');
+  // Eine Auswahl, die gerade ausblendet, zählt nicht mehr als offen – der Klick öffnet dann eine neue.
+  const existing = document.querySelector('.emoji-panel:not(.leaving)');
   closeFloating();
   if (existing) return;
   const conversation = document.getElementById('conversation');

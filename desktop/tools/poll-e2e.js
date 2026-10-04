@@ -174,6 +174,9 @@ async function main() {
     // Niedriges Fenster: So lassen sich die Abstimmungsdetails scrollen.
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 520, deviceScaleFactor: 1, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
+    // Geprüft werden Abläufe, nicht Bewegung: Animationen aus (wie „Animationen: Aus“ im Menü), damit Geschlossenes sofort
+    // aus dem DOM ist. Die Übergänge selbst prüft motion-e2e.js.
+    await page.eval('MeshMotion.setEnabled(false)');
     await page.eval("openChat('g1')");
     await waitFor('Umfrage im Chat', () => page.eval("!!document.querySelector('.msg[data-id=\"p1\"] .poll')"));
 

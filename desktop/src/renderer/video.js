@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic */
+/* global api, S, h, icon, t, errorText, bytes, duration, loadMedia, openViewer, openMessageFile, phoneProgress, MeshVideoState, pauseMusic, setImageSource */
 
 /*
  * Videos im Chat wie bei Telegram am Computer: Vorschaubild mit Play-Knopf, Dauer und Größe; ein Klick
@@ -125,7 +125,7 @@ function idleBox(m) {
     e.stopPropagation();
     startPlayer(createPlayer(m, box, 'bubble'));
   };
-  if (f.thumb) loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }).then((url) => { img.src = url; }).catch(() => {});
+  if (f.thumb) loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }).then((url) => setImageSource(img, url)).catch(() => {});
   observeBox(box);
   return box;
 }

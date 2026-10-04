@@ -299,7 +299,7 @@ async function main() {
     await waitFor('Chatliste', () => page.eval(`S.chats.length > 0 && !!document.querySelector('.chat-row')`), 20000, 200);
     await page.eval(`openChat('aa11')`);
     await waitFor('Videos im Chat', () => page.eval(`document.querySelectorAll('#messages .image.video[data-vid]').length >= 8`), 10000);
-    await run(page, { shots, files, chunkLog, pushMessages, dataDir });
+    await run(page, { shots, files, chunkLog, pushMessages, dataDir, messages });
     check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 4).join(' | '));
   } catch (e) {
     // Für die Fehlersuche: was die Oberfläche meldete und wo sie stand.
@@ -373,7 +373,7 @@ const playing = (page, id, where) => waitFor(`${id} spielt`, async () => {
   return s && s.paused === false && s.time > 0.3 ? s : null;
 }, 20000, 100);
 
-async function run(page, { shots, files, chunkLog, pushMessages, dataDir }) {
+async function run(page, { shots, files, chunkLog, pushMessages, dataDir, messages }) {
   // Hell, egal wie das System steht (dunkel kommt am Ende).
   await page.theme(false);
   // ---------------------------------------------------------------- Vorschaubilder
@@ -450,13 +450,16 @@ async function run(page, { shots, files, chunkLog, pushMessages, dataDir }) {
   check('Weitergeleitetes Video spielt in der Blase', !!(await page.eval(`!!document.querySelector('#messages .msg[data-id="v3"] .forwarded') && !document.querySelector('#messages [data-vid="v3"] video').paused`)));
   await page.eval(`document.querySelector('#messages [data-vid="v3"] video').__tag = 'v3'`);
   const t0 = (await videoState(page, 'v3')).time;
-  // Neue Liste vom Handy (z. B. eine Reaktion): alle Blasen werden neu gebaut.
+  // Neue Liste vom Handy mit einer Reaktion am laufenden Video: Nur diese Blase wird neu gezeichnet (der Spieler wird dabei
+  // umgehängt), unveränderte Blasen bleiben dieselben Elemente.
   await page.eval(`document.querySelector('#messages .msg[data-id="t1"]').__old = true`);
+  messages.find((m) => m.id === 'v3').reactions = [{ emoji: '👍', count: 1, mine: false }];
   pushMessages();
-  await waitFor('neu gezeichnet', () => page.eval(`!document.querySelector('#messages .msg[data-id="t1"]').__old`), 3000);
+  await waitFor('neu gezeichnet', () => page.eval(`!!document.querySelector('#messages .msg[data-id="v3"] .reactions')`), 3000);
   await sleep(400);
   const kept = await videoState(page, 'v3');
-  check('Läuft beim Neuzeichnen der Liste einfach weiter (dasselbe Element)', kept.tag === 'v3' && kept.paused === false && kept.time > t0, `${t0.toFixed(2)} → ${kept.time.toFixed(2)} s`);
+  check('Läuft beim Neuzeichnen seiner Blase einfach weiter (dasselbe Element)', kept.tag === 'v3' && kept.paused === false && kept.time > t0, `${t0.toFixed(2)} → ${kept.time.toFixed(2)} s`);
+  check('… unveränderte Blasen bleiben stehen (nicht neu gebaut)', await page.eval(`document.querySelector('#messages .msg[data-id="t1"]').__old === true`));
   await page.eval(`document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight`);
   await sleep(600);
   check('Aus dem Bild gescrollt: hält an', (await videoState(page, 'v3')).paused === true);

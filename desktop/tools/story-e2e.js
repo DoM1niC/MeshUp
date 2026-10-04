@@ -215,6 +215,9 @@ async function main() {
     await page.send('Runtime.enable');
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
+    // Geprüft werden Abläufe, nicht Bewegung: Animationen aus (wie „Animationen: Aus“ im Menü), damit Geschlossenes sofort
+    // aus dem DOM ist. Die Übergänge selbst prüft motion-e2e.js.
+    await page.eval('MeshMotion.setEnabled(false)');
     await page.eval("openChat('aa11')");
     await waitFor('Antworten im Chat', () => page.eval("document.querySelectorAll('.msg .quote').length === 4"));
 

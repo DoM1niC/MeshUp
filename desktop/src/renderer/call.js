@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, avatar, closeFloating, currentChat, overlayRoot, MeshCallAudio, MeshCallTones, MeshVideoCall,
-   pauseVideos, canUse, lockTitle */
+   pauseVideos, canUse, lockTitle, MeshMotion */
 
 /*
  * Anrufe am Computer. Der Anruf läuft im CallManager des Handys (Signalisierung, Verbindung,
@@ -741,8 +741,11 @@ function callView() {
 
 function renderCall() {
   const view = callView();
-  const shown = !!document.getElementById('call-layer');
-  document.getElementById('call-layer')?.remove();
+  const old = document.getElementById('call-layer');
+  const shown = !!old;
+  // Neu gezeichnet ersetzt die alte Ansicht sofort; verkleinert bzw. beendet blendet sie aus (motion.js).
+  if (view === 'full') old?.remove();
+  else if (old) MeshMotion.leave(old);
   document.getElementById('call-bar')?.remove();
   document.body.classList.toggle('has-call-bar', view === 'bar');
   if (view === 'full') {
