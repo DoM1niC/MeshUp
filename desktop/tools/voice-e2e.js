@@ -85,6 +85,8 @@ class Page {
     });
     const page = new Page(ws);
     await page.send('Runtime.enable');
+    // Die Farbprüfungen erwarten das helle Schema – unabhängig davon, ob das System gerade dunkel ist.
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
     return page;
   }
 
