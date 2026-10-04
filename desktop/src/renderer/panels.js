@@ -184,11 +184,24 @@ function networkInfoEl(info) {
     h(
       'div',
       { class: 'info-hero' },
-      avatar(null, 200, info.title, c?.id, !!info.group),
+      avatar(info.avatarId ?? null, 200, info.title, c?.id, !!info.group),
       h('h2', {}, info.title),
       h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: label }))),
-      info.identifiers?.length ? h('div', { class: 'info-sub' }, info.identifiers.join(' · ')) : null,
+      // Telefonnummer lesbar (ab Stufe 11 „phones“), sonst die Kennungen wie bisher.
+      (info.phones?.length ? info.phones : info.identifiers)?.length ? h('div', { class: 'info-sub' }, (info.phones?.length ? info.phones : info.identifiers).join(' · ')) : null,
+      // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
+      info.business ? h('div', { class: 'info-sub' }, t('net_business', { name: info.business })) : null,
+      info.lastSeen ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() })) : null,
     ),
+    info.about
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h('div', { class: 'info-label' }, t('about')),
+          h('div', {}, info.about),
+          info.aboutAt ? h('div', { class: 'info-sub' }, new Date(info.aboutAt).toLocaleDateString()) : null,
+        )
+      : null,
     h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('net_security_title')), h('div', {}, info.security || '')),
     h('div', { class: 'info-card' }, starredAction()),
     info.group && members.length

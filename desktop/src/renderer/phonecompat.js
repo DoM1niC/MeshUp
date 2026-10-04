@@ -21,6 +21,9 @@
  *      wenn der Computer eine Adresse nicht wecken kann
  *  10  Netz-Chats über eine Bridge: an Chats network, netLabel, netKind (Plakette „über …“, keine Anrufe), chatInfo mit
  *      security (Kennzeichnung) und members nur mit Namen
+ *  11  Medien in Netz-Chats: Fotos, Videos, Dateien und Sprachnachrichten senden und anzeigen (dieselben Anfragen wie
+ *      sonst, das Handy lädt sie über die Bridge); chatInfo der Netz-Chats mit avatarId, about, aboutAt, business,
+ *      lastSeen und phones
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -30,7 +33,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 10;
+  const API_LEVEL = 11;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -73,6 +76,7 @@
     pollEnd: 6,
     locationRequest: 7,
     networks: 10,
+    netMedia: 11,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

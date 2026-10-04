@@ -25,13 +25,17 @@ import kotlinx.serialization.json.JsonObject
  *     Plakette „über …“) und `netKind`, `peerKey` dann null (kein MeshUp-Kontakt, keine Anrufe); Netz-Gruppen mit
  *     `group: true`; `chatInfo` liefert für sie `network`, `netLabel`, `identifiers`, `members` (nur Namen) und `security`
  *     (die ehrliche Kennzeichnung). Senden, Antworten, Reagieren und Lesen laufen über dieselben Anfragen.
+ * 11. Medien in Netz-Chats (P5): Fotos, Videos, Dateien und Sprachnachrichten senden („upload“, „sendMedia“, „sendVoice“)
+ *     und anzeigen bzw. abspielen („media“, „fileInfo“, „fileChunk“, „download“) wie in anderen Chats – das Handy lädt sie
+ *     über die Bridge; `chatInfo` der Netz-Chats zusätzlich mit `avatarId`, `about`, `aboutAt`, `business`, `lastSeen`
+ *     (nur, was das Netz liefert) und `phones` (lesbar formatiert).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 10
+    const val API_LEVEL = 11
     const val VERSION = 1
     const val CALLS = 1
 

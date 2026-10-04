@@ -1935,7 +1935,9 @@ function renderComposer() {
     e.stopPropagation();
     toggleEmojiPanel(input);
   };
-  const attachBtn = h('button', { class: 'icon-btn', title: lockTitle('media', t('attach')), disabled: !connected || !!S.editing || !canUse('media') }, icon('attach'));
+  // Netz-Chats: Medien erst mit Stufe 11 auf dem Handy (vorher nur Text über die Bridge).
+  const mediaFeature = currentChat()?.network ? 'netMedia' : 'media';
+  const attachBtn = h('button', { class: 'icon-btn', title: lockTitle(mediaFeature, t('attach')), disabled: !connected || !!S.editing || !canUse(mediaFeature) }, icon('attach'));
   attachBtn.onclick = (e) => {
     e.stopPropagation();
     openAttachMenu(attachBtn);
@@ -1958,8 +1960,9 @@ function renderComposer() {
   }
   // Rechts wie bei Element X: leer ein schlichtes Mikrofon, mit Text (oder beim Bearbeiten) der runde
   // Senden-Knopf – beide am selben Platz, composerChanged() schaltet um.
-  const voiceTitle = lockTitle('voice', t('record_voice'));
-  const mic = h('button', { class: 'icon-btn mic-btn', id: 'mic-btn', title: voiceTitle, 'aria-label': voiceTitle, disabled: !connected || !canUse('voice'), onclick: () => startRecording() }, icon('mic'));
+  const voiceFeature = currentChat()?.network ? 'netMedia' : 'voice';
+  const voiceTitle = lockTitle(voiceFeature, t('record_voice'));
+  const mic = h('button', { class: 'icon-btn mic-btn', id: 'mic-btn', title: voiceTitle, 'aria-label': voiceTitle, disabled: !connected || !canUse(voiceFeature), onclick: () => startRecording() }, icon('mic'));
   const sendTitle = S.editing ? t('save') : t('send');
   const sendBtn = h(
     'button',
@@ -2093,10 +2096,10 @@ function openAttachMenu(anchor) {
     { class: 'menu with-icons attach-menu' },
     item('image', t('photos_videos'), () => pickAndSend(false)),
     item('doc', t('document'), () => pickAndSend(true)),
-    // Umfragen nicht an Broadcast-Listen: Abgestimmt würde in jedem Einzelchat für sich.
-    currentChat()?.broadcast ? null : item('poll', t('poll'), () => pollDialog()),
+    // Umfragen nicht an Broadcast-Listen (abgestimmt würde in jedem Einzelchat für sich) und nicht in Netz-Chats (kommt später).
+    currentChat()?.broadcast || currentChat()?.network ? null : item('poll', t('poll'), () => pollDialog()),
     // Bitte um den Live-Standort: nur in Einzelchats; mit älterer App auf dem Handy gesperrt (Stufe 7).
-    canRequestLiveLocation() ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
+    canRequestLiveLocation() && !currentChat()?.network ? lockedItem('place', t('locreq_request'), 'locationRequest', () => requestLiveLocation()) : null,
   );
   placeNear(menu, anchor, true);
 }

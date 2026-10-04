@@ -1336,7 +1336,7 @@ internal class DesktopApi(
 
     private suspend fun chatInfo(session: Session, chat: String): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
-        if (conv.type == ConversationType.NETWORK) return netChatInfo(conv)
+        if (conv.type == ConversationType.NETWORK) return netChatInfo(session, conv)
         if (conv.type == ConversationType.BROADCAST) {
             val members = repo.members(conv.id)
             val contacts = db.contacts().getMany(members.map { it.memberKey }).associateBy { it.key }
@@ -1412,13 +1412,26 @@ internal class DesktopApi(
      * Info zu einem Netz-Chat (Stufe 10): Name, Netz, Teilnehmer (nur Namen) und die ehrliche Kennzeichnung – ohne Schlüssel,
      * Kurzkennung und Sicherheitsnummer (Plan „MeshUp-Bridges“ §7.5).
      */
-    private suspend fun netChatInfo(conv: ConversationEntity): JsonObject {
+    private suspend fun netChatInfo(session: Session, conv: ConversationEntity): JsonObject {
         val members = repo.members(conv.id)
         val label = repo.networks?.displayName(conv.network) ?: conv.network.orEmpty()
         val group = conv.peerKey == null
         val ext = conv.peerKey?.let { db.net().extContact(it) }
         val operator = if (conv.network == "whatsapp") Strings.get(R.string.net_operator_whatsapp) else label
+        // Wie beim Öffnen der Info in der App: Profilbild holen, Info laut Netz auffrischen (höchstens alle paar Stunden).
+        ext?.let {
+            repo.networks?.ensureAvatar(it)
+            repo.networks?.refreshGhostInfo(it)
+        }
+        val phones = ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().filter { it.startsWith("tel:") }
+            .map { n -> runCatching { android.telephony.PhoneNumberUtils.formatNumber(n.removePrefix("tel:"), Locale.getDefault().country) }.getOrNull() ?: n.removePrefix("tel:") }
         return obj(
+            "avatarId" to (if (group) conv.avatarPath else ext?.avatarPath)?.let(session::register),
+            "about" to ext?.about?.takeIf { it.isNotBlank() },
+            "aboutAt" to (ext?.aboutAt ?: 0L),
+            "business" to ext?.business?.takeIf { it.isNotBlank() },
+            "lastSeen" to (ext?.lastSeen ?: 0L),
+            "phones" to JsonArray(phones.map { JsonPrimitive(it) }),
             "group" to group,
             "network" to conv.network,
             "netLabel" to label,
