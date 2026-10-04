@@ -495,6 +495,13 @@ class Gateway {
     } finally {
       this.processing.delete(id);
     }
+    if (outcome === 'reject') {
+      // Fremd bzw. widerrufen: quittieren (sonst schickt es immer wieder), aber nichts merken – und die direkte
+      // Verbindung dieses Geräts schließen, damit es das Gateway nicht weiter beschäftigt.
+      s.send(FrameType.DONE, Buffer.concat([env.id, opened.ackSecret]));
+      if (s.key === opened.senderKey.toString('hex')) setTimeout(() => s.close(), 500).unref?.();
+      return;
+    }
     if (outcome === 'hold') {
       this.state.data.held[id] = { ackSecret: opened.ackSecret.toString('hex'), expiresAt: env.expiresAt, at: now };
       this.state.save();
@@ -518,7 +525,8 @@ class Gateway {
   }
 
   /**
-   * Inhalt eines Umschlags von Gerät sender. Liefert 'ack' (quittieren) oder 'hold' (Quittung später, releaseHeld).
+   * Inhalt eines Umschlags von Gerät sender. Liefert 'ack' (quittieren), 'hold' (Quittung später, releaseHeld) oder
+   * 'reject' (nach der Kopplung von einem Gerät, das nicht zum Besitzer gehört).
    */
   async onContent(sender, bytes, ctx) {
     let p;
@@ -587,7 +595,7 @@ class Gateway {
     if (!this.owner.isOwnerDevice(sender)) {
       if (this.owner.isRevoked(sender)) this.log(`Abgewiesen: widerrufenes Gerät ${sender.slice(0, 8)} (${p.$type})`);
       else this.log(`Abgewiesen: ${sender.slice(0, 8)} gehört nicht zum Besitzer (${p.$type})`);
-      return 'ack';
+      return 'reject';
     }
     this.owner.seen(sender);
     if (features) this.owner.setFeatures(sender, features);
