@@ -226,7 +226,8 @@ class AppContainer(val app: Application) {
         }.distinctUntilChanged(),
         // Ohne Status-Umschläge: an viele Kontakte zugleich würden sie das Anfragelimit des Nodes
         // aufbrauchen. Kontakte sind beobachtet und bekommen ihren Status, sobald beide am Node sind.
-        wanted = db.envelopes().observeWakeRecipients().map { it.toSet() }.distinctUntilChanged(),
+        // Bloße Bestätigungen zählen mit: Für sie weckt niemand, aber sind beide am Node, gehen sie mit.
+        wanted = db.envelopes().observePendingDevices().map { rows -> rows.mapTo(HashSet()) { it.device } }.distinctUntilChanged(),
         networkChanges = defaultNetworkChanges(app),
     )
 

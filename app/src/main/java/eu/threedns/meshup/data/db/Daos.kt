@@ -1178,13 +1178,16 @@ interface EnvelopeDao {
     /**
      * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status: für Status weckt niemand
      * per Push, und es wird kein Tunnel über einen Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
-     * Angabe das Konto selbst (D0 = A, ältere Umschläge).
+     * Angabe das Konto selbst (D0 = A, ältere Umschläge). [PendingDevice.receiptOnly]: nur noch Bestätigungen
+     * ([eu.threedns.meshup.data.Outbox.RECEIPT_TAG]) – dafür wird ein Tunnel angefragt, geweckt wird niemand (push.WakeWait).
      */
     @Query(
-        "SELECT DISTINCT COALESCE(deviceKey, recipientKey) FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
-            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%')",
+        "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
+            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' THEN 1 ELSE 0 END) AS receiptOnly " +
+            "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
+            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') GROUP BY COALESCE(deviceKey, recipientKey)",
     )
-    fun observeWakeRecipients(): Flow<List<String>>
+    fun observePendingDevices(): Flow<List<PendingDevice>>
 
     @Query("SELECT id FROM envelopes WHERE own = 0 ORDER BY storedAt LIMIT :limit")
     suspend fun oldestRelayIds(limit: Int): List<String>
@@ -1227,6 +1230,9 @@ interface EnvelopeDao {
     @Query("SELECT COUNT(*) FROM envelopes e WHERE e.own = 1 AND (e.messageId IS NULL OR NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = e.messageId))")
     fun observeOwnOtherCount(): Flow<Int>
 }
+
+/** Ein Gerät, für das eigene Umschläge warten; [receiptOnly] = nur noch Bestätigungen (Lesebestätigung, Zustellweg …). */
+data class PendingDevice(val device: String, val receiptOnly: Boolean)
 
 /** Eine eigene Nachricht, die [recipientKey] noch nicht erreicht hat: ältester Umschlag, frühester Ablauf, schon übergeben? */
 data class PendingEnvelopeRow(

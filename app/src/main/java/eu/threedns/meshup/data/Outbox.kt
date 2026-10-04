@@ -319,19 +319,21 @@ class Outbox(
         broadcast: BroadcastRef? = null,
     ): String? {
         val primary = deviceLists.primaryDevice() ?: return null
+        // Eine Bestätigung trägt keine Nachrichten-ID: Das Hauptgerät versiegelt sie neu wie jede andere (ohne Zustellstand).
+        val messageTag = tag.takeIf { it != RECEIPT_TAG }
         val own = Payload.Own(
             chat = chat,
             inner = inner,
             mirror = mirror,
             relay = recipients,
-            tag = tag,
+            tag = messageTag,
             ttl = ttlMillis.takeIf { it != MeshEngine.ENVELOPE_TTL_MS } ?: 0,
             push = devicePushEndpoint(),
             broadcast = broadcast.takeIf { mirror },
         )
         val id = sealToOwnDevice(primary, Codec.encodePayload(own), tag, ttlMillis)
         val now = System.currentTimeMillis()
-        db.ownRelays().insertAll(recipients.map { OwnRelayEntity(id, it, tag, origin = null, createdAt = now) })
+        db.ownRelays().insertAll(recipients.map { OwnRelayEntity(id, it, messageTag, origin = null, createdAt = now) })
         Log.i(TAG, "Über das Hauptgerät an ${recipients.size} Empfänger (${recipients.joinToString { it.take(8) }})")
         return id
     }
@@ -428,6 +430,13 @@ class Outbox(
 
         /** Kennung reiner Abgleich-Umschläge im Speicher: „own:“ + Nachrichten-ID. */
         const val OWN_TAG_PREFIX = "own:"
+
+        /**
+         * Kennung reiner Bestätigungen im Speicher (Lesebestätigung, „Abgespielt“, Zustellweg): Für sie weckt die App
+         * niemanden per Push und bleibt danach nicht wach – sie gehen beim nächsten Kontakt mit (push.WakeWait).
+         * Bleibt lokal: Ans Hauptgerät geht sie nicht mit ([sealRelay]).
+         */
+        const val RECEIPT_TAG = "receipt"
 
         /** Höchstens so viele Empfänger je Umschlag ans Hauptgerät (je ~70 Byte, siehe PayloadBudget.RESERVE). */
         const val MAX_RELAY_RECIPIENTS = 40

@@ -102,16 +102,16 @@ class PushManager(
 
     /**
      * Geräte mit wartenden Nachrichten, die gerade nicht verbunden, aber per Push weckbar sind – je Gerät: Ein Konto mit
-     * mehreren Geräten wird auf jedem geweckt, für das etwas wartet.
+     * mehreren Geräten wird auf jedem geweckt, für das etwas wartet. Nur für Inhalte, nicht für bloße Bestätigungen ([WakeWait]).
      */
     private val sleepers: StateFlow<Set<String>> = combine(
-        db.envelopes().observeWakeRecipients(),
+        db.envelopes().observePendingDevices(),
         engine.peers,
         endpoints,
     ) { pending, peers, eps ->
         val linked = peers.mapTo(HashSet()) { it.key }
         peers.forEach { forgetWakes(it.key) }
-        pending.filterTo(HashSet()) { it !in linked && it in eps }
+        WakeWait.sleepers(pending, linked, eps.keys)
     }.stateIn(scope, SharingStarted.Eagerly, emptySet())
 
     private val lastWake = ConcurrentHashMap<String, Long>()
@@ -125,9 +125,15 @@ class PushManager(
     /** Push für den Hintergrund nutzbar: eingeschaltet, im Hintergrund erreichbar und eine Adresse (ntfy oder FCM). */
     val active: Boolean get() = settings.settings.value.advertisedPushEndpoint != null
 
-    /** Wartet noch etwas auf Kontakte, die wir eben geweckt haben? */
-    fun waitingForWoken(): Boolean =
-        sleepers.value.isNotEmpty() && System.currentTimeMillis() - lastWakeSentAt < STAY_AFTER_WAKE_MS
+    /** Wartet noch etwas auf Kontakte, die wir eben geweckt haben ([WakeWait.STAY_MS])? */
+    fun waitingForWoken(): Boolean = WakeWait.waiting(sleepers.value, lastWakeSentAt, System.currentTimeMillis())
+
+    /** Auf wen die App gerade wartet (Geräte) und bis wann – für „Im Hintergrund wach“; null, wenn auf niemanden. */
+    fun waitingFor(): Pair<Set<String>, Long>? {
+        val keys = sleepers.value
+        val until = WakeWait.until(keys, lastWakeSentAt)?.takeIf { it > System.currentTimeMillis() } ?: return null
+        return keys to until
+    }
 
     fun start() {
         scope.launch {
@@ -430,7 +436,6 @@ class PushManager(
         private const val TIMEOUT_MS = 10_000
         private const val MIN_WAKE_GAP_MS = 5_000L
         private const val RETRY_CHECK_MS = 30_000L
-        private const val STAY_AFTER_WAKE_MS = 3 * 60_000L
         /** Abstände zwischen wiederholten Weckrufen an denselben Kontakt. */
         private val BACKOFF_MS = longArrayOf(2 * 60_000L, 5 * 60_000L, 15 * 60_000L, 30 * 60_000L, 60 * 60_000L)
 

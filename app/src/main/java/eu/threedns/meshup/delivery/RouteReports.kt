@@ -50,7 +50,12 @@ class RouteReports(
         /** Nur zur Anzeige – nach drei Tagen interessiert es niemanden mehr. */
         private const val TTL_MS = 3 * 24 * 3600_000L
 
-        /** Meldungen über [outbox] (eigener Schlüssel, an alle Geräte des Absender-Kontos). */
-        fun via(outbox: Outbox) = RouteReports { sender, report -> outbox.announce(outbox.seal(sender, report, ttlMillis = TTL_MS)) }
+        /**
+         * Meldungen über [outbox] (eigener Schlüssel, an alle Geräte des Absender-Kontos) – als Bestätigung: Dafür weckt
+         * niemand den Absender, die Meldung geht beim nächsten Kontakt mit ([Outbox.RECEIPT_TAG]).
+         */
+        fun via(outbox: Outbox) = RouteReports { sender, report ->
+            outbox.announce(outbox.seal(sender, report, messageId = Outbox.RECEIPT_TAG, ttlMillis = TTL_MS))
+        }
     }
 }

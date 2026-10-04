@@ -1678,7 +1678,7 @@ class ChatRepository(
         val conv = conversations.get(m.conversationId) ?: return
         val me = senderOf(conv) ?: return
         // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — der Absender kennt nur die ID.
-        outbox.announce(outbox.seal(m.senderKey, Payload.Opened(listOf(m.id.substringBefore('~')), now), sender = me))
+        outbox.announce(outbox.seal(m.senderKey, Payload.Opened(listOf(m.id.substringBefore('~')), now), messageId = Outbox.RECEIPT_TAG, sender = me))
     }
 
     /** Medium einer „Einmal ansehen“-Nachricht löschen: nach dem Ansehen bzw. wenn es niemand mehr braucht. */
@@ -1848,7 +1848,7 @@ class ChatRepository(
         val ids = mutableListOf<String>()
         unread.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.groupBy { it.senderKey }.forEach { (sender, list) ->
             if (!NetIds.isKey(sender) || contacts.get(sender)?.blocked == true) return@forEach
-            ids += outbox.seal(sender, Payload.ReadReceipt(list.map { it.id }, now), sender = me)
+            ids += outbox.seal(sender, Payload.ReadReceipt(list.map { it.id }, now), messageId = Outbox.RECEIPT_TAG, sender = me)
         }
         outbox.announce(ids)
     }

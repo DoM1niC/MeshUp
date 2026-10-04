@@ -1,0 +1,57 @@
+package eu.threedns.meshup.push
+
+import eu.threedns.meshup.data.db.PendingDevice
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Wen die App per Push weckt und wie lange sie danach wach bleibt: nur für Inhalte, nur kurz. */
+class WakeWaitTest {
+    private val now = 1_800_000_000_000L
+    private val anna = "a".repeat(64)
+    private val ben = "b".repeat(64)
+    private val wakeable = setOf(anna, ben)
+
+    @Test
+    fun onlyAReceiptWaitingWakesNobodyAndKeepsNothingAwake() {
+        // Lesebestätigung an Anna, deren Handy schläft: Sie geht beim nächsten Kontakt mit.
+        val sleepers = WakeWait.sleepers(listOf(PendingDevice(anna, receiptOnly = true)), linked = emptySet(), wakeable = wakeable)
+        assertTrue(sleepers.isEmpty())
+        assertFalse("auch direkt nach einem Weckruf (an jemand anderen) kein Warten", WakeWait.waiting(sleepers, now - 1_000, now))
+        assertNull(WakeWait.until(sleepers, now - 1_000))
+    }
+
+    @Test
+    fun aRealMessageWakesAndKeepsTheAppAwakeBriefly() {
+        val sleepers = WakeWait.sleepers(listOf(PendingDevice(anna, receiptOnly = false)), emptySet(), wakeable)
+        assertEquals(setOf(anna), sleepers)
+        val woke = now - 10_000
+        assertTrue(WakeWait.waiting(sleepers, woke, now))
+        assertEquals(woke + WakeWait.STAY_MS, WakeWait.until(sleepers, woke))
+        assertTrue("kurz vor Ablauf noch", WakeWait.waiting(sleepers, woke, woke + WakeWait.STAY_MS - 1))
+        assertFalse("danach schläft die App wieder", WakeWait.waiting(sleepers, woke, woke + WakeWait.STAY_MS))
+        assertTrue("60 bis 90 s statt drei Minuten", WakeWait.STAY_MS in 60_000L..90_000L)
+    }
+
+    @Test
+    fun aMessageNextToAReceiptCountsAsMessage() {
+        // Die Abfrage fasst je Gerät zusammen: nur Bestätigungen → receiptOnly; sonst zählt der Inhalt.
+        val pending = listOf(PendingDevice(anna, receiptOnly = false), PendingDevice(ben, receiptOnly = true))
+        assertEquals(setOf(anna), WakeWait.sleepers(pending, emptySet(), wakeable))
+    }
+
+    @Test
+    fun connectedOrNotWakeableDevicesAreNoSleepers() {
+        val pending = listOf(PendingDevice(anna, false), PendingDevice(ben, false))
+        assertEquals("verbunden: holt gerade ab", setOf(ben), WakeWait.sleepers(pending, linked = setOf(anna), wakeable = wakeable))
+        assertEquals("ohne Push-Adresse weckt niemand", setOf(anna), WakeWait.sleepers(pending, emptySet(), wakeable = setOf(anna)))
+    }
+
+    @Test
+    fun neverWokenMeansNoWaiting() {
+        assertFalse(WakeWait.waiting(setOf(anna), lastWakeSentAt = 0, now = now))
+        assertFalse(WakeWait.waiting(emptySet(), lastWakeSentAt = now, now = now))
+    }
+}
