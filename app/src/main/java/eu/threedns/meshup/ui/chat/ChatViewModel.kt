@@ -189,7 +189,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     val canPin: Boolean
         get() {
             val conv = conversation.value ?: return false
-            if (conv.type == ConversationType.BROADCAST) return false
+            // Broadcast-Listen und Netz-Chats (Anpinnen im Netz kommt später): nicht anbieten.
+            if (conv.type == ConversationType.BROADCAST || conv.type == ConversationType.NETWORK) return false
             if (conv.type != ConversationType.GROUP) return peer.value?.blocked != true
             if (!conv.active) return false
             val me = members.value.firstOrNull { it.memberKey == selfKey } ?: return false
