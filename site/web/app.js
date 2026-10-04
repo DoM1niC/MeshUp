@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+76464d3a – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+686f9e9d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10412,7 +10412,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+76464d3a" : "dev";
+  var VERSION = true ? "0.1.0+686f9e9d" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -27531,6 +27531,8 @@ function renderComposer() {
     box._top = topSig;
     composerChanged();
     const input = document.getElementById('input');
+    // Inhalt kann sich geändert haben (nach dem Senden geleert, Entwurf, Bearbeiten beendet): Höhe neu anpassen.
+    if (input) autosize(input);
     if (refocus && input && connected) input.focus({ preventScroll: true });
     return;
   }
@@ -27782,6 +27784,7 @@ async function send() {
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;
   input.value = '';
+  autosize(input);
   S.drafts.delete(chat);
   S.replyTo = null;
   stopTyping();
