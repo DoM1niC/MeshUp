@@ -556,6 +556,8 @@ private fun ConnectionsPage() {
     if (!settings.runInBackground && !settings.pushEnabled) {
         IndentedText(stringResource(R.string.settings_background_none), MaterialTheme.colorScheme.error)
     }
+    // Warum MeshUp gerade im Hintergrund wach ist, dazu die letzten Wach-Phasen („Aktive Apps“ erklären).
+    AwakeSection()
     ServiceNotificationRow()
     val exempt by container.battery.exempt.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) {

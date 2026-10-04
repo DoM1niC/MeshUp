@@ -32,6 +32,16 @@ zu tun hat – dazu, wie man FCM mit einem eigenen Firebase-Projekt einrichtet. 
   wieder aktiv, sagt die Benachrichtigung das (eigener Kanal, „Akku-Optimierung ausschalten“),
   und beim nächsten Öffnen fragt MeshUp einmal nach: ausschalten (System-Dialog), stattdessen
   Push oder später
+- **Warum ist MeshUp gerade wach?** Einstellungen > Verbindungen > „Im Hintergrund wach“ nennt den
+  Grund im Klartext, mit Restzeit – etwa „Wartet auf deinen Computer „Linux“ (noch 12 min)“,
+  „Schonfrist nach Weckruf (noch 40 s)“, „Wartet, dass Anna die Nachricht abholt“ oder „Kein
+  Internet“. Unter „Details“ stehen die letzten zehn Wach-Phasen mit Uhrzeit, Auslöser (Weckruf per
+  Push, Computer, Neustart durch Android, Wecker, Prüfung im Schlaf, App geöffnet …), Dauer und dem,
+  was am längsten wach hielt – nur auf dem Handy gespeichert, ohne Inhalte
+- **Kurz wach nach dem Wecken eines Kontakts:** Der Mesh-Node bewahrt nichts auf, also wartet
+  MeshUp nach einem Weckruf an einen Kontakt 90 s, bis er abgeholt hat. Nur für Inhalte: Wartet
+  bloß eine Lese- oder Zustellbestätigung (auch „Abgespielt“), weckt MeshUp niemanden und bleibt
+  nicht wach – sie geht beim nächsten Kontakt mit
 
 ## Der Weckruf technisch
 

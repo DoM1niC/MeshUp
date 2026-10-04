@@ -32,7 +32,11 @@ import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.MeshService
+import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.mesh.AwakeStatus
+import eu.threedns.meshup.mesh.Grace
 import eu.threedns.meshup.mesh.SleepPolicy
+import eu.threedns.meshup.mesh.WakeLog
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.TransportState
 import eu.threedns.meshup.mesh.transport.BleTransport
@@ -511,9 +515,12 @@ private suspend fun AppContainer.shareDevicePush() {
  *
  * Ein verknüpfter Computer hält den Dienst nur, solange er ihn braucht (LinkKeepAwake): verbunden immer;
  * ist er weg und kann er das Handy per Push wecken, noch 10 Minuten, dann schläft die App – kommt er
- * wieder, weckt er sie. Ohne Push bleibt der Dienst, sonst fände der Computer das Handy nicht wieder.
- * Kommt das Handy ohne Weckruf zurück ins Netz des Computers, verbindet es sich beim Netzwechsel (solange
- * der Prozess läuft) bzw. bei der Prüfung im Schlaf ([onPeriodicCheck]).
+ * wieder, weckt er sie. Kennt er die aktuelle Push-Adresse nicht, höchstens 30 Minuten; ganz ohne Push
+ * höchstens einen Tag – nie ohne Ende. Kommt das Handy ohne Weckruf zurück ins Netz des Computers,
+ * verbindet es sich beim Netzwechsel (solange der Prozess läuft) bzw. bei der Prüfung im Schlaf ([onPeriodicCheck]).
+ *
+ * Warum die App gerade wach ist und die letzten Wach-Phasen zeigt „Im Hintergrund wach“ unter Einstellungen →
+ * Verbindungen ([awakeStatus], [wakeLog]).
  *
  * Push schont den Akku nur, wenn ein Weckruf ankommen kann: Ohne Internet oder ohne Mesh-Node schläft
  * die Engine nicht ein, der Vordergrunddienst läuft ganz normal (Geräte in der Nähe erreichen uns über
@@ -535,6 +542,17 @@ class MeshController(private val c: AppContainer) {
 
     private val reachability = SleepPolicy.Reachability()
     private var offlineJob: Job? = null
+
+    /** Die letzten Wach-Phasen im Hintergrund (nur lokal) – für „Im Hintergrund wach“ → Details. */
+    val wakeLog = WakeLog(c.app.getSharedPreferences(WakeLog.PREFS, android.content.Context.MODE_PRIVATE))
+
+    /** Wodurch die laufende Schonfrist begann ([awakeUntil]). */
+    @Volatile
+    private var grace: Grace? = null
+
+    /** Bis dahin läuft die Prüfung im Schlaf (samt Nachlauf für Rückrufe): Wacht die App dabei auf, war sie der Auslöser. */
+    @Volatile
+    private var checkingUntil = 0L
 
     @Volatile
     private var lastReason: SleepPolicy.Reason? = null
@@ -569,8 +587,10 @@ class MeshController(private val c: AppContainer) {
         c.appScope.launch(Dispatchers.Main) {
             c.settings.settings.map { it.advertisedPushEndpoint }.distinctUntilChanged().drop(1).collect {
                 val s = c.settings.settings.value
+                // Nur, solange er eben noch da war (LinkKeepAwake begrenzt das) – ein ausgeschalteter Computer weckt nichts.
                 if (s.onboarded && !foreground && asleep && sleepsInBackground && c.desktop.keepAwake()) {
                     Log.i(TAG, "Push-Adresse geändert, der Computer kennt sie noch nicht – Dienst hält die Verbindung")
+                    woke(WakeLog.Trigger.DESKTOP)
                     holdForDesktop()
                 }
             }
@@ -582,6 +602,8 @@ class MeshController(private val c: AppContainer) {
         sleepJob?.cancel()
         if (c.presence.set(true)) c.engine.broadcastPresence()
         if (!c.settings.settings.value.onboarded) return
+        woke(WakeLog.Trigger.APP)
+        wakeLog.hold(SleepPolicy.Reason.FOREGROUND)
         c.push.sync()
         if (!MeshService.start(c.app)) c.engine.start()
         // Verknüpfte Computer: sofort verbinden bzw. prüfen, ob die Verbindung den Standby überlebt hat.
@@ -603,11 +625,15 @@ class MeshController(private val c: AppContainer) {
         if (s.runInBackground && !pushMode) return
         if (pushMode) {
             // Schonfrist; danach entscheidet SleepPolicy (ohne Internet oder Node bleibt der Dienst – nur mit Hintergrund).
-            stayAwake(BACKGROUND_GRACE_MS)
+            stayAwake(BACKGROUND_GRACE_MS, Grace.CLOSED)
             return
         }
-        // Anruf oder Funkgerät im Hintergrund: Die Verbindungen bleiben offen.
-        if (c.calls.state.value != null || c.radio.listensInBackground) return
+        // Anruf oder Funkgerät im Hintergrund: Die Verbindungen bleiben offen – bis SleepPolicy keinen Grund mehr sieht
+        // (vorher lief der Dienst nach dem Anruf ohne Einschlaf-Prüfung weiter).
+        if (c.calls.state.value != null || c.radio.listensInBackground) {
+            stayAwake(0)
+            return
+        }
         // Computer verbunden bzw. eben weg: wach bleiben, solange er den Dienst braucht (stayAwake prüft regelmäßig).
         if (c.desktop.keepAwake()) {
             stayAwake(0)
@@ -615,6 +641,7 @@ class MeshController(private val c: AppContainer) {
         }
         MeshService.stop(c.app)
         c.engine.stop()
+        wakeLog.end()
     }
 
     /**
@@ -625,10 +652,11 @@ class MeshController(private val c: AppContainer) {
         val s = c.settings.settings.value
         // Push und Hintergrund aus: ein verspäteter Weckruf an die alte Adresse – im Hintergrund läuft dann nichts.
         if (!s.onboarded || (!pushMode && !s.runInBackground)) return
+        woke(WakeLog.Trigger.PUSH)
         // Der Verteiler bzw. eine FCM-Nachricht hoher Priorität erlaubt für einige Sekunden den Start des Dienstes.
         if (!MeshService.start(c.app)) c.engine.start()
         // Schlafen erst nach WAKE_MS – und nur, wenn Internet und Node stabil da sind (SleepPolicy).
-        if (!foreground && pushMode) stayAwake(WAKE_MS)
+        if (!foreground && pushMode) stayAwake(WAKE_MS, Grace.WAKE)
         // Vielleicht weckt gerade ein Computer (desktop/wake.js): sofort verbinden.
         c.desktop.nudge()
     }
@@ -641,7 +669,19 @@ class MeshController(private val c: AppContainer) {
     fun onServiceRestarted() {
         if (foreground || !c.settings.settings.value.onboarded || !sleepsInBackground) return
         Log.i(TAG, "Dienst von Android neu gestartet – schlafe nach der Schonfrist wieder ein")
-        stayAwake(WAKE_MS)
+        woke(WakeLog.Trigger.RESTART)
+        stayAwake(WAKE_MS, Grace.RESTART)
+    }
+
+    /**
+     * Der Dienst ist gestartet (MeshService.onStartCommand) – Sicherheitsnetz: Wer ihn im Hintergrund auch startet (etwa das
+     * Funkgerät beim Umschalten, ein Abgleich von einem anderen Gerät), die Einschlaf-Prüfung läuft danach, sonst bliebe der
+     * Dienst ohne Ende unter „Aktive Apps“. Nach einem Weckruf, für den Computer usw. läuft sie längst; dann ändert das nichts.
+     */
+    fun onServiceStarted() {
+        if (foreground || !c.settings.settings.value.onboarded || !sleepsInBackground) return
+        woke(WakeLog.Trigger.SERVICE)
+        stayAwake(0)
     }
 
     /**
@@ -651,6 +691,7 @@ class MeshController(private val c: AppContainer) {
      */
     fun onDesktopConnected() {
         if (foreground || !sleepsInBackground) return
+        woke(WakeLog.Trigger.DESKTOP)
         holdForDesktop()
     }
 
@@ -672,17 +713,22 @@ class MeshController(private val c: AppContainer) {
         val s = c.settings.settings.value
         if (!s.onboarded) return
         if ((s.runInBackground && !c.push.active) || s.radioListening) {
+            woke(WakeLog.Trigger.BOOT)
             MeshService.start(c.app)
+            // Funkgerät im Push-Modus: Hört es nicht mehr mit, soll die App auch wieder einschlafen.
+            if (sleepsInBackground) stayAwake(BOOT_GRACE_MS, Grace.BOOT)
         } else if (c.desktop.keepAwake()) {
-            // Verknüpfter Computer: auch im Push-Modus bzw. ohne Hintergrund verbunden bleiben.
+            // Verknüpfter Computer (eben noch da): auch im Push-Modus bzw. ohne Hintergrund verbunden bleiben.
+            woke(WakeLog.Trigger.BOOT)
             if (!MeshService.start(c.app)) c.engine.start()
             stayAwake(0)
         } else if (pushMode && s.runInBackground) {
             // Push-Modus nach dem Neustart: Das Netz steht meist noch nicht. Nach dem Booten darf der Dienst
             // starten; er läuft, bis Internet und Mesh-Node stabil da sind, dann schläft die Engine ein.
             // Nur Push (ohne Hintergrund): nichts – der erste Weckruf startet die App.
+            woke(WakeLog.Trigger.BOOT)
             if (!MeshService.start(c.app)) c.engine.start()
-            stayAwake(BOOT_GRACE_MS)
+            stayAwake(BOOT_GRACE_MS, Grace.BOOT)
         }
     }
 
@@ -694,8 +740,9 @@ class MeshController(private val c: AppContainer) {
     fun onScheduledSend() {
         val s = c.settings.settings.value
         if (!s.onboarded || foreground || (!s.runInBackground && !pushMode)) return
+        woke(WakeLog.Trigger.SCHEDULED)
         if (!MeshService.start(c.app)) c.engine.start()
-        if (pushMode) stayAwake(WAKE_MS)
+        if (pushMode) stayAwake(WAKE_MS, Grace.SCHEDULED)
     }
 
     // ---------------------------------------------------------------- ohne Internet aufwachen
@@ -721,6 +768,7 @@ class MeshController(private val c: AppContainer) {
         if (!s.onboarded) return
         if (!SleepPolicy.wakeForOffline(asleep, foreground, pushMode, c.internet.current(), s.runInBackground)) return
         Log.i(TAG, "Kein Internet – Vordergrunddienst, damit Geräte in der Nähe uns erreichen")
+        woke(WakeLog.Trigger.OFFLINE)
         when {
             MeshService.start(c.app) -> stayAwake(0)
             WakeAlarm.schedule(c.app) -> Log.i(TAG, "Dienst aus dem Hintergrund verweigert – starte ihn über einen exakten Wecker")
@@ -739,6 +787,7 @@ class MeshController(private val c: AppContainer) {
         // Computer verbunden bzw. eben gefunden: den Dienst nachholen – auch ohne „Dauerhaft verbunden“ und bei laufender Engine.
         val desktop = sleepsInBackground && c.desktop.keepAwake()
         if (!desktop && (!s.runInBackground || !asleep)) return
+        woke(WakeLog.Trigger.ALARM)
         if (!MeshService.start(c.app)) c.engine.start()
         stayAwake(0)
     }
@@ -753,28 +802,79 @@ class MeshController(private val c: AppContainer) {
             return
         }
         c.internet.refresh()
-        val online = c.internet.current() || withTimeoutOrNull(OFFLINE_CONFIRM_MS) { c.internet.online.first { it } } == true
-        if (!online) {
-            Log.i(TAG, "Prüfung im Schlaf: kein Internet")
-            onInternetLost()
-            return
+        checkingUntil = System.currentTimeMillis() + OFFLINE_CONFIRM_MS + DESKTOP_PROBE_MS + CHECK_TAIL_MS
+        try {
+            val online = c.internet.current() || withTimeoutOrNull(OFFLINE_CONFIRM_MS) { c.internet.online.first { it } } == true
+            if (!online) {
+                Log.i(TAG, "Prüfung im Schlaf: kein Internet")
+                onInternetLost()
+                return
+            }
+            // Vielleicht ist das Handy wieder im Netz eines verknüpften Computers (WLAN gewechselt), ohne dass er
+            // geweckt hat – kurz versuchen; verbunden hält onDesktopConnected die App wach.
+            if (c.desktop.tryBriefly(DESKTOP_PROBE_MS)) Log.i(TAG, "Prüfung im Schlaf: Computer wieder erreichbar")
+        } finally {
+            // Verbunden meldet sich der Computer über einen eigenen Rückruf (onDesktopConnected) – kurz danach noch zählen.
+            checkingUntil = System.currentTimeMillis() + CHECK_TAIL_MS
         }
-        // Vielleicht ist das Handy wieder im Netz eines verknüpften Computers (WLAN gewechselt), ohne dass er
-        // geweckt hat – kurz versuchen; verbunden hält onDesktopConnected die App wach.
-        if (c.desktop.tryBriefly(DESKTOP_PROBE_MS)) Log.i(TAG, "Prüfung im Schlaf: Computer wieder erreichbar")
     }
 
     // ---------------------------------------------------------------- schlafen
 
+    /**
+     * Die App ist eben aufgewacht bzw. wird gerade geweckt: neue Phase für „Im Hintergrund wach“ ([wakeLog]) – außer sie
+     * war schon wach. Während der Prüfung im Schlaf zählt die als Auslöser.
+     */
+    private fun woke(trigger: WakeLog.Trigger) {
+        if (wakeLog.open) {
+            // Schon wach – oder eben erst geweckt, und der Dienst kommt gleich nach (etwa über den exakten Wecker).
+            if (c.engine.running || wakeLog.aliveWithin(SAME_PHASE_MS)) return
+            // Die Engine schlief schon, ohne dass die Einschlaf-Prüfung es merkte (Dienst beendet).
+            wakeLog.end(stale = true)
+        }
+        wakeLog.begin(if (System.currentTimeMillis() < checkingUntil) WakeLog.Trigger.CHECK else trigger)
+    }
+
+    /**
+     * Was die App im Hintergrund wach hält – wie [SleepPolicy.reason], nur ohne den Vordergrund (die Einstellungen sind ja
+     * offen), samt Einzelheiten für den Klartext ([eu.threedns.meshup.mesh.AwakeTexts]): Computer, geweckte Kontakte, Fristen.
+     */
+    suspend fun awakeStatus(): AwakeStatus {
+        val state = sleepState().copy(foreground = false)
+        val reason = SleepPolicy.reason(state)
+        val waiting = if (reason == SleepPolicy.Reason.WOKEN_CONTACTS) c.push.waitingFor() else null
+        val names = waiting?.first.orEmpty().map { key ->
+            val account = c.deviceLists.accountOf(key)
+            c.db.contacts().get(account)?.displayName() ?: eu.threedns.meshup.data.ChatRepository.fallbackName(account)
+        }.distinct().sorted()
+        return AwakeStatus(
+            reason = reason,
+            now = state.now,
+            graceUntil = awakeUntil,
+            grace = grace,
+            desktop = if (reason == SleepPolicy.Reason.DESKTOP) c.desktop.hold() else null,
+            woken = names,
+            wokenUntil = waiting?.second ?: 0,
+            settledAt = (reachability.since ?: state.now) + SleepPolicy.STABLE_MS,
+            pushMode = pushMode,
+        )
+    }
+
+    /** Wach bleiben, mindestens [ms] (Schonfrist, begonnen durch [cause]), danach solange [SleepPolicy] einen Grund nennt. */
     @Synchronized
-    private fun stayAwake(ms: Long) {
-        awakeUntil = maxOf(awakeUntil, System.currentTimeMillis() + ms)
+    private fun stayAwake(ms: Long, cause: Grace? = null) {
+        val until = System.currentTimeMillis() + ms
+        if (ms > 0 && until > awakeUntil) grace = cause
+        awakeUntil = maxOf(awakeUntil, until)
         if (sleepJob?.isActive == true) return
         sleepJob = c.appScope.launch {
             while (true) {
+                // Für „Im Hintergrund wach“: was die App bis zur nächsten Prüfung wach hält (etwa die Schonfrist).
+                if (!foreground) wakeLog.hold(SleepPolicy.reason(sleepState()))
                 delay((awakeUntil - System.currentTimeMillis()).coerceAtLeast(CHECK_MS))
                 if (foreground || !sleepsInBackground) return@launch
                 val reason = SleepPolicy.reason(sleepState())
+                wakeLog.hold(reason)
                 if (reason != lastReason) {
                     lastReason = reason
                     if (SleepPolicy.unreachable(reason)) Log.i(TAG, "Bleibe wach (${reason.name}): ein Weckruf käme jetzt nicht an")
@@ -783,6 +883,7 @@ class MeshController(private val c: AppContainer) {
                 Log.i(TAG, "Keine Arbeit mehr – schlafen bis zum nächsten Weckruf")
                 MeshService.stop(c.app)
                 c.engine.stop()
+                wakeLog.end()
                 // Im Schlaf ab und zu nachsehen, ob noch Internet da ist (eingefroren meldet Android es nicht).
                 if (pushMode) OfflineCheckJob.schedule(c.app)
                 lastReason = null
@@ -825,6 +926,12 @@ class MeshController(private val c: AppContainer) {
 
         /** So lange wartet die Prüfung im Schlaf auf eine Verbindung zum Computer. */
         const val DESKTOP_PROBE_MS = 10_000L
+
+        /** Nachlauf der Prüfung im Schlaf: Rückrufe so kurz danach gehören noch zu ihr. */
+        const val CHECK_TAIL_MS = 5_000L
+
+        /** Eben geweckt, der Dienst startet erst noch (exakter Wecker): bis dahin dieselbe Wach-Phase. */
+        const val SAME_PHASE_MS = 60_000L
 
     }
 }

@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Einstellungen → Verbindungen: „Im Hintergrund wach“ – warum MeshUp gerade wach ist, dazu die letzten Wach-Phasen (nur lokal). -->
+<resources>
+    <string name="awake_title">Awake in the background</string>
+    <string name="awake_none_push">Not right now – once closed, MeshUp sleeps and is woken via push</string>
+    <string name="awake_none">Not right now – MeshUp sleeps as soon as you close it</string>
+    <string name="awake_always_on">Always – “Always connected” keeps the connection</string>
+    <!-- %1$s = remaining time (“40 s”, “12 min”) -->
+    <string name="awake_grace">Grace period (%1$s left)</string>
+    <string name="awake_grace_closed">Grace period after closing (%1$s left)</string>
+    <string name="awake_grace_wake">Grace period after a wake-up call (%1$s left)</string>
+    <string name="awake_grace_restart">Grace period after a restart by Android (%1$s left)</string>
+    <string name="awake_grace_boot">Grace period after the phone started (%1$s left)</string>
+    <string name="awake_grace_scheduled">Grace period after a scheduled message (%1$s left)</string>
+    <string name="awake_call">A call is in progress</string>
+    <string name="awake_radio">The walkie-talkie is listening in the background</string>
+    <string name="awake_sos">Your emergency alert is active</string>
+    <string name="awake_live_location">Your live location is being shared</string>
+    <string name="awake_transfer">A file is being transferred</string>
+    <!-- %1$s = name of the computer, %2$s = remaining time -->
+    <string name="awake_desktop_waiting">Waiting for your computer “%1$s” (%2$s left)</string>
+    <string name="awake_desktop_connected">Connected to your computer “%1$s”</string>
+    <string name="awake_desktop_unknown">Waiting for your computer</string>
+    <!-- %1$s, %2$s = contact names, the last one = remaining time -->
+    <string name="awake_woken_one">Waiting for %1$s to pick up the message (%2$s left)</string>
+    <string name="awake_woken_two">Waiting for %1$s and %2$s to pick up their messages (%3$s left)</string>
+    <string name="awake_woken_more">Waiting for %1$s and others to pick up their messages (%2$s left)</string>
+    <string name="awake_woken_unknown">Waiting for a woken contact to pick up the message (%1$s left)</string>
+    <string name="awake_offline">No internet – the service keeps running so devices nearby can reach you</string>
+    <string name="awake_node_unreachable">Mesh node unreachable – the service keeps running so devices nearby can reach you</string>
+    <string name="awake_settling">Waiting for internet and mesh node to settle (%1$s left)</string>
+    <string name="awake_details">Details</string>
+    <string name="awake_details_hide">Hide details</string>
+    <string name="awake_history_empty">Nothing recorded yet.</string>
+    <!-- %1$d = how often, %2$s = duration (“2 h 10 min”) -->
+    <plurals name="awake_today">
+        <item quantity="one">Woke up once today, awake for %2$s in total</item>
+        <item quantity="other">Woke up %1$d times today, awake for %2$s in total</item>
+    </plurals>
+    <string name="awake_history_note">The last 10 times, stored only on this phone, without any content. In brackets: what kept MeshUp awake the longest.</string>
+    <!-- Wodurch MeshUp aufwachte -->
+    <string name="awake_trigger_push">Wake-up call via push</string>
+    <string name="awake_trigger_desktop">Computer</string>
+    <string name="awake_trigger_restart">Restart by Android</string>
+    <string name="awake_trigger_alarm">Alarm</string>
+    <string name="awake_trigger_check">Check while asleep</string>
+    <string name="awake_trigger_app">App opened</string>
+    <string name="awake_trigger_boot">Phone started</string>
+    <string name="awake_trigger_scheduled">Scheduled message</string>
+    <string name="awake_trigger_offline">Internet lost</string>
+    <string name="awake_trigger_service">Service started</string>
+    <!-- Was MeshUp am längsten wach hielt (kurz, in Klammern) -->
+    <string name="awake_held_foreground">app open</string>
+    <string name="awake_held_always_on">always connected</string>
+    <string name="awake_held_grace">grace period</string>
+    <string name="awake_held_call">call</string>
+    <string name="awake_held_radio">walkie-talkie</string>
+    <string name="awake_held_sos">emergency alert</string>
+    <string name="awake_held_live_location">live location</string>
+    <string name="awake_held_transfer">transfer</string>
+    <string name="awake_held_woken">woken contacts</string>
+    <string name="awake_held_desktop">computer</string>
+    <string name="awake_held_offline">no internet</string>
+    <string name="awake_held_node">no mesh node</string>
+    <string name="awake_held_settling">network settling</string>
+    <!-- %1$s = time, %2$s = trigger, %3$s = duration, %4$s = what kept it awake the longest -->
+    <string name="awake_entry">%1$s · %2$s · %3$s</string>
+    <string name="awake_entry_held">%1$s · %2$s · %3$s (%4$s)</string>
+    <string name="awake_running">running for %1$s</string>
+    <string name="awake_duration_unknown">duration unknown</string>
+    <string name="awake_seconds">%1$d s</string>
+    <string name="awake_minutes">%1$d min</string>
+    <string name="awake_hours">%1$d h</string>
+    <string name="awake_hours_minutes">%1$d h %2$d min</string>
+</resources>
