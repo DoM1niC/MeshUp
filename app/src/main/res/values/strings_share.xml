@@ -11,7 +11,7 @@
     <string name="share_text">Text</string>
     <string name="share_nothing">Nothing to share</string>
     <string name="share_no_access">No access to the shared file</string>
-    <string name="share_gone">The shared content is no longer available</string>
+    <string name="share_gone">Sharing cancelled – please share again</string>
     <string name="share_status_not_possible">Only text, photos and videos can be posted as status</string>
     <string name="share_send_failed">%1$d not sent%2$s</string>
     <string name="share_more_files">+%1$d more</string>

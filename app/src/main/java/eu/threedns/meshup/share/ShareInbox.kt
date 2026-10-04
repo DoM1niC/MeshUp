@@ -49,10 +49,22 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
         val allowsAnonymous: Boolean get() = ShareRules.allowsAnonymous(kinds)
     }
 
-    class Session internal constructor(val id: String, val preview: Preview, internal val dir: File) {
+    class Session internal constructor(
+        val id: String,
+        val preview: Preview,
+        internal val dir: File,
+        /** Die geteilten Adressen, der Typ aus dem Intent und wie viele Teile gleich abgelehnt wurden – für [snapshot]. */
+        internal val sources: List<Uri> = emptyList(),
+        internal val intentType: String? = null,
+        internal val dropped: Int = 0,
+    ) {
         internal val mutableState = MutableStateFlow<State>(State.Loading(0f))
         val state: StateFlow<State> = mutableState.asStateFlow()
         internal var job: Job? = null
+
+        /** Pfade der Kopien relativ zu [dir], in der Reihenfolge der Teile – gesetzt, bevor der Zustand „fertig“ wird. */
+        @Volatile
+        internal var paths: List<String> = emptyList()
 
         /** Fertiger Inhalt – wartet auf die Kopien; null, wenn nichts übernommen werden konnte. */
         suspend fun await(): SharedContent? = (state.first { it !is State.Loading } as? State.Ready)?.content
@@ -125,10 +137,81 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
             ShareRules.kindOf(ShareRules.mimeOf(type, intent.type, uri.lastPathSegment, ::lookupMime))
         }
         val id = UUID.randomUUID().toString()
-        val session = Session(id, Preview(text, kinds), File(root, id))
+        val session = Session(id, Preview(text, kinds), File(root, id), streams, intent.type, dropped)
         sessions[id] = session
         session.job = scope.launch(Dispatchers.IO) { copy(session, text, streams, intent.type, dropped) }
         scope.launch(Dispatchers.IO) { cleanup() }
+        return session
+    }
+
+    /**
+     * Für den gespeicherten Zustand von „Senden an …“: Was [restore] nach einem Neustart des Prozesses braucht – die fertigen
+     * Kopien (sie bleiben im Cache) bzw. die geteilten Adressen, solange noch kopiert wird.
+     */
+    fun snapshot(session: Session): ShareSnapshot {
+        val ready = (session.state.value as? State.Ready)?.content
+        val paths = session.paths
+        val items = if (ready != null && paths.size == ready.items.size) {
+            ready.items.mapIndexed { i, item -> ShareSnapshot.Item(paths[i], item.name, item.mime, item.size, item.kind) }
+        } else {
+            emptyList()
+        }
+        return ShareSnapshot(
+            id = session.id,
+            text = ready?.text ?: session.preview.text,
+            kinds = session.preview.kinds,
+            ready = ready != null && paths.size == ready.items.size,
+            items = items,
+            skipped = ready?.skipped ?: 0,
+            sources = session.sources.map { it.toString() },
+            intentType = session.intentType,
+            dropped = session.dropped,
+        )
+    }
+
+    /**
+     * Sitzung aus einem [snapshot] zurückholen, etwa nachdem Android den Prozess beendet hat, während „Senden an …“ offen war.
+     * Läuft sie noch (nur die Aktivität war neu), bleibt es bei ihr. Sonst aus den Kopien im Cache, neu kopiert aus den
+     * geteilten Adressen (ihr Leserecht hängt an der Aktivität, nicht am Prozess) oder nur der Text. Null, wenn nichts mehr
+     * da ist – dann schließt die Auswahl mit einem Hinweis.
+     */
+    fun restore(snapshot: ShareSnapshot): Session? {
+        sessions[snapshot.id]?.let { return it }
+        // Nur IDs, wie receive sie vergibt – sie werden zum Ordnernamen.
+        if (runCatching { UUID.fromString(snapshot.id) }.isFailure) return null
+        val dir = File(root, snapshot.id)
+        // Nicht von cleanup() wegräumen lassen, solange hier entschieden wird (cleanup nimmt nur Ordner über sechs Stunden).
+        if (dir.isDirectory) dir.setLastModified(System.currentTimeMillis())
+        val files = snapshot.items.map { if (ShareSnapshot.safePath(it.path)) File(dir, it.path) else null }
+        val present = files.all { it != null && it.isFile && it.length() > 0 }
+        val sources = snapshot.sources.map(Uri::parse).filter { ShareRules.acceptsScheme(it.scheme) }
+        val plan = snapshot.copy(sources = sources.map { it.toString() }).plan(present)
+        Log.i(TAG, "Teilen nach Neustart: $plan (${snapshot.items.size} Kopien, ${sources.size} Quellen)")
+        val session = Session(snapshot.id, Preview(snapshot.text, snapshot.kinds), dir, sources, snapshot.intentType, snapshot.dropped)
+        when (plan) {
+            ShareSnapshot.Plan.GONE -> return null
+            ShareSnapshot.Plan.READY -> {
+                val items = runCatching {
+                    snapshot.items.mapIndexed { i, item ->
+                        SharedItem(FileProvider.getUriForFile(context, authority, files[i]!!), item.name, item.mime, item.size, item.kind)
+                    }
+                }.getOrNull() ?: return null
+                session.paths = snapshot.items.map { it.path }
+                session.mutableState.value = State.Ready(SharedContent(snapshot.text, items, snapshot.skipped))
+            }
+            ShareSnapshot.Plan.TEXT_ONLY ->
+                session.mutableState.value = State.Ready(SharedContent(snapshot.text, emptyList(), snapshot.skippedForText))
+            ShareSnapshot.Plan.COPY_AGAIN -> Unit
+        }
+        sessions.putIfAbsent(snapshot.id, session)?.let { return it }
+        if (plan == ShareSnapshot.Plan.COPY_AGAIN) {
+            session.job = scope.launch(Dispatchers.IO) {
+                // Halbe Kopien von vorher weg; das Leserecht der teilenden App gilt meist noch. Geht gar nichts mehr (etwa die
+                // teilende App deinstalliert), heißt es „Teilen abgebrochen – bitte erneut teilen“ statt einer Fehlermeldung.
+                dir.deleteRecursively()
+                copy(session, snapshot.text, sources, snapshot.intentType, snapshot.dropped, failed = Strings.get(R.string.share_gone))
+            }
+        }
         return session
     }
 
@@ -173,12 +256,14 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
         }
     }.getOrNull() ?: Meta(uri.lastPathSegment, -1L)
 
-    private suspend fun copy(session: Session, text: String?, streams: List<Uri>, intentType: String?, dropped: Int) {
+    /** [failed]: Hinweis, wenn nichts übernommen werden konnte (sonst der letzte Fehler). */
+    private suspend fun copy(session: Session, text: String?, streams: List<Uri>, intentType: String?, dropped: Int, failed: String? = null) {
         val metas = streams.map { meta(it) }
         val total = metas.sumOf { it.size.coerceAtLeast(0) }
         var done = 0L
         var reported = -1
         val items = mutableListOf<SharedItem>()
+        val paths = mutableListOf<String>()
         var skipped = dropped
         var lastError: String? = null
         streams.forEachIndexed { index, uri ->
@@ -223,6 +308,7 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
                 val actual = MediaSniffer.contentMime(mime, head)
                 if (actual != mime) Log.i(TAG, "Geteilt als $mime, Inhalt ist $actual")
                 items += SharedItem(contentUri, name, actual, target.length(), ShareRules.kindOf(actual))
+                paths += "$index/$name"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -231,8 +317,9 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
                 lastError = if (e is SecurityException) Strings.get(R.string.share_no_access) else e.message
             }
         }
+        session.paths = paths
         session.mutableState.value = if (items.isEmpty() && text == null) {
-            State.Failed(lastError ?: Strings.get(R.string.share_nothing))
+            State.Failed(failed ?: lastError ?: Strings.get(R.string.share_nothing))
         } else {
             State.Ready(SharedContent(text, items, skipped))
         }

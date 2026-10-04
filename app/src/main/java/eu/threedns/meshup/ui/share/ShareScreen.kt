@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,6 +66,7 @@ import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.share.ChatTargets
 import eu.threedns.meshup.share.ShareInbox
 import eu.threedns.meshup.share.ShareKind
+import eu.threedns.meshup.share.ShareSnapshot
 import eu.threedns.meshup.share.SharedContent
 import eu.threedns.meshup.share.TargetSection
 import eu.threedns.meshup.ui.chat.ChatPickerSection
@@ -112,11 +114,16 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
     val context = LocalContext.current
     val inbox = container.shareInbox
     val repo = container.repository
-    val session = remember(sessionId) { inbox.session(sessionId) }
+    // Übersteht einen Neustart des Prozesses (Android beendet ihn im Hintergrund, etwa wegen Speicher oder einer entzogenen
+    // Berechtigung, stellt diese Seite beim Zurückkehren aber wieder her): Was geteilt wurde, liegt im gespeicherten Zustand
+    // dieses Eintrags und kommt von dort zurück (ShareInbox.snapshot/restore) – sonst bliebe eine leere Seite stehen.
+    val saver = remember(inbox) { sessionSaver(inbox) }
+    val session = rememberSaveable(sessionId, saver = saver) { SessionHolder(inbox.session(sessionId)) }.session
     if (session == null) {
-        // Nach einem Neustart der App ist das Geteilte weg.
+        // Nichts mehr zu retten (weder Kopien noch lesbare Quellen): gleich schließen – zurück zur Chatliste bzw. zur
+        // teilenden App, wenn MeshUp nur fürs Teilen offen war (Navigator.onExit).
         LaunchedEffect(Unit) {
-            Toast.makeText(context, R.string.share_gone, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context.applicationContext, R.string.share_gone, Toast.LENGTH_SHORT).show()
             nav.back()
         }
         return
@@ -343,6 +350,18 @@ fun ShareScreen(sessionId: String, status: Boolean, target: String?) {
         )
     }
 }
+
+/** Teilen-Sitzung im gespeicherten Zustand von „Senden an …“ (rememberSaveable will einen Wert, nicht null). */
+private class SessionHolder(val session: ShareInbox.Session?)
+
+/**
+ * Speichert mit dem Eintrag einen [ShareSnapshot] und holt die Sitzung daraus zurück ([ShareInbox.restore]). Läuft sie noch
+ * (nur die Aktivität war neu), bleibt es bei ihr; ist nichts mehr zu retten, kommt null und damit der übliche Start.
+ */
+private fun sessionSaver(inbox: ShareInbox): Saver<SessionHolder, Any> = Saver(
+    save = { holder -> holder.session?.let { inbox.snapshot(it).toSaveable() } },
+    restore = { saved -> ShareSnapshot.fromSaveable(saved)?.let(inbox::restore)?.let(::SessionHolder) },
+)
 
 /** Was geteilt wird: Vorschaubilder, Dateien oder Text – während des Kopierens mit Fortschritt. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
