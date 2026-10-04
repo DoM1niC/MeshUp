@@ -2,7 +2,7 @@
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia */
+   MeshStoryMedia, MeshEmoticons */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -918,10 +918,12 @@ function textStatusDialog() {
         h('button', { onclick: () => overlay.remove() }, t('cancel')),
         h('button', {
           onclick: async () => {
-            if (!text.value.trim()) return text.focus();
+            // Getippte Emoticons, die noch dastehen, werden vorher zu Emojis (emoticons.js).
+            const value = MeshEmoticons.finishField(text).trim();
+            if (!value) return text.focus();
             overlay.remove();
             try {
-              await api.rpc('storyPost', { text: text.value.trim(), background: bg, font, ...(net.checked() ? { alsoNet: true } : {}) });
+              await api.rpc('storyPost', { text: value, background: bg, font, ...(net.checked() ? { alsoNet: true } : {}) });
               toast(t('status_posted'));
               loadStories();
             } catch (e) {
@@ -1264,7 +1266,7 @@ function openStoryViewer(authorKey, storyId = null) {
         },
         onkeydown: async (e) => {
           if (e.key !== 'Enter' || !input.value.trim()) return;
-          const text = input.value.trim();
+          const text = MeshEmoticons.finishField(input).trim();
           input.value = '';
           input.dispatchEvent(new Event('input'));
           try {

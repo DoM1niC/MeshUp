@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, renderSidebar, jumpTo, chatTime, fmtTime, panelHead, overlayRoot, fmtFull, duration,
-   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes */
+   placeNear, openPanel, renderPanel, renderComposer, stopTyping, fmtShort, previewNodes, formattedNodes, MeshEmoticons */
 
 /*
  * Chat-Extras am Computer: markierte Nachrichten (Stern), angepinnte Nachrichten, „Einmal ansehen“
@@ -270,8 +270,8 @@ function scheduleDialog({ title, text, at, editText, confirm, onConfirm }) {
 
 /** Text aus dem Eingabefeld planen (Rechtsklick auf Senden). */
 function scheduleFromComposer() {
-  const input = document.getElementById('input');
-  const text = input?.value.trim();
+  // Getippte Emoticons, die noch dastehen (etwa am Ende), werden vorher zu Emojis (emoticons.js).
+  const text = MeshEmoticons.finishField(document.getElementById('input')).trim();
   if (!text || !S.open) return;
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;

@@ -3,7 +3,8 @@
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
-   MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm */
+   MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
+   MeshEmoticons */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -2609,7 +2610,7 @@ function renderComposer() {
         applyFormat(input, marker);
       } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        if (S.editing) saveEdit(input.value);
+        if (S.editing) saveEdit(MeshEmoticons.finishField(input));
         else send();
       } else if (e.key === 'ArrowUp' && !input.value && !S.editing) {
         // Wie bei WhatsApp: ↑ im leeren Feld bearbeitet die letzte eigene Nachricht.
@@ -2641,7 +2642,7 @@ function renderComposer() {
   const sendTitle = S.editing ? t('save') : t('send');
   const sendBtn = h(
     'button',
-    { class: 'send', id: 'send-btn', title: sendTitle, 'aria-label': sendTitle, disabled: !connected, onclick: () => (S.editing ? saveEdit(input.value) : send()) },
+    { class: 'send', id: 'send-btn', title: sendTitle, 'aria-label': sendTitle, disabled: !connected, onclick: () => (S.editing ? saveEdit(MeshEmoticons.finishField(input)) : send()) },
     icon(S.editing ? 'check' : 'send'),
   );
   // Rechtsklick auf Senden (wie langer Druck in der App): „Senden planen“ (extras.js).
@@ -2821,7 +2822,8 @@ function autosize(el) {
 async function send() {
   const input = document.getElementById('input');
   if (!input || !S.open) return;
-  const text = input.value.trim();
+  // Getippte Emoticons, die noch dastehen (etwa am Ende), werden vorher zu Emojis (emoticons.js).
+  const text = MeshEmoticons.finishField(input).trim();
   if (!text) return;
   const chat = S.open;
   const replyTo = S.replyTo?.id || null;

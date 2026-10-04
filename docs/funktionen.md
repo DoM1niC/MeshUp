@@ -64,6 +64,17 @@ Prüfsummen.
   findet Text auch ohne sie, Kopieren nimmt den Klartext samt Markierungen. Die Zeichen stehen als
   Klartext in der Nachricht – ältere Versionen zeigen sie einfach (`util/TextFormat.kt`, am Computer
   `textformat.js`, gemeinsame Testfälle in `app/src/test/resources/text_format_cases.json`)
+- **Emoticons werden zu Emojis** wie bei WhatsApp Web und Telegram: `:)` 🙂, `:D` 😀, `xD` 😆, `;)` 😉,
+  `:(` 🙁, `:'(` 😢, `:P` 😛, `;P` 😜, `:O` 😮, `:*` 😘, `<3` ❤️, `</3` 💔, `:|` 😐, `:/` 😕, `B)`/`8)` 😎,
+  `^^` 😊, `:S` 😖, `>:(` 😠, `o.O` 😳, `O:)` 😇, `3:)` 😈, `(y)` 👍, `(n)` 👎 (die meisten auch mit Nase
+  `:-)`). Ersetzt wird ein Emoticon als ganzes Wort, sobald ein getipptes Leerzeichen bzw. ein
+  Zeilenumbruch es abschließt, und beim Senden, was davon noch dasteht (etwa am Ende) – nicht in
+  „Hallo:)“, „:Data“, „8:30“, Links oder Code (auch noch offenem), „8)“/„B)“ nicht in Listen oder offener
+  Klammer. Die Rücktaste gleich danach holt das Emoticon zurück (dort bleibt es dann), Eingefügtes und
+  der Text einer bearbeiteten Nachricht bleiben, wie sie sind. Im Eingabefeld (auch beim Bearbeiten), in
+  Antworten auf einen Status und im Text-Status; abschaltbar unter Einstellungen → Chats bzw. im ⋮-Menü
+  am Computer (`util/Emoticons.kt`, am Computer `emoticons.js`, gemeinsame Tabelle und Testfälle in
+  `app/src/test/resources/emoticon_cases.json`)
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp

@@ -352,6 +352,14 @@ verwendet“ ohne DOM in `src/renderer/emoji.js` (Unit-Tests in `test/emoji.test
   bleiben `https://…`, `12:30` und `Wort:Wort` stumm. Eingefügt wird per `insertText` (Strg+Z, Entwurf und
   Senden-Knopf wie beim Tippen); nur der getippte schließende `:` ersetzt, Einfügen aus der Zwischenablage
   nicht.
+- **Emoticons** (`src/renderer/emoticons.js`, dieselbe Logik wie `util/Emoticons.kt` in der App, gemeinsame
+  Tabelle und Fälle in `app/src/test/resources/emoticon_cases.json`, Unit-Tests in `test/emoticons.test.js`):
+  `:)` → 🙂, `:D` → 😀, `<3` → ❤️ … als ganzes Wort, sobald ein getipptes Leerzeichen bzw. ein Zeilenumbruch
+  es abschließt; beim Senden (`MeshEmoticons.finishField` in `send`, Speichern, Planen, Status) auch, was noch
+  dasteht. Nicht in Code, Links, `8:30`, `:Data`; Rücktaste gleich danach oder Strg+Z holt das Emoticon zurück.
+  `attachEmojiSuggest` hängt es an jedes Feld mit Vorschlägen; ein Emoticon wie `:-P` zeigt dort keine Liste.
+  Eingefügter oder vorbelegter Text (Entwurf, Bearbeiten) bleibt; das Gedächtnis übersteht das Neuzeichnen
+  des Eingabefelds, solange der Text gleich ist. Abschaltbar im ⋮-Menü (localStorage `emoticons`).
 
 ## Sprache
 
@@ -487,6 +495,7 @@ node tools/desktopentry-e2e.js --dir "$PWD/build-test/desktopentry" --shots buil
 node tools/motion-e2e.js --dir "$PWD/build-test/motion" --shots build-test/shots  # Bewegung: Chatwechsel (gemerkte Stelle, Platzhalter), neue Nachrichten, Haken/Reaktion ohne Neuaufbau, Chatliste (FLIP), Menü ⋮, Leiste, Dialog, „Nach unten“, „weniger Bewegung“, Schalter „Animationen“, schmales Fenster; Bildfolgen hell/dunkel (Ports 47635, 9493)
 node tools/perf-bench.js --dir "$PWD/build-test/perf" [--app <älterer desktop-Ordner>]  # Leistung: Chatliste, Chatwechsel, Ereignisse und Scrollen im langen Verlauf (600 Nachrichten) – Hauptthread-Zeit, Layouts, neue Elemente (Ports 47640, 9640)
 node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)
+node tools/emoticons-e2e.js --dir "$PWD/build-test/emoticons" --shots build-test/shots  # Emoticons → Emojis: Leerzeichen/Umschalt+Enter, Senden am Ende, Rücktaste und Strg+Z holen zurück, nichts in Links/8:30/Code, :-P ohne Vorschläge, :bee: einmal, Neuzeichnen, Bearbeiten, Text-Status, Schalter im ⋮-Menü (Ports 47571, 9571)
 node tools/build-emoji.js                  # src/renderer/emojidata.js aus emojibase-data neu erzeugen (nach einem Update; --check prüft nur)
 node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“

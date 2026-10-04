@@ -5435,23 +5435,26 @@ button.member-row:hover {
   background: none;
 }
 
-/* ------------------------------------------------------------ App-Menü unter Linux (desktopentry.js) */
+/* ------------------------------------------------------------ Schalter im ⋮-Menü: App-Menü unter Linux (desktopentry.js), Emoticons (emoticons.js) */
 
-.menu button.desktop-entry-menu {
+.menu button.desktop-entry-menu,
+.menu button.emoticons-menu {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
 
-.desktop-entry-menu .icon {
+.desktop-entry-menu .icon,
+.emoticons-menu .icon {
   width: 18px;
   height: 18px;
   color: var(--accent);
   visibility: hidden;
 }
 
-.desktop-entry-menu[aria-checked='true'] .icon {
+.desktop-entry-menu[aria-checked='true'] .icon,
+.emoticons-menu[aria-checked='true'] .icon {
   visibility: visible;
 }
 

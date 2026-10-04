@@ -1,5 +1,5 @@
 'use strict';
-/* global MeshEmoji, MeshI18n, MeshMotion, h, t, closeFloating, placeNear, api, toast, errorText */
+/* global MeshEmoji, MeshEmoticons, MeshI18n, MeshMotion, h, t, closeFloating, placeNear, api, toast, errorText */
 
 /*
  * Emoji-Auswahl und „:“-Vorschläge am Computer und im Browser – wie bei Element bzw. Discord. Suche, Ranking und
@@ -12,6 +12,7 @@
  *    und für Reaktionen („+“ neben den schnellen Reaktionen, openReactionPicker).
  *  - attachEmojiSuggest: Nach „:“ und 2 Zeichen am Wortanfang eine Liste über dem Feld (Emoji und :kurzcode:),
  *    ↑/↓ wählen, Enter oder Tab übernehmen (Enter sendet dann nicht), Esc schließt; „:bee:“ wird sofort zu 🐝.
+ *    Dazu werden Emoticons wie „:)“ zu Emojis (emoticons.js); „:-P“ zeigt deshalb keine Liste.
  *
  * Eingefügt wird per insertText – Strg+Z macht es rückgängig, und das input-Ereignis merkt wie beim Tippen den
  * Entwurf und schaltet den Senden-Knopf um (composerChanged). „Zuletzt verwendet“ und die Hautfarbe liegen im
@@ -499,7 +500,8 @@ function updateEmojiSuggest(field) {
   const s = emojiSuggest;
   if (document.activeElement !== field || field.selectionStart !== field.selectionEnd) return hideEmojiSuggest();
   const q = MeshEmoji.colonQuery(field.value, field.selectionStart);
-  if (!q) {
+  // „:-P“ ist ein Emoticon (emoticons.js), kein angefangener :kurzcode: – keine Liste, Enter sendet wie sonst.
+  if (!q || MeshEmoticons.before(field.value, field.selectionStart)) {
     s.dismissed = null;
     return hideEmojiSuggest();
   }
@@ -568,6 +570,8 @@ function emojiSuggestKey(e, field) {
  * eigenem keydown, also vor „Enter sendet“.
  */
 function attachEmojiSuggest(field, { box = null } = {}) {
+  // Emoticons wie „:)“ beim Tippen zu Emojis (emoticons.js) – vor dem eigenen input-Listener, der auf das Ergebnis schaut.
+  MeshEmoticons.attach(field);
   field.emojiSuggestBox = box;
   field.setAttribute('aria-autocomplete', 'list');
   field.setAttribute('aria-expanded', 'false');
