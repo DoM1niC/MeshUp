@@ -301,6 +301,12 @@ button {
 .app {
   display: grid;
   grid-template-columns: minmax(320px, 30%) 1fr;
+  /*
+   * Genau eine Zeile in Fensterhöhe. Ohne sie wüchse die Zeile mit dem längsten Inhalt (Gruppeninfo mit vielen
+   * Mitgliedern, lange Chatliste) über das Fenster hinaus: Nichts scrollte, der Rest – samt Eingabefeld – läge
+   * unerreichbar unter dem Fensterrand (html/body schneiden ab).
+   */
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   max-width: 1700px;
   margin: 0 auto;
@@ -311,6 +317,7 @@ button {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   border-right: 1px solid var(--border);
   background: var(--panel);
 }
@@ -673,6 +680,12 @@ button {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  /*
+   * Bleibt in seiner Spalte: Bei offener Leiste rechts und schmalem Fenster ragten Kopfzeile und Eingabefeld sonst
+   * über die Leiste (das Gespräch liegt als positioniertes Element darüber) – deren Ende und Schließen-Knopf wären
+   * verdeckt, Klicks und Mausrad dort landeten im Gespräch. clip statt hidden: kein eigener Scrollbereich.
+   */
+  overflow-x: clip;
   background: var(--wallpaper);
   position: relative;
 }
@@ -777,12 +790,37 @@ button {
   display: flex;
   justify-content: center;
   margin: 10px 0 8px;
-  position: sticky;
-  top: 0;
+}
+
+/*
+ * Schwebendes Datum beim Scrollen (dayfloat.js): an der Stelle eines Trenners ganz oben in der Liste, blendet gut
+ * eine Sekunde nach dem Scrollen aus. Früher klebten die Trenner selbst oben (sticky) – übereinander gestapelt,
+ * ein breiterer schaute hinter einem schmaleren hervor, und sie verdeckten dauerhaft die oberste Nachricht.
+ */
+.day-float {
+  position: absolute;
+  top: 10px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
   z-index: 2;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.day-float.show {
+  opacity: 1;
+  transition-duration: 0.15s;
+}
+
+.day-float.fast {
+  transition-duration: 0.12s;
 }
 
 .day span,
+.day-float span,
 .system span {
   background: var(--chip);
   color: var(--chip-text);
@@ -1493,6 +1531,8 @@ button {
 
 .compose-box {
   flex: 1;
+  /* Darf schmaler werden als das Textfeld von sich aus wäre – der Senden-Knopf bleibt im schmalen Gespräch sichtbar. */
+  min-width: 0;
   display: flex;
   align-items: flex-end;
   gap: 4px;
@@ -1504,6 +1544,7 @@ button {
 
 .compose-box textarea {
   flex: 1;
+  min-width: 0;
   border: 0;
   outline: 0;
   resize: none;
@@ -1535,6 +1576,54 @@ button {
 .send .icon {
   width: 22px;
   height: 22px;
+}
+
+/*
+ * Rechts neben dem Eingabefeld wie bei Element X: leer ein schlichtes Mikrofon, sobald Text da ist (oder
+ * beim Bearbeiten, .ready) der runde Senden-Knopf, der kurz aufploppt. Beide liegen übereinander in einem
+ * festen Platz – nichts verschiebt sich. Ausgeblendet erst am Ende unsichtbar, damit man das Ausblenden sieht.
+ */
+.compose-action {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+}
+
+.compose-action > button {
+  grid-area: 1 / 1;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0, 0, 1),
+    opacity 0.15s linear,
+    visibility 0s;
+}
+
+.compose-action:not(.ready) .send,
+.compose-action.ready .mic-btn {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    transform 0.15s cubic-bezier(0.3, 0, 1, 1),
+    opacity 0.15s linear,
+    visibility 0s 0.15s;
+}
+
+.compose-action:not(.ready) .send {
+  transform: scale(0.4);
+}
+
+.compose-action.ready .mic-btn {
+  transform: scale(0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Ohne Bewegung: nur kurz überblenden. */
+  .compose-action > button,
+  .compose-action:not(.ready) .send,
+  .compose-action.ready .mic-btn {
+    transform: none;
+  }
 }
 
 .compose-hint {
@@ -3622,6 +3711,7 @@ body:has(.compose-row.recording) .toast {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   background: var(--panel);
   border-left: 1px solid var(--border);
 }

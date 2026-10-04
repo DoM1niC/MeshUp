@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+c9e30e5 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+e398c60 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10366,7 +10366,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+c9e30e5" : "dev";
+  var VERSION = true ? "0.1.0+e398c60" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -12193,6 +12193,47 @@
   }
 
   return { MAX_MS, INLINE_MS, WARN_BEFORE_MS, MAX_BYTES, BITRATE, INLINE_BITRATE, forChat, warning, reached };
+});
+
+
+// ---- src/renderer/dayfloat.js ----
+'use strict';
+
+/*
+ * Schwebendes Datum beim Scrollen durch den Verlauf (wie bei Element X und FloatingDate.kt in der App): oben
+ * mittig eine Pille mit dem Tag der obersten sichtbaren Nachricht. Hier die reine Regel, welcher Tag – oder ob
+ * gar keiner, weil der Datumstrenner schon dort steht.
+ *
+ * Läuft in der Oberfläche (window.MeshDayFloat) und unter Node (Tests).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshDayFloat = api;
+})(globalThis, () => {
+  /** So lange bleibt die Pille nach dem Scrollen stehen, dann blendet sie aus. */
+  const LINGER_MS = 1200;
+  /** Nach Mausrad, Taste oder Berührung zählt Scrollen so lange als vom Nutzer (sanftes Scrollen läuft nach). */
+  const INTENT_MS = 500;
+
+  /**
+   * Zeitpunkt des Tages, den die Pille zeigt – der obersten sichtbaren Nachricht –, oder null, wenn sie weg
+   * bleibt: Es ist nichts zu sehen, der Datumstrenner dieses Tages steht schon oben (auch unter einem Eintrag
+   * ohne Tag wie „Ältere Nachrichten werden geladen …“), oder ein Trenner reicht in den Streifen band unter dem
+   * oberen Rand – dort läge die Pille halb über ihm.
+   *
+   * items: Einträge der Liste mit { top, height, time, separator } – top in Pixeln vom oberen Rand der Liste
+   * (negativ: oben angeschnitten), time null bei Einträgen ohne Tag; viewport: Höhe der Liste.
+   */
+  function pick(items, viewport, band) {
+    const visible = items.filter((it) => it.top + it.height > 0 && it.top < viewport).sort((a, b) => a.top - b.top);
+    const first = visible.find((it) => it.time != null);
+    if (!first || first.separator) return null;
+    if (visible.some((it) => it.separator && it.top < band)) return null;
+    return first.time;
+  }
+
+  return { LINGER_MS, INTENT_MS, pick };
 });
 
 
@@ -20839,10 +20880,15 @@ function renderConversation() {
   // Angepinnte Nachrichten (extras.js).
   const pinBar = h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
   const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
+  wireDayFloat(messages);
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
+  // Schwebendes Datum beim Scrollen: oben über der Liste, nimmt keine Klicks an; der Bildschirmleser liest
+  // stattdessen die Trenner im Verlauf.
+  // Mit Leerzeichen hat die Pille schon vor dem ersten Datum ihre Höhe (Streifen in updateDayFloat).
+  const dayFloat = h('div', { class: 'day-float', id: 'day-float', 'aria-hidden': 'true' }, h('span', {}, '\u00a0'));
   // „Nach unten“ hängt am unteren Rand der Liste – über Antwort- und Bearbeiten-Leiste, Sendekarte und
   // geplanten Nachrichten, wie hoch die auch werden, und verdeckt nie deren ✕.
-  const list = h('div', { class: 'messages-wrap' }, messages, toBottom);
+  const list = h('div', { class: 'messages-wrap' }, messages, dayFloat, toBottom);
   // Geplante Nachrichten (extras.js): Hinweis über dem Eingabefeld.
   const schedBar = h('div', { class: 'sched-bar', id: 'sched-bar', hidden: true });
   conv.replaceChildren(head, join, pinBar, list, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), schedBar, composer());
@@ -20891,6 +20937,95 @@ function onMessagesScroll(e) {
   const away = box.scrollHeight - box.scrollTop - box.clientHeight > 300;
   const btn = document.getElementById('to-bottom');
   if (btn) btn.hidden = !away;
+  dayFloatScrolled(box);
+}
+
+// ------------------------------------------------------------------ Schwebendes Datum (dayfloat.js)
+
+/**
+ * Wie bei Element X: Beim Scrollen steht oben mittig der Tag der obersten sichtbaren Nachricht, gut eine Sekunde
+ * nach dem Scrollen blendet er aus. Nur wenn der Nutzer scrollt (Mausrad, Tasten, Berührung, Bildlaufleiste) –
+ * nicht beim Öffnen des Chats oder wenn unten Neues ankommt und die Liste mitläuft.
+ */
+const DF = { intentUntil: 0, dragging: false, active: false, timer: 0, frame: 0 };
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
+
+function wireDayFloat(box) {
+  DF.active = false;
+  clearTimeout(DF.timer);
+  const intent = () => {
+    DF.intentUntil = Date.now() + MeshDayFloat.INTENT_MS;
+  };
+  box.addEventListener('wheel', intent, { passive: true });
+  box.addEventListener('touchstart', intent, { passive: true });
+  box.addEventListener('keydown', (e) => {
+    if (SCROLL_KEYS.has(e.key)) intent();
+  });
+  // Bildlaufleiste: rechts neben dem Inhalt der Liste.
+  box.addEventListener('pointerdown', (e) => {
+    if (e.target === box && e.offsetX >= box.clientWidth) {
+      DF.dragging = true;
+      intent();
+    }
+  });
+}
+
+window.addEventListener(
+  'pointerup',
+  () => {
+    if (!DF.dragging) return;
+    DF.dragging = false;
+    if (DF.active) hideDayFloatLater();
+  },
+  true,
+);
+
+function dayFloatScrolled(box) {
+  if (!DF.active && !DF.dragging && Date.now() > DF.intentUntil) return;
+  DF.active = true;
+  hideDayFloatLater();
+  if (!DF.frame) {
+    DF.frame = requestAnimationFrame(() => {
+      DF.frame = 0;
+      updateDayFloat(box);
+    });
+  }
+}
+
+function hideDayFloatLater() {
+  clearTimeout(DF.timer);
+  DF.timer = setTimeout(() => {
+    // Bildlaufleiste noch gehalten: stehen lassen, bis sie losgelassen wird.
+    if (DF.dragging) return;
+    DF.active = false;
+    document.getElementById('day-float')?.classList.remove('show', 'fast');
+  }, MeshDayFloat.LINGER_MS);
+}
+
+function updateDayFloat(box) {
+  const pill = document.getElementById('day-float');
+  if (!pill || !DF.active || !box.isConnected) return;
+  const top = box.getBoundingClientRect().top;
+  const viewport = box.clientHeight;
+  const items = [];
+  for (const el of box.children) {
+    const r = el.getBoundingClientRect();
+    if (r.top - top >= viewport) break;
+    if (r.bottom <= top) continue;
+    const time = el.dataset.time ? Number(el.dataset.time) : null;
+    items.push({ top: r.top - top, height: r.height, time, separator: el.classList.contains('day') });
+  }
+  // Streifen unter dem oberen Rand: die Pille samt etwas Luft.
+  const band = pill.firstChild.getBoundingClientRect().bottom - top + 4;
+  const time = MeshDayFloat.pick(items, viewport, band);
+  if (time != null) {
+    pill.firstChild.textContent = dayHeader(time);
+    // Mittig über dem Inhalt, nicht über Inhalt samt Bildlaufleiste.
+    pill.style.right = `${box.offsetWidth - box.clientWidth}px`;
+  }
+  pill.classList.toggle('show', time != null);
+  // Weicht sie einem Trenner, schnell – sonst liegen kurz zwei Daten übereinander.
+  pill.classList.toggle('fast', time == null);
 }
 
 function onMessagesClick(e) {
@@ -21616,9 +21751,10 @@ function messageEls() {
   for (let i = 0; i < S.msgs.length; i++) {
     const m = S.msgs[i];
     const newDay = !prev || !sameDay(prev.time, m.time);
-    if (newDay) out.push(h('div', { class: 'day' }, h('span', {}, dayHeader(m.time))));
+    // Trenner als Überschrift: Mit dem Bildschirmleser springt man von Tag zu Tag (statt der schwebenden Pille).
+    if (newDay) out.push(h('div', { class: 'day', role: 'heading', 'aria-level': '3', 'data-time': m.time }, h('span', {}, dayHeader(m.time))));
     if (m.system) {
-      out.push(h('div', { class: 'system' }, h('span', {}, m.text || '')));
+      out.push(h('div', { class: 'system', 'data-time': m.time }, h('span', {}, m.text || '')));
       prev = m;
       continue;
     }
@@ -21634,6 +21770,7 @@ function messageEls() {
       class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}${(album || [m]).some((x) => x.starred) ? ' starred' : ''}`,
       'data-id': m.id,
       'data-ids': album ? album.map((x) => x.id).join(' ') : null,
+      'data-time': m.time,
     });
     if (group && !m.outgoing) {
       // Profilbild nur, wenn es einen Einzelchat mit dem Absender gibt (dort kennt das Handy das Bild).
@@ -21781,6 +21918,7 @@ function renderComposer() {
     oninput: (e) => {
       autosize(e.target);
       onInputChanged(e.target.value);
+      composerChanged();
     },
     onpaste: (e) => onPaste(e),
     onkeydown: (e) => {
@@ -21825,21 +21963,56 @@ function renderComposer() {
       h('button', { class: 'icon-btn', title: t('cancel_reply'), onclick: () => { S.replyTo = null; renderComposer(); } }, icon('close')),
     );
   }
-  const action = h('button', { class: 'send', id: 'send-btn', disabled: !connected });
-  const update = () => {
-    const mic = !input.value.trim() && !S.editing;
-    action.replaceChildren(icon(mic ? 'mic' : S.editing ? 'check' : 'send'));
-    action.title = mic ? lockTitle('voice', t('record_voice')) : S.editing ? t('save') : t('send');
-    action.disabled = !connected || (mic && !canUse('voice'));
-    action.onclick = mic ? () => startRecording() : () => (S.editing ? saveEdit(input.value) : send());
-  };
+  // Rechts wie bei Element X: leer ein schlichtes Mikrofon, mit Text (oder beim Bearbeiten) der runde
+  // Senden-Knopf – beide am selben Platz, composerChanged() schaltet um.
+  const voiceTitle = lockTitle('voice', t('record_voice'));
+  const mic = h('button', { class: 'icon-btn mic-btn', id: 'mic-btn', title: voiceTitle, 'aria-label': voiceTitle, disabled: !connected || !canUse('voice'), onclick: () => startRecording() }, icon('mic'));
+  const sendTitle = S.editing ? t('save') : t('send');
+  const sendBtn = h(
+    'button',
+    { class: 'send', id: 'send-btn', title: sendTitle, 'aria-label': sendTitle, disabled: !connected, onclick: () => (S.editing ? saveEdit(input.value) : send()) },
+    icon(S.editing ? 'check' : 'send'),
+  );
   // Rechtsklick auf Senden (wie langer Druck in der App): „Senden planen“ (extras.js).
-  action.oncontextmenu = (e) => openSendMenu(action, e);
-  input.addEventListener('input', update);
-  update();
+  sendBtn.oncontextmenu = (e) => openSendMenu(sendBtn, e);
+  const action = h('div', { class: 'compose-action', id: 'compose-action' }, mic, sendBtn);
+  // Neu gezeichnet (nach dem Senden, Bearbeiten, Antworten …): vom bisherigen Knopf aus umschalten, damit
+  // der Senden-Knopf auch dann sichtbar aus- bzw. einblendet.
+  const wasReady = !!box.querySelector('.compose-action.ready');
+  // Fokus war hier (getippt, mit Enter oder per Klick gesendet): im neuen Feld weiterschreiben, wie bei Element X.
+  const active = document.activeElement;
+  const keepFocus = active !== document.body && box.contains(active);
+  const caret = active?.id === 'input' && active.value === input.value ? [active.selectionStart, active.selectionEnd] : [input.value.length, input.value.length];
   const row = h('div', { class: 'compose-row' }, h('div', { class: 'compose-box' }, emojiBtn, attachBtn, input), action);
   box.replaceChildren(...[top, row].filter(Boolean));
+  if (wasReady) {
+    action.classList.add('ready');
+    void action.offsetWidth;
+  }
+  composerChanged();
+  if (keepFocus && connected) {
+    input.focus();
+    input.setSelectionRange(...caret);
+  }
   requestAnimationFrame(() => autosize(input));
+}
+
+/**
+ * Eingabefeld geändert – getippt oder von hier aus gesetzt (Emoji, Senden, Entwurf, Bearbeiten). Den Text
+ * als Entwurf merken (so überlebt er jedes Neuzeichnen) und rechts umschalten: leer das Mikrofon, mit
+ * Text der Senden-Knopf. Nur Leerzeichen und Zeilenumbrüche zählen als leer. Wer input.value selbst
+ * setzt, ruft das hier auf – ein input-Ereignis gibt es dann nicht.
+ */
+function composerChanged() {
+  const input = document.getElementById('input');
+  const action = document.getElementById('compose-action');
+  if (!input || !action) return;
+  if (S.open && !S.editing) S.drafts.set(S.open, input.value);
+  const ready = !!S.editing || !!input.value.trim();
+  action.classList.toggle('ready', ready);
+  // Der ausgeblendete Knopf ist sofort weder klick- noch fokussierbar, auch während er noch ausblendet.
+  document.getElementById('mic-btn').inert = ready;
+  document.getElementById('send-btn').inert = !ready;
 }
 
 function openAttachMenu(anchor) {
@@ -21909,12 +22082,16 @@ function toggleEmojiPanel(input) {
         'button',
         {
           onclick: () => {
-            const start = input.selectionStart ?? input.value.length;
-            const end = input.selectionEnd ?? input.value.length;
-            input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
-            input.selectionStart = input.selectionEnd = start + emoji.length;
-            input.focus();
-            autosize(input);
+            // Inzwischen neu gezeichnet (etwa nach einem Ereignis vom Handy)? Dann ins aktuelle Feld.
+            const field = input.isConnected ? input : document.getElementById('input');
+            if (!field) return;
+            const start = field.selectionStart ?? field.value.length;
+            const end = field.selectionEnd ?? field.value.length;
+            field.value = field.value.slice(0, start) + emoji + field.value.slice(end);
+            field.selectionStart = field.selectionEnd = start + emoji.length;
+            field.focus();
+            // Wie getippt: Höhe, „tippt …“ und Senden-Knopf statt Mikrofon.
+            field.dispatchEvent(new Event('input'));
           },
         },
         emoji,
@@ -21946,7 +22123,12 @@ async function send() {
     toast(t('send_failed', { error: errorText(e) }));
     S.msgs = S.msgs.filter((m) => !(m.id.startsWith('pending-') && m.text === text));
     if (S.open === chat) {
-      document.getElementById('input').value = text;
+      const box = document.getElementById('input');
+      if (box) {
+        box.value = text;
+        autosize(box);
+        composerChanged();
+      }
       renderMessages();
     }
   }
