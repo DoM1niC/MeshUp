@@ -303,7 +303,8 @@ test('Weckruf an die ntfy-Adresse: höchstens einmal je Abstand, stille Ereignis
   assert.equal(posts[0].urgency, 'high');
   ctx.bridge.incoming(chatId, `@whatsapp_lid-227100908883975:${SERVER}`, 'Gleich noch eine');
   await wait(200);
-  assert.equal(posts.length, 1, 'nicht öfter als der Abstand erlaubt');
+  // Gezählt, wann das Gateway abschickt: Kam der erste Ruf unter Last spät an, kann der aufgeschobene schon unterwegs sein.
+  assert.ok(ctx.sends.length === 1 || ctx.sends[1] - ctx.sends[0] >= 450, 'nicht öfter als der Abstand erlaubt');
   await until(() => posts.length === 2, 2000, 'aufgeschobener Weckruf');
   assert.ok(ctx.sends[1] - ctx.sends[0] >= 450, `Abstand ${ctx.sends[1] - ctx.sends[0]} ms`);
   // Still (stummer Chat, Status, Verlauf): kein Weckruf, aber trotzdem in der Warteschlange.
@@ -312,6 +313,7 @@ test('Weckruf an die ntfy-Adresse: höchstens einmal je Abstand, stille Ereignis
   ctx.bridge.incoming(chatId, `@whatsapp_lid-227100908883975:${SERVER}`, 'Leise', { silent: true });
   ctx.bridge.emitDurable('net.backfill', { chatId, events: [{ network: 'whatsapp', chatId, eventId: `$bf:${SERVER}`, sender: `@whatsapp_x:${SERVER}`, at: 1, inner: { type: 'msg', text: 'alt' } }] });
   await wait(900);
+  assert.equal(ctx.sends.length, 2);
   assert.equal(posts.length, 2);
   // Kompatibilitätsmodus zeigt Stilles nicht; Net*-Geräte bekämen es, ein Gerät ohne bekommt nichts Zusätzliches.
   assert.equal(ctx.gw.queue.count(a.key), queued);
@@ -345,10 +347,12 @@ test('Unquittierte Umschläge wecken nicht jede Minute: erneut nur nach 1, 5, 15
   a.close();
   await until(() => !ctx.gw.peers.hasSession(a.key), 3000, 'getrennt');
   await wait(100);
-  assert.equal(posts.length, 0, 'beim Trennen kein sofortiger Weckruf für schon Übergebenes');
+  // Gezählt wird, was das Gateway abschickt (ctx.sends, gleich beim sweep) – nicht die Ankunft beim Test-Server, die sich
+  // unter Last verzögert.
+  assert.equal(ctx.sends.length, 0, 'beim Trennen kein sofortiger Weckruf für schon Übergebenes');
   ctx.gw.sweep();
   await wait(60);
-  assert.equal(posts.length, 0, 'die Abfrage jede Minute weckt nicht');
+  assert.equal(ctx.sends.length, 0, 'die Abfrage jede Minute weckt nicht');
   // Uhr vorstellen: erneut nur nach den Abständen, dann gar nicht mehr.
   const base = Date.now();
   let offset = 0;
@@ -359,18 +363,19 @@ test('Unquittierte Umschläge wecken nicht jede Minute: erneut nur nach 1, 5, 15
     await wait(60);
   };
   await sweepAt(61 * 1000);
-  assert.equal(posts.length, 1, 'nach einer Minute einmal');
+  assert.equal(ctx.sends.length, 1, 'nach einer Minute einmal');
   await sweepAt(2 * 60 * 1000);
-  assert.equal(posts.length, 1, 'nicht schon wieder');
+  assert.equal(ctx.sends.length, 1, 'nicht schon wieder');
   await sweepAt(7 * 60 * 1000);
-  assert.equal(posts.length, 2, 'nach fünf weiteren Minuten');
+  assert.equal(ctx.sends.length, 2, 'nach fünf weiteren Minuten');
   await sweepAt(23 * 60 * 1000);
-  assert.equal(posts.length, 3);
+  assert.equal(ctx.sends.length, 3);
   await sweepAt(84 * 60 * 1000);
-  assert.equal(posts.length, 4);
+  assert.equal(ctx.sends.length, 4);
   await sweepAt(5 * 3600 * 1000);
   await sweepAt(24 * 3600 * 1000);
-  assert.equal(posts.length, 4, 'danach nicht mehr – der Umschlag geht mit, sobald sich das Gerät verbindet');
+  assert.equal(ctx.sends.length, 4, 'danach nicht mehr – der Umschlag geht mit, sobald sich das Gerät verbindet');
+  await until(() => posts.length === 4, 3000, 'alle vier Weckrufe angekommen');
   // Neues Weckendes weckt wie immer.
   ctx.bridge.incoming(chatId, `@whatsapp_lid-227100908883975:${SERVER}`, 'Neu');
   await until(() => posts.length === 5, 3000, 'Weckruf für Neues');
