@@ -12,6 +12,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -19,7 +22,9 @@ import java.net.HttpURLConnection
 import java.net.IDN
 import java.net.URI
 import java.net.URISyntaxException
+import java.net.URLEncoder
 import java.nio.charset.Charset
+import java.util.zip.GZIPInputStream
 
 /** Host einer absoluten URL: klein geschrieben, ohne Benutzer, Port und Punkt am Ende. */
 internal fun hostOf(url: String): String? {
@@ -81,9 +86,25 @@ object LinkPreviewParser {
     private val DESCRIPTION_KEYS = listOf("og:description", "twitter:description", "description")
     private val SITE_NAME_KEYS = listOf("og:site_name")
 
-    // og:image:url ist ein Synonym für og:image.
-    private val IMAGE_KEYS = listOf("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src")
+    // og:image:url ist ein Synonym für og:image; itemprop="image" (schema.org) nutzt etwa Google.
+    private val IMAGE_KEYS = listOf("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src", "image", "thumbnailurl")
     private val KEY_ATTRIBUTES = listOf("property", "name", "itemprop")
+
+    /**
+     * Titel von Sperr- und Prüfseiten (Cloudflare, Akamai, Amazon …): Das ist keine Vorschau der Seite, sondern ein
+     * „Bist du ein Mensch?“ – lieber gar keine Vorschau bzw. ein zweiter Versuch.
+     */
+    private val BLOCKED_PREFIXES = listOf(
+        "just a moment", "attention required", "access denied", "pardon our interruption", "robot check", "are you a robot",
+        "verifying you are human", "ddos-guard", "bot verification", "zugriff verweigert",
+    )
+
+    /** Allgemeine Wörter zählen nur als ganzer Titel („Forbidden Planet“ ist eine Seite). */
+    private val BLOCKED_TITLES = setOf(
+        "forbidden", "403 forbidden", "error 403", "request blocked", "security check", "one more step", "please wait", "captcha",
+        "sicherheitsüberprüfung", "einen moment", "bitte warten", "zugriff verweigert",
+    )
+    private val OEMBED_JSON = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** Attribut mit Wert in "…", '…' oder ohne Anführungszeichen. */
     private val ATTRIBUTE = Regex("""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`=]+)))?""")
@@ -120,7 +141,7 @@ object LinkPreviewParser {
 
         val imageUrl = IMAGE_KEYS.firstNotNullOfOrNull { key ->
             meta[key]?.firstNotNullOfOrNull { httpUrl(decodeEntities(it).trim(), base = pageUrl) }
-        }
+        } ?: imageSourceLink(doc, pageUrl)
         val siteName = text(SITE_NAME_KEYS) ?: hostOf(pageUrl)?.let { IDN.toUnicode(it).removePrefix("www.") }
         return ParsedPage(
             title = (text(TITLE_KEYS) ?: titleTag(doc))?.shorten(LinkPreview.MAX_TITLE_LENGTH),
@@ -128,6 +149,41 @@ object LinkPreviewParser {
             siteName = siteName?.shorten(LinkPreview.MAX_SITE_NAME_LENGTH),
             imageUrl = imageUrl,
         )
+    }
+
+    /**
+     * Antwort eines oEmbed-Endpunkts (etwa YouTube: Titel, Kanal, Vorschaubild) als [ParsedPage]; null, wenn sie keinen
+     * Titel hat. Beschreibung ist der Urheber (Kanal), Seitenname der Anbieter.
+     */
+    fun parseOEmbed(json: String, pageUrl: String): ParsedPage? {
+        val obj = try {
+            OEMBED_JSON.parseToJsonElement(json).jsonObject
+        } catch (e: Exception) {
+            return null
+        }
+        fun field(name: String) = (obj[name] as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { clean(it) }?.ifEmpty { null }
+        val title = field("title") ?: return null
+        return ParsedPage(
+            title = title.shorten(LinkPreview.MAX_TITLE_LENGTH),
+            description = field("author_name")?.shorten(LinkPreview.MAX_DESCRIPTION_LENGTH),
+            siteName = (field("provider_name") ?: hostOf(pageUrl)?.removePrefix("www."))?.shorten(LinkPreview.MAX_SITE_NAME_LENGTH),
+            imageUrl = field("thumbnail_url")?.let { httpUrl(it, base = pageUrl) },
+        )
+    }
+
+    /** Sieht [page] wie eine Sperr- bzw. Prüfseite aus statt wie die Seite selbst? */
+    fun looksBlocked(page: ParsedPage): Boolean {
+        val title = page.title?.lowercase()?.trim()?.trimEnd('.', '…', '!', ' ') ?: return false
+        return title in BLOCKED_TITLES || BLOCKED_PREFIXES.any { title.startsWith(it) }
+    }
+
+    /** <link rel="image_src" href="…"> – älterer Vorschau-Hinweis (Facebook vor Open Graph), manche Seiten haben nur den. */
+    private fun imageSourceLink(doc: String, pageUrl: String): String? {
+        forEachTag(doc, "link") { attributes ->
+            val rel = attributes["rel"]?.lowercase()?.split(' ', '\t', '\n') ?: return@forEachTag
+            if ("image_src" in rel) attributes["href"]?.let { httpUrl(decodeEntities(it).trim(), base = pageUrl) }?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -375,12 +431,24 @@ object LinkPreviewParser {
     }
 }
 
+
 /**
- * Lädt eine Seite und baut daraus eine [LinkPreview] — nur auf dem Gerät des
- * Absenders. Folgt Weiterleitungen selbst (höchstens fünf, auch zwischen http
- * und https) und liest höchstens 512 KB HTML und 3 MB Bild.
+ * Lädt eine Seite und baut daraus eine [LinkPreview] — nur auf dem Gerät des Absenders, ohne Drittdienste. Folgt
+ * Weiterleitungen selbst (höchstens fünf, auch zwischen http und https), liest HTML (gzip) nur bis zum Ende von
+ * `<head>` und höchstens 1 MB, Bilder bis 3 MB.
+ *
+ * Kennung: [userAgent] nennt MeshUp zuerst und trägt dazu „WhatsApp/…“ – viele Seiten (YouTube, Reddit, TikTok, Zeit
+ * Online …) liefern ihre Vorschau-Tags nur bekannten Vorschau-Abrufern und sonst eine Skript-Seite ohne Titel bzw. 403;
+ * Signal macht es ebenso. Sperrt eine Seite trotzdem (401/403/429/503 oder eine Prüfseite), folgt ein zweiter Versuch
+ * mit [fallbackUserAgent] (Browser-Kennung, ebenfalls mit MeshUp darin). YouTube-Videos kommen über deren oEmbed
+ * ([oEmbedUrl]: Titel, Kanal, Vorschaubild), sonst wie jede Seite.
  */
-class LinkPreviewFetcher(private val userAgent: String) {
+class LinkPreviewFetcher(
+    private val userAgent: String = USER_AGENT,
+    private val fallbackUserAgent: String? = FALLBACK_USER_AGENT,
+    /** oEmbed-Abfrage für eine Seite (nur wenige große Dienste, beim Dienst selbst) oder null. */
+    private val oEmbedUrl: (pageUrl: String) -> String? = ::youTubeOEmbedUrl,
+) {
 
     /**
      * Vorschau für [url] oder null, wenn die Seite weder Titel noch Beschreibung
@@ -389,10 +457,10 @@ class LinkPreviewFetcher(private val userAgent: String) {
      */
     suspend fun fetch(url: String): LinkPreview? = withContext(Dispatchers.IO) {
         try {
-            val page = withTimeoutOrNull(PAGE_TIMEOUT_MS) { loadPage(url) } ?: throw IOException("Zeitlimit überschritten")
-            val parsed = LinkPreviewParser.parse(page.html, page.url)
-            if (parsed.title == null && parsed.description == null) throw IOException("weder Titel noch Beschreibung")
-            LinkPreview(url, parsed.title, parsed.description, parsed.siteName, parsed.imageUrl?.let { loadImage(it) })
+            val parsed = withTimeoutOrNull(PAGE_TIMEOUT_MS) { loadParsed(url) } ?: throw IOException("Zeitlimit überschritten")
+            val image = parsed.imageUrl?.let { loadImage(it) }
+            Log.d(TAG, "Vorschau für ${hostOf(url)}: Titel ${yesNo(parsed.title)}, Beschreibung ${yesNo(parsed.description)}, Bild ${image?.let { "${it.size} Bytes" } ?: "nein"}")
+            LinkPreview(url, parsed.title, parsed.description, parsed.siteName, image)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -401,15 +469,64 @@ class LinkPreviewFetcher(private val userAgent: String) {
         }
     }
 
+    private fun yesNo(text: String?) = if (text != null) "ja" else "nein"
+
+    /** Status einer Antwort, die keine Seite war (für den zweiten Versuch). */
+    private class HttpStatusException(val status: Int) : IOException("HTTP $status")
+
     private class Page(val url: String, val html: String)
 
-    private suspend fun loadPage(url: String): Page {
-        val (connection, finalUrl) = open(url, ACCEPT_HTML)
+    /** Titel, Beschreibung, Bild – über oEmbed, sonst aus dem HTML; bei Sperre ein zweiter Versuch mit [fallbackUserAgent]. */
+    private suspend fun loadParsed(url: String): ParsedPage {
+        oEmbedUrl(url)?.let { endpoint ->
+            try {
+                LinkPreviewParser.parseOEmbed(loadText(endpoint, userAgent, ACCEPT_JSON, MAX_OEMBED_BYTES).html, url)?.let { return it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "oEmbed für ${hostOf(url)} gescheitert (${e.message ?: e.javaClass.simpleName}) – lade die Seite")
+            }
+        }
+        val first = try {
+            parsePage(loadPage(url, userAgent))
+        } catch (e: HttpStatusException) {
+            if (fallbackUserAgent == null || e.status !in RETRY_STATUS) throw e
+            Log.d(TAG, "${hostOf(url)}: HTTP ${e.status} – zweiter Versuch mit Browser-Kennung")
+            return usable(parsePage(loadPage(url, fallbackUserAgent)))
+        }
+        if (isUsable(first) || fallbackUserAgent == null) return usable(first)
+        Log.d(TAG, "${hostOf(url)}: ${if (LinkPreviewParser.looksBlocked(first)) "Prüfseite" else "ohne Titel"} – zweiter Versuch mit Browser-Kennung")
+        val second = try {
+            parsePage(loadPage(url, fallbackUserAgent))
+        } catch (e: IOException) {
+            null
+        }
+        return second?.takeIf(::isUsable) ?: usable(first)
+    }
+
+    private fun isUsable(page: ParsedPage) = !LinkPreviewParser.looksBlocked(page) && (page.title != null || page.description != null)
+
+    /** [page], wenn sie eine Vorschau hergibt; sonst eine Ausnahme mit dem Grund. */
+    private fun usable(page: ParsedPage): ParsedPage {
+        if (LinkPreviewParser.looksBlocked(page)) throw IOException("Prüfseite statt Inhalt („${page.title}“)")
+        if (page.title == null && page.description == null) throw IOException("weder Titel noch Beschreibung")
+        return page
+    }
+
+    private fun parsePage(page: Page): ParsedPage = LinkPreviewParser.parse(page.html, page.url)
+
+    private suspend fun loadPage(url: String, agent: String): Page = loadText(url, agent, ACCEPT_HTML, MAX_HTML_BYTES, html = true)
+
+    /** Text einer Antwort (gzip entpackt, Zeichensatz aus Header bzw. Seite); [html]: nur HTML, nur bis `</head>`. */
+    private suspend fun loadText(url: String, agent: String, accept: String, limit: Int, html: Boolean = false): Page {
+        val (connection, finalUrl) = open(url, accept, agent)
         try {
             val contentType = connection.contentType.orEmpty()
             val mime = contentType.substringBefore(';').trim().lowercase()
-            if (mime != "text/html" && mime != "application/xhtml+xml") throw IOException("kein HTML: ${mime.ifEmpty { "ohne Typ" }}")
-            val body = connection.inputStream.use { it.readAtMost(MAX_HTML_BYTES) }
+            if (html && mime != "text/html" && mime != "application/xhtml+xml") throw IOException("kein HTML: ${mime.ifEmpty { "ohne Typ" }}")
+            val raw = connection.inputStream
+            val stream = if (connection.contentEncoding.equals("gzip", ignoreCase = true)) GZIPInputStream(raw) else raw
+            val body = stream.use { if (html) it.readHead(limit) else it.readAtMost(limit) }
             return Page(finalUrl, String(body, LinkPreviewParser.charsetOf(contentType, body)))
         } finally {
             connection.disconnect()
@@ -418,7 +535,7 @@ class LinkPreviewFetcher(private val userAgent: String) {
 
     /** Vorschaubild als kleines JPEG; jeder Fehler kostet nur das Bild. */
     private suspend fun loadImage(url: String): ByteArray? = try {
-        withTimeoutOrNull(IMAGE_TIMEOUT_MS) { thumbnail(download(url)) } ?: throw IOException("Zeitlimit überschritten")
+        withTimeoutOrNull(IMAGE_TIMEOUT_MS) { LinkPreviewImages.fit(download(url)) } ?: throw IOException("Zeitlimit überschritten")
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -430,7 +547,7 @@ class LinkPreviewFetcher(private val userAgent: String) {
     }
 
     private suspend fun download(url: String): ByteArray {
-        val (connection, _) = open(url, ACCEPT_IMAGE)
+        val (connection, _) = open(url, ACCEPT_IMAGE, userAgent)
         try {
             val type = connection.contentType.orEmpty().lowercase()
             if (type.startsWith("text/") || "svg" in type) throw IOException("kein Rasterbild: $type")
@@ -449,7 +566,7 @@ class LinkPreviewFetcher(private val userAgent: String) {
      * URL; der Aufrufer schließt die Verbindung. Weiterleitungen folgt es selbst:
      * höchstens fünf, auch zwischen http und https, relative Ziele aufgelöst.
      */
-    private suspend fun open(url: String, accept: String): Pair<HttpURLConnection, String> {
+    private suspend fun open(url: String, accept: String, agent: String): Pair<HttpURLConnection, String> {
         var target = LinkPreviewParser.httpUrl(url) ?: throw IOException("keine http(s)-URL")
         repeat(MAX_REDIRECTS + 1) {
             currentCoroutineContext().ensureActive()
@@ -459,9 +576,11 @@ class LinkPreviewFetcher(private val userAgent: String) {
             connection.readTimeout = READ_TIMEOUT_MS
             connection.instanceFollowRedirects = false
             connection.useCaches = false
-            connection.setRequestProperty("User-Agent", userAgent)
+            connection.setRequestProperty("User-Agent", agent)
             connection.setRequestProperty("Accept", accept)
             connection.setRequestProperty("Accept-Language", ACCEPT_LANGUAGE)
+            // Selbst gesetzt (und selbst entpackt), damit es auf Android und in JVM-Tests gleich läuft.
+            if (accept != ACCEPT_IMAGE) connection.setRequestProperty("Accept-Encoding", "gzip")
             val status = try {
                 connection.responseCode
             } catch (e: Exception) {
@@ -471,7 +590,7 @@ class LinkPreviewFetcher(private val userAgent: String) {
             if (status in 200..299) return connection to target
             val location = connection.getHeaderField("Location")
             connection.disconnect()
-            if (status !in REDIRECT_STATUS) throw IOException("HTTP $status")
+            if (status !in REDIRECT_STATUS) throw HttpStatusException(status)
             target = location?.let { LinkPreviewParser.httpUrl(it, base = target) } ?: throw IOException("Weiterleitung ohne http(s)-Ziel")
         }
         throw IOException("mehr als $MAX_REDIRECTS Weiterleitungen")
@@ -501,10 +620,107 @@ class LinkPreviewFetcher(private val userAgent: String) {
     }
 
     /**
+     * Wie [readAtMost], hört aber hinter `</head>` auf: Open Graph, Titel und Beschreibung stehen im Kopf; der Rest
+     * großer Seiten (YouTube, Reddit: oft mehrere hundert KB Skripte davor) wäre nur Ballast.
+     */
+    private suspend fun InputStream.readHead(limit: Int): ByteArray {
+        var data = ByteArray(minOf(limit, 64 * 1024))
+        var size = 0
+        while (size < limit) {
+            currentCoroutineContext().ensureActive()
+            if (size == data.size) data = data.copyOf(minOf(limit, data.size * 2))
+            val n = read(data, size, minOf(16 * 1024, data.size - size))
+            if (n < 0) break
+            val from = maxOf(0, size - HEAD_END.length)
+            size += n
+            val end = headEnd(data, from, size)
+            if (end >= 0) return data.copyOf(end)
+        }
+        return data.copyOf(size)
+    }
+
+    companion object {
+        /**
+         * So meldet sich die App beim Abruf einer Vorschau: MeshUp zuerst, dazu „WhatsApp/…“ für Seiten, die ihre
+         * Vorschau-Tags nur bekannten Vorschau-Abrufern zeigen (siehe Klassenkommentar).
+         */
+        const val USER_AGENT = "MeshUp-Linkvorschau/0.2 (+https://git.3dns.eu/dom1nic/meshup) WhatsApp/2.24.20.89 A"
+
+        /** Zweiter Versuch, wenn eine Seite die erste Kennung sperrt (idealo u. a.): Browser-Kennung mit MeshUp darin. */
+        const val FALLBACK_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; MeshUp-Linkvorschau/0.2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36"
+
+        private const val TAG = "LinkPreview"
+
+        // Mobil eher großzügig: Verbindungsaufbau im Funkloch dauert.
+        private const val CONNECT_TIMEOUT_MS = 8_000
+        private const val READ_TIMEOUT_MS = 10_000
+
+        // Gesamtgrenzen: Ein Server, der Byte für Byte tröpfelt, hält sonst ewig auf.
+        private const val PAGE_TIMEOUT_MS = 20_000L
+        private const val IMAGE_TIMEOUT_MS = 12_000L
+        private const val MAX_REDIRECTS = 5
+        internal const val MAX_HTML_BYTES = 1024 * 1024
+        private const val MAX_OEMBED_BYTES = 64 * 1024
+        private const val MAX_IMAGE_DOWNLOAD = 3 * 1024 * 1024
+        private const val ACCEPT_HTML = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        private const val ACCEPT_JSON = "application/json,*/*;q=0.5"
+        private const val ACCEPT_IMAGE = "image/webp,image/jpeg,image/png,image/*;q=0.8"
+        private const val ACCEPT_LANGUAGE = "de-DE,de;q=0.9,en;q=0.8"
+        private val REDIRECT_STATUS = setOf(301, 302, 303, 307, 308)
+
+        /** Antworten, nach denen sich ein zweiter Versuch mit anderer Kennung lohnt. */
+        private val RETRY_STATUS = setOf(401, 403, 405, 406, 429, 503)
+        private const val HEAD_END = "</head"
+
+        /** Index hinter `</head` in den ersten [size] Bytes von [bytes] ab [from] (Groß- und Kleinschreibung egal), sonst -1. */
+        internal fun headEnd(bytes: ByteArray, from: Int, size: Int = bytes.size): Int {
+            val n = HEAD_END.length
+            var i = from
+            while (i + n <= size) {
+                var k = 0
+                while (k < n && (bytes[i + k].toInt() and 0xFF).toChar().lowercaseChar() == HEAD_END[k]) k++
+                if (k == n) return i + n
+                i++
+            }
+            return -1
+        }
+    }
+}
+
+/** YouTube-Hosts, deren Videos über oEmbed kommen. */
+private val YOUTUBE_HOSTS = setOf("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be")
+
+/**
+ * oEmbed-Abfrage bei YouTube selbst für ein Video (watch, youtu.be, shorts, live), sonst null. Liefert Titel, Kanal und
+ * Vorschaubild zuverlässig – auch wenn die Seite selbst eine Zustimmungs- oder Skript-Seite zeigt.
+ */
+internal fun youTubeOEmbedUrl(pageUrl: String): String? {
+    val url = LinkPreviewParser.httpUrl(pageUrl) ?: return null
+    val host = hostOf(url) ?: return null
+    if (host !in YOUTUBE_HOSTS) return null
+    val uri = try {
+        URI(url)
+    } catch (e: URISyntaxException) {
+        return null
+    }
+    val path = uri.rawPath.orEmpty()
+    val video = when {
+        host.endsWith("youtu.be") -> path.trim('/').isNotEmpty()
+        path == "/watch" -> uri.rawQuery.orEmpty().split('&').any { it.startsWith("v=") && it.length > 2 }
+        else -> path.startsWith("/shorts/") || path.startsWith("/live/") || path.startsWith("/embed/")
+    }
+    if (!video) return null
+    return "https://www.youtube.com/oembed?format=json&url=" + URLEncoder.encode(url, "UTF-8")
+}
+
+/** Vorschaubilder auf das Format der Vorschau bringen (Android). */
+object LinkPreviewImages {
+    /**
      * Längste Seite höchstens 400 px, JPEG ab Qualität 80 abwärts (bis 40), bis es in 48 KB passt. Richtig gedreht
      * (EXIF-Orientierung wie im Browser), schon beim Dekodieren verkleinert – ein 8000-px-Bild sprengt sonst den Speicher.
      */
-    private fun thumbnail(bytes: ByteArray): ByteArray {
+    fun fit(bytes: ByteArray): ByteArray {
         val decoded = OrientedImages.decode(bytes, LinkPreview.MAX_IMAGE_SIDE) ?: throw IOException("Bild nicht lesbar")
         val bitmap = decoded.onWhite()
         var quality = 80
@@ -515,6 +731,15 @@ class LinkPreviewFetcher(private val userAgent: String) {
         }
         if (jpeg.size > LinkPreview.MAX_IMAGE_BYTES) throw IOException("Bild auch bei Qualität 40 zu groß")
         return jpeg
+    }
+
+    /** Wie [fit], aber null statt eines Fehlers (empfangene Vorschaubilder aus einem Netz). */
+    fun fitOrNull(bytes: ByteArray): ByteArray? = try {
+        fit(bytes)
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
     }
 
     /** JPEG kennt keine Transparenz — durchsichtige Flächen würden sonst schwarz. */
@@ -532,24 +757,5 @@ class LinkPreviewFetcher(private val userAgent: String) {
         val out = ByteArrayOutputStream()
         if (!compress(Bitmap.CompressFormat.JPEG, quality, out)) throw IOException("JPEG-Kodierung fehlgeschlagen")
         return out.toByteArray()
-    }
-
-    companion object {
-        /** So meldet sich die App beim Abruf einer Vorschau. */
-        const val USER_AGENT = "Mozilla/5.0 (compatible; MeshUp-Linkvorschau/0.1; +https://git.3dns.eu/dom1nic/meshup)"
-        private const val TAG = "LinkPreview"
-        private const val CONNECT_TIMEOUT_MS = 5_000
-        private const val READ_TIMEOUT_MS = 8_000
-
-        // Gesamtgrenzen: Ein Server, der Byte für Byte tröpfelt, hält sonst ewig auf.
-        private const val PAGE_TIMEOUT_MS = 15_000L
-        private const val IMAGE_TIMEOUT_MS = 10_000L
-        private const val MAX_REDIRECTS = 5
-        private const val MAX_HTML_BYTES = 512 * 1024
-        private const val MAX_IMAGE_DOWNLOAD = 3 * 1024 * 1024
-        private const val ACCEPT_HTML = "text/html,application/xhtml+xml"
-        private const val ACCEPT_IMAGE = "image/webp,image/jpeg,image/png,image/*;q=0.8"
-        private const val ACCEPT_LANGUAGE = "de-DE,de;q=0.9,en;q=0.8"
-        private val REDIRECT_STATUS = setOf(301, 302, 303, 307, 308)
     }
 }
