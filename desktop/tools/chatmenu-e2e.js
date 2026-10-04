@@ -711,7 +711,7 @@ async function main() {
     // Unsichtbares Fenster: Fokus vortäuschen, sonst kommen Tasten nicht an.
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
-    await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 15'), 15000);
+    await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 14'), 15000);
     await run(page, state, shots, async () => {
       // Dasselbe Handy mit älterer App (Stufe 13): Verbindung neu, schon gekoppelt.
       phone.close();
