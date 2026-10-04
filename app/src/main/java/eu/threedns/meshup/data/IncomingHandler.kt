@@ -44,6 +44,7 @@ import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Verarbeitet, was aus dem Mesh ankommt, und liefert der Engine Profil und Einstellungen. */
@@ -591,35 +592,46 @@ class IncomingHandler(
         return conv
     }
 
-    /** [quiet] = nachgeliefert (Phase 5b, kam während der Kopplung am Hauptgerät an): ungelesen, aber ohne Benachrichtigung. */
-    private suspend fun onMessage(senderKey: String, raw: Payload.Message, self: String, quiet: Boolean = false) {
+    /**
+     * [quiet] = nachgeliefert (Phase 5b, kam während der Kopplung am Hauptgerät an) bzw. zu lange zurückgehalten: ungelesen,
+     * aber ohne Benachrichtigung. [notify] = false: nicht selbst benachrichtigen (beim Übernehmen zurückgehaltener Nachrichten
+     * gesammelt, siehe [adoptHeld]). Liefert true, wenn die Nachricht gespeichert ist und benachrichtigen soll.
+     */
+    private suspend fun onMessage(senderKey: String, raw: Payload.Message, self: String, quiet: Boolean = false, notify: Boolean = true): Boolean {
         // „Einmal ansehen“: Medium aus seinem eigenen Feld holen; steckt nicht genau eins drin, verwerfen.
-        val m = ViewOnce.unwrap(raw) ?: return
+        val m = ViewOnce.unwrap(raw) ?: return false
         val viewOnce = raw.viewOnce != null
-        if (!MESSAGE_ID.matches(m.id)) return
-        if (m.groupId != null && !GroupInvite.isValidGroupId(m.groupId)) return
+        if (!MESSAGE_ID.matches(m.id)) return false
+        if (m.groupId != null && !GroupInvite.isValidGroupId(m.groupId)) return false
+        // Gruppen: nur von Mitgliedern einer Gruppe mit gültigem Stand. Kam der Gruppenstand noch nicht (neues Mitglied
+        // schreibt sofort, man ist selbst gerade erst dazugekommen), wartet die Nachricht ohne Benachrichtigung darauf.
+        val group = m.groupId?.let { conversations.get(it) }
+        if (m.groupId != null) {
+            val action = GroupArrival.decide(
+                known = group != null,
+                ours = group != null && group.type == ConversationType.GROUP && repo.selfOf(group) == self,
+                banned = group != null && groups.bans(group.id).any { it.memberKey == senderKey },
+                member = group != null && groups.members(group.id).any { it.memberKey == senderKey },
+                version = group?.groupVersion ?: 0L,
+                main = self == myKey,
+            )
+            when (action) {
+                GroupArrival.Action.STORE -> Unit
+                GroupArrival.Action.HOLD -> {
+                    hold(senderKey, raw, m.groupId, self, quiet)
+                    return false
+                }
+                GroupArrival.Action.DROP -> return false
+            }
+        }
         // Mehrgeräte Phase 4: Was ein anderes eigenes Gerät schon damit getan hat, bevor sie hier ankam – gelesen,
         // abgespielt bzw. geöffnet oder für mich gelöscht.
         val ahead = ownState?.arrival(m.id) ?: eu.threedns.meshup.devices.OwnPending.NONE
         if (ahead.drop) {
             ownState?.arrived(m.id, own = false)
-            return
+            return false
         }
-        val conv: ConversationEntity = if (m.groupId != null) {
-            val existing = conversations.get(m.groupId)
-            when {
-                existing == null -> if (self == myKey && mayAddToGroup(senderKey)) createPlaceholderGroup(m.groupId, senderKey) else return
-                existing.type != ConversationType.GROUP || repo.selfOf(existing) != self -> return
-                groups.bans(existing.id).any { it.memberKey == senderKey } -> return
-                groups.members(existing.id).none { it.memberKey == senderKey } -> {
-                    // Gerade erst beigetreten: Nachrichten können vor dem Gruppenstand eintreffen.
-                    if (existing.groupVersion > 0L) return
-                    groups.upsertAll(listOf(GroupMemberEntity(existing.id, senderKey, "", admin = false)))
-                    existing
-                }
-                else -> existing
-            }
-        } else {
+        val conv: ConversationEntity = group ?: run {
             repo.ensureContact(senderKey)
             repo.ensureDirectConversation(senderKey)
         }
@@ -629,7 +641,7 @@ class IncomingHandler(
         // die Blöcke liefen über Verbindungen mit der Hauptidentität.
         val fileId = m.file?.let { offer ->
             val auto = conv.selfKey == null && offer.size <= AUTO_DOWNLOAD_BYTES
-            transfers().registerIncoming(offer, m.id, auto) ?: return
+            transfers().registerIncoming(offer, m.id, auto) ?: return false
         }
         val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
         // Lange Sprachnachricht: kam als Datei (VoiceLimits) – trotzdem eine Sprachnachricht mit Wellenform. Die
@@ -721,7 +733,7 @@ class IncomingHandler(
             radio = m.radio && voice,
             requestUntil = locationRequest?.let { LocationRequests.localUntil(it.until, m.sentAt, now) } ?: 0,
         )
-        if (entity.text == null && mediaPath == null && fileId == null && location == null) return
+        if (entity.text == null && mediaPath == null && fileId == null && location == null) return false
         var stored = entity
         val countUnread = !active && !heardLive && !ahead.read
         if (!repo.insertIncoming(stored, countUnread = countUnread)) {
@@ -733,7 +745,7 @@ class IncomingHandler(
             if (!inserted) {
                 media.delete(mediaPath)
                 media.delete(entity.linkImagePath)
-                return
+                return false
             }
         }
         if (pollOptions != null) {
@@ -758,35 +770,90 @@ class IncomingHandler(
             if (ahead.opened && viewOnce) ownState?.openedHereFromOther(stored, System.currentTimeMillis())
             ownState?.arrived(m.id, own = false)
         }
+        if (stored.id != m.id) android.util.Log.w(TAG, "Nachrichten-ID ${m.id} doppelt vergeben, gespeichert als ${stored.id}")
         if (active) {
             repo.markRead(conv.id)
             // Angekommen, während der Chat hier offen ist: gelesen – auch auf den anderen eigenen Geräten.
             if (!ahead.read) ownState?.readHere(conv, listOf(stored.id))
-        } else if (eu.threedns.meshup.devices.GapItems.notifies(heardLive, readElsewhere = ahead.read, catchUp = quiet)) {
-            notifier.notifyConversation(conv.id)
+            return false
         }
-        if (stored.id != m.id) android.util.Log.w(TAG, "Nachrichten-ID ${m.id} doppelt vergeben, gespeichert als ${stored.id}")
+        val notifies = eu.threedns.meshup.devices.GapItems.notifies(heardLive, readElsewhere = ahead.read, catchUp = quiet)
+        if (notifies && notify) notifier.notifyConversation(conv.id)
+        return notifies
     }
 
-    private suspend fun createPlaceholderGroup(groupId: String, senderKey: String): ConversationEntity {
+    // ---------------------------------------------------------------- Vor dem Gruppenstand
+
+    /** Gruppennachrichten, die auf ihren Gruppenstand warten ([PendingGroupMessages]) – in einer Datei. */
+    private val heldFile = media.stateFile(HELD_MESSAGES_FILE)
+    private val held by lazy {
+        PendingGroupMessages.decode(runCatching { heldFile.takeIf { it.exists() }?.readBytes() }.getOrNull(), System.currentTimeMillis())
+    }
+
+    /** Nachricht [raw] von [senderKey] für Gruppe [groupId] kam vor dem Gruppenstand, der ihn als Mitglied nennt: zurückhalten. */
+    private suspend fun hold(senderKey: String, raw: Payload.Message, groupId: String, self: String, quiet: Boolean) {
         val now = System.currentTimeMillis()
-        val conv = ConversationEntity(
-            id = groupId,
-            type = ConversationType.GROUP,
-            title = Strings.get(R.string.data_group),
-            createdAt = now,
-            lastActivity = now,
-            groupVersion = 0,
-        )
-        conversations.upsert(conv)
-        val name = contacts.get(senderKey)?.displayName() ?: ""
-        groups.upsertAll(
-            listOf(
-                GroupMemberEntity(groupId, senderKey, name, admin = true),
-                GroupMemberEntity(groupId, myKey, settings.profile.value.name, admin = false),
-            ),
-        )
-        return conv
+        val entry = PendingGroupMessages.Entry(groupId, senderKey, self, raw.id, Codec.encodePayload(raw), now, quiet)
+        if (!held.add(entry, now)) {
+            Log.w(TAG, "Nachricht ${raw.id.take(8)} von ${senderKey.take(8)} vor dem Gruppenstand – zu groß zum Zurückhalten, verworfen")
+            return
+        }
+        saveHeld()
+        Log.i(TAG, "Nachricht ${raw.id.take(8)} von ${senderKey.take(8)} für Gruppe ${groupId.take(8)} kam vor dem Gruppenstand – zurückgehalten (${held.size} warten)")
+    }
+
+    /**
+     * Gruppe [groupId] hat einen neuen Stand: Zurückgehaltene Nachrichten von jetzt bestätigten Mitgliedern übernehmen –
+     * ohne selbst zu benachrichtigen. Liefert true, wenn eine davon benachrichtigen soll (frisch, nicht nachgeliefert, Chat
+     * nicht offen); dann benachrichtigt der Aufrufer einmal für alle ([notifyAdopted] bzw. mit seinem eigenen Hinweis).
+     */
+    private suspend fun adoptHeld(groupId: String, self: String): Boolean {
+        if (held.isEmpty()) return false
+        val now = System.currentTimeMillis()
+        val conv = groupFor(groupId, self)?.takeIf { it.active && it.groupVersion > 0L }
+        if (conv == null) {
+            if (held.prune(now)) saveHeld()
+            return false
+        }
+        val members = groups.members(groupId).map { it.memberKey }.toSet()
+        val banned = groups.bans(groupId).map { it.memberKey }.toSet()
+        val ready = held.take(groupId, self, members, banned, now)
+        saveHeld()
+        if (ready.isEmpty()) return false
+        var notifies = false
+        for (e in ready) {
+            val raw = runCatching { Codec.decodePayload(e.payload) }.getOrNull() as? Payload.Message ?: continue
+            if (raw.id != e.messageId || raw.groupId != groupId) continue
+            if (self == myKey && contacts.get(e.senderKey)?.blocked == true) continue
+            val fresh = PendingGroupMessages.notifies(e, now)
+            if (onMessage(e.senderKey, raw, self, quiet = !fresh, notify = false)) notifies = true
+        }
+        Log.i(TAG, "Gruppe ${groupId.take(8)}: ${ready.size} zurückgehaltene Nachrichten übernommen${if (notifies) "" else " (still)"}")
+        return notifies
+    }
+
+    /** Nach [adoptHeld] ohne eigenen Hinweis: einmal für alle übernommenen benachrichtigen. */
+    private suspend fun notifyAdopted(groupId: String, self: String) {
+        if (adoptHeld(groupId, self)) notifier.notifyConversation(groupId)
+    }
+
+    private val heldWrite = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun saveHeld() = withContext(Dispatchers.IO) {
+        heldWrite.withLock { writeHeld() }
+    }
+
+    private fun writeHeld() {
+        val data = held.encode()
+        runCatching {
+            if (data.isEmpty()) {
+                heldFile.delete()
+            } else {
+                val tmp = java.io.File(heldFile.path + ".tmp")
+                tmp.writeBytes(data)
+                tmp.renameTo(heldFile)
+            }
+        }.onFailure { Log.w(TAG, "Zurückgehaltene Gruppennachrichten nicht gespeichert", it) }
     }
 
     private suspend fun onReadReceipt(senderKey: String, r: Payload.ReadReceipt) {
@@ -1126,6 +1193,7 @@ class IncomingHandler(
         val oldKeys = oldMembers.map { it.memberKey }.toSet()
         if (own) {
             ownGroupNotes(existing, conv, oldMembers, newMembers, anonymous, u.banned.map { it.key.toHex() }.toSet())
+            notifyAdopted(u.groupId, self)
             return
         }
         if (existing == null || existing.groupVersion <= 0L) {
@@ -1138,6 +1206,9 @@ class IncomingHandler(
                     Strings.get(R.string.data_sys_group_added_you, by, conv.title.orEmpty())
                 }
                 repo.addSystemMessage(u.groupId, text, senderKey)
+                // Was Mitglieder schon vor diesem ersten Stand geschrieben haben, steht jetzt hinter dem Hinweis – die
+                // Benachrichtigung zeigt es mit.
+                adoptHeld(u.groupId, self)
                 notifier.notifyConversation(u.groupId, force = true, fallbackText = text)
             }
             return
@@ -1165,6 +1236,8 @@ class IncomingHandler(
             val text = if (removed.all { it in bannedKeys }) R.string.data_sys_members_removed_banned else R.string.data_sys_members_removed
             repo.addSystemMessage(u.groupId, Strings.get(text, by, names.joinToString()), senderKey)
         }
+        // Nachrichten neuer Mitglieder, die vor diesem Stand ankamen: jetzt hinter „… hat … hinzugefügt“.
+        notifyAdopted(u.groupId, self)
     }
 
     /**
@@ -1324,6 +1397,8 @@ class IncomingHandler(
         }
         repo.broadcastGroup(conv.id, imagesFor = listOf(senderKey), before = before, touch = true, joined = listOf(senderKey))
         Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} angenommen")
+        // Schrieb der Neue schon (etwa an ein anderes eigenes Gerät, das ihn zuerst aufnahm): jetzt übernehmen.
+        notifyAdopted(conv.id, self)
     }
 
     /** Höchstens eine Absage je Person und Stunde — sonst ließe sich der Admin als Spam-Schleuder nutzen. */
@@ -1416,6 +1491,7 @@ class IncomingHandler(
             Log.i(TAG, "Gruppe ${u.groupId.take(8)}: gleichzeitige Admin-Aktionen zusammengeführt – das Hauptgerät schickt den Stand neu")
             repo.broadcastGroup(u.groupId)
         }
+        notifyAdopted(u.groupId, myKey)
     }
 
     private suspend fun onJoinRejected(senderKey: String, r: Payload.JoinRejected, self: String) {
@@ -1437,8 +1513,13 @@ class IncomingHandler(
 
     private suspend fun onDelete(senderKey: String, d: Payload.Delete) {
         val deleted = mutableListOf<MessageEntity>()
+        val missing = mutableListOf<String>()
         for (id in d.ids.take(200)) {
-            val m = messages.get(id) ?: continue
+            val m = messages.get(id)
+            if (m == null) {
+                missing += id
+                continue
+            }
             if (m.senderKey != senderKey || m.outgoing) continue
             media.delete(m.mediaPath)
             messages.markDeleted(id)
@@ -1448,6 +1529,8 @@ class IncomingHandler(
         }
         // Benachrichtigungen, die den Text noch zeigen, still auffrischen oder entfernen – nicht neu klingeln.
         deleted.groupBy { it.conversationId }.forEach { (conv, list) -> notifier.onMessagesDeleted(conv, list.map { it.id }) }
+        // Noch vor dem Gruppenstand zurückgehalten: gar nicht erst übernehmen.
+        if (missing.isNotEmpty() && !held.isEmpty() && held.remove(senderKey, missing)) saveHeld()
     }
 
     private suspend fun onEdit(senderKey: String, e: Payload.Edit) {
@@ -1503,6 +1586,9 @@ class IncomingHandler(
 
         /** Endstände von Umfragen, die vor der Umfrage kamen (PendingPollCloses). */
         private const val POLL_CLOSES_FILE = "pending-poll-closes.json"
+
+        /** Gruppennachrichten, die vor ihrem Gruppenstand kamen (PendingGroupMessages). */
+        private const val HELD_MESSAGES_FILE = "pending-group-messages.cbor"
 
         private const val MAX_LINK_TITLE = 200
         private const val MAX_LINK_DESCRIPTION = 300
