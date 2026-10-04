@@ -7,7 +7,7 @@
  * Bilder und Dateien vom Handy laufen über den WebSocket zum Mesh-Node und kommen hier nie vorbei – sie
  * werden nicht gespeichert.
  */
-const CACHE = "meshup-web-98d00c516662";
+const CACHE = "meshup-web-767c60ab2f23";
 const SHELL = ["index.html","app.js","app.css","callcodec.js","callworklet.js","manifest.webmanifest","icon-192.png","icon-512.png","icon-maskable-512.png","icon.svg"];
 
 self.addEventListener('install', (event) => {

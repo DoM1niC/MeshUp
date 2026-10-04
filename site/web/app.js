@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b8daa788 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+76464d3a – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10412,7 +10412,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+b8daa788" : "dev";
+  var VERSION = true ? "0.1.0+76464d3a" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -27015,7 +27015,8 @@ function bigEmojiEl(m, count, showSender) {
 }
 
 function plainText(m) {
-  return m.kind === KIND.TEXT && !m.deleted && !m.reply && !m.forwarded && !m.link;
+  // Status-Antworten (story) zeigen ihr Status-Zitat in der Blase – auch eine reine Emoji-Reaktion auf einen Status.
+  return m.kind === KIND.TEXT && !m.deleted && !m.reply && !m.story && !m.forwarded && !m.link;
 }
 
 function groupable(m) {
