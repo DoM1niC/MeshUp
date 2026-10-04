@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+d8192933 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+2f4e4d96 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10419,7 +10419,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+d8192933" : "dev";
+  var VERSION = true ? "0.1.0+2f4e4d96" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -16799,11 +16799,78 @@ window.addEventListener('resize', () => hideEmojiSuggest());
 });
 
 
+// ---- src/renderer/imagefile.js ----
+'use strict';
+
+/*
+ * Fotos als Datei – wie FileContent in MessageBubble.kt: Eine Datei-Nachricht mit Bild-MIME (Qualität „Original“, „Als
+ * Dokument“ gesendet, Original von einem anderen Handy) zeigt die Blase als Bild mit dem Vorschaubild vom Handy statt
+ * als Dateizeile. Das Vollbild zeigt die Datei selbst, wenn sie auf dem Handy liegt und das Format anzeigbar ist, sonst
+ * das Vorschaubild. Dazu die Entscheidung beim Anhängen: Foto, Video oder Datei (Sendedialog, media.js).
+ *
+ * Läuft in der Oberfläche (window.MeshImageFile) und unter Node (test/imagefile.test.js).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshImageFile = api;
+})(globalThis, () => {
+  /** MessageKind.FILE (wie KIND.FILE in app.js). */
+  const KIND_FILE = 5;
+  /** Fotos, die als Foto gesendet werden (das Handy rechnet sie in ein JPEG um). */
+  const SENDABLE = /^image\/(jpeg|png|gif|webp|bmp|avif|heic|heif)$/;
+  /** Formate, die Chromium selbst anzeigt – ohne SVG (könnte Skript enthalten), HEIC und TIFF kann es nicht. */
+  const VIEWABLE = /^image\/(jpeg|png|gif|webp|bmp|avif)$/;
+
+  const mimeOf = (value) => String(value || '').toLowerCase().split(';')[0].trim();
+
+  /** Bild-MIME? (image/…, auch Formate, die der Browser nicht anzeigt – dafür gibt es das Vorschaubild.) */
+  function isImageMime(mime) {
+    return /^image\/[\w.+-]+$/.test(mimeOf(mime));
+  }
+
+  /**
+   * Anhang im Sendedialog: 'image' (Foto, in der gewählten Qualität), 'video' oder 'file' (unverändert als Datei).
+   * „Als Dokument“ (asDocument) schickt alles als Datei.
+   */
+  function attachmentKind(mime, asDocument = false) {
+    if (asDocument) return 'file';
+    const m = mimeOf(mime);
+    if (SENDABLE.test(m)) return 'image';
+    if (/^video\//.test(m)) return 'video';
+    return 'file';
+  }
+
+  /**
+   * Datei-Nachricht, die als Bild erscheint: Bild-MIME und – wie in der App – ein Vorschaubild vom Handy (ohne bleibt
+   * es die Dateizeile mit Typ und Größe). Gelöscht bzw. „Einmal ansehen“ nie. So kommen Fotos in „Original“ an: Das
+   * Handy schickt sie unverändert als Datei (DesktopApi.sendItems, wie die App).
+   */
+  function showsAsImage(m) {
+    return !!m && m.kind === KIND_FILE && !m.deleted && !m.viewOnce && !!m.file && m.file.thumb === true && isImageMime(m.file.mime);
+  }
+
+  /** Vollbild aus der Datei selbst: liegt sie ganz auf dem Handy und kann der Browser das Format anzeigen? */
+  function fullImage(file) {
+    return !!file && file.complete === true && VIEWABLE.test(mimeOf(file.mime));
+  }
+
+  /** Seitenverhältnis der Blase wie bei Fotos (0,6 … 1,9); ohne Maße quadratisch. */
+  function ratio(file) {
+    const w = Number(file?.w) || 0;
+    const h = Number(file?.h) || 0;
+    return w > 0 && h > 0 ? Math.min(1.9, Math.max(0.6, w / h)) : 1;
+  }
+
+  return { KIND_FILE, isImageMime, attachmentKind, showsAsImage, fullImage, ratio };
+});
+
+
 // ---- src/renderer/media.js ----
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons */
+   MeshEmoticons, MeshImageFile */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -16814,13 +16881,11 @@ window.addEventListener('resize', () => hideEmojiSuggest());
 const QUALITIES = ['low', 'medium', 'high', 'original'];
 const MAX_ATTACH = 30;
 
-const isImage = (mime) => /^image\/(jpeg|png|gif|webp|bmp|avif|heic|heif)$/.test(mime || '');
 const isVideo = (mime) => /^video\//.test(mime || '');
 
 /** Anhang vor dem Senden: lokale Datei (token) oder Bytes (z. B. Bild aus der Zwischenablage). */
 function attachment(file, asDocument = false) {
-  const as = asDocument ? 'file' : isImage(file.mime) ? 'image' : isVideo(file.mime) ? 'video' : 'file';
-  return { ...file, as, caption: '' };
+  return { ...file, as: MeshImageFile.attachmentKind(file.mime, asDocument), caption: '' };
 }
 
 /** Dateien aus einem Drop- oder Einfügen-Ereignis: mit Pfad über den Hauptprozess, sonst als Bytes. */
@@ -17215,9 +17280,9 @@ async function copyImageMessage(m) {
 
 // ------------------------------------------------------------------ Vollbild
 
-/** Fotos und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
+/** Fotos (auch als Datei, etwa in „Original“) und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
 function galleryItems() {
-  return S.msgs.filter((m) => !m.deleted && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime))));
+  return S.msgs.filter((m) => !m.deleted && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
 }
 
 /**
@@ -17289,6 +17354,8 @@ function openViewer(messageId) {
       const img = h('img', { alt: '' });
       body.replaceChildren(img);
       loadMedia(m.id, { message: m.id }).then((url) => { if (current === m) setImageSource(img, url); }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+    } else if (MeshImageFile.showsAsImage(m)) {
+      body.replaceChildren(viewerImageFile(m, () => current === m));
     } else {
       body.replaceChildren(viewerVideo(m));
     }
@@ -17297,6 +17364,30 @@ function openViewer(messageId) {
   document.addEventListener('keydown', onKey, true);
   overlayRoot().append(overlay);
   show();
+}
+
+/**
+ * Foto als Datei im Vollbild: sofort das Vorschaubild vom Handy, dann die Datei selbst in voller Größe (liegt sie noch
+ * nicht auf dem Handy oder kann der Browser das Format nicht anzeigen, bleibt es beim Vorschaubild). still() sagt, ob
+ * dieses Foto noch gezeigt wird.
+ */
+function viewerImageFile(m, still) {
+  // Durchsichtiges (PNG) auf Schachbrett statt auf dem abgedunkelten Chat dahinter.
+  const img = h('img', { alt: '', class: 'v-checker' });
+  let full = false;
+  loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
+    .then((url) => { if (still() && !full) setImageSource(img, url); })
+    .catch(() => {});
+  if (MeshImageFile.fullImage(m.file)) {
+    api.mediaFile({ message: m.id }, m.file.name || 'image')
+      .then(({ url }) => {
+        if (!still()) return;
+        full = true;
+        setImageSource(img, url);
+      })
+      .catch(() => {});
+  }
+  return img;
 }
 
 /** Profilbild groß (Kontakt-, Gruppen- und Netz-Info) – in derselben Ansicht wie Fotos, ohne Blättern. */
@@ -25744,7 +25835,7 @@ MeshCallAudio.onLevels(onCallLevels);
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
-   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey */
+   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -27149,11 +27240,12 @@ function quoteEl(reply, thumb = null) {
 function quoteThumb(m) {
   if (!m || m.deleted) return null;
   const video = m.kind === KIND.FILE && isVideoFile(m);
-  if (!video && !(m.kind === KIND.IMAGE && m.image)) return null;
+  const fileImage = MeshImageFile.showsAsImage(m);
+  if (!video && !fileImage && !(m.kind === KIND.IMAGE && m.image)) return null;
   const img = h('img', { alt: '' });
   const el = h('div', { class: `q-thumb${video ? ' video' : ''}` }, img, video ? icon('play') : null);
   if (video && !m.file?.thumb) return el;
-  (video ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
+  (video || fileImage ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
     .then((url) => setImageSource(img, url))
     .catch(() => {});
   return el;
@@ -27193,6 +27285,37 @@ function imageEl(m) {
       box.onclick = () => openViewer(m.id);
     })
     .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable'))));
+  return box;
+}
+
+/**
+ * Foto als Datei (Qualität „Original“, „Als Dokument“, Original von einem anderen Handy): wie in der App als Bild mit
+ * dem Vorschaubild vom Handy und der Größe unten links; ein Klick öffnet das Vollbild (dort die Datei selbst). Liegt die
+ * Datei noch nicht auf dem Handy, holt ein Klick sie dorthin (mit Fortschritt).
+ */
+function fileImageEl(m) {
+  const f = m.file || {};
+  const img = h('img', { alt: f.name || t('photo') });
+  const pct = Math.round(phoneProgress(f) * 100);
+  const box = h(
+    'div',
+    {
+      class: 'image file-image',
+      style: { width: '330px', maxWidth: '100%', aspectRatio: String(MeshImageFile.ratio(f)) },
+      title: f.complete ? f.name || '' : f.wanted ? t('phone_loading', { pct }) : t('download_to_phone'),
+    },
+    img,
+    f.complete ? null : h('div', { class: 'play-badge' }, f.wanted ? h('span', { class: 'pct' }, `${pct}%`) : icon('download')),
+    h('div', { class: 'video-meta file-image-size' }, h('span', {}, f.size ? bytes(f.size) : f.name || '')),
+  );
+  box.onclick = (e) => {
+    e.stopPropagation();
+    if (f.complete) openViewer(m.id);
+    else if (!f.wanted) fetchToPhone(m);
+  };
+  loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
+    .then((url) => setImageSource(img, url))
+    .catch(() => {});
   return box;
 }
 
@@ -27763,6 +27886,10 @@ function bubbleEl(m, showSender) {
   } else if (m.kind === KIND.VOICE) {
     // Uhrzeit und Haken stehen in der Sprachnachricht unten rechts, neben der Dauer.
     bubble.append(voiceEl(m));
+  } else if (MeshImageFile.showsAsImage(m)) {
+    bubble.append(fileImageEl(m));
+    if (m.text) bubble.append(caption(m.text), metaEl(m));
+    else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
     bubble.append(videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
@@ -27821,12 +27948,14 @@ function groupable(m) {
  */
 function albumTile(m, more) {
   const img = h('img', { alt: '' });
-  const video = m.kind === KIND.FILE;
+  // Fotos in „Original“ sind Dateien mit Vorschaubild – wie Videos, nur ohne Abspielknopf.
+  const fileImage = MeshImageFile.showsAsImage(m);
+  const video = m.kind === KIND.FILE && !fileImage;
   const tile = h('div', { class: 'tile', 'data-mid': m.id, onclick: () => openViewer(m.id) }, img);
   if (video) tile.append(h('div', { class: 'play-badge small' }, m.file?.complete ? icon('play') : icon('download')));
   if (video && m.file?.ms && !more) tile.append(h('span', { class: 'tile-dur' }, duration(m.file.ms)));
   if (more) tile.append(h('div', { class: 'more' }, `+${more}`));
-  const p = video ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
+  const p = m.kind === KIND.FILE ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
   p?.then((url) => setImageSource(img, url)).catch(() => {});
   return tile;
 }
@@ -27940,7 +28069,7 @@ function messageItems() {
   }
   if (!S.msgs.length && S.loading === S.open) items.push({ key: 'skeleton', sig: '', build: messageSkeleton });
   let prev = null;
-  const visualAlbum = (m) => m.album && !m.deleted && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)));
+  const visualAlbum = (m) => m.album && !m.deleted && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)) || MeshImageFile.showsAsImage(m));
   for (let i = 0; i < S.msgs.length; i++) {
     const m = S.msgs[i];
     const newDay = !prev || !sameDay(prev.time, m.time);
