@@ -19,8 +19,17 @@ import kotlinx.coroutines.withContext
 /**
  * Ein Foto oder Video aus der Galerie des Geräts; [addedSec] = Aufnahme in den MediaStore, [modifiedSec] =
  * letzte Änderung (beides Sekunden) – ein bearbeitetes Foto behält seine ID, bekommt aber ein neues Vorschaubild.
+ * [mime]: Format laut MediaStore (PNG und WebP können durchsichtig sein, siehe [ImageAlpha]).
  */
-data class DeviceMedia(val id: Long, val uri: Uri, val video: Boolean, val durationMs: Long, val addedSec: Long, val modifiedSec: Long)
+data class DeviceMedia(
+    val id: Long,
+    val uri: Uri,
+    val video: Boolean,
+    val durationMs: Long,
+    val addedSec: Long,
+    val modifiedSec: Long,
+    val mime: String? = null,
+)
 
 /** Wie viel die App von den Fotos und Videos des Geräts sehen darf. */
 enum class MediaAccess {
@@ -71,6 +80,7 @@ class DeviceMediaStore(context: Context) {
             MediaStore.MediaColumns.DURATION,
             MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.MIME_TYPE,
         )
         val cursor = try {
             query(projection, selection, args, limit)
@@ -84,7 +94,15 @@ class DeviceMediaStore(context: Context) {
                 val id = c.getLong(0)
                 val video = c.getInt(1) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
                 val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                out += DeviceMedia(id, ContentUris.withAppendedId(base, id), video, if (c.isNull(2)) 0 else c.getLong(2), c.getLong(3), c.getLong(4))
+                out += DeviceMedia(
+                    id,
+                    ContentUris.withAppendedId(base, id),
+                    video,
+                    if (c.isNull(2)) 0 else c.getLong(2),
+                    c.getLong(3),
+                    c.getLong(4),
+                    c.getString(5),
+                )
             }
             out
         }.orEmpty()

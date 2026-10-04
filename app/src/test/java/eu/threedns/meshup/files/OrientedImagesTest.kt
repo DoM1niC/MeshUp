@@ -139,6 +139,20 @@ class OrientedImagesTest {
         assertEquals(4000 to 3000, OrientedImages.fitInside(4000, 3000, 0))
     }
 
+    @Test
+    fun fitOutsideKeepsShorterSideForSquareThumbnails() {
+        // Bildschirmfoto hoch: die kürzere Seite (Breite) wird 270, die Höhe folgt.
+        assertEquals(270 to 600, OrientedImages.fitOutside(1080, 2400, 270))
+        // Quer: die Höhe ist die kürzere.
+        assertEquals(600 to 270, OrientedImages.fitOutside(2400, 1080, 270))
+        assertEquals(300 to 300, OrientedImages.fitOutside(1000, 1000, 300))
+        // Schon klein genug: nie vergrößern.
+        assertEquals(200 to 500, OrientedImages.fitOutside(200, 500, 270))
+        assertEquals(4000 to 3000, OrientedImages.fitOutside(4000, 3000, 0))
+        // Extrem schmal: mindestens 1 px, die kürzere Seite bleibt.
+        assertEquals(100 to 333_333, OrientedImages.fitOutside(300, 1_000_000, 100))
+    }
+
     private class Pixels(val width: Int, val height: Int, val argb: IntArray) {
         /** Farbe der Ecke ([cx], [cy] je 0 oder 1), etwas nach innen versetzt. */
         fun corner(cx: Int, cy: Int): Char {

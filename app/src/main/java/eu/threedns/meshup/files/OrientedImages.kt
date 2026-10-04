@@ -14,6 +14,7 @@ import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -149,6 +150,20 @@ object OrientedImages {
             maxSide to (height.toLong() * maxSide / width.toDouble()).roundToInt().coerceAtLeast(1)
         } else {
             (width.toLong() * maxSide / height.toDouble()).roundToInt().coerceAtLeast(1) to maxSide
+        }
+    }
+
+    /**
+     * Auf die kürzere Seite [minSide] verkleinert (nie vergrößert), Seitenverhältnis bleibt, mindestens 1 px – für
+     * Vorschaubilder, die auf ein Quadrat zugeschnitten werden (Anhangsraster).
+     */
+    fun fitOutside(width: Int, height: Int, minSide: Int): Pair<Int, Int> {
+        val shortest = min(width, height)
+        if (minSide <= 0 || shortest <= minSide) return width to height
+        return if (width <= height) {
+            minSide to (height.toLong() * minSide / width.toDouble()).roundToInt().coerceAtLeast(1)
+        } else {
+            (width.toLong() * minSide / height.toDouble()).roundToInt().coerceAtLeast(1) to minSide
         }
     }
 

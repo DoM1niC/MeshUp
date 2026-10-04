@@ -1,6 +1,9 @@
 package eu.threedns.meshup.ui.chat
 
 import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.os.CancellationSignal
 import android.util.LruCache
 import android.util.Size
@@ -69,6 +72,9 @@ import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.R
 import eu.threedns.meshup.files.DeviceMedia
 import eu.threedns.meshup.files.DeviceMediaStore
+import eu.threedns.meshup.files.ImageAlpha
+import eu.threedns.meshup.files.OrientedImages
+import eu.threedns.meshup.files.withWhiteBackground
 import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -78,7 +84,8 @@ import kotlin.coroutines.resume
 
 /**
  * Vorschaubilder der Galerie über ContentResolver.loadThumbnail – Android hält sie ohnehin vorrätig –,
- * dazu ein kleiner Speicher-Cache, damit beim Zurückwischen und beim nächsten Öffnen nichts flackert.
+ * dazu ein kleiner Speicher-Cache, damit beim Zurückwischen und beim nächsten Öffnen nichts flackert. Durchsichtige
+ * PNG und WebP dekodiert die App selbst und legt sie auf Weiß ([transparent]); im System-Vorschaubild wären sie schwarz.
  */
 object MediaThumbnails {
     private val cache = object : LruCache<String, ImageBitmap>(cacheBytes()) {
@@ -104,7 +111,7 @@ object MediaThumbnails {
                 // Inzwischen aus dem Bild gewischt: gar nicht erst laden.
                 if (!cont.isActive) return@execute
                 val bitmap = try {
-                    resolver.loadThumbnail(item.uri, Size(px, px), signal).asImageBitmap()
+                    (transparent(resolver, item, px, signal) ?: resolver.loadThumbnail(item.uri, Size(px, px), signal)).asImageBitmap()
                 } catch (e: Exception) {
                     null // abgebrochen, Datei kaputt oder nicht mehr freigegeben
                 }
@@ -112,6 +119,35 @@ object MediaThumbnails {
                 cont.resume(bitmap)
             }
         }
+    }
+
+    /**
+     * Die Vorschaubilder des Systems sind JPEGs: Durchsichtiges einer PNG oder WebP (Logo, Sticker, Grafik) erscheint
+     * darin schwarz. Nur für solche Bilder mit Alphakanal ([ImageAlpha], liest nur den Dateikopf) ein eigenes kleines
+     * Vorschaubild, verkleinert schon beim Dekodieren und auf Weiß gelegt – wie das Foto später im Chat. Alle anderen
+     * behalten das schnelle des Systems (null), ebenso, wenn das eigene scheitert.
+     */
+    private fun transparent(resolver: ContentResolver, item: DeviceMedia, px: Int, signal: CancellationSignal): Bitmap? {
+        if (item.video || !ImageAlpha.candidate(item.mime)) return null
+        val alpha = runCatching { resolver.openInputStream(item.uri)?.use { ImageAlpha.mayHaveAlpha(it) } }.getOrNull() ?: return null
+        if (!alpha || signal.isCanceled) return null
+        val decoded = runCatching {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, item.uri)) { decoder, info, _ ->
+                // Software: withWhiteBackground liest die Pixel.
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                // Bewegte WebP: das erste Bild genügt; abgeschnittene Datei: zeigen, was da ist.
+                decoder.setOnPartialImageListener { true }
+                // Die Kachel zeigt die Mitte als Quadrat: die kürzere Seite muss reichen, nur das Quadrat wird behalten
+                // (spart Speicher im Cache, auch bei sehr langen Bildern).
+                val (w, h) = OrientedImages.fitOutside(info.size.width, info.size.height, px)
+                if (w < info.size.width) decoder.setTargetSize(w, h)
+                val side = minOf(w, h)
+                decoder.crop = Rect((w - side) / 2, (h - side) / 2, (w - side) / 2 + side, (h - side) / 2 + side)
+            }
+        }.getOrNull() ?: return null
+        val white = decoded.withWhiteBackground()
+        if (white !== decoded) decoded.recycle()
+        return white
     }
 }
 
