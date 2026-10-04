@@ -11,9 +11,12 @@
  * Geprüft: Kopplung per QR-Inhalt über den Node, Chatliste, Senden und Empfangen, Emoji-Auswahl und „:“-Vorschläge,
  * Sprachanruf (AudioWorklet aus dem Web-Build unter der CSP, Ton hin und als Echo zurück, Mikrofon von Chromium simuliert),
  * Bild, Datei und Sprachnachricht (Menü „Speichern unter …“, Ogg/Opus aus ffmpeg) herunterladen, eingefügte PNG senden
- * (eigene Blase zeigt das Bild – auch in „Original“, wo das Handy eine Datei mit Vorschaubild anlegt),
+ * (eigene Blase zeigt das Bild – auch in „Original“, wo das Handy eine Datei mit Vorschaubild anlegt; der Sendedialog
+ * öffnet jedes Mal mit der Vorauswahl aus dem Profil des Handys), „Bild kopieren“ im Vollbild bei einem Foto als Datei
+ * (die Datei bzw. das Vorschaubild – die Zwischenablage ist in der Seite ersetzt), Zeit auf hellem Foto auf dunkler Pille,
  * Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da (ohne Geheimnis), zweiter Tab
- * („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel).
+ * („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel). Immer im hellen Schema, auch wenn
+ * das System dunkel ist (Bildschirmfotos vergleichbar).
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -32,6 +35,9 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
 };
+
+/** Helles Schema erzwingen – das System des Nutzers ist abends dunkel, die Bildschirmfotos sollen vergleichbar bleiben. */
+const light = (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -85,12 +91,18 @@ async function main() {
   const voiceFile = path.join(dir, 'stimme.ogg');
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000:duration=1', '-c:a', 'libopus', '-b:a', '16k', '-ac', '1', voiceFile]);
   const voiceBytes = fs.readFileSync(voiceFile);
+  // Weißes Foto (Zeit und Häkchen müssen darauf lesbar sein) und ein Foto als Datei, das noch nicht auf dem Handy liegt
+  // (Vollbild und „Bild kopieren“ nehmen dann das Vorschaubild).
+  const white = png(64, 48, () => [255, 255, 255]);
+  files.add('fo2', { bytes: png(64, 48, () => [200, 30, 30]), name: 'rot.png', mime: 'image/png', thumb: png(32, 24, () => [40, 160, 90]), w: 64, h: 48, onPhone: false });
   const msg = (id, o) => ({ id, outgoing: false, sender: 'Web-Test', senderKey: 'e5'.repeat(32), kind: 0, text: '', time: Date.now() - 60000, status: 3, deleted: false, forwarded: false, system: false, image: null, voice: null, file: null, link: null, location: null, reply: null, reactions: [], ...o });
   const webMessages = [
     msg('w1', { text: 'Hallo Browser!' }),
     msg('img1', { kind: 1, image: { w: 64, h: 48 } }),
     msg('f1', { kind: 5, file: files.json('f1') }),
     msg('v1', { kind: 3, text: null, voice: { ms: 1000, waveform: Buffer.alloc(64, 140).toString('base64'), played: true } }),
+    msg('fo2', { kind: 5, file: files.json('fo2') }),
+    msg('white1', { outgoing: true, sender: 'Du', kind: 1, image: { w: 64, h: 48 }, status: 3 }),
   ];
   const sent = [];
   // Fotos senden wie DesktopApi.sendItems: hochgeladene Stücke sammeln; „image“ in Standardqualität wird ein Foto,
@@ -119,9 +131,13 @@ async function main() {
     return { job: `job${sentMedia.length}` };
   };
   const calls = new DemoCalls(chats);
+  // Vorauswahl der Qualität in den Einstellungen des Handys (Profil, DesktopProtocol.qualityName).
+  let profileQuality = 'high';
   const handler = async (req) => {
     const r = await files.handle(req);
     if (r !== undefined) return r;
+    if (req.t === 'profile') return { ...(await base(req)), mediaQuality: profileQuality };
+    if (req.t === 'media' && req.message === 'white1') return { mime: 'image/png', data: white.toString('base64') };
     if (req.t === 'upload') {
       const u = uploads.get(req.upload) || { name: req.name, parts: [] };
       u.parts.push(Buffer.from(req.data || '', 'base64'));
@@ -159,8 +175,10 @@ async function main() {
   let second = null;
   try {
     page = await Page.open(debugPort);
+    await light(page);
     await page.reload(); // erst jetzt greift der Ersatz für Benachrichtigungen
     const st = await waitFor('QR-Code', () => page.eval(`window.meshup.state().then((s) => s.paired === false && s.relay.state === 'online' && s)`), 20000);
+    check('Helles Schema erzwungen (auch bei dunklem System)', await page.eval(`!matchMedia('(prefers-color-scheme: dark)').matches && matchMedia('(prefers-color-scheme: light)').matches`));
     check('Kopplungsseite mit QR-Code, Mesh-Node erreichbar', /^data:image\/svg\+xml/.test(st.pairing.qr) && (await page.eval(`document.querySelector('.qr img')?.src.startsWith('data:image/svg+xml')`)), `${st.name} · ${st.relay.label}`);
     const notes = await page.eval(`[...document.querySelectorAll('.pair-web .pair-note')].map((n) => n.textContent)`);
     check('Hinweise im Browser: Mesh-Node, aktuelle App, Herkunft des Codes', notes.length === 3 && notes[2].includes(`http://127.0.0.1:${httpPort}`), notes.join(' | ').slice(0, 160));
@@ -191,6 +209,16 @@ async function main() {
     conn.send({ t: 'event', e: 'messages', chat: 'web1', messages: webMessages });
     await waitFor('Empfangene Nachricht', () => page.eval(`document.querySelector('#messages')?.textContent.includes('Antwort vom Handy 📱') || [...document.querySelectorAll('.msg')].some((m) => m.textContent.includes('Antwort vom Handy 📱'))`));
     check('Empfangen: Nachricht vom Handy erscheint', true);
+    const onWhite = await waitFor('weißes Foto geladen', () => page.eval(`(() => {
+      const row = document.querySelector('.msg[data-id="white1"]');
+      const img = row?.querySelector('.image img');
+      const meta = row?.querySelector('.meta.on-image');
+      if (!img?.naturalWidth || !meta) return null;
+      const st = getComputedStyle(meta);
+      return { bg: st.backgroundColor, color: st.color, tick: getComputedStyle(meta.querySelector('.tick')).color, radius: st.borderRadius };
+    })()`), 10000).catch(() => null);
+    check('Zeit auf weißem Foto: weiß auf dunkler Pille (0,55), gelesen hellblau', onWhite?.bg === 'rgba(0, 0, 0, 0.55)' && onWhite.color === 'rgb(255, 255, 255)' && onWhite.tick === 'rgb(128, 191, 255)', JSON.stringify(onWhite));
+    await page.eval(`document.querySelector('.msg[data-id="white1"]')?.scrollIntoView({ block: 'center' })`);
     await page.shot(shots && path.join(shots, 'web-3-chat.png'));
 
     // Bild aus der Zwischenablage einfügen (Strg+V): Sendedialog mit geladener Vorschau unter der CSP.
@@ -235,16 +263,20 @@ async function main() {
       i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
       for (let n = 0; n < 40 && !document.querySelector('.send-dialog .sd-quality button'); n++) await new Promise((r) => setTimeout(r, 100));
       const buttons = [...document.querySelectorAll('.send-dialog .sd-quality button')];
-      buttons[${['low', 'medium', 'high', 'original'].indexOf(quality)}].click();
-      document.querySelector('.send-dialog .send').click();
-      return buttons.length;
+      // Mit welcher Stufe der Dialog öffnet (Vorauswahl aus dem Profil des Handys).
+      const initial = ['low', 'medium', 'high', 'original'][buttons.findIndex((b) => b.classList.contains('on'))] || null;
+      ${quality ? `buttons[${['low', 'medium', 'high', 'original'].indexOf(quality)}].click();
+      document.querySelector('.send-dialog .send').click();` : `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));`}
+      return { buttons: buttons.length, initial };
     })()`);
     const ownBubble = (id) => page.eval(`(() => {
       const row = document.querySelector('.msg[data-id="' + ${JSON.stringify(id)} + '"]');
       const img = row?.querySelector('.image img');
       return row ? { file: !!row.querySelector('.file-image'), attachment: !!row.querySelector('.attachment'), w: img?.naturalWidth || 0, size: row.querySelector('.file-image .video-meta')?.textContent || null } : null;
     })()`);
-    check('Sendedialog nach Einfügen: vier Qualitäten', (await sendPasted('original')) === 4);
+    const firstDialog = await sendPasted('original');
+    check('Sendedialog nach Einfügen: vier Qualitäten', firstDialog.buttons === 4);
+    check('Sendedialog öffnet mit der Vorauswahl aus den Einstellungen des Handys („Hoch“)', firstDialog.initial === 'high', JSON.stringify(firstDialog));
     await waitFor('sendMedia am Handy (Original)', () => sentMedia.length === 1, 10000);
     const originalSent = sentMedia[0];
     check(
@@ -261,17 +293,58 @@ async function main() {
     await page.eval(`document.querySelector('.msg[data-id="sm1-0"] .file-image')?.click()`);
     const viewer = await waitFor('Vollbild mit der Datei', () => page.eval(`(() => { const img = document.querySelector('.viewer .v-body img'); return img && img.naturalWidth === 64 && { w: img.naturalWidth, src: img.src.slice(0, 5), save: !!document.querySelector('.viewer .v-tools button') }; })()`), 10000).catch(() => null);
     check('Original: Vollbild lädt die Datei selbst (64 px statt 32 px Vorschau)', viewer?.src === 'blob:' && viewer.save, JSON.stringify(viewer));
+    // „Bild kopieren“ im Vollbild: Die echte Zwischenablage bleibt unberührt – navigator.clipboard.write ist in der Seite
+    // ersetzt und merkt sich, was ankam (Maße und Farbe in der Mitte).
+    await page.eval(`(() => {
+      window.__copied = [];
+      navigator.clipboard.write = async (items) => {
+        const blob = await items[0].getType('image/png');
+        const bmp = await createImageBitmap(blob);
+        const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+        const g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
+        const px = [...g.getImageData(bmp.width >> 1, bmp.height >> 1, 1, 1).data].slice(0, 3);
+        window.__copied.push({ type: blob.type, w: bmp.width, h: bmp.height, px });
+      };
+      return true;
+    })()`);
+    const copyIn = async (id) => {
+      const before = await page.eval('window.__copied.length');
+      await page.eval(`[...document.querySelectorAll('.viewer .v-tools button')].find((b) => b.title === t('copy_image'))?.click()`);
+      return waitFor('Bild kopiert', () => page.eval(`window.__copied.length > ${before} && { ...window.__copied.at(-1), toast: document.getElementById('toast').textContent, id: ${JSON.stringify(id)} }`), 5000).catch(() => null);
+    };
+    const copiedFull = viewer ? await copyIn('sm1-0') : null;
+    check('Bild kopieren im Vollbild (Foto als Datei, geladen): die Datei selbst (64×48, blau)', copiedFull?.w === 64 && copiedFull.h === 48 && copiedFull.px[2] > 150 && copiedFull.px[0] < 100 && /kopiert|copied/.test(copiedFull.toast), JSON.stringify(copiedFull));
     if (viewer) {
       await page.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
       await waitFor('Vollbild zu', () => page.eval(`!document.querySelector('.viewer')`), 3000);
     }
-    await sendPasted('medium');
+    // Foto als Datei, das noch nicht auf dem Handy liegt: Vollbild und Kopie nehmen das Vorschaubild (32×24, grün).
+    await page.eval(`openViewer('fo2')`);
+    await waitFor('Vollbild mit Vorschaubild', () => page.eval(`document.querySelector('.viewer .v-body img')?.naturalWidth === 32`), 10000).catch(() => null);
+    const copiedThumb = await copyIn('fo2');
+    check('Bild kopieren im Vollbild (Datei noch nicht da): das Vorschaubild (32×24, grün)', copiedThumb?.w === 32 && copiedThumb.h === 24 && copiedThumb.px[1] > 120 && copiedThumb.px[0] < 100, JSON.stringify(copiedThumb));
+    await page.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor('Vollbild zu', () => page.eval(`!document.querySelector('.viewer')`), 3000);
+    const secondDialog = await sendPasted('medium');
+    check('Nach „Original“: neuer Dialog wieder mit der Vorauswahl („Hoch“), nicht „Original“', secondDialog.initial === 'high', JSON.stringify(secondDialog));
     await waitFor('sendMedia am Handy (Mittel)', () => sentMedia.length === 2, 10000);
     const photoBubble = await waitFor('eigene Blase mit Foto', async () => {
       const b = await ownBubble('sm2-0');
       return b && b.w > 0 && b;
     }, 10000).catch(() => ownBubble('sm2-0'));
     check('Mittel gesendet: eigenes Foto in der Blase', sentMedia[1].quality === 'medium' && photoBubble && !photoBubble.file && !photoBubble.attachment && photoBubble.w === 64, JSON.stringify(photoBubble));
+    // Vorauswahl am Handy geändert (Ereignis „profile“): der nächste Dialog nimmt sie; ohne Feld (älteres Handy) „Mittel“.
+    profileQuality = 'low';
+    conn.send({ t: 'event', e: 'profile', ...(await base({ t: 'profile' })), mediaQuality: 'low' });
+    await waitFor('Profil am Computer', () => page.eval(`S.profile?.mediaQuality === 'low'`), 5000);
+    const lowDialog = await sendPasted(null);
+    await waitFor('Sendedialog zu', () => page.eval(`!document.querySelector('.send-dialog')`), 3000);
+    conn.send({ t: 'event', e: 'profile', ...(await base({ t: 'profile' })) });
+    await waitFor('Profil ohne Vorauswahl', () => page.eval(`!!S.profile && !('mediaQuality' in S.profile)`), 5000);
+    const oldPhoneDialog = await sendPasted(null);
+    await waitFor('Sendedialog zu', () => page.eval(`!document.querySelector('.send-dialog')`), 3000);
+    check('Vorauswahl geändert → nächster Dialog „Niedrig“; älteres Handy ohne Feld → „Mittel“', lowDialog.initial === 'low' && oldPhoneDialog.initial === 'medium' && sentMedia.length === 2, JSON.stringify({ lowDialog, oldPhoneDialog }));
+    profileQuality = 'high';
 
     // Emoji-Auswahl und „:“-Vorschläge aus dem Web-Build (Daten in app.js, „Zuletzt verwendet“ im localStorage).
     const sentBeforeEmoji = sent.length;
@@ -399,6 +472,7 @@ async function main() {
     // Zweiter Tab: zeigt den Hinweis, „Hier verwenden“ übernimmt; der erste zeigt dann den Hinweis.
     electron.open();
     second = await Page.open(debugPort, { exclude: [page.id] });
+    await light(second);
     const cover = await waitFor('Hinweis im zweiten Tab', () => second.eval(`document.querySelector('.web-cover h2')?.textContent`), 15000);
     check('Zweiter Tab: „in anderem Tab geöffnet“', /anderen Tab|another tab/.test(cover), cover);
     await second.shot(shots && path.join(shots, 'web-5-zweiter-tab.png'));
