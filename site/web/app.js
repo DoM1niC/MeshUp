@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+c1970d72 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+5a8f4a9b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10368,7 +10368,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+c1970d72" : "dev";
+  var VERSION = true ? "0.1.0+5a8f4a9b" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -18576,7 +18576,10 @@ function shortIdText(id) {
 // ------------------------------------------------------------------ Menü im Chatkopf
 
 function openChatMenu(anchor) {
+  // Erneuter Klick auf ⋮ schließt das offene Menü wieder (Umschalter wie bei WhatsApp am Computer).
+  const open = document.querySelector('.menu.chat-menu');
   closeFloating();
+  if (open) return;
   const c = currentChat();
   if (!c) return;
   const item = (label, fn, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); fn(); } }, label);
@@ -18591,7 +18594,7 @@ function openChatMenu(anchor) {
       item(t('clear_chat'), () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true),
       item(t('delete_broadcast'), () => deleteBroadcastDialog(c), true),
     ];
-    placeNear(h('div', { class: 'menu' }, broadcastItems), anchor, false);
+    placeNear(h('div', { class: 'menu chat-menu' }, broadcastItems), anchor, false);
     return;
   }
   const items = [
@@ -18611,7 +18614,7 @@ function openChatMenu(anchor) {
   items.push(
     item(t('delete_chat'), () => dialog({ title: t('delete_chat_title'), text: t('delete_chat_text'), confirm: t('delete_chat'), danger: true, onConfirm: () => api.rpc('deleteChat', { chat: c.id }).then(() => closeChatAfterDelete(c.id)).catch((e) => toast(errorText(e))) }), true),
   );
-  placeNear(h('div', { class: 'menu' }, items), anchor, false);
+  placeNear(h('div', { class: 'menu chat-menu' }, items), anchor, false);
 }
 
 function closeChatAfterDelete(id) {
@@ -24422,7 +24425,7 @@ function renderConversation() {
   const head = h(
     'div',
     { class: 'conv-head' },
-    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, convWhoNodes(chat))),
+    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => (S.panel === 'info' ? closePanel() : openPanel('info')) }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, convWhoNodes(chat))),
     h('div', { class: 'call-btns', id: 'call-btns' }, callButtons(chat)),
     h('button', { class: 'icon-btn', id: 'conv-search', title: lockTitle('search', t('search_in_chat')), disabled: !S.app.connected || !canUse('search'), onclick: () => openPanel('search') }, icon('search')),
     h('button', { class: 'icon-btn', id: 'conv-menu', title: lockTitle('manage', t('menu')), disabled: !S.app.connected || !canUse('manage'), onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),

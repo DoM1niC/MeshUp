@@ -877,7 +877,7 @@ function renderConversation() {
   const head = h(
     'div',
     { class: 'conv-head' },
-    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => openPanel('info') }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, convWhoNodes(chat))),
+    h('div', { class: 'conv-who', title: infoTitle(chat), onclick: () => (S.panel === 'info' ? closePanel() : openPanel('info')) }, avatar(chat?.avatarId, 40, chat?.title, chat?.id, avatarKind(chat)), h('div', { class: 'who' }, convWhoNodes(chat))),
     h('div', { class: 'call-btns', id: 'call-btns' }, callButtons(chat)),
     h('button', { class: 'icon-btn', id: 'conv-search', title: lockTitle('search', t('search_in_chat')), disabled: !S.app.connected || !canUse('search'), onclick: () => openPanel('search') }, icon('search')),
     h('button', { class: 'icon-btn', id: 'conv-menu', title: lockTitle('manage', t('menu')), disabled: !S.app.connected || !canUse('manage'), onclick: (e) => { e.stopPropagation(); openChatMenu(e.currentTarget); } }, icon('more')),
