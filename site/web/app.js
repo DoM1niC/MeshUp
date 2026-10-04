@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+da004c76 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+7899a748 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10419,7 +10419,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+da004c76" : "dev";
+  var VERSION = true ? "0.1.0+7899a748" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11196,6 +11196,19 @@
     info_today_at: 'Today, {time}',
     info_yesterday_at: 'Yesterday, {time}',
     info_date_at: '{date}, {time}',
+    // Nachrichteninfo in Netz-Chats (über eine Bridge); {name} = Name des Netzes
+    info_sent: 'Sent',
+    info_sending: 'Sending …',
+    info_not_sent: 'Not sent',
+    info_time_unknown: 'Time unknown',
+    info_read_by_unknown: 'Who read it and when is unknown',
+    info_net_waiting: 'Waiting for the bridge',
+    info_net_nothing_yet: '{name} hasn’t reported a delivery yet.',
+    info_net_nobody_read: '{name} hasn’t reported anyone reading it yet.',
+    info_net_no_group_delivery: 'In groups, {name} only reports who read a message – not who received it.',
+    info_net_no_played: 'The bridge doesn’t pass on from {name} whether and when the voice message was played.',
+    info_net_read_receipts_off: 'Your read receipts are off – so you don’t see anyone else’s either.',
+    info_net_old_phone: 'Details for chats via {name} need a newer version of MeshUp on your phone.',
     // Kontakte und Termine (cards.js)
     card_contact: 'Contact',
     card_event: 'Event',
@@ -11889,6 +11902,19 @@
     info_today_at: 'Heute, {time}',
     info_yesterday_at: 'Gestern, {time}',
     info_date_at: '{date}, {time}',
+    // Nachrichteninfo in Netz-Chats (über eine Bridge); {name} = Name des Netzes
+    info_sent: 'Gesendet',
+    info_sending: 'Wird gesendet …',
+    info_not_sent: 'Nicht gesendet',
+    info_time_unknown: 'Zeitpunkt nicht bekannt',
+    info_read_by_unknown: 'Von wem und wann, ist nicht bekannt',
+    info_net_waiting: 'Wartet auf die Bridge',
+    info_net_nothing_yet: '{name} hat noch keine Zustellung gemeldet.',
+    info_net_nobody_read: '{name} hat noch keine Lesebestätigung gemeldet.',
+    info_net_no_group_delivery: '{name} meldet in Gruppen nur, wer gelesen hat – nicht, an wen zugestellt wurde.',
+    info_net_no_played: 'Ob und wann die Sprachnachricht abgespielt wurde, gibt die Bridge aus {name} nicht weiter.',
+    info_net_read_receipts_off: 'Deine Lesebestätigungen sind aus – dann siehst du auch keine von anderen.',
+    info_net_old_phone: 'Genaueres zu Chats über {name} zeigt erst ein neueres MeshUp auf dem Handy.',
     // Kontakte und Termine (cards.js)
     card_contact: 'Kontakt',
     card_event: 'Termin',
@@ -18534,6 +18560,9 @@ document.addEventListener('fullscreenchange', () => {
  * baut der Computer in seiner Sprache aus dem Grund; einen unbekannten Grund (neueres Handy) zeigt er so, wie das
  * Handy ihn mitschickt.
  *
+ * In Netz-Chats (über eine Bridge) schickt das Handy stattdessen „net“: nur, was das Netz gemeldet hat, und Hinweise,
+ * was es nicht meldet (networks.NetReceipts in der App).
+ *
  * Läuft in der Oberfläche (window.MeshDelivery) und in den Tests (require). t ist MeshI18n.t.
  */
 (function (root, factory) {
@@ -18623,7 +18652,49 @@ document.addEventListener('fullscreenchange', () => {
     return r && Object.hasOwn(ICON, r.via) ? ICON[r.via] : null;
   }
 
-  return Object.freeze({ REASONS, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon });
+  // ---------------------------------------------------------------- Netz-Chats (über eine Bridge)
+
+  /**
+   * Hinweise der Nachrichteninfo in Netz-Chats (networks.NetReceipts.Hint.key in der App): was das Netz nicht (oder noch
+   * nicht) meldet; {name} = Name des Netzes. „oldPhone“ kennt nur der Computer (älteres Handy ohne „net“).
+   */
+  const NET_HINTS = Object.freeze({
+    nothingYet: 'info_net_nothing_yet',
+    nobodyRead: 'info_net_nobody_read',
+    noGroupDelivery: 'info_net_no_group_delivery',
+    noPlayed: 'info_net_no_played',
+    readReceiptsOff: 'info_net_read_receipts_off',
+    oldPhone: 'info_net_old_phone',
+  });
+
+  /** Text eines Hinweises in der Sprache des Computers; einen unbekannten (neueres Handy) so, wie das Handy ihn schickt. */
+  function netHintText(hint, label, t) {
+    return hint && Object.hasOwn(NET_HINTS, hint.key) ? t(NET_HINTS[hint.key], { name: label }) : hint?.text || '';
+  }
+
+  /**
+   * Einzelchat im Netz: die Zeilen der Info wie in der App – „Abgespielt“ nur, wenn gemeldet; „Gelesen“ und „Zugestellt“,
+   * sobald davon etwas bekannt ist (laut Häkchen ohne Zeitpunkt: „Zeitpunkt nicht bekannt“); immer „Gesendet“. time
+   * formatiert einen Zeitpunkt (ohne: „–“).
+   */
+  function netDirectRows(net, time, t) {
+    const rows = [];
+    if (net.played) rows.push({ kind: 'played', label: t('info_played'), value: time(net.played) });
+    if (net.read || net.readUnknown || net.delivered || net.deliveredUnknown) {
+      rows.push({ kind: 'read', label: t('info_read'), value: net.readUnknown ? t('info_time_unknown') : time(net.read) });
+      rows.push({ kind: 'delivered', label: t('info_delivered'), value: net.deliveredUnknown ? t('info_time_unknown') : time(net.delivered) });
+    }
+    rows.push({ kind: 'sent', label: t('info_sent'), value: time(net.sent) });
+    return rows;
+  }
+
+  /** Älteres Handy ohne „net“: Stand laut Häkchen, „Gesendet“ mit der Zeit der Nachricht und der Hinweis aufs Update. */
+  function netLegacy(m, chat) {
+    const state = m.status === 0 ? 'sending' : m.status === 4 ? 'failed' : 'sent';
+    return { network: chat?.network || null, label: chat?.netLabel || chat?.network || '', state, error: null, sent: state === 'sent' ? m.time : null, hints: [{ key: 'oldPhone' }] };
+  }
+
+  return Object.freeze({ REASONS, NET_HINTS, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy });
 });
 
 
@@ -19046,7 +19117,7 @@ function startMusicLoop() {
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
-   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard */
+   fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -19421,6 +19492,10 @@ function infoIcon(kind) {
       return tickIcon(STATUS.READ);
     case 'delivered':
       return tickIcon(STATUS.DELIVERED);
+    case 'sent':
+      return tickIcon(STATUS.SENT);
+    case 'failed':
+      return tickIcon(STATUS.FAILED);
     default:
       return tickIcon(STATUS.PENDING);
   }
@@ -19485,6 +19560,56 @@ function infoGroupEls(m, r) {
   return out.length ? out : [h('div', { class: 'info-card msginfo-card' }, h('div', { class: 'info-sub' }, t('no_receipts')))];
 }
 
+/**
+ * Netz-Chat (über eine Bridge), wie in der App: Plakette „über WhatsApp“, darunter nur, was das Netz gemeldet hat – im
+ * Einzelchat „Gelesen“, „Zugestellt“ und „Gesendet“, in Gruppen „Gelesen von“ je Mitglied mit Profilbild und „Gesendet“ –
+ * und als Hinweis, was es nicht meldet. Ein älteres Handy schickt kein „net“: dann „Gesendet“ laut Häkchen und der Hinweis
+ * aufs Update (MeshDelivery.netLegacy).
+ */
+function infoNetEls(m, r, chat) {
+  const net = r.net || MeshDelivery.netLegacy(m, chat);
+  const group = r.net ? !!r.group : !!chat?.group;
+  const label = net.label || net.network || '';
+  const row = (kind, title, sub) =>
+    h('div', { class: 'msginfo-status' }, infoIcon(kind), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, title), h('div', { class: 'info-sub' }, sub)));
+  const out = [h('div', { class: 'msginfo-net' }, netBadge({ network: net.network || label, netLabel: label }))];
+  if (net.state === 'sending') {
+    out.push(h('div', { class: 'info-card msginfo-card' }, row('pending', t('info_sending'), t('info_net_waiting'))));
+  } else if (net.state === 'failed') {
+    out.push(h('div', { class: 'info-card msginfo-card' }, row('failed', t('info_not_sent'), net.error || '–')));
+  } else if (!group) {
+    out.push(h('div', { class: 'info-card msginfo-card' }, MeshDelivery.netDirectRows(net, infoTime, t).map((x) => row(x.kind, x.label, x.value))));
+  } else {
+    const receipts = r.net ? r.receipts || [] : [];
+    const stage = (x) => (x.opened ? 'played' : x.read ? 'read' : x.delivered ? 'delivered' : null);
+    const sections = [
+      { kind: 'played', title: t('info_played_by'), time: (x) => x.opened },
+      { kind: 'read', title: t('info_read_by'), time: (x) => x.read },
+      { kind: 'delivered', title: t('info_delivered_to'), time: (x) => x.delivered },
+    ];
+    for (const s of sections) {
+      const list = receipts.filter((x) => stage(x) === s.kind).sort((a, b) => (s.time(b) || 0) - (s.time(a) || 0));
+      const unknown = s.kind === 'read' && net.readByUnknown;
+      if (!list.length && !unknown) continue;
+      out.push(
+        h(
+          'div',
+          { class: 'info-card msginfo-card' },
+          h('div', { class: 'msginfo-head' }, infoIcon(s.kind), h('span', {}, s.title)),
+          list.map((x) =>
+            h('div', { class: 'info-row' }, avatar(x.avatarId, 40, x.name, x.key), h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.name), h('div', { class: 'info-sub' }, infoTime(s.time(x))))),
+          ),
+          unknown ? h('div', { class: 'info-sub msginfo-unknown' }, t('info_read_by_unknown')) : null,
+        ),
+      );
+    }
+    out.push(h('div', { class: 'info-card msginfo-card' }, row('sent', t('info_sent'), infoTime(net.sent))));
+  }
+  const hints = (net.hints || []).map((x) => MeshDelivery.netHintText(x, label, t)).filter(Boolean);
+  if (hints.length) out.push(h('div', { class: 'info-card msginfo-card msginfo-hints' }, hints.map((text) => h('div', { class: 'msginfo-hint' }, icon('info'), h('span', {}, text)))));
+  return out;
+}
+
 async function renderMessageInfoPanel(panel) {
   const chat = S.open;
   const id = S.infoMessage;
@@ -19499,7 +19624,10 @@ async function renderMessageInfoPanel(panel) {
   try {
     const r = await api.rpc('info', { message: id });
     if (S.open !== chat || S.panel !== 'msginfo' || S.infoMessage !== id) return;
-    fill(r.group ? infoGroupEls(m, r) : infoDirectEls(m, r));
+    // Netz-Chat: nur, was das Netz meldet (neuere Handys schicken „net“, ältere nicht – dann laut Chat).
+    const info = currentChat();
+    if (r.net || info?.network) fill(infoNetEls(m, r, info));
+    else fill(r.group ? infoGroupEls(m, r) : infoDirectEls(m, r));
   } catch (e) {
     fill([h('div', { class: 'empty-list' }, errorText(e))]);
   }
