@@ -168,6 +168,8 @@ class RadioManager(
     fun available(conv: ConversationEntity?): Boolean = when {
         !settings.settings.value.radioEnabled || conv == null -> false
         conv.type == ConversationType.GROUP -> conv.active && conv.selfKey == null
+        // Netz-Chats (über eine Bridge): kein Funkgerät.
+        conv.type == ConversationType.NETWORK -> false
         else -> conv.peerKey != null
     }
 

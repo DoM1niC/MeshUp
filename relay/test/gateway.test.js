@@ -375,10 +375,14 @@ test('Geräte mit Net*-Payloads: NetPair, Schnappschuss, NetEvent, NetSend mit E
   const secret = Buffer.from(r.bridge.match(/s=([A-Za-z0-9_-]+)/)[1], 'base64url');
   a.send(ctx.B, { $type: 'net-pair', secret, name: 'A' });
   for (const type of ['net-hello', 'net-state', 'net-chat', 'net-ghost']) await a.waitFor((p) => p.$type === type, 4000, type);
+  // Die Kopplung bestätigt ein NetResult – die Begrüßung als Text bekommen nur ältere Apps.
+  await a.waitFor((p) => p.$type === 'net-result' && p.id === 'net-pair' && p.ok, 4000, 'NetResult der Kopplung');
+  assert.ok(!a.inbox.some((i) => i.payload.$type === 'msg' && i.payload.text?.startsWith('✓ Gekoppelt')));
   const hello = a.inbox.find((i) => i.payload.$type === 'net-hello').payload;
   assert.equal(hello.version, 'v0.1.0-test');
   assert.equal(hello.connected, true);
   assert.equal(hello.networks[0].id, 'whatsapp');
+  assert.equal(hello.owner, '@a_00000000:bridge.meshup.invalid');
   // Kein Text im Kompatibilitätsmodus für dieses Gerät – es versteht die Net*-Payloads.
   const ev = ctx.bridge.incoming(chatId, ghostId, 'Netz-Ereignis');
   const got = await a.waitFor((p) => p.$type === 'net-ev' && p.eventId === ev);

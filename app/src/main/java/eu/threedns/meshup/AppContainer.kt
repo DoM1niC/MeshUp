@@ -190,6 +190,12 @@ class AppContainer(val app: Application) {
 
     val transfers = FileTransfers(app, db, engine).also { transfersRef = it }
 
+    /**
+     * Netze über eine Bridge (Plan „MeshUp-Bridges“): Kopplung, Logins, Netz-Chats. Unauffällig – ohne gekoppelte Bridge
+     * zeigt die App davon nichts.
+     */
+    val networks = eu.threedns.meshup.networks.Networks(db, repository, outbox, notifier, settings, { engineRef }, activeConversation, appScope)
+
     /** Nachrichten über das Teilen-Menü von Android an andere Apps. */
     val shareOut = eu.threedns.meshup.share.ShareOut(app, db) { transfers }
 
@@ -329,6 +335,10 @@ class AppContainer(val app: Application) {
         ownState.start()
         // Mehrgeräte Phase 7: anonyme Gruppen auf allen eigenen Geräten.
         repository.pseudonyms = pseudonymFanout
+        // Netze über eine Bridge: Eingang (Net*-Payloads, NET_SIGNAL) und Ausgang (Netz-Chats).
+        incoming.networks = networks
+        repository.networks = networks
+        engine.netSignals = networks
         engine.pseudonyms = pseudonymDevices
         // Phase 8: neuere eigene Listen, die nicht dieses Gerät signiert hat (übertragen, übernommen, ersetzt).
         deviceLists.ownListGuard = handover::guard

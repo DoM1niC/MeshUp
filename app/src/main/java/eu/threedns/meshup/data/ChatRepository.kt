@@ -53,6 +53,7 @@ import eu.threedns.meshup.mesh.protocol.ProtocolException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import eu.threedns.meshup.net.firstUrl
+import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -110,6 +111,13 @@ class ChatRepository(
      * demselben Pseudonym (nie im Abgleich des Kontos). Kommt nach dem Aufbau dazu; ohne solche Geräte schickt es nichts.
      */
     var pseudonyms: PseudonymFanout? = null
+
+    /**
+     * Netze über eine Bridge (Plan „MeshUp-Bridges“): Was in einem Netz-Chat ([ConversationType.NETWORK]) geschieht – senden,
+     * reagieren, bearbeiten, löschen, lesen –, geht als NetSend bzw. NetRead an die Bridge statt an Teilnehmer. Kommt nach dem
+     * Aufbau dazu (AppContainer); ohne bleibt ein Netz-Chat stumm.
+     */
+    var networks: eu.threedns.meshup.networks.Networks? = null
 
     // ---------------------------------------------------------------- Lesen
 
@@ -175,6 +183,8 @@ class ChatRepository(
 
     suspend fun displayName(key: String): String {
         if (identities.isMine(key)) return Strings.get(R.string.data_you)
+        // Kontakt in einem anderen Netz (x:…): Name laut Bridge.
+        if (NetIds.isExternal(key)) return db.net().extContact(key)?.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_unknown_contact)
         return contacts.get(key)?.displayName() ?: fallbackName(key)
     }
 
@@ -231,12 +241,16 @@ class ChatRepository(
     }
 
     suspend fun setBlocked(key: String, blocked: Boolean) {
+        // Kontakte in einem anderen Netz blockiert man dort (die App bietet es für sie nicht an).
+        if (!NetIds.isKey(key)) return
         val c = contacts.get(key) ?: ContactEntity(key = key, name = "", createdAt = System.currentTimeMillis())
         contacts.upsert(c.copy(blocked = blocked))
         if (c.blocked != blocked) ownState?.contactChanged(key, blocked = blocked)
     }
 
     suspend fun setVerified(key: String) {
+        // Kein Schlüssel, keine Sicherheitsnummer: x:-Kontakte sind nie „bestätigt“ (Plan §7.5).
+        if (!NetIds.isKey(key)) return
         val c = contacts.get(key) ?: return
         contacts.upsert(c.copy(verified = true, saved = true))
         if (!c.saved) outbox.announce(outbox.introduce(key))
@@ -253,11 +267,15 @@ class ChatRepository(
     suspend fun ensureContact(key: String, nameHint: String = ""): ContactEntity {
         contacts.get(key)?.let { return it }
         val c = ContactEntity(key = key, name = nameHint.take(MAX_NAME), createdAt = System.currentTimeMillis())
+        // Kontakte in einem anderen Netz stehen in ext_contacts, nie in contacts (dort ist jeder ein Schlüssel).
+        if (!NetIds.isKey(key)) return c
         contacts.insertIgnore(c)
         return contacts.get(key) ?: c
     }
 
     suspend fun ensureDirectConversation(key: String): ConversationEntity {
+        // Ein Einzelchat gehört immer zu einem MeshUp-Schlüssel; Netz-Chats legt nur networks.Networks an.
+        if (!NetIds.isKey(key)) throw IllegalArgumentException("Kein Einzelchat mit ${key.take(12)}: kein MeshUp-Schlüssel")
         conversations.get(key)?.let {
             // Gruppen-IDs sind UUIDs, Direktchat-IDs Schlüssel — eine Kollision wäre ein Angriff.
             check(it.type == ConversationType.DIRECT) { "Konversations-ID-Konflikt" }
@@ -282,6 +300,8 @@ class ChatRepository(
         ConversationType.DIRECT -> listOfNotNull(conv.peerKey)
         // Eine Broadcast-Liste schickt selbst nie etwas – jede Nachricht geht als Kopie über die Einzelchats.
         ConversationType.BROADCAST -> emptyList()
+        // Netz-Chat: Die Teilnehmer (x:…) bekommen nie direkt etwas – alles geht als NetSend an die Bridge (networks.Networks).
+        ConversationType.NETWORK -> emptyList()
         else -> if (conv.active) groups.members(conv.id).map { it.memberKey }.filter { !identities.isMine(it) } else emptyList()
     }
 
@@ -290,7 +310,9 @@ class ChatRepository(
      * auf dem Gerät, das beigetreten ist) und Broadcast-Listen (nur auf diesem Gerät; ihre Kopien gleichen sich als
      * Einzelchat-Nachrichten ab).
      */
-    private fun syncChatOf(conv: ConversationEntity): String? = conv.id.takeIf { conv.selfKey == null && conv.type != ConversationType.BROADCAST }
+    private fun syncChatOf(conv: ConversationEntity): String? =
+        // Netz-Chats gleichen sich über die Bridge ab (Echo an alle eigenen Geräte), nicht über Payload.Own.
+        conv.id.takeIf { conv.selfKey == null && conv.type != ConversationType.BROADCAST && conv.type != ConversationType.NETWORK }
 
     /**
      * [payload] an alle im Chat – und als Abgleich an die eigenen anderen Geräte ([sync]); auf einem Zweitgerät an ältere
@@ -1279,6 +1301,8 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return null
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
+        // Netz-Chat: Senden über die Bridge folgt (P4) – bis dahin nichts, statt still nur hier zu speichern.
+        if (conv.type == ConversationType.NETWORK) return null
         // Broadcast-Liste: nur, wenn jemand sie bekommt – Umfragen und Live-Standorte gibt es dort nicht.
         val broadcast = conv.type == ConversationType.BROADCAST
         val targets = if (broadcast) broadcastTargets(conv) else emptyList()
@@ -1593,6 +1617,8 @@ class ChatRepository(
         if (conv.type == ConversationType.GROUP && !conv.active) return
         // In einer Broadcast-Liste sähe niemand die Reaktion – reagiert wird im Einzelchat.
         if (conv.type == ConversationType.BROADCAST) return
+        // Netz-Chat: Reaktionen über die Bridge folgen (P4).
+        if (conv.type == ConversationType.NETWORK) return
         val me = selfOf(conv)
         val existing = reactions.get(messageId, me)
         // Logische Uhr: nie früher als die letzte bekannte Änderung – auch wenn sie von einem eigenen Gerät mit vorgehender Uhr kam.
@@ -1689,8 +1715,8 @@ class ChatRepository(
     /** Darf ich in diesem Chat anpinnen bzw. lösen? (siehe [Pins.mayPin]) */
     suspend fun mayPin(conversationId: String): Boolean {
         val conv = conversations.get(conversationId) ?: return false
-        // Broadcast-Listen: Anpinnen sähe niemand.
-        if (conv.type == ConversationType.BROADCAST) return false
+        // Broadcast-Listen: Anpinnen sähe niemand. Netz-Chats: Anpinnen im Netz kommt später (bis dahin nicht anbieten).
+        if (conv.type == ConversationType.BROADCAST || conv.type == ConversationType.NETWORK) return false
         if (conv.type != ConversationType.GROUP) return conv.peerKey?.let { contacts.get(it)?.blocked } != true
         if (!conv.active) return false
         val me = groups.members(conv.id).firstOrNull { it.memberKey == selfOf(conv) } ?: return false
@@ -1810,7 +1836,7 @@ class ChatRepository(
         val now = System.currentTimeMillis()
         val ids = mutableListOf<String>()
         unread.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.groupBy { it.senderKey }.forEach { (sender, list) ->
-            if (sender.isEmpty() || contacts.get(sender)?.blocked == true) return@forEach
+            if (!NetIds.isKey(sender) || contacts.get(sender)?.blocked == true) return@forEach
             ids += outbox.seal(sender, Payload.ReadReceipt(list.map { it.id }, now), sender = me)
         }
         outbox.announce(ids)
@@ -1860,13 +1886,17 @@ class ChatRepository(
         val own = (requested + copies).distinctBy { it.id }.filter { it.outgoing && !it.deleted && it.kind != MessageKind.SYSTEM }
         if (own.isEmpty()) return
         val all = mutableListOf<String>()
-        own.groupBy { it.conversationId }.forEach { (convId, list) ->
+        // Netz-Chats: Löschen über die Bridge folgt (P4) – bis dahin nicht hier allein.
+        val types = own.map { it.conversationId }.distinct().associateWith { conversations.get(it)?.type }
+        val mesh = own.filter { m -> types[m.conversationId] != ConversationType.NETWORK }
+        if (mesh.isEmpty()) return
+        mesh.groupBy { it.conversationId }.forEach { (convId, list) ->
             val conv = conversations.get(convId) ?: return@forEach
             val payload = Payload.Delete(list.map { it.id })
             val sender = senderOf(conv) ?: return@forEach
             all += sealToChat(conv, payload, sender)
         }
-        applyDeletedForEveryone(own)
+        applyDeletedForEveryone(mesh)
         outbox.announce(all)
     }
 
@@ -1894,6 +1924,8 @@ class ChatRepository(
     suspend fun editMessage(id: String, newText: String): Boolean {
         val m = messages.get(id) ?: return false
         val text = newText.trim().take(MAX_TEXT)
+        // Netz-Chat: Bearbeiten über die Bridge folgt (P4).
+        if (conversations.get(m.conversationId)?.type == ConversationType.NETWORK) return false
         if (!canEdit(m) || text.isEmpty() || text == m.text) return false
         val conv = conversations.get(m.conversationId) ?: return false
         val now = System.currentTimeMillis()
@@ -2127,6 +2159,7 @@ class ChatRepository(
         }
         if (conv.type == ConversationType.GROUP && !conv.active) return Resend.GONE
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return Resend.GONE
+        if (conv.type == ConversationType.NETWORK) return Resend.GONE
         val payload = retryPayload(m, conv) ?: return Resend.GONE
         val delivered = receipts.forMessage(m.id).filter { it.deliveredAt != null }.map { it.recipientKey }.toSet()
         val targets = recipientsOf(conv).filter { it !in delivered }
@@ -2263,7 +2296,7 @@ class ChatRepository(
         val me = settings.profile.value
         val members = buildList {
             add(GroupMemberEntity(groupId, myKey, me.name, admin = true))
-            memberKeys.distinct().filter { it != myKey }.forEach { key ->
+            memberKeys.distinct().filter { it != myKey && NetIds.isKey(it) }.forEach { key ->
                 add(GroupMemberEntity(groupId, key, contacts.get(key)?.displayName() ?: "", admin = false))
             }
         }
@@ -2301,7 +2334,7 @@ class ChatRepository(
         val conv = conversations.get(groupId) ?: return
         if (!isAdmin(groupId)) return
         val existing = groups.members(groupId).map { it.memberKey }.toSet()
-        val added = keys.distinct().filter { it !in existing && !identities.isMine(it) }
+        val added = keys.distinct().filter { it !in existing && !identities.isMine(it) && NetIds.isKey(it) }
         if (added.isEmpty()) return
         val before = groupSyncState(groupId)
         groups.upsertAll(added.map { GroupMemberEntity(groupId, it, contacts.get(it)?.displayName() ?: "", false) })

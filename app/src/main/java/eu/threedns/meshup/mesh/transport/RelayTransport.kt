@@ -346,7 +346,7 @@ class RelayTransport(
         }
 
         fun requestTunnel(key: String, retryMs: Long = TUNNEL_RETRY_MS) {
-            if (key == myKey || host.hasLinkToKey(key)) return
+            if (key == myKey || host.hasLinkToKey(key) || !eu.threedns.meshup.networks.NetIds.isKey(key)) return
             val now = System.currentTimeMillis()
             // Nicht ständig neu anfragen, solange ein Tunnel im Aufbau ist – und nichts nachschieben, solange der
             // Node schweigt: Sonst kommen nach einem Funkloch alle gestauten Anfragen auf einmal an.
@@ -620,7 +620,8 @@ class RelayTransport(
 internal object RelayLinks {
     /** Beobachtete Schlüssel: verknüpfte Computer zuerst (sie dürfen nie wegfallen), dann Kontakte; ohne den eigenen. */
     fun watchList(contacts: Set<String>, links: Set<String>, myKey: String, max: Int): List<String> =
-        (links + contacts).filter { it != myKey }.distinct().take(max)
+        // Nur MeshUp-Schlüssel – x:-IDs (Netze über eine Bridge) erfährt kein Mesh-Node.
+        (links + contacts).filter { it != myKey && eu.threedns.meshup.networks.NetIds.isKey(it) }.distinct().take(max)
 
     /** Gemeldete Schlüssel aufteilen: verknüpfte Computer und Mesh-Geräte. */
     fun split(keys: Collection<String>, links: Set<String>): Pair<Set<String>, Set<String>> {

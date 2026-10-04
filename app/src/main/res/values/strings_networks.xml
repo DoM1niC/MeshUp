@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Netze über eine eigene Bridge (Plan „MeshUp-Bridges“): bewusst unauffällig, netzneutral; den Namen des Netzes liefert die Bridge (%1$s). -->
+    <string name="settings_advanced">Advanced</string>
+    <string name="settings_advanced_summary">Connected networks</string>
+    <string name="net_title">Connected networks</string>
+    <string name="net_settings_summary_none">No bridge paired</string>
+    <plurals name="net_settings_summary">
+        <item quantity="one">%1$d bridge paired</item>
+        <item quantity="other">%1$d bridges paired</item>
+    </plurals>
+    <string name="net_intro">With your own bridge you can read and answer chats from other messengers in MeshUp. MeshUp’s encryption reaches up to your bridge; from there on, the network’s own encryption applies.</string>
+    <string name="net_generic">Network</string>
+    <string name="net_bridge_default_name">Bridge</string>
+    <string name="net_unknown_contact">Unknown</string>
+    <!-- Badge on network chats, %1$s = network name as reported by the bridge -->
+    <string name="net_badge_via">via %1$s</string>
+
+    <!-- Pairing -->
+    <string name="net_pair">Pair a bridge</string>
+    <string name="net_pair_paste">Paste link</string>
+    <string name="net_pair_hint">The bridge shows its pairing code on the server (meshup-gateway pair). It is valid for 10 minutes and for exactly one account.</string>
+    <string name="net_scan_title">Scan pairing code</string>
+    <string name="net_scan_hint">Scan the bridge’s QR code</string>
+    <string name="net_pair_sent">Pairing requested – waiting for the bridge …</string>
+    <string name="net_pair_already">This bridge is already paired – refreshing its state</string>
+    <string name="net_pair_own">That’s your own code</string>
+    <string name="net_pair_invalid">Not a valid bridge pairing code</string>
+    <string name="net_pair_no_link">No pairing link in the clipboard</string>
+    <string name="net_pair_waiting">Pairing – waiting for the bridge …</string>
+    <string name="net_pair_rejected">Pairing rejected: %1$s</string>
+    <string name="net_pair_cancel">Discard pairing</string>
+    <string name="net_unpair">Unpair</string>
+    <string name="net_unpair_title">Unpair “%1$s”?</string>
+    <string name="net_unpair_text">The bridge will stop accepting anything from you. Its chats disappear from this device; nothing changes in the network itself.</string>
+    <string name="net_unpaired">Unpaired</string>
+
+    <!-- Bridge state -->
+    <string name="net_bridge_online">Reachable</string>
+    <string name="net_bridge_no_link">Reachable, but not connected to the bridge on the server</string>
+    <string name="net_bridge_last_seen">Last reached: %1$s</string>
+    <string name="net_bridge_offline">Not reached yet</string>
+    <string name="net_bridge_outdated">The bridge is outdated – please update it on the server</string>
+    <string name="net_bridge_versions">meshup-bridge %1$s · gateway %2$s</string>
+    <string name="net_bridge_source">Bridge source code</string>
+
+    <!-- Logins -->
+    <string name="net_connect">Connect %1$s</string>
+    <string name="net_connect_another">Connect another %1$s account</string>
+    <string name="net_reconnect">Reconnect</string>
+    <string name="net_logout">Log out</string>
+    <string name="net_logout_title">Log out of %1$s?</string>
+    <string name="net_logout_text">The bridge removes itself as a linked device from %1$s. To reconnect you’ll need a new code.</string>
+    <string name="net_logout_sent">Logout requested</string>
+    <string name="net_state_connected">Connected</string>
+    <string name="net_state_connecting">Connecting …</string>
+    <string name="net_state_interrupted">Interrupted – the bridge keeps trying</string>
+    <string name="net_state_phone_offline">Phone offline for %1$d days</string>
+    <string name="net_state_phone_offline_hint">Open %1$s on your phone, otherwise the network unlinks the device after 14 days.</string>
+    <string name="net_state_logged_out">Logged out – reconnect</string>
+    <string name="net_state_banned">Banned</string>
+    <string name="net_state_outdated">Bridge outdated – update needed on the server</string>
+    <string name="net_state_error">Error: %1$s</string>
+
+    <!-- Login renderer -->
+    <string name="net_login_title">Connect %1$s</string>
+    <string name="net_login_title_reconnect">Reconnect %1$s</string>
+    <string name="net_login_choose">How do you want to connect %1$s?</string>
+    <string name="net_login_no_flows">The bridge offers no login for this network.</string>
+    <string name="net_login_flow_code">With phone number (code)</string>
+    <string name="net_login_flow_code_text">For this phone: WhatsApp lets you enter an 8-character code.</string>
+    <string name="net_login_flow_qr">QR code</string>
+    <string name="net_login_flow_qr_text">To scan with your phone – show the code on a tablet or computer.</string>
+    <string name="net_login_wa_new_number">For very new numbers WhatsApp rejects pairing codes. Use the QR code then and show it on a tablet or computer.</string>
+    <string name="net_login_start">Continue</string>
+    <string name="net_login_continue">Continue</string>
+    <string name="net_login_waiting">Waiting for the bridge …</string>
+    <string name="net_login_waiting_confirm">Waiting for confirmation in %1$s …</string>
+    <string name="net_login_field_phone">Phone number</string>
+    <string name="net_login_field_phone_hint">With country code, e.g. +49 170 1234567</string>
+    <string name="net_login_code_title">Your pairing code</string>
+    <string name="net_login_code_valid">Valid for %1$d s</string>
+    <string name="net_login_open_app">Open %1$s</string>
+    <string name="net_login_app_missing">%1$s isn’t installed on this device</string>
+    <string name="net_login_copy_code">Copy code</string>
+    <string name="net_login_code_copied">Code copied</string>
+    <string name="net_login_code_wa_steps">In WhatsApp: Settings → Linked devices → Link a device → “Link with phone number instead” and enter the code.</string>
+    <string name="net_login_qr">Scan the code with %1$s on your phone.</string>
+    <string name="net_login_qr_wa">In WhatsApp on your phone: Settings → Linked devices → Link a device, then scan this code.</string>
+    <string name="net_login_qr_description">QR code for linking</string>
+    <string name="net_login_qr_other_screen">A phone’s camera can’t scan its own screen – show the code on another device (tablet, computer).</string>
+    <string name="net_login_qr_renews">New code in %1$d s</string>
+    <string name="net_login_cookies">This login for %1$s runs through a web page – MeshUp can’t do that yet.</string>
+    <string name="net_login_webauthn">%1$s requires a passkey for this account. Apps other than the network’s own can’t confirm it – try the QR code or confirm in the network’s app.</string>
+    <string name="net_login_complete">%1$s connected</string>
+    <string name="net_login_complete_text">Chats appear gradually while the history is transferred.</string>
+    <string name="net_login_done">Done</string>
+    <string name="net_login_cancelled">Cancelled</string>
+    <string name="net_login_cancel">Cancel</string>
+    <string name="net_login_retry">Try again</string>
+    <string name="net_login_back_to_choice">Back</string>
+    <string name="net_login_try_other">Try %1$s</string>
+
+    <!-- Chats and info -->
+    <string name="net_chat_info">Chat info</string>
+    <string name="net_home_footer">MeshUp messages are end-to-end encrypted; chats via your bridge up to the bridge</string>
+    <string name="net_chat_notice">Via %1$s: MeshUp’s encryption reaches up to your bridge. Tap for details.</string>
+    <string name="net_channel_read_only">Channel – read only</string>
+    <string name="net_read_only">Writing in network chats is coming</string>
+    <string name="net_info_contact">Contact info</string>
+    <string name="net_info_group">Group info</string>
+    <plurals name="net_info_members">
+        <item quantity="one">%1$d participant</item>
+        <item quantity="other">%1$d participants</item>
+    </plurals>
+    <string name="net_info_participants">Participants</string>
+    <string name="net_info_admin">Admin</string>
+    <string name="net_info_mute">Mute</string>
+    <string name="net_info_open_chat">Open chat</string>
+    <string name="net_info_bridge">Via your bridge “%1$s”</string>
+    <string name="net_security_title">Encrypted up to your bridge</string>
+    <!-- %1$s = network, %2$s = who sees metadata there -->
+    <string name="net_security_text">Encrypted up to your bridge. From there on, %1$s’s encryption applies. Your bridge sees content, %2$s sees metadata.</string>
+    <string name="net_operator_whatsapp">WhatsApp/Meta</string>
+    <string name="net_security_no_number">Contacts in other networks have no safety number and can’t be verified through MeshUp.</string>
+    <string name="net_notice_call">☎ %1$s – answer in the network’s app</string>
+
+    <!-- Bridge errors -->
+    <string name="net_edit_failed">Edit not applied in the network: %1$s</string>
+    <string name="net_delete_failed">Not deleted in the network: %1$s</string>
+    <string name="net_react_failed">Reaction not applied in the network: %1$s</string>
+    <string name="net_error_unknown">Unknown error</string>
+    <string name="net_error_too_old">too old to edit or delete</string>
+    <string name="net_error_unsupported">the network doesn’t support this</string>
+    <string name="net_error_not_logged_in">not logged in to the network</string>
+    <string name="net_error_network">network currently unreachable</string>
+    <string name="net_error_rate_limited">too many requests – try again later</string>
+    <string name="net_error_not_allowed">not allowed</string>
+    <string name="net_error_gone">the chat or message no longer exists</string>
+    <string name="net_error_outdated">bridge outdated – update needed on the server</string>
+    <string name="net_error_passkey">the network requires a passkey</string>
+    <string name="net_error_login_failed">login rejected</string>
+
+    <!-- Notifications -->
+    <string name="net_notif_channel">Networks (via bridge)</string>
+    <string name="net_notif_channel_desc">New messages from networks connected through your bridge</string>
+</resources>

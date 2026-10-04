@@ -112,13 +112,21 @@ class NetPayloadTest {
         assertTrue(DeviceEnvelopes.unwrap(hull) is Payload.NetHello)
     }
 
-    /** Diese Version zeigt Netze noch nicht an und meldet das Merkmal deshalb nicht – sonst schickte das Gateway Net*-Payloads. */
+    /** Diese Version zeigt Netze an und meldet das Merkmal – erst dann schickt das Gateway Net*-Payloads statt Text. */
     @Test
-    fun featureBitIsDefinedButNotAnnounced() {
+    fun featureBitIsAnnounced() {
         assertEquals(32, Hello.FEATURE_NETWORKS)
-        assertEquals(0, Hello.FEATURES and Hello.FEATURE_NETWORKS)
-        assertFalse(Hello(name = "x", features = Hello.FEATURES).supports(Hello.FEATURE_NETWORKS))
+        assertEquals(Hello.FEATURE_NETWORKS, Hello.FEATURES and Hello.FEATURE_NETWORKS)
+        assertTrue(Hello(name = "x", features = Hello.FEATURES).supports(Hello.FEATURE_NETWORKS))
         assertEquals(0x32, FrameType.NET_SIGNAL)
+    }
+
+    @Test
+    fun netHelloCarriesTheOwner() {
+        val h = Payload.NetHello("0.1.0", owner = "@a_00000000:bridge.meshup.invalid")
+        assertEquals(h.owner, (Codec.decodePayload(Codec.encodePayload(h)) as Payload.NetHello).owner)
+        // Ohne Angabe bleibt es leer (ältere Gateways).
+        assertEquals("", (Codec.decodePayload(Codec.encodePayload(Payload.NetHello("0.1.0"))) as Payload.NetHello).owner)
     }
 
     @Test

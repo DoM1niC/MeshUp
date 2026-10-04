@@ -204,10 +204,15 @@ class Gateway {
     this.peers.updateWatch();
     this.log(`Gekoppelt (${how}) mit Konto ${account.slice(0, 12)} über Gerät ${device.slice(0, 8)}`);
     this.sendProfile();
-    this.sendText(
+    // Apps mit Net*-Payloads zeigen die Kopplung in „Verbundene Netze“ (NetResult), ältere bekommen den Hinweis als Text.
+    const greeting =
       `✓ Gekoppelt mit „${this.name}“. Diese Bridge nimmt ab jetzt nur noch von deinen Geräten Nachrichten an.` +
-        (this.compat.enabled ? '\n\nKompatibilitätsmodus ist an: Netz-Nachrichten erscheinen hier als Text. /hilfe zeigt die Befehle.' : '\n\n/hilfe zeigt die Befehle.'),
-    );
+      (this.compat.enabled ? '\n\nKompatibilitätsmodus ist an: Netz-Nachrichten erscheinen hier als Text. /hilfe zeigt die Befehle.' : '\n\n/hilfe zeigt die Befehle.');
+    this.deliver({
+      forNet: { $type: 'net-result', id: 'net-pair', ok: true, data: JSON.stringify({ key: this.myKey }) },
+      forCompat: { $type: 'msg', id: newId(), sentAt: this.now(), text: greeting },
+      kind: 'text',
+    });
     for (const d of this.owner.devices()) if (this.speaksNet(d)) this.sendSnapshot(d);
     return { ok: true };
   }
@@ -312,6 +317,7 @@ class Gateway {
       gateway: VERSION,
       connected: !!this.bridge?.connected,
       features: (b?.features || []).filter((f) => ours.has(f)),
+      owner: b?.owner || '',
     };
   }
 

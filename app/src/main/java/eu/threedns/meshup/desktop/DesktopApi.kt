@@ -471,7 +471,8 @@ internal class DesktopApi(
             val details = fileDetails.read(r.lastFileId, r.lastFileName, r.lastFileMime, r.lastFileSize ?: 0, r.lastFileReady == true)
             r.conversation.id to FilePreview.of(r.lastText, r.lastFileName, r.lastFileMime, AppTexts, details).line
         }
-        return JsonArray(rows.map { chatJson(session, it, contacts, status + recipientLines, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id]) })
+        val netTyping = repo.networks?.typing?.value.orEmpty()
+        return JsonArray(rows.map { chatJson(session, it, contacts, status + recipientLines, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping) })
     }
 
     private fun chatJson(
@@ -486,11 +487,16 @@ internal class DesktopApi(
         admin: Set<String>,
         /** Letzte Nachricht ist eine Datei: ihre Zeile ([FilePreview]). */
         fileLine: String?,
+        /** Tippen in Netz-Chats (über NET_SIGNAL der Bridge). */
+        netTyping: Map<String, eu.threedns.meshup.networks.Networks.Typing> = emptyMap(),
     ): JsonObject {
         val c = row.conversation
-        val group = c.type == ConversationType.GROUP
+        // Netz-Chat über eine Bridge (Stufe 10): Gruppen wie Gruppen, Einzelchats ohne MeshUp-Kontakt dahinter.
+        val network = c.type == ConversationType.NETWORK
+        val group = c.type == ConversationType.GROUP || (network && c.peerKey == null)
         val broadcast = c.type == ConversationType.BROADCAST
         val title = when {
+            network -> c.title?.takeIf { it.isNotBlank() } ?: Strings.get(if (group) R.string.data_group else R.string.net_unknown_contact)
             group -> c.title ?: Strings.get(R.string.data_group)
             broadcast -> Broadcasts.title(c.title, row.memberCount)
             else -> row.peerAlias?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(c.peerKey ?: c.id)
@@ -518,10 +524,14 @@ internal class DesktopApi(
                 broadcast -> status[c.id]?.takeIf { it.isNotEmpty() }
                 else -> status[c.peerKey]?.takeIf { it.isNotEmpty() }
             },
-            "typing" to (if (group) c.id in typingGroups else c.peerKey in typingPeers),
-            "recording" to (if (group) c.id in recording else c.peerKey in recording),
-            "groupCall" to (if (group) calls.groupCallJson(c.id) else null),
-            "peerKey" to c.peerKey,
+            "typing" to (if (network) c.id in netTyping else if (group) c.id in typingGroups else c.peerKey in typingPeers),
+            "recording" to (if (network) netTyping[c.id]?.recording == true else if (group) c.id in recording else c.peerKey in recording),
+            "groupCall" to (if (group && !network) calls.groupCallJson(c.id) else null),
+            // Netz-Chats: kein MeshUp-Schlüssel dahinter (keine Anrufe, kein Kontakt, keine Sicherheitsnummer).
+            "peerKey" to c.peerKey?.takeIf { !network },
+            "network" to c.network?.takeIf { network },
+            "netLabel" to (if (network) repo.networks?.displayName(c.network) else null),
+            "netKind" to c.netKind?.takeIf { network },
             "disappearing" to c.disappearingMs,
             "active" to c.active,
             "admin" to (c.id in admin),
@@ -638,7 +648,8 @@ internal class DesktopApi(
 
     private suspend fun messagesJson(session: Session, chat: String, rows: List<MessageRow>): JsonArray {
         val conv = repo.getConversation(chat)
-        val group = conv?.type == ConversationType.GROUP
+        // Netz-Gruppen zeigen wie Gruppen den Absender an jeder Nachricht.
+        val group = conv?.type == ConversationType.GROUP || (conv?.type == ConversationType.NETWORK && conv.peerKey == null)
         val peerName = if (!group) conv?.peerKey?.let { repo.displayName(it) } else null
         val reactions = repo.reactions(chat).first().groupBy { it.messageId }
         val files = db.files().observeForConversation(chat).first().associateBy { it.fileId }
@@ -1296,6 +1307,11 @@ internal class DesktopApi(
     private suspend fun typing(chat: String, typing: Boolean, recording: Boolean): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         if (conv.selfKey != null || !settings.settings.value.typingIndicators) return obj()
+        // Netz-Chat: als NET_SIGNAL an die Bridge.
+        if (conv.type == ConversationType.NETWORK) {
+            repo.networks?.sendTyping(conv, typing, recording)
+            return obj()
+        }
         val group = conv.type == ConversationType.GROUP
         val recipients = if (group) {
             repo.members(conv.id).map { it.memberKey }.filter { !repo.identities.isMine(it) }
@@ -1320,6 +1336,7 @@ internal class DesktopApi(
 
     private suspend fun chatInfo(session: Session, chat: String): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
+        if (conv.type == ConversationType.NETWORK) return netChatInfo(conv)
         if (conv.type == ConversationType.BROADCAST) {
             val members = repo.members(conv.id)
             val contacts = db.contacts().getMany(members.map { it.memberKey }).associateBy { it.key }
@@ -1391,8 +1408,37 @@ internal class DesktopApi(
         )
     }
 
+    /**
+     * Info zu einem Netz-Chat (Stufe 10): Name, Netz, Teilnehmer (nur Namen) und die ehrliche Kennzeichnung – ohne Schlüssel,
+     * Kurzkennung und Sicherheitsnummer (Plan „MeshUp-Bridges“ §7.5).
+     */
+    private suspend fun netChatInfo(conv: ConversationEntity): JsonObject {
+        val members = repo.members(conv.id)
+        val label = repo.networks?.displayName(conv.network) ?: conv.network.orEmpty()
+        val group = conv.peerKey == null
+        val ext = conv.peerKey?.let { db.net().extContact(it) }
+        val operator = if (conv.network == "whatsapp") Strings.get(R.string.net_operator_whatsapp) else label
+        return obj(
+            "group" to group,
+            "network" to conv.network,
+            "netLabel" to label,
+            "netKind" to conv.netKind,
+            "title" to (conv.title?.takeIf { it.isNotBlank() } ?: ext?.name ?: Strings.get(R.string.net_unknown_contact)),
+            "identifiers" to JsonArray(ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().map { JsonPrimitive(it.removePrefix("tel:")) }),
+            "active" to conv.active,
+            "disappearing" to conv.disappearingMs,
+            "security" to Strings.get(R.string.net_security_text, label, operator),
+            "members" to JsonArray(
+                members.map { mm ->
+                    obj("name" to (mm.name.takeIf { it.isNotBlank() } ?: repo.displayName(mm.memberKey)), "admin" to mm.admin, "me" to repo.identities.isMine(mm.memberKey))
+                },
+            ),
+        )
+    }
+
     private suspend fun contactsJson(session: Session): JsonObject {
-        val list = repo.savedContacts().first().map { c ->
+        // Nur MeshUp-Kontakte (Schlüssel); Kontakte in anderen Netzen haben keinen Schlüssel und keine Kurzkennung.
+        val list = repo.savedContacts().first().filter { eu.threedns.meshup.networks.NetIds.isKey(it.key) }.map { c ->
             obj(
                 "key" to c.key,
                 "name" to (c.alias?.takeIf { it.isNotBlank() } ?: c.name.ifBlank { ChatRepository.fallbackName(c.key) }),

@@ -85,8 +85,8 @@ class RelayLinkTest {
 
     @Test
     fun computerCanUnlinkThePhoneFromLevel9() {
-        assertEquals(9, DesktopProtocol.API_LEVEL)
-        assertEquals(DesktopProtocol.API_LEVEL, DesktopProtocol.RELAY_API)
+        assertEquals(9, DesktopProtocol.RELAY_API)
+        assertTrue(DesktopProtocol.API_LEVEL >= DesktopProtocol.RELAY_API)
         assertTrue(DesktopProtocol.unlinked(JsonObject(mapOf("t" to JsonPrimitive("unlinked")))))
         assertFalse(DesktopProtocol.unlinked(JsonObject(mapOf("t" to JsonPrimitive("pong")))))
         assertFalse(DesktopProtocol.unlinked(JsonObject(mapOf("t" to JsonPrimitive("chats"), "id" to JsonPrimitive(1)))))

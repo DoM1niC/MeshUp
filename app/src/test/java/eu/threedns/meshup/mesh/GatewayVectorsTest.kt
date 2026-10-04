@@ -245,6 +245,7 @@ class GatewayVectorsTest {
                     gateway = "0.1.0",
                     connected = true,
                     features = listOf("media.v1", "login.v1"),
+                    owner = "@a_00000000:bridge.meshup.invalid",
                 ),
             ),
         )

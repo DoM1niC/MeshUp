@@ -180,6 +180,12 @@ interface PseudonymHandler {
     fun onPseudonymFrame(peerKey: String, kind: TransportKind, body: ByteArray)
 }
 
+/** Netze über eine Bridge: Frame NET_SIGNAL (Tippen in einem Netz-Chat) von [peerKey]. */
+interface NetSignalHandler {
+    /** Kommt im Netzwerk-Thread und darf nicht blockieren. */
+    fun onNetSignal(peerKey: String, body: ByteArray)
+}
+
 /** Mehrgeräte Phase 5b: Lückenfüller zwischen den eigenen Geräten (FrameType.GAP, siehe devices.GapPeer). */
 interface GapFrameHandler {
     /** Ein Frame des Lückenfüllers von [peerKey]; kommt im Netzwerk-Thread und darf nicht blockieren. */
@@ -268,6 +274,8 @@ class MeshEngine(
      * Im Gruppenanruf alle, mit denen Ton fließt oder zu denen gerade eine Einladung unterwegs ist.
      */
     fun setCallPeers(keys: Set<String>) {
+        // Nur MeshUp-Schlüssel: x:-IDs (Netze über eine Bridge) kann man nicht anrufen, TcpTransport wandelt sie in Bytes um.
+        @Suppress("NAME_SHADOWING") val keys = keys.filterTo(HashSet()) { eu.threedns.meshup.networks.NetIds.isKey(it) }
         val old = _callPeers.value
         if (old == keys) return
         _callPeers.value = keys
@@ -310,6 +318,10 @@ class MeshEngine(
 
     @Volatile
     var gaps: GapFrameHandler? = null
+
+    /** Netze über eine Bridge: „tippt …“ in Netz-Chats (FrameType.NET_SIGNAL), siehe networks.Networks. */
+    @Volatile
+    var netSignals: NetSignalHandler? = null
     private var housekeeping: Job? = null
 
     @Volatile
@@ -960,6 +972,7 @@ class MeshEngine(
             FrameType.PAIR, FrameType.PAIR_DATA -> pairing?.onPairFrame(s.key, frame.type, frame.body)
             FrameType.PSEUDONYM -> pseudonyms?.onPseudonymFrame(s.key, s.kind, frame.body)
             FrameType.GAP -> gaps?.onGapFrame(s.key, frame.body)
+            FrameType.NET_SIGNAL -> netSignals?.onNetSignal(s.key, frame.body)
             FrameType.FILE_QUERY, FrameType.FILE_HAVE, FrameType.FILE_REQUEST, FrameType.FILE_CHUNK ->
                 files?.onFileFrame(s.key, frame.type, frame.body)
             else -> Log.d(TAG, "Unbekannter Frame-Typ ${frame.type}")
@@ -1134,6 +1147,13 @@ class MeshEngine(
                 distribute(entity, exclude = null)
             }
         }
+    }
+
+    /** Netze über eine Bridge: NET_SIGNAL an die Bridge [peerKey] – nur über eine bestehende Verbindung; false = keine. */
+    fun sendNetSignal(peerKey: String, body: ByteArray): Boolean {
+        val targets = sessions.values.filter { it.key == peerKey }
+        targets.forEach { it.send(FrameType.NET_SIGNAL, body) }
+        return targets.isNotEmpty()
     }
 
     fun sendTyping(peerKeys: Collection<String>, groupId: String?, typing: Boolean, recording: Boolean = false) {

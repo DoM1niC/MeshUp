@@ -162,7 +162,7 @@ function printPairing(r) {
   const out = [
     `Kopplung bis ${until} Uhr, für genau ein Konto. Bridge-Schlüssel ${r.key.slice(0, 16)}…`,
     '',
-    'App mit Bridge-Unterstützung: Einstellungen → Verbundene Netze → Bridge koppeln, diesen Link bzw. QR-Code:',
+    'App mit Bridge-Unterstützung: Einstellungen → Erweitert → Verbundene Netze → Bridge koppeln, diesen Link bzw. QR-Code:',
     r.bridge,
     ...(qr ? ['', qr] : ['(QR-Code im Terminal: Paket qrencode installieren)']),
     'Ältere App (Übergang): den Kontakt hinzufügen und ihm danach diese Nachricht schicken:',

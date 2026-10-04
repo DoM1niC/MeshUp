@@ -461,6 +461,8 @@ class CallManager(
      */
     fun startCall(peerKey: String, video: Boolean = false, device: CallMediaDevice? = null): String? {
         if (_state.value != null) return text(R.string.call_error_already_in_call)
+        // Kontakte in einem anderen Netz (x:…, über eine Bridge) lassen sich nicht über MeshUp anrufen.
+        if (!eu.threedns.meshup.networks.NetIds.isKey(peerKey)) return text(R.string.call_error_no_direct_connection)
         // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
         if (accountBusy(null)) return text(R.string.call_error_other_device)
         val account = net.accountOf(peerKey)

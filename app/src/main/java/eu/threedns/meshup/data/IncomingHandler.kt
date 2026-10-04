@@ -77,6 +77,9 @@ class IncomingHandler(
     /** Mehrgeräte Phase 7: an die anderen eigenen Geräte mit einem Pseudonym weiterreichen, was an es ging. */
     private val pseudonymFanout: PseudonymFanout? = null,
 ) : MeshCallbacks {
+    /** Netze über eine Bridge (Net*-Payloads gekoppelter Bridges); kommt nach dem Aufbau dazu (AppContainer). */
+    var networks: eu.threedns.meshup.networks.Networks? = null
+
     private val contacts = db.contacts()
     private val conversations = db.conversations()
     private val groups = db.groups()
@@ -468,11 +471,13 @@ class IncomingHandler(
             is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnReceipts,
             is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
-            // Netze über eine Bridge: Schema steht, die Oberfläche kommt später (P3) – bis dahin wie eine ältere Version überlesen.
-            is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetLoginStart, is Payload.NetLoginSubmit,
-            is Payload.NetLoginCancel, is Payload.NetLogout, is Payload.NetChat, is Payload.NetChatGone, is Payload.NetGhost,
-            is Payload.NetEvent, is Payload.NetReceipt, is Payload.NetAck, is Payload.NetBackfill, is Payload.NetSend,
-            is Payload.NetRead, is Payload.NetCommand, is Payload.NetResult, is Payload.NetPair, is Payload.NetUnpair -> Unit
+            // Netze über eine Bridge: nur von einer selbst gekoppelten Bridge (networks.Networks), nie unter einem Pseudonym.
+            is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetChat, is Payload.NetChatGone,
+            is Payload.NetGhost, is Payload.NetEvent, is Payload.NetReceipt, is Payload.NetAck, is Payload.NetBackfill,
+            is Payload.NetResult -> if (!pseudonym) networks?.onPayload(senderKey, content)
+            // Gerät → Bridge: an ein Gerät gerichtet sinnlos.
+            is Payload.NetLoginStart, is Payload.NetLoginSubmit, is Payload.NetLoginCancel, is Payload.NetLogout, is Payload.NetSend,
+            is Payload.NetRead, is Payload.NetCommand, is Payload.NetPair, is Payload.NetUnpair -> Unit
         }
         if (bridged) Log.d(TAG, "Vom Hauptgerät weitergereicht: ${content::class.simpleName} von ${senderKey.take(8)}")
     }

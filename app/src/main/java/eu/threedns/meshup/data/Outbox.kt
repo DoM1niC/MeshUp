@@ -17,6 +17,7 @@ import eu.threedns.meshup.mesh.protocol.BroadcastRef
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.networks.NetIds
 
 /**
  * Versiegelt Inhalte für einen Empfänger und legt sie in den Umschlagspeicher.
@@ -68,6 +69,11 @@ class Outbox(
         sender: KeyPair = device,
         ttlMillis: Long = MeshEngine.ENVELOPE_TTL_MS,
     ): List<String> {
+        // Netze über eine Bridge: Kontakte dort (x:…) haben keinen Schlüssel – an sie geht nie ein Umschlag.
+        if (!NetIds.isKey(recipientKey)) {
+            Log.w(TAG, "Kein Umschlag an ${recipientKey.take(12)}: kein MeshUp-Schlüssel")
+            return emptyList()
+        }
         val own = sender === device
         if (own && needsRelay(recipientKey)) {
             sealRelay(listOf(recipientKey), Codec.encodePayload(payload), messageId, ttlMillis, chat = null, mirror = false)?.let { return listOf(it) }
@@ -104,6 +110,7 @@ class Outbox(
      * das eigene Konto.
      */
     suspend fun needsRelay(recipientKey: String): Boolean {
+        if (!NetIds.isKey(recipientKey)) return false
         if (local.isPrimary || local.isOwnKey(recipientKey) || deviceLists.isOwnDevice(recipientKey)) return false
         if (deviceLists.primaryDevice() == null) return false
         val features = contacts.get(recipientKey)?.features ?: 0
@@ -123,6 +130,8 @@ class Outbox(
         ttlMillis: Long,
         storedDevice: String = deviceKey,
     ): String {
+        // Letzte Sicherung: Eine x:-ID (Netze über eine Bridge) ergäbe sonst stillschweigend falsche Schlüsselbytes.
+        if (!NetIds.isKey(deviceKey)) throw eu.threedns.meshup.mesh.protocol.ProtocolException("Kein MeshUp-Schlüssel: ${deviceKey.take(12)}")
         val now = System.currentTimeMillis()
         val sealed = EnvelopeCrypto.seal(
             sender = sender,
@@ -208,6 +217,8 @@ class Outbox(
         mirror: Boolean = chat != null,
         broadcast: BroadcastRef? = null,
     ): ChatSealed {
+        // Netze über eine Bridge: Teilnehmer dort (x:…) bekommen nichts direkt – dorthin geht es als NetSend an die Bridge.
+        val recipients = recipients.filter { NetIds.isKey(it) }
         val own = sender === device
         val relayed = if (own) recipients.filter { needsRelay(it) }.toSet() else emptySet()
         val plan = DeviceRouting.chatPlan(
@@ -335,6 +346,7 @@ class Outbox(
     }
 
     suspend fun profileIfNeeded(recipientKey: String): List<String>? {
+        if (!NetIds.isKey(recipientKey)) return null
         val profile = settings.profile.value
         val contact = contacts.get(recipientKey)
         if (contact != null && contact.profileSentVersion >= profile.version) return null
@@ -349,9 +361,11 @@ class Outbox(
      * und quittieren trotzdem – danach geht sie dort nicht noch einmal hin.
      */
     suspend fun deviceListIfNeeded(recipientKey: String): List<String> {
+        // Die Geräteliste geht nur an MeshUp-Konten, nie an x:-IDs (Netze über eine Bridge).
+        if (!NetIds.isKey(recipientKey)) return emptyList()
         val own = deviceLists.pendingFor(recipientKey) ?: return emptyList()
         val ids = seal(recipientKey, Payload.DeviceList.of(own.signed))
-        deviceLists.markSent(recipientKey, own.version, ids.first())
+        if (ids.isNotEmpty()) deviceLists.markSent(recipientKey, own.version, ids.first())
         return ids
     }
 
@@ -360,6 +374,7 @@ class Outbox(
      * [viaDirectory]: gefunden über Telefonnummer/E-Mail im Adressbuch (die Gegenseite erfährt es).
      */
     suspend fun introduce(recipientKey: String, viaDirectory: Boolean = false): List<String> {
+        if (!NetIds.isKey(recipientKey)) return emptyList()
         val ids = seal(recipientKey, profilePayload(recipientKey, intro = true, viaDirectory = viaDirectory))
         contacts.setProfileSent(recipientKey, settings.profile.value.version)
         return ids + deviceListIfNeeded(recipientKey)

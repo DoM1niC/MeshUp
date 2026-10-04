@@ -152,6 +152,21 @@ class Notifier(
         nm.createNotificationChannels(listOf(direct, groups, reactions, calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
     }
 
+    /**
+     * Netze über eine Bridge: eigener Kanal „Netze (über Bridge)“ – erst angelegt, wenn eine Bridge gekoppelt ist bzw. die erste
+     * Netz-Nachricht kommt, damit er ohne Bridge nirgends auftaucht.
+     */
+    fun ensureNetworkChannel() {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_NETWORKS) != null) return
+        val channel = NotificationChannel(CHANNEL_NETWORKS, Strings.get(R.string.net_notif_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = Strings.get(R.string.net_notif_channel_desc)
+            enableVibration(true)
+            enableLights(true)
+        }
+        nm.createNotificationChannel(channel)
+    }
+
     /** Prüft die Berechtigung direkt vor dem Senden (Android 13+ kann sie jederzeit entziehen). */
     fun post(id: Int, notification: Notification) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -314,8 +329,15 @@ class Notifier(
     ) {
         val conversationId = conv.id
         val unread = list
-        val isGroup = conv.type == ConversationType.GROUP
-        val title = if (isGroup) conv.title ?: Strings.get(R.string.data_group) else contactName(conv.peerKey!!)
+        // Netz-Chats (über eine Bridge): Gruppen und Kanäle wie Gruppen, Einzelchats mit dem Namen laut Bridge.
+        val network = conv.type == ConversationType.NETWORK
+        val isGroup = conv.type == ConversationType.GROUP || (network && conv.peerKey == null)
+        val title = when {
+            isGroup -> conv.title ?: Strings.get(R.string.data_group)
+            network -> conv.title?.takeIf { it.isNotBlank() } ?: contactName(conv.peerKey!!)
+            else -> contactName(conv.peerKey!!)
+        }
+        if (network) ensureNetworkChannel()
         val profile = settings.profile.value
         val me = Person.Builder()
             .setName(Strings.get(R.string.data_you))
@@ -330,8 +352,7 @@ class Notifier(
         val memberNames = if (isGroup) db.groups().members(conversationId).associate { it.memberKey to it.name } else emptyMap()
         suspend fun person(key: String): Person = persons.getOrPut(key) {
             val contact = db.contacts().get(key)
-            val name = contact?.alias?.ifBlank { null } ?: contact?.name?.ifBlank { null } ?: memberNames[key]?.ifBlank { null }
-                ?: ChatRepository.fallbackName(key)
+            val name = contact?.displayName() ?: memberNames[key]?.ifBlank { null } ?: contactName(key)
             Person.Builder()
                 .setKey(key)
                 .setName(name)
@@ -418,7 +439,7 @@ class Notifier(
         // Die Shortcuts pflegt ConversationShortcuts (auch fürs Teilen); Pseudonym-Chats und
         // Blockierte haben keinen.
         val shortcutId = runCatching { shortcuts?.shortcutFor(conv) }.getOrNull()
-        val builder = NotificationCompat.Builder(context, if (isGroup) CHANNEL_GROUPS else CHANNEL_DIRECT)
+        val builder = NotificationCompat.Builder(context, if (network) CHANNEL_NETWORKS else if (isGroup) CHANNEL_GROUPS else CHANNEL_DIRECT)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
             .setStyle(style)
@@ -762,8 +783,11 @@ class Notifier(
         postMember(id, builder, "$title: $text", conversationId, listOf(requestId))
     }
 
-    private suspend fun contactName(key: String): String =
-        db.contacts().get(key)?.displayName() ?: ChatRepository.fallbackName(key)
+    private suspend fun contactName(key: String): String = when {
+        // Kontakt in einem anderen Netz (x:…): Name laut Bridge.
+        eu.threedns.meshup.networks.NetIds.isExternal(key) -> db.net().extContact(key)?.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_unknown_contact)
+        else -> db.contacts().get(key)?.displayName() ?: ChatRepository.fallbackName(key)
+    }
 
     // ---------------------------------------------------------------- Anrufe
 
@@ -1036,6 +1060,9 @@ class Notifier(
         private const val LEGACY_CHANNEL_MESSAGES = "messages"
         const val CHANNEL_DIRECT = "messages_direct"
         const val CHANNEL_GROUPS = "messages_groups"
+
+        /** Netze über eine Bridge (siehe [ensureNetworkChannel]). */
+        const val CHANNEL_NETWORKS = "messages_networks"
         const val CHANNEL_REACTIONS = "reactions"
         const val CHANNEL_LIVE_LOCATION = "live_location"
         const val CHANNEL_CALLS = "calls_incoming"

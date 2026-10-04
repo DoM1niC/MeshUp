@@ -21,13 +21,17 @@ import kotlinx.serialization.json.JsonObject
  *     Node und verbindet sich durch einen Tunnel (RelayTransport.openLink), darin dasselbe Protokoll. Meldet der Computer
  *     das Handy ab, schickt er vorher `{t: "unlinked"}` – das Handy vergisst ihn dann ebenfalls (wie umgekehrt). Kann er
  *     eine Push-Adresse nicht wecken, bestätigt er `{t: "pushOk", push: null}`.
+ * 10. Netz-Chats über eine Bridge (Plan „MeshUp-Bridges“ §5.8): an Chats `network`, `netLabel` (Name des Netzes für die
+ *     Plakette „über …“) und `netKind`, `peerKey` dann null (kein MeshUp-Kontakt, keine Anrufe); Netz-Gruppen mit
+ *     `group: true`; `chatInfo` liefert für sie `network`, `netLabel`, `identifiers`, `members` (nur Namen) und `security`
+ *     (die ehrliche Kennzeichnung). Senden, Antworten, Reagieren und Lesen laufen über dieselben Anfragen.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 9
+    const val API_LEVEL = 10
     const val VERSION = 1
     const val CALLS = 1
 

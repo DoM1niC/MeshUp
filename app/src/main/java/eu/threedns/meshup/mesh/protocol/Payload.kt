@@ -591,8 +591,8 @@ sealed class Payload {
     // als JSON-Text darin, damit spätere Felder nichts brechen.
     //
     // Ältere Versionen kennen die Typen nicht und verwerfen sie still (die Quittung kommt trotzdem). Das Gateway schickt
-    // sie nur Geräten, die [Hello.FEATURE_NETWORKS] nennen. Diese Version kennt Schema und Kodierung, zeigt aber noch nichts
-    // an (die Oberfläche kommt später, P3) – IncomingHandler überliest die Typen wie eine ältere Version.
+    // sie nur Geräten, die [Hello.FEATURE_NETWORKS] nennen. Angenommen werden sie nur von Bridges, die man selbst gekoppelt hat
+    // (networks.Networks, Tabelle bridges).
 
     /** Bridge → Geräte: wer die Bridge ist – nach der Kopplung, wenn sich etwas ändert, und für neue Geräte. */
     @Serializable
@@ -611,6 +611,8 @@ sealed class Payload {
         val connected: Boolean = false,
         /** Optionale Teile des Bridge-Links, die beide Seiten können (z. B. "media.v1"). */
         val features: List<String> = emptyList(),
+        /** Wie die Bridge den Besitzer nennt („@a_…:bridge.meshup.invalid“) – Absender eigener Nachrichten, Leser „ich“. */
+        val owner: String = "",
     ) : Payload()
 
     /** Bridge → Geräte: Zustand eines Logins ([state] etwa CONNECTED, TRANSIENT_DISCONNECT, BAD_CREDENTIALS, LOGGED_OUT). */
@@ -1092,12 +1094,13 @@ data class Hello(
         /**
          * Netze über eine Bridge (Plan „MeshUp-Bridges“, P3): versteht die Net*-Payloads ([Payload.NetEvent] …) und den Frame
          * NET_SIGNAL. Nur dann schickt das Gateway sie; Geräte ohne das Merkmal bekommen höchstens Textnachrichten im
-         * Kompatibilitätsmodus. Diese Version nennt es noch nicht – erst die mit der Oberfläche.
+         * Kompatibilitätsmodus.
          */
         const val FEATURE_NETWORKS = 32
 
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
-        const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS
+        const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
+            FEATURE_NETWORKS
     }
 }
 

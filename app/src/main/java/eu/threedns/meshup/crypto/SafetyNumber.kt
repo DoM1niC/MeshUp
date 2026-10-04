@@ -6,7 +6,12 @@ package eu.threedns.meshup.crypto
  * Vergleich überein, sitzt niemand dazwischen.
  */
 object SafetyNumber {
+    /**
+     * Nur für zwei MeshUp-Schlüssel (64 Hex-Zeichen). Kontakte in einem anderen Netz (x:…, über eine Bridge) haben keine
+     * Sicherheitsnummer (Plan „MeshUp-Bridges“ §7.5) – für sie wirft es, statt eine bedeutungslose Nummer zu zeigen.
+     */
     fun of(a: String, b: String): List<String> {
+        require(eu.threedns.meshup.networks.NetIds.isKey(a) && eu.threedns.meshup.networks.NetIds.isKey(b)) { "Sicherheitsnummer nur für MeshUp-Schlüssel" }
         val (first, second) = if (a < b) a to b else b to a
         val digest = Crypto.sha512("MeshUp-safety/1".toByteArray(), first.hexToBytes(), second.hexToBytes())
         return List(12) { i ->

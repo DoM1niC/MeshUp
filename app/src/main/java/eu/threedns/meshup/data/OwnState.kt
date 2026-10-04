@@ -94,9 +94,10 @@ class OwnState(
     /**
      * Chat für den Abgleich: nicht anonyme Gruppen (sie gleichen sich nur zwischen den Geräten mit dem Pseudonym ab, nie im
      * Abgleich des Kontos – siehe PseudonymDevices). Broadcast-Listen seit Phase 7 schon: angeheftet, stumm, geleert und
-     * gelöscht wie jeder Chat.
+     * gelöscht wie jeder Chat. Netz-Chats nie: Ihren Stand halten die Bridge und ihr Echo auf allen eigenen Geräten gleich
+     * (NetRead wird als NetReceipt an die anderen gespiegelt).
      */
-    private fun syncChatOf(conv: ConversationEntity): String? = conv.id.takeIf { conv.selfKey == null }
+    private fun syncChatOf(conv: ConversationEntity): String? = conv.id.takeIf { conv.selfKey == null && conv.type != ConversationType.NETWORK }
 
     /** Für Lesestand, Häkchen und „abgespielt“: nur Einzelchats und Gruppen (eine Liste empfängt nichts). */
     private fun messageChatOf(conv: ConversationEntity): String? = syncChatOf(conv)?.takeIf { conv.type != ConversationType.BROADCAST }
@@ -105,7 +106,7 @@ class OwnState(
 
     /** Kontakt [key] hier geändert (nur die gesetzten Felder; [alias] "" = entfernt). */
     suspend fun contactChanged(key: String, saved: Boolean? = null, alias: String? = null, blocked: Boolean? = null, verified: Boolean? = null) {
-        if (!hasOthers()) return
+        if (!hasOthers() || !eu.threedns.meshup.networks.NetIds.isKey(key)) return
         val name = db.contacts().get(key)?.name.orEmpty()
         send(null, events.contact(key, name, saved = saved, alias = alias, blocked = blocked, verified = verified))
     }
@@ -256,7 +257,7 @@ class OwnState(
         val payload = Payload.OwnBroadcast(
             id = id,
             name = state.name,
-            recipients = members.map { eu.threedns.meshup.mesh.protocol.GroupMember(it.memberKey.hexToBytes(), it.name) },
+            recipients = members.filter { eu.threedns.meshup.networks.NetIds.isKey(it.memberKey) }.map { eu.threedns.meshup.mesh.protocol.GroupMember(it.memberKey.hexToBytes(), it.name) },
             clocks = eu.threedns.meshup.devices.ItemMerge.clockList(clocks).take(eu.threedns.meshup.devices.BroadcastSync.MAX_CLOCKS),
             createdAt = conv.createdAt,
         )
