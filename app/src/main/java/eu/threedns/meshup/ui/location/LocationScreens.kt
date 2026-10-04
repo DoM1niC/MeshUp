@@ -177,6 +177,9 @@ fun SendLocationScreen(conversationId: String) {
     // Broadcast-Listen: nur der aktuelle Standort – ein Live-Standort liefe sonst in jedem Einzelchat einzeln.
     val conversation by container.repository.conversation(conversationId).collectAsStateWithLifecycle(null)
     val liveAllowed = conversation?.type != eu.threedns.meshup.data.db.ConversationType.BROADCAST
+    // Netz-Chats (WhatsApp …): Einen Live-Standort nimmt das Netz von verknüpften Geräten nicht an – gesperrt mit Hinweis.
+    val liveBlockedIn = conversation?.takeIf { it.type == eu.threedns.meshup.data.db.ConversationType.NETWORK }
+        ?.let { container.networks.displayName(it.network) }
     // Bitte um den Live-Standort: nur im Einzelchat mit einem nicht blockierten Kontakt.
     val peer by remember(conversation?.peerKey) {
         conversation?.peerKey?.let { container.repository.contact(it) } ?: flowOf(null)
@@ -284,7 +287,16 @@ fun SendLocationScreen(conversationId: String) {
             },
             sheet = {
                 Spacer(Modifier.height(10.dp))
-                if (liveAllowed) {
+                if (liveBlockedIn != null) {
+                    SendRow(
+                        Icons.Outlined.ShareLocation,
+                        MaterialShapes.Cookie9Sided.toShape(),
+                        stringResource(R.string.loc_share_live),
+                        stringResource(R.string.net_live_location_blocked, liveBlockedIn),
+                        enabled = false,
+                    ) {}
+                    HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                } else if (liveAllowed) {
                     SendRow(
                         Icons.Outlined.ShareLocation,
                         MaterialShapes.Cookie9Sided.toShape(),

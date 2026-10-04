@@ -30,6 +30,12 @@ data class NetCaps(
     val typing: Boolean = true,
     /** Längster Text (Zeichen); 0 = ohne Grenze. */
     val maxTextLength: Int = 0,
+    /** Standort senden (location_message). */
+    val location: Boolean = true,
+    /** Umfragen senden; Laufzeit und Beenden gibt es in Netz-Chats nicht (poll_end ist bei WhatsApp abgelehnt). */
+    val poll: Boolean = true,
+    val pollMaxOptions: Int = DEFAULT_POLL_OPTIONS,
+    val pollOptionMaxLength: Int = DEFAULT_POLL_OPTION_LENGTH,
 ) {
     fun canEdit(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = edit && (editMaxAgeMs <= 0 || now - sentAt <= editMaxAgeMs)
 
@@ -38,6 +44,8 @@ data class NetCaps(
     companion object {
         const val DEFAULT_EDIT_MS = 15 * 60_000L
         const val DEFAULT_DELETE_MS = 48 * 3600_000L
+        const val DEFAULT_POLL_OPTIONS = 12
+        const val DEFAULT_POLL_OPTION_LENGTH = 100
         val DEFAULT = NetCaps()
 
         private val json = Json { ignoreUnknownKeys = true }
@@ -56,6 +64,10 @@ data class NetCaps(
                 readReceipts = o.bool("read_receipts") ?: true,
                 typing = o.bool("typing_notifications") ?: true,
                 maxTextLength = o.int("max_text_length")?.coerceAtLeast(0) ?: 0,
+                location = o.level("location_message") ?: true,
+                poll = o.level("poll") ?: true,
+                pollMaxOptions = o.int("poll_max_options")?.takeIf { it >= 2 } ?: DEFAULT_POLL_OPTIONS,
+                pollOptionMaxLength = o.int("poll_option_max_length")?.takeIf { it > 0 } ?: DEFAULT_POLL_OPTION_LENGTH,
             )
         }
 

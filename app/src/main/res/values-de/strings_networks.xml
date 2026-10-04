@@ -168,4 +168,11 @@
     <string name="net_new_chat_start">Chat beginnen</string>
     <string name="net_new_chat_loading">Kontakte werden geladen …</string>
     <string name="net_new_chat_not_found">Diese Nummer ist nicht im Netz</string>
+    <!-- P7: Standort, Live-Standort, Umfragen und Karten in Netz-Chats -->
+    <string name="net_notice_live_location">📍 Live-Standort geteilt – zu sehen nur in %1$s auf dem Handy</string>
+    <string name="net_live_location_title">Live-Standort (in %1$s)</string>
+    <string name="net_live_location_hint">Hier steht der Startpunkt – wo er jetzt ist, zeigt nur %1$s auf dem Handy.</string>
+    <string name="net_live_location_blocked">Geht in %1$s-Chats nicht: Das Netz nimmt Live-Standorte nur vom Handy an. Sende stattdessen den aktuellen Standort.</string>
+    <string name="net_fallback_name">der App des Netzes</string>
+    <string name="net_vote_failed">Stimme im Netz nicht übernommen: %1$s</string>
 </resources>

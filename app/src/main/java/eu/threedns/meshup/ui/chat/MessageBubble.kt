@@ -288,6 +288,8 @@ fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
 
 data class BubbleActions(
     val onClick: () -> Unit,
+    /** Name des Netzes im offenen Netz-Chat („WhatsApp“), etwa für „Live-Standort (in WhatsApp)“; null = MeshUp-Chat. */
+    val network: String? = null,
     val onLongClick: () -> Unit,
     val onReply: () -> Unit,
     val onImage: () -> Unit,
@@ -920,6 +922,10 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: Str
     val live = m.liveUntil > 0
     val running = live && m.liveUntil > now
     val updated = m.locationUpdatedAt.takeIf { it > 0 } ?: m.timestamp
+    // Netz-Chats (P7): Name/Anschrift bzw. Beschriftung stehen im Text; ein Live-Standort im Netz zeigt nur seinen Beginn.
+    val inNetwork = m.liveUntil == eu.threedns.meshup.networks.Networks.LIVE_IN_NETWORK
+    val network = actions.network
+    val lines = m.text?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
     Column(Modifier.width(264.dp)) {
         Box(
             Modifier
@@ -942,17 +948,26 @@ private fun LocationContent(row: MessageRow, actions: BubbleActions, avatar: Str
         }
         Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) {
             Text(
-                stringResource(
-                    when {
-                        running -> R.string.chat_live_location
-                        live -> R.string.chat_live_location_ended
-                        else -> R.string.chat_location
-                    },
-                ),
+                when {
+                    inNetwork -> stringResource(R.string.net_live_location_title, network ?: stringResource(R.string.net_fallback_name))
+                    running -> stringResource(R.string.chat_live_location)
+                    live -> stringResource(R.string.chat_live_location_ended)
+                    lines.isNotEmpty() -> lines.first()
+                    else -> stringResource(R.string.chat_location)
+                },
                 color = colors.onBubble,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
             )
+            // Anschrift bzw. Beschriftung; beim Live-Standort im Netz der Hinweis, wo er weiterläuft.
+            val extra = when {
+                inNetwork -> listOf(stringResource(R.string.net_live_location_hint, network ?: stringResource(R.string.net_fallback_name))) + lines
+                !live -> lines.drop(1)
+                else -> emptyList()
+            }
+            extra.forEach { line ->
+                Text(line, color = colors.onBubble, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
+            }
             if (running) {
                 // Verbleibende Zeit der Freigabe – flache, gemächliche Welle, sie läuft ja langsam ab.
                 val total = (m.liveUntil - m.timestamp).coerceAtLeast(1)

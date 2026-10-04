@@ -168,4 +168,11 @@
     <string name="net_new_chat_start">Start chat</string>
     <string name="net_new_chat_loading">Loading contacts …</string>
     <string name="net_new_chat_not_found">This number isn’t on the network</string>
+    <!-- P7: location, live location, polls and cards in network chats -->
+    <string name="net_notice_live_location">📍 Live location shared – only visible in %1$s on the phone</string>
+    <string name="net_live_location_title">Live location (in %1$s)</string>
+    <string name="net_live_location_hint">This is where it started – only %1$s on the phone shows where it is now.</string>
+    <string name="net_live_location_blocked">Not possible in %1$s chats: the network only accepts live locations from the phone. Send your current location instead.</string>
+    <string name="net_fallback_name">the network’s app</string>
+    <string name="net_vote_failed">Vote not applied in the network: %1$s</string>
 </resources>

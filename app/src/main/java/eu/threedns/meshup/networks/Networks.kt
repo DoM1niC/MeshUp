@@ -4,11 +4,14 @@ import android.util.Log
 import androidx.room3.withWriteTransaction
 import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.VoiceLimits
+import eu.threedns.meshup.cards.CardPhotos
+import eu.threedns.meshup.cards.Cards
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.IncomingHandler
 import eu.threedns.meshup.data.MediaFiles
 import eu.threedns.meshup.data.Outbox
 import eu.threedns.meshup.data.NetStatusSink
+import eu.threedns.meshup.data.Polls
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.db.AppDatabase
@@ -22,8 +25,11 @@ import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.NetLoginEntity
+import eu.threedns.meshup.data.db.PollEntity
+import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.data.optionList
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.NetSignalHandler
@@ -84,6 +90,10 @@ import java.util.concurrent.ConcurrentHashMap
  * und landen bei den MeshUp-Status ([StoryRepository.receiveNet]) – mit dem Ghost als Verfasser, ohne Benachrichtigung.
  * Ansehen meldet „gesehen“ (NetRead), Antworten gehen als Nachricht mit replyTo = Status in den Einzelchat, eigene Status
  * auf Wunsch auch ins Netz ([postStatus]); Aufrufe eigener Status kommen als NetReceipt im Status-Chat.
+ *
+ * P7 (Bridge-Link 1.3, rich.v1): Standorte mit Name und Adresse, der Beginn eines Live-Standorts im Netz (nur die
+ * Startposition, [MessageEntity.liveUntil] = [LIVE_IN_NETWORK]), Kontakte und Termine als Karten, Umfragen mit Stimmen
+ * in beide Richtungen (ohne Laufzeit und Beenden). Einen eigenen Live-Standort nimmt das Netz von verknüpften Geräten nicht.
  */
 class Networks(
     private val db: AppDatabase,
@@ -544,6 +554,7 @@ class Networks(
             is Payload.Edit -> onEdit(conv, ev, inner, sender)
             is Payload.Delete -> onDelete(conv, ev, inner, sender)
             is Payload.Reaction -> onReaction(conv, ev, inner, sender)
+            is Payload.Vote -> onVote(conv, ev, inner, sender)
             is Payload.ChatTimer -> {
                 conversations.setDisappearing(conv.id, inner.disappearingMs.coerceAtLeast(0))
                 if (!backfill) repo.addSystemMessage(conv.id, ChatRepository.timerText(if (sender == myKey) null else repo.displayName(sender), inner.disappearingMs))
@@ -606,8 +617,15 @@ class Networks(
             }
         }
         if (messages.get(ev.eventId) != null) return
-        val location = m.location?.takeIf { it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }
+        val plain = m.file == null && m.image == null && m.audio == null
+        val location = m.location?.takeIf { plain && it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }
+        // Umfrage und Karten (P7) wie in MeshUp-Chats: nur als reine Nachricht, sonst bleibt der lesbare Text.
+        val pollOptions = m.poll?.takeIf { plain && location == null && !m.text.isNullOrBlank() }?.let { Polls.cleanOptions(it.options) }
+        val card = if (plain && location == null && pollOptions == null && (m.vcard != null || m.ics != null)) Cards.receive(m.vcard, m.ics, CardPhotos::windowsZone) else null
         val text = when {
+            card != null -> card.summary
+            pollOptions != null -> m.text?.trim()?.take(Polls.MAX_QUESTION)
+            location != null -> locationText(location, m.text)
             m.poll != null -> listOfNotNull(m.text?.let { "📊 $it" }, m.poll.options.joinToString(" / ").takeIf { it.isNotEmpty() }).joinToString("\n")
             else -> m.text
         }?.take(ChatRepository.MAX_TEXT)
@@ -623,6 +641,7 @@ class Networks(
             voice -> media.saveVoice(ev.eventId, m.audio!!)
             m.image != null -> media.saveMessageImage(ev.eventId, m.image)
             m.file?.thumbnail != null && m.file.thumbnail.size <= MAX_THUMBNAIL && !voiceFile -> media.saveThumbnail(ev.eventId, m.file.thumbnail)
+            card != null -> media.saveCard(ev.eventId, card.data, contact = card.kind == MessageKind.CONTACT)
             else -> null
         }
         if (text.isNullOrBlank() && location == null && mediaPath == null && fileId == null) return
@@ -642,8 +661,11 @@ class Networks(
                 voiceFile -> MessageKind.VOICE
                 fileId != null -> MessageKind.FILE
                 voice -> MessageKind.VOICE
+                // Vor dem Foto: Auch die Karte liegt als Datei in mediaPath.
+                card != null -> card.kind
                 mediaPath != null -> MessageKind.IMAGE
-                location != null && text.isNullOrBlank() -> MessageKind.LOCATION
+                location != null -> MessageKind.LOCATION
+                pollOptions != null -> MessageKind.POLL
                 else -> MessageKind.TEXT
             },
             text = text,
@@ -669,6 +691,10 @@ class Networks(
             forwarded = m.forwarded,
             latitude = location?.lat.takeIf { mediaPath == null && fileId == null },
             longitude = location?.lon.takeIf { mediaPath == null && fileId == null },
+            accuracy = location?.accuracy?.coerceIn(0f, 100_000f) ?: 0f,
+            // Live-Standort im Netz: nur die Startposition – gekennzeichnet, nie „live“ (die Positionen sieht nur das Netz).
+            liveUntil = if (location?.liveInNetwork == true) LIVE_IN_NETWORK else 0,
+            locationUpdatedAt = if (location != null) timestamp else 0,
             expiresAt = if (m.expiresInMs > 0) timestamp + m.expiresInMs.coerceAtMost(MAX_TIMER_MS) else 0,
             netTxn = ev.txn,
         )
@@ -677,6 +703,7 @@ class Networks(
             if (messages.insertIgnore(entity) != -1L) {
                 inserted = true
                 if (!read) conversations.incrementUnread(conv.id)
+                if (pollOptions != null) db.polls().insert(PollEntity(entity.id, Polls.encodeOptions(pollOptions), m.poll!!.multiple))
             }
             // Verlauf kommt nicht unbedingt in der richtigen Reihenfolge: zuletzt ist die neueste Nachricht.
             conversations.setLast(conv.id, messages.latestId(conv.id), timestamp)
@@ -725,11 +752,38 @@ class Networks(
         if (r.emoji.isEmpty()) db.reactions().delete(m.id, sender) else db.reactions().upsert(ReactionEntity(m.id, sender, r.emoji.take(16), at))
     }
 
+    /**
+     * Stimme in einer Umfrage des Chats ([Payload.Vote] mit dem Index der Antworten; das Gateway übersetzt die IDs des
+     * Netzes): vollständige Auswahl je Person, leer = zurückgezogen, nur neuere ersetzen ältere.
+     */
+    private suspend fun onVote(conv: ConversationEntity, ev: Payload.NetEvent, v: Payload.Vote, sender: String) {
+        val m = find(v.pollId)?.takeIf { it.conversationId == conv.id && it.kind == MessageKind.POLL && !it.deleted } ?: return
+        val at = v.at.takeIf { it > 0 } ?: ev.at
+        db.withWriteTransaction<Unit> {
+            val poll = db.polls().get(m.id) ?: return@withWriteTransaction
+            if (v.choices.size > Polls.MAX_OPTIONS || !Polls.validChoices(v.choices, poll.optionList().size, poll.multiple)) return@withWriteTransaction
+            val existing = db.polls().vote(m.id, sender)
+            if (existing != null && existing.at > at) return@withWriteTransaction
+            db.polls().upsertVote(PollVoteEntity(m.id, sender, Polls.encodeChoices(v.choices), at))
+        }
+    }
+
+    /** Text unter einem Standort: Name, Anschrift und Beschriftung (ohne den alten Rückfalltext „📍 Standort: …“). */
+    private fun locationText(l: eu.threedns.meshup.mesh.protocol.LocationInfo, text: String?): String? =
+        listOfNotNull(l.name, l.address, text?.takeUnless { it.startsWith("📍 ") })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("\n")
+            .ifEmpty { null }
+
     private suspend fun onNotice(conv: ConversationEntity, ev: Payload.NetEvent, n: eu.threedns.meshup.mesh.protocol.NetNotice, quiet: Boolean) {
-        if (messages.get(ev.eventId) != null || n.text.isBlank()) return
+        if (messages.get(ev.eventId) != null || (n.text.isBlank() && n.kind != "live_location")) return
         val now = System.currentTimeMillis()
         val text = when (n.kind) {
             "call" -> Strings.get(R.string.net_notice_call, n.text)
+            // Live-Standort, dessen Position die Bridge nicht kennt: Hinweis mit der Beschriftung.
+            "live_location" -> Strings.get(R.string.net_notice_live_location, displayName(conv.network)) + n.text.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
             else -> n.text
         }
         val m = MessageEntity(
@@ -821,6 +875,8 @@ class Networks(
             net.deleteReactionsOf(old)
             net.rekeyPins(old, new)
             net.rekeyFiles(old, new)
+            net.rekeyPolls(old, new)
+            net.rekeyPollVotes(old, new)
         }
     }
 
@@ -893,6 +949,22 @@ class Networks(
         if (!ok) messages.setStatus(id, MessageStatus.FAILED)
         return ok
     }
+
+    /** Eigene Stimme (schon gespeichert, siehe ChatRepository.vote) an die Bridge; [at] wie gespeichert. */
+    suspend fun vote(conv: ConversationEntity, m: MessageEntity, choices: List<Int>, at: Long): Boolean {
+        val bridge = conv.bridgeKey ?: return false
+        val chat = conv.remoteChatId ?: return false
+        val txn = UUID.randomUUID().toString()
+        pending[txn] = PendingOp(OP_VOTE, conv.id, m.id, null)
+        return sendNet(bridge, chat, txn, Payload.Vote(m.id, choices, at = at))
+    }
+
+    /** Kann die Bridge dieses Chats Kontakte und Termine senden (Bridge-Link 1.2, rich.v1)? */
+    suspend fun canSendCards(conv: ConversationEntity): Boolean = conv.bridgeKey?.let { net.bridge(it) }?.let { RICH in featuresOf(it) } == true
+
+    /** Optionale Teile des Bridge-Links einer Bridge (aus NetHello). */
+    fun featuresOf(b: BridgeEntity): List<String> =
+        runCatching { json.decodeFromString(ListSerializer(String.serializer()), b.features) }.getOrDefault(emptyList())
 
     suspend fun react(conv: ConversationEntity, m: MessageEntity, emoji: String?) {
         val caps = NetCaps.parse(conv.capabilities)
@@ -1359,6 +1431,7 @@ class Networks(
         val text = when (op.kind) {
             OP_EDIT -> Strings.get(R.string.net_edit_failed, reason)
             OP_DELETE -> Strings.get(R.string.net_delete_failed, reason)
+            OP_VOTE -> Strings.get(R.string.net_vote_failed, reason)
             else -> Strings.get(R.string.net_react_failed, reason)
         }
         repo.addSystemMessage(op.conversationId, text)
@@ -1416,6 +1489,16 @@ class Networks(
         private const val OP_EDIT = 1
         private const val OP_REACT = 2
         private const val OP_DELETE = 3
+        private const val OP_VOTE = 4
+
+        /** Feature des Bridge-Links für Standort-Details, Kontakte, Termine und Umfragen (1.2). */
+        const val RICH = "rich.v1"
+
+        /**
+         * [MessageEntity.liveUntil] eines Live-Standorts, den nur das Netz weiterführt (Startposition aus WhatsApp): nie
+         * „live“ (alles prüft liveUntil > jetzt), die Blase sagt aber „Live-Standort (in …)“.
+         */
+        const val LIVE_IN_NETWORK = -1L
         /** NetResult-ID für Probleme mit einem Medium: „file:<Datei-ID>“ (Gateway). */
         const val FILE_RESULT = "file:"
         private const val COMMAND_TTL_MS = 10 * 60_000L

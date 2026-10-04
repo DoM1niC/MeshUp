@@ -1655,6 +1655,12 @@ interface NetDao {
     @Query("UPDATE files SET messageId = :new WHERE messageId = :old")
     suspend fun rekeyFiles(old: String, new: String)
 
+    @Query("UPDATE OR IGNORE polls SET messageId = :new WHERE messageId = :old")
+    suspend fun rekeyPolls(old: String, new: String)
+
+    @Query("UPDATE OR IGNORE poll_votes SET messageId = :new WHERE messageId = :old")
+    suspend fun rekeyPollVotes(old: String, new: String)
+
     /** Kontakte einer Bridge in einem Netz, nach Namen (für „Neuer Chat“). */
     @Query("SELECT * FROM ext_contacts WHERE bridgeKey = :bridgeKey ORDER BY name COLLATE NOCASE")
     fun observeExtContacts(bridgeKey: String): Flow<List<ExtContactEntity>>

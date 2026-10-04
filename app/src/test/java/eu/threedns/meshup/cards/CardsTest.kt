@@ -186,6 +186,8 @@ class CardsTest {
         val ny = EventFormat(Locale.ENGLISH, ZoneId.of("America/New_York"), today)
         assertEquals("Tue, Oct 6 · 08:00–09:00", ny.whenText(meeting))
         assertEquals("Tue 14:00–15:00" to "Berlin", EventFormat(Locale.ENGLISH, ZoneId.of("Pacific/Auckland"), today).zoneHint(meeting))
+        // Zeiten in UTC (WhatsApp-Termine, viele Exporte) ohne Hinweis „in UTC“.
+        assertNull(inLondon.zoneHint(meeting.copy(start = meeting.start.copy(zone = java.time.ZoneOffset.UTC), end = null)))
     }
 
     @Test

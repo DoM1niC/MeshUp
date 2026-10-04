@@ -778,7 +778,9 @@ internal class DesktopApi(
                     "lon" to m.longitude,
                     "accuracy" to m.accuracy,
                     "live" to (m.liveUntil > now),
-                    "until" to m.liveUntil,
+                    "until" to m.liveUntil.coerceAtLeast(0),
+                    // Netz-Chats (Stufe 12): Beginn eines Live-Standorts, den nur die App des Netzes weiterführt.
+                    "inNetwork" to (m.liveUntil == eu.threedns.meshup.networks.Networks.LIVE_IN_NETWORK),
                     "updated" to m.locationUpdatedAt,
                 )
             } else {
@@ -848,7 +850,8 @@ internal class DesktopApi(
             "voters" to votes.count { it.choiceSet().isNotEmpty() },
             "endsAt" to poll.endsAt.takeIf { it > 0 },
             "closedAt" to poll.closedAt.takeIf { it > 0 },
-            "canClose" to Polls.canClose(m.outgoing, m.deleted, poll.closedAt),
+            // Netz-Chats: Umfragen lassen sich dort nicht beenden.
+            "canClose" to (Polls.canClose(m.outgoing, m.deleted, poll.closedAt) && !eu.threedns.meshup.networks.NetIds.isExternal(m.conversationId)),
             "options" to JsonArray(
                 options.mapIndexed { i, text ->
                     obj(
@@ -1294,7 +1297,8 @@ internal class DesktopApi(
             "options" to JsonArray(list),
             "endsAt" to poll.endsAt.takeIf { it > 0 },
             "closedAt" to poll.closedAt.takeIf { it > 0 },
-            "canClose" to Polls.canClose(m.outgoing, m.deleted, poll.closedAt),
+            // Netz-Chats: Umfragen lassen sich dort nicht beenden.
+            "canClose" to (Polls.canClose(m.outgoing, m.deleted, poll.closedAt) && !eu.threedns.meshup.networks.NetIds.isExternal(m.conversationId)),
         )
     }
 

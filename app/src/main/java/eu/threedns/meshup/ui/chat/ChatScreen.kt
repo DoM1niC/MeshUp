@@ -415,6 +415,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val netSync by vm.netSync.collectAsStateWithLifecycle()
     val mediaProblems by vm.mediaProblems.collectAsStateWithLifecycle()
     val netCaps = remember(conversation?.capabilities) { eu.threedns.meshup.networks.NetCaps.parse(conversation?.capabilities) }
+    // Netz-Chat: Kann die Bridge Kontakte und Termine senden (Bridge-Link 1.2, rich.v1)? Name des Netzes für die Blasen.
+    val netCards by vm.netCards.collectAsStateWithLifecycle()
+    val netLabel = conversation?.takeIf { isNetwork }?.let { container.networks.displayName(it.network) }
     val netGroup = isNetwork && conversation?.peerKey == null
     val complete = loaded && !vm.canLoadMore
     // Bis die erste Seite da ist, bleibt die Liste leer. Sonst merkt sie sich den Hinweis zur
@@ -494,14 +497,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     }
     val youName = stringResource(R.string.poll_you)
     // Stabil halten: als Parameter jeder Blase würde ein neues Lambda alle Blasen neu zeichnen.
-    // Einzelchat in einem Netz (P6, etwa das Status-Zitat einer Antwort): kein MeshUp-Kontakt – der Name ist der des Chats.
-    val netPeerName = conversation?.title?.takeIf { isNetwork && !netGroup && it.isNotBlank() }
-    val pollPerson: (String) -> PollPerson = remember(members, senderAvatars, peer, myAvatar, myName, anonymousName, youName, isGroup, netPeerName) {
+    val pollPerson: (String) -> PollPerson = remember(members, senderAvatars, peer, myAvatar, myName, anonymousName, youName, isGroup, netGroup, header.title, header.avatarPath) {
         { key ->
             when {
                 key == vm.selfKey -> PollPerson(youName, if (anonymousName != null) null else myAvatar, key, avatarName = anonymousName ?: myName)
-                isGroup -> PollPerson(members.firstOrNull { it.memberKey == key }?.name?.ifBlank { null } ?: ("~" + key.take(8)), senderAvatars[key], key)
-                else -> PollPerson(peer?.displayName() ?: netPeerName ?: ("~" + key.take(8)), peer?.avatarPath, key)
+                isGroup || netGroup -> PollPerson(members.firstOrNull { it.memberKey == key }?.name?.ifBlank { null } ?: ("~" + key.take(8)), senderAvatars[key], key)
+                // Netz-Einzelchat (auch das Status-Zitat einer Antwort, P6): das Gegenüber ist kein MeshUp-Kontakt – Name und Bild
+                // wie im Kopf des Chats.
+                isNetwork -> PollPerson(header.title, header.avatarPath, key)
+                else -> PollPerson(peer?.displayName() ?: ("~" + key.take(8)), peer?.avatarPath, key)
             }
         }
     }
@@ -1171,6 +1175,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             netProblem = m.fileId?.takeIf { isNetwork }?.let { mediaProblems[it] },
                                             onNetRequest = m.fileId?.let { id -> { vm.requestNetMedia(id) } },
                                             actions = BubbleActions(
+                                                network = netLabel,
                                                 onClick = { if (selection.isNotEmpty()) toggle() },
                                                 onLongClick = {
                                                     selection = selection + ids
@@ -1647,15 +1652,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 AttachOption(stringResource(R.string.chat_attach_audio), AttachIcons.Audio, AttachColors.Audio, enabled = !anonymous) {
                     audioPicker.launch(arrayOf("audio/*"))
                 },
-                // Netz-Chats (P5): Fotos, Videos, Dateien, Ton – Standort, Karten und Umfragen folgen später (P7).
+                // Netz-Chats (P7): Standort (der Live-Standort ist dort gesperrt, siehe SendLocationScreen), Umfragen ohne
+                // Laufzeit; Kontakt und Termin nur, wenn die Bridge sie senden kann (rich.v1).
                 AttachOption(stringResource(R.string.chat_location), AttachIcons.Location, AttachColors.Location) {
                     nav.open(SendLocation(conversationId))
-                }.takeIf { !isNetwork },
+                }.takeIf { !isNetwork || netCaps.location },
                 // Kontakt und Termin wie bei WhatsApp (siehe CardBubbles, ui.cards).
-                cards.contact.takeIf { !isNetwork },
+                cards.contact.takeIf { !isNetwork || netCards },
                 // Umfragen nicht an Broadcast-Listen: Abgestimmt würde in jedem Einzelchat für sich.
-                AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true }.takeIf { !isBroadcast && !isNetwork },
-                cards.event.takeIf { !isNetwork },
+                AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true }.takeIf { !isBroadcast && (!isNetwork || netCaps.poll) },
+                cards.event.takeIf { !isNetwork || netCards },
             ).filterNotNull(),
             imagesOnly = anonymous,
             onCamera = { openCamera() },
@@ -1699,6 +1705,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 createPoll = false
             },
             onDismiss = { createPoll = false },
+            allowEnd = !isNetwork,
         )
     }
 
@@ -1715,7 +1722,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 pollVotes[id].orEmpty(),
                 pollPerson,
                 onDismiss = { pollDetailsFor = null },
-                onClose = { closePollFor = id }.takeIf { own != null && eu.threedns.meshup.data.Polls.canClose(own.outgoing, own.deleted, poll.closedAt) },
+                onClose = { closePollFor = id }.takeIf { !isNetwork && own != null && eu.threedns.meshup.data.Polls.canClose(own.outgoing, own.deleted, poll.closedAt) },
             )
         }
     }

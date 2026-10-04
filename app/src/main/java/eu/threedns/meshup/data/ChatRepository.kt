@@ -428,6 +428,11 @@ class ChatRepository(
             true
         }
         if (!stored) return
+        // Netz-Chat: an die Bridge (sie zählt im Netz, das Echo erreicht die anderen eigenen Geräte).
+        if (conv.type == ConversationType.NETWORK) {
+            networks?.vote(conv, m, choices.sorted(), polls.vote(messageId, me)?.at ?: now)
+            return
+        }
         val sender = senderOf(conv) ?: return
         // Zeitstempel wie gespeichert (logische Uhr): so gewinnt die neueste Stimme auch zwischen den eigenen Geräten.
         val at = polls.vote(messageId, me)?.at ?: now
@@ -444,6 +449,8 @@ class ChatRepository(
         val m = messages.get(messageId) ?: return false
         if (m.kind != MessageKind.POLL) return false
         val conv = conversations.get(m.conversationId) ?: return false
+        // Netz-Chats: Umfragen lassen sich dort nicht beenden (WhatsApp kennt das nicht).
+        if (conv.type == ConversationType.NETWORK) return false
         // Endstand lesen und beenden in einem Zug – eine gleichzeitig ankommende Stimme ist ganz dabei oder gar nicht.
         val votes: List<PollVoteEntity> = db.withWriteTransaction<List<PollVoteEntity>?> {
             val poll = polls.get(messageId) ?: return@withWriteTransaction null
@@ -1313,12 +1320,15 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return null
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
-        // Netz-Chat: über die Bridge. Text direkt; Fotos, Sprachnachrichten und Standort wie hier vorbereitet, dann als
-        // NetSend (deliver). Umfragen, Karten, Live-Standort und „einmal ansehen“ gibt es dort (noch) nicht.
+        // Netz-Chat: über die Bridge. Text direkt; Fotos, Sprachnachrichten, Standort, Umfragen und Karten wie hier
+        // vorbereitet, dann als NetSend (deliver). Live-Standort, Umfragen mit Laufzeit und „einmal ansehen“ nimmt das Netz
+        // nicht an; Kontakte und Termine nur, wenn die Bridge sie kann (rich.v1).
         if (conv.type == ConversationType.NETWORK) {
             if (kind == MessageKind.TEXT && attachment == null) return networks?.sendText(conv, text.orEmpty(), replyTo, extras.id, keepDraft = extras.keepDraft)
             val supported = (kind == MessageKind.IMAGE || kind == MessageKind.VOICE) && attachment != null ||
-                kind == MessageKind.LOCATION && (extras.location?.liveUntil ?: 0L) == 0L
+                kind == MessageKind.LOCATION && (extras.location?.liveUntil ?: 0L) == 0L ||
+                kind == MessageKind.POLL && extras.poll != null && extras.poll.endsAt == null ||
+                (kind == MessageKind.CONTACT || kind == MessageKind.EVENT) && attachment != null && networks?.canSendCards(conv) == true
             if (!supported || extras.viewOnce || extras.radio) return null
         }
         // Broadcast-Liste: nur, wenn jemand sie bekommt – Umfragen und Live-Standorte gibt es dort nicht.

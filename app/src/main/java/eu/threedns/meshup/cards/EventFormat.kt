@@ -71,6 +71,8 @@ class EventFormat(
     fun zoneHint(e: CalendarEvent): Pair<String, String>? {
         val z = e.start.zone ?: return null
         if (e.allDay) return null
+        // UTC („…Z“, etwa WhatsApp-Termine über die Bridge und viele Exporte) sagt nichts über den Ort des Termins.
+        if (z.normalized() == ZoneOffset.UTC) return null
         val instant = e.start.instant(zone)
         if (z.rules.getOffset(instant) == zone.rules.getOffset(instant)) return null
         val start = e.start.dateTime().atZone(z)

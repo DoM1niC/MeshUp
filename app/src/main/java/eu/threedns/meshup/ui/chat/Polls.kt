@@ -663,7 +663,12 @@ private const val QUESTION_FIELD = -1L
  * bleiben.
  */
 @Composable
-fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple: Boolean, endsAt: Long?) -> Unit, onDismiss: () -> Unit) {
+fun CreatePollDialog(
+    onSend: (question: String, options: List<String>, multiple: Boolean, endsAt: Long?) -> Unit,
+    onDismiss: () -> Unit,
+    /** „Endet“ anbieten – nicht in Netz-Chats (WhatsApp kennt weder Laufzeit noch Beenden). */
+    allowEnd: Boolean = true,
+) {
     var question by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var drafts by rememberSaveable(stateSaver = DraftsSaver) { mutableStateOf(PollDrafts.initial()) }
     var multiple by rememberSaveable { mutableStateOf(true) }
@@ -779,7 +784,7 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
                 ) {
                     SendButton(enabled = canSend) {
                         val now = System.currentTimeMillis()
-                        val endsAt = PollStatus.endFor(endChoice, customEnd, now)
+                        val endsAt = if (allowEnd) PollStatus.endFor(endChoice, customEnd, now) else null
                         // Der eigene Zeitpunkt kann inzwischen vorbei sein – dann erst einen neuen wählen.
                         if (endsAt != null && !Polls.validEnd(endsAt, now)) endPast = true else onSend(question.text.trim(), clean!!, multiple, endsAt)
                     }
@@ -867,7 +872,7 @@ fun CreatePollDialog(onSend: (question: String, options: List<String>, multiple:
                     Text(stringResource(R.string.poll_multiple), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Switch(checked = multiple, onCheckedChange = null)
                 }
-                Row(
+                if (allowEnd) Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))

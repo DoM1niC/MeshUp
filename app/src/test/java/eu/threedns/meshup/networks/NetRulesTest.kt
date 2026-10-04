@@ -58,6 +58,15 @@ class NetRulesTest {
         assertFalse(none.reaction)
         assertFalse(none.reply)
         assertFalse(none.typing)
+        // P7: Standort und Umfragen laut RoomFeatures (WhatsApp: 12 Antworten à 100 Zeichen); ohne Angabe wie MeshUp.
+        val wa = NetCaps.parse("""{"location_message":2,"poll":2,"poll_end":-2,"poll_max_options":12,"poll_option_max_length":100}""")
+        assertTrue(wa.location && wa.poll)
+        assertEquals(12, wa.pollMaxOptions)
+        assertEquals(100, wa.pollOptionMaxLength)
+        val noPoll = NetCaps.parse("""{"location_message":0,"poll":-1}""")
+        assertFalse(noPoll.location)
+        assertFalse(noPoll.poll)
+        assertTrue(NetCaps.DEFAULT.location && NetCaps.DEFAULT.poll)
         assertFalse(none.canEdit(t0, t0))
         // Ohne Angaben bzw. kaputt: was MeshUp selbst kann.
         assertEquals(NetCaps.DEFAULT, NetCaps.parse(null))
