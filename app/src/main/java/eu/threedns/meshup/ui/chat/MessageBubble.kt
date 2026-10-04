@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -76,7 +77,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -320,9 +320,42 @@ fun MessageMeta(row: MessageRow, onImage: Boolean = false) {
         Text(Format.time(m.timestamp), fontSize = 11.sp, color = tint)
         if (m.outgoing && !m.deleted) {
             Spacer(Modifier.width(3.dp))
-            StatusTicks(m.status, size = 15.dp, tint = if (onImage) Color.White else colors.tick)
+            if (onImage) {
+                // Auf der dunklen Pille ([MetaOnMedia]): gelesen in einem hellen Blau der Akzentfarbe, fehlgeschlagen hellrot –
+                // die dunklen Töne der Blase gingen darauf unter.
+                StatusTicks(m.status, size = 15.dp, tint = Color.White, readTint = MeshTheme.accent.a200, failedTint = OnMediaFailed)
+            } else {
+                StatusTicks(m.status, size = 15.dp, tint = colors.tick)
+            }
         }
     }
+}
+
+/** Unterlage für Schrift auf Fotos und Videos: so dunkel, dass Weiß auch auf einem weißen Foto lesbar bleibt (≈ 4,7 : 1). */
+internal val OnMediaScrim = Color.Black.copy(alpha = 0.55f)
+
+/** „Fehlgeschlagen“ auf der Pille: helleres Rot als in der Blase. */
+private val OnMediaFailed = Color(0xFFFF8A80)
+
+/**
+ * Kleine halbtransparente dunkle Pille für Schrift auf Fotos und Videos wie bei WhatsApp – Zeit und Häkchen, Dauer und
+ * Größe stehen so auch auf hellen Bildern lesbar (vorher ein Verlauf, der zum Rand hin durchsichtig wurde).
+ */
+@Composable
+internal fun MediaPill(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier
+            .background(OnMediaScrim, RoundedCornerShape(10.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** Zeit und Häkchen auf einem Foto, Video bzw. Album ohne Bildunterschrift – weiß auf der [MediaPill]. */
+@Composable
+internal fun MetaOnMedia(row: MessageRow, modifier: Modifier = Modifier) {
+    MediaPill(modifier) { MessageMeta(row, onImage = true) }
 }
 
 data class BubbleActions(
@@ -1253,15 +1286,12 @@ private fun ImageContent(row: MessageRow, overlayMeta: Boolean, onClick: () -> U
             )
         }
         if (overlayMeta) {
-            Box(
+            MetaOnMedia(
+                row,
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .background(
-                        Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)),
-                        RoundedCornerShape(8.dp),
-                    )
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-            ) { MessageMeta(row, onImage = true) }
+                    .padding(6.dp),
+            )
         }
     }
 }
@@ -1317,29 +1347,38 @@ private fun FileContent(row: MessageRow, file: FileStatus?, transfer: TransferIn
                 ) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.chat_play), tint = Color.White, modifier = Modifier.size(36.dp)) }
                 file != null && !file.complete -> ProgressButton(downloading, fraction, onClick = actions.onFileToggle, dark = true)
             }
+            // Dauer bzw. Größe links, Zeit und Häkchen rechts – je auf einer Pille (vorher ein Verlauf über die ganze Breite,
+            // auf hellen Fotos kaum lesbar).
             Row(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (video) {
-                    Icon(Icons.Filled.Videocam, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    if (m.mediaDuration > 0) Text(Format.duration(m.mediaDuration), color = Color.White, fontSize = 12.sp)
-                    Spacer(Modifier.width(6.dp))
+                Box(Modifier.weight(1f)) {
+                    MediaPill {
+                        if (video) {
+                            Icon(Icons.Filled.Videocam, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            if (m.mediaDuration > 0) Text(Format.duration(m.mediaDuration), color = Color.White, fontSize = 12.sp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            if (unsent) stringResource(R.string.resend_not_sent)
+                            else if (file != null && !file.complete && !file.own) transferText(file, transfer).takeIf { downloading } ?: Format.bytes(file.size)
+                            else Format.bytes(file?.size ?: 0),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                Text(
-                    if (unsent) stringResource(R.string.resend_not_sent)
-                    else if (file != null && !file.complete && !file.own) transferText(file, transfer).takeIf { downloading } ?: Format.bytes(file.size)
-                    else Format.bytes(file?.size ?: 0),
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                if (m.text.isNullOrBlank()) MessageMeta(row, onImage = true)
+                if (m.text.isNullOrBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    MetaOnMedia(row)
+                }
             }
             if (downloading && video) {
                 LinearWavyProgressIndicator(

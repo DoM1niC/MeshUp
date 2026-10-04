@@ -28,16 +28,23 @@ import java.util.Locale
 /**
  * Häkchen wie bei WhatsApp:
  *  🕓 noch nicht unterwegs · ✓ an ein Gerät übergeben · ✓✓ zugestellt · blaue ✓✓ gelesen
+ * [readTint] und [failedTint] nur anders, wo die Unterlage dunkel ist (Zeit auf einem Foto): dort hellere Töne.
  */
 @Composable
-fun StatusTicks(status: Int, modifier: Modifier = Modifier, size: Dp = 16.dp, tint: Color = MeshTheme.chat.tick) {
-    val colors = MeshTheme.chat
+fun StatusTicks(
+    status: Int,
+    modifier: Modifier = Modifier,
+    size: Dp = 16.dp,
+    tint: Color = MeshTheme.chat.tick,
+    readTint: Color = MeshTheme.chat.tickRead,
+    failedTint: Color = MeshTheme.chat.missed,
+) {
     when (status) {
         MessageStatus.PENDING -> Icon(Icons.Outlined.Schedule, stringResource(R.string.components_status_pending), modifier.size(size - 3.dp), tint = tint)
         MessageStatus.SENT -> Icon(Icons.Filled.Done, stringResource(R.string.components_status_sent), modifier.size(size), tint = tint)
         MessageStatus.DELIVERED -> Icon(Icons.Filled.DoneAll, stringResource(R.string.components_status_delivered), modifier.size(size), tint = tint)
-        MessageStatus.READ -> Icon(Icons.Filled.DoneAll, stringResource(R.string.components_status_read), modifier.size(size), tint = colors.tickRead)
-        MessageStatus.FAILED -> Icon(Icons.Filled.ErrorOutline, stringResource(R.string.components_status_failed), modifier.size(size), tint = colors.missed)
+        MessageStatus.READ -> Icon(Icons.Filled.DoneAll, stringResource(R.string.components_status_read), modifier.size(size), tint = readTint)
+        MessageStatus.FAILED -> Icon(Icons.Filled.ErrorOutline, stringResource(R.string.components_status_failed), modifier.size(size), tint = failedTint)
     }
 }
 

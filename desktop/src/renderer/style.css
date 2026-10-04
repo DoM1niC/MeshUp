@@ -22,6 +22,8 @@
   --system-text: #54656f;
   --tick: #8696a0;
   --tick-read: #0078d4;
+  /* Unterlage für Schrift auf Fotos und Videos (Zeit, Häkchen, Dauer) – in beiden Designs gleich. */
+  --on-media: rgba(0, 0, 0, 0.55);
   --hover: #f5f6f6;
   --selected: #f0f2f5;
   --badge: #0078d4;
@@ -1237,11 +1239,15 @@ button {
   color: var(--danger);
 }
 
+/*
+ * Zeit und Häkchen auf Foto, Video und Album: weiß auf einer kleinen dunklen Pille wie in der App (MediaPill) – so dunkel,
+ * dass Weiß auch auf einem weißen Foto lesbar bleibt (≈ 4,7 : 1; vorher 0,35 und auf hellen Bildern schwach).
+ */
 .meta.on-image {
   color: #fff;
   padding: 2px 6px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.35);
+  border-radius: 10px;
+  background: var(--on-media);
   right: 12px;
   bottom: 10px;
 }
@@ -1250,13 +1256,13 @@ button {
   color: #fff;
 }
 
-/* Auch auf Bild, Video und Album: gelesen blau (hell genug für die dunkle Unterlage), fehlgeschlagen rot. */
+/* Gelesen in hellem Blau (wie Azure A200 in der App), fehlgeschlagen hellrot – die dunklen Töne gingen auf der Pille unter. */
 .meta.on-image .tick.read {
-  color: #4da6ff;
+  color: #80bfff;
 }
 
 .meta.on-image .tick.failed {
-  color: #ff6b81;
+  color: #ff8a80;
 }
 
 .quote {
@@ -3450,6 +3456,7 @@ body:has(.compose-row.recording) .toast {
   height: 24px;
 }
 
+/* Dauer eines Videos unten links: auf derselben Pille wie Zeit und Häkchen (vorher nur ein Schatten, auf hellen Bildern kaum lesbar). */
 .video-meta {
   position: absolute;
   left: 8px;
@@ -3459,7 +3466,9 @@ body:has(.compose-row.recording) .toast {
   gap: 4px;
   color: #fff;
   font-size: 12px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: var(--on-media);
 }
 
 .video-meta .icon {
@@ -3467,14 +3476,10 @@ body:has(.compose-row.recording) .toast {
   height: 16px;
 }
 
-/* Größe auf einem Foto als Datei: wie die Uhrzeit auf dunkler Unterlage (auf gleicher Höhe) – auch auf hellen Bildern lesbar. */
+/* Größe auf einem Foto als Datei: auf gleicher Höhe wie die Uhrzeit. */
 .video-meta.file-image-size {
   left: 6px;
   bottom: 0;
-  padding: 2px 6px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.35);
-  text-shadow: none;
   font-size: 11px;
 }
 
@@ -3852,13 +3857,16 @@ body:has(.compose-row.recording) .toast {
   cursor: none;
 }
 
+/* Dauer auf einer Album-Kachel: auf der Pille wie Zeit und Häkchen (wie in der App). */
 .tile-dur {
   position: absolute;
   left: 6px;
   bottom: 5px;
   color: #fff;
   font-size: 11.5px;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--on-media);
 }
 
 /* Zitat mit Foto oder Video: kleines Vorschaubild rechts wie in der App */

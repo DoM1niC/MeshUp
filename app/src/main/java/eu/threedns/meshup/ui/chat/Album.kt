@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -76,12 +75,12 @@ fun AlbumContent(items: List<MessageRow>, metaRow: MessageRow, fileMime: (String
                 }
             }
         }
-        Box(
+        MetaOnMedia(
+            metaRow,
             Modifier
                 .align(Alignment.BottomEnd)
-                .background(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)), RoundedCornerShape(8.dp))
-                .padding(horizontal = 6.dp, vertical = 3.dp),
-        ) { MessageMeta(metaRow, onImage = true) }
+                .padding(6.dp),
+        )
     }
 }
 
@@ -110,11 +109,11 @@ private fun AlbumTile(row: MessageRow, modifier: Modifier, more: Int, fileMime: 
                     .size(40.dp),
             )
             if (m.mediaDuration > 0 && more == 0) {
-                Row(
+                // Dauer auf derselben Pille wie Zeit und Häkchen – auf hellen Bildern sonst kaum lesbar.
+                MediaPill(
                     Modifier
                         .align(Alignment.BottomStart)
                         .padding(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Filled.Videocam, null, tint = Color.White, modifier = Modifier.size(14.dp))
                     Text(" " + Format.duration(m.mediaDuration), color = Color.White, fontSize = 12.sp)
