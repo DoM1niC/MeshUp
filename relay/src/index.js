@@ -8,6 +8,7 @@
  *                     [--directory on|off] [--fcm-port 47482] [--fcm-host 127.0.0.1] [--fcm-credentials <json>]
  *                     [--ws-port 47483] [--ws-host 127.0.0.1] [--ws-origins https://meshup.3xd.eu,http://localhost]
  *                     [--wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh] [--fcm-hosts mesh-node1.3xd.eu]
+ *   node src/index.js --gateway [run|pair|status|unpair] …   Bridge-Gateway statt Node (src/gateway/main.js)
  *
  * Gespeichert werden der eigene Schlüssel des Nodes (data/identity.json) und – solange das
  * Verzeichnis an ist – data/directory.json: freiwillig eingetragene Prüfsummen von Telefonnummern
@@ -68,6 +69,17 @@ function loadIdentity(dir) {
     fs.writeFileSync(file, JSON.stringify({ key: keys.privateKey.toString('hex') }), { mode: 0o600 });
     return keys;
   }
+}
+
+// Gateway-Modus (Bridge-Gateway, siehe src/gateway/main.js): eigener Prozess mit denselben Modulen, ohne Node-Server.
+if (process.argv.includes('--gateway')) {
+  require('./gateway/main')
+    .main(process.argv.slice(2))
+    .catch((e) => {
+      console.error(e.message || e);
+      process.exit(1);
+    });
+  return;
 }
 
 (async () => {

@@ -1,0 +1,198 @@
+'use strict';
+
+/**
+ * Simulierte Bridge für die Gateway-Tests: Server des Bridge-Links wie meshup-bridge (docs/bridge-link.md) – Präambel,
+ * Rahmen mit CBOR, hello mit Instanz und resyncNeeded, dauerhafte Nachrichten mit seq bis zum ack (Ausgangswarteschlange,
+ * Wiederholung ab lastSeq), Schnappschuss, net.send mit result, net.ack und Echo. Ein Client zugleich; ein neuer ersetzt
+ * den alten (goodbye replaced).
+ */
+const net = require('node:net');
+const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
+const cbor = require('../src/mesh/cbor');
+
+const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]);
+const SERVER = 'bridge.meshup.invalid';
+
+class FakeBridge extends EventEmitter {
+  constructor({ socketPath, instance = crypto.randomBytes(16).toString('hex'), owner = '@a_00000000:bridge.meshup.invalid' }) {
+    super();
+    this.socketPath = socketPath;
+    this.instance = instance;
+    this.owner = owner;
+    this.seq = 0;
+    this.outbox = []; // {seq, msg}
+    this.client = null;
+    this.chats = new Map();
+    this.ghosts = new Map();
+    this.states = new Map();
+    this.sent = []; // net.send-Anfragen
+    this.requests = []; // alle Anfragen
+    this.acks = [];
+    this.hellos = [];
+    this.failSend = null; // {code, message, retryable} → net.ack ok:false
+    this.autoAck = true;
+  }
+
+  listen() {
+    this.server = net.createServer((s) => this.accept(s));
+    return new Promise((r) => this.server.listen(this.socketPath, r));
+  }
+
+  close() {
+    this.client?.destroy();
+    this.server?.close();
+  }
+
+  accept(socket) {
+    let buf = Buffer.alloc(0);
+    let greeted = false;
+    socket.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      if (!greeted) {
+        if (buf.length < 5) return;
+        if (!buf.subarray(0, 5).equals(MAGIC)) return socket.destroy();
+        buf = buf.subarray(5);
+        greeted = true;
+        socket.write(MAGIC);
+      }
+      while (buf.length >= 4) {
+        const len = buf.readUInt32BE(0);
+        if (buf.length < 4 + len) break;
+        const msg = cbor.decode(buf.subarray(4, 4 + len));
+        buf = buf.subarray(4 + len);
+        this.handle(socket, msg);
+      }
+    });
+    socket.on('error', () => {});
+    socket.on('close', () => {
+      if (this.client === socket) this.client = null;
+    });
+  }
+
+  write(socket, msg) {
+    const body = cbor.encode(msg);
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(body.length);
+    socket.write(Buffer.concat([head, body]));
+  }
+
+  handle(socket, msg) {
+    const b = msg.b || {};
+    switch (msg.t) {
+      case 'hello': {
+        this.hellos.push(b);
+        if (this.client && this.client !== socket) {
+          this.write(this.client, { t: 'goodbye', b: { reason: 'replaced' } });
+          this.client.destroy();
+        }
+        this.client = socket;
+        const lastSeq = b.instance === this.instance ? b.lastSeq || 0 : 0;
+        // hello.lastSeq bestätigt implizit.
+        if (b.instance === this.instance) this.outbox = this.outbox.filter((e) => e.seq > lastSeq);
+        const oldest = this.outbox[0]?.seq || 0;
+        const resyncNeeded = b.instance !== this.instance || (oldest && lastSeq + 1 < oldest);
+        this.write(socket, {
+          t: 'hello',
+          b: {
+            proto: 1,
+            minor: 0,
+            features: ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style'],
+            maxFrame: 4194304,
+            ...(resyncNeeded ? { resyncNeeded: true } : {}),
+            bridge: {
+              version: 'v0.1.0-test',
+              sourceUrl: 'https://example.invalid/meshup-bridge',
+              upstream: { 'go.mau.fi/mautrix-whatsapp': 'v0.2609.0' },
+              networks: [{ id: 'whatsapp', displayName: 'WhatsApp', loginFlows: [{ id: 'phone', name: 'Pairing code' }] }],
+              instance: this.instance,
+              ...(oldest ? { oldestSeq: oldest, latestSeq: this.seq } : {}),
+              owner: this.owner,
+            },
+          },
+        });
+        for (const e of this.outbox) this.write(socket, e.msg);
+        this.emit('hello', b);
+        return;
+      }
+      case 'ack':
+        this.acks.push(b.upTo);
+        this.outbox = this.outbox.filter((e) => e.seq > b.upTo);
+        this.emit('ack', b.upTo);
+        return;
+      case 'pong':
+        return;
+      default:
+        break;
+    }
+    if (msg.id == null) {
+      this.emit('notify', msg);
+      return;
+    }
+    this.requests.push(msg);
+    this.emit('request', msg);
+    const result = (data, error) => this.write(socket, { t: 'result', re: msg.id, b: error ? { ok: false, error } : { ok: true, ...(data !== undefined ? { data } : {}) } });
+    switch (msg.t) {
+      case 'snapshot':
+        for (const s of this.states.values()) this.write(socket, { t: 'net.state', b: s });
+        for (const c of this.chats.values()) this.write(socket, { t: 'net.chat', b: c });
+        for (const g of this.ghosts.values()) this.write(socket, { t: 'net.ghost', b: g });
+        result({ logins: this.states.size, chats: this.chats.size, ghosts: this.ghosts.size });
+        return;
+      case 'net.send': {
+        const dup = this.sent.find((s) => s.txn === b.txn);
+        const eventId = `$${crypto.createHash('sha256').update(b.txn).digest('base64url')}:${SERVER}`;
+        if (dup) return result({ eventId, duplicate: true });
+        this.sent.push(b);
+        this.emit('send', b);
+        result({ eventId });
+        if (!this.autoAck) return;
+        if (this.failSend) {
+          this.emitDurable('net.ack', { txn: b.txn, chatId: b.chatId, ok: false, error: this.failSend });
+          return;
+        }
+        this.emitDurable('net.ack', { txn: b.txn, chatId: b.chatId, eventId, ok: true });
+        this.emitDurable('net.event', { network: 'whatsapp', chatId: b.chatId, eventId, sender: this.owner, at: Date.now(), fromMe: true, txn: b.txn, inner: b.inner });
+        return;
+      }
+      case 'net.cmd':
+        return result({ echo: b.cmd });
+      default:
+        return result();
+    }
+  }
+
+  /** Dauerhafte Nachricht mit seq (bis zum ack aufbewahrt). */
+  emitDurable(t, b) {
+    if (t === 'net.chat') this.chats.set(b.chatId, b);
+    if (t === 'net.ghost') this.ghosts.set(b.ghostId, b);
+    if (t === 'net.state') this.states.set(b.login, b);
+    const seq = ++this.seq;
+    const msg = { t, seq, b };
+    this.outbox.push({ seq, msg });
+    if (this.client) this.write(this.client, msg);
+    return seq;
+  }
+
+  /** Flüchtig (net.login, net.typing). */
+  emitVolatile(t, b) {
+    if (this.client) this.write(this.client, { t, b });
+  }
+
+  /** Eine eingehende Textnachricht von einem Ghost. */
+  incoming(chatId, sender, text, extra = {}) {
+    const eventId = `$${crypto.randomBytes(12).toString('base64url')}:${SERVER}`;
+    this.emitDurable('net.event', { network: 'whatsapp', login: '4935017672414', chatId, eventId, sender, at: Date.now(), inner: { type: 'msg', text }, ...extra });
+    return eventId;
+  }
+
+  /** Ein Chat mit einem Ghost (DM) samt Ghost und Login. */
+  setupDm({ chatId = `!dm${crypto.randomBytes(4).toString('hex')}:${SERVER}`, ghostId = `@whatsapp_lid-227100908883975:${SERVER}`, name = 'Dominic' } = {}) {
+    if (!this.states.size) this.emitDurable('net.state', { login: '4935017672414', network: 'whatsapp', state: 'CONNECTED', remoteName: '+4935017672414', at: Date.now() });
+    this.emitDurable('net.ghost', { ghostId, network: 'whatsapp', name, identifiers: ['tel:+491701234567'] });
+    this.emitDurable('net.chat', { chatId, network: 'whatsapp', kind: 'dm', login: '4935017672414', remoteId: '227100908883975@lid', name, dmWith: ghostId, members: [{ id: this.owner, membership: 'join' }, { id: ghostId, membership: 'join', name }] });
+    return { chatId, ghostId };
+  }
+}
+
+module.exports = { FakeBridge, SERVER };

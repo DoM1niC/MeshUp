@@ -1,0 +1,209 @@
+'use strict';
+
+/**
+ * Gateway-Modus des Mesh-Node-Codes (Plan §5.1): `node src/index.js --gateway [Befehl] [Schalter]`, im Betrieb über das
+ * Skript meshup-gateway (deploy/gateway/install.sh).
+ *
+ *   run (Standard)   Dienst: Mesh-Node-Client mit Schlüssel B, Bridge-Link, Warteschlangen, Weckrufe
+ *   pair [--replace] [--ttl <min>]   Kopplungslink/QR ausgeben (über den laufenden Dienst, sonst direkt im Datenordner)
+ *   status           Zustand als JSON
+ *   unpair           Kopplung aufheben
+ *
+ * Schalter (oder Umgebung MESHUP_GATEWAY_<NAME>):
+ *   --data <dir>            Zustandsverzeichnis (Standard ./data-gateway; systemd: /var/lib/meshup-gateway)
+ *   --node <host:port,…>    Mesh-Node(s) (Standard mesh-node1.3xd.eu:47480)
+ *   --listen <host:port>    zusätzlich LAN-Verbindungen annehmen (Standard aus)
+ *   --advertise <a,…>       Adressen im Kopplungslink (Standard: die Nodes und --listen)
+ *   --bridge-socket <pfad>  Bridge-Link der Bridge (Standard /run/meshup-bridge/link.sock; „off“ = ohne)
+ *   --bridge-token <t>      link.token der Bridge, falls gesetzt (besser: MESHUP_GATEWAY_BRIDGE_TOKEN)
+ *   --name <Name>           Name des Kontakts in der App (Standard MeshUp-Bridge)
+ *   --compat on|off         Kompatibilitätsmodus (Standard off; Übergang bis zur App mit Bridge-Unterstützung)
+ *   --wake-hosts <h,…>      Weckrufe nur an diese Rechner (Standard: alle mit https)
+ *   --wake-insecure         Weckrufe auch an http:// (nur Tests, lokaler ntfy)
+ *   --control <pfad>        Steuer-Socket für pair/status (Standard <data>/control.sock; systemd: /run/meshup-gateway/control.sock)
+ */
+const fs = require('node:fs');
+const net = require('node:net');
+const path = require('node:path');
+const { Gateway } = require('./gateway');
+const { Pairing, links, terminalQr } = require('./pairing');
+const { loadIdentity } = require('./store');
+
+function parse(argv) {
+  const args = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--gateway') continue;
+    if (a.startsWith('--')) {
+      const name = a.slice(2);
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--')) args[name] = true;
+      else {
+        args[name] = next;
+        i++;
+      }
+    } else args._.push(a);
+  }
+  return args;
+}
+
+function opt(args, name, fallback) {
+  if (args[name] !== undefined) return args[name];
+  const env = process.env[`MESHUP_GATEWAY_${name.toUpperCase().replace(/-/g, '_')}`];
+  return env ?? fallback;
+}
+
+const list = (v) => (v == null || v === true ? [] : String(v).split(',').map((s) => s.trim()).filter(Boolean));
+const on = (v) => ['on', 'an', 'yes', 'true', '1'].includes(String(v).toLowerCase());
+
+function options(args) {
+  const dataDir = path.resolve(opt(args, 'data', path.join(__dirname, '..', '..', 'data-gateway')));
+  const nodes = list(opt(args, 'node', 'mesh-node1.3xd.eu:47480'));
+  const listen = opt(args, 'listen', null);
+  const bridgeSocket = opt(args, 'bridge-socket', '/run/meshup-bridge/link.sock');
+  return {
+    dataDir,
+    nodes,
+    listen: listen === true ? null : listen,
+    advertise: list(opt(args, 'advertise', null)).length ? list(opt(args, 'advertise', null)) : [...nodes, ...(listen && listen !== true ? [listen] : [])],
+    bridgeSocket: bridgeSocket === 'off' ? null : bridgeSocket,
+    bridgeToken: opt(args, 'bridge-token', ''),
+    name: opt(args, 'name', 'MeshUp-Bridge'),
+    compat: on(opt(args, 'compat', 'off')),
+    wakeHosts: list(opt(args, 'wake-hosts', null)),
+    wakeInsecure: !!opt(args, 'wake-insecure', false) && opt(args, 'wake-insecure', false) !== 'off',
+    control: path.resolve(opt(args, 'control', path.join(dataDir, 'control.sock'))),
+  };
+}
+
+/** Steuer-Socket: eine JSON-Zeile hin, eine zurück. Nur für den eigenen Benutzer (0600) bzw. root. */
+function serveControl(gw, file) {
+  try {
+    fs.unlinkSync(file);
+  } catch {
+    // war nicht da
+  }
+  const server = net.createServer((socket) => {
+    let buf = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (d) => {
+      buf += d;
+      const nl = buf.indexOf('\n');
+      if (nl < 0) {
+        if (buf.length > 4096) socket.destroy();
+        return;
+      }
+      let req;
+      try {
+        req = JSON.parse(buf.slice(0, nl));
+      } catch {
+        socket.end('{"ok":false,"error":"kein JSON"}\n');
+        return;
+      }
+      let res;
+      try {
+        if (req.cmd === 'pair') res = { ok: true, ...gw.startPairing({ ttlMs: req.ttlMs, replace: !!req.replace }) };
+        else if (req.cmd === 'status') res = { ok: true, status: gw.status() };
+        else if (req.cmd === 'unpair') {
+          for (const d of gw.owner.devices()) gw.queue.clear(d);
+          gw.owner.unbind();
+          gw.compat.reset();
+          gw.peers.updateWatch();
+          res = { ok: true };
+        } else res = { ok: false, error: `unbekannter Befehl ${req.cmd}` };
+      } catch (err) {
+        res = { ok: false, error: err.message };
+      }
+      socket.end(`${JSON.stringify(res)}\n`);
+    });
+    socket.on('error', () => {});
+  });
+  server.listen(file, () => {
+    try {
+      fs.chmodSync(file, 0o600);
+    } catch {
+      // egal
+    }
+  });
+  return server;
+}
+
+function askControl(file, req) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(file);
+    let buf = '';
+    socket.setEncoding('utf8');
+    socket.once('connect', () => socket.write(`${JSON.stringify(req)}\n`));
+    socket.on('data', (d) => {
+      buf += d;
+    });
+    socket.on('end', () => {
+      try {
+        resolve(JSON.parse(buf));
+      } catch (err) {
+        reject(err);
+      }
+    });
+    socket.on('error', reject);
+  });
+}
+
+function printPairing(r) {
+  const until = new Date(r.expiresAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  const qr = terminalQr(r.bridge);
+  const out = [
+    `Kopplung bis ${until} Uhr, für genau ein Konto. Bridge-Schlüssel ${r.key.slice(0, 16)}…`,
+    '',
+    'App mit Bridge-Unterstützung: Einstellungen → Verbundene Netze → Bridge koppeln, diesen Link bzw. QR-Code:',
+    r.bridge,
+    ...(qr ? ['', qr] : ['(QR-Code im Terminal: Paket qrencode installieren)']),
+    'Ältere App (Übergang): den Kontakt hinzufügen und ihm danach diese Nachricht schicken:',
+    `  Kontakt: ${r.contact}`,
+    `  Nachricht: ${r.code}`,
+  ];
+  console.log(out.join('\n'));
+}
+
+async function main(argv = process.argv.slice(2)) {
+  const args = parse(argv);
+  const cmd = args._[0] || 'run';
+  const o = options(args);
+  if (cmd === 'pair' || cmd === 'status' || cmd === 'unpair') {
+    const req = { cmd, replace: !!args.replace, ttlMs: args.ttl ? Number(args.ttl) * 60000 : undefined };
+    let res;
+    try {
+      res = await askControl(o.control, req);
+    } catch {
+      res = null;
+    }
+    if (!res && cmd === 'pair') {
+      // Kein Dienst erreichbar: direkt im Datenordner (der Dienst liest pairing.json bei der nächsten Kopplung neu).
+      const identity = loadIdentity(o.dataDir);
+      const owners = path.join(o.dataDir, 'owners.json');
+      const bound = fs.existsSync(owners) && JSON.parse(fs.readFileSync(owners, 'utf8')).account;
+      if (bound && !args.replace) throw new Error(`Schon gekoppelt mit ${bound.slice(0, 12)} – neu koppeln nur mit --replace`);
+      const pairing = new Pairing(path.join(o.dataDir, 'pairing.json'));
+      const { secret, expiresAt } = pairing.start({ ttlMs: req.ttlMs, replace: !!args.replace });
+      res = { ok: true, ...links({ bridgeKey: identity.publicKey, secret, addresses: o.advertise, name: o.name }), expiresAt, key: identity.publicKey.toString('hex') };
+    }
+    if (!res) throw new Error(`Gateway nicht erreichbar (${o.control})`);
+    if (!res.ok) throw new Error(res.error);
+    if (cmd === 'pair') printPairing(res);
+    else if (cmd === 'status') console.log(JSON.stringify(res.status, null, 2));
+    else console.log('Kopplung aufgehoben.');
+    return;
+  }
+  if (cmd !== 'run') throw new Error(`Unbekannter Befehl ${cmd} (run, pair, status, unpair)`);
+  const gw = new Gateway(o);
+  await gw.start();
+  const control = serveControl(gw, o.control);
+  const stop = async () => {
+    control.close();
+    await gw.stop();
+    process.exit(0);
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}
+
+module.exports = { main, parse, options };
