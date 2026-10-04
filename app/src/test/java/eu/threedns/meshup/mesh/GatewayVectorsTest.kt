@@ -18,6 +18,7 @@ import eu.threedns.meshup.mesh.protocol.Envelope
 import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.Hello
+import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LinkProfile
 import eu.threedns.meshup.mesh.protocol.LocationInfo
 import eu.threedns.meshup.mesh.protocol.NetError
@@ -204,6 +205,18 @@ class GatewayVectorsTest {
             ),
         )
         add(payload("msg-group", Payload.Message("m-g", t0, groupId = "6f1c3c1e-0000-4000-8000-000000000001", text = "In der Gruppe")))
+        // Bridge-Link 1.7 (preview.v1): Text mit Linkvorschau des Absenders – das Gateway reicht sie als NetContent.preview weiter.
+        add(
+            payload(
+                "msg-link",
+                Payload.Message(
+                    "m-link",
+                    t0 + 11,
+                    text = "Schau: 3dns.eu",
+                    link = LinkPreviewInfo("https://3dns.eu", "3DNS", "Dienste aus Pirna", byteArrayOf(-1, -40, -1, -32, 0, 16, 74, 70)),
+                ),
+            ),
+        )
         add(payload("read", Payload.ReadReceipt(listOf("m-1", "m-2"), t0 + 9)))
         add(payload("profile", Payload.Profile(name = "Anna", version = 3, intro = true, pushEndpoint = "https://push.example.org/upAbC?up=1")))
         add(payload("profile-bridge", Payload.Profile(name = "WhatsApp-Bridge", about = "Gateway", version = 1)))

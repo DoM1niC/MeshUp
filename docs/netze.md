@@ -116,6 +116,12 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   nur, wenn der Kontakt „zuletzt online/online“ freigibt und man es selbst auch tut. Schalter unter Verbundene Netze:
   „Online-Status austauschen“ (Standard an, je Gerät); wer in MeshUp „zuletzt online“ niemandem und „online“ nur
   denselben zeigt, tauscht ihn auch mit WhatsApp nicht aus.
+- **Linkvorschau** (Bridge-Link 1.7, `preview.v1`): Wie bei WhatsApp erzeugt der Absender die Vorschau. Eigene
+  Nachrichten nehmen die Vorschau aus dem Eingabefeld mit; ist sie noch nicht fertig (schnell gesendet, vom Computer,
+  aus der Benachrichtigung), lädt die App sie vor dem Senden – die Nachricht steht so lange mit Uhr da, höchstens
+  10 s, dann geht sie notfalls ohne (nachreichen wie in MeshUp-Chats kann WhatsApp nicht). Die Bridge gibt sie als
+  `com.beeper.linkpreviews` an mautrix-whatsapp, das Titel, Beschreibung und Vorschaubild in die WhatsApp-Nachricht legt.
+  Vorschauen aus WhatsApp kommen mit Bild (große Vorschaubilder verkleinert die App), aus dem Verlauf ohne Bild.
 
 ## Medien
 

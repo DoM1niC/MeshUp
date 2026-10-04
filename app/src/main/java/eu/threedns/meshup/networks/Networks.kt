@@ -36,11 +36,17 @@ import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.NetSignalHandler
 import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.NetError
 import eu.threedns.meshup.mesh.protocol.NetPresence
 import eu.threedns.meshup.mesh.protocol.NetSignal
 import eu.threedns.meshup.mesh.protocol.NetWatch
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.net.LinkPreview
+import eu.threedns.meshup.net.LinkPreviewFetcher
+import eu.threedns.meshup.net.LinkPreviewImages
+import eu.threedns.meshup.net.LinkPreviewParser
+import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.CompletableDeferred
@@ -695,6 +701,13 @@ class Networks(
             else -> null
         }
         if (text.isNullOrBlank() && location == null && mediaPath == null && fileId == null) return
+        // Linkvorschau aus dem Netz (Bridge-Link 1.7, preview.v1): nur an reinem Text, wie in MeshUp-Chats. Das Vorschaubild
+        // von WhatsApp kann größer sein als die eigenen – dann hier verkleinern.
+        val link = m.link?.takeIf {
+            plain && location == null && pollOptions == null && card == null && !text.isNullOrBlank() && it.url.length <= MAX_LINK_URL &&
+                LinkPreviewParser.httpUrl(it.url) != null && (!it.title.isNullOrBlank() || !it.description.isNullOrBlank() || it.image != null)
+        }
+        val linkImagePath = link?.image?.let { if (it.size <= MAX_LINK_IMAGE) it else LinkPreviewImages.fitOrNull(it) }?.let { media.saveLinkImage(ev.eventId, it) }
         // Antwort auf einen Status (P6): auf einen eigenen (vom Kontakt) bzw. auf den eines Kontakts (eigene Antwort, etwa
         // von einem anderen eigenen Gerät) – dann zeigt die Blase das Status-Zitat statt eines Zitats.
         val story = m.replyTo?.let { stories.byNetEvent(it) }
@@ -748,6 +761,10 @@ class Networks(
             locationUpdatedAt = if (location != null) timestamp else 0,
             expiresAt = if (m.expiresInMs > 0) timestamp + m.expiresInMs.coerceAtMost(MAX_TIMER_MS) else 0,
             netTxn = ev.txn,
+            linkUrl = link?.url,
+            linkTitle = link?.title?.trim()?.take(LinkPreview.MAX_TITLE_LENGTH)?.ifEmpty { null },
+            linkDescription = link?.description?.trim()?.take(LinkPreview.MAX_DESCRIPTION_LENGTH)?.ifEmpty { null },
+            linkImagePath = linkImagePath,
         )
         var inserted = false
         db.withWriteTransaction {
@@ -761,6 +778,7 @@ class Networks(
         }
         if (!inserted) {
             media.delete(mediaPath)
+            media.delete(linkImagePath)
             return
         }
         // Ohne brauchbare Wellenform: aus der Tondatei nachrechnen; lange Sprachnachricht schon da → gleich abspielbar.
@@ -1007,8 +1025,22 @@ class Networks(
     /**
      * Text in einen Netz-Chat; liefert die ID der Nachricht (= Kennung der Sendung, bis die Bridge sie bestätigt). [story]:
      * Antwort auf diesen Status (P6) – die Blase zeigt das Status-Zitat, die Bridge bekommt replyTo = Status.
+     *
+     * Linkvorschau (Bridge-Link 1.7, preview.v1): Bei WhatsApp erzeugt der Absender sie und schickt sie mit; nachreichen
+     * wie in MeshUp-Chats geht im Netz nicht. [link] = die fertige Vorschau aus dem Eingabefeld. Fehlt sie und ist
+     * [latePreview] gesetzt (schnell gesendet, vom Computer, aus der Benachrichtigung), lädt die App sie hier – die
+     * Nachricht steht so lange mit Uhr da, höchstens [NET_PREVIEW_WAIT_MS] – und sendet dann, notfalls ohne.
      */
-    suspend fun sendText(conv: ConversationEntity, text: String, replyTo: String?, id: String? = null, keepDraft: Boolean = false, story: StoryEntity? = null): String? {
+    suspend fun sendText(
+        conv: ConversationEntity,
+        text: String,
+        replyTo: String?,
+        id: String? = null,
+        keepDraft: Boolean = false,
+        story: StoryEntity? = null,
+        link: LinkPreviewInfo? = null,
+        latePreview: Boolean = false,
+    ): String? {
         val bridge = conv.bridgeKey ?: return null
         val chat = conv.remoteChatId ?: return null
         val caps = NetCaps.parse(conv.capabilities)
@@ -1017,6 +1049,9 @@ class Networks(
         val txn = id ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val reply = replyTo?.takeIf { caps.reply && story == null }
+        // Nur für den ersten Link im Text und nur, wenn die Bridge Vorschauen weiterreicht.
+        val url = if (story == null && canSendPreviews(bridge)) firstUrl(body) else null
+        val ready = link?.takeIf { url != null && it.url == url }
         val m = MessageEntity(
             id = txn,
             conversationId = conv.id,
@@ -1030,16 +1065,39 @@ class Networks(
             sentAt = now,
             status = MessageStatus.PENDING,
             netTxn = txn,
+            linkUrl = ready?.url,
+            linkTitle = ready?.title,
+            linkDescription = ready?.description,
+            linkImagePath = ready?.image?.let { media.saveLinkImage(txn, it) },
         )
         db.withWriteTransaction {
             messages.insertIgnore(m)
             conversations.setLast(conv.id, txn, now)
             if (!keepDraft) conversations.setDraft(conv.id, null)
         }
-        val payload = Payload.Message(id = txn, sentAt = now, text = body, replyTo = story?.netEventId ?: reply)
-        if (!sendNet(bridge, chat, txn, payload)) messages.setStatus(txn, MessageStatus.FAILED)
+        val payload = Payload.Message(id = txn, sentAt = now, text = body, replyTo = story?.netEventId ?: reply, link = ready)
+        val wait = url.takeIf { ready == null && latePreview && settings.settings.value.linkPreviews }
+        if (wait == null) {
+            if (!sendNet(bridge, chat, txn, payload)) messages.setStatus(txn, MessageStatus.FAILED)
+            return txn
+        }
+        // Im App-Bereich: Wer gleich den Chat verlässt, bricht das Senden nicht ab.
+        scope.launch {
+            val late = withTimeoutOrNull(NET_PREVIEW_WAIT_MS) { previewFetcher.fetch(wait) }
+                ?.let { LinkPreviewInfo(it.url, it.title, it.description, it.image) }
+            // Inzwischen gelöscht (oder verworfen): nicht mehr senden.
+            val still = messages.get(txn)?.takeIf { !it.deleted } ?: return@launch
+            if (late != null && still.linkUrl == null) repo.applyLinkPreview(txn, late)
+            if (!sendNet(bridge, chat, txn, payload.copy(link = late))) messages.setStatus(txn, MessageStatus.FAILED)
+        }
         return txn
     }
+
+    /** Lädt Vorschauen für Nachrichten, die ohne fertige Vorschau in einen Netz-Chat gehen ([sendText]). */
+    private val previewFetcher by lazy { LinkPreviewFetcher() }
+
+    /** Reicht die Bridge Linkvorschauen ins Netz weiter (Bridge-Link 1.7, preview.v1)? */
+    private suspend fun canSendPreviews(bridgeKey: String): Boolean = net.bridge(bridgeKey)?.let { PREVIEW in featuresOf(it) } == true
 
     /** Fehlgeschlagene Textnachricht erneut an die Bridge (dieselbe Kennung – die Bridge erkennt Wiederholungen). */
     suspend fun resend(m: MessageEntity): Boolean {
@@ -1050,7 +1108,9 @@ class Networks(
         val txn = m.netTxn ?: m.id
         db.withWriteTransaction { messages.setStatus(m.id, MessageStatus.PENDING) }
         val replyTo = m.replyToId ?: m.storyId?.let { stories.get(it)?.netEventId }
-        val ok = sendNet(bridge, chat, txn, Payload.Message(id = txn, sentAt = m.sentAt, text = m.text, replyTo = replyTo))
+        // Die Vorschau geht beim neuen Versuch wieder mit.
+        val link = m.linkUrl?.takeIf { canSendPreviews(bridge) }?.let { LinkPreviewInfo(it, m.linkTitle, m.linkDescription, media.read(m.linkImagePath)) }
+        val ok = sendNet(bridge, chat, txn, Payload.Message(id = txn, sentAt = m.sentAt, text = m.text, replyTo = replyTo, link = link))
         if (!ok) messages.setStatus(m.id, MessageStatus.FAILED)
         return ok
     }
@@ -1808,6 +1868,16 @@ class Networks(
 
         /** Feature des Bridge-Links für die Favoriten des Netzes (1.6): NetUserLocal.favorite, NetCommand „favorite“. */
         const val FAVORITES = "favorites.v1"
+
+        /** Feature des Bridge-Links für Linkvorschauen in beide Richtungen (1.7): Payload.Message.link ⇄ NetContent.preview. */
+        const val PREVIEW = "preview.v1"
+
+        /** So lange wartet eine Textnachricht ohne fertige Vorschau höchstens auf sie, bevor sie ins Netz geht. */
+        private const val NET_PREVIEW_WAIT_MS = 10_000L
+
+        /** Grenzen empfangener Linkvorschauen (wie in MeshUp-Chats). */
+        private const val MAX_LINK_URL = 2048
+        private const val MAX_LINK_IMAGE = 64 * 1024
 
         /** „Schaut hin“ so oft wiederholen (das Gateway lässt es nach 75 s ohne Wiederholung fallen). */
         private const val WATCH_REPEAT_MS = 30_000L

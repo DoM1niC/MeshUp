@@ -340,6 +340,7 @@ class ChatRepository(
     /**
      * Textnachricht senden. Ohne fertige Vorschau [link] reicht [latePreview] sie für den ersten Link
      * hinterher nach ([addLinkPreview]) – auch beim Senden vom Computer oder aus der Benachrichtigung.
+     * In Netz-Chats geht nachreichen nicht: Dort wartet die Nachricht kurz auf die Vorschau (Networks.sendText).
      * [keepDraft] = Entwurf im Chat stehen lassen (geplante Nachrichten).
      */
     suspend fun sendText(
@@ -353,8 +354,10 @@ class ChatRepository(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return null
         val preview = link?.takeIf { trimmed.contains(it.url.removePrefix("https://").removePrefix("http://").take(40)) }
-        val id = sendMessage(conversationId, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, replyTo, Extras(link = preview, keepDraft = keepDraft))
-        if (id != null && preview == null && latePreview) firstUrl(trimmed)?.let { url -> onSentWithoutPreview?.invoke(id, url) }
+        val id = sendMessage(conversationId, MessageKind.TEXT, trimmed.take(MAX_TEXT), null, replyTo, Extras(link = preview, keepDraft = keepDraft, latePreview = latePreview))
+        if (id != null && preview == null && latePreview && conversations.get(conversationId)?.type != ConversationType.NETWORK) {
+            firstUrl(trimmed)?.let { url -> onSentWithoutPreview?.invoke(id, url) }
+        }
         return id
     }
 
@@ -1323,6 +1326,8 @@ class ChatRepository(
         val viewOnce: Boolean = false,
         /** Entwurf im Chat nicht löschen – die Nachricht kam nicht aus dem Eingabefeld (geplant). */
         val keepDraft: Boolean = false,
+        /** Textnachricht ohne fertige Vorschau: im Netz-Chat vor dem Senden laden (Networks.sendText). */
+        val latePreview: Boolean = false,
         /** Sprachnachricht ist die Aufnahme eines Funkspruchs. */
         val radio: Boolean = false,
         /** Vorab vergebene Nachrichten-ID (Funkspruch); null = neue. */
@@ -1348,7 +1353,9 @@ class ChatRepository(
         // vorbereitet, dann als NetSend (deliver). Live-Standort, Umfragen mit Laufzeit und „einmal ansehen“ nimmt das Netz
         // nicht an; Kontakte und Termine nur, wenn die Bridge sie kann (rich.v1).
         if (conv.type == ConversationType.NETWORK) {
-            if (kind == MessageKind.TEXT && attachment == null) return networks?.sendText(conv, text.orEmpty(), replyTo, extras.id, keepDraft = extras.keepDraft)
+            if (kind == MessageKind.TEXT && attachment == null) {
+                return networks?.sendText(conv, text.orEmpty(), replyTo, extras.id, keepDraft = extras.keepDraft, link = extras.link, latePreview = extras.latePreview)
+            }
             val supported = (kind == MessageKind.IMAGE || kind == MessageKind.VOICE) && attachment != null ||
                 kind == MessageKind.LOCATION && (extras.location?.liveUntil ?: 0L) == 0L ||
                 kind == MessageKind.POLL && extras.poll != null && extras.poll.endsAt == null ||
