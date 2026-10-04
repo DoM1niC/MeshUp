@@ -1,0 +1,116 @@
+name: Desktop Nightly
+
+# MeshUp am Computer (desktop/, Electron): AppImage für Linux und NSIS-Installer für Windows, dazu die Update-
+# Metadaten für electron-updater (latest-linux.yml, latest.yml, *.blockmap) am Release „nightly“. Läuft nur, wenn
+# sich desktop/ ändert, oder von Hand (Actions → Desktop Nightly → „Run workflow“). Die Android-App hat einen eigenen
+# Workflow (android.yml); beide teilen sich das Release über .gitea/scripts/nightly-release.sh. Keine weiteren
+# Secrets nötig. macOS fehlt: dmg bauen und signieren geht nur auf einem Mac. Die Dateinamen tragen keine Version,
+# damit Download-Links stabil bleiben.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'desktop/**'
+      - '.gitea/workflows/desktop.yml'
+      - '.gitea/scripts/nightly-release.sh'
+  workflow_dispatch:
+
+# Optional (sonst wird github.token genutzt):
+#   GITEA_TOKEN               # PAT mit `write:repository`-Scope
+
+jobs:
+  nightly-desktop:
+    runs-on: ubuntu-latest
+    # Ein neuerer Lauf bricht einen älteren ab, sonst mischten sich Dateien zweier Versionen.
+    concurrency:
+      group: nightly-desktop
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # volle Historie: Build-Nummer = Zahl der Commits
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24' # LTS, im Runner-Image schon vorhanden (engines: >=22.12)
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Cache Electron + electron-builder
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: electron-${{ runner.os }}-${{ hashFiles('desktop/package-lock.json') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      - name: Abhängigkeiten + Tests
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Wine für den Windows-Installer
+        # electron-builder erzeugt den NSIS-Deinstaller, indem es den Installer einmal unter Wine
+        # startet; der Installer ist 32-bit, daher wine32 aus der i386-Architektur. Icon und
+        # Versionsinfo setzt electron-builder ohne Wine. Das portable Wine von electron-builder
+        # (toolsets.wine 1.0.1, Beta) scheitert im Runner-Image an ntdll.dll.
+        run: |
+          set -euo pipefail
+          SUDO=$(command -v sudo || true)
+          $SUDO dpkg --add-architecture i386
+          $SUDO apt-get update -qq
+          $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            wine wine64 wine32:i386 >/dev/null
+          wine --version
+
+      - name: Version bestimmen
+        id: ver
+        # semver für electron-updater: Major.Minor aus package.json, Patch = Zahl der Commits auf
+        # main – steigt mit jedem Push. Ohne Vorabkennung (-nightly …), sonst suchte electron-updater
+        # einen anderen Kanal (nightly.yml statt latest.yml).
+        run: |
+          set -euo pipefail
+          BASE=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          VERSION="$BASE.$(git rev-list --count HEAD)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Desktop-Version: $VERSION"
+
+      - name: AppImage + Windows-Installer bauen
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          npx electron-builder --linux AppImage --win nsis --x64 --publish never \
+            -c.extraMetadata.version="$VERSION" \
+            '-c.appImage.artifactName=meshup-desktop-nightly-x86_64.${ext}' \
+            '-c.nsis.artifactName=meshup-desktop-nightly-setup.${ext}'
+          ls -la dist
+          cat dist/latest-linux.yml dist/latest.yml
+
+      - name: An das Nightly-Release hängen
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          DL: ${{ github.server_url }}/${{ github.repository }}/releases/download/nightly
+          SHA: ${{ github.sha }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          printf '**MeshUp am Computer** v%s (Electron) aus Commit `%s` – aktualisiert sich danach selbst:\n\n- Linux: [meshup-desktop-nightly-x86_64.AppImage](%s/meshup-desktop-nightly-x86_64.AppImage) – ausführbar machen und starten\n- Windows: [meshup-desktop-nightly-setup.exe](%s/meshup-desktop-nightly-setup.exe) – nicht signiert, SmartScreen fragt einmal nach\n' \
+            "$VERSION" "$SHORT_SHA" "$DL" "$DL" > release-desktop.md
+          # Pakete zuerst, die latest*.yml zuletzt: Ein Client sieht die neue Version erst, wenn die Datei dazu schon liegt.
+          bash ../.gitea/scripts/nightly-release.sh desktop release-desktop.md \
+            dist/meshup-desktop-nightly-x86_64.AppImage \
+            dist/meshup-desktop-nightly-setup.exe \
+            dist/meshup-desktop-nightly-setup.exe.blockmap \
+            dist/latest-linux.yml \
+            dist/latest.yml
