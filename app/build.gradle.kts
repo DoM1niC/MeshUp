@@ -103,6 +103,18 @@ val baseApplicationId = "eu.threedns.meshup"
 android {
     namespace = "eu.threedns.meshup"
     compileSdk = 37
+    // Die Test-Instanzen peer/peer2 bekommen dieselben Debug-Werkzeuge wie debug (Demodaten, FCM-Nachstellung,
+    // Gruppen-Abläufe per adb) – initWith übernimmt nur die Einstellungen, nicht den Quellordner src/debug.
+    sourceSets {
+        listOf("peer", "peer2").forEach { t ->
+            maybeCreate(t).apply {
+                java.directories += "src/debug/java"
+                kotlin.directories += "src/debug/java"
+                res.directories += "src/debug/res"
+                manifest.srcFile("src/debug/AndroidManifest.xml")
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = baseApplicationId
