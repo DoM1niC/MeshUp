@@ -7,7 +7,7 @@ Bridge zeigt die App davon nichts: keine Plakette, kein Filter, kein Benachricht
 
 **Inhalt:** [Ehrliche Kennzeichnung](#ehrliche-kennzeichnung) · [Koppeln](#koppeln) ·
 [Logins](#logins) · [Netz-Chats](#netz-chats) · [Medien](#medien) · [Verlauf](#verlauf) ·
-[Neuer Chat, Kontakte, Info](#neuer-chat-kontakte-info) · [Datenmodell](#datenmodell) ·
+[Neuer Chat, Kontakte, Info](#neuer-chat-kontakte-info) · [Status](#status) · [Datenmodell](#datenmodell) ·
 [Weiche für x:-IDs](#weiche-für-x-ids) · [Computer](#computer) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Ehrliche Kennzeichnung
@@ -64,7 +64,8 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
 ## Netz-Chats
 
 - **Chatliste:** gemischt mit den MeshUp-Chats, mit Plakette; Filter je Netz. Status-Sammelchat und
-  Communities stehen nicht in der Liste (kommen mit dem Status bzw. später).
+  Communities stehen nicht in der Liste (die Status stehen im Tab „Aktuelles“, siehe [Status](#status); Communities
+  kommen später).
 - **Senden:** Text, Antworten, Reaktionen, Bearbeiten und Löschen gehen als `NetSend` an die Bridge
   (`inner` = der gewohnte Payload). Zeitfenster für Bearbeiten und Löschen kommen aus den Fähigkeiten
   des Chats (`NetChat.caps`, bei WhatsApp 15 Minuten bzw. 48 Stunden; fehlen sie im Raumzustand, fragt die
@@ -128,12 +129,50 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   drei Stunden je Kontakt); die Info kommt als `NetGhost` an alle eigenen Geräte. „Zuletzt online“ gibt es nur,
   wenn der Kontakt es freigibt und WhatsApp nach dem Abonnieren der Präsenz etwas schickt.
 
+## Status
+
+Die Status der Kontakte im Netz (bei WhatsApp das Sammel-Portal „WhatsApp Status Broadcast“ der Bridge, `NetChat` mit
+`kind: status`) stehen im Tab „Aktuelles“ zwischen den MeshUp-Status – Bridge-Link 1.2, Feature `status.v1`, siehe
+`docs/bridge-link.md` §5.1 der Bridge.
+
+- **Empfangen:** als `NetEvent` mit `Payload.Story` im Status-Chat; Verfasser ist der Kontakt im Netz (`x:`-ID) mit
+  seinem Profilbild und der Plakette „über WhatsApp“. Text-Status mit der Hintergrundfarbe aus WhatsApp (jede Farbe,
+  nicht nur die zehn von MeshUp) und der Schrift (WhatsApps Schriften auf normal, Serifen, Schreibschrift abgebildet;
+  die Bridge liest beides aus der Rohnachricht, weil msgconv es verwirft). Fotos bis 600 KiB stehen gleich im Status,
+  größere und Videos kommen als Datei-Angebot mit Vorschaubild – Videos erst, wenn man sie abspielt. Ein Status läuft 24
+  Stunden **ab der Zeit von WhatsApp**; gelöschte verschwinden. Wie MeshUp-Status wecken sie nicht und benachrichtigen
+  nicht (das Gateway gibt sie still beim nächsten Kontakt mit, der Umschlag lebt nur so lange wie der Status). Gibt es
+  Status aus einem Netz, zeigt die Liste Filter (Alle, MeshUp, je Netz); die Chatliste zeigt den Ring auch um Einzelchats
+  im Netz.
+- **Stummschalten** wie bei MeshUp-Kontakten (langes Drücken bzw. ⋮ im Betrachter), mit den eigenen Geräten abgeglichen.
+  Ins Netz geht es nicht: whatsmeow hat für den App-Zustand `userStatusMute` keinen Baustein.
+- **Ansehen** meldet WhatsApp „gesehen“ – genau für diesen Status (`NetRead` im Status-Chat; die Bridge schickt eine
+  Lesebestätigung an `status@broadcast` mit dem Verfasser als `participant`) und nur mit eigenen Lesebestätigungen, wie
+  bei WhatsApp. Auf einem anderen eigenen Gerät angesehen (gespiegeltes `NetRead`) gilt er hier auch als gesehen.
+- **Antworten:** Eine Antwort auf einen Status aus dem Netz geht als Nachricht mit Status-Zitat in den Einzelchat mit dem
+  Kontakt (`replyTo` = Status; die Bridge setzt `ContextInfo.remoteJID = status@broadcast`); gibt es den Chat noch nicht,
+  legt die Bridge ihn an (`create_dm` mit der Ghost-ID). Antworten von Kontakten auf eigene Status zeigen das Status-Zitat.
+  **Likes** gibt es bei Status aus dem Netz nicht – WhatsApp kennt keine Reaktionen auf Status (die Bridge lehnt sie ab);
+  im Betrachter fehlt das Herz.
+- **Senden:** Ist eine Bridge gekoppelt, deren Netz Status senden darf (`caps.statusSend` im NetHello), steht im Editor
+  für Text-, Foto- und Videostatus der Schalter **„Auch als WhatsApp-Status“** mit dem Hinweis: Wer ihn bei WhatsApp
+  sieht, bestimmt die Status-Privatsphäre von WhatsApp – die MeshUp-Auswahl (Kontakte/außer/nur) gilt nur für MeshUp
+  (derselbe Hinweis im Status-Datenschutz). Vorbelegt wird er unter Verbundene Netze mit **„Status standardmäßig auch an
+  WhatsApp“** (Standard aus). Der Status geht als `NetSend` mit `Payload.Story` in den Status-Chat (Kennung = Status-ID;
+  fehlt der Chat noch, legt `NetCommand status_chat` ihn an): Text mit Hintergrund und Schrift über den Durchgriff der
+  Bridge, Foto und Video – dieselbe Datei wie für MeshUp-Kontakte – vom Gateway hochgeladen. Lehnt die Bridge ab, bleibt
+  er ein MeshUp-Status mit Hinweis. **Löschen** löscht ihn auch bei WhatsApp. **„Gesehen von“** zeigt die Betrachter aus
+  WhatsApp (Lesebestätigungen im Status-Chat) mit Namen, Profilbild und Plakette zwischen den MeshUp-Betrachtern.
+
 ## Datenmodell
 
 DB-Version 22 (`MIGRATION_NETWORKS`): Tabellen `bridges`, `net_logins`, `ext_contacts`;
 `ConversationType.NETWORK` (3) mit `network`, `bridgeKey`, `remoteChatId`, `netKind`, `parentId`,
 `capabilities`; `messages.netTxn` (mit Index) und `netError`; `stories.network`. DB 23 (`MIGRATION_NET_INFO`):
-`ext_contacts.avatarPath`, `about`, `aboutAt`, `business`, `lastSeen`, `infoAt`, `conversations.netArchived`. Chat-IDs
+`ext_contacts.avatarPath`, `about`, `aboutAt`, `business`, `lastSeen`, `infoAt`, `conversations.netArchived`. DB 24
+(`MIGRATION_NET_STORIES`): `stories.netChatId` (Status-Chat der Bridge) und `netEventId` (Ereignis-ID) – bei Status aus
+dem Netz immer, bei eigenen, die auch dorthin gingen; lokale ID eines Status aus dem Netz: `n` + Prüfsumme aus Bridge und
+Ereignis-ID (`networks/NetStories.kt`). Chat-IDs
 `x:<b8>:<raum>`, Kontakte `x:<b8>:<netz>:<id>` (`networks/NetIds.kt`), Teilnehmer in
 `group_members` mit `x:`-IDs bzw. dem eigenen Konto.
 
@@ -151,10 +190,12 @@ Desktop-API Stufe 10: Chats tragen `network`, `netLabel` und `netKind` (`peerKey
 Computer zeigt die Plakette, keine Anrufknöpfe und in der Chatinfo die Kennzeichnung. Lesen und
 Schreiben laufen über dieselben Anfragen wie bei anderen Chats. Stufe 11: Medien in Netz-Chats senden und
 anzeigen bzw. abspielen (über das Handy, dieselben Anfragen wie sonst; mit älterer App gesperrt), Chatinfo mit
-Profilbild, Telefonnummer, Info-Text, Unternehmen und „zuletzt online“.
+Profilbild, Telefonnummer, Info-Text, Unternehmen und „zuletzt online“. Stufe 12: Status aus dem Netz im
+Status-Bereich (Plakette, kein Herz, Antwort wie in der App), eigene mit „auch bei WhatsApp“, Betrachter aus dem Netz mit
+Plakette und der Schalter „Auch als WhatsApp-Status“ im Text- und im Foto-Dialog (`storyPost` mit `alsoNet`).
 
 ## Was noch fehlt
 
-Status in beide Richtungen (P6), Umfragen, Standort, Kontakte und Termine senden, Communities,
+Umfragen, Standort, Kontakte und Termine senden, Communities,
 Gruppenverwaltung, Kontakte zusammenführen, Sticker senden (P7), Optionen der Bridge und QR-Login am Computer
 (P8).
