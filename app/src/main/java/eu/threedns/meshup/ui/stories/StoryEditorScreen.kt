@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -120,6 +121,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Stories
 import eu.threedns.meshup.data.StoryPrivacy
 import eu.threedns.meshup.ui.chat.EmojiPickerSheet
+import eu.threedns.meshup.ui.components.rememberEmoticonTyping
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.StoryPrivacySettings
@@ -179,7 +181,8 @@ fun StoryEditorScreen(
     var editingId by remember { mutableStateOf<Int?>(null) }
     var nextId by remember { mutableIntStateOf(1) }
     var drawColor by remember { mutableIntStateOf(StoryOverlayStyle.COLORS[2]) }
-    var caption by remember { mutableStateOf(initialCaption) }
+    // Bildunterschrift: Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld des Chats; geteilter Text bleibt.
+    val caption = rememberEmoticonTyping(settings.emoticons, initialCaption, maxLength = Stories.MAX_TEXT)
     var emojiPicker by remember { mutableStateOf(false) }
     var mediaSize by remember { mutableStateOf(IntSize.Zero) }
     // Wo das Bild auf der Editorfläche liegt – die Ebenen-Geste rechnet von dort in Bildkoordinaten um.
@@ -214,7 +217,7 @@ fun StoryEditorScreen(
     fun send() {
         val list = overlays.toList()
         val lines = strokes.toList()
-        val text = caption.trim().ifBlank { null }
+        val text = caption.finish().trim().ifBlank { null }
         val net = alsoNet && netTarget != null
         if (video) {
             vm.postVideo(uri, renderVideoOverlay(aspect ?: (9f / 16f), list, lines), text, alsoNet = net)
@@ -435,14 +438,14 @@ fun StoryEditorScreen(
                         .background(Color.White.copy(alpha = 0.15f))
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                 ) {
-                    if (caption.isEmpty()) Text(stringResource(R.string.story_caption_hint), color = Color.White.copy(alpha = 0.7f))
+                    if (caption.state.text.isEmpty()) Text(stringResource(R.string.story_caption_hint), color = Color.White.copy(alpha = 0.7f))
                     BasicTextField(
-                        value = caption,
-                        onValueChange = { caption = it.take(Stories.MAX_TEXT) },
+                        state = caption.state,
+                        inputTransformation = caption.inputTransformation,
                         textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                         cursorBrush = SolidColor(Color.White),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        maxLines = 4,
+                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

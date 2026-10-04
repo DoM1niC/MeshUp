@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
@@ -49,6 +50,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +82,9 @@ import eu.threedns.meshup.files.VideoInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import eu.threedns.meshup.files.VideoPresets
+import eu.threedns.meshup.ui.components.EmoticonTyping
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.nav.LocalContainer
 import java.util.Locale
 import eu.threedns.meshup.ui.theme.MeshTheme
 import androidx.annotation.StringRes
@@ -120,6 +126,25 @@ fun MediaSendDialog(
     LaunchedEffect(current.uri) {
         originalSize = source.sizeOf(current.uri)
         if (current.video) info = source.probeVideo(current.uri)
+    }
+    // Bildunterschriften: Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld des Chats (gleiche Einstellung).
+    // Ein Feld je Foto/Video, vorbelegt mit dessen Bildunterschrift (geteilter Text bleibt, wie er ist). Was der Nutzer
+    // tippt, geht wie bisher über onItemsChange an den Aufrufer – nicht das Ersetzen beim Senden: Das käme erst nach
+    // onSend an und öffnete den Dialog wieder.
+    val emoticons = LocalContainer.current.settings.settings.collectAsState().value.emoticons
+    val captions = remember { HashMap<Uri, EmoticonTyping>() }
+    fun captionOf(item: PendingMedia) = captions.getOrPut(item.uri) { EmoticonTyping(item.caption.orEmpty()) }.also { it.enabled = emoticons }
+    val caption = captionOf(current)
+    val currentItems by rememberUpdatedState(items)
+    val currentOnItemsChange by rememberUpdatedState(onItemsChange)
+    LaunchedEffect(caption) {
+        val uri = current.uri
+        snapshotFlow { caption.state.text.toString() }.collect { text ->
+            val list = currentItems
+            if (caption.takeUserChange() && list.any { it.uri == uri && it.caption.orEmpty() != text }) {
+                currentOnItemsChange(list.map { if (it.uri == uri) it.copy(caption = text) else it })
+            }
+        }
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -220,19 +245,21 @@ fun MediaSendDialog(
                                 .weight(1f)
                                 .padding(vertical = 12.dp),
                         ) {
-                            val caption = current.caption.orEmpty()
                             if (viewOnce) {
                                 Text(stringResource(R.string.vo_caption_off), color = Color(0xFF8696A0))
                             } else {
-                                if (caption.isEmpty()) Text(stringResource(R.string.chat_caption_hint), color = Color(0xFF8696A0))
-                                BasicTextField(
-                                    value = caption,
-                                    onValueChange = { text -> onItemsChange(items.map { if (it.uri == current.uri) it.copy(caption = text) else it }) },
-                                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                                    cursorBrush = SolidColor(MeshTheme.accent.a300),
-                                    maxLines = 4,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                if (caption.state.text.isEmpty()) Text(stringResource(R.string.chat_caption_hint), color = Color(0xFF8696A0))
+                                // key: beim Wischen zum nächsten Foto ein eigenes Feld (Cursor, Gedächtnis der Emoticons).
+                                androidx.compose.runtime.key(current.uri) {
+                                    BasicTextField(
+                                        state = caption.state,
+                                        inputTransformation = caption.inputTransformation,
+                                        textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                                        cursorBrush = SolidColor(MeshTheme.accent.a300),
+                                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
                         // „Einmal ansehen“ nur für ein einzelnes Foto oder Video (wie bei WhatsApp).
@@ -261,7 +288,11 @@ fun MediaSendDialog(
                                 .clip(CircleShape)
                                 .background(MeshTheme.accent.a500)
                                 .clickable {
-                                    val clean = items.map { it.copy(caption = it.caption?.ifBlank { null }?.takeIf { !viewOnce }) }
+                                    // Getippte Emoticons, die noch dastehen (etwa am Ende), wie beim Senden im Chat ersetzen.
+                                    val clean = items.map { item ->
+                                        val text = captions[item.uri]?.finish() ?: item.caption
+                                        item.copy(caption = text?.ifBlank { null }?.takeIf { !viewOnce })
+                                    }
                                     onSend(clean, quality, viewOnce)
                                 },
                             contentAlignment = Alignment.Center,
