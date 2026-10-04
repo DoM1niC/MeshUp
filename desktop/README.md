@@ -80,6 +80,11 @@ Was geht:
 - Chatinfo rechts (Kontakt, Gruppe mit Mitgliedern und Admin-Aktionen), Suche im Chat und über
   alle Chats, stummschalten, anheften, Favoriten, selbstlöschende Nachrichten, leeren, löschen,
   blockieren, Gruppe verlassen
+- **Menü zum Chat in der Chatliste** wie bei WhatsApp am Computer (`src/renderer/chatmenu.js`):
+  Rechtsklick auf die Zeile, Pfeil ⌄ beim Überfahren, Kontextmenü-Taste bzw. Umschalt+F10 – Info,
+  stummschalten, anheften, als gelesen bzw. ungelesen markieren, Favorit, blockieren, Gruppe
+  verlassen, leeren, löschen (mit Rückfrage); bei Chats über eine Bridge nur, was dorthin geht
+  (dazu „Archivieren“ im anderen Netz). Ungelesen und Archivieren brauchen Stufe 15 auf dem Handy
 - **Markierte Nachrichten:** Stern im Nachrichtenmenü setzen oder entfernen; alle markierten über
   das Menü ⋮, die eines Chats in der Chatinfo – ein Klick springt zur Nachricht
 - **Angepinnte Nachrichten:** Leiste oben im Chat (Klick springt hin, × löst), anpinnen für
@@ -496,6 +501,7 @@ node tools/motion-e2e.js --dir "$PWD/build-test/motion" --shots build-test/shots
 node tools/perf-bench.js --dir "$PWD/build-test/perf" [--app <älterer desktop-Ordner>]  # Leistung: Chatliste, Chatwechsel, Ereignisse und Scrollen im langen Verlauf (600 Nachrichten) – Hauptthread-Zeit, Layouts, neue Elemente (Ports 47640, 9640)
 node tools/emoji-e2e.js --dir "$PWD/build-test/emoji" --shots build-test/shots  # Emoji-Auswahl und „:“-Vorschläge: Suche, Kategorien, Zuletzt verwendet, Hautfarbe, Tastatur, :bee → 🐝 ohne Senden, :bee: sofort, nichts bei 12:30/URLs, Bearbeiten, Status, Reaktionen, hell/dunkel (Ports 47645, 9503)
 node tools/emoticons-e2e.js --dir "$PWD/build-test/emoticons" --shots build-test/shots  # Emoticons → Emojis: Leerzeichen/Umschalt+Enter, Senden am Ende, Rücktaste und Strg+Z holen zurück, nichts in Links/8:30/Code, :-P ohne Vorschläge, :bee: einmal, Neuzeichnen, Bearbeiten, Text-Status, Schalter im ⋮-Menü (Ports 47571, 9571)
+node tools/chatmenu-e2e.js --dir "$PWD/build-test/chatmenu" --shots build-test/shots  # Menü zum Chat in der Chatliste: Rechtsklick an der Maus, Pfeil beim Überfahren, Tastatur, Einträge je Art Chat (auch über eine Bridge), jede Aktion mit Anfrage und gezielt nachgezogener Zeile (FLIP beim Anheften), Rückfragen, Löschen des offenen Chats, ältere App ausgegraut (Ports 47310, 9310)
 node tools/build-emoji.js                  # src/renderer/emojidata.js aus emojibase-data neu erzeugen (nach einem Update; --check prüft nur)
 node tools/screens.js --out build-test/screens-out  # Bildschirmfotos für die Landingpage: Demodaten, 1440 × 900 bei 2×, de/en, hell/dunkel (Ports 47596, 9406)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“

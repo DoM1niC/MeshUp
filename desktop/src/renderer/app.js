@@ -4,7 +4,7 @@
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
-   MeshEmoticons */
+   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -439,7 +439,7 @@ function toast(text) {
 /** Offene Menüs, Reaktionen und die Emoji-Auswahl schließen – sie blenden kurz aus (motion.js). */
 function closeFloating() {
   document.querySelectorAll('.popover:not(.leaving), .menu:not(.leaving), .emoji-panel:not(.leaving)').forEach((el) => el.remove());
-  document.querySelectorAll('.msg.menu-open').forEach((el) => el.classList.remove('menu-open'));
+  document.querySelectorAll('.msg.menu-open, .chat-row.menu-open').forEach((el) => el.classList.remove('menu-open'));
 }
 
 /**
@@ -911,9 +911,13 @@ function chatRowEl(c) {
     {
       class: `chat-row${c.id === S.open ? ' active' : ''}${c.unread > 0 ? ' unread' : ''}`,
       tabindex: '0',
+      'data-chat': c.id,
       'aria-current': c.id === S.open ? 'true' : null,
       onclick: () => openChat(c.id),
+      // Menü zum Chat (chatmenu.js): Rechtsklick, Kontextmenü-Taste bzw. Umschalt+F10, der Pfeil ⌄ beim Überfahren.
+      oncontextmenu: (e) => onChatRowContextMenu(e, c.id),
       onkeydown: (e) => {
+        if (onChatRowMenuKey(e, c.id)) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           openChat(c.id);
@@ -933,6 +937,7 @@ function chatRowEl(c) {
         c.muted ? icon('muted', 'muted-icon') : null,
         c.pinned ? icon('pin', 'muted-icon') : null,
         c.unread > 0 ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : String(c.unread)) : null,
+        chatRowMenuButton(c),
       ),
     ),
   );

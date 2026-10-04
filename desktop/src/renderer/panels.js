@@ -44,7 +44,7 @@ function openChatMenu(anchor) {
     const broadcastItems = [
       item(t('broadcast_info'), () => openPanel('info')),
       item(t('search_in_chat'), () => openPanel('search')),
-      item(c.pinned ? t('unpin') : t('pin'), () => set({ pinned: !c.pinned })),
+      item(c.pinned ? t('cm_unpin') : t('cm_pin'), () => set({ pinned: !c.pinned })),
       item(c.favorite ? t('remove_favorite') : t('add_favorite'), () => set({ favorite: !c.favorite })),
       item(t('clear_chat'), () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true),
       item(t('delete_broadcast'), () => deleteBroadcastDialog(c), true),
@@ -55,15 +55,16 @@ function openChatMenu(anchor) {
   const items = [
     item(c.group ? t('group_info') : t('contact_info'), () => openPanel('info')),
     item(t('search_in_chat'), () => openPanel('search')),
-    item(c.muted ? t('unmute') : t('mute'), () => set({ muted: !c.muted })),
-    item(c.pinned ? t('unpin') : t('pin'), () => set({ pinned: !c.pinned })),
+    item(c.muted ? t('cm_unmute') : t('cm_mute'), () => set({ muted: !c.muted })),
+    item(c.pinned ? t('cm_unpin') : t('cm_pin'), () => set({ pinned: !c.pinned })),
     item(c.favorite ? t('remove_favorite') : t('add_favorite'), () => set({ favorite: !c.favorite })),
   ];
   if (!c.group || (c.active && c.admin)) items.push(item(t('disappearing'), () => timerDialog(c)));
   items.push(item(t('clear_chat'), () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true));
-  if (!c.group) {
+  // Netz-Chats: Blockieren und Verlassen kann die App dort nicht (wie im Menü der Chatliste, chatmenu.js).
+  if (!c.group && c.peerKey && !c.network) {
     items.push(item(c.blocked ? t('unblock') : t('block'), () => blockDialog(c), !c.blocked));
-  } else if (c.active) {
+  } else if (c.group && c.active && !c.network) {
     items.push(item(t('leave_group'), () => dialog({ title: t('leave_group_title', { name: c.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).catch((e) => toast(errorText(e))) }), true));
   }
   items.push(
@@ -80,13 +81,14 @@ function closeChatAfterDelete(id) {
   renderMain();
 }
 
-function blockDialog(c) {
+/** Blockieren bzw. nicht mehr blockieren – mit Rückfrage; onDone nach Erfolg (Menü der Chatliste: Zeile nachziehen). */
+function blockDialog(c, onDone = null) {
   dialog({
     title: c.blocked ? t('unblock_title', { name: c.title }) : t('block_title', { name: c.title }),
     text: c.blocked ? t('unblock_text') : t('block_text'),
     confirm: c.blocked ? t('unblock') : t('block'),
     danger: !c.blocked,
-    onConfirm: () => api.rpc('block', { key: c.peerKey, blocked: !c.blocked }).catch((e) => toast(errorText(e))),
+    onConfirm: () => api.rpc('block', { key: c.peerKey, blocked: !c.blocked }).then(() => onDone?.(), (e) => toast(errorText(e))),
   });
 }
 
