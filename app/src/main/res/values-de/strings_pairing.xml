@@ -3,7 +3,7 @@
     <!-- Entwickler-Bereich (Hilfe) -->
     <string name="developer_section">Entwickler</string>
     <string name="developer_multi_device">Mehrgeräte (Vorschau)</string>
-    <string name="developer_multi_device_summary">Ein Konto auf mehreren Handys: Einrichtung „Mit bestehendem Konto verknüpfen“ und Handys unter Verknüpfte Geräte hinzufügen. Nachrichten und Anrufe kommen auf allen Geräten an; Lesestand, Kontakte, Profil und Konto-Einstellungen gleichen sich ab. Gruppen lassen sich von jedem Gerät verwalten, anonyme Gruppen und Broadcast-Listen laufen auf allen.</string>
+    <string name="developer_multi_device_summary">Ein Konto auf mehreren Handys: Einrichtung „Mit bestehendem Konto verknüpfen“ und Handys unter Verknüpfte Geräte hinzufügen. Nachrichten und Anrufe kommen auf allen Geräten an; Lesestand, Kontakte, Profil und Konto-Einstellungen gleichen sich ab, und was ein Gerät verpasst hat, holt es von den anderen nach. Gruppen lassen sich von jedem Gerät verwalten, anonyme Gruppen und Broadcast-Listen laufen auf allen.</string>
     <string name="developer_multi_device_on">Mehrgeräte (Vorschau) eingeschaltet</string>
     <string name="developer_multi_device_off">Mehrgeräte (Vorschau) ausgeschaltet</string>
 

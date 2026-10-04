@@ -3,7 +3,7 @@
     <!-- Developer section (Help) -->
     <string name="developer_section">Developer</string>
     <string name="developer_multi_device">Multi-device (preview)</string>
-    <string name="developer_multi_device_summary">One account on several phones: “Link to existing account” during setup and adding phones under Linked devices. Messages and calls reach all devices; read state, contacts, profile and account settings sync. Groups can be managed from any device; anonymous groups and broadcast lists work on all of them.</string>
+    <string name="developer_multi_device_summary">One account on several phones: “Link to existing account” during setup and adding phones under Linked devices. Messages and calls reach all devices; read state, contacts, profile and account settings sync, and whatever one device missed it catches up from the others. Groups can be managed from any device; anonymous groups and broadcast lists work on all of them.</string>
     <string name="developer_multi_device_on">Multi-device (preview) turned on</string>
     <string name="developer_multi_device_off">Multi-device (preview) turned off</string>
 

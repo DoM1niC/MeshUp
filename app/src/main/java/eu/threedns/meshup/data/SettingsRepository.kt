@@ -181,9 +181,9 @@ data class AppSettings(
     /**
      * „Mehrgeräte (Vorschau)“: ein Konto auf mehreren Handys – Einrichtung „Mit bestehendem Konto verknüpfen“ und
      * „Gerät hinzufügen“ für Handys. Nachrichten, Lesestand, Kontakte, Profil und Konto-Einstellungen gleichen sich ab
-     * (Phase 4), Anrufe klingeln überall (Phase 6), das Hauptgerät lässt sich übertragen (Phase 8); bis der Lückenfüller
-     * (Phase 5b) Verpasstes nachholt, bleibt es eine Vorschau – aus, außer in Debug-Builds; sonst im Entwickler-Bereich
-     * der Hilfe.
+     * (Phase 4), Anrufe klingeln überall (Phase 6), das Hauptgerät lässt sich übertragen (Phase 8), Gruppen, Pseudonyme und
+     * Broadcast-Listen laufen auf allen Geräten (Phase 7), Verpasstes holt der Lückenfüller nach (Phase 5b); bis ein Feldtest
+     * mit echten Handys durch ist, bleibt es eine Vorschau – aus, außer in Debug-Builds; sonst im Entwickler-Bereich der Hilfe.
      */
     val multiDevicePreview: Boolean = false,
     /** Entwickler-Bereich unter Hilfe sichtbar (in Debug-Builds immer). */
