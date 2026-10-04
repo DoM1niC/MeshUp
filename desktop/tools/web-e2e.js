@@ -10,7 +10,8 @@
  *
  * Geprüft: Kopplung per QR-Inhalt über den Node, Chatliste, Senden und Empfangen, Emoji-Auswahl und „:“-Vorschläge,
  * Sprachanruf (AudioWorklet aus dem Web-Build unter der CSP, Ton hin und als Echo zurück, Mikrofon von Chromium simuliert),
- * Bild, Datei und Sprachnachricht (Menü „Speichern unter …“, Ogg/Opus aus ffmpeg) herunterladen,
+ * Bild, Datei und Sprachnachricht (Menü „Speichern unter …“, Ogg/Opus aus ffmpeg) herunterladen, eingefügte PNG senden
+ * (eigene Blase zeigt das Bild – auch in „Original“, wo das Handy eine Datei mit Vorschaubild anlegt),
  * Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da (ohne Geheimnis), zweiter Tab
  * („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel).
  */
@@ -92,10 +93,43 @@ async function main() {
     msg('v1', { kind: 3, text: null, voice: { ms: 1000, waveform: Buffer.alloc(64, 140).toString('base64'), played: true } }),
   ];
   const sent = [];
+  // Fotos senden wie DesktopApi.sendItems: hochgeladene Stücke sammeln; „image“ in Standardqualität wird ein Foto,
+  // „Original“ (und „file“) eine Datei mit Vorschaubild – das kleinere Vorschaubild ist hier ein eigenes PNG.
+  const uploads = new Map();
+  const sentMedia = [];
+  const sentImages = new Map();
+  const thumbFor = png(32, 24, () => [40, 160, 90]);
+  const sendMediaLike = (req) => {
+    sentMedia.push(req);
+    for (const it of req.items) {
+      const bytes = Buffer.concat(uploads.get(it.upload)?.parts || []);
+      const id = `sm${sentMedia.length}-${req.items.indexOf(it)}`;
+      if (it.as === 'image' && req.quality !== 'original') {
+        sentImages.set(id, bytes);
+        webMessages.push(msg(id, { outgoing: true, sender: 'Du', kind: 1, text: it.caption, image: { w: 64, h: 48 }, time: Date.now(), status: 2 }));
+      } else {
+        files.add(id, { bytes, name: it.name, mime: it.mime, thumb: thumbFor, w: 32, h: 24, own: true });
+        webMessages.push(msg(id, { outgoing: true, sender: 'Du', kind: 5, text: it.caption, file: files.json(id), time: Date.now(), status: 2 }));
+      }
+    }
+    setTimeout(() => {
+      conn.send({ t: 'event', e: 'messages', chat: req.chat, messages: webMessages });
+      conn.send({ t: 'event', e: 'progress', chat: req.chat, job: `job${sentMedia.length}`, done: true, error: null });
+    }, 50);
+    return { job: `job${sentMedia.length}` };
+  };
   const calls = new DemoCalls(chats);
   const handler = async (req) => {
     const r = await files.handle(req);
     if (r !== undefined) return r;
+    if (req.t === 'upload') {
+      const u = uploads.get(req.upload) || { name: req.name, parts: [] };
+      u.parts.push(Buffer.from(req.data || '', 'base64'));
+      uploads.set(req.upload, u);
+      return {};
+    }
+    if (req.t === 'sendMedia') return sendMediaLike(req);
+    if (req.t === 'media' && sentImages.has(req.message)) return { mime: 'image/jpeg', data: sentImages.get(req.message).toString('base64') };
     if (req.t.startsWith('call')) return calls.handle(req);
     if (req.t === 'open' && req.chat === 'web1') return { chat: 'web1', messages: webMessages };
     if (req.t === 'media' && req.message === 'img1') return { mime: 'image/png', data: image.toString('base64') };
@@ -189,6 +223,55 @@ async function main() {
       return { toast: document.getElementById('toast').textContent, unchanged: i.value === before, dialog: !!document.querySelector('.overlay:not(.leaving)') };
     })()`);
     check('Kopierte Datei aus dem Dateimanager: Hinweis, Pfad nicht eingefügt', /Browser/.test(fileCopy.toast) && fileCopy.unchanged && !fileCopy.dialog, JSON.stringify(fileCopy));
+
+    // Eingefügte PNG senden – in „Original“ legt das Handy eine Datei mit Vorschaubild an, in „Mittel“ ein Foto. Die eigene
+    // Blase zeigt beide Male das Bild (vorher bei „Original“ nur die Dateizeile „PNG image.png“), das Vollbild die Datei.
+    const sendPasted = (quality) => page.eval(`(async () => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 48;
+      const g = c.getContext('2d'); g.fillStyle = '#36c'; g.fillRect(0, 0, 64, 48);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      const i = document.getElementById('input'); i.focus();
+      i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      for (let n = 0; n < 40 && !document.querySelector('.send-dialog .sd-quality button'); n++) await new Promise((r) => setTimeout(r, 100));
+      const buttons = [...document.querySelectorAll('.send-dialog .sd-quality button')];
+      buttons[${['low', 'medium', 'high', 'original'].indexOf(quality)}].click();
+      document.querySelector('.send-dialog .send').click();
+      return buttons.length;
+    })()`);
+    const ownBubble = (id) => page.eval(`(() => {
+      const row = document.querySelector('.msg[data-id="' + ${JSON.stringify(id)} + '"]');
+      const img = row?.querySelector('.image img');
+      return row ? { file: !!row.querySelector('.file-image'), attachment: !!row.querySelector('.attachment'), w: img?.naturalWidth || 0, size: row.querySelector('.file-image .video-meta')?.textContent || null } : null;
+    })()`);
+    check('Sendedialog nach Einfügen: vier Qualitäten', (await sendPasted('original')) === 4);
+    await waitFor('sendMedia am Handy (Original)', () => sentMedia.length === 1, 10000);
+    const originalSent = sentMedia[0];
+    check(
+      'Original: als Foto angehängt (as image), Qualität original, PNG hochgeladen',
+      originalSent.quality === 'original' && originalSent.items[0].as === 'image' && originalSent.items[0].mime === 'image/png' && Buffer.concat(uploads.get(originalSent.items[0].upload).parts).subarray(1, 4).toString() === 'PNG',
+      JSON.stringify(originalSent.items[0]),
+    );
+    const originalBubble = await waitFor('eigene Blase mit Bild (Original)', async () => {
+      const b = await ownBubble('sm1-0');
+      return b && b.w > 0 && b;
+    }, 10000).catch(() => ownBubble('sm1-0'));
+    check('Original gesendet: eigene Blase zeigt das Bild (Vorschaubild), keine Dateizeile', originalBubble?.file && !originalBubble.attachment && originalBubble.w === 32 && /B/.test(originalBubble.size || ''), JSON.stringify(originalBubble));
+    await page.shot(shots && path.join(shots, 'web-3b-original-gesendet.png'));
+    await page.eval(`document.querySelector('.msg[data-id="sm1-0"] .file-image')?.click()`);
+    const viewer = await waitFor('Vollbild mit der Datei', () => page.eval(`(() => { const img = document.querySelector('.viewer .v-body img'); return img && img.naturalWidth === 64 && { w: img.naturalWidth, src: img.src.slice(0, 5), save: !!document.querySelector('.viewer .v-tools button') }; })()`), 10000).catch(() => null);
+    check('Original: Vollbild lädt die Datei selbst (64 px statt 32 px Vorschau)', viewer?.src === 'blob:' && viewer.save, JSON.stringify(viewer));
+    if (viewer) {
+      await page.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await waitFor('Vollbild zu', () => page.eval(`!document.querySelector('.viewer')`), 3000);
+    }
+    await sendPasted('medium');
+    await waitFor('sendMedia am Handy (Mittel)', () => sentMedia.length === 2, 10000);
+    const photoBubble = await waitFor('eigene Blase mit Foto', async () => {
+      const b = await ownBubble('sm2-0');
+      return b && b.w > 0 && b;
+    }, 10000).catch(() => ownBubble('sm2-0'));
+    check('Mittel gesendet: eigenes Foto in der Blase', sentMedia[1].quality === 'medium' && photoBubble && !photoBubble.file && !photoBubble.attachment && photoBubble.w === 64, JSON.stringify(photoBubble));
 
     // Emoji-Auswahl und „:“-Vorschläge aus dem Web-Build (Daten in app.js, „Zuletzt verwendet“ im localStorage).
     const sentBeforeEmoji = sent.length;

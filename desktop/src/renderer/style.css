@@ -3467,6 +3467,17 @@ body:has(.compose-row.recording) .toast {
   height: 16px;
 }
 
+/* Größe auf einem Foto als Datei: wie die Uhrzeit auf dunkler Unterlage (auf gleicher Höhe) – auch auf hellen Bildern lesbar. */
+.video-meta.file-image-size {
+  left: 6px;
+  bottom: 0;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  text-shadow: none;
+  font-size: 11px;
+}
+
 /*
  * Video in der Blase (video.js): Bild schwarz eingepasst (das Seitenverhältnis der Blase bleibt), in
  * der Mitte Play bzw. Ladekreis mit ✕, unten eine schlanke Leiste (gespielt in der Akzentfarbe),
@@ -4301,6 +4312,18 @@ body:has(.compose-row.recording) .toast {
   max-height: calc(100vh - 100px);
   cursor: default;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* Foto als Datei (etwa eine PNG in „Original“): Durchsichtiges auf Schachbrett, nicht auf dem Chat dahinter. */
+.v-body img.v-checker {
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #e4e4e4 25%, transparent 25%),
+    linear-gradient(-45deg, #e4e4e4 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e4e4e4 75%),
+    linear-gradient(-45deg, transparent 75%, #e4e4e4 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
 .v-nav {

@@ -1,0 +1,61 @@
+'use strict';
+
+// Fotos als Datei (src/renderer/imagefile.js): Entscheidung beim Anhängen (Foto, Video, Datei) und welche Datei-Nachricht
+// als Bild mit Vorschau erscheint – wie FileContent in der App.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const F = require('../src/renderer/imagefile');
+
+const fileMsg = (file, extra = {}) => ({ id: 'm1', kind: F.KIND_FILE, deleted: false, viewOnce: null, file: { name: 'bild.png', size: 4189, mime: 'image/png', complete: true, thumb: true, own: true, w: 480, h: 315, ...file }, ...extra });
+
+test('Anhängen: PNG, JPEG, WebP & Co. gehen als Foto, Videos als Video, der Rest als Datei', () => {
+  for (const mime of ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/heic', 'image/avif', 'image/bmp', 'IMAGE/PNG']) {
+    assert.equal(F.attachmentKind(mime), 'image', mime);
+  }
+  assert.equal(F.attachmentKind('video/mp4'), 'video');
+  assert.equal(F.attachmentKind('video/quicktime'), 'video');
+  // Formate, die das Handy nicht als Foto umrechnen soll, bleiben Dateien.
+  for (const mime of ['image/svg+xml', 'image/tiff', 'application/pdf', 'application/octet-stream', '', null, undefined]) {
+    assert.equal(F.attachmentKind(mime), 'file', String(mime));
+  }
+});
+
+test('Anhängen: „Als Dokument“ schickt auch Fotos und Videos als Datei', () => {
+  assert.equal(F.attachmentKind('image/png', true), 'file');
+  assert.equal(F.attachmentKind('video/mp4', true), 'file');
+});
+
+test('Blase: Datei mit Bild-MIME und Vorschaubild erscheint als Bild (Original gesendet bzw. empfangen)', () => {
+  assert.equal(F.showsAsImage(fileMsg()), true, 'eigene PNG in „Original“');
+  assert.equal(F.showsAsImage(fileMsg({ mime: 'image/jpeg', name: 'foto.jpg', own: false, complete: false, wanted: false })), true, 'empfangen, noch nicht auf dem Handy');
+  assert.equal(F.showsAsImage(fileMsg({ mime: 'image/heic' })), true, 'HEIC: Vorschaubild vom Handy, auch wenn der Browser die Datei nicht anzeigt');
+  assert.equal(F.showsAsImage(fileMsg({ mime: 'image/png; charset=binary' })), true);
+});
+
+test('Blase: ohne Vorschaubild, ohne Bild-MIME, gelöscht oder „Einmal ansehen“ bleibt es die Dateizeile', () => {
+  assert.equal(F.showsAsImage(fileMsg({ thumb: false })), false, 'kein Vorschaubild (wie die App)');
+  assert.equal(F.showsAsImage(fileMsg({ mime: 'application/pdf', name: 'a.pdf' })), false);
+  assert.equal(F.showsAsImage(fileMsg({ mime: 'video/mp4' })), false, 'Videos zeigt videoBox');
+  assert.equal(F.showsAsImage(fileMsg({}, { deleted: true })), false);
+  assert.equal(F.showsAsImage(fileMsg({}, { viewOnce: { kind: 'image', opened: false } })), false);
+  assert.equal(F.showsAsImage(fileMsg({}, { kind: 1 })), false, 'Fotos (IMAGE) zeigt imageEl');
+  assert.equal(F.showsAsImage({ id: 'x', kind: F.KIND_FILE, file: null }), false);
+  assert.equal(F.showsAsImage(null), false);
+});
+
+test('Vollbild: die Datei selbst nur, wenn sie ganz auf dem Handy liegt und der Browser das Format kann', () => {
+  assert.equal(F.fullImage({ mime: 'image/png', complete: true }), true);
+  assert.equal(F.fullImage({ mime: 'image/webp', complete: true }), true);
+  assert.equal(F.fullImage({ mime: 'image/png', complete: false }), false);
+  assert.equal(F.fullImage({ mime: 'image/heic', complete: true }), false);
+  assert.equal(F.fullImage({ mime: 'image/svg+xml', complete: true }), false, 'SVG nie direkt (Skript)');
+  assert.equal(F.fullImage(null), false);
+});
+
+test('Seitenverhältnis wie bei Fotos: 0,6 … 1,9, ohne Maße quadratisch', () => {
+  assert.equal(F.ratio({ w: 480, h: 315 }), 480 / 315);
+  assert.equal(F.ratio({ w: 100, h: 1000 }), 0.6);
+  assert.equal(F.ratio({ w: 4000, h: 1000 }), 1.9);
+  assert.equal(F.ratio({ w: 0, h: 0 }), 1);
+  assert.equal(F.ratio(undefined), 1);
+});

@@ -4,7 +4,7 @@
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
-   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey */
+   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -1409,11 +1409,12 @@ function quoteEl(reply, thumb = null) {
 function quoteThumb(m) {
   if (!m || m.deleted) return null;
   const video = m.kind === KIND.FILE && isVideoFile(m);
-  if (!video && !(m.kind === KIND.IMAGE && m.image)) return null;
+  const fileImage = MeshImageFile.showsAsImage(m);
+  if (!video && !fileImage && !(m.kind === KIND.IMAGE && m.image)) return null;
   const img = h('img', { alt: '' });
   const el = h('div', { class: `q-thumb${video ? ' video' : ''}` }, img, video ? icon('play') : null);
   if (video && !m.file?.thumb) return el;
-  (video ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
+  (video || fileImage ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : loadMedia(m.id, { message: m.id }))
     .then((url) => setImageSource(img, url))
     .catch(() => {});
   return el;
@@ -1453,6 +1454,37 @@ function imageEl(m) {
       box.onclick = () => openViewer(m.id);
     })
     .catch(() => box.replaceChildren(h('div', { class: 'compose-hint', style: { padding: '40px 12px' } }, t('photo_unavailable'))));
+  return box;
+}
+
+/**
+ * Foto als Datei (Qualität „Original“, „Als Dokument“, Original von einem anderen Handy): wie in der App als Bild mit
+ * dem Vorschaubild vom Handy und der Größe unten links; ein Klick öffnet das Vollbild (dort die Datei selbst). Liegt die
+ * Datei noch nicht auf dem Handy, holt ein Klick sie dorthin (mit Fortschritt).
+ */
+function fileImageEl(m) {
+  const f = m.file || {};
+  const img = h('img', { alt: f.name || t('photo') });
+  const pct = Math.round(phoneProgress(f) * 100);
+  const box = h(
+    'div',
+    {
+      class: 'image file-image',
+      style: { width: '330px', maxWidth: '100%', aspectRatio: String(MeshImageFile.ratio(f)) },
+      title: f.complete ? f.name || '' : f.wanted ? t('phone_loading', { pct }) : t('download_to_phone'),
+    },
+    img,
+    f.complete ? null : h('div', { class: 'play-badge' }, f.wanted ? h('span', { class: 'pct' }, `${pct}%`) : icon('download')),
+    h('div', { class: 'video-meta file-image-size' }, h('span', {}, f.size ? bytes(f.size) : f.name || '')),
+  );
+  box.onclick = (e) => {
+    e.stopPropagation();
+    if (f.complete) openViewer(m.id);
+    else if (!f.wanted) fetchToPhone(m);
+  };
+  loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
+    .then((url) => setImageSource(img, url))
+    .catch(() => {});
   return box;
 }
 
@@ -2023,6 +2055,10 @@ function bubbleEl(m, showSender) {
   } else if (m.kind === KIND.VOICE) {
     // Uhrzeit und Haken stehen in der Sprachnachricht unten rechts, neben der Dauer.
     bubble.append(voiceEl(m));
+  } else if (MeshImageFile.showsAsImage(m)) {
+    bubble.append(fileImageEl(m));
+    if (m.text) bubble.append(caption(m.text), metaEl(m));
+    else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
     bubble.append(videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
@@ -2081,12 +2117,14 @@ function groupable(m) {
  */
 function albumTile(m, more) {
   const img = h('img', { alt: '' });
-  const video = m.kind === KIND.FILE;
+  // Fotos in „Original“ sind Dateien mit Vorschaubild – wie Videos, nur ohne Abspielknopf.
+  const fileImage = MeshImageFile.showsAsImage(m);
+  const video = m.kind === KIND.FILE && !fileImage;
   const tile = h('div', { class: 'tile', 'data-mid': m.id, onclick: () => openViewer(m.id) }, img);
   if (video) tile.append(h('div', { class: 'play-badge small' }, m.file?.complete ? icon('play') : icon('download')));
   if (video && m.file?.ms && !more) tile.append(h('span', { class: 'tile-dur' }, duration(m.file.ms)));
   if (more) tile.append(h('div', { class: 'more' }, `+${more}`));
-  const p = video ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
+  const p = m.kind === KIND.FILE ? (m.file?.thumb ? loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true }) : null) : loadMedia(m.id, { message: m.id });
   p?.then((url) => setImageSource(img, url)).catch(() => {});
   return tile;
 }
@@ -2200,7 +2238,7 @@ function messageItems() {
   }
   if (!S.msgs.length && S.loading === S.open) items.push({ key: 'skeleton', sig: '', build: messageSkeleton });
   let prev = null;
-  const visualAlbum = (m) => m.album && !m.deleted && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)));
+  const visualAlbum = (m) => m.album && !m.deleted && (m.kind === KIND.IMAGE || (m.kind === KIND.FILE && isVideoFile(m)) || MeshImageFile.showsAsImage(m));
   for (let i = 0; i < S.msgs.length; i++) {
     const m = S.msgs[i];
     const newDay = !prev || !sameDay(prev.time, m.time);

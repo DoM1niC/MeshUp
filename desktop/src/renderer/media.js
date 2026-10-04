@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons */
+   MeshEmoticons, MeshImageFile */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -12,13 +12,11 @@
 const QUALITIES = ['low', 'medium', 'high', 'original'];
 const MAX_ATTACH = 30;
 
-const isImage = (mime) => /^image\/(jpeg|png|gif|webp|bmp|avif|heic|heif)$/.test(mime || '');
 const isVideo = (mime) => /^video\//.test(mime || '');
 
 /** Anhang vor dem Senden: lokale Datei (token) oder Bytes (z. B. Bild aus der Zwischenablage). */
 function attachment(file, asDocument = false) {
-  const as = asDocument ? 'file' : isImage(file.mime) ? 'image' : isVideo(file.mime) ? 'video' : 'file';
-  return { ...file, as, caption: '' };
+  return { ...file, as: MeshImageFile.attachmentKind(file.mime, asDocument), caption: '' };
 }
 
 /** Dateien aus einem Drop- oder Einfügen-Ereignis: mit Pfad über den Hauptprozess, sonst als Bytes. */
@@ -413,9 +411,9 @@ async function copyImageMessage(m) {
 
 // ------------------------------------------------------------------ Vollbild
 
-/** Fotos und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
+/** Fotos (auch als Datei, etwa in „Original“) und Videos des geöffneten Chats, chronologisch – zum Durchblättern. */
 function galleryItems() {
-  return S.msgs.filter((m) => !m.deleted && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime))));
+  return S.msgs.filter((m) => !m.deleted && ((m.kind === KIND.IMAGE && m.image) || (m.kind === KIND.FILE && isVideo(m.file?.mime)) || MeshImageFile.showsAsImage(m)));
 }
 
 /**
@@ -487,6 +485,8 @@ function openViewer(messageId) {
       const img = h('img', { alt: '' });
       body.replaceChildren(img);
       loadMedia(m.id, { message: m.id }).then((url) => { if (current === m) setImageSource(img, url); }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+    } else if (MeshImageFile.showsAsImage(m)) {
+      body.replaceChildren(viewerImageFile(m, () => current === m));
     } else {
       body.replaceChildren(viewerVideo(m));
     }
@@ -495,6 +495,30 @@ function openViewer(messageId) {
   document.addEventListener('keydown', onKey, true);
   overlayRoot().append(overlay);
   show();
+}
+
+/**
+ * Foto als Datei im Vollbild: sofort das Vorschaubild vom Handy, dann die Datei selbst in voller Größe (liegt sie noch
+ * nicht auf dem Handy oder kann der Browser das Format nicht anzeigen, bleibt es beim Vorschaubild). still() sagt, ob
+ * dieses Foto noch gezeigt wird.
+ */
+function viewerImageFile(m, still) {
+  // Durchsichtiges (PNG) auf Schachbrett statt auf dem abgedunkelten Chat dahinter.
+  const img = h('img', { alt: '', class: 'v-checker' });
+  let full = false;
+  loadMedia(`${m.id}#thumb`, { message: m.id, thumb: true })
+    .then((url) => { if (still() && !full) setImageSource(img, url); })
+    .catch(() => {});
+  if (MeshImageFile.fullImage(m.file)) {
+    api.mediaFile({ message: m.id }, m.file.name || 'image')
+      .then(({ url }) => {
+        if (!still()) return;
+        full = true;
+        setImageSource(img, url);
+      })
+      .catch(() => {});
+  }
+  return img;
 }
 
 /** Profilbild groß (Kontakt-, Gruppen- und Netz-Info) – in derselben Ansicht wie Fotos, ohne Blättern. */
