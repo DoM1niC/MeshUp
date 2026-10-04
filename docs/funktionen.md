@@ -72,9 +72,12 @@ Prüfsummen.
   „Hallo:)“, „:Data“, „8:30“, Links oder Code (auch noch offenem), „8)“/„B)“ nicht in Listen oder offener
   Klammer. Die Rücktaste gleich danach holt das Emoticon zurück (dort bleibt es dann), Eingefügtes und
   der Text einer bearbeiteten Nachricht bleiben, wie sie sind. Im Eingabefeld (auch beim Bearbeiten), in
-  Antworten auf einen Status und im Text-Status; abschaltbar unter Einstellungen → Chats bzw. im ⋮-Menü
-  am Computer (`util/Emoticons.kt`, am Computer `emoticons.js`, gemeinsame Tabelle und Testfälle in
-  `app/src/test/resources/emoticon_cases.json`)
+  Antworten auf einen Status, im Text-Status und in Bildunterschriften (Fotos/Videos im Sendedialog,
+  Foto-Status); abschaltbar unter Einstellungen → Chats bzw. im ⋮-Menü am Computer. In der App ersetzt
+  das Feld (`TextFieldState`) im selben Schritt wie die Eingabe – auch schnell getippte oder gewischte
+  Zeichen gehen nicht verloren –, und was getippt war, übersteht Drehen und hell/dunkel
+  (`util/Emoticons.kt`, `ui/components/EmoticonTyping.kt`, am Computer `emoticons.js`, gemeinsame Tabelle
+  und Testfälle in `app/src/test/resources/emoticon_cases.json`)
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
@@ -217,11 +220,13 @@ Prüfsummen.
   Status-Zitat im Chat, bei eigenen Status die Aufrufe
 - **Ton der Video-Status:** Lautsprecher-Symbol oben (wie bei Instagram/WhatsApp, auch bei Status aus
   einem anderen Netz). Antippen schaltet den Ton aus bzw. an; die Wahl gilt für alle folgenden
-  Video-Status und übersteht Neustarts, bis man wieder umschaltet. Ohne eigene Wahl folgt der Ton dem
-  Handy: lautlos, Vibration, „Bitte nicht stören“ oder Medienlautstärke 0 – stumm, sonst mit Ton (live,
+  Video-Status und übersteht Neustarts, bis man wieder umschaltet – oder zurück auf automatisch stellt
+  (langer Druck aufs Symbol bzw. im Menü ⋮ „Ton automatisch (nach Klingelmodus)“ mit Haken; abgehakt
+  bleibt der gerade gehörte Stand als eigene Wahl). Ohne eigene Wahl folgt der Ton dem Handy: lautlos, Vibration, „Bitte nicht stören“ oder Medienlautstärke 0 – stumm, sonst mit Ton (live,
   auch beim Umschalten während des Ansehens). Stumm holt sich das Video keinen Audiofokus, laufende Musik
   spielt weiter; die Lauter-Taste hebt die Stummschaltung auf. Am Computer Klick bzw. Taste M, gemerkt
-  im Browser-Speicher; sperrt der Browser Ton ohne Klick, läuft es stumm, ein Klick schaltet ihn ein
+  im Browser-Speicher, Rechtsklick → „Ton automatisch“ bzw. Umschalt+M zurück auf automatisch; sperrt der
+  Browser Ton ohne Klick, läuft es stumm, ein Klick schaltet ihn ein
 - **Speichern** (⋮ im Betrachter, am Computer das Download-Symbol): eigene und fremde Status, auch aus
   einem anderen Netz – Fotos nach „Pictures/MeshUp“, Videos nach „Movies/MeshUp“ (ohne
   Speicherberechtigung), Textstatus als Bild (PNG 1080 × 1920, so wie angezeigt). Ein Video auf Abruf,
