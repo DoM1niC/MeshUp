@@ -301,6 +301,12 @@ button {
 .app {
   display: grid;
   grid-template-columns: minmax(320px, 30%) 1fr;
+  /*
+   * Genau eine Zeile in Fensterhöhe. Ohne sie wüchse die Zeile mit dem längsten Inhalt (Gruppeninfo mit vielen
+   * Mitgliedern, lange Chatliste) über das Fenster hinaus: Nichts scrollte, der Rest – samt Eingabefeld – läge
+   * unerreichbar unter dem Fensterrand (html/body schneiden ab).
+   */
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   max-width: 1700px;
   margin: 0 auto;
@@ -311,6 +317,7 @@ button {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   border-right: 1px solid var(--border);
   background: var(--panel);
 }
@@ -673,6 +680,12 @@ button {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  /*
+   * Bleibt in seiner Spalte: Bei offener Leiste rechts und schmalem Fenster ragten Kopfzeile und Eingabefeld sonst
+   * über die Leiste (das Gespräch liegt als positioniertes Element darüber) – deren Ende und Schließen-Knopf wären
+   * verdeckt, Klicks und Mausrad dort landeten im Gespräch. clip statt hidden: kein eigener Scrollbereich.
+   */
+  overflow-x: clip;
   background: var(--wallpaper);
   position: relative;
 }
@@ -1493,6 +1506,8 @@ button {
 
 .compose-box {
   flex: 1;
+  /* Darf schmaler werden als das Textfeld von sich aus wäre – der Senden-Knopf bleibt im schmalen Gespräch sichtbar. */
+  min-width: 0;
   display: flex;
   align-items: flex-end;
   gap: 4px;
@@ -1504,6 +1519,7 @@ button {
 
 .compose-box textarea {
   flex: 1;
+  min-width: 0;
   border: 0;
   outline: 0;
   resize: none;
@@ -3622,6 +3638,7 @@ body:has(.compose-row.recording) .toast {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   background: var(--panel);
   border-left: 1px solid var(--border);
 }
