@@ -398,6 +398,16 @@ function closeFloating() {
   document.querySelectorAll('.msg.menu-open').forEach((el) => el.classList.remove('menu-open'));
 }
 
+/**
+ * Umschalter wie bei WhatsApp am Computer: Ist das Menü (selector) schon offen, schließt der erneute Klick auf seinen
+ * Knopf es nur – true heißt „nicht neu öffnen“. Alles andere Schwebende schließt in jedem Fall.
+ */
+function toggledShut(selector) {
+  const open = document.querySelector(selector);
+  closeFloating();
+  return !!open;
+}
+
 /** el fest neben anchor (Element oder schon gemessenes Rechteck, etwa von einem inzwischen geschlossenen Menü). */
 function placeNear(el, anchor, above = true) {
   document.body.append(el);
@@ -713,12 +723,12 @@ function refreshRelinkDialog() {
 }
 
 function openMainMenu(anchor) {
-  closeFloating();
+  if (toggledShut('.menu.main-menu')) return;
   const st = S.app;
   const phone = st.phone;
   const menu = h(
     'div',
-    { class: 'menu' },
+    { class: 'menu main-menu' },
     h(
       'div',
       { class: 'menu-info' },
@@ -2184,7 +2194,7 @@ function composerChanged() {
 }
 
 function openAttachMenu(anchor) {
-  closeFloating();
+  if (toggledShut('.menu.attach-menu')) return;
   const item = (name, label, fn) => h('button', { onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));
   const lockedItem = (name, label, feature, fn) =>
     h('button', { disabled: !canUse(feature), title: canUse(feature) ? null : lockTitle(feature, label), onclick: () => { closeFloating(); fn(); } }, icon(name), h('span', {}, label));

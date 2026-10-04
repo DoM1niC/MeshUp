@@ -292,6 +292,28 @@ async function openInfo(page, chat, ready) {
 
 /** Leiste rechts (Info, Suche, Markierte, Geplante, Nachrichteninfo) bzw. Seitenleiste links samt Kopfzeile. */
 const PANEL = { box: '#panel', head: '#panel .panel-head', scroller: '#panel .panel-body' };
+/** Erster Klick auf den Knopf öffnet sein Menü, der zweite schließt es (Umschalter wie bei WhatsApp am Computer). */
+async function menuToggles(page) {
+  const buttons = {
+    '⋮ der Chatliste': [".side-head .icon-btn:last-child", '.menu.main-menu'],
+    '⋮ im Gesprächskopf': ['#conv-menu', '.menu.chat-menu'],
+    'Anhang': [".compose-box .icon-btn[title='Anhängen']", '.menu.attach-menu'],
+  };
+  await page.eval("document.querySelector('#chat-list .chat-row').click()");
+  await waitFor('offener Chat', () => page.eval("!!document.querySelector('#conv-menu') && !!document.querySelector('.compose-box')"));
+  for (const [label, [button, menu]] of Object.entries(buttons)) {
+    const click = `document.querySelector(${JSON.stringify(button)}).click()`;
+    await page.eval(click);
+    const opened = await page.eval(`!!document.querySelector(${JSON.stringify(menu)})`);
+    await page.eval(click);
+    const closed = await page.eval("!document.querySelector('.menu, .popover')");
+    await page.eval(click);
+    const again = await page.eval(`!!document.querySelector(${JSON.stringify(menu)})`);
+    check(`${label}: Klick öffnet, nächster Klick schließt, dritter öffnet wieder`, opened && closed && again, `${opened} / ${closed} / ${again}`);
+    await page.eval('closeFloating()');
+  }
+}
+
 const SIDE = { box: '#sidebar', head: '#sidebar .side-head' };
 
 async function round(page, width, height, shots) {
@@ -418,6 +440,7 @@ async function main() {
     await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
     await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length >= 50"));
 
+    await menuToggles(page);
     await round(page, 1100, 720, shots);
     // Kleinste Fenstergröße (minWidth/minHeight in main.js)
     await round(page, 820, 560, shots);

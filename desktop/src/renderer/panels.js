@@ -33,10 +33,7 @@ function shortIdText(id) {
 // ------------------------------------------------------------------ Menü im Chatkopf
 
 function openChatMenu(anchor) {
-  // Erneuter Klick auf ⋮ schließt das offene Menü wieder (Umschalter wie bei WhatsApp am Computer).
-  const open = document.querySelector('.menu.chat-menu');
-  closeFloating();
-  if (open) return;
+  if (toggledShut('.menu.chat-menu')) return;
   const c = currentChat();
   if (!c) return;
   const item = (label, fn, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); fn(); } }, label);
