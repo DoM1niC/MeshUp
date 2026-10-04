@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+00b9ab6 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+b83870fa – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -8049,7 +8049,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 9;
+        const API_LEVEL = 10;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -8080,7 +8080,8 @@
           calls: 3,
           broadcast: 5,
           pollEnd: 6,
-          locationRequest: 7
+          locationRequest: 7,
+          networks: 10
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -10366,7 +10367,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+00b9ab6" : "dev";
+  var VERSION = true ? "0.1.0+b83870fa" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10739,6 +10740,10 @@
     clear_chat_title: 'Clear this chat?',
     close: 'Close',
     contact_info: 'Contact info',
+    network_info: 'Chat info',
+    via_network: 'via {name}',
+    net_badge_title: 'Chat in {name} via your bridge',
+    net_security_title: 'Encrypted up to your bridge',
     contacts: 'Contacts',
     copy_image: 'Copy image',
     copy_text: 'Copy',
@@ -11368,6 +11373,10 @@
     clear_chat_title: 'Diesen Chat leeren?',
     close: 'Schließen',
     contact_info: 'Kontaktinfo',
+    network_info: 'Chatinfo',
+    via_network: 'über {name}',
+    net_badge_title: 'Chat in {name} über deine Bridge',
+    net_security_title: 'Verschlüsselt bis zu deiner Bridge',
     contacts: 'Kontakte',
     copy_image: 'Bild kopieren',
     copy_text: 'Kopieren',
@@ -11825,6 +11834,8 @@
  *   9  Über den Mesh-Node: QR-Code mit r=1 (MeshUp im Browser nur so), das Handy verbindet sich durch einen Tunnel
  *      (shared/relay.js); {t: 'unlinked'} vom Computer – das Handy vergisst ihn dann auch; {t: 'pushOk', push: null},
  *      wenn der Computer eine Adresse nicht wecken kann
+ *  10  Netz-Chats über eine Bridge: an Chats network, netLabel, netKind (Plakette „über …“, keine Anrufe), chatInfo mit
+ *      security (Kennzeichnung) und members nur mit Namen
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -11834,7 +11845,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 9;
+  const API_LEVEL = 10;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -11876,6 +11887,7 @@
     broadcast: 5,
     pollEnd: 6,
     locationRequest: 7,
+    networks: 10,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -18675,7 +18687,7 @@ async function renderPanel() {
   try {
     const info = await api.rpc('chatInfo', { chat });
     if (S.open !== chat || S.panel !== 'info') return;
-    panel.replaceChildren(panelHead(infoTitle(info)), info.broadcast ? broadcastInfoEl(info) : info.group ? groupInfoEl(info) : contactInfoEl(info));
+    panel.replaceChildren(panelHead(infoTitle(info)), info.network ? networkInfoEl(info) : info.broadcast ? broadcastInfoEl(info) : info.group ? groupInfoEl(info) : contactInfoEl(info));
   } catch (e) {
     panel.replaceChildren(panelHead(t('contact_info')), h('div', { class: 'panel-body empty-list' }, errorText(e)));
   }
@@ -18688,6 +18700,38 @@ function starredAction() {
 
 function panelHead(title) {
   return h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('close'), onclick: closePanel }, icon('close')), h('h3', {}, title));
+}
+
+/**
+ * Info zu einem Netz-Chat (Stufe 10): Name, Plakette, Kennungen, Teilnehmer und die ehrliche Kennzeichnung – keine
+ * Kurzkennung, keine Sicherheitsnummer, kein „bestätigt“, keine Anrufe.
+ */
+function networkInfoEl(info) {
+  const c = currentChat();
+  const label = info.netLabel || info.network;
+  const members = [...(info.members || [])].sort((a, b) => (b.me - a.me) || (b.admin - a.admin) || a.name.localeCompare(b.name));
+  return h(
+    'div',
+    { class: 'panel-body' },
+    h(
+      'div',
+      { class: 'info-hero' },
+      avatar(null, 200, info.title, c?.id, !!info.group),
+      h('h2', {}, info.title),
+      h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: label }))),
+      info.identifiers?.length ? h('div', { class: 'info-sub' }, info.identifiers.join(' · ')) : null,
+    ),
+    h('div', { class: 'info-card' }, h('div', { class: 'info-label' }, t('net_security_title')), h('div', {}, info.security || '')),
+    h('div', { class: 'info-card' }, starredAction()),
+    info.group && members.length
+      ? h(
+          'div',
+          { class: 'info-card' },
+          h('div', { class: 'info-label' }, t('group_members', { count: members.length })),
+          members.map((mm) => h('div', { class: 'member-row' }, avatar(null, 40, mm.name, null), h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)), mm.admin ? h('span', { class: 'chip' }, t('admin')) : null)),
+        )
+      : null,
+  );
 }
 
 function contactInfoEl(info) {
@@ -23432,8 +23476,8 @@ function callBar() {
 
 /** Anrufknöpfe für den Chatkopf: 1:1 Video und Sprache, in Gruppen einer mit Auswahl (groupCallDialog). */
 function callButtons(chat) {
-  // Broadcast-Listen: keine Anrufe.
-  if (!chat || chat.broadcast) return [];
+  // Broadcast-Listen und Netz-Chats (über eine Bridge): keine Anrufe über MeshUp.
+  if (!chat || chat.broadcast || chat.network) return [];
   // App auf dem Handy zu alt für Anrufe am Computer: Knöpfe gesperrt, mit Erklärung im Tooltip.
   if (S.app?.connected && !canUse('calls')) {
     const locked = (name, label) => h('button', { class: 'icon-btn', title: lockTitle('calls', label), disabled: true }, callIcon(name));
@@ -23524,6 +23568,8 @@ const ICONS = {
   muted: 'M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
   broadcast: 'M18 11v2h4v-2h-4zm-2 6.61c.96.71 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.68-3.2-2.4-.4.54-.8 1.08-1.2 1.61zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.68-3.2 2.4.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.4zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4zm11.5 3c0-1.33-.58-2.53-1.5-3.35v6.69c.92-.81 1.5-2.01 1.5-3.34z',
+  // Netze über eine Bridge: neutrales Verbindungssymbol für die Plakette „über …“ (kein Logo des Netzes).
+  bridge: 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z',
   group: 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
   person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
   phone: 'M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5-4H7V4h9v14z',
@@ -24231,7 +24277,7 @@ function renderChatList() {
         h(
           'div',
           { class: 'body' },
-          h('div', { class: 'line' }, h('span', { class: 'title' }, c.title), h('span', { class: 'time' }, chatTime(c.lastTime))),
+          h('div', { class: 'line' }, h('span', { class: 'title' }, c.title), netBadge(c), h('span', { class: 'time' }, chatTime(c.lastTime))),
           h(
             'div',
             { class: 'line' },
@@ -24246,6 +24292,11 @@ function renderChatList() {
     }),
   );
   if (hits) list.append(hits);
+}
+
+/** Plakette „über WhatsApp“ an Netz-Chats (Stufe 10): neutrales Symbol, Name des Netzes laut Bridge. */
+function netBadge(c) {
+  return c?.network ? h('span', { class: 'net-badge', title: t('net_badge_title', { name: c.netLabel || c.network }) }, icon('bridge'), t('via_network', { name: c.netLabel || c.network })) : null;
 }
 
 function welcome() {
@@ -24274,12 +24325,15 @@ function avatarKind(c) {
 
 /** Überschrift der Info-Leiste zum Chat. */
 function infoTitle(c) {
+  if (c?.network) return t('network_info');
   return c?.group ? t('group_info') : c?.broadcast ? t('broadcast_info') : t('contact_info');
 }
 
 /** Zeile unter dem Namen im Kopf: tippt bzw. nimmt auf, „Gruppe“ oder der Online-Status vom Handy – sonst leer, nie null. */
 function chatSubtitle(chat) {
   if (chat?.typing) return chat.recording ? t('recording_audio') : t('typing');
+  // Netz-Chat über eine Bridge (Stufe 10): „über WhatsApp“ statt Online-Status bzw. „Gruppe“.
+  if (chat?.network) return t('via_network', { name: chat.netLabel || chat.network });
   if (chat?.group) return t('group');
   return typeof chat?.status === 'string' ? chat.status : '';
 }
