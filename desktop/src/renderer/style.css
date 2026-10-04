@@ -1243,12 +1243,22 @@ button {
  * Zeit und Häkchen auf Foto, Video und Album: weiß auf einer kleinen dunklen Pille wie in der App (MediaPill) – so dunkel,
  * dass Weiß auch auf einem weißen Foto lesbar bleibt (≈ 4,7 : 1; vorher 0,35 und auf hellen Bildern schwach).
  */
+/*
+ * Lage wie in der App: 6 px vom rechten, 5 px vom unteren Rand des Bildes (das Bild endet 14 px vor dem rechten und
+ * 10 px vor dem unteren Rand der Blase) – vorher klebte die Pille unten am Rand und ragte rechts 2 px hinaus.
+ */
 .meta.on-image {
   color: #fff;
   padding: 2px 6px;
   border-radius: 10px;
   background: var(--on-media);
-  right: 12px;
+  right: 20px;
+  bottom: 15px;
+}
+
+/* Album: das Raster endet 3 px vor dem rechten und 5 px vor dem unteren Rand der Blase. */
+.bubble.album > .meta.on-image {
+  right: 8px;
   bottom: 10px;
 }
 
@@ -3459,8 +3469,8 @@ body:has(.compose-row.recording) .toast {
 /* Dauer eines Videos unten links: auf derselben Pille wie Zeit und Häkchen (vorher nur ein Schatten, auf hellen Bildern kaum lesbar). */
 .video-meta {
   position: absolute;
-  left: 8px;
-  bottom: 8px;
+  left: 6px;
+  bottom: 5px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -3476,10 +3486,8 @@ body:has(.compose-row.recording) .toast {
   height: 16px;
 }
 
-/* Größe auf einem Foto als Datei: auf gleicher Höhe wie die Uhrzeit. */
+/* Größe auf einem Foto als Datei: so groß wie die Uhrzeit (auf gleicher Höhe). */
 .video-meta.file-image-size {
-  left: 6px;
-  bottom: 0;
   font-size: 11px;
 }
 
