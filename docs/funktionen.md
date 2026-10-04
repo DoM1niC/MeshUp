@@ -152,6 +152,10 @@ Prüfsummen.
 - **Alben:** bis zu 30 Fotos und Videos auf einmal auswählen, im Sendedialog durchblättern,
   entfernen oder ergänzen, je Teil eine eigene Bildunterschrift; im Chat als Raster wie bei
   WhatsApp (ab vier Teilen 2×2 mit „+N"), langes Drücken wählt das ganze Album
+- **Videos vor dem Senden ansehen:** im Sendedialog (Galerie, Kamera, Teilen) spielt Play das Video mit
+  Ton ab, Tippen aufs Bild hält an, die Zeitleiste über der Qualitätswahl spult (auch angehalten mit
+  Bild an der Stelle); nur die gezeigte Seite hat einen Player, Wischen, Schließen, Senden oder die
+  App im Hintergrund halten an
 - **Lightbox:** alle Fotos und Videos eines Chats seitlich durchwischen; Videos spielen nur,
   solange ihre Seite zu sehen ist
 - **Medien speichern** in Galerie (Pictures/Movies/MeshUp), Recordings, Music oder Download
