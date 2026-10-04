@@ -152,7 +152,7 @@ class SimDevice extends EventEmitter {
       hull = p;
       p = payload.decodePayload(p.inner);
     }
-    const item = { payload: p, sender: opened.senderKey.toString('hex'), envelopeId: id, hull };
+    const item = { payload: p, sender: opened.senderKey.toString('hex'), envelopeId: id, hull, createdAt: env.createdAt, expiresAt: env.expiresAt };
     this.inbox.push(item);
     this.emit('payload', item);
   }

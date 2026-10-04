@@ -360,8 +360,18 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   mit `NetCommand avatar` (Antwort mit Base64), das Gateway hält sie ebenfalls im Speicher.
 - **Verlauf:** `net.backfill` still und in Umschläge geteilt; nichts darin wird sofort geholt. Den Fortschritt
   („12 von 40 Chats“) bekommen verbundene Geräte als `NetSync`, nach 20 s ohne neuen Verlauf mit `active: false`.
+- **Status (P6, Bridge-Link 1.2):** Status der Kontakte kommen im Status-Chat (`NetChat` mit `kind: status`) als
+  `NetEvent` mit `Payload.Story` – Text mit Hintergrund (ARGB als Kotlin-Int) und Schrift (0 normal, 1 Serifen,
+  2 Schreibschrift), Bild bis 600 KiB im Status, größere Bilder und Videos als Datei-Angebot auf Abruf mit
+  Vorschaubild. Sie **wecken nie** (still, wie MeshUp-Status) und kommen beim nächsten Kontakt mit; der Umschlag lebt
+  nur so lange wie der Status (24 h ab der Zeit des Netzes), abgelaufene stellt das Gateway gar nicht erst zu.
+  Gelöschte Status kommen als `Delete`, Aufrufe eigener Status als `NetReceipt` mit dem Ghost als Leser. Eigene Status
+  schicken die Geräte als `NetSend` mit `Payload.Story` in den Status-Chat (Foto bzw. Video vorher hochgeladen wie bei
+  Nachrichten); Antworten auf einen Status sind gewöhnliche Nachrichten mit `replyTo` = Status, „gesehen“ ist
+  `NetRead` im Status-Chat (an die anderen eigenen Geräte gespiegelt).
 - **Befehle** (`NetCommand`, an die Bridge durchgereicht): `contacts`, `resolve_identifier`, `create_dm`,
-  `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`; selbst beantwortet: `avatar`, `media_request`.
+  `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`; selbst beantwortet: `avatar`,
+  `media_request`.
 - Schalter: `--media-max <MiB>` (Standard 2048), `--media-ttl <Tage>` (Standard 14; danach wird ein Medium bei
   Bedarf erneut von der Bridge geholt).
 - Die App-Seite (Verbundene Netze, Login-Renderer, Netz-Chats, Weiche für `x:`-IDs) beschreibt
@@ -412,4 +422,6 @@ Vektoren der Bridge. `test/gateway.test.js` spielt Kopplung, Fan-out, Widerruf, 
 Neustart, Weckrufe, Bridge-Link und Kompatibilitätsmodus mit echtem Node, simulierter Bridge
 (`test/fake-bridge.js`) und simulierten Geräten (`test/sim-device.js`) durch; `test/gateway-media.test.js`
 Medien in beide Richtungen, Abruf erst auf Anfrage, „abgelaufen“ und Nachfordern, Verlauf mit `NetSync` und
-Profilbilder – die Geräte sprechen dort das Datei-Protokoll der App (`test/sim-files.js`).
+Profilbilder – die Geräte sprechen dort das Datei-Protokoll der App (`test/sim-files.js`); `test/gateway-status.test.js`
+Status in beide Richtungen (Text mit Farbe, Bild, Video auf Abruf, Restlaufzeit, Status wecken nicht, Löschen,
+Antwort, gesehen).

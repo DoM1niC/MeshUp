@@ -35,7 +35,9 @@ test('NetContent → Payload: Text, Antwort, Umfrage, Bearbeiten, Reaktion, Time
   assert.deepEqual(translate.contentToPayload({ ...ev, inner: { type: 'react', messageId: '$o:x' } }).inner, { $type: 'react', messageId: '$o:x', emoji: '', at: 5 });
   assert.deepEqual(translate.contentToPayload({ ...ev, inner: { type: 'timer', disappearingMs: 604800000 } }).inner, { $type: 'timer', disappearingMs: 604800000, at: 5 });
   assert.deepEqual(translate.contentToPayload({ ...ev, inner: { type: 'notice', kind: 'call', text: 'Anruf' } }), { inner: null, notice: { kind: 'call', text: 'Anruf' } });
-  assert.equal(translate.contentToPayload({ ...ev, inner: { type: 'story', text: 'S' } }).notice.kind, 'story');
+  // Status (P6): Payload.Story; ein Status, dessen Medium sich nicht vorbereiten ließ, bleibt ein Hinweis.
+  assert.equal(translate.contentToPayload({ ...ev, inner: { type: 'story', text: 'S' } }).inner.$type, 'story');
+  assert.equal(translate.contentToPayload({ ...ev, inner: { type: 'story', media: { kind: 'image', uri: 'mxc://x/d' } } }).notice.kind, 'story');
   assert.equal(translate.describeContent({ type: 'timer', disappearingMs: 86400000 }), '⏱ Verschwindende Nachrichten: 24 Stunden');
   assert.equal(translate.networkLabel('whatsapp'), 'WA');
   assert.equal(translate.networkLabel('matrix'), 'Matrix');

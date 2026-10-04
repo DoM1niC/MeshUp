@@ -25,6 +25,9 @@
  *    aus dem eigenen Speicher (FILE_*-Frames); Medien der Geräte lädt das Gateway wie ein Empfänger und reicht sie per
  *    media.put an die Bridge. Profil- und Gruppenbilder auf Anfrage (NetCommand „avatar“).
  *  - **Verlauf** (net.backfill): still, in Umschläge geteilt; der Fortschritt geht als NetSync an verbundene Geräte.
+ *  - **Status** (P6): Status der Kontakte als Payload.Story im Status-Chat – still (Status wecken nicht, sie kommen beim
+ *    nächsten Kontakt mit) und mit der Restlaufzeit des Status als Lebensdauer des Umschlags; eigene Status gehen als
+ *    NetSend mit Payload.Story an die Bridge (Foto bzw. Video vorher hochgeladen wie bei Nachrichten).
  */
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -72,6 +75,8 @@ const SHORT_TTL_MS = 10 * 60 * 1000;
 /** Fortschritt des Verlaufs: höchstens so oft an die Geräte; ohne neuen Verlauf so lange gilt er als fertig. */
 const SYNC_EVERY_MS = 2000;
 const SYNC_IDLE_MS = 20000;
+/** Umschläge mit einem Status leben mindestens so lange (auch wenn er gleich abläuft – das Echo eines eigenen). */
+const STORY_MIN_TTL_MS = 10 * 60 * 1000;
 /** Ein Medium vom Gerät: so lange darf das Hochladen dauern, bevor die Sendung scheitert. */
 const UPLOAD_DEADLINE_MS = 24 * 3600 * 1000;
 /** Ursprüngliche Medien eigener Sendungen (für das Echo an die anderen Geräte) so lange aufheben. */
@@ -859,8 +864,9 @@ class Gateway {
       const ffmpeg = (this.state.data.bridge?.networks || []).some((n) => n.caps?.ffmpeg);
       let uploaded;
       if (inner.image) {
+        // Nachricht (imageWidth/imageHeight) bzw. Status (width/height).
         const mime = sniffImage(inner.image);
-        uploaded = await this.putMedia(inner.image, { name: `foto${extOf(mime)}`, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth, h: inner.imageHeight });
+        uploaded = await this.putMedia(inner.image, { name: `foto${extOf(mime)}`, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth || inner.width, h: inner.imageHeight || inner.height });
       } else if (inner.audio) {
         uploaded = await this.putMedia(inner.audio, { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: inner.audioDurationMs, waveform: inner.waveform });
       } else {
@@ -1203,7 +1209,18 @@ class Gateway {
   }
 
   async onNetEvent(ev) {
-    const silent = !!ev.silent || st(this).chats[ev.chatId]?.kind === 'status';
+    const status = st(this).chats[ev.chatId]?.kind === 'status';
+    const silent = !!ev.silent || status;
+    // Status leben 24 h ab der Zeit des Netzes: abgelaufene gar nicht erst, sonst nur so lange wie der Status.
+    let ttl = envelope.TTL_MS;
+    if (ev.inner?.type === 'story') {
+      const left = (ev.at || this.now()) + translate.STORY_TTL_MS - this.now();
+      if (left <= 0 && !ev.fromMe) {
+        this.log(`Status ${String(ev.eventId).slice(0, 10)} schon abgelaufen – nicht zugestellt`);
+        return;
+      }
+      ttl = Math.min(envelope.TTL_MS, Math.max(STORY_MIN_TTL_MS, left));
+    }
     let prepared = null;
     try {
       prepared = await this.prepareMedia(ev);
@@ -1220,7 +1237,9 @@ class Gateway {
       }
       p = this.netEventPayload(ev, prepared);
     }
-    this.deliver({ forNet: p, forCompat: null, wake: !silent && !ev.fromMe, kind: 'net' });
+    // Im Status-Chat ist alles still – auch wenn die Bridge es nicht eigens sagt.
+    if (silent) p.silent = true;
+    this.deliver({ forNet: p, forCompat: null, wake: !silent && !ev.fromMe, ttl, kind: status ? 'status' : 'net' });
     this.compat.onEvent(ev, silent);
   }
 
@@ -1405,7 +1424,8 @@ function sentMediaFields(sent) {
   try {
     const m = payload.decodePayload(Buffer.from(sent.inner, 'base64'));
     const out = {};
-    for (const k of ['image', 'imageWidth', 'imageHeight', 'audio', 'audioDurationMs', 'waveform', 'file']) if (m[k] != null && m[k] !== 0) out[k] = m[k];
+    // Nachricht bzw. Status (width, height, durationMs).
+    for (const k of ['image', 'imageWidth', 'imageHeight', 'audio', 'audioDurationMs', 'waveform', 'file', 'width', 'height', 'durationMs']) if (m[k] != null && m[k] !== 0) out[k] = m[k];
     return Object.keys(out).length ? out : null;
   } catch {
     return null;

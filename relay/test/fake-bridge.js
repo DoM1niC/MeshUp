@@ -250,6 +250,20 @@ class FakeBridge extends EventEmitter {
     this.emitDurable('net.chat', { chatId, network: 'whatsapp', kind: 'dm', login: '4935017672414', remoteId: '227100908883975@lid', name, dmWith: ghostId, members: [{ id: this.owner, membership: 'join' }, { id: ghostId, membership: 'join', name }] });
     return { chatId, ghostId };
   }
+
+  /** Der Status-Chat (P6, kind status) – wie das Sammel-Portal „WhatsApp Status Broadcast“. */
+  setupStatus({ chatId = `!status${crypto.randomBytes(4).toString('hex')}:${SERVER}` } = {}) {
+    if (!this.states.size) this.emitDurable('net.state', { login: '4935017672414', network: 'whatsapp', state: 'CONNECTED', remoteName: '+4935017672414', at: Date.now() });
+    this.emitDurable('net.chat', { chatId, network: 'whatsapp', kind: 'status', login: '4935017672414', remoteId: 'status@broadcast', name: 'WhatsApp Status Broadcast', userLocal: { mutedUntil: -1 } });
+    return { chatId };
+  }
+
+  /** Ein Status eines Ghosts im Status-Chat (inner: NetContent „story“); liefert die Ereignis-ID. */
+  status(chatId, sender, inner, extra = {}) {
+    const eventId = `$${crypto.randomBytes(12).toString('base64url')}:${SERVER}`;
+    this.emitDurable('net.event', { network: 'whatsapp', login: '4935017672414', chatId, eventId, sender, at: Date.now(), silent: true, inner: { type: 'story', ...inner }, ...extra });
+    return eventId;
+  }
 }
 
 module.exports = { FakeBridge, SERVER };

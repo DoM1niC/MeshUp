@@ -12,9 +12,19 @@
  * Medien (P5): Was gateway.js für ein Medium vorbereitet hat (inline: image/audio, sonst file = FileOffer; media.js), setzt
  * contentToPayload in die Nachricht; die Beschreibung („📷 Bild – Bildunterschrift“) bleibt der Rückfall, wenn es nicht
  * ging, und die Fassung für den Kompatibilitätsmodus. Richtung Bridge beschreibt mediaToContent, was hochgeladen wurde.
+ *
+ * Status (P6): NetContent „story“ ⇄ Payload.Story – Text mit Hintergrund (ARGB) und Schrift (netzneutral wie in MeshUp:
+ * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
+ * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
  */
 
 const LABELS = { whatsapp: 'WA', signal: 'Signal', telegram: 'TG', discord: 'Discord' };
+
+/** Arten eines Status (StoryKind in der App) und seine Laufzeit. */
+const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
+const STORY_TTL_MS = 24 * 3600 * 1000;
+/** Textfarbe eines Status aus MeshUp: immer weiß (die App kennt keine andere). */
+const STORY_TEXT_COLOR = 0xffffffff;
 
 /** Kurzname eines Netzes für die Textzeilen. */
 function networkLabel(id) {
@@ -127,10 +137,41 @@ function contentToPayload(ev, prepared = null) {
       return { inner: { $type: 'timer', disappearingMs: c.disappearingMs || 0, at: ev.at }, notice: null };
     case 'notice':
       return { inner: null, notice: { kind: c.kind || 'system', text: c.text || '' } };
+    case 'story': {
+      const story = storyPayload(ev, c, prepared);
+      if (story) return { inner: story, notice: null };
+      return { inner: null, notice: { kind: 'story', text: describeContent(c) } };
+    }
     default:
-      // Status (P6), Stimmen (P7, Options-IDs) und Unbekanntes: als Hinweis.
-      return { inner: null, notice: { kind: c.type === 'story' ? 'story' : 'unsupported', text: describeContent(c) } };
+      // Stimmen (P7, Options-IDs) und Unbekanntes: als Hinweis.
+      return { inner: null, notice: { kind: 'unsupported', text: describeContent(c) } };
   }
+}
+
+/**
+ * Status (P6) als Payload.Story; null, wenn sich das Medium nicht vorbereiten ließ (dann bleibt ein Hinweis). prepared wie
+ * bei Nachrichten: {image, imageWidth, imageHeight} (inline) bzw. {file} (Datei-Angebot) – beim Echo eigener Status auch
+ * die Felder des Status selbst (width, height).
+ */
+function storyPayload(ev, c, prepared) {
+  const story = { $type: 'story', id: ev.eventId, sentAt: ev.at || 0, kind: STORY_KIND.TEXT, expiresInMs: STORY_TTL_MS };
+  if (c.text) story.text = c.text;
+  if (!c.media) {
+    if (!c.text) return null;
+    // ARGB als vorzeichenbehaftete 32-Bit-Zahl (Kotlin Int).
+    if (c.background) story.background = c.background | 0;
+    if (c.font) story.font = c.font;
+    return story;
+  }
+  if (!prepared || !(prepared.image || prepared.file)) return null;
+  story.kind = c.media.kind === 'video' ? STORY_KIND.VIDEO : STORY_KIND.IMAGE;
+  if (story.kind === STORY_KIND.VIDEO && !prepared.file) return null;
+  if (prepared.image) story.image = prepared.image;
+  if (prepared.file) story.file = prepared.file;
+  story.width = prepared.imageWidth || prepared.width || prepared.file?.width || c.media.w || 0;
+  story.height = prepared.imageHeight || prepared.height || prepared.file?.height || c.media.h || 0;
+  story.durationMs = prepared.durationMs || prepared.file?.durationMs || c.media.durationMs || 0;
+  return story;
 }
 
 class Unsupported extends Error {
@@ -140,8 +181,9 @@ class Unsupported extends Error {
   }
 }
 
-/** Trägt die Nachricht ein Medium, das erst hochgeladen werden muss (Bild, Sprachnachricht, Datei)? */
+/** Trägt die Nachricht (bzw. der Status) ein Medium, das erst hochgeladen werden muss (Bild, Sprachnachricht, Datei)? */
 function hasMedia(p) {
+  if (p.$type === 'story') return !!(p.image || p.file);
   return p.$type === 'msg' && !!(p.image || p.audio || p.file);
 }
 
@@ -174,6 +216,21 @@ function payloadToContent(p, uploaded = null) {
       return { type: 'react', messageId: p.messageId, emoji: p.emoji, at: p.at };
     case 'timer':
       return { type: 'timer', disappearingMs: p.disappearingMs };
+    case 'story': {
+      // Status (P6): Text mit Hintergrund und Schrift bzw. Foto oder Video (hochgeladen) mit Bildunterschrift.
+      const c = { type: 'story' };
+      if (p.text) c.text = p.text;
+      if (p.kind === STORY_KIND.TEXT || (!p.image && !p.file)) {
+        if (!p.text) throw new Unsupported('Leerer Status');
+        if (p.background) c.background = p.background >>> 0;
+        c.textColor = STORY_TEXT_COLOR;
+        if (p.font) c.font = p.font;
+        return c;
+      }
+      if (!uploaded) throw new Unsupported('Medium nicht hochgeladen');
+      c.media = stripEmpty(uploaded);
+      return c;
+    }
     default:
       throw new Unsupported(`${p.$type} geht nicht über die Bridge`);
   }
@@ -282,6 +339,9 @@ function netLoginStep(l) {
 }
 
 module.exports = {
+  STORY_KIND,
+  STORY_TTL_MS,
+  storyPayload,
   networkLabel,
   describeContent,
   describeMedia,
