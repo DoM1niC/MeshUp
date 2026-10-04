@@ -1,5 +1,5 @@
 /*
- * MeshUp – Landingpage: Hell/Dunkel-Schalter.
+ * MeshUp – Landingpage: Hell/Dunkel-Schalter und Menü.
  * Ohne Schalter folgt die Seite prefers-color-scheme. Wer umschaltet, dessen Wahl merkt sich der
  * Browser lokal (localStorage "meshup-theme") – nur, solange sie vom System abweicht. Es wird nichts
  * übertragen. Die Bildschirmfotos in <picture> folgen über das media-Attribut der dunklen <source>.
@@ -78,6 +78,28 @@
         store(next);
         apply(next);
       }
+    });
+  });
+
+  // Menü (schmale Bildschirme, <details class="menu">): schließt beim Tippen daneben, nach der Wahl eines
+  // Eintrags und mit Escape – sonst bliebe es offen, bis man das Menü-Symbol erneut trifft.
+  document.addEventListener('DOMContentLoaded', function () {
+    var menu = document.querySelector('details.menu');
+    if (!menu) return;
+    function close() {
+      if (menu.open) menu.open = false;
+    }
+    document.addEventListener('pointerdown', function (e) {
+      if (menu.open && !menu.contains(e.target)) close();
+    });
+    menu.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('.menu-panel a')) close();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !menu.open) return;
+      close();
+      var summary = menu.querySelector('summary');
+      if (summary) summary.focus();
     });
   });
 
