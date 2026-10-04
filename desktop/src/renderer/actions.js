@@ -186,6 +186,8 @@ function forwardDialog(messages) {
           h('input', { type: 'checkbox', checked: chosen.has(c.id), onchange: (e) => { if (e.target.checked) chosen.add(c.id); else chosen.delete(c.id); render(); } }),
           avatar(c.avatarId, 40, c.title, c.id, avatarKind(c)),
           h('span', { class: 'pick-title' }, c.title),
+          // Netz-Chats (über eine Bridge): Plakette „über WhatsApp“ wie in der Chatliste.
+          netBadge(c),
         ),
       ),
     );

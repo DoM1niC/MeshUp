@@ -8,7 +8,8 @@
  *
  *  - Standortblasen: „Standort“ mit Koordinaten, „Zwinger“ mit Anschrift, „Live-Standort (in WhatsApp)“ mit Hinweis,
  *  - Umfrage und Karten erscheinen wie in anderen Chats,
- *  - „Umfrage“ im Anhang-Menü (Stufe 12, mit älterer App gesperrt), das Formular ohne „Endet“; Senden schickt kein endsAt.
+ *  - „Umfrage“ im Anhang-Menü (Stufe 12, mit älterer App gesperrt), das Formular ohne „Endet“; Senden schickt kein endsAt,
+ *  - „Weiterleiten an …“: der WhatsApp-Chat mit der Plakette „über WhatsApp“, MeshUp-Chats ohne.
  *
  *   node tools/netrich-e2e.js --dir <absoluter Datenordner> [--port 47546] [--debug-port 9404] [--shots <Ordner>]
  */
@@ -227,6 +228,16 @@ async function main() {
     check('Ältere Handy-App: „Umfrage“ im Netz-Chat gesperrt', (await pollItem()) === true, String(await pollItem()));
     await page.eval('closeFloating()');
     await page.eval('S.app.phoneApi = 12');
+
+    // Weiterleiten-Dialog: Netz-Chats mit der Plakette wie in der Chatliste, MeshUp-Chats ohne.
+    await page.eval("forwardDialog([{ id: 'n1' }])");
+    await waitFor('Weiterleiten-Dialog offen', () => page.eval("document.querySelectorAll('.dialog.pick .pick-row').length > 1"));
+    const rows = await page.eval("[...document.querySelectorAll('.dialog.pick .pick-row')].map((r) => [r.querySelector('.pick-title')?.textContent, r.querySelector('.net-badge')?.textContent || ''])");
+    const annaRow = rows.find(([t]) => t === 'Anna Beispiel');
+    check('Weiterleiten: WhatsApp-Chat mit Plakette „über WhatsApp“', annaRow?.[1].includes('WhatsApp'), JSON.stringify(annaRow));
+    check('Weiterleiten: MeshUp-Chats ohne Plakette', rows.length > 1 && rows.filter(([t]) => t !== 'Anna Beispiel').every(([, b]) => !b), `${rows.length} Zeilen`);
+    await page.shot(shots, 'share-net-desktop-weiterleiten');
+    await page.eval("document.querySelector('.dialog.pick')?.closest('.overlay')?.remove()");
 
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
