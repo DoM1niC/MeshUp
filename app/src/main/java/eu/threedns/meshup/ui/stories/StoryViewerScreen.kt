@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.stories
 
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -242,7 +243,13 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
 
     // Gesten und Video-Ende laufen länger als eine Zusammensetzung – immer die aktuellen Aktionen nehmen.
     val onNext by rememberUpdatedState { next() }
-    val onTap by rememberUpdatedState { x: Float, width: Float -> if (x < width * 0.3f) previous() else next() }
+    val onRelease by rememberUpdatedState { step: StoryRelease ->
+        when (step) {
+            StoryRelease.PREVIOUS -> previous()
+            StoryRelease.NEXT -> next()
+            StoryRelease.RESUME -> Unit
+        }
+    }
     val onDragEnd by rememberUpdatedState { if (dragY > 300f) nav.back() else dragY = 0f }
 
     LaunchedEffect(current.id) { if (!own) vm.markViewed(current.id) }
@@ -301,7 +308,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
             .background(Color.Black)
             .offset { IntOffset(0, dragY.roundToInt().coerceAtLeast(0)) }
             .pointerInputs(
-                onTap = { x, width -> onTap(x, width) },
+                onRelease = { onRelease(it) },
                 onHold = { holding = it },
                 onDrag = { dy -> dragY = (dragY + dy).coerceAtLeast(0f) },
                 onDragEnd = { onDragEnd() },
@@ -595,9 +602,12 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     }
 }
 
-/** Tippen (links/rechts), Halten (anhalten) und nach unten Ziehen (schließen) – getrennte Erkennung. */
+/**
+ * Tippen (links/rechts), Halten (anhalten) und nach unten Ziehen (schließen) – getrennte Erkennung. Der Finger hält den
+ * Status sofort an; was das Loslassen tut, entscheidet [StoryTaps]: Nach langem Drücken läuft er nur weiter.
+ */
 private fun Modifier.pointerInputs(
-    onTap: (x: Float, width: Float) -> Unit,
+    onRelease: (StoryRelease) -> Unit,
     onHold: (Boolean) -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -612,13 +622,16 @@ private fun Modifier.pointerInputs(
     )
     .then(
         Modifier.pointerInput(Unit) {
+            // Nur onPress statt onTap: onTap käme auch nach langem Halten und blätterte dann weiter.
             detectTapGestures(
-                onPress = {
+                onPress = { offset ->
+                    val down = SystemClock.uptimeMillis()
                     onHold(true)
-                    tryAwaitRelease()
+                    val released = tryAwaitRelease()
                     onHold(false)
+                    val held = SystemClock.uptimeMillis() - down
+                    onRelease(StoryTaps.onRelease(released, held, offset.x, size.width.toFloat(), viewConfiguration.longPressTimeoutMillis))
                 },
-                onTap = { offset -> onTap(offset.x, size.width.toFloat()) },
             )
         },
     )
