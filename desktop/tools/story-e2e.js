@@ -16,7 +16,8 @@
  *    doppelt so groß, zu groß für die Fläche kleiner statt abgeschnitten – auch nach dem Verkleinern des Fensters,
  *  - eigener Status, am Handy in WhatsApp gepostet (Bridge-Link status.own): unter „Mein Status“ mit „in WhatsApp
  *    gepostet“ und Aufrufen aus WhatsApp, die Antwort eines Kontakts öffnet ihn; Löschen sagt, dass er auch bei WhatsApp
- *    gelöscht wird (bzw. dort bleibt, wenn das Handy die Bridge nicht erreicht).
+ *    gelöscht wird (bzw. dort bleibt, wenn das Handy die Bridge nicht erreicht); bei zwei eigenen Nummern an der Bridge
+ *    mit der Nummer („in WhatsApp gepostet · …2414“, netAccount).
  *
  *   node tools/story-e2e.js --dir <absoluter Datenordner> [--port 47565] [--debug-port 9423] [--keep] [--shots <Ordner>]
  */
@@ -144,7 +145,8 @@ function storyPhone() {
     mine: [
       story('own-1', { text: 'Sonntag am See 🌊', background: '#B23A6B', views: 2, likes: 1 }),
       // Am Handy in WhatsApp gepostet (status.own): mit Netz, Aufrufe kommen aus WhatsApp.
-      story('own-wa', { text: 'Gruß vom Handy 📱', background: '#7E57C2', created: now - 10 * min, views: 3, likes: 0, network: 'whatsapp', netLabel: 'WhatsApp', alsoNet: true, canLike: false }),
+      // Zwei eigene Nummern an der Bridge (Bridge-Link 1.6): über welche gepostet (netAccount).
+      story('own-wa', { text: 'Gruß vom Handy 📱', background: '#7E57C2', created: now - 10 * min, views: 3, likes: 0, network: 'whatsapp', netLabel: 'WhatsApp', alsoNet: true, canLike: false, netAccount: '…2414' }),
     ],
     // Textstatus mit Schriftgröße vom Handy – erst für den letzten Abschnitt.
     mia: [],
@@ -282,6 +284,7 @@ async function main() {
     v = await waitFor('Betrachter offen', viewer);
     const sub = await page.eval("document.querySelector('.story-viewer .sv-who span')?.textContent || ''");
     check('Öffnet meinen Handy-Status (2. von 2) mit „in WhatsApp gepostet“', v.who === 'Mein Status' && v.on === 1 && v.text === 'Gruß vom Handy 📱' && /in WhatsApp gepostet/.test(sub) && !/über/.test(sub), JSON.stringify({ ...v, sub }));
+    check('… bei zwei eigenen Nummern mit der Nummer („· …2414“)', /in WhatsApp gepostet · …2414/.test(sub), sub);
     check('… mit Aufrufen aus WhatsApp', /3 Aufrufe/.test(v.views || ''), v.views);
     await page.eval("document.querySelector('.sv-stage').dispatchEvent(new PointerEvent('pointerdown'))");
     await page.shot(shots, 'mein-status-whatsapp');
