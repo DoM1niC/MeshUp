@@ -72,8 +72,9 @@ Prüfsummen.
   „Hallo:)“, „:Data“, „8:30“, Links oder Code (auch noch offenem), „8)“/„B)“ nicht in Listen oder offener
   Klammer. Die Rücktaste gleich danach holt das Emoticon zurück (dort bleibt es dann), Eingefügtes und
   der Text einer bearbeiteten Nachricht bleiben, wie sie sind. Im Eingabefeld (auch beim Bearbeiten), in
-  Antworten auf einen Status, im Text-Status und in Bildunterschriften (Fotos/Videos im Sendedialog,
-  Foto-Status); abschaltbar unter Einstellungen → Chats bzw. im ⋮-Menü am Computer. In der App ersetzt
+  Antworten auf einen Status, im Antwortfeld der Bildansicht, im Text-Status und in Bildunterschriften
+  (Fotos/Videos im Sendedialog, geteilte Dateien, Foto-Status); abschaltbar unter Einstellungen → Chats bzw. im
+  ⋮-Menü am Computer. In der App ersetzt
   das Feld (`TextFieldState`) im selben Schritt wie die Eingabe – auch schnell getippte oder gewischte
   Zeichen gehen nicht verloren –, und was getippt war, übersteht Drehen und hell/dunkel
   (`util/Emoticons.kt`, `ui/components/EmoticonTyping.kt`, am Computer `emoticons.js`, gemeinsame Tabelle
@@ -81,7 +82,11 @@ Prüfsummen.
 - **Enter zum Senden** (Einstellungen → Chats): Die Senden-Taste der Bildschirmtastatur schickt ab; mit einer
   Hardware-Tastatur (Bluetooth/USB, Chromebook, Tablet mit Tastatur) wie bei WhatsApp Enter, Umschalt+Enter macht
   einen Zeilenumbruch. Strg+Enter sendet immer, auch wenn Enter umbricht. Im Eingabefeld, beim Bearbeiten (Enter
-  speichert) und in Antworten auf einen Status; leeres Feld: Enter tut nichts (`ui/chat/EnterKey.kt`)
+  speichert), in Antworten auf einen Status und im Antwortfeld der Bildansicht (dort sendet die Senden-Taste der
+  Bildschirmtastatur wie bisher immer); leeres Feld: Enter tut nichts. In der Bildunterschrift des Sendedialogs
+  (Fotos/Videos, geteilte Dateien) sendet Enter wie die Senden-Taste, auch ohne Bildunterschrift
+  (`ui/chat/EnterKey.kt`). Im Text-Status bricht Enter immer um. Suchfelder: Enter bzw. die Lupe schließt die
+  Tastatur; Gruppenname: Enter legt die Gruppe an bzw. speichert den neuen Namen
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp
@@ -193,7 +198,10 @@ Prüfsummen.
   teilenden App endet, bevor im Hintergrund gesendet ist. „Senden an …“ übersteht, dass Android die
   App im Hintergrund beendet (Speicher, entzogene Berechtigung): Kopien bzw. geteilte Adressen liegen im
   gespeicherten Zustand der Seite (`share/ShareSnapshot.kt`); ist nichts mehr zu retten, schließt sie
-  gleich mit „Teilen abgebrochen – bitte erneut teilen“
+  gleich mit „Teilen abgebrochen – bitte erneut teilen“. Ebenso der Sendedialog danach – im Chat (Fotos/Videos,
+  Dateien) wie für mehrere Chats: Nach dem Neustart ist er mit denselben Teilen, Bildunterschriften und derselben
+  Qualität wieder da, auch nach normaler Auswahl aus Galerie, Büroklammer oder Kamera, solange die Fotos noch
+  lesbar sind (`ui/chat/SendDialogSnapshot.kt`, `ui/chat/SendDialogs.kt`)
 - **Direct Share:** die letzten Chats stehen direkt im Teilen-Menü von Android, die Auswahl
   führt gleich in den Chat; eigener Eintrag **„Als Status teilen“** für Fotos, Videos und Text
   (mehrere nacheinander im Status-Editor)
