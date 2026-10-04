@@ -196,7 +196,9 @@ async function main() {
       const step = () => {
         const el = document.querySelector('.msg[data-id="NEU1"]');
         if (el) seen.push(Number(getComputedStyle(el).opacity));
-        if (performance.now() - t0 < 1500 && (seen.length < 14)) requestAnimationFrame(step);
+        // Bis die Animation durch ist (Deckkraft 1) bzw. höchstens 1,5 s – nicht eine feste Zahl Bilder: Je nach Last beginnt
+        // sie ein, zwei Bilder später.
+        if (performance.now() - t0 < 1500 && (seen.length < 4 || seen.at(-1) < 1)) requestAnimationFrame(step);
         else resolve(seen);
       };
       requestAnimationFrame(step);
