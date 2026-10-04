@@ -36,10 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -64,6 +62,7 @@ import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.share.canShare
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
+import eu.threedns.meshup.ui.components.MeshSegmentedTabs
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.Forward
 import eu.threedns.meshup.ui.nav.MediaViewer
@@ -74,7 +73,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 
-/** „Medien, Links und Doks" eines Chats — wie bei WhatsApp in drei Reitern. */
+/** „Medien, Links und Doks" eines Chats — wie bei WhatsApp in drei Reitern (als Segmente wie in Element X), wischbar. */
 @Composable
 fun MediaGalleryScreen(conversationId: String, title: String) {
     val container = LocalContainer.current
@@ -94,6 +93,8 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
         stringResource(R.string.chat_gallery_docs),
     )
     val pager = rememberPagerState { tabs.size }
+    // Angetipptes Segment, solange zu ihm geblättert wird.
+    var tapped by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val shareFailed = stringResource(R.string.share_out_failed)
@@ -129,11 +130,24 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
                     navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back)) } },
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
-                SecondaryTabRow(selectedTabIndex = pager.currentPage) {
-                    tabs.forEachIndexed { i, label ->
-                        Tab(selected = pager.currentPage == i, onClick = { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(label) })
-                    }
-                }
+                // Segmente und Seiten im Gleichlauf: Gewischt folgt die Wahl der Seite, angetippt springt sie gleich
+                // aufs Ziel, statt beim Blättern über die Seiten dazwischen zu wandern.
+                MeshSegmentedTabs(
+                    options = tabs,
+                    selected = tapped ?: pager.currentPage,
+                    onSelect = { i ->
+                        scope.launch {
+                            tapped = i
+                            try {
+                                pager.animateScrollToPage(i)
+                            } finally {
+                                // Auch wenn ein Wischen das Blättern abbricht – dann zählt wieder die Seite. Bricht es ein
+                                // neues Antippen ab, gilt dessen Ziel weiter.
+                                if (tapped == i) tapped = null
+                            }
+                        }
+                    },
+                )
             }
         },
     ) { padding ->

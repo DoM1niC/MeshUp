@@ -39,11 +39,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -80,6 +78,7 @@ import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.data.shortIdOf
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.MeshSegmentedTabs
 import eu.threedns.meshup.ui.components.QrCodeWithAvatar
 import eu.threedns.meshup.ui.components.QrScanner
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -120,10 +119,11 @@ fun AddContactScreen(scan: Boolean, verifyKey: String?) {
                     title = { Text(stringResource(if (verifyKey != null) R.string.contacts_verify_safety_number else R.string.contacts_add_contact)) },
                 )
                 if (verifyKey == null) {
-                    PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.surface) {
-                        Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.contacts_my_code)) })
-                        Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.contacts_scan_code)) })
-                    }
+                    MeshSegmentedTabs(
+                        options = listOf(stringResource(R.string.contacts_my_code), stringResource(R.string.contacts_scan_code)),
+                        selected = tab,
+                        onSelect = { tab = it },
+                    )
                 }
             }
         },
