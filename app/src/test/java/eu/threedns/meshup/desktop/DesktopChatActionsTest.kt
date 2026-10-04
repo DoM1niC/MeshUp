@@ -27,8 +27,8 @@ class DesktopChatActionsTest {
     }
 
     @Test
-    fun newRequestsCameWithLevel15() {
-        assertEquals(15, DesktopChatActions.API)
+    fun newRequestsCameWithLevel14() {
+        assertEquals(14, DesktopChatActions.API)
         assertTrue(DesktopProtocol.API_LEVEL >= DesktopChatActions.API)
         assertEquals(listOf("chatUnread", "netArchive"), DesktopChatActions.REQUESTS)
     }
