@@ -21,15 +21,15 @@ const cbor = require('../mesh/cbor');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 6;
+const MINOR = 7;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
  * Live-Standort, Kontakte, Termine, Umfragen); presence.v1 seit 1.4 (Online-Status: net.cmd presence, net.presence);
  * status.own seit 1.5 (eigene Status von einem anderen Gerät: fromMe ohne txn); favorites.v1 seit 1.6 (Favoriten des
- * Netzes: net.chat userLocal.favorite, net.cmd favorite).
+ * Netzes: net.chat userLocal.favorite, net.cmd favorite); preview.v1 seit 1.7 (Linkvorschau: NetContent.preview).
  */
-const FEATURES = ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1', 'status.own', 'favorites.v1'];
+const FEATURES = ['media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1', 'status.own', 'favorites.v1', 'preview.v1'];
 const MAX_FRAME = 4 * 1024 * 1024;
 const ABSOLUTE_MAX_FRAME = 16 * 1024 * 1024;
 const DURABLE = new Set(['net.state', 'net.chat', 'net.chat.gone', 'net.ghost', 'net.event', 'net.receipt', 'net.ack', 'net.backfill']);

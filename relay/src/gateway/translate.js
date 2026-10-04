@@ -15,12 +15,22 @@
  * contentToPayload in die Nachricht; die Beschreibung („📷 Bild – Bildunterschrift“) bleibt der Rückfall, wenn es nicht
  * ging, und die Fassung für den Kompatibilitätsmodus. Richtung Bridge beschreibt mediaToContent, was hochgeladen wurde.
  *
+ * Linkvorschau (Bridge-Link 1.7, preview.v1): NetContent.preview ⇄ Payload.Message.link (LinkPreviewInfo). Das Vorschaubild
+ * geht wie Medien nie inline über den Link: gateway.js holt es per media.get (previewImage) bzw. lädt es vorher per
+ * media.put hoch (opts.previewImage = URI). Bei WhatsApp erzeugt der Absender die Vorschau – ohne sie sähen die Empfänger
+ * im Netz nur den nackten Link.
+ *
  * Status (P6): NetContent „story“ ⇄ Payload.Story – Text mit Hintergrund (ARGB) und Schrift (netzneutral wie in MeshUp:
  * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
  * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
  */
 
 const LABELS = { whatsapp: 'WA', signal: 'Signal', telegram: 'TG', discord: 'Discord' };
+
+/** Grenzen einer Linkvorschau wie in der App (LinkPreview.MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH). */
+const PREVIEW_MAX_TITLE = 200;
+const PREVIEW_MAX_DESCRIPTION = 300;
+const PREVIEW_MAX_URL = 2048;
 
 /** Arten eines Status (StoryKind in der App) und seine Laufzeit. */
 const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
@@ -124,6 +134,57 @@ function cardText(c) {
   return '';
 }
 
+/** Text getrimmt und mit Leerraum zusammengefasst, höchstens max Zeichen (mit „…“); leer = null. */
+function clip(text, max) {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  const chars = [...t];
+  return chars.length <= max ? t : `${chars.slice(0, max - 1).join('').trimEnd()}…`;
+}
+
+/** Ist url ein http(s)-Link mit Host (wie LinkPreviewParser.httpUrl in der App, ohne Normalisierung)? */
+function isHttpUrl(url) {
+  return typeof url === 'string' && url.length <= PREVIEW_MAX_URL && /^https?:\/\/[^\s/?#@]+(?:[/?#]\S*)?$/i.test(url);
+}
+
+/**
+ * NetPreview der Bridge → LinkPreviewInfo der App ({url, title, description, image}); image = Bytes des Vorschaubilds
+ * (gateway.js holt sie per media.get) oder null. null ohne http(s)-Link oder ganz ohne Inhalt.
+ */
+function linkInfo(pv, image = null) {
+  const url = String(pv?.url || '').trim();
+  if (!isHttpUrl(url)) return null;
+  const title = clip(pv.title, PREVIEW_MAX_TITLE);
+  const description = clip(pv.description, PREVIEW_MAX_DESCRIPTION);
+  const img = image && image.length ? Buffer.from(image) : null;
+  if (!title && !description && !img) return null;
+  const info = { url };
+  if (title) info.title = title;
+  if (description) info.description = description;
+  if (img) info.image = img;
+  return info;
+}
+
+/**
+ * LinkPreviewInfo einer Nachricht aus MeshUp → NetPreview für die Bridge; imageUri = das schon hochgeladene Vorschaubild
+ * (media.put) oder null. null, wenn der Link nicht im Text steht (die App schreibt „3dns.eu“ als „https://3dns.eu“) oder
+ * die Vorschau nichts zeigt.
+ */
+function previewContent(link, text, imageUri = null) {
+  const url = String(link?.url || '').trim();
+  if (!isHttpUrl(url) || !text) return null;
+  const bare = url.replace(/^https?:\/\//i, '').replace(/\/$/, '').toLowerCase();
+  if (!bare || !String(text).toLowerCase().includes(bare)) return null;
+  const title = clip(link.title, PREVIEW_MAX_TITLE);
+  const description = clip(link.description, PREVIEW_MAX_DESCRIPTION);
+  if (!title && !description && !imageUri) return null;
+  const pv = { url };
+  if (title) pv.title = title;
+  if (description) pv.description = description;
+  if (imageUri) pv.image = imageUri;
+  return pv;
+}
+
 /** Standort als Beschreibung (Kompatibilitätsmodus). */
 function locationText(l) {
   const label = l.live ? '📍 Live-Standort (nur im Netz)' : '📍 Standort';
@@ -187,7 +248,8 @@ function locationInfo(l) {
  * NetContent eines Ereignisses → MeshUp-Payload für NetEvent.inner, oder {notice}. ev = net.event-Inhalt; prepared = die
  * vorbereiteten Medienfelder der Nachricht (image/imageWidth/imageHeight, audio/audioDurationMs/waveform bzw. file) oder
  * null – dann steht das Medium als Beschreibung im Text. opts.pollIds(pollId) liefert die Options-IDs einer bekannten
- * Umfrage (für Stimmen: ID des Netzes → Index der Antwort).
+ * Umfrage (für Stimmen: ID des Netzes → Index der Antwort); opts.previewImage die Bytes des Vorschaubilds einer
+ * Linkvorschau (preview.v1) oder null.
  * @returns {{inner: object|null, notice: {kind: string, text: string}|null}}
  */
 function contentToPayload(ev, prepared = null, opts = {}) {
@@ -210,6 +272,11 @@ function contentToPayload(ev, prepared = null, opts = {}) {
         msg.vcard = c.vcard;
       } else if (c.ics) {
         msg.ics = c.ics;
+      }
+      // Linkvorschau (preview.v1) nur an reinen Textnachrichten – wie in MeshUp-Chats.
+      if (c.preview && !own && !c.media && msg.text) {
+        const link = linkInfo(c.preview, opts.previewImage);
+        if (link) msg.link = link;
       }
       return { inner: msg, notice: null };
     }
@@ -288,7 +355,8 @@ const POLL_MAX_OPTION = 100;
  * Payload eines Geräts (NetSend.inner bzw. Kompatibilitätsmodus) → NetContent; wirft Unsupported. uploaded = das Medium,
  * wie es bei der Bridge liegt ({uri, kind, mime, name, size, w, h, durationMs, voice, waveform}), wenn die Nachricht eins
  * trägt (gateway.js lädt es vorher hoch). opts.rich = die Bridge kann Kontakte und Termine (rich.v1); opts.pollIds wie
- * bei contentToPayload (Stimme: Index der Antwort → Options-ID).
+ * bei contentToPayload (Stimme: Index der Antwort → Options-ID); opts.preview = die Bridge nimmt Linkvorschauen
+ * (preview.v1), opts.previewImage = URI des schon hochgeladenen Vorschaubilds.
  */
 function payloadToContent(p, uploaded = null, opts = {}) {
   switch (p.$type) {
@@ -316,6 +384,11 @@ function payloadToContent(p, uploaded = null, opts = {}) {
       }
       if (uploaded) c.media = stripEmpty(uploaded);
       if (!c.text && !c.location && !c.media) throw new Unsupported('Leere Nachricht');
+      // Linkvorschau des Absenders (preview.v1): nur an Text ohne Medium und Standort.
+      if (opts.preview && p.link && c.text && !c.media && !c.location) {
+        const pv = previewContent(p.link, c.text, opts.previewImage);
+        if (pv) c.preview = pv;
+      }
       return c;
     }
     case 'edit':
@@ -492,6 +565,8 @@ module.exports = {
   vcardNames,
   icsSummary,
   locationInfo,
+  linkInfo,
+  previewContent,
   POLL_MAX_OPTIONS,
   POLL_MAX_OPTION,
   contentToPayload,

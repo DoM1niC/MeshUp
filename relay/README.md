@@ -376,6 +376,12 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   geht als Frame `NET_PRESENCE` (0x33, `NetPresence`) **nur an verbundene Geräte**: weckt nie, nichts wird für
   schlafende Geräte aufgehoben. Ein Gerät, das einen schon beobachteten Chat öffnet, bekommt den zuletzt gemeldeten
   Stand (höchstens 10 min alt, nur im Speicher). Ohne `presence.v1` bei der Bridge schickt das Gateway nichts davon.
+- **Linkvorschau (Bridge-Link 1.7, `preview.v1`):** `NetContent.preview` ⇄ `Payload.Message.link` (`LinkPreviewInfo`).
+  Bei WhatsApp schickt der Absender die Vorschau mit; Empfänger erzeugen keine. Aus dem Netz holt das Gateway das
+  Vorschaubild per `media.get` (bis 160 KiB, die App verkleinert es) und legt es in die Nachricht, im Verlauf ohne Bild.
+  Aus MeshUp lädt es das Vorschaubild vorher per `media.put` hoch und setzt `preview.image` auf die URI; scheitert das,
+  geht die Vorschau ohne Bild. Nur an reinen Textnachrichten, nur wenn der Link im Text steht, nur an eine Bridge mit
+  `preview.v1`.
 - **Befehle** (`NetCommand`, an die Bridge durchgereicht): `contacts`, `resolve_identifier`, `create_dm`,
   `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`; selbst beantwortet: `avatar`,
   `media_request`.

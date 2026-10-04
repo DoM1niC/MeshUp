@@ -536,7 +536,7 @@ test('Bridge-Link 1.6: markedUnread und Favorit (favorites.v1) im NetChat, NetCo
   ctx.bridge.client.destroy(); // neu verbinden: hello mit favorites.v1
   await until(() => ctx.bridge.hellos.length >= 2 && ctx.gw.bridge.connected && ctx.gw.bridge.has('favorites.v1'), 6000, 'hello mit favorites.v1');
   assert.ok(ctx.bridge.hellos.at(-1).features.includes('favorites.v1'));
-  assert.equal(ctx.bridge.hellos.at(-1).minor, 6);
+  assert.ok(ctx.bridge.hellos.at(-1).minor >= 6);
   const { chatId, ghostId } = ctx.bridge.setupDm();
   const aKeys = KeyPair.generate();
   const a = device(ctx, { keys: aKeys, name: 'A', features: APP_FEATURES | NETWORKS, list: signedList(aKeys, 1, []), listVersion: 1 });

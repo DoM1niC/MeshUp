@@ -862,13 +862,19 @@ class Gateway {
   /**
    * NetSend eines Geräts mit Net*-Payloads → net.send; das Ergebnis kommt als net.ack und Echo von der Bridge. Trägt die
    * Nachricht ein Medium, wird es vorher hochgeladen (uploadMedia) – die Sendung wartet so lange in der Ausgangsliste.
+   * Ebenso das Vorschaubild einer Linkvorschau (preview.v1): Bei WhatsApp schickt der Absender die Vorschau mit.
    */
   async netSend(sender, p) {
     let content = null;
     try {
       const inner = payload.decodePayload(p.inner);
       if (inner.viewOnce) throw new translate.Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
-      if (!translate.hasMedia(inner)) content = translate.payloadToContent(inner, null, this.sendOptions());
+      if (!translate.hasMedia(inner)) {
+        const opts = this.sendOptions();
+        content = translate.payloadToContent(inner, null, opts);
+        // Vorschau mit Bild: erst das Bild zur Bridge (uploadMedia), dann senden.
+        if (content.preview && inner.link?.image?.length) content = null;
+      }
       if (content?.poll) this.rememberPoll(p.txn, content.poll);
     } catch (err) {
       this.deliver({ forNet: { $type: 'net-ack', chatId: p.chatId, ok: false, txn: p.txn, error: { code: err.code || 'bad_request', message: err.message, retryable: false } }, forCompat: null });
@@ -898,7 +904,24 @@ class Gateway {
     try {
       const inner = payload.decodePayload(Buffer.from(o.inner, 'base64'));
       const ffmpeg = (this.state.data.bridge?.networks || []).some((n) => n.caps?.ffmpeg);
-      let uploaded;
+      let uploaded = null;
+      let previewImage = null;
+      if (!translate.hasMedia(inner)) {
+        // Nur das Vorschaubild einer Linkvorschau. Scheitert es endgültig, geht die Vorschau ohne Bild raus.
+        try {
+          const mime = sniffImage(inner.link.image);
+          previewImage = (await this.putMedia(Buffer.from(inner.link.image), { name: `vorschau${extOf(mime)}`, mime, kind: 'image' })).uri;
+        } catch (err) {
+          if (err.retryable && this.now() - o.at < UPLOAD_DEADLINE_MS) throw err;
+          this.log(`Vorschaubild für ${String(txn).slice(0, 8)} nicht hochgeladen (${err.message}) – Vorschau ohne Bild`);
+        }
+        o.content = translate.payloadToContent(inner, null, { ...this.sendOptions(), previewImage });
+        o.stage = 'send';
+        this.state.save();
+        this.uploading.delete(txn);
+        this.trySend(txn);
+        return;
+      }
       if (inner.image) {
         // Nachricht (imageWidth/imageHeight) bzw. Status (width/height).
         const mime = sniffImage(inner.image);
@@ -1154,9 +1177,13 @@ class Gateway {
     }
   }
 
-  /** Was translate beim Senden wissen muss: kann die Bridge Kontakte und Termine (rich.v1), Options-IDs der Umfragen. */
+  /**
+   * Was translate beim Senden wissen muss: kann die Bridge Kontakte und Termine (rich.v1) bzw. Linkvorschauen (preview.v1),
+   * Options-IDs der Umfragen.
+   */
   sendOptions() {
-    return { rich: (this.state.data.bridge?.features || []).includes('rich.v1'), pollIds: (id) => this.pollIds(id) };
+    const features = this.state.data.bridge?.features || [];
+    return { rich: features.includes('rich.v1'), preview: features.includes('preview.v1'), pollIds: (id) => this.pollIds(id) };
   }
 
   /** Options-IDs einer Umfrage merken (Ereignis-ID aus dem Netz bzw. txn einer eigenen); die ältesten fallen weg. */
@@ -1178,13 +1205,16 @@ class Gateway {
     return this.state.data.polls[id]?.ids || null;
   }
 
-  /** NetEvent für die Geräte; prepared = vorbereitete Medienfelder (prepareMedia) oder null. */
-  netEventPayload(ev, prepared = null) {
+  /**
+   * NetEvent für die Geräte; prepared = vorbereitete Medienfelder (prepareMedia) oder null, previewImage = Bytes des
+   * Vorschaubilds einer Linkvorschau (previewImage) oder null.
+   */
+  netEventPayload(ev, prepared = null, previewImage = null) {
     if (ev.inner?.type === 'msg' && ev.inner.poll) {
       this.rememberPoll(ev.eventId, ev.inner.poll);
       if (ev.txn) this.rememberPoll(ev.txn, ev.inner.poll);
     }
-    const { inner, notice } = translate.contentToPayload(ev, prepared, { pollIds: (id) => this.pollIds(id) });
+    const { inner, notice } = translate.contentToPayload(ev, prepared, { pollIds: (id) => this.pollIds(id), previewImage });
     return {
       $type: 'net-ev',
       chatId: ev.chatId,
@@ -1265,6 +1295,22 @@ class Gateway {
     return { file: offer, ...voiceFields };
   }
 
+  /**
+   * Vorschaubild einer Linkvorschau (preview.v1; JPEG aus dem Blob-Speicher der Bridge, bei WhatsApp das Vorschaubild der
+   * Nachricht) oder null. Die App verkleinert es selbst.
+   */
+  async previewImage(ev) {
+    const pv = ev.inner?.type === 'msg' && !ev.inner.media ? ev.inner.preview : null;
+    if (!pv?.image) return null;
+    try {
+      const { bytes } = await this.media.fetchBytes(pv.image, { max: THUMB_MAX, timeoutMs: THUMB_FETCH_MS });
+      return bytes.length && /^image\/(jpeg|png|webp)$/.test(sniffImage(bytes)) ? bytes : null;
+    } catch (err) {
+      this.log(`Vorschaubild von ${String(ev.eventId).slice(0, 10)} nicht geholt: ${err.message}`);
+      return null;
+    }
+  }
+
   /** Vorschaubild eines Mediums (klein, aus dem Blob-Speicher der Bridge) oder null. */
   async thumbnail(m) {
     if (!m.thumb) return null;
@@ -1296,7 +1342,8 @@ class Gateway {
     } catch (err) {
       this.log(`Medium von ${String(ev.eventId).slice(0, 10)}: ${err.message} – als Beschreibung`);
     }
-    let p = this.netEventPayload(ev, prepared);
+    const previewImage = await this.previewImage(ev);
+    let p = this.netEventPayload(ev, prepared, previewImage);
     if (prepared && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) {
       // Zu groß für einen Umschlag (Bild am Rand der Grenze): als Datei-Angebot.
       try {
@@ -1304,8 +1351,10 @@ class Gateway {
       } catch {
         prepared = null;
       }
-      p = this.netEventPayload(ev, prepared);
+      p = this.netEventPayload(ev, prepared, previewImage);
     }
+    // Die Linkvorschau notfalls ohne Bild.
+    if (previewImage && p.inner && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) p = this.netEventPayload(ev, prepared);
     // Im Status-Chat ist alles still – auch wenn die Bridge es nicht eigens sagt.
     if (silent) p.silent = true;
     this.deliver({ forNet: p, forCompat: null, wake: !silent && !ev.fromMe, ttl, kind: status ? 'status' : 'net' });
@@ -1318,6 +1367,7 @@ class Gateway {
       let prepared = null;
       try {
         // Im Verlauf nichts sofort holen: alles wird ein Angebot auf Abruf, damit WhatsApp nicht alles auf einmal zieht.
+        // Linkvorschauen kommen dort ohne Bild.
         prepared = await this.prepareMedia(ev, { backfill: true });
       } catch {
         prepared = null;
