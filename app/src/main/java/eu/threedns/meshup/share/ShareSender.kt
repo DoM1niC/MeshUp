@@ -7,6 +7,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.files.MediaPreparation
 import eu.threedns.meshup.files.PreparationJobs
 import eu.threedns.meshup.files.MediaQuality
@@ -32,7 +33,8 @@ import java.util.UUID
  * vorbereitet und gehen dann mit demselben P2P-Manifest an die übrigen Chats. Den Fortschritt
  * zeigt – mit Fotos, Videos oder Dateien – die Benachrichtigung des Vorbereitens („Wird an 3 Chats
  * gesendet … 2 von 6“, mit Vordergrunddienst und „Abbrechen“, [MediaPreparation]), das Ergebnis
- * danach [ShareNotifications].
+ * danach [ShareNotifications]. Netz-Chats (über eine Bridge) bekommen dasselbe: ChatRepository reicht Text, Fotos, Videos und
+ * Dateien als NetSend an die Bridge; was das Netz nicht kann, behandelt es dort (Karten ohne rich.v1 als Text bzw. Datei).
  */
 class ShareSender(
     private val context: Context,
@@ -119,8 +121,10 @@ class ShareSender(
             }
             try {
                 val targets = conversationIds.distinct().mapNotNull { repo.getConversation(it) }
-                // Große Dateien zuerst an einen Chat mit echter Identität – Pseudonym-Chats nehmen keine.
-                val ordered = targets.sortedBy { if (it.selfKey == null) 0 else 1 }
+                // Große Dateien zuerst an einen Chat mit echter Identität – Pseudonym-Chats nehmen keine. Netz-Chats nach den
+                // MeshUp-Chats: Eine .vcf/.ics wird dort zuerst zur Karte, die Netz-Chats bekommen sie dann als Karte bzw. –
+                // wenn die Bridge keine kann – als Text (ChatRepository.sendFileCopy).
+                val ordered = targets.sortedBy { if (it.selfKey != null) 2 else if (it.type == ConversationType.NETWORK) 1 else 0 }
                 chats = ordered.size
                 val textOnly = media.isEmpty() && files.isEmpty() && !text.isNullOrBlank()
                 total = (if (textOnly) ordered.size else 0) + media.size * ordered.size + files.size * ordered.count { it.selfKey == null }

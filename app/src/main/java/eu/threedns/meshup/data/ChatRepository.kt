@@ -397,6 +397,24 @@ class ChatRepository(
         return sendMessage(conversationId, card.kind, card.summary, attachment, replyTo, Extras(timestamp = timestamp, id = messageId))
     }
 
+    /** Nimmt der Chat Karten? Netz-Chats nur, wenn die Bridge sie kann (rich.v1); alle anderen ja. */
+    private suspend fun takesCards(conversationId: String): Boolean {
+        val conv = conversations.get(conversationId) ?: return true
+        return conv.type != ConversationType.NETWORK || networks?.canSendCards(conv) == true
+    }
+
+    /**
+     * Karte (Kontakte, Termin) an einen Chat. Kann ein Netz-Chat keine Karten (Bridge ohne rich.v1), geht sie als lesbarer
+     * Text ([cardFallback]) – statt still zu fehlen (Weiterleiten, Teilen an mehrere Chats).
+     */
+    private suspend fun sendCardTo(conv: ConversationEntity, kind: Int, bytes: ByteArray, summary: String?, extras: Extras): String? {
+        if (!takesCards(conv.id)) {
+            val text = cardFallback(kind, bytes.toString(Charsets.UTF_8), summary).take(MAX_TEXT)
+            return sendMessage(conv.id, MessageKind.TEXT, text, null, null, extras)
+        }
+        return sendMessage(conv.id, kind, summary, Attachment(kind, bytes), null, extras)
+    }
+
     /** Lesbarer Text einer Karte für ältere Versionen – in der Sprache und Zeitzone dieses Geräts. */
     private fun cardFallback(kind: Int, data: String, summary: String?): String =
         Cards.fallback(Cards.Prepared(kind, data, summary.orEmpty()), AppTexts, Strings.locale.value, java.time.ZoneId.systemDefault(), CardPhotos::windowsZone)
@@ -787,8 +805,9 @@ class ChatRepository(
         onProgress: (Float) -> Unit = {},
     ): String? {
         // Kleine .vcf- bzw. .ics-Datei ohne Bildunterschrift (vom Computer, aus „Dokument“, an MeshUp geteilt): als Karte –
-        // ältere Empfänger lesen dann den Text statt einer Datei, die erst P2P kommen muss. Sonst wie jede Datei.
-        if (caption.isNullOrBlank() && album == null && !viewOnce) {
+        // ältere Empfänger lesen dann den Text statt einer Datei, die erst P2P kommen muss. Sonst wie jede Datei – auch in
+        // einem Netz-Chat, dessen Bridge keine Karten kann (dann bekommt das Netz die Datei selbst).
+        if (caption.isNullOrBlank() && album == null && !viewOnce && takesCards(conversationId)) {
             cardFromFile(uri, nameOverride, mimeOverride)?.let { card -> return sendCard(conversationId, card, replyTo, timestamp, messageId) }
         }
         val id = messageId ?: UUID.randomUUID().toString()
@@ -1571,7 +1590,7 @@ class ChatRepository(
             MessageKind.FILE -> forwardFile(m, conv)
             MessageKind.CONTACT, MessageKind.EVENT -> {
                 val bytes = media.read(m.mediaPath) ?: throw IllegalStateException(Strings.get(R.string.card_unavailable))
-                sendMessage(conv.id, m.kind, m.text, Attachment(m.kind, bytes), null, forwarded)
+                sendCardTo(conv, m.kind, bytes, m.text, forwarded)
             }
             else -> null
         }
@@ -1583,12 +1602,14 @@ class ChatRepository(
      * P2P-Manifest mit; nichts wird neu komprimiert oder verschlüsselt.
      */
     suspend fun sendFileCopy(messageId: String, conversationId: String, album: AlbumInfo? = null, timestamp: Long? = null): String? {
-        val m = messages.get(messageId)?.takeIf { !it.deleted } ?: return null
+        // Ging das Original in einen Netz-Chat, trägt es nach der Bestätigung der Bridge deren Ereignis-ID – die eigene
+        // Kennung bleibt in netTxn.
+        val m = (messages.get(messageId) ?: db.net().byTxn(messageId))?.takeIf { !it.deleted } ?: return null
         val conv = conversations.get(conversationId) ?: return null
         // Wurde die Datei zur Karte (.vcf/.ics, siehe sendFile), bekommt auch der nächste Chat die Karte.
         if (m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT) {
             val bytes = media.read(m.mediaPath) ?: return null
-            return sendMessage(conv.id, m.kind, m.text, Attachment(m.kind, bytes), null, Extras(timestamp = timestamp))
+            return sendCardTo(conv, m.kind, bytes, m.text, Extras(timestamp = timestamp))
         }
         if (m.kind != MessageKind.FILE) return null
         return forwardFile(m, conv, forwarded = false, album = album, timestamp = timestamp)
