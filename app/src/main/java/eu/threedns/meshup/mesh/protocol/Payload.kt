@@ -1005,6 +1005,15 @@ data class LocationInfo(
      * Antwort auf eine offene Anfrage – mit der ID auch noch, wenn sie dort schon abgelaufen ist.
      */
     val requestId: String? = null,
+    /** Name des Ortes (z. B. „Zwinger“) – bisher nur aus Netzen über eine Bridge; ältere Versionen überlesen das. */
+    val name: String? = null,
+    /** Anschrift des Ortes, wie das Netz sie mitschickt. */
+    val address: String? = null,
+    /**
+     * Beginn eines Live-Standorts in einem Netz über eine Bridge (etwa WhatsApp): [lat]/[lon] sind die Startposition,
+     * die weiteren Positionen zeigt nur die App des Netzes – verknüpfte Geräte wie die Bridge bekommen sie nicht.
+     */
+    val liveInNetwork: Boolean = false,
 )
 
 /**

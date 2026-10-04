@@ -246,6 +246,59 @@
             }
         },
         {
+            "name": "msg-net-location",
+            "hex": "9f636d7367bf626964781a246c6f633a6272696467652e6d65736875702e696e76616c69646673656e7441741b000001a1054b8dc0686c6f636174696f6ebf636c6174fb404986a7ef9db22d636c6f6efb402b782a9930be0e646e616d65675a77696e6765726761646472657373781d54686561746572706c61747a20312c203031303637204472657364656effffff",
+            "json": {
+                "#type": "msg",
+                "id": "$loc:bridge.meshup.invalid",
+                "sentAt": 1791090200000,
+                "location": {
+                    "lat": 51.052,
+                    "lon": 13.7347,
+                    "name": "Zwinger",
+                    "address": "Theaterplatz 1, 01067 Dresden"
+                }
+            }
+        },
+        {
+            "name": "msg-net-live",
+            "hex": "9f636d7367bf626964781b246c6976653a6272696467652e6d65736875702e696e76616c69646673656e7441741b000001a1054b8dc064746578746d42696e20756e74657277656773686c6f636174696f6ebf636c6174fb404979f06f694467636c6f6efb402bebda5119ce07686163637572616379fa414000006d6c697665496e4e6574776f726bf5ffffff",
+            "json": {
+                "#type": "msg",
+                "id": "$live:bridge.meshup.invalid",
+                "sentAt": 1791090200000,
+                "text": "Bin unterwegs",
+                "location": {
+                    "lat": 50.95265,
+                    "lon": 13.96065,
+                    "accuracy": 12.0,
+                    "liveInNetwork": true
+                }
+            }
+        },
+        {
+            "name": "msg-net-vcard",
+            "hex": "9f636d7367bf626964781a247663663a6272696467652e6d65736875702e696e76616c69646673656e7441741b000001a1054b8dc0647465787475f09f91a4204572696b61204d75737465726d616e6e657663617264783a424547494e3a56434152440d0a56455253494f4e3a332e300d0a464e3a4572696b61204d75737465726d616e6e0d0a454e443a56434152440d0affff",
+            "json": {
+                "#type": "msg",
+                "id": "$vcf:bridge.meshup.invalid",
+                "sentAt": 1791090200000,
+                "text": "👤 Erika Mustermann",
+                "vcard": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Erika Mustermann\r\nEND:VCARD\r\n"
+            }
+        },
+        {
+            "name": "msg-net-ics",
+            "hex": "9f636d7367bf626964781a246963733a6272696467652e6d65736875702e696e76616c69646673656e7441741b000001a1054b8dc064746578746cf09f9385204772696c6c656e636963737865424547494e3a5643414c454e4441520d0a424547494e3a564556454e540d0a445453544152543a3230323631303130543136303030305a0d0a53554d4d4152593a4772696c6c656e0d0a454e443a564556454e540d0a454e443a5643414c454e4441520d0affff",
+            "json": {
+                "#type": "msg",
+                "id": "$ics:bridge.meshup.invalid",
+                "sentAt": 1791090200000,
+                "text": "📅 Grillen",
+                "ics": "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261010T160000Z\r\nSUMMARY:Grillen\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            }
+        },
+        {
             "name": "timer",
             "hex": "9f6574696d6572bf6e646973617070656172696e674d731a240c84006261741b000001a1054b8dc0ffff",
             "json": {

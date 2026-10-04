@@ -42,7 +42,16 @@ const CLASSES = {
     f('durationMs', 'int', 0),
   ],
   LinkPreviewInfo: [f('url', 'string'), f('title', 'string', null), f('description', 'string', null), f('image', 'media', null)],
-  LocationInfo: [f('lat', 'double'), f('lon', 'double'), f('accuracy', 'float', 0), f('liveUntil', 'long', 0), f('requestId', 'string', null)],
+  LocationInfo: [
+    f('lat', 'double'),
+    f('lon', 'double'),
+    f('accuracy', 'float', 0),
+    f('liveUntil', 'long', 0),
+    f('requestId', 'string', null),
+    f('name', 'string', null),
+    f('address', 'string', null),
+    f('liveInNetwork', 'bool', false),
+  ],
   PollInfo: [f('options', 'list:string'), f('multiple', 'bool', true), f('endsAt', 'long', null)],
   AlbumInfo: [f('id', 'string'), f('index', 'int')],
   ViewOnceMedia: [

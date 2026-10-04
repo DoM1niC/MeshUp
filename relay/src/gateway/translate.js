@@ -4,9 +4,11 @@
  * Übersetzung zwischen dem netzneutralen Inhalt des Bridge-Links (NetContent, docs/bridge-link.md §5) und den
  * MeshUp-Payloads. Die Umwandlung Matrix ⇄ NetContent macht die Bridge; hier nur noch NetContent ⇄ Payload:
  *
- *  - Richtung Geräte: NetEvent.inner = ein vorhandener Payload (Message, Edit, Delete, Reaction, ChatTimer), dessen ID die
- *    Ereignis-ID ist; was sich nicht abbilden lässt, wird ein Systemhinweis (NetNotice).
- *  - Richtung Bridge: NetSend.inner (Message, Edit, Delete, Reaction, ChatTimer) → NetContent.
+ *  - Richtung Geräte: NetEvent.inner = ein vorhandener Payload (Message, Edit, Delete, Reaction, Vote, ChatTimer), dessen
+ *    ID die Ereignis-ID ist; was sich nicht abbilden lässt, wird ein Systemhinweis (NetNotice).
+ *  - Richtung Bridge: NetSend.inner (Message, Edit, Delete, Reaction, Vote, ChatTimer) → NetContent.
+ *  - P7 (Bridge-Link 1.2, rich.v1): Standort mit Name, Adresse und Live-Kennung, Kontakte (vCard), Termine (iCalendar),
+ *    Umfragen und Stimmen in beide Richtungen. Stimmen tragen beim Netz die Options-IDs, in MeshUp den Index der Antwort.
  *  - Kompatibilitätsmodus (Übergang bis P3): ein Ereignis als Textzeile „[WA] Name: Text“ für Apps ohne Net*-Payloads.
  *
  * Medien (P5): Was gateway.js für ein Medium vorbereitet hat (inline: image/audio, sonst file = FileOffer; media.js), setzt
@@ -64,12 +66,78 @@ function describeMedia(m) {
   }
 }
 
-/** Text einer Nachricht samt Beschreibung von Medien, Standort, Umfrage. */
+/** Zeilen einer vCard bzw. eines iCalendar entfalten (RFC 6350/5545) und als [Name, Wert] liefern. */
+function contentLines(text) {
+  return String(text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n[ \t]/g, '')
+    .split('\n')
+    .map((line) => {
+      const colon = line.indexOf(':');
+      if (colon <= 0) return null;
+      const name = line.slice(0, colon).split(';')[0].replace(/^.*\./, '').toUpperCase();
+      return [name, line.slice(colon + 1).replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1')];
+    })
+    .filter(Boolean);
+}
+
+/** Namen der Kontakte einer vCard (FN, sonst N) – für die lesbare Fassung. */
+function vcardNames(text) {
+  const names = [];
+  for (const card of String(text || '').split(/END:VCARD/i)) {
+    const lines = contentLines(card);
+    const fn = lines.find(([n, v]) => n === 'FN' && v.trim())?.[1];
+    const n = lines.find(([k]) => k === 'N')?.[1];
+    const parts = n ? n.split(';') : [];
+    const name = fn?.trim() || [parts[3], parts[1], parts[2], parts[0]].filter((x) => x && x.trim()).join(' ');
+    if (name) names.push(name);
+  }
+  return names;
+}
+
+/** Titel und Beginn eines Termins (erster VEVENT) – für die lesbare Fassung. */
+function icsSummary(text) {
+  const lines = contentLines(String(text || '').split(/BEGIN:VEVENT/i)[1] || '');
+  const title = lines.find(([n]) => n === 'SUMMARY')?.[1]?.trim() || 'Termin';
+  const raw = lines.find(([n]) => n === 'DTSTART')?.[1]?.trim() || '';
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(raw);
+  let when = '';
+  if (m) {
+    const [, y, mo, d, h, mi, , z] = m;
+    if (!h) when = `${d}.${mo}.${y}`;
+    else if (z) when = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(Date.UTC(+y, mo - 1, +d, +h, +mi)));
+    else when = `${d}.${mo}.${y}, ${h}:${mi}`;
+  }
+  return { title, when };
+}
+
+/** Lesbare Fassung von Kontakten bzw. eines Termins (für Apps ohne Karten und den Kompatibilitätsmodus). */
+function cardText(c) {
+  if (c.vcard) {
+    const names = vcardNames(c.vcard);
+    return `👤 ${names.length ? names.join(', ') : 'Kontakt'}`;
+  }
+  if (c.ics) {
+    const { title, when } = icsSummary(c.ics);
+    return `📅 ${title}${when ? ` – ${when}` : ''}`;
+  }
+  return '';
+}
+
+/** Standort als Beschreibung (Kompatibilitätsmodus). */
+function locationText(l) {
+  const label = l.live ? '📍 Live-Standort (nur im Netz)' : '📍 Standort';
+  const place = [l.name, l.address].filter(Boolean).join(', ');
+  return `${label}: ${place ? `${place} – ` : ''}${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}`;
+}
+
+/** Text einer Nachricht samt Beschreibung von Medien, Standort, Umfrage, Kontakten und Termin. */
 function messageText(c) {
   const parts = [];
   if (c.media) parts.push(describeMedia(c.media));
   if (c.sticker && !c.media) parts.push('Sticker');
-  if (c.location) parts.push(`📍 Standort: ${c.location.lat.toFixed(5)}, ${c.location.lon.toFixed(5)}${c.location.name ? ` (${c.location.name})` : ''}`);
+  if (c.location) parts.push(locationText(c.location));
+  if (c.vcard || c.ics) parts.push(cardText(c));
   if (c.poll) {
     const opts = (c.poll.options || []).map((o) => o.text).join(' / ');
     return `📊 Umfrage: ${c.text || ''}${opts ? ` – ${opts}` : ''}`;
@@ -105,27 +173,52 @@ function describeContent(c) {
   }
 }
 
+/** NetLocation → LocationInfo der App (Name, Adresse, Genauigkeit; Live = nur die Startposition, Rest im Netz). */
+function locationInfo(l) {
+  const info = { lat: l.lat, lon: l.lon };
+  if (l.accuracy > 0) info.accuracy = l.accuracy;
+  if (l.name) info.name = l.name;
+  if (l.address) info.address = l.address;
+  if (l.live) info.liveInNetwork = true;
+  return info;
+}
+
 /**
  * NetContent eines Ereignisses → MeshUp-Payload für NetEvent.inner, oder {notice}. ev = net.event-Inhalt; prepared = die
  * vorbereiteten Medienfelder der Nachricht (image/imageWidth/imageHeight, audio/audioDurationMs/waveform bzw. file) oder
- * null – dann steht das Medium als Beschreibung im Text.
+ * null – dann steht das Medium als Beschreibung im Text. opts.pollIds(pollId) liefert die Options-IDs einer bekannten
+ * Umfrage (für Stimmen: ID des Netzes → Index der Antwort).
  * @returns {{inner: object|null, notice: {kind: string, text: string}|null}}
  */
-function contentToPayload(ev, prepared = null) {
+function contentToPayload(ev, prepared = null, opts = {}) {
   const c = ev.inner || { type: 'unsupported' };
   switch (c.type) {
     case 'msg': {
-      const text = prepared ? c.text || '' : messageText(c);
+      // Standort, Umfrage und Karten tragen ihre Daten in eigenen Feldern; der Text bleibt dann, was er ist (bei Karten
+      // die lesbare Fassung für Apps ohne Karten). Sonst stünde der Standort als Text da, und die App zeigte eine Textblase.
+      const own = !!(c.location || c.poll || c.vcard || c.ics);
+      const text = prepared ? c.text || '' : own ? (c.vcard || c.ics ? cardText(c) : c.text || '') : messageText(c);
       const msg = { $type: 'msg', id: ev.eventId, sentAt: ev.at, text: text || null, ...(prepared || {}) };
       if (c.replyTo) msg.replyTo = c.replyTo;
       if (c.forwarded) msg.forwarded = true;
       if (c.expiresInMs) msg.expiresInMs = c.expiresInMs;
-      if (c.location && !c.poll) msg.location = { lat: c.location.lat, lon: c.location.lon };
+      if (c.location && !c.poll) msg.location = locationInfo(c.location);
       if (c.poll) {
         msg.text = c.text || '';
         msg.poll = { options: (c.poll.options || []).map((o) => o.text), multiple: c.poll.maxSelections !== 1 };
+      } else if (c.vcard) {
+        msg.vcard = c.vcard;
+      } else if (c.ics) {
+        msg.ics = c.ics;
       }
       return { inner: msg, notice: null };
+    }
+    case 'vote': {
+      // Stimmen tragen die Options-IDs des Netzes; die App zählt nach dem Index der Antwort. Unbekannte Umfrage: nichts.
+      const ids = opts.pollIds?.(c.pollId);
+      if (!ids) return { inner: null, notice: null };
+      const choices = [...new Set((c.choices || []).map((id) => ids.indexOf(id)).filter((i) => i >= 0))].sort((a, b) => a - b);
+      return { inner: { $type: 'vote', pollId: c.pollId, choices, at: c.at || ev.at }, notice: null };
     }
     case 'edit':
       return { inner: { $type: 'edit', id: c.id, text: c.text ?? '', editedAt: c.editedAt || ev.at }, notice: null };
@@ -143,7 +236,7 @@ function contentToPayload(ev, prepared = null) {
       return { inner: null, notice: { kind: 'story', text: describeContent(c) } };
     }
     default:
-      // Stimmen (P7, Options-IDs) und Unbekanntes: als Hinweis.
+      // Unbekanntes: als Hinweis.
       return { inner: null, notice: { kind: 'unsupported', text: describeContent(c) } };
   }
 }
@@ -187,23 +280,40 @@ function hasMedia(p) {
   return p.$type === 'msg' && !!(p.image || p.audio || p.file);
 }
 
+/** Grenzen von Umfragen in Netz-Chats (WhatsApp: 12 Antworten à 100 Zeichen, ohne Laufzeit). */
+const POLL_MAX_OPTIONS = 12;
+const POLL_MAX_OPTION = 100;
+
 /**
  * Payload eines Geräts (NetSend.inner bzw. Kompatibilitätsmodus) → NetContent; wirft Unsupported. uploaded = das Medium,
  * wie es bei der Bridge liegt ({uri, kind, mime, name, size, w, h, durationMs, voice, waveform}), wenn die Nachricht eins
- * trägt (gateway.js lädt es vorher hoch).
+ * trägt (gateway.js lädt es vorher hoch). opts.rich = die Bridge kann Kontakte und Termine (rich.v1); opts.pollIds wie
+ * bei contentToPayload (Stimme: Index der Antwort → Options-ID).
  */
-function payloadToContent(p, uploaded = null) {
+function payloadToContent(p, uploaded = null, opts = {}) {
   switch (p.$type) {
     case 'msg': {
       if (p.viewOnce) throw new Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
       if (hasMedia(p) && !uploaded) throw new Unsupported('Medium nicht hochgeladen');
-      if (p.poll) throw new Unsupported('Umfragen gehen noch nicht über die Bridge');
+      if (p.location?.liveUntil > 0) throw new Unsupported('Live-Standort teilen geht in Netz-Chats nicht – nur der aktuelle Standort');
+      if (p.poll) return pollToContent(p);
+      if (p.vcard || p.ics) {
+        if (!opts.rich) throw new Unsupported('Kontakte und Termine kann diese Bridge noch nicht senden');
+        const card = { type: 'msg' };
+        if (p.vcard) card.vcard = p.vcard;
+        else card.ics = p.ics;
+        if (p.replyTo) card.replyTo = p.replyTo;
+        return card;
+      }
       const c = { type: 'msg' };
       if (p.text) c.text = p.text;
       if (p.replyTo) c.replyTo = p.replyTo;
       if (p.forwarded) c.forwarded = true;
       if (p.expiresInMs) c.expiresInMs = p.expiresInMs;
-      if (p.location && !uploaded) c.location = { lat: p.location.lat, lon: p.location.lon };
+      if (p.location && !uploaded) {
+        c.location = { lat: p.location.lat, lon: p.location.lon };
+        if (p.location.accuracy >= 0.5) c.location.accuracy = Math.round(p.location.accuracy); // ganze Meter
+      }
       if (uploaded) c.media = stripEmpty(uploaded);
       if (!c.text && !c.location && !c.media) throw new Unsupported('Leere Nachricht');
       return c;
@@ -231,9 +341,28 @@ function payloadToContent(p, uploaded = null) {
       c.media = stripEmpty(uploaded);
       return c;
     }
+    case 'vote': {
+      const ids = opts.pollIds?.(p.pollId);
+      if (!ids) throw new Unsupported('Umfrage unbekannt');
+      return { type: 'vote', pollId: p.pollId, choices: [...new Set(p.choices || [])].map((i) => ids[i]).filter(Boolean) };
+    }
     default:
       throw new Unsupported(`${p.$type} geht nicht über die Bridge`);
   }
+}
+
+/** Eigene Umfrage → NetContent: Options-IDs „1“…„n“, mehrere Antworten = beliebig viele (maxSelections = Anzahl). */
+function pollToContent(p) {
+  if (p.poll.endsAt) throw new Unsupported('Umfragen mit Laufzeit gehen in Netz-Chats nicht');
+  const question = String(p.text || '').trim();
+  const options = (p.poll.options || []).map((o) => String(o).trim()).filter(Boolean);
+  if (!question || options.length < 2 || options.length > POLL_MAX_OPTIONS || options.some((o) => [...o].length > POLL_MAX_OPTION) || new Set(options).size !== options.length) {
+    throw new Unsupported(`Umfrage passt nicht (Frage, 2 bis ${POLL_MAX_OPTIONS} verschiedene Antworten à ${POLL_MAX_OPTION} Zeichen)`);
+  }
+  const c = { type: 'msg', text: question, poll: { options: options.map((text, i) => ({ id: String(i + 1), text })), maxSelections: p.poll.multiple === false ? 1 : options.length } };
+  if (p.replyTo) c.replyTo = p.replyTo;
+  if (p.expiresInMs) c.expiresInMs = p.expiresInMs;
+  return c;
 }
 
 /** net.chat (Bridge-Link) → Payload NetChat; Fähigkeiten als JSON-Text. */
@@ -346,6 +475,12 @@ module.exports = {
   describeContent,
   describeMedia,
   messageText,
+  cardText,
+  vcardNames,
+  icsSummary,
+  locationInfo,
+  POLL_MAX_OPTIONS,
+  POLL_MAX_OPTION,
   contentToPayload,
   payloadToContent,
   hasMedia,

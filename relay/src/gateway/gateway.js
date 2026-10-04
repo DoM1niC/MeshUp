@@ -83,6 +83,8 @@ const UPLOAD_DEADLINE_MS = 24 * 3600 * 1000;
 const SENT_MEDIA_TTL_MS = 3 * 24 * 3600 * 1000;
 /** Ohne Größe vom Netz holt das Gateway ein Medium höchstens bis zu dieser Größe gleich ganz (sonst Beschreibung). */
 const UNKNOWN_SIZE_MAX = 64 * 1024 * 1024;
+/** So viele Umfragen merkt sich das Gateway (Options-IDs für Stimmen, P7). */
+const MAX_POLLS = 5000;
 
 const newId = () => crypto.randomUUID();
 
@@ -123,6 +125,9 @@ class Gateway {
     st.outbox ??= {};
     st.compat ??= {};
     st.sentMedia ??= {};
+    // Umfragen in Netz-Chats (P7): Options-IDs des Netzes je Umfrage (Ereignis-ID bzw. txn) – Stimmen tragen dort IDs,
+    // in MeshUp den Index der Antwort.
+    st.polls ??= {};
     this.queue = new EnvelopeQueue({ dir: path.join(o.dataDir, 'queue'), secret: this.identity.privateKey, now: this.now, log: this.log });
     this.waker = new Waker({
       fetch: o.fetch,
@@ -833,7 +838,8 @@ class Gateway {
     try {
       const inner = payload.decodePayload(p.inner);
       if (inner.viewOnce) throw new translate.Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
-      if (!translate.hasMedia(inner)) content = translate.payloadToContent(inner);
+      if (!translate.hasMedia(inner)) content = translate.payloadToContent(inner, null, this.sendOptions());
+      if (content?.poll) this.rememberPoll(p.txn, content.poll);
     } catch (err) {
       this.deliver({ forNet: { $type: 'net-ack', chatId: p.chatId, ok: false, txn: p.txn, error: { code: err.code || 'bad_request', message: err.message, retryable: false } }, forCompat: null });
       return;
@@ -888,7 +894,7 @@ class Gateway {
         });
         this.media.adoptUpload(offer);
       }
-      o.content = translate.payloadToContent(inner, uploaded);
+      o.content = translate.payloadToContent(inner, uploaded, this.sendOptions());
       o.stage = 'send';
       // Für das Echo an die anderen eigenen Geräte: die Nachricht, wie dieses Gerät sie geschickt hat (dieselbe Datei).
       this.state.data.sentMedia[txn] = { inner: o.inner, at: this.now() };
@@ -1114,9 +1120,37 @@ class Gateway {
     }
   }
 
+  /** Was translate beim Senden wissen muss: kann die Bridge Kontakte und Termine (rich.v1), Options-IDs der Umfragen. */
+  sendOptions() {
+    return { rich: (this.state.data.bridge?.features || []).includes('rich.v1'), pollIds: (id) => this.pollIds(id) };
+  }
+
+  /** Options-IDs einer Umfrage merken (Ereignis-ID aus dem Netz bzw. txn einer eigenen); die ältesten fallen weg. */
+  rememberPoll(id, poll) {
+    const ids = (poll?.options || []).map((o) => String(o.id));
+    if (!id || ids.length < 2) return;
+    const polls = this.state.data.polls;
+    if (JSON.stringify(polls[id]?.ids) === JSON.stringify(ids)) return;
+    polls[id] = { ids, at: this.now() };
+    const keys = Object.keys(polls);
+    if (keys.length > MAX_POLLS) {
+      keys.sort((a, b) => polls[a].at - polls[b].at);
+      for (const k of keys.slice(0, keys.length - MAX_POLLS)) delete polls[k];
+    }
+    this.state.save();
+  }
+
+  pollIds(id) {
+    return this.state.data.polls[id]?.ids || null;
+  }
+
   /** NetEvent für die Geräte; prepared = vorbereitete Medienfelder (prepareMedia) oder null. */
   netEventPayload(ev, prepared = null) {
-    const { inner, notice } = translate.contentToPayload(ev, prepared);
+    if (ev.inner?.type === 'msg' && ev.inner.poll) {
+      this.rememberPoll(ev.eventId, ev.inner.poll);
+      if (ev.txn) this.rememberPoll(ev.txn, ev.inner.poll);
+    }
+    const { inner, notice } = translate.contentToPayload(ev, prepared, { pollIds: (id) => this.pollIds(id) });
     return {
       $type: 'net-ev',
       chatId: ev.chatId,

@@ -210,6 +210,11 @@ class GatewayVectorsTest {
         add(payload("react", Payload.Reaction("m-1", "👍", at = t0 + 1)))
         add(payload("react-removed", Payload.Reaction("m-1", "", at = t0 + 2)))
         add(payload("vote", Payload.Vote("m-full", listOf(0, 2), at = t0 + 3)))
+        // P7: Standort mit Name, Anschrift und Live-Kennung aus einem Netz, Karten.
+        add(payload("msg-net-location", Payload.Message("\$loc:bridge.meshup.invalid", t0, location = LocationInfo(51.052, 13.7347, name = "Zwinger", address = "Theaterplatz 1, 01067 Dresden"))))
+        add(payload("msg-net-live", Payload.Message("\$live:bridge.meshup.invalid", t0, text = "Bin unterwegs", location = LocationInfo(50.95265, 13.96065, accuracy = 12f, liveInNetwork = true))))
+        add(payload("msg-net-vcard", Payload.Message("\$vcf:bridge.meshup.invalid", t0, text = "👤 Erika Mustermann", vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Erika Mustermann\r\nEND:VCARD\r\n")))
+        add(payload("msg-net-ics", Payload.Message("\$ics:bridge.meshup.invalid", t0, text = "📅 Grillen", ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261010T160000Z\r\nSUMMARY:Grillen\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")))
         add(payload("timer", Payload.ChatTimer(disappearingMs = 604_800_000, at = t0)))
         add(payload("devices", Payload.DeviceList.of(list)))
         add(payload("md", Payload.MultiDevice(2, Codec.encodePayload(text), Hello.FEATURES)))
