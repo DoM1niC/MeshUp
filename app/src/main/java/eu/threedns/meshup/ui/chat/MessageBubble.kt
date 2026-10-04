@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1524,13 +1525,17 @@ private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
     }
 }
 
-/** Datums-Chip („Heute", „Gestern" …) und Systemhinweise; [onClick] z. B. zur angepinnten Nachricht. */
+/**
+ * Datums-Chip („Heute", „Gestern" …) und Systemhinweise; [onClick] z. B. zur angepinnten Nachricht.
+ * [heading]: Datumstrenner – der Bildschirmleser springt damit von Tag zu Tag (statt der schwebenden Pille).
+ */
 @Composable
-fun CenterChip(text: String, system: Boolean = false, onClick: (() -> Unit)? = null) {
+fun CenterChip(text: String, system: Boolean = false, onClick: (() -> Unit)? = null, heading: Boolean = false) {
     val colors = MeshTheme.chat
     Box(
         Modifier
             .fillMaxWidth()
+            .then(if (heading) Modifier.semantics { heading() } else Modifier)
             .padding(vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
