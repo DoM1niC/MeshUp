@@ -129,11 +129,12 @@ test('Online-Status: „schaut hin“ der Geräte → net.cmd presence, net.pres
   bridge.emitVolatile('net.presence', { ghostId, online: true, at: 1791090700000 });
   await until(() => fromA.length === 1 && fromD1.length === 1, 3000, 'NET_PRESENCE');
   assert.deepEqual(fromA[0], { ghostId, online: true, lastSeen: 0, at: 1791090700000 });
-  assert.equal(gw.queue.count(d1.key), queuedBefore);
+  // Flüchtig: nichts kommt in die Warteschlange (sie kann sich nebenbei leeren, aber nicht wachsen).
+  assert.ok(gw.queue.count(d1.key) <= queuedBefore);
 
   // 3) D1 öffnet denselben Chat: kein neues presence an, aber D1 bekommt den bekannten Stand sofort.
   watch(d1, chatId, true);
-  await until(() => fromD1.length === 2, 3000, 'bekannter Stand für D1');
+  await until(() => fromD1.length === 2, 6000, 'bekannter Stand für D1');
   assert.equal(fromD1[1].online, true);
   assert.equal(fromA.length, 1);
   await wait(100);

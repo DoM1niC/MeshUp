@@ -42,7 +42,9 @@ async function setup(t, { compat = true, listen = false, wakeIntervalMs, name = 
   const bridge = new FakeBridge({ socketPath });
   await bridge.listen();
   const logs = [];
-  const ctx = { dir, relay, port, bridge, logs, devices: [] };
+  // Wann das Gateway einen Weckruf abschickt (nicht, wann er hier ankommt – unter Last kann das schwanken).
+  const sends = [];
+  const ctx = { dir, relay, port, bridge, logs, devices: [], sends };
   ctx.options = {
     dataDir: path.join(dir, 'gw'),
     nodes: [`127.0.0.1:${port}`],
@@ -52,6 +54,10 @@ async function setup(t, { compat = true, listen = false, wakeIntervalMs, name = 
     compat,
     wakeInsecure: true,
     wakeIntervalMs,
+    fetch: (url, init) => {
+      sends.push(Date.now());
+      return globalThis.fetch(url, init);
+    },
     log: (m) => logs.push(m),
   };
   ctx.gw = new Gateway(ctx.options);
@@ -275,7 +281,7 @@ test('Weckruf an die ntfy-Adresse: höchstens einmal je Abstand, stille Ereignis
   await wait(200);
   assert.equal(posts.length, 1, 'nicht öfter als der Abstand erlaubt');
   await until(() => posts.length === 2, 2000, 'aufgeschobener Weckruf');
-  assert.ok(posts[1].at - posts[0].at >= 450);
+  assert.ok(ctx.sends[1] - ctx.sends[0] >= 450, `Abstand ${ctx.sends[1] - ctx.sends[0]} ms`);
   // Still (stummer Chat, Status, Verlauf): kein Weckruf, aber trotzdem in der Warteschlange.
   await wait(600);
   const queued = ctx.gw.queue.count(a.key);
