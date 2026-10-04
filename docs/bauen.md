@@ -52,18 +52,17 @@ Release-Build mit dem Debug-Key signiert.
 
 ## Nightly (Gitea Actions)
 
-Zwei getrennte Workflows bauen die App und den Computer – jeweils nur, wenn sich ihr Teil ändert, oder von Hand
-(Actions → Workflow → „Run workflow“). Beide hängen ihre Dateien an dasselbe Release `nightly`, ohne die des anderen
+Zwei getrennte Workflows bauen die App und den Computer – nur von Hand, jeder für sich (Actions → „Android
+Nightly“ bzw. „Desktop Nightly“ → „Run workflow“). Beide hängen ihre Dateien an dasselbe Release `nightly`, ohne die des anderen
 anzufassen ([.gitea/scripts/nightly-release.sh](../.gitea/scripts/nightly-release.sh): Release anlegen, falls es
 fehlt, eigene Dateien ersetzen, eigenen Abschnitt im Release-Text aktualisieren).
 
-- **[Android Nightly](../.gitea/workflows/android.yml)** – bei Änderungen unter `app/`, `gradle/`, den
-  Gradle-Dateien: signierte Release-APK (ohne Unit-Tests, die laufen vor dem Push lokal). Dafür braucht das Repo
+- **[Android Nightly](../.gitea/workflows/android.yml)** – signierte Release-APK (ohne Unit-Tests, die laufen vor dem Push lokal). Dafür braucht das Repo
   die Secrets `RELEASE_KEYSTORE_BASE64` (`base64 -w0 keystore.jks`), `RELEASE_STORE_PASSWORD`,
   `RELEASE_KEY_ALIAS` und `RELEASE_KEY_PASSWORD`; optional `GITEA_TOKEN`, sonst nimmt der Workflow das
   automatische Token. Angehängt werden `meshup-nightly.apk` (fester Link) und `meshup-nightly.json` für das Update
   in der App: versionCode, versionName, Commit, APK-Name, Größe, SHA-256, Signaturzertifikat und Datum.
-- **[Desktop Nightly](../.gitea/workflows/desktop.yml)** – bei Änderungen unter `desktop/`: `npm ci`, `npm test`,
+- **[Desktop Nightly](../.gitea/workflows/desktop.yml)** – `npm ci`, `npm test`,
   Wine aus den Ubuntu-Paketen für den Windows-Installer; angehängt werden AppImage, Windows-Installer und die
   Update-Metadaten (`latest-linux.yml`, `latest.yml`, Blockmap). Weitere Secrets braucht er nicht, siehe
   [desktop/README.md](../desktop/README.md#automatische-updates).

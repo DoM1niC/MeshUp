@@ -225,7 +225,7 @@ MESHUP_UPDATE_URL=http://127.0.0.1:8080/ MESHUP_DATA_DIR=/tmp/meshup-test ./dist
 ```
 
 Der Workflow „Desktop Nightly“ ([`.gitea/workflows/desktop.yml`](../.gitea/workflows/desktop.yml)) läuft
-unabhängig von der App, wenn sich `desktop/` ändert, oder von Hand (`npm ci`, `npm test`, Wine aus den
+unabhängig von der App und nur von Hand (`npm ci`, `npm test`, Wine aus den
 Ubuntu-Paketen für den Windows-Installer), und hängt AppImage, Installer, `latest*.yml` und die Blockmap an das
 Release `nightly`; weitere Secrets braucht er nicht.
 

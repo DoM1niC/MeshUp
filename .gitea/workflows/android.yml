@@ -1,21 +1,10 @@
 name: Android Nightly
 
 # Signierte Release-APK der App als „meshup-nightly.apk“ plus meshup-nightly.json (Update in der App) am Release
-# „nightly“. Läuft nur, wenn sich die App bzw. der Gradle-Build ändert, oder von Hand (Actions → Android Nightly →
-# „Run workflow“). Der Computer hat einen eigenen Workflow (desktop.yml); beide teilen sich das Release über
+# „nightly“. Läuft nur von Hand (Actions → Android Nightly → „Run workflow“). Der Computer hat einen eigenen Workflow (desktop.yml); beide teilen sich das Release über
 # .gitea/scripts/nightly-release.sh, ohne die Dateien des anderen anzufassen.
+# Nur von Hand (Wunsch: kein automatischer Lauf bei jedem Push).
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'app/**'
-      - 'gradle/**'
-      - '*.gradle.kts'
-      - 'gradle.properties'
-      - 'gradlew'
-      - '.gitea/workflows/android.yml'
-      - '.gitea/scripts/nightly-release.sh'
   workflow_dispatch:
 
 # Erforderliche Repo-Secrets (Settings → Actions → Secrets):

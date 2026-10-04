@@ -49,7 +49,7 @@ Alle Funktionen im Einzelnen: [docs/funktionen.md](docs/funktionen.md).
 💻 **Am Computer (Nightly):** [Linux – AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage) · [Windows – Installer](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe), aktualisieren sich selbst ([mehr](desktop/README.md#download-nightly))
 🗂 **Alle Releases:** [git.3dns.eu/dom1nic/meshup/releases](https://git.3dns.eu/dom1nic/meshup/releases)
 
-Nightlies werden automatisch nach jedem Push auf `main` gebaut, sind mit dem Release-Keystore signiert und ersetzen eine bestehende
+Nightlies werden von Hand gebaut (App und Computer getrennt, siehe [docs/bauen.md](docs/bauen.md#nightly-gitea-actions)), sind mit dem Release-Keystore signiert und ersetzen eine bestehende
 Installation in-place. Jeder Build bekommt als Versionscode seine Bauzeit (Minuten seit
 1.1.2024) und heißt `nightly-JJJJMMTT-HHMM` – so ist jede Nightly eine neue, höhere Version,
 die die App (und App-Stores) als Update erkennen. Installationen von `0.1.0` (vor dem
