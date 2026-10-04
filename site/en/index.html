@@ -68,7 +68,7 @@
       "url": "https://meshup.3xd.eu/en/",
       "description": "Server-free peer-to-peer messenger for Android with a desktop client for Linux and Windows: end-to-end encrypted, no account and no Google services, and over Wi-Fi and Bluetooth it even works without internet.",
       "applicationCategory": "CommunicationApplication",
-      "operatingSystem": "Android 10+, Linux, Windows",
+      "operatingSystem": "Android 10+, Linux, Windows, Web",
       "softwareVersion": "Nightly",
       "isAccessibleForFree": true,
       "license": "https://polyformproject.org/licenses/noncommercial/1.0.0",
@@ -258,7 +258,7 @@
           <span>Linux &amp; Windows</span>
         </a>
         <!-- WEB-CLIENT: “Open in browser” button – remove the hidden attribute to switch it on (web version at /web/). -->
-        <a class="btn btn-secondary" href="/web/" hidden data-web-client>
+        <a class="btn btn-secondary" href="/web/" data-web-client>
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5c-2.4-2.6-3.6-5.4-3.6-8.5S9.6 6.1 12 3.5z"/></svg>
           <span>Open in browser</span>
         </a>
@@ -745,10 +745,10 @@
         </a>
       </article>
       <!-- WEB-CLIENT: “In your browser” card – remove the hidden attribute to switch it on, and check the text. -->
-      <article class="card download-card" hidden data-web-client>
+      <article class="card download-card" data-web-client>
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5c-2.4-2.6-3.6-5.4-3.6-8.5S9.6 6.1 12 3.5z"/></svg></span>
         <h3>In your browser</h3>
-        <p class="grow">The web version of MeshUp Desktop – no installation, right in your browser, paired with your phone just like on a computer.</p>
+        <p class="grow">The web version of MeshUp Desktop – no installation, right in your browser. Your phone connects through the mesh node, end-to-end encrypted, even on the go. Needs the current MeshUp nightly on your phone.</p>
         <a class="btn btn-secondary" href="/web/">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5c-2.4-2.6-3.6-5.4-3.6-8.5S9.6 6.1 12 3.5z"/></svg>
           Open in browser
@@ -758,7 +758,7 @@
     </div>
     <div class="note">
       <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="9" height="15" rx="2"/><rect x="13.5" y="3" width="7" height="12" rx="1.8"/><path d="M7 17h2M16 12.5h1"/></svg></span>
-      <p>The desktop client needs an Android phone running MeshUp. To pair, open <strong>Menu ⋮ → Linked devices → Link a device</strong> on the phone. Phone and computer have to reach each other on the same network, for example Wi-Fi or a VPN.</p>
+      <p>The desktop client needs an Android phone running MeshUp. To pair, open <strong>Menu ⋮ → Linked devices → Link a device</strong> on the phone. Phone and computer have to reach each other on the same network, for example Wi-Fi or a VPN – the web version connects through the mesh node instead.</p>
     </div>
     <div class="download-more">
       <a href="https://git.3dns.eu/dom1nic/meshup">
