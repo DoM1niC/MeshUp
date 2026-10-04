@@ -89,7 +89,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -197,7 +203,9 @@ fun bubbleText(text: String, linkColor: Color, onBubble: Color): AnnotatedString
 @Composable
 fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Unit, modifier: Modifier = Modifier) {
     val layoutRef = remember { arrayOfNulls<TextLayoutResult>(1) }
-    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val density = LocalDensity.current
+    val gap = with(density) { 8.dp.roundToPx() }
+    val maxPx = LocalBubbleTextMax.current?.let { with(density) { it.roundToPx() } }
     Layout(
         modifier = modifier,
         content = {
@@ -212,29 +220,66 @@ fun TextWithMeta(text: AnnotatedString, color: Color, meta: @Composable () -> Un
             )
             meta()
         },
-    ) { measurables, constraints ->
-        val textPlaceable = measurables[0].measure(constraints.copy(minWidth = 0))
-        val metaPlaceable = measurables[1].measure(Constraints())
-        val layout = layoutRef[0]
-        val lastLineWidth = layout?.let {
-            val line = it.lineCount - 1
-            (it.getLineRight(line) - it.getLineLeft(line)).roundToInt()
-        } ?: textPlaceable.width
-        val fitsInline = lastLineWidth + gap + metaPlaceable.width <= constraints.maxWidth
-        val width: Int
-        val height: Int
-        if (fitsInline) {
-            width = maxOf(textPlaceable.width, lastLineWidth + gap + metaPlaceable.width).coerceAtMost(constraints.maxWidth)
-            height = maxOf(textPlaceable.height, metaPlaceable.height)
-        } else {
-            width = maxOf(textPlaceable.width, metaPlaceable.width)
-            height = textPlaceable.height + metaPlaceable.height
-        }
-        layout(width.coerceAtLeast(constraints.minWidth), height) {
-            textPlaceable.place(0, 0)
-            metaPlaceable.place(width - metaPlaceable.width, height - metaPlaceable.height + 2)
-        }
+        measurePolicy = remember(gap, maxPx) {
+            object : MeasurePolicy {
+                override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+                    val textPlaceable = measurables[0].measure(constraints.copy(minWidth = 0))
+                    val metaPlaceable = measurables[1].measure(Constraints())
+                    val layout = layoutRef[0]
+                    val lastLineWidth = layout?.let {
+                        val line = it.lineCount - 1
+                        (it.getLineRight(line) - it.getLineLeft(line)).roundToInt()
+                    } ?: textPlaceable.width
+                    val m = metaLayout(textPlaceable.width, textPlaceable.height, lastLineWidth, metaPlaceable.width, metaPlaceable.height, gap, constraints.minWidth, constraints.maxWidth)
+                    return layout(m.width, m.height) {
+                        textPlaceable.place(0, 0)
+                        metaPlaceable.place(m.metaX, m.metaY)
+                    }
+                }
+
+                // Die Blase misst ihre Breite vorab (IntrinsicSize.Max). Ohne Grenze passte die Zeit dabei stets in die
+                // letzte Zeile – knapp zu breit wurde die Blase dann voll breit, obwohl die Zeit darunter stand.
+                override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+                    metaIntrinsicWidth(measurables[0].maxIntrinsicWidth(height), measurables[1].maxIntrinsicWidth(height), gap, maxPx)
+            }
+        },
+    )
+}
+
+/**
+ * Höchstbreite von Text und Zeit in einer Blase (ohne deren Innenabstände), für die Vorab-Messung von [TextWithMeta];
+ * null = unbekannt.
+ */
+internal val LocalBubbleTextMax = compositionLocalOf<Dp?> { null }
+
+/**
+ * Breite von [TextWithMeta] bei der Vorab-Messung (rein, damit prüfbar): Zeit neben dem Text, wenn das in [maxWidth]
+ * passt; einzeiliger Text, der nur ohne Zeit passt → Textbreite (die Zeit rutscht darunter); längerer Text → volle Breite.
+ */
+internal fun metaIntrinsicWidth(textWidth: Int, metaWidth: Int, gap: Int, maxWidth: Int?): Int {
+    val inline = textWidth + gap + metaWidth
+    return when {
+        maxWidth == null || inline <= maxWidth -> inline
+        textWidth <= maxWidth -> maxOf(textWidth, metaWidth)
+        else -> maxWidth
     }
+}
+
+/** Größe von [TextWithMeta] und Lage der Zeit darin. */
+internal data class MetaLayout(val width: Int, val height: Int, val metaX: Int, val metaY: Int)
+
+/**
+ * Rechnung von [TextWithMeta], rein, damit prüfbar. Die Zeit steht immer am rechten Rand – auch wenn die Blase breiter
+ * vorgegeben ist als der Text (minWidth): Die Blase misst ihre Breite vorab (IntrinsicSize.Max) mit unbegrenzter Breite,
+ * da passt die Zeit stets in die letzte Zeile. Liegt das knapp über der erlaubten Breite, wird die Blase voll breit, die
+ * Zeit rutscht trotzdem in eine eigene Zeile – und stand dann früher am Textende statt rechts.
+ */
+internal fun metaLayout(textWidth: Int, textHeight: Int, lastLineWidth: Int, metaWidth: Int, metaHeight: Int, gap: Int, minWidth: Int, maxWidth: Int): MetaLayout {
+    val fitsInline = lastLineWidth + gap + metaWidth <= maxWidth
+    val content = if (fitsInline) maxOf(textWidth, lastLineWidth + gap + metaWidth).coerceAtMost(maxWidth) else maxOf(textWidth, metaWidth)
+    val width = content.coerceAtLeast(minWidth)
+    val height = if (fitsInline) maxOf(textHeight, metaHeight) else textHeight + metaHeight
+    return MetaLayout(width, height, width - metaWidth, height - metaHeight + 2)
 }
 
 /** Uhr bzw. Häkchen an einer eigenen, noch nicht zugestellten Nachricht antippen (siehe [BubbleActions.onPending]); null = nicht antippbar. */
@@ -694,104 +739,107 @@ private fun Bubble(
                 bottom = 3.dp,
             ),
     ) {
-        Column(Modifier.width(IntrinsicSize.Max)) {
-            if (showSender && !outgoing) {
-                Text(
-                    row.senderName ?: ("~" + m.senderKey.take(8)),
-                    color = senderColor(m.senderKey, colors.senderNames),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
-                )
-            }
-            if (m.forwarded && !m.deleted) ForwardedLabel()
-            if (m.replyToId != null && !m.deleted) {
-                Quote(row, myKey, outgoing, actions.onQuote)
-            }
-            if (m.storyId != null && !m.deleted) {
-                // Eingehende Antwort = auf meinen Status; eigene Antwort = auf den des Gegenübers (Einzelchat:
-                // dessen Schlüssel ist die Chat-ID – so steht sein Name auch da, wenn der Status weg ist).
-                val author = extras.story?.authorKey ?: m.conversationId.takeIf { outgoing }
-                StoryQuote(extras.story, outgoing, if (outgoing && author != null) extras.person(author).name else null, actions.onStoryQuote)
-            }
-            when {
-                m.deleted -> Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Block, null, Modifier.size(16.dp), tint = colors.metaIn)
-                    Spacer(Modifier.width(6.dp))
-                    TextWithMeta(
-                        AnnotatedString(stringResource(if (outgoing) R.string.chat_deleted_by_you else R.string.chat_deleted_message)),
-                        colors.metaIn,
-                        meta = { MessageMeta(row) },
-                        modifier = Modifier.alpha(0.9f),
+        // Text in der Blase hat links und rechts je 6 dp Abstand (siehe die Aufrufe von TextWithMeta).
+        CompositionLocalProvider(LocalBubbleTextMax provides maxWidth - TailSize - 6.dp - 12.dp) {
+            Column(Modifier.width(IntrinsicSize.Max)) {
+                if (showSender && !outgoing) {
+                    Text(
+                        row.senderName ?: ("~" + m.senderKey.take(8)),
+                        color = senderColor(m.senderKey, colors.senderNames),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
                     )
                 }
-                ChatRepository.isViewOnce(m) -> ViewOnceContent(row, file, transfer, actions.onViewOnce, actions.onFileToggle)
-                extras.album != null -> AlbumContent(extras.album, row, { id -> extras.albumFiles[id]?.mime }, actions.onAlbumItem)
-                m.kind == MessageKind.IMAGE -> {
-                    ImageContent(row, isImageOnly, actions.onImage)
-                    if (!isImageOnly) {
+                if (m.forwarded && !m.deleted) ForwardedLabel()
+                if (m.replyToId != null && !m.deleted) {
+                    Quote(row, myKey, outgoing, actions.onQuote)
+                }
+                if (m.storyId != null && !m.deleted) {
+                    // Eingehende Antwort = auf meinen Status; eigene Antwort = auf den des Gegenübers (Einzelchat:
+                    // dessen Schlüssel ist die Chat-ID – so steht sein Name auch da, wenn der Status weg ist).
+                    val author = extras.story?.authorKey ?: m.conversationId.takeIf { outgoing }
+                    StoryQuote(extras.story, outgoing, if (outgoing && author != null) extras.person(author).name else null, actions.onStoryQuote)
+                }
+                when {
+                    m.deleted -> Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Block, null, Modifier.size(16.dp), tint = colors.metaIn)
+                        Spacer(Modifier.width(6.dp))
+                        TextWithMeta(
+                            AnnotatedString(stringResource(if (outgoing) R.string.chat_deleted_by_you else R.string.chat_deleted_message)),
+                            colors.metaIn,
+                            meta = { MessageMeta(row) },
+                            modifier = Modifier.alpha(0.9f),
+                        )
+                    }
+                    ChatRepository.isViewOnce(m) -> ViewOnceContent(row, file, transfer, actions.onViewOnce, actions.onFileToggle)
+                    extras.album != null -> AlbumContent(extras.album, row, { id -> extras.albumFiles[id]?.mime }, actions.onAlbumItem)
+                    m.kind == MessageKind.IMAGE -> {
+                        ImageContent(row, isImageOnly, actions.onImage)
+                        if (!isImageOnly) {
+                            TextWithMeta(
+                                bubbleText(m.text ?: "", colors.tickRead, colors.onBubble).highlighted(highlight, mark),
+                                colors.onBubble,
+                                meta = { MessageMeta(row) },
+                                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                            )
+                        }
+                    }
+                    m.kind == MessageKind.VOICE -> VoiceContent(
+                        row,
+                        avatar = if (outgoing) myAvatar else senderAvatar,
+                        avatarName = if (outgoing) myName else row.senderName,
+                        playback = playback,
+                        actions = actions,
+                        heard = extras.voiceHeard,
+                        // Ohne Zipfel und Innenabstand der Blase (siehe oben).
+                        maxWidth = maxWidth - TailSize - 6.dp,
+                        file = file,
+                        transfer = transfer,
+                    )
+                    m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT -> SharedCardContent(row, actions, maxWidth)
+                    m.kind == MessageKind.FILE -> {
+                        // .vcf- bzw. .ics-Datei: als Karte, sobald sie da ist (siehe CardBubbles).
+                        if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions)
+                        if (!m.text.isNullOrBlank()) {
+                            TextWithMeta(
+                                bubbleText(m.text, colors.tickRead, colors.onBubble).highlighted(highlight, mark),
+                                colors.onBubble,
+                                meta = { MessageMeta(row) },
+                                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                            )
+                        }
+                    }
+                    m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack)
+                    m.kind == MessageKind.LOCATION -> LocationContent(
+                        row,
+                        actions,
+                        avatar = if (outgoing) myAvatar else senderAvatar,
+                        avatarName = if (outgoing) myName else row.senderName,
+                    )
+                    m.kind == MessageKind.POLL -> PollContent(
+                        row,
+                        extras.poll,
+                        extras.votes,
+                        myKey,
+                        extras.person,
+                        actions.onVote,
+                        actions.onPollDetails,
+                        // Wie bei WhatsApp so breit wie möglich (die Innenabstände der Blase ziehen das noch ab).
+                        width = maxWidth,
+                    )
+                    m.kind == MessageKind.LOCATION_REQUEST -> LocationRequestContent(row, extras.locating, actions.onShareLocation, actions.onDeclineLocation)
+                    else -> {
+                        if (m.linkUrl != null) LinkCard(row, actions.onLink)
                         TextWithMeta(
                             bubbleText(m.text ?: "", colors.tickRead, colors.onBubble).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
-                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
                         )
                     }
-                }
-                m.kind == MessageKind.VOICE -> VoiceContent(
-                    row,
-                    avatar = if (outgoing) myAvatar else senderAvatar,
-                    avatarName = if (outgoing) myName else row.senderName,
-                    playback = playback,
-                    actions = actions,
-                    heard = extras.voiceHeard,
-                    // Ohne Zipfel und Innenabstand der Blase (siehe oben).
-                    maxWidth = maxWidth - TailSize - 6.dp,
-                    file = file,
-                    transfer = transfer,
-                )
-                m.kind == MessageKind.CONTACT || m.kind == MessageKind.EVENT -> SharedCardContent(row, actions, maxWidth)
-                m.kind == MessageKind.FILE -> {
-                    // .vcf- bzw. .ics-Datei: als Karte, sobald sie da ist (siehe CardBubbles).
-                    if (!fileCard(row, file, actions, maxWidth)) FileContent(row, file, transfer, actions)
-                    if (!m.text.isNullOrBlank()) {
-                        TextWithMeta(
-                            bubbleText(m.text, colors.tickRead, colors.onBubble).highlighted(highlight, mark),
-                            colors.onBubble,
-                            meta = { MessageMeta(row) },
-                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
-                        )
-                    }
-                }
-                m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack)
-                m.kind == MessageKind.LOCATION -> LocationContent(
-                    row,
-                    actions,
-                    avatar = if (outgoing) myAvatar else senderAvatar,
-                    avatarName = if (outgoing) myName else row.senderName,
-                )
-                m.kind == MessageKind.POLL -> PollContent(
-                    row,
-                    extras.poll,
-                    extras.votes,
-                    myKey,
-                    extras.person,
-                    actions.onVote,
-                    actions.onPollDetails,
-                    // Wie bei WhatsApp so breit wie möglich (die Innenabstände der Blase ziehen das noch ab).
-                    width = maxWidth,
-                )
-                m.kind == MessageKind.LOCATION_REQUEST -> LocationRequestContent(row, extras.locating, actions.onShareLocation, actions.onDeclineLocation)
-                else -> {
-                    if (m.linkUrl != null) LinkCard(row, actions.onLink)
-                    TextWithMeta(
-                        bubbleText(m.text ?: "", colors.tickRead, colors.onBubble).highlighted(highlight, mark),
-                        colors.onBubble,
-                        meta = { MessageMeta(row) },
-                        modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 3.dp, bottom = 2.dp),
-                    )
                 }
             }
         }
