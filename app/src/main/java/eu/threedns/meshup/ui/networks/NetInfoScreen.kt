@@ -15,6 +15,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -25,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -76,6 +81,16 @@ fun NetInfoScreen(id: String) {
     val dmFlow = remember(id, conv) { if (conv == null) repo.chatList() else flowOf(emptyList()) }
     val chats by dmFlow.collectAsStateWithLifecycle(emptyList())
     val dm = chats.firstOrNull { it.conversation.type == ConversationType.NETWORK && it.conversation.peerKey == id }?.conversation
+    // Beim Öffnen: Profilbild holen, Info laut Netz auffrischen (höchstens alle paar Stunden je Kontakt).
+    LaunchedEffect(contact?.id, contact?.avatar) {
+        contact?.let {
+            container.networks.ensureAvatar(it)
+            container.networks.refreshGhostInfo(it)
+        }
+    }
+    // Favorit ist eine MeshUp-Einstellung des Chats (der Einzelchat mit dem Kontakt bzw. dieser Chat).
+    val chatForFavorite = conv ?: dm
+    val phones = remember(identifiers) { identifiers.filter { it.startsWith("tel:") }.map { formatPhone(it.removePrefix("tel:")) } }
 
     Scaffold(
         topBar = {
@@ -94,16 +109,23 @@ fun NetInfoScreen(id: String) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(16.dp))
-            Avatar(null, 112.dp, group = group, name = title, colorKey = id)
+            Avatar(if (group) conv?.avatarPath else contact?.avatarPath, 112.dp, group = group, name = title, colorKey = id)
             Spacer(Modifier.height(12.dp))
             Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
             Spacer(Modifier.height(6.dp))
             NetBadge(networkName)
-            // Kennungen im Netz: Telefonnummer bzw. Benutzername.
-            val shown = identifiers.map { it.removePrefix("tel:").removePrefix("mailto:") }
+            // Kennungen im Netz: Telefonnummer (formatiert) bzw. Benutzername.
+            val shown = phones + identifiers.filter { !it.startsWith("tel:") }.map { it.removePrefix("mailto:") }
             if (shown.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(shown.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
+            contact?.business?.takeIf { it.isNotBlank() }?.let {
+                Text(stringResource(R.string.net_info_business, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            contact?.lastSeen?.takeIf { it > 0 }?.let {
+                Text(Format.lastSeen(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (group) {
                 Text(
@@ -115,6 +137,17 @@ fun NetInfoScreen(id: String) {
             }
             conv?.netKind?.takeIf { it == "channel" }?.let {
                 Text(stringResource(R.string.net_channel_read_only), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // Info-Text im Netz („About“) samt Datum.
+            contact?.about?.takeIf { it.isNotBlank() && !group }?.let { about ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Text(stringResource(R.string.net_info_about), style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(about, style = MaterialTheme.typography.bodyLarge)
+                    (contact?.aboutAt ?: 0L).takeIf { it > 0 }?.let {
+                        Text(Format.date(it, withYear = true), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             Spacer(Modifier.height(16.dp))
             NetSecurityCard(networkName, network, Modifier.padding(horizontal = 16.dp))
@@ -140,6 +173,19 @@ fun NetInfoScreen(id: String) {
                     Text(stringResource(R.string.net_info_mute), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Switch(checked = conv.muted, onCheckedChange = { scope.launch { repo.setMuted(conv.id, it) } })
                 }
+                // Im Netz archiviert (MeshUp zeigt den Chat trotzdem in der Liste).
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { scope.launch { container.networks.setChatArchived(conv, !conv.netArchived) } }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Archive, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(28.dp))
+                    Text(stringResource(R.string.net_info_archived, networkName), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = conv.netArchived, onCheckedChange = { scope.launch { container.networks.setChatArchived(conv, it) } })
+                }
             } else if (dm != null) {
                 Row(
                     Modifier
@@ -151,6 +197,22 @@ fun NetInfoScreen(id: String) {
                     Icon(Icons.AutoMirrored.Outlined.Chat, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(28.dp))
                     Text(stringResource(R.string.net_info_open_chat), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            chatForFavorite?.let { fav ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { scope.launch { repo.setFavorite(fav.id, !fav.favorite) } }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(if (fav.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(28.dp))
+                    Text(
+                        stringResource(if (fav.favorite) R.string.contacts_remove_from_favorites else R.string.contacts_add_to_favorites),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                 }
             }
             if (group && members.isNotEmpty()) {
@@ -181,3 +243,7 @@ fun NetInfoScreen(id: String) {
         }
     }
 }
+
+/** Telefonnummer lesbar („+49 170 1234567“) – nach den Regeln des Landes des Geräts. */
+private fun formatPhone(number: String): String =
+    runCatching { android.telephony.PhoneNumberUtils.formatNumber(number, java.util.Locale.getDefault().country) }.getOrNull() ?: number

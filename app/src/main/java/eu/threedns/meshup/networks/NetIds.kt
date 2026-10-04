@@ -48,6 +48,16 @@ object NetIds {
         return "$PREFIX${bridgeTag(bridgeKey)}:$net:${part(user)}"
     }
 
+    /**
+     * Ist [ghostId] eine brauchbare Ghost-ID der Bridge („@whatsapp_lid-1:bridge.meshup.invalid“)? Nicht: leer, fremder
+     * Server, ohne Netz-ID („@whatsapp_:…“ – bridgev2 legt so etwas gelegentlich an).
+     */
+    fun isGhostId(ghostId: String): Boolean {
+        if (!ghostId.startsWith("@") || !ghostId.endsWith(":$SERVER")) return false
+        val local = localpart(ghostId, '@')
+        return local.isNotEmpty() && !local.endsWith("_")
+    }
+
     /** Netz einer Ghost-ID der Bridge („@whatsapp_lid-1:…“ → „whatsapp“); null, wenn sie keins erkennen lässt. */
     fun networkOf(ghostId: String): String? =
         localpart(ghostId, '@').substringBefore('_', "").lowercase().takeIf { NETWORK.matches(it) }

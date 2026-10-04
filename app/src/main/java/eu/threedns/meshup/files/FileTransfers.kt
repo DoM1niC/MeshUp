@@ -253,13 +253,18 @@ class FileTransfers(
 
     // ---------------------------------------------------------------- Empfangen
 
-    /** Manifest aus einer Nachricht übernehmen. Liefert die Datei-ID oder null bei ungültigem Manifest. */
-    suspend fun registerIncoming(offer: FileOffer, messageId: String, autoDownload: Boolean): String? {
+    /**
+     * Manifest aus einer Nachricht übernehmen. Liefert die Datei-ID oder null bei ungültigem Manifest. [verifyByKey]: Das
+     * Angebot darf ohne Block-Prüfsummen kommen – nur von der eigenen Bridge (Netz-Chats), die ein Medium erst holt, wenn es
+     * jemand annimmt, und seine Prüfsummen vorher nicht kennt. Jeder Block wird dann über den AEAD-Tag geprüft (den Schlüssel
+     * kennt nur, wer das Manifest hat).
+     */
+    suspend fun registerIncoming(offer: FileOffer, messageId: String, autoDownload: Boolean, verifyByKey: Boolean = false): String? {
         if (offer.fileId.size != 16 || offer.key.size != 32) return null
         if (offer.size <= 0 || offer.size > MAX_SIZE) return null
         if (offer.chunkSize !in MIN_CHUNK..MAX_CHUNK) return null
         val chunkCount = ((offer.size + offer.chunkSize - 1) / offer.chunkSize).toInt()
-        if (offer.hashes.size != chunkCount * 32) return null
+        if (offer.hashes.size != chunkCount * 32 && !(verifyByKey && offer.hashes.isEmpty())) return null
         val id = offer.fileId.toHex()
         dao.get(id)?.let { existing ->
             // Gleiche ID, anderer Inhalt: jemand verweist auf eine fremde Datei — ablehnen.
@@ -507,8 +512,7 @@ class FileTransfers(
         if (index !in 0 until a.meta.chunkCount || a.hasChunk(index)) return
         val data = body.copyOfRange(20, body.size)
         if (data.size != a.plainLength(index) + 16) return
-        val expected = a.meta.hashes.copyOfRange(index * 32, index * 32 + 32)
-        if (!Crypto.constantTimeEquals(Crypto.sha256(data), expected)) {
+        if (!chunkValid(a, index, data)) {
             Log.w(TAG, "Falscher Block $index von ${peerKey.take(8)}")
             return
         }
@@ -525,12 +529,39 @@ class FileTransfers(
             Log.i(TAG, "Datei ${a.meta.name} vollständig")
             scope.launch {
                 flush()
+                if (a.meta.hashes.isEmpty()) fillHashes(a)
                 announce(a)
                 onComplete?.invoke(a.meta.fileId)
             }
         } else if (a.haveCount % ANNOUNCE_EVERY == 0) {
             scope.launch { announce(a) }
         }
+    }
+
+    /** Datei ohne Prüfsummen ist ganz da: sie aus den gespeicherten Blöcken nachrechnen (Weiterleiten, erneut Senden). */
+    private suspend fun fillHashes(a: Active) {
+        val out = ByteArrayOutputStream(a.meta.chunkCount * 32)
+        for (i in 0 until a.meta.chunkCount) out.write(Crypto.sha256(a.readEncrypted(i) ?: return))
+        dao.setHashes(a.meta.fileId, out.toByteArray())
+        // Neu laden lassen: Ab jetzt prüft die Datei wie jede andere (und wird so auch weitergereicht).
+        if (!a.dirty) active.remove(a.meta.fileId)
+    }
+
+    /**
+     * Block prüfen: mit der Prüfsumme aus dem Manifest – oder, bei Angeboten der eigenen Bridge ohne Prüfsummen, indem er
+     * sich mit dem Schlüssel entschlüsseln lässt (ChaCha20-Poly1305: der Tag scheitert bei jeder Änderung).
+     */
+    private fun chunkValid(a: Active, index: Int, data: ByteArray): Boolean {
+        if (a.meta.hashes.isEmpty()) {
+            return try {
+                Crypto.aeadDecrypt(a.meta.key, nonce(index), a.fileIdBytes, data)
+                true
+            } catch (e: CryptoException) {
+                false
+            }
+        }
+        val expected = a.meta.hashes.copyOfRange(index * 32, index * 32 + 32)
+        return Crypto.constantTimeEquals(Crypto.sha256(data), expected)
     }
 
     /** Fortschritt an Interessierte melden — so werden Empfänger selbst zu Quellen. */

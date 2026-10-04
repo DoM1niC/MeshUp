@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -95,6 +96,8 @@ fun NetworksScreen(pairUri: String?) {
     val bridges by container.db.net().observeBridges().collectAsStateWithLifecycle(emptyList())
     val logins by container.db.net().observeLogins().collectAsStateWithLifecycle(emptyList())
     val peers by container.engine.peers.collectAsStateWithLifecycle()
+    val sync by networks.sync.collectAsStateWithLifecycle()
+    val settings by container.settings.settings.collectAsStateWithLifecycle()
     var scanning by rememberSaveable { mutableStateOf(false) }
     var unpairFor by remember { mutableStateOf<BridgeEntity?>(null) }
     var logoutFor by remember { mutableStateOf<NetLoginEntity?>(null) }
@@ -200,6 +203,29 @@ fun NetworksScreen(pairUri: String?) {
                     onUnpair = { unpairFor = b },
                     onSource = { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
                 )
+                // Verlauf wird übertragen (NetSync): „12 von 40 Chats“.
+                sync[b.key]?.takeIf { it.active }?.let { NetHistoryState(it, null, Modifier.padding(horizontal = 20.dp)) }
+            }
+            if (bridges.any { it.pairedAt > 0 }) {
+                // Optionen für alle Netz-Chats: Medien gleich laden (wie MeshUp-Chats bis 50 MB) oder erst auf Abruf.
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { scope.launch { container.settings.setNetMediaAuto(!settings.netMediaAuto) } }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.net_media_auto), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(if (settings.netMediaAuto) R.string.net_media_auto_on else R.string.net_media_auto_off),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = settings.netMediaAuto, onCheckedChange = { v -> scope.launch { container.settings.setNetMediaAuto(v) } })
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

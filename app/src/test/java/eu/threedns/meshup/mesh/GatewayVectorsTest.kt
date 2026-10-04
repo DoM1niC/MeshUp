@@ -15,6 +15,7 @@ import eu.threedns.meshup.mesh.protocol.DeviceListBody
 import eu.threedns.meshup.mesh.protocol.DeviceListCodec
 import eu.threedns.meshup.mesh.protocol.Envelope
 import eu.threedns.meshup.mesh.protocol.EnvelopeCrypto
+import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkProfile
 import eu.threedns.meshup.mesh.protocol.LocationInfo
@@ -313,6 +314,46 @@ class GatewayVectorsTest {
         add(payload("net-result-error", Payload.NetResult("net-pair", false, NetError("not_allowed", "Kopplung abgelaufen"))))
         add(payload("net-pair", Payload.NetPair(ByteArray(16) { (it * 17).toByte() }, "Pixel")))
         add(payload("net-unpair", Payload.NetUnpair(t0)))
+        // P5: Medien, Verlauf, Kontakt-Info
+        add(payload("net-state-phone", Payload.NetState("4935017672414", "whatsapp", "CONNECTED", remoteName = "+4935017672414", at = t0, phoneLastSeen = t0 - 3_600_000)))
+        add(
+            payload(
+                "net-ghost-info",
+                Payload.NetGhost(
+                    "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+                    "whatsapp",
+                    "Dominic",
+                    avatar = "mxc://bridge.meshup.invalid/dAvatar",
+                    identifiers = listOf("tel:+491701234567"),
+                    about = "Hallo, ich nutze MeshUp",
+                    aboutAt = t0 - 86_400_000,
+                    business = "3DNS",
+                    lastSeen = t0 - 60_000,
+                    infoAt = t0,
+                ),
+            ),
+        )
+        add(payload("net-sync", Payload.NetSync(active = true, chats = 40, chatsDone = 12, messages = 480, at = t0)))
+        // Datei-Angebot des Gateways auf Abruf: ohne Prüfsummen, mit Vorschaubild.
+        val remoteOffer = FileOffer(
+            fileId = ByteArray(16) { (it * 7).toByte() },
+            name = "video.mp4",
+            mime = "video/mp4",
+            size = 3_158_073,
+            chunkSize = 262_144,
+            key = ByteArray(32) { (it * 11).toByte() },
+            hashes = ByteArray(0),
+            thumbnail = byteArrayOf(-1, -40, -1, -39),
+            width = 1280,
+            height = 720,
+            durationMs = 61_000,
+        )
+        add(payload("net-ev-video-offer", event.copy(eventId = "\$vid:bridge.meshup.invalid", inner = Codec.encodePayload(Payload.Message("\$vid:bridge.meshup.invalid", t0, text = "Video", file = remoteOffer)))))
+        val voice = Payload.Message("\$ptt:bridge.meshup.invalid", t0, audio = byteArrayOf(79, 103, 103, 83, 0, 2), audioDurationMs = 3006, waveform = ByteArray(64) { (it * 4).toByte() })
+        add(payload("net-ev-voice", event.copy(eventId = voice.id, inner = Codec.encodePayload(voice))))
+        add(payload("net-send-photo", Payload.NetSend("!c:bridge.meshup.invalid", "m-4", Codec.encodePayload(Payload.Message("m-4", t0, text = "Foto", image = byteArrayOf(-1, -40, -1, -32, 0, 16, -1, -39), imageWidth = 1600, imageHeight = 1200)))))
+        add(payload("net-cmd-media-request", Payload.NetCommand("media_request:1", "media_request", """{"fileId":"000102030405060708090a0b0c0d0e0f"}""")))
+        add(payload("net-result-file", Payload.NetResult("file:000102030405060708090a0b0c0d0e0f", false, NetError("media_expired", "Media is no longer available"))))
     }
 
     private fun hellos(): JsonArray = buildJsonArray {

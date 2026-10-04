@@ -111,10 +111,18 @@ class OwnState(
         send(null, events.contact(key, name, saved = saved, alias = alias, blocked = blocked, verified = verified))
     }
 
-    /** Angeheftet, stumm oder Favorit hier umgeschaltet. */
+    /**
+     * Angeheftet, stumm oder Favorit hier umgeschaltet. Netz-Chats: Angeheftet und stumm hält die Bridge auf allen eigenen
+     * Geräten gleich (NetChat); der Favorit ist eine MeshUp-Einstellung und geht wie bei jedem Chat mit.
+     */
     suspend fun chatChanged(conversationId: String, pinned: Boolean? = null, muted: Boolean? = null, favorite: Boolean? = null) {
         if (!hasOthers()) return
-        val chat = conversations.get(conversationId)?.let { syncChatOf(it) } ?: return
+        val conv = conversations.get(conversationId) ?: return
+        if (conv.type == ConversationType.NETWORK) {
+            if (favorite != null) send(conv.id, events.chat(conv.id, favorite = favorite))
+            return
+        }
+        val chat = syncChatOf(conv) ?: return
         send(chat, events.chat(chat, pinned = pinned, muted = muted, favorite = favorite))
     }
 
@@ -350,6 +358,14 @@ class OwnState(
     /** Chat anderswo angeheftet, stummgeschaltet, als Favorit markiert, geleert oder gelöscht. */
     suspend fun applyChat(e: Payload.OwnChat) {
         val onlyFlags = e.cleared <= 0
+        // Netz-Chat: nur der Favorit (angeheftet und stumm kommen von der Bridge, geleert wird dort nichts).
+        if (eu.threedns.meshup.networks.NetIds.isExternal(e.chat)) {
+            val conv = conversations.get(e.chat)?.takeIf { it.type == ConversationType.NETWORK } ?: return
+            val update = OwnStateRules.chatUpdate(e.copy(pinned = null, muted = null, cleared = 0), clocks) ?: return
+            update.favorite?.let { conversations.setFavorite(conv.id, it) }
+            clocks.set(update.items, e.at)
+            return
+        }
         val conv = chatOf(e.chat, create = onlyFlags) ?: return
         val update = OwnStateRules.chatUpdate(e.copy(chat = conv.id), clocks) ?: return
         update.pinned?.let { conversations.setPinned(conv.id, it) }

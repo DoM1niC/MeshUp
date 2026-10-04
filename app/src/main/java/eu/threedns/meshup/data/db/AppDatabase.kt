@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 22
+const val DB_VERSION = 23
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -191,6 +191,22 @@ val MIGRATION_NETWORKS = Migration(21, 22) { connection ->
     connection.execSQL("ALTER TABLE `stories` ADD COLUMN `network` TEXT")
 }
 
+/**
+ * 22 → 23: Kontakte in Netzen (Plan „MeshUp-Bridges“ P5) – geholtes Profilbild (ext_contacts.avatarPath) und die Info laut
+ * Netz: About samt Datum, bestätigter Unternehmensname, zuletzt online, Zeit der Abfrage; dazu „im Netz archiviert“
+ * (conversations.netArchived). Nur neue Spalten (NetInfoMigrationTest vergleicht mit den Schema-Dateien); in sich
+ * geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt.
+ */
+val MIGRATION_NET_INFO = Migration(22, 23) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netArchived` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `ext_contacts` ADD COLUMN `avatarPath` TEXT")
+    connection.execSQL("ALTER TABLE `ext_contacts` ADD COLUMN `about` TEXT")
+    connection.execSQL("ALTER TABLE `ext_contacts` ADD COLUMN `aboutAt` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `ext_contacts` ADD COLUMN `business` TEXT")
+    connection.execSQL("ALTER TABLE `ext_contacts` ADD COLUMN `lastSeen` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `ext_contacts` ADD COLUMN `infoAt` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -262,7 +278,7 @@ abstract class AppDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
                     MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
-                    MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS,
+                    MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO,
                 )
                 .build()
     }

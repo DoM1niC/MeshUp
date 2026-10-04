@@ -143,4 +143,29 @@
     <!-- Benachrichtigungen -->
     <string name="net_notif_channel">Netze (über Bridge)</string>
     <string name="net_notif_channel_desc">Neue Nachrichten aus Netzen, die über deine Bridge verbunden sind</string>
+    <!-- Medien, Verlauf und Befehle (P5) -->
+    <string name="net_error_no_answer">keine Antwort von der Bridge – später noch einmal</string>
+    <string name="net_setting_failed">Im Netz nicht übernommen: %1$s</string>
+    <string name="net_media_expired">Nicht mehr auf dem Server des Netzes</string>
+    <string name="net_media_unreachable">Bridge gerade nicht erreichbar</string>
+    <string name="net_media_failed">Nicht geladen: %1$s</string>
+    <string name="net_media_request">Beim Handy nachfordern</string>
+    <string name="net_backfill_loading">Ältere Nachrichten werden geladen …</string>
+    <string name="net_backfill_done">Keine älteren Nachrichten im Netz</string>
+    <string name="net_sync_progress">Verlauf wird übertragen …</string>
+    <string name="net_sync_progress_chats">Verlauf wird übertragen … %1$d von %2$d Chats</string>
+    <string name="net_media_auto">Medien sofort laden</string>
+    <string name="net_media_auto_on">Fotos, Videos und Dateien aus Netz-Chats laden wie in MeshUp-Chats (bis 50 MB).</string>
+    <string name="net_media_auto_off">Erst auf Antippen – bis dahin holt auch die Bridge nichts aus dem Netz.</string>
+    <string name="net_info_about">Info</string>
+    <string name="net_info_business">Unternehmen: %1$s</string>
+    <string name="net_info_archived">In %1$s archiviert</string>
+    <string name="net_new_chat_section">Über %1$s</string>
+    <string name="net_new_chat_phone">Neuer Chat per Telefonnummer</string>
+    <string name="net_new_chat_phone_subtitle">Alle bei %1$s</string>
+    <string name="net_new_chat_phone_title">Neuer Chat über %1$s</string>
+    <string name="net_new_chat_phone_text">Telefonnummer im internationalen Format, etwa +49 170 1234567.</string>
+    <string name="net_new_chat_start">Chat beginnen</string>
+    <string name="net_new_chat_loading">Kontakte werden geladen …</string>
+    <string name="net_new_chat_not_found">Diese Nummer ist nicht im Netz</string>
 </resources>

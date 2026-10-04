@@ -198,7 +198,7 @@ class AppContainer(val app: Application) {
      * Netze über eine Bridge (Plan „MeshUp-Bridges“): Kopplung, Logins, Netz-Chats. Unauffällig – ohne gekoppelte Bridge
      * zeigt die App davon nichts.
      */
-    val networks = eu.threedns.meshup.networks.Networks(db, repository, outbox, notifier, settings, { engineRef }, activeConversation, appScope)
+    val networks = eu.threedns.meshup.networks.Networks(db, repository, outbox, notifier, settings, { engineRef }, activeConversation, appScope, media, { transfers })
 
     /** Nachrichten über das Teilen-Menü von Android an andere Apps. */
     val shareOut = eu.threedns.meshup.share.ShareOut(app, db) { transfers }

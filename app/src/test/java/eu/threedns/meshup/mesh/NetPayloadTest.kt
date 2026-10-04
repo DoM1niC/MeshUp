@@ -146,6 +146,48 @@ class NetPayloadTest {
         assertNull(Codec.cbor.decodeFromByteArray(NetSignal.serializer(), Codec.cbor.encodeToByteArray(NetSignal.serializer(), NetSignal(chat, false))).user)
     }
 
+    @Test
+    fun gatewayMediaWithByteStringsDecodes() {
+        // So schreibt das Gateway Medien in NetEvent.inner (relay/src/mesh/payload.js, BYTE_STRINGS): Medienfelder als
+        // CBOR-Byte-String, FileOffer.fileId/key weiter als Zahlenliste. Erzeugt mit payload.encodePayload(…, BYTE_STRINGS).
+        val image = Codec.decodePayload(
+            hex(
+                "9f636d7367bf626964781a24696d673a6272696467652e6d65736875702e696e76616c69646673656e7441741b000001a1055021a0647465787466" +
+                    "55726c61756265696d61676544ffd8ffd96a696d61676557696474681905006b696d6167654865696768741903c0ffff",
+            ),
+        ) as Payload.Message
+        assertArrayEquals(byteArrayOf(-1, -40, -1, -39), image.image)
+        assertEquals(listOf(1280, 960, "Urlaub"), listOf(image.imageWidth, image.imageHeight, image.text))
+        // Datei-Angebot auf Abruf: ohne Prüfsummen (FileTransfers prüft dann über den Schlüssel), mit Vorschaubild.
+        val video = Codec.decodePayload(
+            hex(
+                "9f636d7367bf626964781a247669643a6272696467652e6d65736875702e696e76616c69646673656e7441741b000001a1055025886466696c65bf66" +
+                    "66696c6549649f000102030405060708090a0b0c0d0e0fff646e616d6569766964656f2e6d7034646d696d6569766964656f2f6d70346473697a" +
+                    "651a00303039696368756e6b53697a651a00040000636b65799f0707070707070707070707070707070707070707070707070707070707070707" +
+                    "ff6668617368657340697468756d626e61696c44ffd8ffd9657769647468190500666865696768741902d06a6475726174696f6e4d7319ee48ffffff",
+            ),
+        ) as Payload.Message
+        val offer = video.file!!
+        assertEquals(0, offer.hashes.size)
+        assertEquals(listOf(3_158_073L, 262_144L, 1280L, 61_000L), listOf(offer.size, offer.chunkSize.toLong(), offer.width.toLong(), offer.durationMs.toLong()))
+        assertArrayEquals(ByteArray(16) { it.toByte() }, offer.fileId)
+        assertArrayEquals(ByteArray(32) { 7 }, offer.key)
+        assertArrayEquals(byteArrayOf(-1, -40, -1, -39), offer.thumbnail)
+    }
+
+    @Test
+    fun p5FieldsSurviveTheRoundTrip() {
+        val g = Payload.NetGhost(ghost, "whatsapp", "Dominic", about = "Hallo", aboutAt = 5, business = "3DNS", lastSeen = 6, infoAt = 7)
+        assertEquals(g, roundTrip(g))
+        assertEquals(9L, (roundTrip(Payload.NetState("l", "whatsapp", "CONNECTED", phoneLastSeen = 9)) as Payload.NetState).phoneLastSeen)
+        val s = Payload.NetSync(active = true, chats = 40, chatsDone = 12, messages = 480, at = 1)
+        assertEquals(s, roundTrip(s))
+        // Ohne die neuen Felder (älteres Gateway): Standardwerte.
+        assertEquals(0L, (roundTrip(Payload.NetGhost(ghost, "whatsapp")) as Payload.NetGhost).infoAt)
+    }
+
+    private fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+
     /** Nachbau der Payload-Hierarchie einer älteren Version (nur ein Typ) – für [olderVersionsDropNetPayloadsSilently]. */
     @Serializable
     sealed class LegacyPayload {

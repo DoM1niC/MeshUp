@@ -120,6 +120,8 @@ data class AppSettings(
     val storyMuted: Set<String> = emptySet(),
     /** Vorauswahl der Medienqualität beim Senden (Ordinal von MediaQuality). */
     val mediaQuality: Int = 1,
+    /** Netz-Chats: Medien gleich laden (wie in MeshUp-Chats bis 50 MB) oder erst auf Abruf – dann holt auch die Bridge nichts. */
+    val netMediaAuto: Boolean = true,
     // Datenschutz
     val profilePhotoVisibility: Int = Visibility.EVERYONE,
     val aboutVisibility: Int = Visibility.EVERYONE,
@@ -254,6 +256,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val relay = booleanPreferencesKey("relay_enabled")
         val relayLimit = intPreferencesKey("relay_limit_mb")
         val lan = booleanPreferencesKey("lan_enabled")
+        val netMediaAuto = booleanPreferencesKey("net_media_auto")
         val bluetooth = booleanPreferencesKey("bluetooth_enabled")
         val background = booleanPreferencesKey("run_in_background")
         val notifications = booleanPreferencesKey("notifications")
@@ -339,6 +342,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         relayEnabled = this[Keys.relay] ?: true,
         relayLimitMb = this[Keys.relayLimit] ?: 64,
         lanEnabled = this[Keys.lan] ?: true,
+        netMediaAuto = this[Keys.netMediaAuto] ?: true,
         bluetoothEnabled = this[Keys.bluetooth] ?: true,
         runInBackground = this[Keys.background] ?: true,
         notifications = this[Keys.notifications] ?: true,
@@ -519,6 +523,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
     suspend fun setRelayEnabled(v: Boolean) = edit { it[Keys.relay] = v }
     suspend fun setRelayLimitMb(v: Int) = edit { it[Keys.relayLimit] = v }
     suspend fun setLanEnabled(v: Boolean) = edit { it[Keys.lan] = v }
+    suspend fun setNetMediaAuto(v: Boolean) = edit { it[Keys.netMediaAuto] = v }
     suspend fun setBluetoothEnabled(v: Boolean) = edit { it[Keys.bluetooth] = v }
     suspend fun setMeshNodesEnabled(v: Boolean) = edit { it[Keys.meshNodesEnabled] = v }
 

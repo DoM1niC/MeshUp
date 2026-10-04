@@ -3,7 +3,10 @@ package eu.threedns.meshup.networks
 import android.util.Log
 import androidx.room3.withWriteTransaction
 import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.VoiceLimits
 import eu.threedns.meshup.data.ChatRepository
+import eu.threedns.meshup.data.IncomingHandler
+import eu.threedns.meshup.data.MediaFiles
 import eu.threedns.meshup.data.Outbox
 import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.db.AppDatabase
@@ -18,6 +21,7 @@ import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.NetLoginEntity
 import eu.threedns.meshup.data.db.ReactionEntity
+import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.NetSignalHandler
 import eu.threedns.meshup.mesh.protocol.Codec
@@ -26,9 +30,13 @@ import eu.threedns.meshup.mesh.protocol.NetSignal
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -44,8 +52,13 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -57,6 +70,11 @@ import java.util.concurrent.ConcurrentHashMap
  * täte: still verworfen. Was ein Netz-Chat schickt, geht als NetSend an die Bridge – nie an die Teilnehmer, die nur `x:`-IDs
  * sind ([NetIds]). Quelle der Wahrheit ist die Bridge: Eine eigene Sendung heißt „gesendet“ mit ihrer Bestätigung (NetAck
  * bzw. Echo), „zugestellt“ mit deliveredTo und „gelesen“ mit NetReceipt; das Echo erreicht auch die anderen eigenen Geräte.
+ *
+ * Medien (P5): Kleine Bilder und Sprachnachrichten kommen in der Nachricht, größere als Datei-Angebot des Gateways – oft ohne
+ * Block-Prüfsummen, weil die Bridge sie erst auf Abruf holt (FileTransfers prüft dann über den Schlüssel). Ob gleich geladen
+ * wird, entscheidet die Einstellung „Medien sofort/auf Abruf“; der Verlauf lädt nie von selbst. Gesendet wird wie in
+ * MeshUp-Chats vorbereitet ([sendMessage]) – das Gateway lädt Datei-Angebote von hier und reicht sie an die Bridge.
  */
 class Networks(
     private val db: AppDatabase,
@@ -67,6 +85,8 @@ class Networks(
     private val engine: () -> MeshEngine,
     private val activeConversation: StateFlow<String?>,
     private val scope: CoroutineScope,
+    private val media: MediaFiles,
+    private val transfers: () -> FileTransfers,
 ) : NetSignalHandler {
     private val net = db.net()
     private val messages = db.messages()
@@ -112,6 +132,31 @@ class Networks(
     private class PendingOp(val kind: Int, val conversationId: String, val messageId: String, val previous: String?)
 
     private val pending = ConcurrentHashMap<String, PendingOp>()
+
+    /** Befehle an die Bridge, deren Antwort (NetResult mit derselben ID) jemand abwartet. */
+    private val waiting = ConcurrentHashMap<String, CompletableDeferred<Payload.NetResult>>()
+
+    /** Fortschritt des Verlaufs je Bridge (NetSync): „Verlauf wird übertragen … 12 von 40 Chats“. */
+    data class SyncView(val active: Boolean, val chats: Int, val chatsDone: Int, val messages: Long, val at: Long)
+
+    private val _sync = MutableStateFlow<Map<String, SyncView>>(emptyMap())
+    val sync: StateFlow<Map<String, SyncView>> = _sync.asStateFlow()
+
+    /** Problem mit einem Medium laut Gateway (Datei-ID → Code und Text), etwa „nicht mehr auf dem Server“. */
+    data class MediaProblem(val code: String, val text: String, val requesting: Boolean = false)
+
+    private val _mediaProblems = MutableStateFlow<Map<String, MediaProblem>>(emptyMap())
+    val mediaProblems: StateFlow<Map<String, MediaProblem>> = _mediaProblems.asStateFlow()
+
+    /** Ältere Nachrichten eines Netz-Chats werden geladen ([loading]) bzw. es gibt keine älteren mehr ([done]). */
+    data class BackfillView(val loading: Boolean, val done: Boolean = false, val at: Long = System.currentTimeMillis())
+
+    private val _backfill = MutableStateFlow<Map<String, BackfillView>>(emptyMap())
+    val backfill: StateFlow<Map<String, BackfillView>> = _backfill.asStateFlow()
+
+    /** Profilbilder: höchstens zwei Abrufe gleichzeitig, jede URI nur einmal unterwegs. */
+    private val avatarPermits = Semaphore(2)
+    private val avatarsInFlight = ConcurrentHashMap.newKeySet<String>()
 
     init {
         scope.launch { runCatching { net.bridges().forEach { bridgeKeys += it.key } } }
@@ -255,9 +300,14 @@ class Networks(
             is Payload.NetChatGone -> repo.deleteChat(NetIds.chat(b.key, p.chatId), sync = false)
             is Payload.NetGhost -> onGhost(b, p)
             is Payload.NetEvent -> onEvent(b, p, backfill = false)
-            is Payload.NetBackfill -> p.events.take(MAX_BACKFILL).forEach { onEvent(b, it.copy(chatId = p.chatId), backfill = true) }
+            is Payload.NetBackfill -> {
+                p.events.take(MAX_BACKFILL).forEach { onEvent(b, it.copy(chatId = p.chatId), backfill = true) }
+                // Ältere Nachrichten auf Abruf (rückwärts): der Chat lädt nicht mehr.
+                if (!p.forward && !p.more) _backfill.update { m -> m - NetIds.chat(b.key, p.chatId) }
+            }
             is Payload.NetReceipt -> onReceipt(b, p)
             is Payload.NetAck -> onAck(b, p)
+            is Payload.NetSync -> _sync.update { it + (b.key to SyncView(p.active, p.chats, p.chatsDone, p.messages, now)) }
             // Nur Geräte → Bridge; von einer Bridge sinnlos.
             else -> Unit
         }
@@ -280,6 +330,21 @@ class Networks(
     }
 
     private suspend fun onResult(b: BridgeEntity, r: Payload.NetResult) {
+        // Antwort auf einen eigenen Befehl, auf die jemand wartet.
+        waiting.remove(r.id)?.let {
+            it.complete(r)
+            return
+        }
+        if (r.id.startsWith(FILE_RESULT)) {
+            val fileId = r.id.removePrefix(FILE_RESULT)
+            if (r.ok) {
+                _mediaProblems.update { it - fileId }
+                runCatching { transfers().startDownload(fileId) }
+            } else {
+                _mediaProblems.update { it + (fileId to MediaProblem(r.error?.code ?: "internal", mediaErrorText(r.error))) }
+            }
+            return
+        }
         when (r.id) {
             PAIR_ID -> if (!r.ok) {
                 net.upsertBridge(b.copy(pairError = errorText(r.error)))
@@ -310,7 +375,8 @@ class Networks(
                 state = s.state,
                 stateError = s.error?.ifBlank { null },
                 stateMessage = s.message?.ifBlank { null },
-                phoneLastSeen = NetStatus.phoneLastSeenFor(s.error, at, old?.phoneLastSeen ?: 0),
+                // Seit Bridge-Link 1.1 meldet die Bridge den Zeitpunkt selbst; sonst schätzt die App ihn.
+                phoneLastSeen = s.phoneLastSeen.takeIf { it in 1..now } ?: NetStatus.phoneLastSeenFor(s.error, at, old?.phoneLastSeen ?: 0),
                 updatedAt = at,
             ),
         )
@@ -352,8 +418,10 @@ class Networks(
             capabilities = c.caps ?: existing?.capabilities,
             disappearingMs = c.disappearingMs.coerceAtLeast(0),
             active = c.members.isEmpty() || c.members.any { NetIds.isOwner(it.id, b.remoteOwner) && it.membership == "join" },
-            muted = muted ?: existing?.muted ?: false,
-            pinned = local?.pinned ?: existing?.pinned ?: false,
+            // NetChat ist immer der ganze Stand: ohne userLocal ist nichts gesetzt (auch nicht mehr stumm bzw. angeheftet).
+            muted = muted ?: false,
+            pinned = local?.pinned ?: false,
+            netArchived = local?.archived ?: false,
         )
         val members = c.members.filter { it.membership == "join" }.take(MAX_MEMBERS).map { m ->
             val key = if (NetIds.isOwner(m.id, b.remoteOwner)) myKey else NetIds.ghost(b.key, c.network, m.id)
@@ -374,25 +442,56 @@ class Networks(
         }
         // Gelesen bis …: auf einem anderen Gerät bzw. im Netz gelesen.
         local?.readUpTo?.let { upTo -> find(upTo)?.let { markIncomingRead(conv, it.timestamp) } }
+        // Profilbild: Gruppen haben ihr eigenes, Einzelchats zeigen das des Gegenübers (es kommt mit dessen NetGhost).
+        if (!dm) {
+            val uri = c.avatar?.takeIf { it.startsWith("mxc://") }
+            val stamp = uri?.let { avatarStamp(it) }
+            when {
+                uri == null && existing?.avatarPath != null -> {
+                    media.deleteAvatar(avatarOwner(id))
+                    net.setChatAvatarPath(id, null)
+                    conversations.upsert(conv.copy(avatarPath = null, avatarHash = null))
+                }
+                uri != null && (existing?.avatarHash != stamp || existing?.avatarPath == null) -> {
+                    conversations.upsert(conv.copy(avatarHash = stamp))
+                    fetchAvatar(b.key, uri, id) { path -> net.setChatAvatarPath(id, path) }
+                }
+            }
+        } else if (peer != null) {
+            net.extContact(peer)?.let { ensureAvatar(it) }
+        }
     }
 
     private suspend fun onGhost(b: BridgeEntity, g: Payload.NetGhost) {
         val id = NetIds.ghost(b.key, g.network, g.ghostId)
         val old = net.extContact(id)
-        net.upsertExtContact(
-            ExtContactEntity(
-                id = id,
-                bridgeKey = b.key,
-                network = g.network,
-                remoteUserId = g.ghostId,
-                name = g.name?.takeIf { it.isNotBlank() }?.take(ChatRepository.MAX_NAME) ?: old?.name,
-                avatar = g.avatar ?: old?.avatar,
-                identifiers = json.encodeToString(ListSerializer(String.serializer()), g.identifiers.take(16)),
-                isBot = g.isBot,
-                linkedContactKey = old?.linkedContactKey,
-                updatedAt = System.currentTimeMillis(),
-            ),
+        val avatar = g.avatar?.takeIf { it.isNotBlank() }
+        // Neues Profilbild: das alte bleibt bis zum neuen stehen, wird aber neu geholt.
+        val avatarChanged = avatar != old?.avatar
+        val info = g.infoAt > 0
+        val contact = ExtContactEntity(
+            id = id,
+            bridgeKey = b.key,
+            network = g.network,
+            remoteUserId = g.ghostId,
+            name = g.name?.takeIf { it.isNotBlank() }?.take(ChatRepository.MAX_NAME) ?: old?.name,
+            avatar = avatar,
+            identifiers = json.encodeToString(ListSerializer(String.serializer()), g.identifiers.take(16)),
+            isBot = g.isBot,
+            linkedContactKey = old?.linkedContactKey,
+            updatedAt = System.currentTimeMillis(),
+            avatarPath = if (avatar == null) null else old?.avatarPath,
+            // Info nur übernehmen, wenn die Bridge sie abgefragt hat (sonst bleibt der letzte Stand).
+            about = if (info) g.about?.take(MAX_ABOUT) else old?.about,
+            aboutAt = if (info) g.aboutAt.coerceAtLeast(0) else old?.aboutAt ?: 0,
+            business = if (info) g.business?.take(ChatRepository.MAX_NAME) else old?.business,
+            lastSeen = if (info) g.lastSeen.coerceAtLeast(0) else old?.lastSeen ?: 0,
+            infoAt = if (info) g.infoAt else old?.infoAt ?: 0,
         )
+        net.upsertExtContact(contact)
+        if (avatar == null && old?.avatarPath != null) media.deleteAvatar(avatarOwner(id))
+        // Profilbild gleich holen, wenn der Kontakt in der Chatliste steht (Einzelchat) – sonst erst, wenn er gezeigt wird.
+        if (avatar != null && (avatarChanged || old?.avatarPath == null) && net.chatWith(id) != null) ensureAvatar(contact, force = true)
     }
 
     /** Absender eines Ereignisses: das eigene Konto oder die x:-ID des Ghosts. */
@@ -457,7 +556,21 @@ class Networks(
             m.poll != null -> listOfNotNull(m.text?.let { "📊 $it" }, m.poll.options.joinToString(" / ").takeIf { it.isNotEmpty() }).joinToString("\n")
             else -> m.text
         }?.take(ChatRepository.MAX_TEXT)
-        if (text.isNullOrBlank() && location == null) return
+        // Medien (P5): Bild bzw. Sprachnachricht in der Nachricht, größere als Datei-Angebot des Gateways (oft ohne
+        // Prüfsummen – die Bridge holt es erst auf Abruf). Der Verlauf lädt nie von selbst.
+        val fileId = m.file?.let { offer ->
+            val auto = !backfill && settings.settings.value.netMediaAuto && offer.size <= IncomingHandler.AUTO_DOWNLOAD_BYTES
+            transfers().registerIncoming(offer, ev.eventId, auto, verifyByKey = offer.hashes.isEmpty())
+        }
+        val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
+        val voiceFile = fileId != null && VoiceLimits.isVoiceFile(m.file!!.mime, m.file.size, m.audioDurationMs, inlineAudio = m.audio != null)
+        val mediaPath = when {
+            voice -> media.saveVoice(ev.eventId, m.audio!!)
+            m.image != null -> media.saveMessageImage(ev.eventId, m.image)
+            m.file?.thumbnail != null && m.file.thumbnail.size <= MAX_THUMBNAIL && !voiceFile -> media.saveThumbnail(ev.eventId, m.file.thumbnail)
+            else -> null
+        }
+        if (text.isNullOrBlank() && location == null && mediaPath == null && fileId == null) return
         val fromMe = sender == myKey
         val active = activeConversation.value == conv.id
         val read = fromMe || backfill || active
@@ -467,16 +580,36 @@ class Networks(
             conversationId = conv.id,
             senderKey = sender,
             outgoing = fromMe,
-            kind = if (location != null && text.isNullOrBlank()) MessageKind.LOCATION else MessageKind.TEXT,
+            kind = when {
+                voiceFile -> MessageKind.VOICE
+                fileId != null -> MessageKind.FILE
+                voice -> MessageKind.VOICE
+                mediaPath != null -> MessageKind.IMAGE
+                location != null && text.isNullOrBlank() -> MessageKind.LOCATION
+                else -> MessageKind.TEXT
+            },
             text = text,
+            mediaPath = mediaPath,
+            mediaWidth = if (fileId != null && !voiceFile) m.file!!.width else m.imageWidth,
+            mediaHeight = if (fileId != null && !voiceFile) m.file!!.height else m.imageHeight,
+            mediaDuration = when {
+                voice -> m.audioDurationMs.coerceIn(0, 30 * 60_000)
+                voiceFile -> m.audioDurationMs.coerceIn(0, VoiceLimits.MAX_RECEIVED_MS)
+                fileId != null -> m.file!!.durationMs.coerceAtLeast(0)
+                else -> 0
+            },
+            fileId = fileId,
+            waveform = if (voice || voiceFile) m.waveform?.take(WAVEFORM_MAX)?.toByteArray() else null,
+            // Eigene Sprachnachrichten (vom Handy im Netz bzw. aus dem Verlauf) gelten als gehört.
+            played = fromMe || backfill,
             replyToId = m.replyTo?.let { find(it)?.id ?: it },
             timestamp = timestamp,
             sentAt = ev.at.takeIf { it > 0 } ?: timestamp,
             status = if (fromMe) MessageStatus.SENT else MessageStatus.DELIVERED,
             read = read,
             forwarded = m.forwarded,
-            latitude = location?.lat,
-            longitude = location?.lon,
+            latitude = location?.lat.takeIf { mediaPath == null && fileId == null },
+            longitude = location?.lon.takeIf { mediaPath == null && fileId == null },
             expiresAt = if (m.expiresInMs > 0) timestamp + m.expiresInMs.coerceAtMost(MAX_TIMER_MS) else 0,
             netTxn = ev.txn,
         )
@@ -489,7 +622,14 @@ class Networks(
             // Verlauf kommt nicht unbedingt in der richtigen Reihenfolge: zuletzt ist die neueste Nachricht.
             conversations.setLast(conv.id, messages.latestId(conv.id), timestamp)
         }
-        if (!inserted || fromMe) return
+        if (!inserted) {
+            media.delete(mediaPath)
+            return
+        }
+        // Ohne brauchbare Wellenform: aus der Tondatei nachrechnen; lange Sprachnachricht schon da → gleich abspielbar.
+        if (voice || voiceFile) repo.voiceWaves.request(entity)
+        if (voiceFile) repo.materializeVoices(fileId)
+        if (fromMe) return
         if (active && !backfill) {
             repo.markRead(conv.id)
         } else if (!quiet) {
@@ -601,6 +741,7 @@ class Networks(
             net.rekeyReactions(old, new)
             net.deleteReactionsOf(old)
             net.rekeyPins(old, new)
+            net.rekeyFiles(old, new)
         }
     }
 
@@ -649,6 +790,23 @@ class Networks(
         db.withWriteTransaction { messages.setStatus(m.id, MessageStatus.PENDING) }
         val ok = sendNet(bridge, chat, txn, Payload.Message(id = txn, sentAt = m.sentAt, text = m.text, replyTo = m.replyToId))
         if (!ok) messages.setStatus(m.id, MessageStatus.FAILED)
+        return ok
+    }
+
+    /**
+     * Nachricht mit Medium (Foto, Sprachnachricht, Datei-Angebot, Standort) – vorbereitet wie in MeshUp-Chats
+     * (ChatRepository) – als NetSend an die Bridge; [id] ist die Kennung der Sendung. Datei-Angebote lädt das Gateway von
+     * hier (FILE_QUERY), bevor es sie an die Bridge reicht.
+     */
+    suspend fun sendMessage(conv: ConversationEntity, id: String, payload: Payload.Message): Boolean {
+        val bridge = conv.bridgeKey ?: return false
+        val chat = conv.remoteChatId ?: return false
+        val existing = messages.get(id)
+        val txn = existing?.netTxn ?: id
+        net.prepareSend(id, txn)
+        // Netz-Chats haben keine Gruppen-ID und kein „einmal ansehen“ (die Bridge lehnt es ab).
+        val ok = sendNet(bridge, chat, txn, payload.copy(groupId = null, id = txn))
+        if (!ok) messages.setStatus(id, MessageStatus.FAILED)
         return ok
     }
 
@@ -748,6 +906,239 @@ class Networks(
         }
     }
 
+    // ---------------------------------------------------------------- Befehle (P5)
+
+    /**
+     * Befehl an die Bridge (NetCommand) und auf die Antwort warten. null = keine Antwort in [timeoutMs] (Bridge nicht
+     * erreichbar) bzw. nicht verschickt.
+     */
+    suspend fun command(bridgeKey: String, cmd: String, args: JsonObject? = null, timeoutMs: Long = COMMAND_TIMEOUT_MS): Payload.NetResult? {
+        val id = "$cmd:${UUID.randomUUID()}"
+        val wait = CompletableDeferred<Payload.NetResult>()
+        waiting[id] = wait
+        return try {
+            if (!send(bridgeKey, Payload.NetCommand(id, cmd, args?.toString()), ttl = COMMAND_TTL_MS)) null else withTimeoutOrNull(timeoutMs) { wait.await() }
+        } finally {
+            waiting.remove(id)
+        }
+    }
+
+    private fun dataOf(r: Payload.NetResult?): JsonObject? = r?.data?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+
+    private fun JsonObject.str(key: String): String? = this[key]?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
+
+    /** Fehlertext einer Antwort (bzw. „Bridge nicht erreichbar“, wenn keine kam). */
+    private fun resultError(r: Payload.NetResult?): String = if (r == null) Strings.get(R.string.net_error_no_answer) else errorText(r.error)
+
+    /** Ein Kontakt aus der Kontaktliste des Netzes (für „Neuer Chat“, Abschnitt „über …“). */
+    data class NetContact(
+        val id: String,
+        val bridgeKey: String,
+        val network: String,
+        val ghostId: String,
+        val name: String,
+        val identifiers: List<String>,
+        /** ID im Netz (bei WhatsApp „lid-…“ bzw. die Nummer) – für create_dm, wenn keine Telefonnummer bekannt ist. */
+        val remoteId: String? = null,
+    ) {
+        /** Was „Neuer Chat“ der Bridge als Kennung gibt: die Telefonnummer, sonst die ID im Netz. */
+        val identifier: String get() = identifiers.firstOrNull { it.startsWith("tel:") }?.removePrefix("tel:") ?: remoteId ?: ghostId
+    }
+
+    /** Kontaktliste des Netzes laut Bridge (NetCommand „contacts“); die Kontakte landen auch in ext_contacts. */
+    suspend fun contacts(bridgeKey: String, network: String): Result<List<NetContact>> {
+        val r = command(bridgeKey, "contacts", timeoutMs = CONTACTS_TIMEOUT_MS)
+        if (r == null || !r.ok) return Result.failure(IllegalStateException(resultError(r)))
+        val list = dataOf(r)?.get("contacts")?.let { runCatching { it.jsonArray }.getOrNull() }.orEmpty()
+        val now = System.currentTimeMillis()
+        val out = list.mapNotNull { e ->
+            val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val ghostId = o.str("ghostId")?.takeIf { it.isNotBlank() && NetIds.isGhostId(it) } ?: return@mapNotNull null
+            val ids = o["identifiers"]?.let { runCatching { it.jsonArray.mapNotNull { x -> x.jsonPrimitive.contentOrNull } }.getOrNull() }.orEmpty().take(16)
+            val name = o.str("name")?.takeIf { it.isNotBlank() }?.take(ChatRepository.MAX_NAME)
+                ?: ids.firstOrNull()?.removePrefix("tel:") ?: return@mapNotNull null
+            NetContact(NetIds.ghost(bridgeKey, network, ghostId), bridgeKey, network, ghostId, name, ids, o.str("remoteId"))
+        }
+        // Namen und Kennungen merken (ohne vorhandene Profilbilder und Info zu verlieren).
+        for (c in out) {
+            val old = net.extContact(c.id)
+            net.upsertExtContact(
+                (old ?: ExtContactEntity(c.id, bridgeKey, network, c.ghostId, updatedAt = now)).copy(
+                    name = old?.name?.takeIf { it.isNotBlank() } ?: c.name,
+                    identifiers = json.encodeToString(ListSerializer(String.serializer()), c.identifiers),
+                    updatedAt = now,
+                ),
+            )
+        }
+        return Result.success(out.sortedBy { it.name.lowercase() })
+    }
+
+    /**
+     * Neuer Chat mit einer Telefonnummer bzw. Kennung bzw. einem Kontakt der Liste ([identifier]): Die Bridge legt den
+     * Chat an (NetCommand „create_dm“). Liefert die Chat-ID der App – der Chat steht gleich da, NetChat ergänzt ihn.
+     */
+    suspend fun startChat(bridgeKey: String, network: String, identifier: String, name: String? = null): Result<String> {
+        val r = command(bridgeKey, "create_dm", buildJsonObject { put("identifier", identifier.trim()) }, timeoutMs = CONTACTS_TIMEOUT_MS)
+        if (r == null || !r.ok) {
+            val text = if (r?.error?.code == "bad_request") Strings.get(R.string.net_new_chat_not_found) else resultError(r)
+            return Result.failure(IllegalStateException(text))
+        }
+        val data = dataOf(r) ?: return Result.failure(IllegalStateException(errorText(null)))
+        val chatId = data.str("chatId") ?: return Result.failure(IllegalStateException(Strings.get(R.string.net_new_chat_not_found)))
+        val id = NetIds.chat(bridgeKey, chatId)
+        val peer = data.str("ghostId")?.let { NetIds.ghost(bridgeKey, network, it) }
+        val now = System.currentTimeMillis()
+        if (conversations.get(id) == null) {
+            conversations.insertIgnore(
+                ConversationEntity(
+                    id = id,
+                    type = ConversationType.NETWORK,
+                    createdAt = now,
+                    lastActivity = now,
+                    peerKey = peer,
+                    title = name?.take(ChatRepository.MAX_NAME) ?: peer?.let { net.extContact(it)?.name },
+                    network = network,
+                    bridgeKey = bridgeKey,
+                    remoteChatId = chatId,
+                    netKind = KIND_DM,
+                ),
+            )
+        }
+        return Result.success(id)
+    }
+
+    /**
+     * Ältere Nachrichten eines Netz-Chats nachladen (beim Hochscrollen; NetCommand „backfill“). Kommt als NetBackfill
+     * (rückwärts); bei WhatsApp ggf. erst, wenn das Handy geantwortet hat. Gibt es nichts Älteres, fragt die App eine Weile
+     * nicht mehr.
+     */
+    fun requestBackfill(conv: ConversationEntity) {
+        val bridge = conv.bridgeKey ?: return
+        val chat = conv.remoteChatId ?: return
+        val now = System.currentTimeMillis()
+        val state = _backfill.value[conv.id]
+        if (state != null && (state.loading && now - state.at < BACKFILL_LOADING_MS || state.done && now - state.at < BACKFILL_DONE_MS)) return
+        _backfill.update { it + (conv.id to BackfillView(loading = true, at = now)) }
+        scope.launch {
+            val r = command(bridge, "backfill", buildJsonObject { put("chatId", chat) }, timeoutMs = BACKFILL_LOADING_MS)
+            val data = dataOf(r)
+            val done = r?.ok == true && data?.get("done")?.jsonPrimitive?.contentOrNull == "true" ||
+                r?.error?.code == "unsupported" || r?.error?.code == "no_such_chat"
+            val pending = r?.ok == true && data?.get("pending")?.jsonPrimitive?.contentOrNull == "true"
+            _backfill.update { m ->
+                when {
+                    done -> m + (conv.id to BackfillView(loading = false, done = true))
+                    // Läuft beim Handy weiter: Anzeige bleibt, bis NetBackfill kommt (oder die Frist abläuft).
+                    pending -> m
+                    else -> m - conv.id
+                }
+            }
+            if (r != null && !r.ok && !done) Log.w(TAG, "Verlauf für ${conv.id.take(16)} nicht geladen: ${r.error?.code}")
+        }
+    }
+
+    /** Medium, das der Server des Netzes nicht mehr hat, beim Handy nachfordern (NetCommand „media_request“). */
+    fun requestMedia(fileId: String) {
+        scope.launch {
+            val f = db.files().get(fileId) ?: return@launch
+            val conv = messages.get(f.messageId ?: return@launch)?.let { conversations.get(it.conversationId) }?.takeIf { it.type == ConversationType.NETWORK }
+                ?: return@launch
+            val bridge = conv.bridgeKey ?: return@launch
+            _mediaProblems.update { m -> m[fileId]?.let { m + (fileId to it.copy(requesting = true)) } ?: m }
+            val r = command(bridge, "media_request", buildJsonObject { put("fileId", fileId) }, timeoutMs = MEDIA_REQUEST_TIMEOUT_MS)
+            if (r?.ok == true) {
+                _mediaProblems.update { it - fileId }
+                transfers().startDownload(fileId)
+            } else {
+                _mediaProblems.update { it + (fileId to MediaProblem(r?.error?.code ?: "timeout", mediaErrorText(r?.error))) }
+            }
+        }
+    }
+
+    /** Kontakt-Info neu abfragen (beim Öffnen der Info, NetCommand „ghost_info“) – höchstens alle paar Stunden je Kontakt. */
+    fun refreshGhostInfo(contact: ExtContactEntity) {
+        if (System.currentTimeMillis() - contact.infoAt < GHOST_INFO_EVERY_MS) return
+        scope.launch {
+            // Die Info kommt als NetGhost an alle eigenen Geräte; die Antwort selbst braucht es nicht.
+            val r = command(contact.bridgeKey, "ghost_info", buildJsonObject { put("ghostId", contact.remoteUserId) })
+            if (r != null && !r.ok) Log.d(TAG, "Kontakt-Info nicht abgefragt: ${r.error?.code}")
+        }
+    }
+
+    /** Profilbild eines Kontakts holen, wenn es fehlt bzw. sich geändert hat ([force]). */
+    fun ensureAvatar(contact: ExtContactEntity, force: Boolean = false) {
+        val uri = contact.avatar?.takeIf { it.startsWith("mxc://") } ?: return
+        if (!force && contact.avatarPath != null && java.io.File(contact.avatarPath).exists()) return
+        fetchAvatar(contact.bridgeKey, uri, contact.id) { path ->
+            // Inzwischen anderes Bild: nur übernehmen, wenn die URI noch stimmt.
+            if (net.extContact(contact.id)?.avatar == uri) net.setExtAvatarPath(contact.id, path)
+        }
+    }
+
+    /** Profil- bzw. Gruppenbild per NetCommand „avatar“ vom Gateway; [store] bekommt den Pfad der gespeicherten Datei. */
+    private fun fetchAvatar(bridgeKey: String, uri: String, owner: String, store: suspend (String) -> Unit) {
+        val key = "$owner|$uri"
+        if (!avatarsInFlight.add(key)) return
+        scope.launch {
+            try {
+                avatarPermits.withPermit {
+                    val r = command(bridgeKey, "avatar", buildJsonObject { put("uri", uri) })
+                    val image = dataOf(r)?.str("image")?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+                    if (r?.ok != true || image == null || image.isEmpty()) {
+                        Log.d(TAG, "Profilbild nicht geholt: ${r?.error?.code ?: "keine Antwort"}")
+                        return@withPermit
+                    }
+                    val (path, _) = media.saveAvatar(avatarOwner(owner), image)
+                    store(path)
+                }
+            } finally {
+                avatarsInFlight.remove(key)
+            }
+        }
+    }
+
+    /** Stumm im Netz (NetCommand „mute“): für immer bzw. aus. Liefert false mit Hinweis im Chat, wenn es scheiterte. */
+    suspend fun setChatMuted(conv: ConversationEntity, muted: Boolean): Boolean =
+        chatSetting(conv, "mute", buildJsonObject { put("chatId", conv.remoteChatId); put("until", if (muted) -1L else 0L) })
+
+    /** Im Netz anheften (NetCommand „pin“) – bei WhatsApp „Chat anheften“. */
+    suspend fun setChatPinned(conv: ConversationEntity, pinned: Boolean): Boolean =
+        chatSetting(conv, "pin", buildJsonObject { put("chatId", conv.remoteChatId); put("pinned", pinned) })
+
+    /** Im Netz archivieren bzw. zurückholen (NetCommand „archive“); MeshUp selbst zeigt den Chat weiter. */
+    suspend fun setChatArchived(conv: ConversationEntity, archived: Boolean): Boolean {
+        net.setNetArchived(conv.id, archived)
+        val ok = chatSetting(conv, "archive", buildJsonObject { put("chatId", conv.remoteChatId); put("archived", archived) })
+        if (!ok) net.setNetArchived(conv.id, !archived)
+        return ok
+    }
+
+    private suspend fun chatSetting(conv: ConversationEntity, cmd: String, args: JsonObject): Boolean {
+        val bridge = conv.bridgeKey ?: return false
+        if (conv.remoteChatId == null) return false
+        val r = command(bridge, cmd, args)
+        if (r?.ok == true) return true
+        val text = Strings.get(R.string.net_setting_failed, resultError(r))
+        _problems.tryEmit(Problem(conv.id, text))
+        Log.w(TAG, "Netz-Einstellung $cmd für ${conv.id.take(16)} nicht übernommen: ${r?.error?.code ?: "keine Antwort"}")
+        return false
+    }
+
+    /** Text zu einem Problem mit einem Medium. */
+    fun mediaErrorText(e: NetError?): String = when (e?.code) {
+        "media_expired" -> Strings.get(R.string.net_media_expired)
+        "not_logged_in" -> Strings.get(R.string.net_error_not_logged_in)
+        "network_error", "timeout" -> Strings.get(R.string.net_media_unreachable)
+        null -> Strings.get(R.string.net_media_unreachable)
+        else -> e.message?.takeIf { it.isNotBlank() }?.let { Strings.get(R.string.net_media_failed, it) } ?: Strings.get(R.string.net_media_unreachable)
+    }
+
+    /** Dateiname-Stamm für ein Profilbild (nach der URI – ein neues Bild ergibt eine neue Datei). */
+    private fun avatarOwner(key: String): String = "net-" + eu.threedns.meshup.crypto.Crypto.sha256(key.toByteArray()).copyOf(12).joinToString("") { "%02x".format(it) }
+
+    /** Kennung des Bildes eines Netz-Chats (in avatarHash): ändert sich mit der URI. */
+    private fun avatarStamp(uri: String): String = "net:" + avatarOwner(uri).removePrefix("net-")
+
     // ---------------------------------------------------------------- Hilfen
 
     private suspend fun sendNet(bridge: String, chatId: String, txn: String, inner: Payload): Boolean =
@@ -835,5 +1226,17 @@ class Networks(
         private const val OP_EDIT = 1
         private const val OP_REACT = 2
         private const val OP_DELETE = 3
+        /** NetResult-ID für Probleme mit einem Medium: „file:<Datei-ID>“ (Gateway). */
+        const val FILE_RESULT = "file:"
+        private const val COMMAND_TTL_MS = 10 * 60_000L
+        private const val COMMAND_TIMEOUT_MS = 30_000L
+        private const val CONTACTS_TIMEOUT_MS = 45_000L
+        private const val MEDIA_REQUEST_TIMEOUT_MS = 90_000L
+        private const val BACKFILL_LOADING_MS = 60_000L
+        private const val BACKFILL_DONE_MS = 3600_000L
+        private const val GHOST_INFO_EVERY_MS = 3 * 3600_000L
+        private const val MAX_ABOUT = 700
+        private const val MAX_THUMBNAIL = 200 * 1024
+        private const val WAVEFORM_MAX = 128
     }
 }

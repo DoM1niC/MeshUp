@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.ui.nav.LocalContainer
 
 /**
@@ -49,6 +51,34 @@ fun NetBadge(networkName: String, modifier: Modifier = Modifier) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Oben im Netz-Chat: ältere Nachrichten werden geladen ([backfill]), der Verlauf wird übertragen ([sync], „12 von 40
+ * Chats“) bzw. es gibt keine älteren Nachrichten mehr. Nichts davon: nichts.
+ */
+@Composable
+fun NetHistoryState(sync: Networks.SyncView?, backfill: Networks.BackfillView?, modifier: Modifier = Modifier) {
+    val text = when {
+        backfill?.loading == true -> stringResource(R.string.net_backfill_loading)
+        sync != null && sync.chats > 0 -> stringResource(R.string.net_sync_progress_chats, sync.chatsDone.coerceAtMost(sync.chats), sync.chats)
+        sync != null -> stringResource(R.string.net_sync_progress)
+        backfill?.done == true -> stringResource(R.string.net_backfill_done)
+        else -> return
+    }
+    Row(
+        modifier
+            .padding(vertical = 6.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (backfill?.loading == true || sync != null) {
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

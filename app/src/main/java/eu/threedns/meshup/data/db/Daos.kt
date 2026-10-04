@@ -177,7 +177,7 @@ interface ConversationDao {
           m.text AS lastText, m.kind AS lastKind, m.outgoing AS lastOutgoing, m.status AS lastStatus,
           m.deleted AS lastDeleted, m.senderKey AS lastSenderKey,
           COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xs.name) AS lastSenderName,
-          p.name AS peerName, p.alias AS peerAlias, p.avatarPath AS peerAvatar, p.saved AS peerSaved,
+          p.name AS peerName, p.alias AS peerAlias, COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, p.saved AS peerSaved,
           f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
           m.viewOnce AS lastViewOnce, m.radio AS lastRadio,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount
@@ -188,6 +188,7 @@ interface ConversationDao {
         LEFT JOIN group_members gm ON gm.groupId = c.id AND gm.memberKey = m.senderKey
         LEFT JOIN ext_contacts xs ON xs.id = m.senderKey
         LEFT JOIN contacts p ON p.`key` = c.peerKey
+        LEFT JOIN ext_contacts xp ON xp.id = c.peerKey
         WHERE c.type != 3 OR (c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))
         ORDER BY c.pinned DESC, c.lastActivity DESC
         """,
@@ -1331,6 +1332,10 @@ interface FileDao {
     @Query("UPDATE files SET wanted = :wanted WHERE fileId = :fileId")
     suspend fun setWanted(fileId: String, wanted: Boolean)
 
+    /** Prüfsummen nachtragen (Angebot der eigenen Bridge kam ohne; danach ist es eine gewöhnliche Datei – weiterleitbar). */
+    @Query("UPDATE files SET hashes = :hashes WHERE fileId = :fileId")
+    suspend fun setHashes(fileId: String, hashes: ByteArray)
+
     @Query("DELETE FROM files WHERE fileId = :fileId")
     suspend fun delete(fileId: String)
 
@@ -1618,4 +1623,36 @@ interface NetDao {
     /** Neueste eingegangene Nachricht eines Chats – bis zu ihr meldet „gelesen“ an die Bridge. */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND kind != 2 ORDER BY timestamp DESC LIMIT 1")
     suspend fun newestIncoming(conversationId: String): MessageEntity?
+
+    /** Eigene Nachricht geht als NetSend an die Bridge: Kennung merken, „ausstehend“ (auch wenn der Chat keine Empfänger hat). */
+    @Query("UPDATE messages SET netTxn = :txn, status = 0, netError = NULL WHERE id = :id AND outgoing = 1")
+    suspend fun prepareSend(id: String, txn: String): Int
+
+    @Query("UPDATE files SET messageId = :new WHERE messageId = :old")
+    suspend fun rekeyFiles(old: String, new: String)
+
+    /** Kontakte einer Bridge in einem Netz, nach Namen (für „Neuer Chat“). */
+    @Query("SELECT * FROM ext_contacts WHERE bridgeKey = :bridgeKey ORDER BY name COLLATE NOCASE")
+    fun observeExtContacts(bridgeKey: String): Flow<List<ExtContactEntity>>
+
+    @Query("SELECT * FROM ext_contacts WHERE avatar = :uri")
+    suspend fun extContactsWithAvatar(uri: String): List<ExtContactEntity>
+
+    @Query("UPDATE ext_contacts SET avatarPath = :path WHERE id = :id")
+    suspend fun setExtAvatarPath(id: String, path: String?)
+
+    /** Netz-Chat-Bild hier (Gruppen; im Einzelchat zeigt die Liste das Bild des Gegenübers). */
+    @Query("UPDATE conversations SET avatarPath = :path WHERE id = :id AND type = 3")
+    suspend fun setChatAvatarPath(id: String, path: String?)
+
+    /** Einzelchat mit einem Kontakt im Netz (x:-ID), falls es ihn gibt. */
+    @Query("SELECT * FROM conversations WHERE type = 3 AND peerKey = :peer LIMIT 1")
+    suspend fun chatWith(peer: String): ConversationEntity?
+
+    @Query("UPDATE conversations SET netArchived = :archived WHERE id = :id AND type = 3")
+    suspend fun setNetArchived(id: String, archived: Boolean)
+
+    /** Älteste Nachricht eines Chats (für „ältere nachladen“ beim Hochscrollen). */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind != 2 ORDER BY timestamp ASC LIMIT 1")
+    suspend fun oldest(conversationId: String): MessageEntity?
 }

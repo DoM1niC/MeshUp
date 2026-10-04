@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -52,11 +53,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -367,6 +370,12 @@ fun MessageItem(
     /** Bitte um den Live-Standort: Nach „Teilen“ wird gerade gemessen. */
     locating: Boolean = false,
     /**
+     * Netz-Chat: Problem mit dem Medium laut Gateway (etwa „nicht mehr auf dem Server“) – steht unter der Blase, mit
+     * [onNetRequest] („Beim Handy nachfordern“); null = keins.
+     */
+    netProblem: eu.threedns.meshup.networks.Networks.MediaProblem? = null,
+    onNetRequest: (() -> Unit)? = null,
+    /**
      * Lage der Blase samt Reaktionen im Fenster (ungeschnitten, auch wenn sie halb aus der Liste
      * ragt) – für die Reaktionsleiste an der ausgewählten Nachricht; null = nicht melden.
      */
@@ -512,6 +521,7 @@ fun MessageItem(
                         Bubble(row, tail, showSender, myKey, myAvatar, myName, senderAvatar, playback, actions, file, transfer, highlight, maxWidth, extras)
                     }
                 }
+                if (netProblem != null && file?.complete != true) NetMediaProblem(netProblem, onNetRequest)
                 if (reactions.isNotEmpty()) {
                     ReactionChip(
                         reactions,
@@ -528,6 +538,29 @@ fun MessageItem(
 }
 
 private val AvatarGutter = 36.dp
+
+/** Netz-Chat: Medium beim Gateway nicht zu holen – Hinweis unter der Blase, ggf. „Beim Handy nachfordern“. */
+@Composable
+private fun NetMediaProblem(problem: eu.threedns.meshup.networks.Networks.MediaProblem, onRequest: (() -> Unit)?) {
+    val colors = MeshTheme.chat
+    Row(
+        Modifier
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .widthIn(max = 300.dp)
+            .background(colors.dateChip, RoundedCornerShape(10.dp))
+            .padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.CloudOff, null, tint = colors.onDateChip, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(problem.text, fontSize = 12.sp, color = colors.onDateChip, modifier = Modifier.weight(1f, fill = false))
+        when {
+            problem.requesting -> CircularProgressIndicator(Modifier.padding(8.dp).size(16.dp), strokeWidth = 2.dp, color = colors.onDateChip)
+            problem.code == "media_expired" && onRequest != null ->
+                TextButton(onClick = onRequest) { Text(stringResource(R.string.net_media_request), fontSize = 12.sp) }
+        }
+    }
+}
 
 /** Fotos und fertige Videos bekommen wie bei WhatsApp einen Weiterleiten-Knopf neben der Blase. */
 private fun forwardShortcut(row: MessageRow, file: FileStatus?): Boolean {

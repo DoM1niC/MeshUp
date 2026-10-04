@@ -102,6 +102,8 @@ data class ConversationEntity(
     val parentId: String? = null,
     /** Netz-Chat: Fähigkeiten laut Bridge als JSON-Text (Bearbeiten, Reaktionen …, siehe networks.NetCaps). */
     val capabilities: String? = null,
+    /** Netz-Chat: im Netz archiviert (MeshUp selbst kennt kein Archiv – nur der Stand bei WhatsApp & Co.). */
+    @ColumnInfo(defaultValue = "0") val netArchived: Boolean = false,
 )
 
 /**
@@ -829,7 +831,7 @@ data class ExtContactEntity(
     /** ID des Ghosts bei der Bridge („@netz_…:bridge.meshup.invalid“). */
     val remoteUserId: String,
     val name: String? = null,
-    /** Bild bei der Bridge (Medien-URI, kommt später); null = keins. */
+    /** Bild bei der Bridge (Medien-URI); null = keins. Geholt wird es per NetCommand „avatar“ ([avatarPath]). */
     val avatar: String? = null,
     /** Kennungen im Netz als JSON-Liste, etwa „tel:+49…“. */
     val identifiers: String = "[]",
@@ -837,4 +839,15 @@ data class ExtContactEntity(
     /** Verknüpfter MeshUp-Kontakt (später: „auch auf MeshUp – sicher schreiben“); null = keiner. */
     val linkedContactKey: String? = null,
     val updatedAt: Long,
+    /** Profilbild hier (zu [avatar] geholt); null = (noch) keins. */
+    val avatarPath: String? = null,
+    /** Info-Text im Netz („About“) und seit wann er gilt (ms, 0 = unbekannt) – nur, wenn das Netz ihn liefert. */
+    val about: String? = null,
+    @ColumnInfo(defaultValue = "0") val aboutAt: Long = 0,
+    /** Bestätigter Unternehmensname laut Netz (WhatsApp Business); null = keiner. */
+    val business: String? = null,
+    /** Zuletzt online laut Netz (ms, 0 = unbekannt bzw. nicht freigegeben). */
+    @ColumnInfo(defaultValue = "0") val lastSeen: Long = 0,
+    /** Wann die Bridge die Info zuletzt abgefragt hat (ms, 0 = nie) – „ghost_info“ höchstens alle paar Stunden. */
+    @ColumnInfo(defaultValue = "0") val infoAt: Long = 0,
 )

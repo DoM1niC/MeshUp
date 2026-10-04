@@ -1063,6 +1063,13 @@ class ChatRepository(
         broadcast: eu.threedns.meshup.mesh.protocol.BroadcastRef? = null,
         sync: Boolean = true,
     ): Boolean {
+        // Netz-Chat: als NetSend an die Bridge – sie verteilt das Echo an die anderen eigenen Geräte.
+        if (conv.type == ConversationType.NETWORK) {
+            if (!sync) return false
+            val ok = networks?.sendMessage(conv, messageId, payload) == true
+            if (!ok) messages.setStatus(messageId, MessageStatus.FAILED)
+            return ok
+        }
         // Mehrgeräte: Auch ohne Empfänger (Gruppe nur mit mir) bekommen die eigenen anderen Geräte die Nachricht – in einer
         // anonymen Gruppe die mit demselben Pseudonym (Phase 7).
         val chat = syncChatOf(conv).takeIf { sync }
@@ -1301,10 +1308,13 @@ class ChatRepository(
         val conv = conversations.get(conversationId) ?: return null
         if (conv.type == ConversationType.GROUP && !conv.active) return null
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return null
-        // Netz-Chat: über die Bridge (bisher nur Text; Medien, Standort und Umfragen kommen später).
+        // Netz-Chat: über die Bridge. Text direkt; Fotos, Sprachnachrichten und Standort wie hier vorbereitet, dann als
+        // NetSend (deliver). Umfragen, Karten, Live-Standort und „einmal ansehen“ gibt es dort (noch) nicht.
         if (conv.type == ConversationType.NETWORK) {
-            if (kind != MessageKind.TEXT || attachment != null) return null
-            return networks?.sendText(conv, text.orEmpty(), replyTo, extras.id, keepDraft = extras.keepDraft)
+            if (kind == MessageKind.TEXT && attachment == null) return networks?.sendText(conv, text.orEmpty(), replyTo, extras.id, keepDraft = extras.keepDraft)
+            val supported = (kind == MessageKind.IMAGE || kind == MessageKind.VOICE) && attachment != null ||
+                kind == MessageKind.LOCATION && (extras.location?.liveUntil ?: 0L) == 0L
+            if (!supported || extras.viewOnce || extras.radio) return null
         }
         // Broadcast-Liste: nur, wenn jemand sie bekommt – Umfragen und Live-Standorte gibt es dort nicht.
         val broadcast = conv.type == ConversationType.BROADCAST
@@ -2092,11 +2102,18 @@ class ChatRepository(
     suspend fun setPinned(conversationId: String, pinned: Boolean) {
         conversations.setPinned(conversationId, pinned)
         ownState?.chatChanged(conversationId, pinned = pinned)
+        // Netz-Chat: auch im Netz (bei WhatsApp „Chat anheften“); scheitert es, gilt wieder der alte Stand.
+        conversations.get(conversationId)?.takeIf { it.type == ConversationType.NETWORK }?.let { conv ->
+            if (networks?.setChatPinned(conv, pinned) == false) conversations.setPinned(conversationId, !pinned)
+        }
     }
 
     suspend fun setMuted(conversationId: String, muted: Boolean) {
         conversations.setMuted(conversationId, muted)
         ownState?.chatChanged(conversationId, muted = muted)
+        conversations.get(conversationId)?.takeIf { it.type == ConversationType.NETWORK }?.let { conv ->
+            if (networks?.setChatMuted(conv, muted) == false) conversations.setMuted(conversationId, !muted)
+        }
     }
     suspend fun saveDraft(conversationId: String, draft: String?) =
         conversations.setDraft(conversationId, draft?.ifBlank { null })
@@ -2176,7 +2193,11 @@ class ChatRepository(
         if (conv.type == ConversationType.GROUP && !conv.active) return Resend.GONE
         if (conv.type == ConversationType.DIRECT && contacts.get(conv.peerKey!!)?.blocked == true) return Resend.GONE
         // Netz-Chat: dieselbe Sendung noch einmal an die Bridge (sie erkennt Wiederholungen an der Kennung).
-        if (conv.type == ConversationType.NETWORK) return if (networks?.resend(m) == true) Resend.SENT else Resend.FAILED
+        if (conv.type == ConversationType.NETWORK) {
+            if (m.kind == MessageKind.TEXT) return if (networks?.resend(m) == true) Resend.SENT else Resend.FAILED
+            val payload = retryPayload(m, conv) ?: return Resend.GONE
+            return if (networks?.sendMessage(conv, m.id, payload) == true) Resend.SENT else Resend.FAILED
+        }
         val payload = retryPayload(m, conv) ?: return Resend.GONE
         val delivered = receipts.forMessage(m.id).filter { it.deliveredAt != null }.map { it.recipientKey }.toSet()
         val targets = recipientsOf(conv).filter { it !in delivered }

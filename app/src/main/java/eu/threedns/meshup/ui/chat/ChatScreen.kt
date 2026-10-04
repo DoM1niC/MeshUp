@@ -405,8 +405,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
 
     val isGroup = conversation?.type == ConversationType.GROUP
     val isBroadcast = conversation?.type == ConversationType.BROADCAST
-    // Netz-Chat über eine Bridge: Fähigkeiten laut Bridge, keine Anrufe, kein Funkgerät, bisher nur Text.
+    // Netz-Chat über eine Bridge: Fähigkeiten laut Bridge, keine Anrufe, kein Funkgerät.
     val isNetwork = conversation?.type == ConversationType.NETWORK
+    val netBackfill by vm.netBackfill.collectAsStateWithLifecycle()
+    val netSync by vm.netSync.collectAsStateWithLifecycle()
+    val mediaProblems by vm.mediaProblems.collectAsStateWithLifecycle()
     val netCaps = remember(conversation?.capabilities) { eu.threedns.meshup.networks.NetCaps.parse(conversation?.capabilities) }
     val netGroup = isNetwork && conversation?.peerKey == null
     val complete = loaded && !vm.canLoadMore
@@ -501,7 +504,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .distinctUntilChanged()
-            .collect { last -> if (last >= items.size - 10) vm.loadMore() }
+            .collect { last ->
+                if (last >= items.size - 10) vm.loadMore()
+                // Netz-Chat: alles Gespeicherte geladen und oben angekommen – ältere Nachrichten bei der Bridge nachfragen.
+                if (last >= items.size - 3 && !vm.canLoadMore) vm.loadOlderFromNetwork()
+            }
     }
     // Nach dem eigenen Senden nach unten springen — und bei neuen Nachrichten, wenn man schon unten ist.
     // Die erste Seite beim Öffnen positioniert der Effekt oben.
@@ -1155,6 +1162,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                             },
                                             onBounds = if (item.key == barKey) { bounds -> reportBubble(item.key, bounds) } else null,
                                             locating = locatingRequest == m.id,
+                                            netProblem = m.fileId?.takeIf { isNetwork }?.let { mediaProblems[it] },
+                                            onNetRequest = m.fileId?.let { id -> { vm.requestNetMedia(id) } },
                                             actions = BubbleActions(
                                                 onClick = { if (selection.isNotEmpty()) toggle() },
                                                 onLongClick = {
@@ -1287,7 +1296,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 }
                                 is ChatItem.Day -> CenterChip(Format.dayHeader(item.time), heading = true)
                                 is ChatItem.Unread -> UnreadDivider(item.count)
-                                ChatItem.Encryption -> if (isNetwork) NetEncryptionNotice(conversation?.network) { nav.open(eu.threedns.meshup.ui.nav.NetInfo(conversationId)) } else EncryptionNotice()
+                                ChatItem.Encryption -> if (isNetwork) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                                        // Ganz oben: ältere Nachrichten werden geladen bzw. der Verlauf wird übertragen.
+                                        eu.threedns.meshup.ui.networks.NetHistoryState(netSync, netBackfill)
+                                        NetEncryptionNotice(conversation?.network) { nav.open(eu.threedns.meshup.ui.nav.NetInfo(conversationId)) }
+                                    }
+                                } else {
+                                    EncryptionNotice()
+                                }
                             }
                         }
                     }
@@ -1409,9 +1426,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         editing = editing != null,
                         focusRequester = inputFocus,
                         voiceViewOnce = voiceViewOnce,
-                        onVoiceViewOnce = { voiceViewOnce = it },
+                        onVoiceViewOnce = if (isNetwork) null else { v: Boolean -> voiceViewOnce = v },
                         onSchedule = { scheduleDraft = field.text to replyTo?.message?.id },
-                        textOnly = isNetwork,
+                        // Netz-Chats: Anhänge und Sprachnachrichten wie sonst (ohne „einmal ansehen“, siehe voiceViewOnce).
+                        textOnly = false,
                         record = RecordCallbacks(
                             onStart = {
                                 voiceViewOnce = false
@@ -1542,6 +1560,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             initialQuality = MediaQuality.entries.getOrElse(settings.mediaQuality) { MediaQuality.MEDIUM }
                 .let { if (anonymousName != null && it == MediaQuality.ORIGINAL) MediaQuality.HIGH else it },
             source = vm,
+            // Netz-Chats: „einmal ansehen“ nimmt die Bridge nicht an.
+            allowViewOnce = !isNetwork,
             onItemsChange = { pendingMedia = it },
             onAddMore = {
                 gallery.launch(
@@ -1621,14 +1641,15 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 AttachOption(stringResource(R.string.chat_attach_audio), AttachIcons.Audio, AttachColors.Audio, enabled = !anonymous) {
                     audioPicker.launch(arrayOf("audio/*"))
                 },
+                // Netz-Chats (P5): Fotos, Videos, Dateien, Ton – Standort, Karten und Umfragen folgen später (P7).
                 AttachOption(stringResource(R.string.chat_location), AttachIcons.Location, AttachColors.Location) {
                     nav.open(SendLocation(conversationId))
-                },
+                }.takeIf { !isNetwork },
                 // Kontakt und Termin wie bei WhatsApp (siehe CardBubbles, ui.cards).
-                cards.contact,
+                cards.contact.takeIf { !isNetwork },
                 // Umfragen nicht an Broadcast-Listen: Abgestimmt würde in jedem Einzelchat für sich.
-                AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true }.takeIf { !isBroadcast },
-                cards.event,
+                AttachOption(stringResource(R.string.poll_attach), AttachIcons.Poll, AttachColors.Poll) { createPoll = true }.takeIf { !isBroadcast && !isNetwork },
+                cards.event.takeIf { !isNetwork },
             ).filterNotNull(),
             imagesOnly = anonymous,
             onCamera = { openCamera() },

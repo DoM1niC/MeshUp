@@ -356,7 +356,8 @@ class Notifier(
             Person.Builder()
                 .setKey(key)
                 .setName(name)
-                .setIcon(personIcon(name, key, contact?.avatarPath))
+                // Kontakte in Netzen: ihr Profilbild laut Bridge (geholt vom Gateway).
+                .setIcon(personIcon(name, key, contact?.avatarPath ?: if (eu.threedns.meshup.networks.NetIds.isExternal(key)) db.net().extContact(key)?.avatarPath else null))
                 .setImportant(!isGroup)
                 .build()
         }

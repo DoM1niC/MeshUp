@@ -143,4 +143,29 @@
     <!-- Notifications -->
     <string name="net_notif_channel">Networks (via bridge)</string>
     <string name="net_notif_channel_desc">New messages from networks connected through your bridge</string>
+    <!-- Media, history and commands (P5) -->
+    <string name="net_error_no_answer">no answer from the bridge – try again later</string>
+    <string name="net_setting_failed">Not applied in the network: %1$s</string>
+    <string name="net_media_expired">No longer on the network’s server</string>
+    <string name="net_media_unreachable">Bridge not reachable right now</string>
+    <string name="net_media_failed">Not loaded: %1$s</string>
+    <string name="net_media_request">Request from phone</string>
+    <string name="net_backfill_loading">Loading older messages …</string>
+    <string name="net_backfill_done">No older messages in the network</string>
+    <string name="net_sync_progress">Transferring history …</string>
+    <string name="net_sync_progress_chats">Transferring history … %1$d of %2$d chats</string>
+    <string name="net_media_auto">Load media right away</string>
+    <string name="net_media_auto_on">Photos, videos and files from network chats load like in MeshUp chats (up to 50 MB).</string>
+    <string name="net_media_auto_off">Only on tap – until then the bridge doesn’t fetch anything from the network either.</string>
+    <string name="net_info_about">About</string>
+    <string name="net_info_business">Business: %1$s</string>
+    <string name="net_info_archived">Archived in %1$s</string>
+    <string name="net_new_chat_section">Via %1$s</string>
+    <string name="net_new_chat_phone">New chat by phone number</string>
+    <string name="net_new_chat_phone_subtitle">Anyone on %1$s</string>
+    <string name="net_new_chat_phone_title">New chat via %1$s</string>
+    <string name="net_new_chat_phone_text">Phone number in international format, e.g. +49 170 1234567.</string>
+    <string name="net_new_chat_start">Start chat</string>
+    <string name="net_new_chat_loading">Loading contacts …</string>
+    <string name="net_new_chat_not_found">This number isn’t on the network</string>
 </resources>

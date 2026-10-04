@@ -474,7 +474,7 @@ class IncomingHandler(
             // Netze über eine Bridge: nur von einer selbst gekoppelten Bridge (networks.Networks), nie unter einem Pseudonym.
             is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetChat, is Payload.NetChatGone,
             is Payload.NetGhost, is Payload.NetEvent, is Payload.NetReceipt, is Payload.NetAck, is Payload.NetBackfill,
-            is Payload.NetResult -> if (!pseudonym) networks?.onPayload(senderKey, content)
+            is Payload.NetResult, is Payload.NetSync -> if (!pseudonym) networks?.onPayload(senderKey, content)
             // Gerät → Bridge: an ein Gerät gerichtet sinnlos.
             is Payload.NetLoginStart, is Payload.NetLoginSubmit, is Payload.NetLoginCancel, is Payload.NetLogout, is Payload.NetSend,
             is Payload.NetRead, is Payload.NetCommand, is Payload.NetPair, is Payload.NetUnpair -> Unit

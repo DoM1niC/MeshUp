@@ -299,8 +299,17 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         }
     }
 
+    /** Netz-Chat: Profilbild der Gruppe bzw. des Gegenübers (geholt vom Gateway, siehe Networks.ensureAvatar). */
+    private val netAvatar: Flow<String?> = conversation.flatMapLatest { conv ->
+        when {
+            conv?.type != ConversationType.NETWORK -> flowOf(null)
+            conv.peerKey == null -> flowOf(conv.avatarPath)
+            else -> c.db.net().observeExtContact(conv.peerKey).onEach { x -> x?.let { c.networks.ensureAvatar(it) } }.map { it?.avatarPath }
+        }
+    }.distinctUntilChanged()
+
     /** Kopf des Chats; in Netz-Chats mit „schreibt …“ (NET_SIGNAL) bzw. „über …“ und den Teilnehmern. */
-    val header: StateFlow<ChatHeader> = combine(baseHeader, c.networks.typing, c.networks.networkNames) { h, typing, _ ->
+    val header: StateFlow<ChatHeader> = combine(baseHeader, c.networks.typing, c.networks.networkNames, netAvatar) { h, typing, _, avatar ->
         val conv = conversation.value?.takeIf { it.type == ConversationType.NETWORK } ?: return@combine h
         val via = Strings.get(R.string.net_badge_via, c.networks.displayName(conv.network))
         val t = typing[conv.id]
@@ -314,8 +323,27 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
             }
             else -> via
         }
-        h.copy(subtitle = subtitle, typing = t != null)
+        h.copy(subtitle = subtitle, typing = t != null, avatarPath = avatar)
     }.state(ChatHeader("", "", null, false, false, null))
+
+    /** Netz-Chat: ältere Nachrichten werden geladen bzw. es gibt keine älteren (beim Hochscrollen, Networks.requestBackfill). */
+    val netBackfill: StateFlow<eu.threedns.meshup.networks.Networks.BackfillView?> =
+        c.networks.backfill.map { it[conversationId] }.state(null)
+
+    /** Verlauf wird übertragen (NetSync der Bridge dieses Chats); null = nicht. */
+    val netSync: StateFlow<eu.threedns.meshup.networks.Networks.SyncView?> =
+        combine(c.networks.sync, conversation) { sync, conv -> conv?.bridgeKey?.let { sync[it] }?.takeIf { it.active } }.state(null)
+
+    /** Probleme mit Medien laut Gateway (Datei-ID → Hinweis), etwa „nicht mehr auf dem Server“. */
+    val mediaProblems: StateFlow<Map<String, eu.threedns.meshup.networks.Networks.MediaProblem>> = c.networks.mediaProblems
+
+    /** Ältere Nachrichten nachladen – oben im Netz-Chat angekommen. */
+    fun loadOlderFromNetwork() {
+        conversation.value?.takeIf { it.type == ConversationType.NETWORK }?.let { c.networks.requestBackfill(it) }
+    }
+
+    /** Medium beim Handy nachfordern (der Server des Netzes hat es nicht mehr). */
+    fun requestNetMedia(fileId: String) = c.networks.requestMedia(fileId)
 
     /** Ungelesene beim Öffnen — für den Trenner „N ungelesene Nachrichten". */
     var unreadAtOpen: Int = 0

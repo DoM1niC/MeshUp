@@ -627,6 +627,8 @@ sealed class Payload {
         val remoteName: String? = null,
         val phone: String? = null,
         val at: Long = 0,
+        /** Wann sich das Handy zuletzt beim Netz gemeldet hat (ms, 0 = unbekannt; Bridge-Link 1.1). */
+        val phoneLastSeen: Long = 0,
     ) : Payload()
 
     /**
@@ -705,7 +707,12 @@ sealed class Payload {
     @SerialName("net-chat-gone")
     data class NetChatGone(val chatId: String, val reason: String? = null) : Payload()
 
-    /** Bridge → Geräte: ein Kontakt im Netz („Ghost“); [identifiers] etwa „tel:+49…“. */
+    /**
+     * Bridge → Geräte: ein Kontakt im Netz („Ghost“); [identifiers] etwa „tel:+49…“, [avatar] = Medien-URI der Bridge
+     * (das Bild holt die App per NetCommand „avatar“). Info laut Netz, nur wenn es sie liefert (Bridge-Link 1.1, nach
+     * NetCommand „ghost_info“): [about] seit [aboutAt], bestätigter Unternehmensname [business], zuletzt online [lastSeen],
+     * abgefragt um [infoAt].
+     */
     @Serializable
     @SerialName("net-ghost")
     data class NetGhost(
@@ -715,6 +722,11 @@ sealed class Payload {
         val avatar: String? = null,
         val identifiers: List<String> = emptyList(),
         val isBot: Boolean = false,
+        val about: String? = null,
+        val aboutAt: Long = 0,
+        val business: String? = null,
+        val lastSeen: Long = 0,
+        val infoAt: Long = 0,
     ) : Payload()
 
     /**
@@ -798,10 +810,28 @@ sealed class Payload {
     @SerialName("net-cmd")
     data class NetCommand(val id: String, val cmd: String, val args: String? = null) : Payload()
 
-    /** Bridge → Gerät: Antwort auf [NetCommand] bzw. [NetPair] ([id] "net-pair"); [data] als JSON-Text. */
+    /**
+     * Bridge → Gerät: Antwort auf [NetCommand] bzw. [NetPair] ([id] "net-pair"); [data] als JSON-Text. Mit [id]
+     * „file:<Datei-ID>“ meldet das Gateway ein Problem mit einem Medium (etwa media_expired: nicht mehr auf dem Server des
+     * Netzes, beim Handy nachfordern) bzw. dass es wieder da ist.
+     */
     @Serializable
     @SerialName("net-result")
     data class NetResult(val id: String, val ok: Boolean, val error: NetError? = null, val data: String? = null) : Payload()
+
+    /**
+     * Bridge → verbundene Geräte: Fortschritt des Verlaufs („Verlauf wird übertragen …“) – [chatsDone] von [chats] Chats,
+     * [messages] Nachrichten bisher; [active] false = fertig (eine Weile kein neuer Verlauf). Flüchtig, kurze Lebensdauer.
+     */
+    @Serializable
+    @SerialName("net-sync")
+    data class NetSync(
+        val active: Boolean,
+        val chats: Int = 0,
+        val chatsDone: Int = 0,
+        val messages: Long = 0,
+        val at: Long = 0,
+    ) : Payload()
 
     /**
      * Gerät → Bridge: Kopplung mit dem Einmalgeheimnis aus dem Kopplungslink (meshup://bridge?…&s=…). Der erste gültige
