@@ -126,7 +126,8 @@ function linkInfo() {
 /** Anderes Handy, das eben abgewiesen wurde (nicht das gekoppelte); sonst null. */
 function recentOtherPhone() {
   if (!otherPhone || Date.now() - otherPhone.at > OTHER_PHONE_MS || otherPhone.key === store.phone?.key) return null;
-  return { name: otherPhone.name, at: otherPhone.at };
+  // key: damit der Computer ein weggeklicktes Handy wiedererkennt (app.js: otherPhoneNote).
+  return { key: otherPhone.key, name: otherPhone.name, at: otherPhone.at };
 }
 
 async function state() {

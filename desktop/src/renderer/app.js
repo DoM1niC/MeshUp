@@ -604,15 +604,58 @@ function outdatedBanner(st) {
   );
 }
 
-/** Ein anderes Handy versucht sich zu verbinden (abgewiesen) – dezent, mit „Neu koppeln“. */
+/** Weggeklickte Hinweise „anderes Handy“: Schlüssel bzw. Name → Zeitpunkt (nur in diesem Fenster bzw. Browser). */
+const OTHER_PHONE_DISMISSED = 'otherPhoneDismissed';
+/** So lange bleibt ein weggeklicktes Handy still; versucht es danach weiter, erscheint der Hinweis wieder. */
+const OTHER_PHONE_QUIET_MS = 7 * 24 * 3600 * 1000;
+
+function dismissedOtherPhones() {
+  try {
+    const v = JSON.parse(localStorage.getItem(OTHER_PHONE_DISMISSED) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function otherPhoneId(p) {
+  return p.key || `name:${p.name || ''}`;
+}
+
+/** Ein anderes Handy versucht sich zu verbinden (abgewiesen) – dezent, mit „Neu koppeln“; lässt sich wegklicken. */
 function otherPhoneNote(st) {
   if (!st.otherPhone) return null;
-  return h(
+  const id = otherPhoneId(st.otherPhone);
+  const dismissedAt = dismissedOtherPhones()[id];
+  if (dismissedAt && Date.now() - dismissedAt < OTHER_PHONE_QUIET_MS) return null;
+  const note = h(
     'div',
     { class: 'other-phone' },
     h('span', {}, t('other_phone', { name: st.otherPhone.name || t('unknown_phone') })),
     h('button', { class: 'link-btn', onclick: () => openRelinkDialog() }, t('relink')),
+    h(
+      'button',
+      {
+        class: 'icon-btn other-phone-close',
+        title: t('dismiss'),
+        'aria-label': t('dismiss'),
+        onclick: () => {
+          const all = dismissedOtherPhones();
+          all[id] = Date.now();
+          // Alte Einträge nicht ewig mitschleppen.
+          for (const [k, at] of Object.entries(all)) if (Date.now() - at > OTHER_PHONE_QUIET_MS) delete all[k];
+          try {
+            localStorage.setItem(OTHER_PHONE_DISMISSED, JSON.stringify(all));
+          } catch {
+            /* Speicher gesperrt: dann nur bis zum nächsten Neuzeichnen weg. */
+          }
+          note.remove();
+        },
+      },
+      icon('close'),
+    ),
   );
+  return note;
 }
 
 /** QR-Code für ein anderes Handy; das bisherige bleibt gekoppelt, bis das neue gescannt hat. */

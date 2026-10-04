@@ -440,6 +440,17 @@ button {
   font-size: 12.5px;
 }
 
+.other-phone .other-phone-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.other-phone .other-phone-close .icon {
+  width: 16px;
+  height: 16px;
+}
+
 .pair-other {
   max-width: 300px;
   display: flex;

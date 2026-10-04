@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+0ce8a075 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+c1970d72 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10368,7 +10368,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+0ce8a075" : "dev";
+  var VERSION = true ? "0.1.0+c1970d72" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10592,6 +10592,7 @@
     needs_update: 'needs a newer MeshUp on your phone',
     phone_version: 'MeshUp {version} on the phone',
     other_phone: 'Another phone ({name}) is trying to connect – switch via “Link again”',
+    dismiss: 'Dismiss',
     unknown_phone: 'unknown',
     relink: 'Link again',
     relink_title: 'Link a different phone',
@@ -11227,6 +11228,7 @@
     needs_update: 'dafür MeshUp auf dem Handy aktualisieren',
     phone_version: 'MeshUp {version} auf dem Handy',
     other_phone: 'Ein anderes Handy ({name}) versucht sich zu verbinden – über „Neu koppeln“ wechseln',
+    dismiss: 'Ausblenden',
     unknown_phone: 'unbekannt',
     relink: 'Neu koppeln',
     relink_title: 'Mit einem anderen Handy koppeln',
@@ -24147,15 +24149,58 @@ function outdatedBanner(st) {
   );
 }
 
-/** Ein anderes Handy versucht sich zu verbinden (abgewiesen) – dezent, mit „Neu koppeln“. */
+/** Weggeklickte Hinweise „anderes Handy“: Schlüssel bzw. Name → Zeitpunkt (nur in diesem Fenster bzw. Browser). */
+const OTHER_PHONE_DISMISSED = 'otherPhoneDismissed';
+/** So lange bleibt ein weggeklicktes Handy still; versucht es danach weiter, erscheint der Hinweis wieder. */
+const OTHER_PHONE_QUIET_MS = 7 * 24 * 3600 * 1000;
+
+function dismissedOtherPhones() {
+  try {
+    const v = JSON.parse(localStorage.getItem(OTHER_PHONE_DISMISSED) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function otherPhoneId(p) {
+  return p.key || `name:${p.name || ''}`;
+}
+
+/** Ein anderes Handy versucht sich zu verbinden (abgewiesen) – dezent, mit „Neu koppeln“; lässt sich wegklicken. */
 function otherPhoneNote(st) {
   if (!st.otherPhone) return null;
-  return h(
+  const id = otherPhoneId(st.otherPhone);
+  const dismissedAt = dismissedOtherPhones()[id];
+  if (dismissedAt && Date.now() - dismissedAt < OTHER_PHONE_QUIET_MS) return null;
+  const note = h(
     'div',
     { class: 'other-phone' },
     h('span', {}, t('other_phone', { name: st.otherPhone.name || t('unknown_phone') })),
     h('button', { class: 'link-btn', onclick: () => openRelinkDialog() }, t('relink')),
+    h(
+      'button',
+      {
+        class: 'icon-btn other-phone-close',
+        title: t('dismiss'),
+        'aria-label': t('dismiss'),
+        onclick: () => {
+          const all = dismissedOtherPhones();
+          all[id] = Date.now();
+          // Alte Einträge nicht ewig mitschleppen.
+          for (const [k, at] of Object.entries(all)) if (Date.now() - at > OTHER_PHONE_QUIET_MS) delete all[k];
+          try {
+            localStorage.setItem(OTHER_PHONE_DISMISSED, JSON.stringify(all));
+          } catch {
+            /* Speicher gesperrt: dann nur bis zum nächsten Neuzeichnen weg. */
+          }
+          note.remove();
+        },
+      },
+      icon('close'),
+    ),
   );
+  return note;
 }
 
 /** QR-Code für ein anderes Handy; das bisherige bleibt gekoppelt, bis das neue gescannt hat. */
