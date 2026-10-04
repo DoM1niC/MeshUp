@@ -59,3 +59,35 @@ test('Seitenverhältnis wie bei Fotos: 0,6 … 1,9, ohne Maße quadratisch', () 
   assert.equal(F.ratio({ w: 0, h: 0 }), 1);
   assert.equal(F.ratio(undefined), 1);
 });
+
+test('Sendedialog: startet jedes Mal mit der Vorauswahl aus den Einstellungen des Handys', () => {
+  for (const q of ['low', 'medium', 'high', 'original']) assert.equal(F.defaultQuality({ name: 'Anna', mediaQuality: q }), q, q);
+  // Ältere Handys schicken keine Vorauswahl, kaputte Werte zählen nicht: „Mittel“ wie in der App.
+  assert.equal(F.defaultQuality({ name: 'Anna' }), 'medium');
+  assert.equal(F.defaultQuality({ mediaQuality: 'ORIGINAL' }), 'medium');
+  assert.equal(F.defaultQuality({ mediaQuality: 3 }), 'medium');
+  assert.equal(F.defaultQuality(null), 'medium');
+  assert.equal(F.defaultQuality(undefined), 'medium');
+  // Die Wahl im Dialog bleibt dort: Die Vorauswahl hängt nur am Profil, nicht an einer vorigen Wahl.
+  const profile = { mediaQuality: 'high' };
+  assert.equal(F.defaultQuality(profile), 'high');
+  assert.equal(F.defaultQuality(profile), 'high');
+  assert.deepEqual([...F.QUALITIES], ['low', 'medium', 'high', 'original']);
+  assert.ok(Object.isFrozen(F.QUALITIES));
+});
+
+test('Bild kopieren (Foto als Datei): die Datei, sobald sie im Vollbild geladen ist, sonst das Vorschaubild', () => {
+  const file = { mime: 'image/png', complete: true };
+  assert.equal(F.copySource(file, true), 'file');
+  assert.equal(F.copySource(file, false), 'thumb', 'noch nicht geladen: Vorschaubild statt warten');
+  assert.equal(F.copySource({ mime: 'image/png', complete: false }, true), 'thumb', 'nicht ganz auf dem Handy');
+  assert.equal(F.copySource({ mime: 'image/heic', complete: true }, true), 'thumb', 'Format, das der Browser nicht kann');
+  assert.equal(F.copySource(null, true), 'thumb');
+});
+
+test('Bild kopieren: nur PNG und JPEG gehen unverändert in die Zwischenablage, der Rest als PNG', () => {
+  assert.equal(F.needsPng('image/png'), false);
+  assert.equal(F.needsPng('image/jpeg'), false);
+  assert.equal(F.needsPng('IMAGE/JPEG; q=1'), false);
+  for (const mime of ['image/webp', 'image/gif', 'image/bmp', 'image/avif', '', null]) assert.equal(F.needsPng(mime), true, String(mime));
+});

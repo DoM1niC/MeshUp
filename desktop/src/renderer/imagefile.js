@@ -4,7 +4,8 @@
  * Fotos als Datei – wie FileContent in MessageBubble.kt: Eine Datei-Nachricht mit Bild-MIME (Qualität „Original“, „Als
  * Dokument“ gesendet, Original von einem anderen Handy) zeigt die Blase als Bild mit dem Vorschaubild vom Handy statt
  * als Dateizeile. Das Vollbild zeigt die Datei selbst, wenn sie auf dem Handy liegt und das Format anzeigbar ist, sonst
- * das Vorschaubild. Dazu die Entscheidung beim Anhängen: Foto, Video oder Datei (Sendedialog, media.js).
+ * das Vorschaubild. Dazu die Entscheidung beim Anhängen: Foto, Video oder Datei (Sendedialog, media.js), mit welcher
+ * Qualität der Sendedialog öffnet und was „Bild kopieren“ im Vollbild nimmt.
  *
  * Läuft in der Oberfläche (window.MeshImageFile) und unter Node (test/imagefile.test.js).
  */
@@ -53,6 +54,32 @@
     return !!file && file.complete === true && VIEWABLE.test(mimeOf(file.mime));
   }
 
+  /** Stufen im Sendedialog wie in der App (Reihenfolge von MediaQuality, Namen wie in „sendMedia“). */
+  const QUALITIES = Object.freeze(['low', 'medium', 'high', 'original']);
+
+  /**
+   * Qualität, mit der ein neuer Sendedialog öffnet: wie in der App jedes Mal die Vorauswahl aus den Einstellungen des
+   * Handys (mediaQuality im Profil, DesktopProtocol.qualityName) – eine Wahl im Dialog gilt nur für diesen. Ältere Handys
+   * schicken sie nicht: dann „Mittel“, die Vorgabe der App.
+   */
+  function defaultQuality(profile) {
+    const q = profile?.mediaQuality;
+    return QUALITIES.includes(q) ? q : 'medium';
+  }
+
+  /**
+   * „Bild kopieren“ bei einem Foto als Datei: die Datei selbst, sobald sie im Vollbild geladen ist (fullLoaded) und der
+   * Browser sie anzeigen kann – sonst das Vorschaubild vom Handy (lädt nichts nach, die Datei kann groß sein).
+   */
+  function copySource(file, fullLoaded) {
+    return fullLoaded && fullImage(file) ? 'file' : 'thumb';
+  }
+
+  /** Muss das Bild vor dem Kopieren in ein PNG umgerechnet werden? Die Zwischenablage am Computer nimmt nur PNG und JPEG. */
+  function needsPng(mime) {
+    return !/^image\/(png|jpeg)$/.test(mimeOf(mime));
+  }
+
   /** Seitenverhältnis der Blase wie bei Fotos (0,6 … 1,9); ohne Maße quadratisch. */
   function ratio(file) {
     const w = Number(file?.w) || 0;
@@ -60,5 +87,5 @@
     return w > 0 && h > 0 ? Math.min(1.9, Math.max(0.6, w / h)) : 1;
   }
 
-  return { KIND_FILE, isImageMime, attachmentKind, showsAsImage, fullImage, ratio };
+  return { KIND_FILE, QUALITIES, isImageMime, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
 });

@@ -323,6 +323,27 @@ class DesktopLinkStringsTest {
         assertEquals(DesktopProtocol.API_LEVEL, DesktopProtocol.FORWARD_TARGETS_API)
     }
 
+    @Test
+    fun mediaQualityNamesFollowTheAppsLevels() {
+        // Einstellung mediaQuality = Ordinal von MediaQuality; der Computer kennt die Stufen beim Namen.
+        assertEquals(
+            eu.threedns.meshup.files.MediaQuality.entries.map { it.name.lowercase() },
+            DesktopProtocol.QUALITY_NAMES,
+        )
+        assertEquals("low", DesktopProtocol.qualityName(0))
+        assertEquals("medium", DesktopProtocol.qualityName(1))
+        assertEquals("high", DesktopProtocol.qualityName(2))
+        assertEquals("original", DesktopProtocol.qualityName(3))
+        // Kaputte Einstellung: die Vorgabe der App („Mittel“), nie „Original“.
+        assertEquals("medium", DesktopProtocol.qualityName(-1))
+        assertEquals("medium", DesktopProtocol.qualityName(7))
+        // Rückweg für „sendMedia“: hin und zurück dieselbe Stufe, Unbekanntes = Mittel.
+        for (i in 0..3) assertEquals(i, DesktopProtocol.qualityOrdinal(DesktopProtocol.qualityName(i)))
+        assertEquals(1, DesktopProtocol.qualityOrdinal(null))
+        assertEquals(1, DesktopProtocol.qualityOrdinal("ORIGINAL"))
+        assertEquals(1, DesktopProtocol.qualityOrdinal("best"))
+    }
+
     private fun placeholders(text: String) = Regex("""%(\d+\$)?[a-z]""").findAll(text).map { it.value }.sorted().toList()
 
     private fun load(folder: String): Map<String, String> {

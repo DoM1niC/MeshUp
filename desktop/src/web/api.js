@@ -746,6 +746,8 @@ class WebClient {
         return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(alsoNet ? { alsoNet: true } : {}) }, 60000);
       }),
       mediaFile: call(async (ref, name) => ({ url: (await media(ref, name, false)).url })),
+      // Bytes einer Datei vom Handy (etwa „Bild kopieren“ bei einem Foto als Datei) – aus dem Speicher bzw. geladen.
+      mediaBytes: call(async (ref, name) => new Uint8Array(await (await media(ref, name, false)).blob.arrayBuffer())),
       // Videos und Musik: Im Browser erst ganz geladen (Fortschritt über onTransfer), dann aus dem Speicher.
       mediaStream: call(async (ref, name) => {
         const cached = c.cache.get(ref, name);

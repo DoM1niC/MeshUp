@@ -475,7 +475,10 @@ internal class DesktopApi(
     }
 
     suspend fun pushProfile(session: Session) {
-        settings.profile.drop(1).distinctUntilChanged().collect {
+        // Auch die Vorauswahl der Medienqualität (mediaQuality im Profil) – sonst öffnete der Sendedialog am Computer bis
+        // zum nächsten Verbinden mit der alten.
+        val quality = settings.settings.map { it.mediaQuality }.distinctUntilChanged()
+        combine(settings.profile, quality) { p, q -> p to q }.drop(1).distinctUntilChanged().collect {
             session.send(JsonObject(profileJson(session) + event("profile")))
         }
     }
@@ -532,6 +535,8 @@ internal class DesktopApi(
             "key" to accountKey,
             "shortId" to myShortId,
             "avatarId" to p.avatarPath?.let(session::register),
+            // Vorauswahl der Qualität beim Senden wie in der App (ohne neue Stufe, ältere Computer überlesen es).
+            "mediaQuality" to DesktopProtocol.qualityName(settings.settings.value.mediaQuality),
         )
     }
 
@@ -1176,12 +1181,7 @@ internal class DesktopApi(
             )
         }
         if (items.isEmpty()) fail(R.string.desktop_error_upload)
-        val quality = when (request.str("quality")) {
-            "low" -> MediaQuality.LOW
-            "high" -> MediaQuality.HIGH
-            "original" -> MediaQuality.ORIGINAL
-            else -> MediaQuality.MEDIUM
-        }
+        val quality = MediaQuality.entries[DesktopProtocol.qualityOrdinal(request.str("quality"))]
         val job = UUID.randomUUID().toString()
         scope.launch {
             var error: String? = null

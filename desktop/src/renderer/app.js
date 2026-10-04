@@ -171,7 +171,6 @@ const S = {
   mutedStoriesOpen: false,
   contacts: null,
   contactQuery: '',
-  quality: 'medium',
   recording: null,
   lastTyping: 0,
   // Chat-Extras (extras.js): angepinnte und geplante Nachrichten des offenen Chats.

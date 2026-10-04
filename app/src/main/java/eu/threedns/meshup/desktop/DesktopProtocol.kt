@@ -65,6 +65,8 @@ import kotlinx.serialization.json.JsonObject
  *     Ein Ziel ohne Chat bekommt ihn erst jetzt – MeshUp-Kontakte hier, Kontakte im Netz über die Bridge (create_dm,
  *     höchstens 15 s); die Antwort nennt dazu `chats` und `failed` ([forwardResult]). Ältere Computer schicken weiter
  *     `chats`, ältere Handys kennen „forwardTargets“ nicht – der Computer zeigt dann wie bisher nur Chats.
+ *     Ohne neue Stufe (nur ein zusätzliches Feld): Das Profil trägt `mediaQuality` („low“ … „original“, [qualityName]) –
+ *     die Vorauswahl der Medienqualität aus den Einstellungen; der Sendedialog am Computer öffnet jedes Mal damit.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
@@ -203,6 +205,20 @@ internal object DesktopProtocol {
         "chats" to chats,
         "failed" to JsonArray(failed.map { obj("title" to it.title, "reason" to it.reason) }),
     )
+
+    /**
+     * Stufen der Medienqualität, wie der Computer sie nennt (Reihenfolge = Ordinal von MediaQuality): in „sendMedia“
+     * (`quality`) und – ohne neue Stufe, nur ein zusätzliches Feld – im Profil als `mediaQuality`, der Vorauswahl aus den
+     * Einstellungen der App. Damit öffnet der Sendedialog am Computer wie in der App jedes Mal mit dieser Stufe; ältere
+     * Computer überlesen das Feld, ältere Handys schicken es nicht (dann „medium“, wie in der App vorgegeben).
+     */
+    val QUALITY_NAMES = listOf("low", "medium", "high", "original")
+
+    /** Name der Stufe [ordinal] (Einstellung `mediaQuality`); unbekannt = „medium“, die Vorgabe der App. */
+    fun qualityName(ordinal: Int): String = QUALITY_NAMES.getOrElse(ordinal) { QUALITY_NAMES[1] }
+
+    /** Ordinal der Stufe [name] aus „sendMedia“; fehlt oder unbekannt = 1 („medium“). */
+    fun qualityOrdinal(name: String?): Int = QUALITY_NAMES.indexOf(name).takeIf { it >= 0 } ?: 1
 
     /** Fehlerantwort; [code] lesen Computer ab Stufe 4, ältere zeigen nur [message]. */
     fun error(id: Int, message: String, code: String?): JsonObject =

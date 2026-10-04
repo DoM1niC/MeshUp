@@ -425,6 +425,8 @@ function transferEvent(data) {
   win?.webContents.send('transfer', data);
 }
 
+/** Höchstens so große Dateien gibt „media-bytes“ an die Oberfläche (Bild kopieren). */
+const MEDIA_BYTES_LIMIT = 64 * 1024 * 1024;
 const MEDIA_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'mp4', 'm4v', 'mov', 'webm', 'mkv', '3gp'];
 
 async function describeAll(paths) {
@@ -520,6 +522,14 @@ function wireFiles() {
   handle('media-file', async (_e, ref, name) => {
     const token = local.add(await cached(ref, name));
     return { url: local.url(token) };
+  });
+  // Bytes einer Datei vom Handy (aus dem Zwischenspeicher, sonst erst geladen) – etwa „Bild kopieren“ bei einem Foto als
+  // Datei; die Oberfläche darf media-Adressen nicht selbst lesen (CSP). Sehr große Dateien nicht durch die IPC (die
+  // Oberfläche nimmt dann das Vorschaubild).
+  handle('media-bytes', async (_e, ref, name) => {
+    const file = await cached(ref, name);
+    if ((await fsp.stat(file)).size > MEDIA_BYTES_LIMIT) throw new Error(texts.TOO_LARGE);
+    return new Uint8Array(await fsp.readFile(file));
   });
   // Video in der Blase: sofort eine Adresse, die abspielt, während die Datei noch vom Handy kommt.
   // Liegt sie schon hier, geht es auch ohne Handy.
