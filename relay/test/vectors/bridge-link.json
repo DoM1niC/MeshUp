@@ -1,0 +1,580 @@
+[
+  {
+    "name": "hello-gateway",
+    "type": "hello",
+    "comment": "erstes hello des Gateways (noch keine Instanz bekannt)",
+    "hex": "a26162a6656d696e6f72006570726f746f0165746f6b656e6673336372337466636c69656e74746d65736875702d676174657761792f302e312e3068666561747572657382686d656469612e7631686c6f67696e2e7631686d61784672616d651a0040000061746568656c6c6f",
+    "decoded": {
+      "b": {
+        "client": "meshup-gateway/0.1.0",
+        "features": [
+          "media.v1",
+          "login.v1"
+        ],
+        "maxFrame": 4194304,
+        "minor": 0,
+        "proto": 1,
+        "token": "s3cr3t"
+      },
+      "t": "hello"
+    }
+  },
+  {
+    "name": "hello-bridge",
+    "type": "hello",
+    "comment": "Antwort der Bridge mit NetHello",
+    "hex": "a26162a6656d696e6f72006570726f746f0166627269646765a8656f776e6572782140615f30303030303030303a6272696467652e6d65736875702e696e76616c69646776657273696f6e6676302e312e3068696e7374616e636578203066316532643363346235613639373838373936613562346333643265316630686e6574776f726b7381a36269646877686174736170706a6c6f67696e466c6f777382a2626964627172646e616d65625152a26269646570686f6e65646e616d656c50616972696e6720636f64656b646973706c61794e616d6568576861747341707068757073747265616da1781a676f2e6d61752e66692f6d6175747269782d7768617473617070782776302e323630392e312d302e32303236303933303136333431342d613033323565373664663333696c61746573745365711839696f6c64657374536571182969736f7572636555726c782968747470733a2f2f6769742e33646e732e65752f646f6d316e69632f6d65736875702d62726964676568666561747572657385686d656469612e76316b6261636b66696c6c2e7631686c6f67696e2e763166636d642e76316b73746f72792e7374796c65686d61784672616d651a004000006c726573796e634e6565646564f561746568656c6c6f",
+    "decoded": {
+      "b": {
+        "bridge": {
+          "instance": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+          "latestSeq": 57,
+          "networks": [
+            {
+              "displayName": "WhatsApp",
+              "id": "whatsapp",
+              "loginFlows": [
+                {
+                  "id": "qr",
+                  "name": "QR"
+                },
+                {
+                  "id": "phone",
+                  "name": "Pairing code"
+                }
+              ]
+            }
+          ],
+          "oldestSeq": 41,
+          "owner": "@a_00000000:bridge.meshup.invalid",
+          "sourceUrl": "https://git.3dns.eu/dom1nic/meshup-bridge",
+          "upstream": {
+            "go.mau.fi/mautrix-whatsapp": "v0.2609.1-0.20260930163414-a0325e76df33"
+          },
+          "version": "v0.1.0"
+        },
+        "features": [
+          "media.v1",
+          "backfill.v1",
+          "login.v1",
+          "cmd.v1",
+          "story.style"
+        ],
+        "maxFrame": 4194304,
+        "minor": 0,
+        "proto": 1,
+        "resyncNeeded": true
+      },
+      "t": "hello"
+    }
+  },
+  {
+    "name": "ack",
+    "type": "ack",
+    "hex": "a26162a1647570546f182a61746361636b",
+    "decoded": {
+      "b": {
+        "upTo": 42
+      },
+      "t": "ack"
+    }
+  },
+  {
+    "name": "ping",
+    "type": "ping",
+    "comment": "ohne Inhalt",
+    "hex": "a161746470696e67",
+    "decoded": {
+      "t": "ping"
+    }
+  },
+  {
+    "name": "goodbye-replaced",
+    "type": "goodbye",
+    "hex": "a26162a166726561736f6e687265706c61636564617467676f6f64627965",
+    "decoded": {
+      "b": {
+        "reason": "replaced"
+      },
+      "t": "goodbye"
+    }
+  },
+  {
+    "name": "net-event-text",
+    "type": "net.event",
+    "comment": "eingehende Textnachricht als Antwort",
+    "hex": "a36162a76261741b000001a1054ab30065696e6e6572a46474657874664b6c617070746474797065636d7367677265706c79546f781b246f7269673a6272696467652e6d65736875702e696e76616c69646b65787069726573496e4d731a05265c00656c6f67696e6d3439333530313736373234313466636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e74496478422463553537306d6a654b4867694c794f716e34617a54422d4c306b6c6c6245704c78494b5145397832347a6b3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e74637365711839",
+    "decoded": {
+      "b": {
+        "at": 1791090144000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$cU570mjeKHgiLyOqn4azTB-L0kllbEpLxIKQE9x24zk:bridge.meshup.invalid",
+        "inner": {
+          "expiresInMs": 86400000,
+          "replyTo": "$orig:bridge.meshup.invalid",
+          "text": "Klappt",
+          "type": "msg"
+        },
+        "login": "4935017672414",
+        "network": "whatsapp",
+        "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "seq": 57,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-event-voice",
+    "type": "net.event",
+    "comment": "Sprachnachricht über Direct Media",
+    "hex": "a36162a66261741b000001a1054b8dc065696e6e6572a26474797065636d7367656d65646961a76375726978216d78633a2f2f6272696467652e6d65736875702e696e76616c69642f6441624364646b696e6465617564696f646d696d6576617564696f2f6f67673b20636f646563733d6f7075736473697a6519454265766f696365f56877617665666f726d44000c50ff6a6475726174696f6e4d73190bbe66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e74496478422463553537306d6a654b4867694c794f716e34617a54422d4c306b6c6c6245704c78494b5145397832347a6b3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e7463736571183a",
+    "decoded": {
+      "b": {
+        "at": 1791090200000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$cU570mjeKHgiLyOqn4azTB-L0kllbEpLxIKQE9x24zk:bridge.meshup.invalid",
+        "inner": {
+          "media": {
+            "durationMs": 3006,
+            "kind": "audio",
+            "mime": "audio/ogg; codecs=opus",
+            "size": 17730,
+            "uri": "mxc://bridge.meshup.invalid/dAbCd",
+            "voice": true,
+            "waveform": "AAxQ/w=="
+          },
+          "type": "msg"
+        },
+        "network": "whatsapp",
+        "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "seq": 58,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-event-echo",
+    "type": "net.event",
+    "comment": "Echo einer eigenen Sendung (txn = MeshUp-Nachrichten-ID)",
+    "hex": "a36162a86261741b000001a1054d14606374786e7336663163306432612d6d65736875702d6d736765696e6e6572a264746578746750312d546573746474797065636d736766636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646666726f6d4d65f56673656e646572782140615f30303030303030303a6272696467652e6d65736875702e696e76616c6964676576656e744964781924696e3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e7463736571183b",
+    "decoded": {
+      "b": {
+        "at": 1791090300000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$in:bridge.meshup.invalid",
+        "fromMe": true,
+        "inner": {
+          "text": "P1-Test",
+          "type": "msg"
+        },
+        "network": "whatsapp",
+        "sender": "@a_00000000:bridge.meshup.invalid",
+        "txn": "6f1c0d2a-meshup-msg"
+      },
+      "seq": 59,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-event-react",
+    "type": "net.event",
+    "hex": "a36162a66261741b000001a1054d184865696e6e6572a46261741b000001a1054d1848647479706565726561637465656d6f6a6964f09f918d696d657373616765496478422463553537306d6a654b4867694c794f716e34617a54422d4c306b6c6c6245704c78494b5145397832347a6b3a6272696467652e6d65736875702e696e76616c696466636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e744964781824723a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e7463736571183c",
+    "decoded": {
+      "b": {
+        "at": 1791090301000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$r:bridge.meshup.invalid",
+        "inner": {
+          "at": 1791090301000,
+          "emoji": "👍",
+          "messageId": "$cU570mjeKHgiLyOqn4azTB-L0kllbEpLxIKQE9x24zk:bridge.meshup.invalid",
+          "type": "react"
+        },
+        "network": "whatsapp",
+        "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "seq": 60,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-event-edit",
+    "type": "net.event",
+    "hex": "a36162a66261741b000001a1054d1c3065696e6e6572a462696478422463553537306d6a654b4867694c794f716e34617a54422d4c306b6c6c6245704c78494b5145397832347a6b3a6272696467652e6d65736875702e696e76616c69646474657874674b6c6170707421647479706564656469746865646974656441741b000001a1054d1c3066636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e74496478192465643a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e7463736571183d",
+    "decoded": {
+      "b": {
+        "at": 1791090302000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$ed:bridge.meshup.invalid",
+        "inner": {
+          "editedAt": 1791090302000,
+          "id": "$cU570mjeKHgiLyOqn4azTB-L0kllbEpLxIKQE9x24zk:bridge.meshup.invalid",
+          "text": "Klappt!",
+          "type": "edit"
+        },
+        "network": "whatsapp",
+        "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "seq": 61,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-event-poll",
+    "type": "net.event",
+    "hex": "a36162a66261741b000001a1054d201865696e6e6572a364706f6c6ca2676f7074696f6e7382a262696461316474657874624a61a262696461326474657874644e65696e6d6d617853656c656374696f6e730164746578746a4b6c617070742065733f6474797065636d736766636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e744964781824703a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706174696e65742e6576656e7463736571183e",
+    "decoded": {
+      "b": {
+        "at": 1791090303000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$p:bridge.meshup.invalid",
+        "inner": {
+          "poll": {
+            "maxSelections": 1,
+            "options": [
+              {
+                "id": "1",
+                "text": "Ja"
+              },
+              {
+                "id": "2",
+                "text": "Nein"
+              }
+            ]
+          },
+          "text": "Klappt es?",
+          "type": "msg"
+        },
+        "network": "whatsapp",
+        "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "seq": 62,
+      "t": "net.event"
+    }
+  },
+  {
+    "name": "net-chat-dm",
+    "type": "net.chat",
+    "comment": "vollständiger Stand eines Direktchats",
+    "hex": "a36162aa6463617073a4646564697402687265616374696f6e026c656469744d61784167654d731a000dbba06d7265616374696f6e436f756e7401646b696e6462646d646e616d6567446f6d696e6963656c6f67696e6d3439333530313736373234313466636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c696466646d5769746878334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676d656d6265727382a2626964782140615f30303030303030303a6272696467652e6d65736875702e696e76616c69646a6d656d62657273686970646a6f696ea362696478334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964646e616d6567446f6d696e69636a6d656d62657273686970646a6f696e676e6574776f726b6877686174736170706872656d6f7465496473323237313030393038383833393735406c696469757365724c6f63616ca16a6d75746564556e74696c206174686e65742e6368617463736571183f",
+    "decoded": {
+      "b": {
+        "caps": {
+          "edit": 2,
+          "editMaxAgeMs": 900000,
+          "reaction": 2,
+          "reactionCount": 1
+        },
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "dmWith": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+        "kind": "dm",
+        "login": "4935017672414",
+        "members": [
+          {
+            "id": "@a_00000000:bridge.meshup.invalid",
+            "membership": "join"
+          },
+          {
+            "id": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+            "membership": "join",
+            "name": "Dominic"
+          }
+        ],
+        "name": "Dominic",
+        "network": "whatsapp",
+        "remoteId": "227100908883975@lid",
+        "userLocal": {
+          "mutedUntil": -1
+        }
+      },
+      "seq": 63,
+      "t": "net.chat"
+    }
+  },
+  {
+    "name": "net-chat-gone",
+    "type": "net.chat.gone",
+    "hex": "a36162a266636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c696466726561736f6e6764656c6574656461746d6e65742e636861742e676f6e65637365711840",
+    "decoded": {
+      "b": {
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "reason": "deleted"
+      },
+      "seq": 64,
+      "t": "net.chat.gone"
+    }
+  },
+  {
+    "name": "net-ghost",
+    "type": "net.ghost",
+    "hex": "a36162a4646e616d6567446f6d696e69636767686f7374496478334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6877686174736170706b6964656e74696669657273817074656c3a2b34393335303134343034346174696e65742e67686f7374637365711841",
+    "decoded": {
+      "b": {
+        "ghostId": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+        "identifiers": [
+          "tel:+49350144044"
+        ],
+        "name": "Dominic",
+        "network": "whatsapp"
+      },
+      "seq": 65,
+      "t": "net.ghost"
+    }
+  },
+  {
+    "name": "net-state",
+    "type": "net.state",
+    "hex": "a36162a66261741b000001a105488080656c6f67696e6d343933353031373637323431346570686f6e656e2b3439333530313736373234313465737461746569434f4e4e4543544544676e6574776f726b6877686174736170706a72656d6f74654e616d656e2b343933353031373637323431346174696e65742e7374617465637365711842",
+    "decoded": {
+      "b": {
+        "at": 1791090000000,
+        "login": "4935017672414",
+        "network": "whatsapp",
+        "phone": "+4935017672414",
+        "remoteName": "+4935017672414",
+        "state": "CONNECTED"
+      },
+      "seq": 66,
+      "t": "net.state"
+    }
+  },
+  {
+    "name": "net-receipt",
+    "type": "net.receipt",
+    "hex": "a36162a46261741b000001a1054ab300647570546f78422463553537306d6a654b4867694c794f716e34617a54422d4c306b6c6c6245704c78494b5145397832347a6b3a6272696467652e6d65736875702e696e76616c696466636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646672656164657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c696461746b6e65742e72656365697074637365711843",
+    "decoded": {
+      "b": {
+        "at": 1791090144000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "reader": "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+        "upTo": "$cU570mjeKHgiLyOqn4azTB-L0kllbEpLxIKQE9x24zk:bridge.meshup.invalid"
+      },
+      "seq": 67,
+      "t": "net.receipt"
+    }
+  },
+  {
+    "name": "net-ack-ok",
+    "type": "net.ack",
+    "hex": "a36162a5626f6bf56374786e7336663163306432612d6d65736875702d6d736766636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964676576656e744964781924696e3a6272696467652e6d65736875702e696e76616c69646b64656c697665726564546f8178334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c69646174676e65742e61636b637365711844",
+    "decoded": {
+      "b": {
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "deliveredTo": [
+          "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+        ],
+        "eventId": "$in:bridge.meshup.invalid",
+        "ok": true,
+        "txn": "6f1c0d2a-meshup-msg"
+      },
+      "seq": 68,
+      "t": "net.ack"
+    }
+  },
+  {
+    "name": "net-ack-error",
+    "type": "net.ack",
+    "hex": "a36162a4626f6bf46374786e6178656572726f72a264636f646567746f6f5f6f6c64676d65737361676573656469742077696e646f77206578706972656466636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646174676e65742e61636b637365711845",
+    "decoded": {
+      "b": {
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "error": {
+          "code": "too_old",
+          "message": "edit window expired"
+        },
+        "ok": false,
+        "txn": "x"
+      },
+      "seq": 69,
+      "t": "net.ack"
+    }
+  },
+  {
+    "name": "net-backfill",
+    "type": "net.backfill",
+    "hex": "a36162a366636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964666576656e747381a66261740165696e6e6572a2647465787463616c746474797065636d736766636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646673656e64657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c6964676576656e74496478422463553537306d6a654b4867694c794f716e34617a54422d4c306b6c6c6245704c78494b5145397832347a6b3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b68776861747361707067666f7277617264f561746c6e65742e6261636b66696c6c637365711846",
+    "decoded": {
+      "b": {
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "events": [
+          {
+            "at": 1,
+            "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+            "eventId": "$cU570mjeKHgiLyOqn4azTB-L0kllbEpLxIKQE9x24zk:bridge.meshup.invalid",
+            "inner": {
+              "text": "alt",
+              "type": "msg"
+            },
+            "network": "whatsapp",
+            "sender": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+          }
+        ],
+        "forward": true
+      },
+      "seq": 70,
+      "t": "net.backfill"
+    }
+  },
+  {
+    "name": "net-typing",
+    "type": "net.typing",
+    "comment": "flüchtig, ohne seq",
+    "hex": "a26162a4647573657278334077686174736170705f6c69642d3232373130303930383838333937353a6272696467652e6d65736875702e696e76616c696466636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c696466747970696e67f56974696d656f75744d73193a9861746a6e65742e747970696e67",
+    "decoded": {
+      "b": {
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "timeoutMs": 15000,
+        "typing": true,
+        "user": "@whatsapp_lid-227100908883975:bridge.meshup.invalid"
+      },
+      "t": "net.typing"
+    }
+  },
+  {
+    "name": "net-login-code",
+    "type": "net.login",
+    "comment": "flüchtig: Kopplungscode anzeigen",
+    "hex": "a26162a764666c6f776570686f6e656473746570781a66692e6d61752e77686174736170702e6c6f67696e2e636f6465647479706570646973706c61795f616e645f7761697467646973706c6179a3646461746169414243442d45464748647479706564636f6465696578706972657341741b000001a1054af180676e6574776f726b6877686174736170706770726f636573736270316c696e737472756374696f6e73783b496e707574207468652070616972696e6720636f646520696e20746865205768617473417070206d6f62696c652061707020746f206c6f6720696e6174696e65742e6c6f67696e",
+    "decoded": {
+      "b": {
+        "display": {
+          "data": "ABCD-EFGH",
+          "expiresAt": 1791090160000,
+          "type": "code"
+        },
+        "flow": "phone",
+        "instructions": "Input the pairing code in the WhatsApp mobile app to log in",
+        "network": "whatsapp",
+        "process": "p1",
+        "step": "fi.mau.whatsapp.login.code",
+        "type": "display_and_wait"
+      },
+      "t": "net.login"
+    }
+  },
+  {
+    "name": "net-login-start",
+    "type": "net.login.start",
+    "comment": "Anfrage",
+    "hex": "a36162a264666c6f776570686f6e65676e6574776f726b68776861747361707061746f6e65742e6c6f67696e2e737461727462696401",
+    "decoded": {
+      "b": {
+        "flow": "phone",
+        "network": "whatsapp"
+      },
+      "id": 1,
+      "t": "net.login.start"
+    }
+  },
+  {
+    "name": "net-login-submit",
+    "type": "net.login.submit",
+    "comment": "Anfrage",
+    "hex": "a36162a265696e707574a16c70686f6e655f6e756d6265726e2b343933353031373637323431346770726f636573736270316174706e65742e6c6f67696e2e7375626d697462696402",
+    "decoded": {
+      "b": {
+        "input": {
+          "phone_number": "+4935017672414"
+        },
+        "process": "p1"
+      },
+      "id": 2,
+      "t": "net.login.submit"
+    }
+  },
+  {
+    "name": "net-send-reply",
+    "type": "net.send",
+    "comment": "Anfrage: Antwort aus MeshUp",
+    "hex": "a36162a36374786e7336663163306432612d6d65736875702d6d736765696e6e6572a364746578746750312d546573746474797065636d7367677265706c79546f78422463553537306d6a654b4867694c794f716e34617a54422d4c306b6c6c6245704c78494b5145397832347a6b3a6272696467652e6d65736875702e696e76616c696466636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c69646174686e65742e73656e6462696403",
+    "decoded": {
+      "b": {
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "inner": {
+          "replyTo": "$cU570mjeKHgiLyOqn4azTB-L0kllbEpLxIKQE9x24zk:bridge.meshup.invalid",
+          "text": "P1-Test",
+          "type": "msg"
+        },
+        "txn": "6f1c0d2a-meshup-msg"
+      },
+      "id": 3,
+      "t": "net.send"
+    }
+  },
+  {
+    "name": "net-read",
+    "type": "net.read",
+    "comment": "Anfrage",
+    "hex": "a36162a36261741b000001a1054e9b0066636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c6964676576656e74496478422463553537306d6a654b4867694c794f716e34617a54422d4c306b6c6c6245704c78494b5145397832347a6b3a6272696467652e6d65736875702e696e76616c69646174686e65742e7265616462696404",
+    "decoded": {
+      "b": {
+        "at": 1791090400000,
+        "chatId": "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+        "eventId": "$cU570mjeKHgiLyOqn4azTB-L0kllbEpLxIKQE9x24zk:bridge.meshup.invalid"
+      },
+      "id": 4,
+      "t": "net.read"
+    }
+  },
+  {
+    "name": "net-cmd-contacts",
+    "type": "net.cmd",
+    "comment": "Anfrage",
+    "hex": "a36162a163636d6468636f6e74616374736174676e65742e636d6462696405",
+    "decoded": {
+      "b": {
+        "cmd": "contacts"
+      },
+      "id": 5,
+      "t": "net.cmd"
+    }
+  },
+  {
+    "name": "result-ok",
+    "type": "result",
+    "hex": "a36162a2626f6bf56464617461a1676576656e744964781924696e3a6272696467652e6d65736875702e696e76616c6964617466726573756c7462726503",
+    "decoded": {
+      "b": {
+        "data": {
+          "eventId": "$in:bridge.meshup.invalid"
+        },
+        "ok": true
+      },
+      "re": 3,
+      "t": "result"
+    }
+  },
+  {
+    "name": "result-error",
+    "type": "result",
+    "hex": "a36162a2626f6bf4656572726f72a264636f64656c6e6f5f737563685f63686174676d6573736167656c756e6b6e6f776e2063686174617466726573756c7462726504",
+    "decoded": {
+      "b": {
+        "error": {
+          "code": "no_such_chat",
+          "message": "unknown chat"
+        },
+        "ok": false
+      },
+      "re": 4,
+      "t": "result"
+    }
+  },
+  {
+    "name": "media-chunk",
+    "type": "media.chunk",
+    "comment": "Antwort auf media.get (ein Block)",
+    "hex": "a36162a56464617461444f676753646c617374f5646d696d6569617564696f2f6f67676473697a6504666f66667365740061746b6d656469612e6368756e6b62726506",
+    "decoded": {
+      "b": {
+        "data": "T2dnUw==",
+        "last": true,
+        "mime": "audio/ogg",
+        "offset": 0,
+        "size": 4
+      },
+      "re": 6,
+      "t": "media.chunk"
+    }
+  }
+]

@@ -4,10 +4,13 @@
  * Noise_XX_25519_ChaChaPoly_SHA256 — derselbe Handshake wie in der Android-App
  * (crypto/Noise.kt), nur mit Node-Bordmitteln (OpenSSL, keine Abhängigkeiten).
  * Geprüft gegen die cacophony-Testvektoren.
+ *
+ * Dazu Noise_X_25519_ChaChaPoly_SHA256 für die Umschläge der App (mesh/envelope.js): eine
+ * Einweg-Nachricht an einen bekannten statischen Schlüssel, Absender authentifiziert
+ * (pattern: 'X', rs = Schlüssel des Empfängers). Geprüft gegen Vektoren aus Noise.kt.
  */
 const crypto = require('node:crypto');
 
-const PROTOCOL = Buffer.from('Noise_XX_25519_ChaChaPoly_SHA256');
 const DHLEN = 32;
 const HASHLEN = 32;
 const TAGLEN = 16;
@@ -103,8 +106,9 @@ class CipherState {
 }
 
 class SymmetricState {
-  constructor() {
-    this.h = PROTOCOL.length <= HASHLEN ? Buffer.concat([PROTOCOL, Buffer.alloc(HASHLEN - PROTOCOL.length)]) : sha256(PROTOCOL);
+  constructor(protocolName) {
+    const name = Buffer.from(protocolName, 'ascii');
+    this.h = name.length <= HASHLEN ? Buffer.concat([name, Buffer.alloc(HASHLEN - name.length)]) : sha256(name);
     this.ck = Buffer.from(this.h);
     this.cipher = new CipherState();
   }
@@ -137,27 +141,45 @@ class SymmetricState {
   }
 }
 
-/** Nachrichtenmuster XX: → e · ← e, ee, s, es · → s, se */
-const XX = [['e'], ['e', 'ee', 's', 'es'], ['s', 'se']];
+/**
+ * Nachrichtenmuster. XX: → e · ← e, ee, s, es · → s, se (Verbindungen).
+ * X: ← s (vorab bekannt) · → e, es, s, ss (Umschläge).
+ */
+const PATTERNS = {
+  XX: { responderPre: [], messages: [['e'], ['e', 'ee', 's', 'es'], ['s', 'se']] },
+  X: { responderPre: ['s'], messages: [['e', 'es', 's', 'ss']] },
+};
 
 class HandshakeState {
   /**
-   * @param {{initiator: boolean, prologue: Buffer, s: KeyPair, e?: KeyPair}} options
-   *   e nur für Tests mit festen Schlüsseln.
+   * @param {{initiator: boolean, prologue: Buffer, s: KeyPair, e?: KeyPair, pattern?: 'XX'|'X', rs?: Buffer}} options
+   *   e nur für Tests mit festen Schlüsseln (und für Umschläge, deren ID vom Ephemeral abhängt);
+   *   rs = statischer Schlüssel der Gegenseite, vorab bekannt (beim Initiator von X Pflicht).
    */
-  constructor({ initiator, prologue, s, e = null }) {
+  constructor({ initiator, prologue, s, e = null, pattern = 'XX', rs = null }) {
+    const p = PATTERNS[pattern];
+    if (!p) throw new Error(`Unbekanntes Muster ${pattern}`);
+    this.pattern = pattern;
+    this.messages = p.messages;
     this.initiator = initiator;
     this.s = s;
     this.e = e;
     this.re = null;
-    this.rs = null;
+    this.rs = rs ? Buffer.from(rs) : null;
     this.step = 0;
-    this.symmetric = new SymmetricState();
+    this.symmetric = new SymmetricState(`Noise_${pattern}_25519_ChaChaPoly_SHA256`);
     this.symmetric.mixHash(prologue);
+    // Vorab-Nachricht des Antwortenden (X: sein statischer Schlüssel).
+    for (const token of p.responderPre) {
+      if (token !== 's') throw new Error(`Ungültiges Vorab-Token ${token}`);
+      const key = initiator ? this.rs : this.s?.publicKey;
+      if (!key || key.length !== DHLEN) throw new Error('Schlüssel für Vorab-Nachricht fehlt');
+      this.symmetric.mixHash(key);
+    }
   }
 
   get finished() {
-    return this.step >= XX.length;
+    return this.step >= this.messages.length;
   }
 
   get handshakeHash() {
@@ -184,6 +206,9 @@ class HandshakeState {
       case 'se':
         sym.mixKey(this.initiator ? dh(this.s, this.re) : dh(this.e, this.rs));
         break;
+      case 'ss':
+        sym.mixKey(dh(this.s, this.rs));
+        break;
       default:
         throw new Error(`Unbekanntes Token ${token}`);
     }
@@ -192,7 +217,7 @@ class HandshakeState {
   writeMessage(payload = EMPTY) {
     if (this.finished || !this.myTurn()) throw new Error('Handshake: nicht an der Reihe');
     const parts = [];
-    for (const token of XX[this.step]) {
+    for (const token of this.messages[this.step]) {
       if (token === 'e') {
         if (!this.e) this.e = KeyPair.generate();
         parts.push(this.e.publicKey);
@@ -217,7 +242,7 @@ class HandshakeState {
       offset += n;
       return part;
     };
-    for (const token of XX[this.step]) {
+    for (const token of this.messages[this.step]) {
       if (token === 'e') {
         this.re = Buffer.from(take(DHLEN));
         this.symmetric.mixHash(this.re);
@@ -241,4 +266,4 @@ class HandshakeState {
   }
 }
 
-module.exports = { KeyPair, CipherState, HandshakeState, sha256, EMPTY };
+module.exports = { KeyPair, CipherState, HandshakeState, sha256, hmac, dh, EMPTY, DHLEN, TAGLEN };
