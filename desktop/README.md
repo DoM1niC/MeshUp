@@ -274,6 +274,7 @@ node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
 node tools/msginfo-e2e.js --dir "$PWD/build-test/msginfo" --shots build-test/shots  # Nachrichteninfo: Grund und Zustellweg, Uhr an der Blase (Ports 47575, 9433)
 node tools/panel-e2e.js --dir "$PWD/build-test/panel" --shots build-test/shots  # Lange Listen rechts und links scrollen (Gruppeninfo & Co.), auch bei 820 × 560 (Ports 47585, 9443)
+node tools/dayfloat-e2e.js --dir "$PWD/build-test/dayfloat" --shots build-test/shots  # Schwebendes Datum beim Scrollen: erscheint, weicht dem Trenner, blendet aus (Ports 47576, 9434)
 node tools/phone-sim.js '<Link>' --videos  # simuliertes Handy mit Videos im Chat „Mama“
 node tools/call-vectors.js                 # test/call_vectors.json aus den Kotlin-Quellen neu erzeugen
 ```

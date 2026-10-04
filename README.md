@@ -22,7 +22,8 @@ Prüfsummen.
   über Bluetooth“ – wem das Handy den Umschlag direkt übergeben hat, weiß es selbst; kam er
   weitergereicht an, meldet der Empfänger Weg und Stationen verschlüsselt zurück (ältere Versionen
   nicht – dann gilt die eigene Angabe, ohne beides steht nichts da)
-- Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten
+- Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten;
+  beim Scrollen schwebt oben das Datum der obersten Nachricht (wie bei Element X, auch am Computer)
 - Nachrichten aus 1–3 Emojis erscheinen groß ohne Blase; in Gruppen Profilbilder neben den
   Nachrichten; Links auch ohne „https://" („3dns.eu")
 - **Reaktionen** (👍 ❤️ 😂 😮 😢 🙏 und mehr) per langem Druck – die Leiste schwebt wie bei WhatsApp

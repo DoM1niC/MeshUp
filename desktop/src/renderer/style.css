@@ -790,12 +790,37 @@ button {
   display: flex;
   justify-content: center;
   margin: 10px 0 8px;
-  position: sticky;
-  top: 0;
+}
+
+/*
+ * Schwebendes Datum beim Scrollen (dayfloat.js): an der Stelle eines Trenners ganz oben in der Liste, blendet gut
+ * eine Sekunde nach dem Scrollen aus. Früher klebten die Trenner selbst oben (sticky) – übereinander gestapelt,
+ * ein breiterer schaute hinter einem schmaleren hervor, und sie verdeckten dauerhaft die oberste Nachricht.
+ */
+.day-float {
+  position: absolute;
+  top: 10px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
   z-index: 2;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.day-float.show {
+  opacity: 1;
+  transition-duration: 0.15s;
+}
+
+.day-float.fast {
+  transition-duration: 0.12s;
 }
 
 .day span,
+.day-float span,
 .system span {
   background: var(--chip);
   color: var(--chip-text);

@@ -787,10 +787,15 @@ function renderConversation() {
   // Angepinnte Nachrichten (extras.js).
   const pinBar = h('div', { class: 'pin-bar', id: 'pin-bar', hidden: true });
   const messages = h('div', { class: 'messages', id: 'messages', onscroll: onMessagesScroll, onclick: onMessagesClick, oncontextmenu: onMessagesContextMenu });
+  wireDayFloat(messages);
   const toBottom = h('button', { class: 'to-bottom', id: 'to-bottom', hidden: true, title: t('scroll_down'), onclick: () => scrollToBottom(true) }, icon('down'));
+  // Schwebendes Datum beim Scrollen: oben über der Liste, nimmt keine Klicks an; der Bildschirmleser liest
+  // stattdessen die Trenner im Verlauf.
+  // Mit Leerzeichen hat die Pille schon vor dem ersten Datum ihre Höhe (Streifen in updateDayFloat).
+  const dayFloat = h('div', { class: 'day-float', id: 'day-float', 'aria-hidden': 'true' }, h('span', {}, '\u00a0'));
   // „Nach unten“ hängt am unteren Rand der Liste – über Antwort- und Bearbeiten-Leiste, Sendekarte und
   // geplanten Nachrichten, wie hoch die auch werden, und verdeckt nie deren ✕.
-  const list = h('div', { class: 'messages-wrap' }, messages, toBottom);
+  const list = h('div', { class: 'messages-wrap' }, messages, dayFloat, toBottom);
   // Geplante Nachrichten (extras.js): Hinweis über dem Eingabefeld.
   const schedBar = h('div', { class: 'sched-bar', id: 'sched-bar', hidden: true });
   conv.replaceChildren(head, join, pinBar, list, h('div', { class: 'sending-card', id: 'sending-card', hidden: true }), schedBar, composer());
@@ -839,6 +844,95 @@ function onMessagesScroll(e) {
   const away = box.scrollHeight - box.scrollTop - box.clientHeight > 300;
   const btn = document.getElementById('to-bottom');
   if (btn) btn.hidden = !away;
+  dayFloatScrolled(box);
+}
+
+// ------------------------------------------------------------------ Schwebendes Datum (dayfloat.js)
+
+/**
+ * Wie bei Element X: Beim Scrollen steht oben mittig der Tag der obersten sichtbaren Nachricht, gut eine Sekunde
+ * nach dem Scrollen blendet er aus. Nur wenn der Nutzer scrollt (Mausrad, Tasten, Berührung, Bildlaufleiste) –
+ * nicht beim Öffnen des Chats oder wenn unten Neues ankommt und die Liste mitläuft.
+ */
+const DF = { intentUntil: 0, dragging: false, active: false, timer: 0, frame: 0 };
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
+
+function wireDayFloat(box) {
+  DF.active = false;
+  clearTimeout(DF.timer);
+  const intent = () => {
+    DF.intentUntil = Date.now() + MeshDayFloat.INTENT_MS;
+  };
+  box.addEventListener('wheel', intent, { passive: true });
+  box.addEventListener('touchstart', intent, { passive: true });
+  box.addEventListener('keydown', (e) => {
+    if (SCROLL_KEYS.has(e.key)) intent();
+  });
+  // Bildlaufleiste: rechts neben dem Inhalt der Liste.
+  box.addEventListener('pointerdown', (e) => {
+    if (e.target === box && e.offsetX >= box.clientWidth) {
+      DF.dragging = true;
+      intent();
+    }
+  });
+}
+
+window.addEventListener(
+  'pointerup',
+  () => {
+    if (!DF.dragging) return;
+    DF.dragging = false;
+    if (DF.active) hideDayFloatLater();
+  },
+  true,
+);
+
+function dayFloatScrolled(box) {
+  if (!DF.active && !DF.dragging && Date.now() > DF.intentUntil) return;
+  DF.active = true;
+  hideDayFloatLater();
+  if (!DF.frame) {
+    DF.frame = requestAnimationFrame(() => {
+      DF.frame = 0;
+      updateDayFloat(box);
+    });
+  }
+}
+
+function hideDayFloatLater() {
+  clearTimeout(DF.timer);
+  DF.timer = setTimeout(() => {
+    // Bildlaufleiste noch gehalten: stehen lassen, bis sie losgelassen wird.
+    if (DF.dragging) return;
+    DF.active = false;
+    document.getElementById('day-float')?.classList.remove('show', 'fast');
+  }, MeshDayFloat.LINGER_MS);
+}
+
+function updateDayFloat(box) {
+  const pill = document.getElementById('day-float');
+  if (!pill || !DF.active || !box.isConnected) return;
+  const top = box.getBoundingClientRect().top;
+  const viewport = box.clientHeight;
+  const items = [];
+  for (const el of box.children) {
+    const r = el.getBoundingClientRect();
+    if (r.top - top >= viewport) break;
+    if (r.bottom <= top) continue;
+    const time = el.dataset.time ? Number(el.dataset.time) : null;
+    items.push({ top: r.top - top, height: r.height, time, separator: el.classList.contains('day') });
+  }
+  // Streifen unter dem oberen Rand: die Pille samt etwas Luft.
+  const band = pill.firstChild.getBoundingClientRect().bottom - top + 4;
+  const time = MeshDayFloat.pick(items, viewport, band);
+  if (time != null) {
+    pill.firstChild.textContent = dayHeader(time);
+    // Mittig über dem Inhalt, nicht über Inhalt samt Bildlaufleiste.
+    pill.style.right = `${box.offsetWidth - box.clientWidth}px`;
+  }
+  pill.classList.toggle('show', time != null);
+  // Weicht sie einem Trenner, schnell – sonst liegen kurz zwei Daten übereinander.
+  pill.classList.toggle('fast', time == null);
 }
 
 function onMessagesClick(e) {
@@ -1564,9 +1658,10 @@ function messageEls() {
   for (let i = 0; i < S.msgs.length; i++) {
     const m = S.msgs[i];
     const newDay = !prev || !sameDay(prev.time, m.time);
-    if (newDay) out.push(h('div', { class: 'day' }, h('span', {}, dayHeader(m.time))));
+    // Trenner als Überschrift: Mit dem Bildschirmleser springt man von Tag zu Tag (statt der schwebenden Pille).
+    if (newDay) out.push(h('div', { class: 'day', role: 'heading', 'aria-level': '3', 'data-time': m.time }, h('span', {}, dayHeader(m.time))));
     if (m.system) {
-      out.push(h('div', { class: 'system' }, h('span', {}, m.text || '')));
+      out.push(h('div', { class: 'system', 'data-time': m.time }, h('span', {}, m.text || '')));
       prev = m;
       continue;
     }
@@ -1582,6 +1677,7 @@ function messageEls() {
       class: `msg ${m.outgoing ? 'out' : 'in'}${first ? ' first' : ''}${m.reactions?.length ? ' has-reactions' : ''}${m.edited ? ' edited' : ''}${(album || [m]).some((x) => x.starred) ? ' starred' : ''}`,
       'data-id': m.id,
       'data-ids': album ? album.map((x) => x.id).join(' ') : null,
+      'data-time': m.time,
     });
     if (group && !m.outgoing) {
       // Profilbild nur, wenn es einen Einzelchat mit dem Absender gibt (dort kennt das Handy das Bild).
