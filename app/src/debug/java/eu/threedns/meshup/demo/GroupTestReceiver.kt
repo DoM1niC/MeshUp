@@ -23,6 +23,9 @@ import kotlinx.coroutines.launch
  *   am broadcast $T --es cmd join --es link '<meshup://…>' --es name Cara [--ez anonymous true]
  *   am broadcast $T --es cmd send --es chat <id> --es text Hallo
  *   am broadcast $T --es cmd relay --ez on false           keine fremden Umschläge mitnehmen (Reihenfolge erzwingen)
+ *   am broadcast $T --es cmd net --ez lan false --ez bluetooth false --es nodes 10.0.2.2:47596
+ *                                                          Test-Netz: WLAN-Suche/Bluetooth aus, nur diese Mesh-Nodes
+ *                                                          (z. B. ein lokaler relay/ statt mesh-node1.3xd.eu; "" = keine)
  *   am broadcast $T --es cmd dump --es chat <id>           Mitglieder und Nachrichten (mit Häkchen-Status) ins Log
  *
  * Über `adb shell` laufen die Argumente durch die Shell des Geräts: Links (mit &) und Texte mit Leerzeichen in einfache
@@ -62,6 +65,20 @@ class GroupTestReceiver : BroadcastReceiver() {
                         // Weiterreichen für andere an/aus – so nimmt dieses Gerät keine fremden Umschläge mit.
                         c.settings.setRelayEnabled(intent.getBooleanExtra("on", true))
                         Log.i(TAG, "relay=${intent.getBooleanExtra("on", true)}")
+                    }
+                    "net" -> {
+                        // Test-Instanzen vom echten Netz fernhalten: Suche im WLAN, Bluetooth und Mesh-Nodes einzeln.
+                        if (intent.hasExtra("lan")) c.settings.setLanEnabled(intent.getBooleanExtra("lan", true))
+                        if (intent.hasExtra("bluetooth")) c.settings.setBluetoothEnabled(intent.getBooleanExtra("bluetooth", true))
+                        intent.getStringExtra("nodes")?.let { list ->
+                            val wanted = list.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                            val current = c.settings.settings.value.meshNodes
+                            (current - wanted).forEach { c.settings.removeMeshNode(it) }
+                            (wanted - current).forEach { c.settings.addMeshNode(it) }
+                            c.settings.setMeshNodesEnabled(wanted.isNotEmpty())
+                        }
+                        val now = c.settings.settings.first { true }
+                        Log.i(TAG, "net lan=${now.lanEnabled} bluetooth=${now.bluetoothEnabled} nodes=${now.meshNodes.takeIf { now.meshNodesEnabled }}")
                     }
                     "invite" ->Log.i(TAG, "invite=${c.repository.invite(chat)?.toUri()}")
                     "join" -> {
