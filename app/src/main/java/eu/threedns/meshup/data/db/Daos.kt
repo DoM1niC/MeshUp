@@ -1407,12 +1407,16 @@ interface TombstoneDao {
 
 data class CallRow(
     @Embedded val call: CallEntity,
+    /** Name und Bild des Gegenübers – MeshUp-Kontakt bzw. Kontakt in einem anderen Netz (Bridge-Link 1.9). */
     val name: String?,
     val alias: String?,
     val avatarPath: String?,
-    /** Gruppenanruf: Name und Bild der Gruppe. */
+    /** Gruppenanruf bzw. Anruf in einem Netz-Chat: Name und Bild des Chats. */
     val groupTitle: String? = null,
     val groupAvatarPath: String? = null,
+    /** Anruf in einem Netz-Chat ([CallEntity.groupId]): das Netz („whatsapp“) und die Art des Chats (dm, group …). */
+    val network: String? = null,
+    val netKind: String? = null,
 )
 
 @Dao
@@ -1422,9 +1426,10 @@ interface CallDao {
 
     @Query(
         """
-        SELECT c.*, p.name AS name, p.alias AS alias, p.avatarPath AS avatarPath,
-            g.title AS groupTitle, g.avatarPath AS groupAvatarPath
+        SELECT c.*, COALESCE(p.name, x.name) AS name, p.alias AS alias, COALESCE(p.avatarPath, x.avatarPath) AS avatarPath,
+            g.title AS groupTitle, g.avatarPath AS groupAvatarPath, g.network AS network, g.netKind AS netKind
         FROM calls c LEFT JOIN contacts p ON p.`key` = c.peerKey
+        LEFT JOIN ext_contacts x ON x.id = c.peerKey
         LEFT JOIN conversations g ON c.groupId IS NOT NULL AND g.id = c.groupId
         ORDER BY c.startedAt DESC LIMIT 300
         """,
@@ -1764,8 +1769,11 @@ interface NetDao {
     @Query("UPDATE messages SET read = 1 WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0 AND timestamp <= :upTo")
     suspend fun markReadUpTo(conversationId: String, upTo: Long): Int
 
-    /** Neueste eingegangene Nachricht eines Chats – bis zu ihr meldet „gelesen“ an die Bridge. */
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND kind != 2 ORDER BY timestamp DESC LIMIT 1")
+    /**
+     * Neueste eingegangene Nachricht eines Chats – bis zu ihr meldet „gelesen“ an die Bridge. Ohne Hinweise und Anrufe: Deren
+     * IDs kennt das Netz nicht (Anrufe aus dem Netz, Bridge-Link 1.9, tragen eine eigene ID).
+     */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND kind != 2 AND kind != 4 ORDER BY timestamp DESC LIMIT 1")
     suspend fun newestIncoming(conversationId: String): MessageEntity?
 
     /** Eigene Nachricht geht als NetSend an die Bridge: Kennung merken, „ausstehend“ (auch wenn der Chat keine Empfänger hat). */

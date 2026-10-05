@@ -846,7 +846,7 @@ private fun Bubble(
                             )
                         }
                     }
-                    m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack)
+                    m.kind == MessageKind.CALL -> CallContent(row, actions.onCallBack, actions.network)
                     m.kind == MessageKind.LOCATION -> LocationContent(
                         row,
                         actions,
@@ -1485,8 +1485,12 @@ private fun fileColor(mime: String): Color = when {
     else -> Color(0xFF546E7A)
 }
 
+/**
+ * Anruf im Chat. [network] = Name des Netzes im Netz-Chat (Anrufe dort kommen über die Bridge, Bridge-Link 1.9): statt
+ * „Antippen zum Zurückrufen“ steht „über WhatsApp“ – zurückrufen geht nur am Handy.
+ */
 @Composable
-private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
+private fun CallContent(row: MessageRow, onCallBack: () -> Unit, network: String? = null) {
     val m = row.message
     val colors = MeshTheme.chat
     val missed = ChatRepository.isMissedCall(m)
@@ -1517,7 +1521,11 @@ private fun CallContent(row: MessageRow, onCallBack: () -> Unit) {
             Text(m.text ?: stringResource(R.string.chat_voice_call), color = colors.onBubble, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (m.mediaDuration > 0) Format.callDuration(m.mediaDuration) else stringResource(R.string.chat_call_back_hint),
+                    when {
+                        m.mediaDuration > 0 -> Format.callDuration(m.mediaDuration)
+                        network != null -> stringResource(R.string.net_badge_via, network)
+                        else -> stringResource(R.string.chat_call_back_hint)
+                    },
                     color = colors.metaIn,
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1f, fill = false),

@@ -17,6 +17,7 @@ import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.BridgeEntity
+import eu.threedns.meshup.data.db.CallStatus
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
@@ -37,6 +38,7 @@ import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.NetSignalHandler
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
+import eu.threedns.meshup.mesh.protocol.NetCall
 import eu.threedns.meshup.mesh.protocol.NetError
 import eu.threedns.meshup.mesh.protocol.NetPresence
 import eu.threedns.meshup.mesh.protocol.NetSignal
@@ -604,6 +606,11 @@ class Networks(
             return
         }
         val quiet = backfill || ev.silent
+        // Anruf im Netz (Bridge-Link 1.9): der Hinweis daneben ist nur für ältere Versionen.
+        ev.call?.let { call ->
+            onCall(b, conv, ev, call, sender, quiet)
+            return
+        }
         when (inner) {
             is Payload.Message -> onMessage(conv, ev, inner, sender, quiet, backfill)
             is Payload.Edit -> onEdit(conv, ev, inner, sender)
@@ -852,6 +859,56 @@ class Networks(
             .distinct()
             .joinToString("\n")
             .ifEmpty { null }
+
+    /**
+     * Anruf im Netz (Bridge-Link 1.9, call.v1): ein Zustand des Anrufs – Eintrag in der Anrufliste und im Chat wie bei eigenen
+     * Anrufen ([NetCalls]), bei „verpasst“ die Benachrichtigung verpasster Anrufe. Die App klingelt nicht (annehmen geht nur am
+     * Handy); sagt das Netz später, der Anruf sei doch angenommen worden, verschwindet die Benachrichtigung wieder.
+     */
+    private suspend fun onCall(b: BridgeEntity, conv: ConversationEntity, ev: Payload.NetEvent, call: NetCall, sender: String, quiet: Boolean) {
+        if (!NetCalls.valid(call)) {
+            Log.d(TAG, "Anruf im Netz mit unbekanntem Zustand übergangen: ${call.state}")
+            return
+        }
+        val now = System.currentTimeMillis()
+        val id = NetIds.call(b.key, ev.chatId, call.id)
+        val outgoing = sender == myKey
+        // Gruppe: laut Bridge, oder der Chat ist keiner zu zweit (solange NetChat fehlt, gilt der Anruf als Einzelanruf).
+        val group = call.group || (conv.netKind != null && conv.netKind != KIND_DM)
+        val peer = if (group) sender else conv.peerKey ?: sender
+        val local = db.calls().get(id)
+        val entity = NetCalls.entity(id, call, local, peer, outgoing, timeOf(call.startedAt.takeIf { it > 0 } ?: ev.at, now), conv.id) ?: return
+        val spec = NetCalls.text(call, outgoing, group)
+        val text = spec.kind?.let { Strings.get(spec.res, Strings.get(it)) } ?: Strings.get(spec.res)
+        val m = MessageEntity(
+            id = "call-$id",
+            conversationId = conv.id,
+            senderKey = if (outgoing) myKey else sender,
+            outgoing = outgoing,
+            kind = MessageKind.CALL,
+            text = text,
+            mediaDuration = entity.durationSec,
+            timestamp = entity.startedAt,
+            sentAt = entity.startedAt,
+            status = MessageStatus.READ,
+            read = true,
+        )
+        db.withWriteTransaction {
+            db.calls().insert(entity)
+            if (messages.insertIgnore(m) == -1L) messages.updateCall(m.id, text, entity.durationSec)
+            conversations.setLast(conv.id, messages.latestId(conv.id), entity.startedAt)
+        }
+        when {
+            NetCalls.notifies(local, call, outgoing, quiet || conv.muted) -> {
+                val contact = if (group) null else net.extContact(peer)
+                val name = conv.title?.takeIf { it.isNotBlank() } ?: contact?.name?.takeIf { it.isNotBlank() } ?: repo.displayName(peer)
+                val avatar = if (group) conv.avatarPath else contact?.avatarPath ?: conv.avatarPath
+                notifier.showMissedCall(conv.id, name, avatar, entity.startedAt, entity.video, group, via = displayName(conv.network))
+            }
+            local?.status == CallStatus.MISSED && entity.status != CallStatus.MISSED -> notifier.cancelMissedCall(conv.id)
+        }
+        Log.d(TAG, "Anruf im Netz: ${call.state}${if (outgoing) " (eigener)" else ""}")
+    }
 
     private suspend fun onNotice(conv: ConversationEntity, ev: Payload.NetEvent, n: eu.threedns.meshup.mesh.protocol.NetNotice, quiet: Boolean) {
         if (messages.get(ev.eventId) != null || (n.text.isBlank() && n.kind != "live_location")) return

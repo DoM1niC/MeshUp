@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Calls in network chats (Bridge-Link 1.9, call.v1): visible, answered only on the phone. %1$s = kind of call
+         („Voice call“, „Video call“, „Group call“) or the network’s name as the bridge reports it. -->
+    <string name="net_call_ringing_voice">Incoming voice call</string>
+    <string name="net_call_ringing_video">Incoming video call</string>
+    <string name="net_call_ringing_group">Incoming group call</string>
+    <string name="net_call_answered_on_phone">%1$s · answered on phone</string>
+    <string name="net_call_declined_on_phone">%1$s · declined on phone</string>
+    <string name="net_call_back_hint">Calls via %1$s can’t be answered or made in MeshUp yet – call back on your phone.</string>
+    <string name="net_call_open_chat">Open chat</string>
+</resources>

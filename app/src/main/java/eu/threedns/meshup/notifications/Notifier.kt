@@ -886,9 +886,10 @@ class Notifier(
     /**
      * [peerKey] = Chat, der beim Antippen aufgeht (bei einem Gruppenanruf, [group], die Gruppe). Jeder verpasste Anruf
      * steht in einer eigenen Gruppe mit stiller Zusammenfassung ([postGroupSummary]) – ohne bündelte Android 16 ihn mit
-     * anderen hörbaren Benachrichtigungen (etwa einem zweiten verpassten Anruf) zu einer eingeklappten Sammlung.
+     * anderen hörbaren Benachrichtigungen (etwa einem zweiten verpassten Anruf) zu einer eingeklappten Sammlung. [via] = Anruf
+     * in einem anderen Netz (Name des Netzes, Bridge-Link 1.9) – [peerKey] ist dann der Netz-Chat.
      */
-    fun showMissedCall(peerKey: String, name: String, avatarPath: String?, time: Long, video: Boolean = false, group: Boolean = false) {
+    fun showMissedCall(peerKey: String, name: String, avatarPath: String?, time: Long, video: Boolean = false, group: Boolean = false, via: String? = null) {
         if (!canPost()) return
         val id = missedCallId(peerKey)
         val title = Strings.get(if (group) R.string.data_group_call_missed else if (video) R.string.video_call_missed else R.string.data_call_missed)
@@ -913,6 +914,7 @@ class Notifier(
             .setGroup(missedCallGroup(id))
             .setContentIntent(open)
             .setAutoCancel(true)
+            .apply { if (via != null) setSubText(Strings.get(R.string.net_badge_via, via)) }
             .build()
         postGroupSummary(missedCallSummaryId(id), missedCallGroup(id), CHANNEL_MISSED, R.drawable.ic_call_missed, BRAND_COLOR, title, name, open)
         post(id, n)

@@ -1246,7 +1246,16 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                             .ifEmpty { null }
                                                     }
                                                 },
-                                                onCallBack = { if (!isGroup) scope.launch { callBackVideo = vm.wasVideoCall(m.id) } else groupCallDialog = true },
+                                                onCallBack = {
+                                                    when {
+                                                        // Anruf aus einem anderen Netz (Bridge-Link 1.9): kein MeshUp-Anruf an einen WhatsApp-Kontakt.
+                                                        isNetwork -> scope.launch {
+                                                            snackbar.showSnackbar(context.getString(R.string.net_call_back_hint, netLabel.orEmpty()))
+                                                        }
+                                                        !isGroup -> scope.launch { callBackVideo = vm.wasVideoCall(m.id) }
+                                                        else -> groupCallDialog = true
+                                                    }
+                                                },
                                                 onFileOpen = {
                                                     if (selection.isNotEmpty()) {
                                                         selection = if (m.id in selection) selection - m.id else selection + m.id

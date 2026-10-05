@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Anrufe in Netz-Chats (Bridge-Link 1.9, call.v1): sichtbar, annehmen nur am Handy. %1$s = Art des Anrufs
+         („Sprachanruf“, „Videoanruf“, „Gruppenanruf“) bzw. Name des Netzes laut Bridge. -->
+    <string name="net_call_ringing_voice">Eingehender Sprachanruf</string>
+    <string name="net_call_ringing_video">Eingehender Videoanruf</string>
+    <string name="net_call_ringing_group">Eingehender Gruppenanruf</string>
+    <string name="net_call_answered_on_phone">%1$s · am Handy angenommen</string>
+    <string name="net_call_declined_on_phone">%1$s · am Handy abgelehnt</string>
+    <string name="net_call_back_hint">Anrufe über %1$s lassen sich in MeshUp noch nicht annehmen oder führen – zurückrufen geht am Handy.</string>
+    <string name="net_call_open_chat">Chat öffnen</string>
+</resources>

@@ -40,6 +40,14 @@ object NetIds {
     /** App-ID des Chats [chatId] der Bridge [bridgeKey]. */
     fun chat(bridgeKey: String, chatId: String): String = "$PREFIX${bridgeTag(bridgeKey)}:${part(localpart(chatId, '!'))}"
 
+    /**
+     * ID eines Anrufs im Netz-Chat [chatId] der Bridge [bridgeKey] (Bridge-Link 1.9: [callId] = Anruf-ID des Netzes) – für
+     * Anrufliste und Chat-Eintrag („call-“ davor). Bewusst ohne `x:`: Sie ist weder Kontakt noch Chat, und sie sieht nie aus
+     * wie die Anruf-ID eines MeshUp-Anrufs (call.OwnCalls nimmt sie nicht an).
+     */
+    fun call(bridgeKey: String, chatId: String, callId: String): String =
+        "xc-${bridgeTag(bridgeKey)}-" + Crypto.sha256("$chatId\u0000$callId".toByteArray(Charsets.UTF_8)).toHex().take(32)
+
     /** App-ID des Kontakts [ghostId] im Netz [network] der Bridge [bridgeKey]. */
     fun ghost(bridgeKey: String, network: String, ghostId: String): String {
         val net = network.lowercase().takeIf { NETWORK.matches(it) } ?: "net"

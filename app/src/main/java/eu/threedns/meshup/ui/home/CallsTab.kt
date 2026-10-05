@@ -40,7 +40,11 @@ import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.ContactInfo
+import eu.threedns.meshup.networks.NetIds
+import eu.threedns.meshup.networks.Networks
+import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.theme.MeshTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +96,7 @@ private fun callTime(time: Long): String {
 @Composable
 fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
     val nav = LocalNavigator.current
+    val container = LocalContainer.current
     val context = LocalContext.current
     val calls by vm.calls.collectAsStateWithLifecycle()
     val peers by vm.peers.collectAsStateWithLifecycle()
@@ -133,12 +138,16 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
         items(groups, key = { it.row.call.id }) { group ->
             val row = group.row
             val call = row.call
+            // Anruf in einem anderen Netz (Bridge-Link 1.9): groupId ist der Netz-Chat – auch bei Einzelchats. Annehmen und
+            // zurückrufen gehen nur am Handy; der Eintrag führt in den Chat, einen Rückruf-Knopf gibt es nicht.
+            val network = if (NetIds.isExternal(call.groupId)) container.networks.displayName(row.network) else null
             // Gruppenanrufe mit Name und Bild der Gruppe; sie führen in den Gruppenchat.
             val groupId = call.groupId
-            val name = if (groupId != null) {
-                row.groupTitle?.takeIf { it.isNotBlank() } ?: stringResource(R.string.call_group_call)
-            } else {
-                row.alias?.takeIf { it.isNotBlank() } ?: row.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(call.peerKey)
+            val groupCall = groupId != null && (network == null || (row.netKind != null && row.netKind != Networks.KIND_DM))
+            val name = when {
+                groupCall -> row.groupTitle?.takeIf { it.isNotBlank() } ?: stringResource(R.string.call_group_call)
+                network != null -> row.groupTitle?.takeIf { it.isNotBlank() } ?: row.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(call.peerKey)
+                else -> row.alias?.takeIf { it.isNotBlank() } ?: row.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(call.peerKey)
             }
             val missed = call.status == CallStatus.MISSED && !call.outgoing
             Row(
@@ -148,21 +157,26 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (groupId != null) {
-                    Avatar(row.groupAvatarPath, AvatarList, group = true, name = name, colorKey = groupId)
-                } else {
-                    Avatar(row.avatarPath, AvatarList, name = name, colorKey = call.peerKey)
+                when {
+                    groupCall -> Avatar(row.groupAvatarPath, AvatarList, group = true, name = name, colorKey = groupId!!)
+                    network != null -> Avatar(row.avatarPath ?: row.groupAvatarPath, AvatarList, name = name, colorKey = call.peerKey)
+                    else -> Avatar(row.avatarPath, AvatarList, name = name, colorKey = call.peerKey)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        if (group.count > 1) "$name (${group.count})" else name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Normal,
-                        color = if (missed) colors.missed else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (group.count > 1) "$name (${group.count})" else name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Normal,
+                            color = if (missed) colors.missed else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        // Plakette „über WhatsApp“ wie in der Chatliste (neutrales Symbol, kein Logo des Netzes).
+                        if (network != null) NetBadge(network, Modifier.padding(start = 6.dp))
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val (icon, tint) = when {
                             missed -> Icons.AutoMirrored.Filled.CallReceived to colors.missed
@@ -171,6 +185,11 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                         }
                         Icon(icon, null, Modifier.size(16.dp), tint = tint)
                         Spacer(Modifier.width(4.dp))
+                        // Ohne Rückruf-Knopf zeigt sonst nichts, dass es ein Videoanruf war.
+                        if (network != null && call.video) {
+                            Icon(Icons.Outlined.Videocam, stringResource(R.string.video_call), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(4.dp))
+                        }
                         Text(
                             callTime(call.startedAt) + if (call.durationSec > 0) " · ${Format.callDuration(call.durationSec)}" else "",
                             style = MaterialTheme.typography.bodyMedium,
@@ -178,8 +197,9 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit) {
                         )
                     }
                 }
-                // Zurückrufen wie zuletzt: Videoanrufe wieder per Video; Gruppen im Gruppenchat (dort mit Auswahl).
-                IconButton(onClick = {
+                // Zurückrufen wie zuletzt: Videoanrufe wieder per Video; Gruppen im Gruppenchat (dort mit Auswahl). Anrufe aus
+                // einem anderen Netz: kein Knopf – ein MeshUp-Anruf an einen WhatsApp-Kontakt ginge ins Leere.
+                if (network == null) IconButton(onClick = {
                     if (groupId != null) {
                         nav.open(Chat(groupId))
                         return@IconButton

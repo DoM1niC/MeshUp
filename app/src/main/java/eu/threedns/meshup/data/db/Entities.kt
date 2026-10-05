@@ -420,7 +420,11 @@ data class CallEntity(
     val status: Int,
     /** Videoanruf — die Anrufliste zeigt ihn mit Kamera und ruft auch per Video zurück. */
     @ColumnInfo(defaultValue = "0") val video: Boolean = false,
-    /** Gruppenanruf: die Gruppe ([peerKey] = wer eingeladen hat bzw. ich). */
+    /**
+     * Gruppenanruf: die Gruppe ([peerKey] = wer eingeladen hat bzw. ich). Anruf in einem anderen Netz (Bridge-Link 1.9,
+     * networks.NetCalls): immer der Netz-Chat (`x:`-ID, auch bei Einzelchats); [peerKey] ist dann das Gegenüber bzw. im
+     * Gruppenanruf der Anrufer (`x:`-Kontakt oder ich).
+     */
     val groupId: String? = null,
 )
 
