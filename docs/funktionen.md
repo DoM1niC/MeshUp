@@ -359,7 +359,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Gruppenanruf tritt es dem noch laufenden bei bzw. öffnet „Gruppenanruf starten“ im Gruppenchat.
   „Nachricht“ öffnet den Chat. Beide nehmen die Benachrichtigung weg; auf dem Sperrbildschirm fragt
   Android vorher nach dem Entsperren, fehlende Mikrofon-/Kamera-Berechtigung fragt der Anrufbildschirm
-  wie sonst ab. Anrufe über WhatsApp und blockierte Kontakte: nur „Nachricht“
+  wie sonst ab. Mit App-Sperre ruft es erst nach dem Entsperren zurück – und nur innerhalb einer Minute
+  nach dem Antippen, sonst bleibt nur der Chat offen. Andere Apps können darüber keinen Anruf auslösen.
+  Anrufe über WhatsApp und blockierte Kontakte: nur „Nachricht“
 - **Mehrere Geräte (Vorschau):** Es klingelt auf allen Handys und Tablets eines Kontos, wer zuerst
   annimmt, telefoniert – Einzelheiten unter [Mehrere Geräte](mehrgeraete.md#anrufe-auf-mehreren-geräten)
 
