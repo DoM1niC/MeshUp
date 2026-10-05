@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -51,11 +52,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.AppTexts
+import eu.threedns.meshup.ui.components.safeSides
 
 /**
  * Leiste „zurück zum Anruf“ wie bei WhatsApp: Solange ein Anruf läuft (auch ein eingehender, auch ein Gruppenanruf),
  * steht sie oben über [content] – unter der Statusleiste, deren Fläche sie mit einfärbt. [content] rutscht nach unten und
  * bekommt die Statusleiste als verbraucht (Scaffold, TopAppBar und statusBarsPadding rechnen sie dann nicht noch einmal).
+ * Im Querformat liegen 3-Tasten-Navigation und Kamera-Aussparung seitlich: Die Fläche reicht darunter, die Knöpfe rücken
+ * davon weg (sonst lägen Stumm bzw. Auflegen unter der Navigationsleiste und wären nicht antippbar).
  * Tippen öffnet die Anrufansicht. Nach dem Ende („Anruf beendet“) klappt sie weg. [enabled] = false blendet sie aus,
  * etwa auf bildschirmfüllenden Ansichten (Status, Bildbetrachter) und bei der Einrichtung.
  */
@@ -110,6 +114,7 @@ private fun OngoingCallBar(s: CallState, calls: CallManager, onOpen: () -> Unit)
     Row(
         Modifier
             .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeSides)
             .height(52.dp)
             .clickable(onClickLabel = stringResource(R.string.call_ui_back_to_call), onClick = onOpen)
             .padding(horizontal = 10.dp),
