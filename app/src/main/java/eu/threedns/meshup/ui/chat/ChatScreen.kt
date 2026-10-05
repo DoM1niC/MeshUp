@@ -1,5 +1,7 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.Manifest
 import android.content.ClipData
 import android.content.pm.PackageManager
@@ -127,6 +129,7 @@ import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.chatWallpaper
+import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.MediaViewer
 import eu.threedns.meshup.ui.nav.ContactInfo
@@ -290,6 +293,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val recElapsed by vm.recordingElapsed.collectAsState()
     val recLevels by vm.recordingLevels.collectAsState()
     val colors = MeshTheme.chat
+    // Hoch- oder Querformat: das Emoji-Fach passt seine Höhe an.
+    val windowShape = rememberWindowShape()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
@@ -1085,17 +1090,24 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+        // Hintergrund randlos: auch unter der Navigationsleiste und im Querformat seitlich unter Leiste und
+        // Kamera-Aussparung – nur nicht unter der oberen Leiste. Verlauf und Eingabe bleiben in den sicheren Rändern.
         Box(
             Modifier
-                .padding(padding)
-                .consumeWindowInsets(padding)
+                .padding(top = padding.calculateTopPadding())
                 .fillMaxSize()
-                .onGloballyPositioned { chatOrigin = it.positionInRoot() }
                 .chatWallpaper(
                     image = wallpaperImage,
                     pattern = settings.wallpaperPattern,
                     dim = settings.wallpaperDim / 100f,
                 ),
+        )
+        Box(
+            Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .fillMaxSize()
+                .onGloballyPositioned { chatOrigin = it.positionInRoot() },
         ) {
             Column(
                 Modifier
@@ -1535,6 +1547,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         },
                         // Gleich nach dem Ersetzen holt auch diese Rücktaste das Emoticon zurück.
                         onBackspace = { input.edit { deleteBeforeCursor() } },
+                        // Im Querformat niedriger (wie die Tastatur dort), sonst bliebe kein Platz für den Verlauf.
+                        height = windowShape.panelHeight(300.dp),
                         modifier = Modifier.navigationBarsPadding(),
                     )
                 }
@@ -1896,7 +1910,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             onDismissRequest = { deleteDialog = false },
             title = { Text(pluralStringResource(R.plurals.chat_delete_title, selected.size, selected.size)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (canForAll) {
                         TextButton(onClick = {
                             vm.delete(selection, forEveryone = true)
@@ -2179,7 +2193,7 @@ fun TimerDialog(current: Long, enabled: Boolean, onSelect: (Long) -> Unit, onDis
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.chat_disappearing_messages)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     stringResource(if (enabled) R.string.chat_timer_explanation else R.string.chat_timer_admins_only),
                     style = MaterialTheme.typography.bodyMedium,

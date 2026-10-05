@@ -1,5 +1,12 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.ui.components.rememberSheetState
+import eu.threedns.meshup.ui.components.navigationBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import eu.threedns.meshup.ui.components.rememberWindowShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -186,8 +192,9 @@ fun ReactionBar(current: String?, onPick: (String) -> Unit, onMore: () -> Unit, 
 /** Alle Emojis zur Auswahl. */
 @Composable
 fun EmojiPickerSheet(onPick: (String) -> Unit, onDismiss: () -> Unit, properties: ModalBottomSheetProperties = ModalBottomSheetProperties()) {
-    ModalBottomSheet(onDismissRequest = onDismiss, properties = properties) {
-        EmojiPanel(onEmoji = onPick, onBackspace = null, height = 420.dp, modifier = Modifier.navigationBarsPadding())
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState(), properties = properties) {
+        // Im Querformat niedriger, damit Griff und Fach auf den Bildschirm passen.
+        EmojiPanel(onEmoji = onPick, onBackspace = null, height = rememberWindowShape().panelHeight(420.dp, fraction = 0.75f), modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBottom))
     }
 }
 
@@ -205,8 +212,9 @@ fun ReactionsSheet(
     val people by produceState(emptyMap<String, Pair<String, String?>>(), reactions) {
         value = reactions.associate { it.reactorKey to ((if (isMine(it.reactorKey)) you else nameOf(it.reactorKey)) to avatarOf(it.reactorKey)) }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
+        // Scrollbar: Im Querformat passen nur wenige Zeilen auf den Bildschirm.
+        Column(Modifier.verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBottom).padding(bottom = 16.dp)) {
             Text(
                 pluralStringResource(R.plurals.chat_reactions_count, reactions.size, reactions.size),
                 style = MaterialTheme.typography.titleMedium,

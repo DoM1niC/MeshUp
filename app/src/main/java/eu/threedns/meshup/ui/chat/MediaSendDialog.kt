@@ -1,5 +1,11 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import eu.threedns.meshup.ui.components.safeTop
+import eu.threedns.meshup.ui.components.safeBottom
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
@@ -24,10 +30,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -204,7 +208,7 @@ fun MediaSendDialog(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeTop)
                     .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -219,53 +223,71 @@ fun MediaSendDialog(
                 }
             }
 
+            // Im Querformat (niedrig) kompakter: Vorschaubilder und Qualitätsstufen nebeneinander, ohne Überschrift und
+            // Erklärzeile – sonst deckte die Leiste das halbe Foto zu.
+            val compact = rememberWindowShape().compactHeight
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeBottom)
                     .imePadding()
                     .padding(8.dp),
             ) {
                 if (current.video) {
                     VideoPreviewSeekRow(video, Modifier.padding(bottom = 6.dp))
                 }
-                Text(stringResource(R.string.chat_quality), color = Color(0xFFD1D7DB), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
                 // Verbundene Schaltflächen (M3 Expressive): genau eine Stufe ist gewählt.
                 val levels = MediaQuality.entries
-                Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween), modifier = Modifier.fillMaxWidth()) {
-                    levels.forEachIndexed { index, q ->
-                        QualityButton(
-                            label = stringResource(qualityLabel(q)),
-                            detail = estimate(q, current.video, info, originalSize),
-                            selected = q == quality,
-                            shapes = when (index) {
-                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                levels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                            },
-                            modifier = Modifier.weight(1f),
-                            enabled = !(originalBlocked && q == MediaQuality.ORIGINAL),
-                        ) { quality = q }
+                val qualityButtons: @Composable (Modifier) -> Unit = { rowModifier ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween), modifier = rowModifier) {
+                        levels.forEachIndexed { index, q ->
+                            QualityButton(
+                                label = stringResource(qualityLabel(q)),
+                                detail = estimate(q, current.video, info, originalSize),
+                                selected = q == quality,
+                                shapes = when (index) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    levels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                modifier = Modifier.weight(1f),
+                                enabled = !(originalBlocked && q == MediaQuality.ORIGINAL),
+                            ) { quality = q }
+                        }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    details(quality, current.video, info, originalSize),
-                    color = Color(0xFF8696A0),
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                ThumbnailStrip(
-                    items = items,
-                    selected = page,
-                    source = source,
-                    onSelect = { scope.launch { pager.animateScrollToPage(it) } },
-                    onAdd = onAddMore,
-                )
+                val thumbnails: @Composable (Modifier) -> Unit = { stripModifier ->
+                    ThumbnailStrip(
+                        items = items,
+                        selected = page,
+                        source = source,
+                        onSelect = { scope.launch { pager.animateScrollToPage(it) } },
+                        onAdd = onAddMore,
+                        modifier = stripModifier,
+                    )
+                }
+                if (compact) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        thumbnails(Modifier.weight(1f))
+                        Spacer(Modifier.width(12.dp))
+                        qualityButtons(Modifier.widthIn(max = 460.dp).weight(1.4f))
+                    }
+                } else {
+                    Text(stringResource(R.string.chat_quality), color = Color(0xFFD1D7DB), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                    qualityButtons(Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        details(quality, current.video, info, originalSize),
+                        color = Color(0xFF8696A0),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    thumbnails(Modifier.fillMaxWidth())
+                }
                 Spacer(Modifier.height(8.dp))
                 if (viewOnce) {
                     Text(
@@ -470,8 +492,15 @@ private fun VideoPreviewSeekRow(video: PreviewVideoState, modifier: Modifier = M
 
 /** Miniaturen der Auswahl; die gezeigte ist umrandet, „+" holt weitere aus der Galerie. */
 @Composable
-private fun ThumbnailStrip(items: List<PendingMedia>, selected: Int, source: MediaPreviewSource, onSelect: (Int) -> Unit, onAdd: (() -> Unit)?) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+private fun ThumbnailStrip(
+    items: List<PendingMedia>,
+    selected: Int,
+    source: MediaPreviewSource,
+    onSelect: (Int) -> Unit,
+    onAdd: (() -> Unit)?,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier) {
         itemsIndexed(items, key = { _, it -> it.uri.toString() }) { index, item ->
             val thumb by produceState<ImageBitmap?>(null, item.uri) {
                 value = source.thumbnail(item.uri, if (item.video) "video/*" else "image/*")?.asImageBitmap()

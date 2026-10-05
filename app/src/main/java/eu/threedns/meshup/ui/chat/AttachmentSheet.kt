@@ -1,5 +1,8 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.ui.components.navigationBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import eu.threedns.meshup.ui.components.rememberWindowShape
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
@@ -27,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -107,7 +109,7 @@ fun AttachmentSheet(options: List<AttachOption>, onDismiss: () -> Unit) {
     ) {
         Box(
             Modifier
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBottom)
                 .padding(bottom = 8.dp),
         ) { AttachActions(options, onDismiss) }
     }
@@ -182,9 +184,16 @@ fun ChatAttachmentSheet(
     }
 
     // Immer erst halb öffnen: show() wählt das Ziel, bevor das Blatt vermessen ist – kommt der erste
-    // Rahmen spät (etwa gleich nach dem Start der App), ginge es sonst sofort ganz auf.
+    // Rahmen spät (etwa gleich nach dem Start der App), ginge es sonst sofort ganz auf. Im Querformat (niedrig)
+    // dagegen gleich ganz: Halb offen sähe man dort nur die Aktionen, nicht einmal die erste Reihe Fotos.
+    val compactHeight = rememberWindowShape().compactHeight
     LaunchedEffect(sheetState) {
-        if (snapshotFlow { sheetState.targetValue }.first { it != SheetValue.Hidden } == SheetValue.Expanded) {
+        val opening = snapshotFlow { sheetState.targetValue }.first { it != SheetValue.Hidden }
+        if (compactHeight) {
+            if (opening != SheetValue.Expanded) sheetState.expand()
+            return@LaunchedEffect
+        }
+        if (opening == SheetValue.Expanded) {
             snapshotFlow { sheetState.hasPartiallyExpandedState }.first { it }
             sheetState.partialExpand()
         }

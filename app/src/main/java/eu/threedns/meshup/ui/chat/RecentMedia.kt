@@ -1,5 +1,8 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.ui.components.navigationBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -426,7 +428,7 @@ fun SelectionBar(count: Int, onClear: () -> Unit, onSend: () -> Unit) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBottom)
                 .height(SelectionBarHeight)
                 .padding(start = 4.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

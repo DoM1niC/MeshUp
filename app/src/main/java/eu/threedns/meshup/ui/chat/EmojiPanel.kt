@@ -186,6 +186,19 @@ fun EmojiPanel(
         }
     }
     val colors = MaterialTheme.colorScheme
+    // Niedriges Fach (Querformat): Suche und Rücktaste wandern in die Leiste der Gruppen, damit für die Emojis selbst
+    // mehr als eine Reihe bleibt.
+    val compact = !searching && height < COMPACT_HEIGHT
+    val searchButton: @Composable () -> Unit = {
+        IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, stringResource(R.string.chat_emoji_search), tint = colors.onSurfaceVariant) }
+    }
+    val backspaceButton: @Composable () -> Unit = {
+        if (onBackspace != null) {
+            IconButton(onClick = onBackspace) {
+                Icon(Icons.AutoMirrored.Outlined.Backspace, stringResource(R.string.chat_emoji_backspace), tint = colors.onSurfaceVariant)
+            }
+        }
+    }
 
     Column(
         modifier
@@ -193,7 +206,7 @@ fun EmojiPanel(
             .height(if (searching) 168.dp else height)
             .background(colors.surfaceContainer),
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!compact) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -221,14 +234,10 @@ fun EmojiPanel(
                     )
                 }
             } else {
-                IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, stringResource(R.string.chat_emoji_search), tint = colors.onSurfaceVariant) }
+                searchButton()
                 Box(Modifier.weight(1f))
             }
-            if (onBackspace != null) {
-                IconButton(onClick = onBackspace) {
-                    Icon(Icons.AutoMirrored.Outlined.Backspace, stringResource(R.string.chat_emoji_backspace), tint = colors.onSurfaceVariant)
-                }
-            }
+            backspaceButton()
         }
         if (searching) {
             val results = remember(all, query) { EmojiCatalog.search(all.orEmpty(), query).take(64) }
@@ -270,6 +279,7 @@ fun EmojiPanel(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (compact) searchButton()
             sections.forEach { (tab, _) ->
                 val active = tab == activeTab
                 Box(
@@ -288,9 +298,13 @@ fun EmojiPanel(
                     )
                 }
             }
+            if (compact) backspaceButton()
         }
     }
 }
+
+/** Darunter gilt das Fach als niedrig (Querformat): Suche und Rücktaste in der unteren Leiste. */
+private val COMPACT_HEIGHT = 220.dp
 
 @Composable
 private fun EmojiCell(emoji: String, onClick: () -> Unit) {

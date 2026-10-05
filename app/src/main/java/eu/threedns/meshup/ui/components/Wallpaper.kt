@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -60,7 +61,10 @@ fun Modifier.chatWallpaper(image: ImageBitmap? = null, pattern: Boolean = true, 
         Icons.Outlined.WbSunny, Icons.Outlined.Headphones,
     ).map { rememberVectorPainter(it) }
     val tint = ColorFilter.tint(colors.doodle)
+    // Das Muster zeichnet über den Rand hinaus (angeschnittene Symbole) – ohne Beschnitt läge es neben der Fläche,
+    // etwa im Querformat im seitlichen Rand unter Navigationsleiste oder Kamera-Aussparung.
     return this
+        .clipToBounds()
         .background(colors.wallpaper)
         .drawWithCache {
             val cell = 58.dp.toPx()
