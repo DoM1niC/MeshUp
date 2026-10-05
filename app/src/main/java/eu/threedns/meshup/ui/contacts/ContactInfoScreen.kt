@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -103,6 +102,10 @@ import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.PresenceText
 import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import eu.threedns.meshup.ui.components.safeTop
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import eu.threedns.meshup.ui.nav.AddContact
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.GroupInfo
@@ -161,18 +164,38 @@ fun ContactInfoScreen(key: String) {
         if (error != null) scope.launch { snackbar.showSnackbar(error) } else context.startActivity(CallActivity.intent(context, null))
     }
 
+    // Querformat wie bei WhatsApp zweigeteilt: links das Bild mit Zurück und Menü, rechts Name, Aktionen und Einträge.
+    val twoPane = rememberWindowShape().twoPane
+    val menuButton: @Composable () -> Unit = {
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.contacts_menu)) }
+            MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (contact?.saved == true) DropdownMenuItem(text = { Text(stringResource(R.string.contacts_edit_name)) }, onClick = { menu = false; rename = true })
+                DropdownMenuItem(text = { Text(stringResource(R.string.contacts_verify)) }, onClick = { menu = false; nav.open(AddContact(verifyKey = key)) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.contacts_open_chat)) }, onClick = { menu = false; scope.launch { nav.openChat(repo.startChat(key)) } })
+            }
+        }
+    }
+
     // Surface statt Box: setzt die Textfarbe passend zum hellen/dunklen Design.
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                ProfileHeader(
-                    bannerPath = contact?.bannerPath,
-                    avatarPath = contact?.avatarPath,
-                    name = name,
-                    colorKey = key,
-                    onAvatarClick = { contact?.avatarPath?.let { nav.open(ImageViewer(it, name)) } },
-                    onBannerClick = { contact?.bannerPath?.let { nav.open(ImageViewer(it, name)) } },
-                )
+            ProfileColumns(
+                twoPane = twoPane,
+                scroll = scroll,
+                header = { size ->
+                    ProfileHeader(
+                        bannerPath = contact?.bannerPath,
+                        avatarPath = contact?.avatarPath,
+                        name = name,
+                        colorKey = key,
+                        onAvatarClick = { contact?.avatarPath?.let { nav.open(ImageViewer(it, name)) } },
+                        onBannerClick = { contact?.bannerPath?.let { nav.open(ImageViewer(it, name)) } },
+                        avatarSize = size,
+                    )
+                },
+                bar = { ProfileTopBar(title = name, avatarPath = contact?.avatarPath, colorKey = key, compact = false, onBack = { nav.back() }) { menuButton() } },
+            ) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(name, fontSize = 26.sp, textAlign = TextAlign.Center)
@@ -323,21 +346,14 @@ fun ContactInfoScreen(key: String) {
                 Spacer(Modifier.height(32.dp))
             }
 
-            ProfileTopBar(
-                title = name,
-                avatarPath = contact?.avatarPath,
-                colorKey = key,
-                compact = compact,
-                onBack = { nav.back() },
-            ) {
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.contacts_menu)) }
-                    MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (contact?.saved == true) DropdownMenuItem(text = { Text(stringResource(R.string.contacts_edit_name)) }, onClick = { menu = false; rename = true })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.contacts_verify)) }, onClick = { menu = false; nav.open(AddContact(verifyKey = key)) })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.contacts_open_chat)) }, onClick = { menu = false; scope.launch { nav.openChat(repo.startChat(key)) } })
-                    }
-                }
+            if (!twoPane) {
+                ProfileTopBar(
+                    title = name,
+                    avatarPath = contact?.avatarPath,
+                    colorKey = key,
+                    compact = compact,
+                    onBack = { nav.back() },
+                ) { menuButton() }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
@@ -355,7 +371,7 @@ fun ContactInfoScreen(key: String) {
             onDismissRequest = { rename = false },
             title = { Text(stringResource(R.string.contacts_edit_name)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.contacts_only_visible_to_you), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
@@ -411,7 +427,7 @@ fun ContactInfoScreen(key: String) {
             onDismissRequest = { safetyDialog = false },
             title = { Text(stringResource(R.string.contacts_encryption)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         stringResource(R.string.contacts_safety_text),
                         style = MaterialTheme.typography.bodyMedium,
@@ -452,7 +468,7 @@ fun ContactInfoScreen(key: String) {
             onDismissRequest = { addToGroup = false },
             title = { Text(stringResource(R.string.contacts_add_to_group)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     candidates.forEach { g ->
                         Row(
                             Modifier
@@ -495,7 +511,7 @@ fun ProfileTopBar(
         Modifier
             .fillMaxWidth()
             .background(if (compact) MaterialTheme.colorScheme.surface else Color.Transparent)
-            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeTop)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -526,9 +542,12 @@ fun ProfileHeader(
     onAvatarClick: () -> Unit = {},
     onBannerClick: () -> Unit = {},
     avatarOverlay: (@Composable () -> Unit)? = null,
+    /** Größe des Bildes; null = gewohnt (136 dp mit Abstand oben). Im Querformat links größer und ohne Abstand. */
+    avatarSize: Dp? = null,
 ) {
     val banner = rememberLocalImage(bannerPath, 1200)
     val colors = MeshTheme.chat
+    val size = avatarSize ?: AvatarHeaderSize
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bannerHeight: Dp = if (bannerPath != null) maxWidth / 3 else 0.dp
         if (bannerPath != null) {
@@ -543,16 +562,21 @@ fun ProfileHeader(
             }
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(if (bannerPath != null) bannerHeight - AvatarHeaderSize / 2 else 64.dp))
+            val top = when {
+                bannerPath != null -> (bannerHeight - size / 2).coerceAtLeast(0.dp)
+                avatarSize != null -> 0.dp
+                else -> 64.dp
+            }
+            Spacer(Modifier.height(top))
             Box {
                 Box(
                     Modifier
-                        .size(AvatarHeaderSize)
+                        .size(size)
                         .background(MaterialTheme.colorScheme.surface, CircleShape)
                         .padding(4.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onAvatarClick),
-                ) { Avatar(avatarPath, AvatarHeaderSize - 8.dp, group = group, name = name, colorKey = colorKey) }
+                ) { Avatar(avatarPath, size - 8.dp, group = group, name = name, colorKey = colorKey) }
                 avatarOverlay?.invoke()
             }
             Spacer(Modifier.height(10.dp))

@@ -1,5 +1,10 @@
 package eu.threedns.meshup.ui.settings
 
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,13 +84,7 @@ fun EditProfileScreen() {
             )
         },
     ) { padding ->
-        Column(
-            Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState()),
-        ) {
+        val header: @Composable () -> Unit = {
             EditableProfileHeader(
                 avatarPath = profile.avatarPath,
                 bannerPath = profile.bannerPath,
@@ -94,6 +93,8 @@ fun EditProfileScreen() {
                 onPick = picker.pick,
                 onRemove = { if (it == CropShape.AVATAR) avatar = ImageEdit.Remove else banner = ImageEdit.Remove },
             )
+        }
+        val fields: @Composable () -> Unit = {
             Column(Modifier.padding(20.dp)) {
                 OutlinedTextField(
                     value = name,
@@ -118,6 +119,29 @@ fun EditProfileScreen() {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+        if (rememberWindowShape().twoPane) {
+            // Querformat zweigeteilt wie die Profile: links Banner und Bild, rechts die Felder (beide scrollbar).
+            Row(
+                Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .imePadding(),
+            ) {
+                Box(Modifier.weight(0.42f).fillMaxHeight().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { header() }
+                Box(Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState())) { fields() }
+            }
+        } else {
+            Column(
+                Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                header()
+                fields()
             }
         }
     }

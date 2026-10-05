@@ -1,5 +1,11 @@
 package eu.threedns.meshup.ui.group
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import eu.threedns.meshup.ui.contacts.ProfileTwoPane
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -344,229 +350,257 @@ fun GroupInfoScreen(groupId: String) {
         else -> byKey[m.memberKey]?.displayName() ?: m.name.ifBlank { "~" + m.memberKey.take(8) }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.group_back)) } },
-                title = { Text(stringResource(R.string.group_info)) },
-                actions = {
-                    if (iAmAdmin) {
-                        IconButton(onClick = { rename = true }) { Icon(Icons.Filled.Edit, stringResource(R.string.group_edit_name)) }
+    // Querformat wie bei WhatsApp zweigeteilt: links das Bild mit Zurück und Bearbeiten, rechts Name und Einträge.
+    val twoPane = rememberWindowShape().twoPane
+    // Eine Liste für beide Formate: Der Scrollstand übersteht das Drehen.
+    val listState = rememberLazyListState()
+    val title = conversation?.title ?: stringResource(R.string.group_group)
+    val headerImage: @Composable (Dp?) -> Unit = { size ->
+        if (iAmAdmin) {
+            EditableProfileHeader(
+                avatarPath = conversation?.avatarPath,
+                bannerPath = conversation?.bannerPath,
+                avatarEdit = ImageEdit.Keep,
+                bannerEdit = ImageEdit.Keep,
+                onPick = picker.pick,
+                onRemove = { shape ->
+                    scope.launch {
+                        if (shape == CropShape.AVATAR) {
+                            repo.updateGroupImages(groupId, ImageEdit.Remove, ImageEdit.Keep)
+                        } else {
+                            repo.updateGroupImages(groupId, ImageEdit.Keep, ImageEdit.Remove)
+                        }
                     }
                 },
+                group = true,
             )
+        } else {
+            ProfileHeader(
+                bannerPath = conversation?.bannerPath,
+                avatarPath = conversation?.avatarPath,
+                group = true,
+                onAvatarClick = { conversation?.avatarPath?.let { nav.open(ImageViewer(it, title)) } },
+                onBannerClick = { conversation?.bannerPath?.let { nav.open(ImageViewer(it, title)) } },
+                avatarSize = size,
+            )
+        }
+    }
+    val back: @Composable () -> Unit = {
+        IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.group_back)) }
+    }
+    val editName: @Composable () -> Unit = {
+        if (iAmAdmin) {
+            IconButton(onClick = { rename = true }) { Icon(Icons.Filled.Edit, stringResource(R.string.group_edit_name)) }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            if (!twoPane) {
+                TopAppBar(
+                    navigationIcon = back,
+                    title = { Text(stringResource(R.string.group_info)) },
+                    actions = { editName() },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        LazyColumn(
-            Modifier
-                .padding(padding)
-                .fillMaxSize(),
-        ) {
-            item {
-                val title = conversation?.title ?: stringResource(R.string.group_group)
-                if (iAmAdmin) {
-                    EditableProfileHeader(
-                        avatarPath = conversation?.avatarPath,
-                        bannerPath = conversation?.bannerPath,
-                        avatarEdit = ImageEdit.Keep,
-                        bannerEdit = ImageEdit.Keep,
-                        onPick = picker.pick,
-                        onRemove = { shape ->
-                            scope.launch {
-                                if (shape == CropShape.AVATAR) {
-                                    repo.updateGroupImages(groupId, ImageEdit.Remove, ImageEdit.Keep)
-                                } else {
-                                    repo.updateGroupImages(groupId, ImageEdit.Keep, ImageEdit.Remove)
-                                }
-                            }
-                        },
-                        group = true,
-                    )
-                } else {
-                    ProfileHeader(
-                        bannerPath = conversation?.bannerPath,
-                        avatarPath = conversation?.avatarPath,
-                        group = true,
-                        onAvatarClick = { conversation?.avatarPath?.let { nav.open(ImageViewer(it, title)) } },
-                        onBannerClick = { conversation?.bannerPath?.let { nav.open(ImageViewer(it, title)) } },
-                    )
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(title, fontSize = 26.sp)
-                    Text(
-                        stringResource(R.string.group_subtitle, pluralStringResource(R.plurals.group_member_count, members.size, members.size)),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        PillAction(Icons.Outlined.Search, stringResource(R.string.group_search)) { nav.open(Chat(groupId, search = true)) }
-                        if (iAmAdmin) {
-                            PillAction(Icons.Outlined.PersonAddAlt, stringResource(R.string.group_add)) { nav.open(SelectMembers(addToGroup = groupId)) }
-                        }
-                    }
-                    if (anonymousSelf) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            stringResource(R.string.group_anonymous_as, members.firstOrNull { it.memberKey == selfKey }?.name ?: anonymousLabel),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier
-                                .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-            }
-            item {
-                eu.threedns.meshup.ui.contacts.InfoRow(
-                    Icons.Outlined.StarOutline,
-                    stringResource(R.string.star_title),
-                    if (starred > 0) "$starred" else stringResource(R.string.star_none),
-                ) { nav.open(eu.threedns.meshup.ui.nav.Starred(groupId)) }
-                // Wer anpinnen darf: ändern können es nur Admins, sehen alle.
-                val adminsOnly = conversation?.pinAdminsOnly == true
-                eu.threedns.meshup.ui.contacts.InfoRow(
-                    Icons.Outlined.PushPin,
-                    stringResource(R.string.pin_policy_title),
-                    stringResource(if (adminsOnly) R.string.pin_policy_admins else R.string.pin_policy_all),
-                    onClick = if (iAmAdmin) ({ pinPolicyDialog = true }) else null,
-                )
-            }
-            item {
-                Section(title = pluralStringResource(R.plurals.group_member_count, members.size, members.size)) {
-                    if (iAmAdmin) {
-                        IconRow(Icons.Filled.PersonAdd, stringResource(R.string.group_add_members)) { nav.open(SelectMembers(addToGroup = groupId)) }
-                        IconRow(Icons.Filled.Link, stringResource(R.string.group_invite_via_link), stringResource(R.string.group_invite_via_link_subtitle)) {
-                            scope.launch { inviteDialog = repo.invite(groupId) }
-                        }
-                    }
-                }
-            }
-            items(members, key = { it.memberKey }) { m ->
-                val me = m.memberKey == selfKey
-                val contact = byKey[m.memberKey]
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    Row(
+        val list: @Composable (Modifier) -> Unit = { listModifier ->
+            LazyColumn(listModifier, state = listState) {
+                item {
+                    if (twoPane) Spacer(Modifier.height(16.dp)) else headerImage(null)
+                    Column(
                         Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable {
-                                if (me) return@clickable
-                                if (iAmAdmin) menu = true else if (!m.anonymous) nav.open(ContactInfo(m.memberKey))
-                            }
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(bottom = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Avatar(
-                            when {
-                                me && !anonymousSelf -> profile.avatarPath
-                                me || m.anonymous -> null
-                                else -> contact?.avatarPath
-                            },
-                            44.dp,
-                            name = memberName(m),
-                            colorKey = m.memberKey,
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(memberName(m), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val about = when {
-                                m.anonymous -> stringResource(R.string.group_anonymous_member, m.memberKey.take(8))
-                                me -> profile.about
-                                else -> contact?.about
-                            }
-                            if (!about.isNullOrBlank()) {
-                                Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            }
-                        }
-                        if (m.admin) Chip(stringResource(R.string.group_admin))
-                        if (m.anonymous) {
-                            Spacer(Modifier.width(4.dp))
-                            Chip(anonymousLabel)
-                        }
-                    }
-                    MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (!m.anonymous) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.group_view_info)) }, onClick = { menu = false; nav.open(ContactInfo(m.memberKey)) })
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(if (m.admin) R.string.group_dismiss_admin else R.string.group_make_admin)) },
-                            onClick = { menu = false; scope.launch { repo.setAdmin(groupId, m.memberKey, !m.admin) } },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.group_remove)) },
-                            leadingIcon = { Icon(Icons.Filled.PersonRemove, null) },
-                            onClick = {
-                                menu = false
-                                scope.launch {
-                                    repo.removeMember(groupId, m.memberKey)
-                                    snackbar.showSnackbar(Strings.get(R.string.group_member_removed, memberName(m)))
-                                }
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.group_remove_and_ban), color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error) },
-                            onClick = { menu = false; confirmBan = m },
-                        )
-                    }
-                }
-            }
-            if (bans.isNotEmpty() && (iAmAdmin || !anonymousSelf)) {
-                item {
-                    Section(title = stringResource(R.string.group_banned_count, bans.size)) {
+                        Text(title, fontSize = 26.sp)
                         Text(
-                            stringResource(R.string.group_banned_hint),
-                            style = MaterialTheme.typography.bodySmall,
+                            stringResource(R.string.group_subtitle, pluralStringResource(R.plurals.group_member_count, members.size, members.size)),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            PillAction(Icons.Outlined.Search, stringResource(R.string.group_search)) { nav.open(Chat(groupId, search = true)) }
+                            if (iAmAdmin) {
+                                PillAction(Icons.Outlined.PersonAddAlt, stringResource(R.string.group_add)) { nav.open(SelectMembers(addToGroup = groupId)) }
+                            }
+                        }
+                        if (anonymousSelf) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                stringResource(R.string.group_anonymous_as, members.firstOrNull { it.memberKey == selfKey }?.name ?: anonymousLabel),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier
+                                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
-                items(bans, key = { "ban-" + it.memberKey }) { ban ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(byKey[ban.memberKey]?.displayName() ?: ban.name.ifBlank { "~" + ban.memberKey.take(8) })
-                            Text("~" + ban.memberKey.take(8), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (iAmAdmin) {
-                            TextButton(onClick = { scope.launch { repo.unbanMember(groupId, ban.memberKey) } }) { Text(stringResource(R.string.group_unban)) }
-                        }
-                    }
-                }
-            }
-            if (active) {
                 item {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable { confirmLeave = true }
-                            .padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(16.dp))
-                        Text(stringResource(R.string.group_leave), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+                    eu.threedns.meshup.ui.contacts.InfoRow(
+                        Icons.Outlined.StarOutline,
+                        stringResource(R.string.star_title),
+                        if (starred > 0) "$starred" else stringResource(R.string.star_none),
+                    ) { nav.open(eu.threedns.meshup.ui.nav.Starred(groupId)) }
+                    // Wer anpinnen darf: ändern können es nur Admins, sehen alle.
+                    val adminsOnly = conversation?.pinAdminsOnly == true
+                    eu.threedns.meshup.ui.contacts.InfoRow(
+                        Icons.Outlined.PushPin,
+                        stringResource(R.string.pin_policy_title),
+                        stringResource(if (adminsOnly) R.string.pin_policy_admins else R.string.pin_policy_all),
+                        onClick = if (iAmAdmin) ({ pinPolicyDialog = true }) else null,
+                    )
+                }
+                item {
+                    Section(title = pluralStringResource(R.plurals.group_member_count, members.size, members.size)) {
+                        if (iAmAdmin) {
+                            IconRow(Icons.Filled.PersonAdd, stringResource(R.string.group_add_members)) { nav.open(SelectMembers(addToGroup = groupId)) }
+                            IconRow(Icons.Filled.Link, stringResource(R.string.group_invite_via_link), stringResource(R.string.group_invite_via_link_subtitle)) {
+                                scope.launch { inviteDialog = repo.invite(groupId) }
+                            }
+                        }
                     }
                 }
+                items(members, key = { it.memberKey }) { m ->
+                    val me = m.memberKey == selfKey
+                    val contact = byKey[m.memberKey]
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .clickable {
+                                    if (me) return@clickable
+                                    if (iAmAdmin) menu = true else if (!m.anonymous) nav.open(ContactInfo(m.memberKey))
+                                }
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(
+                                when {
+                                    me && !anonymousSelf -> profile.avatarPath
+                                    me || m.anonymous -> null
+                                    else -> contact?.avatarPath
+                                },
+                                44.dp,
+                                name = memberName(m),
+                                colorKey = m.memberKey,
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(memberName(m), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val about = when {
+                                    m.anonymous -> stringResource(R.string.group_anonymous_member, m.memberKey.take(8))
+                                    me -> profile.about
+                                    else -> contact?.about
+                                }
+                                if (!about.isNullOrBlank()) {
+                                    Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                            }
+                            if (m.admin) Chip(stringResource(R.string.group_admin))
+                            if (m.anonymous) {
+                                Spacer(Modifier.width(4.dp))
+                                Chip(anonymousLabel)
+                            }
+                        }
+                        MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (!m.anonymous) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.group_view_info)) }, onClick = { menu = false; nav.open(ContactInfo(m.memberKey)) })
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(if (m.admin) R.string.group_dismiss_admin else R.string.group_make_admin)) },
+                                onClick = { menu = false; scope.launch { repo.setAdmin(groupId, m.memberKey, !m.admin) } },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.group_remove)) },
+                                leadingIcon = { Icon(Icons.Filled.PersonRemove, null) },
+                                onClick = {
+                                    menu = false
+                                    scope.launch {
+                                        repo.removeMember(groupId, m.memberKey)
+                                        snackbar.showSnackbar(Strings.get(R.string.group_member_removed, memberName(m)))
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.group_remove_and_ban), color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = { menu = false; confirmBan = m },
+                            )
+                        }
+                    }
+                }
+                if (bans.isNotEmpty() && (iAmAdmin || !anonymousSelf)) {
+                    item {
+                        Section(title = stringResource(R.string.group_banned_count, bans.size)) {
+                            Text(
+                                stringResource(R.string.group_banned_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    items(bans, key = { "ban-" + it.memberKey }) { ban ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 20.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Block, null, tint = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(byKey[ban.memberKey]?.displayName() ?: ban.name.ifBlank { "~" + ban.memberKey.take(8) })
+                                Text("~" + ban.memberKey.take(8), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (iAmAdmin) {
+                                TextButton(onClick = { scope.launch { repo.unbanMember(groupId, ban.memberKey) } }) { Text(stringResource(R.string.group_unban)) }
+                            }
+                        }
+                    }
+                }
+                if (active) {
+                    item {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .clickable { confirmLeave = true }
+                                .padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.width(16.dp))
+                            Text(stringResource(R.string.group_leave), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(32.dp)) }
             }
-            item { Spacer(Modifier.height(32.dp)) }
+        }
+        if (twoPane) {
+            ProfileTwoPane(
+                bar = {
+                    Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        back()
+                        Spacer(Modifier.weight(1f))
+                        editName()
+                    }
+                },
+                image = { headerImage(it) },
+                details = { list(Modifier.fillMaxSize()) },
+            )
+        } else {
+            list(Modifier.padding(padding).fillMaxSize())
         }
     }
 
@@ -579,7 +613,8 @@ fun GroupInfoScreen(groupId: String) {
             onDismissRequest = { inviteDialog = null },
             title = { Text(stringResource(R.string.group_link)) },
             text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                // Scrollbar: Im Querformat ist der Dialog niedriger als QR-Code und Knöpfe.
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     QrCodeWithAvatar(invite.toUri(), null, 220.dp)
                     Spacer(Modifier.height(12.dp))
                     Text(
