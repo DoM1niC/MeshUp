@@ -47,15 +47,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.ScreenShare
-import androidx.compose.material.icons.filled.StopScreenShare
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -77,7 +72,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -97,10 +96,14 @@ private val PIP_HEIGHT = 144.dp
 private val PIP_MARGIN = 12.dp
 
 /** Platz über dem kleinen Bild für Name und Status … */
-private val PIP_TOP = 76.dp
+private val PIP_TOP = 88.dp
 
 /** … und darunter für die Knöpfe. */
-private val PIP_BOTTOM = 120.dp
+private val PIP_BOTTOM = 132.dp
+
+/** Dasselbe über der gewohnten Ansicht (Kopf mit Name, Zustand, Hinweis; Karte mit zwei Knopfreihen). */
+private val PIP_TOP_CARD = 220.dp
+private val PIP_BOTTOM_CARD = 250.dp
 private const val CONTROLS_HIDE_MS = 5000L
 
 /**
@@ -137,15 +140,14 @@ internal fun VideoCallScreen(
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
+    // Solange „Mehr“ offen ist, bleibt die Knopfleiste stehen (sonst verschwände das Menü mit ihr).
+    var menuOpen by remember { mutableStateOf(false) }
     LaunchedEffect(showRemote) { if (!showRemote) controlsVisible = true }
-    LaunchedEffect(controlsVisible, showRemote) {
-        if (controlsVisible && showRemote) {
+    LaunchedEffect(controlsVisible, showRemote, menuOpen) {
+        if (controlsVisible && showRemote && !menuOpen) {
             delay(CONTROLS_HIDE_MS)
             controlsVisible = false
         }
-    }
-    val controls: @Composable (overlay: Boolean) -> Unit = { overlay ->
-        VideoControls(s, manager, cameraOn, overlay, onCamera, onScreen)
     }
 
     BoxWithConstraints(
@@ -169,14 +171,14 @@ internal fun VideoCallScreen(
             }
         }
         if (!showRemote && !localFull) {
-            CallLayout(s, status, notice) { controls(false) }
+            CallLayout(s, status, notice) { VideoCardControls(s, manager, cameraOn, onCamera, onScreen) }
         }
         if (s.screenSharing && connected) {
             ScreenSharingPill(
                 Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = PIP_TOP),
+                    .padding(top = if (showRemote) PIP_TOP else PIP_TOP_CARD),
                 onStop = manager::stopScreenShare,
             )
         }
@@ -188,6 +190,9 @@ internal fun VideoCallScreen(
                 pip = !localFull,
                 areaWidth = areaWidth,
                 areaHeight = areaHeight,
+                // Ohne großes Bild steht die gewohnte Ansicht darunter: Platz für Kopf und Knopfkarte lassen.
+                topSpace = if (showRemote) PIP_TOP else PIP_TOP_CARD,
+                bottomSpace = if (showRemote) PIP_BOTTOM else PIP_BOTTOM_CARD,
                 onError = manager::onCameraError,
             )
         }
@@ -199,14 +204,17 @@ internal fun VideoCallScreen(
                 Box(
                     Modifier
                         .navigationBarsPadding()
-                        .padding(start = 24.dp, end = 24.dp, bottom = 40.dp),
-                ) { controls(true) }
+                        .padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
+                ) { VideoControls(s, manager, cameraOn, overlay = true, onCamera = onCamera, onScreen = onScreen, onMenu = { menuOpen = it }) }
             }
         }
     }
 }
 
-/** Kamera, Kamerawechsel, Bildschirm teilen, Stumm, Ton-Ausgabe, Auflegen. */
+/**
+ * Knopfleiste über bzw. unter dem Bild – eine Reihe wie bei WhatsApp: Mehr (Audioausgabe, Bildschirm teilen, Chat) ·
+ * Kamera wechseln · Kamera · Stumm · Beenden.
+ */
 @Composable
 internal fun VideoControls(
     s: CallState,
@@ -215,71 +223,65 @@ internal fun VideoControls(
     overlay: Boolean,
     onCamera: () -> Unit,
     onScreen: () -> Unit,
+    onMenu: (Boolean) -> Unit = {},
 ) {
+    val bg = MaterialTheme.colorScheme.surfaceContainerHigh
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(32.dp))
-            .background(Color(0xFF1F2C34).copy(alpha = if (overlay) 0.85f else 1f))
-            .padding(vertical = 12.dp),
+            .clip(RoundedCornerShape(28.dp))
+            .background(if (overlay) bg.copy(alpha = 0.85f) else bg)
+            .padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RouteButton(s, manager, showLabel = false)
-        ToggleButton(
-            icon = if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
-            label = stringResource(if (cameraOn) R.string.video_camera_off else R.string.video_camera_on),
-            active = !cameraOn,
-            enabled = !s.videoBlocked && s.phase != CallPhase.ENDED,
-            showLabel = false,
-            onClick = onCamera,
-        )
-        ToggleButton(
-            icon = Icons.Filled.Cameraswitch,
-            label = stringResource(R.string.video_switch_camera),
-            active = false,
-            enabled = cameraOn && !s.videoBlocked && !s.screenSharing && s.phase != CallPhase.ENDED,
-            showLabel = false,
-        ) { manager.switchCamera() }
-        ToggleButton(
-            icon = if (s.screenSharing) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
-            label = stringResource(if (s.screenSharing) R.string.video_screen_stop else R.string.video_screen_share),
-            active = s.screenSharing,
-            enabled = !s.videoBlocked && s.phase == CallPhase.CONNECTED,
-            showLabel = false,
-        ) { if (s.screenSharing) manager.stopScreenShare() else onScreen() }
-        ToggleButton(
-            icon = if (s.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
-            label = stringResource(if (s.muted) R.string.call_muted else R.string.call_microphone),
-            active = s.muted,
-            showLabel = false,
-        ) { manager.toggleMute() }
-        HangUpButton(s, manager)
+        val small = Modifier.weight(1f)
+        MoreButton(s, manager, items = listOf(shareScreenItem(s, manager, onScreen), openChatItem()), modifier = small, showLabel = false, onMenu = onMenu)
+        FlipButton(s, manager, cameraOn, small, showLabel = false)
+        CameraButton(s, cameraOn, onCamera, small, showLabel = false)
+        MuteButton(s, manager, small, showLabel = false)
+        EndCallButton(s, manager, small, showLabel = false)
     }
 }
 
-/** Name und Status über dem Bild, mit Verlauf, damit beides auf hellem Bild lesbar bleibt. */
+/** Name und Status über dem Bild, mit Verlauf, damit beides auf hellem Bild lesbar bleibt; links „Verkleinern“. */
 @Composable
 private fun TopInfo(name: String, status: String, notice: String?) {
-    Column(
+    Box(
         Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
+            .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.65f to Color.Black.copy(alpha = 0.35f), 1f to Color.Transparent))
             .statusBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 32.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Lock, null, Modifier.size(12.dp), tint = Color(0xFFD1D7DB))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.call_e2e_encrypted), color = Color(0xFFD1D7DB), fontSize = 12.sp)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(name.ifBlank { "…" }, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Text(status, color = Color(0xFFD1D7DB), fontSize = 15.sp)
-        if (notice != null) {
-            Spacer(Modifier.height(8.dp))
-            NoticePill(notice)
+        val shadow = Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 8f)
+        MinimizeButton(Modifier.align(Alignment.TopStart))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 56.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Lock, null, Modifier.size(12.dp), tint = Color(0xFFD1D7DB))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.call_e2e_encrypted), color = Color(0xFFD1D7DB), fontSize = 12.sp, maxLines = 1, style = TextStyle(shadow = shadow))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                name.ifBlank { "…" },
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(shadow = shadow),
+            )
+            Text(status, color = Color(0xFFE9EDEF), fontSize = 15.sp, style = TextStyle(shadow = shadow))
+            if (notice != null) {
+                Spacer(Modifier.height(8.dp))
+                NoticePill(notice)
+            }
         }
     }
 }
@@ -395,6 +397,8 @@ private fun LocalCamera(
     pip: Boolean,
     areaWidth: Float,
     areaHeight: Float,
+    topSpace: Dp,
+    bottomSpace: Dp,
     onError: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -419,8 +423,8 @@ private fun LocalCamera(
     val margin = with(density) { PIP_MARGIN.toPx() }
     val minX = margin
     val maxX = (areaWidth - width - margin).coerceAtLeast(minX)
-    val minY = WindowInsets.statusBars.getTop(density) + with(density) { PIP_TOP.toPx() }
-    val maxY = (areaHeight - height - WindowInsets.navigationBars.getBottom(density) - with(density) { PIP_BOTTOM.toPx() }).coerceAtLeast(minY)
+    val minY = WindowInsets.statusBars.getTop(density) + with(density) { topSpace.toPx() }
+    val maxY = (areaHeight - height - WindowInsets.navigationBars.getBottom(density) - with(density) { bottomSpace.toPx() }).coerceAtLeast(minY)
     var position by remember { mutableStateOf<Offset?>(null) }
     var dragging by remember { mutableStateOf(false) }
     val target = (position ?: Offset(maxX, minY)).let { Offset(it.x.coerceIn(minX, maxX), it.y.coerceIn(minY, maxY)) }

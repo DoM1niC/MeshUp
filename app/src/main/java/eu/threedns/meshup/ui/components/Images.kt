@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,6 +69,7 @@ fun rememberLocalImage(path: String?, maxPx: Int): ImageBitmap? {
 /**
  * Rundes Profilbild. Ohne Bild: Initialen auf einer festen Farbe je Kontakt (wie bei WhatsApp),
  * ohne Namen der graue Platzhalter – mit [icon] dieses Symbol (z. B. das Megafon einer Broadcast-Liste).
+ * [initialsColors] (Hintergrund, Schrift) ersetzt die Farbe je Kontakt, etwa durch den Akzent-Ton im Anrufbildschirm.
  */
 @Composable
 fun Avatar(
@@ -78,12 +80,13 @@ fun Avatar(
     name: String? = null,
     colorKey: String? = null,
     icon: ImageVector? = null,
+    initialsColors: Pair<Color, Color>? = null,
 ) {
     val px = with(LocalDensity.current) { size.roundToPx() }
     val image = rememberLocalImage(path, px.coerceAtLeast(64))
     val colors = MeshTheme.chat
     val initials = if (image == null && !group && icon == null) initialsOf(name) else null
-    val palette = initials?.let { colors.initials[Math.floorMod((colorKey ?: name ?: "").hashCode(), colors.initials.size)] }
+    val palette = initials?.let { initialsColors ?: colors.initials[Math.floorMod((colorKey ?: name ?: "").hashCode(), colors.initials.size)] }
     Box(
         modifier
             .size(size)

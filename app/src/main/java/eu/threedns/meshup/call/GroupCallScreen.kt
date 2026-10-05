@@ -22,19 +22,15 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -70,44 +65,48 @@ internal fun GroupCallScreen(
     // Ich zähle erst mit, wenn ich drin bin.
     val inCall = s.participants.count { it.state == PeerState.JOINED || it.state == PeerState.RECONNECTING } +
         if (s.phase == CallPhase.INCOMING) 0 else 1
+    val scheme = MaterialTheme.colorScheme
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(MeshTheme.accent.a800, Color(0xFF0B141A), Color(0xFF0B141A)))),
+            .callBackground(),
     ) {
         Column(
             Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp), tint = Color(0xFF8696A0))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.call_e2e_encrypted), color = Color(0xFF8696A0), fontSize = 13.sp)
-            }
-            Spacer(Modifier.height(20.dp))
+            CallTopBar()
+            Spacer(Modifier.height(4.dp))
             Avatar(s.avatarPath, 64.dp, group = true, name = s.name, colorKey = s.groupId ?: s.callId)
-            Spacer(Modifier.height(12.dp))
-            Text(s.name.ifBlank { "…" }, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
-            Text(status, color = Color(0xFFD1D7DB), fontSize = 16.sp)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                s.name.ifBlank { "…" },
+                color = scheme.onSurface,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(status, color = scheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             Text(
                 if (s.video && s.phase == CallPhase.INCOMING) stringResource(R.string.call_group_video_call) else pluralStringResource(R.plurals.call_group_ongoing, inCall, inCall),
-                color = Color(0xFF8696A0),
+                color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
                 fontSize = 13.sp,
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             val tiles = buildList {
                 if (s.phase != CallPhase.INCOMING) add(Tile(CallAudio.SELF, myName, myAvatar, null, s.muted))
                 s.participants.sortedBy { ORDER.indexOf(it.state) }.forEach { add(Tile(it.key, it.name, it.avatarPath, it.state, false)) }
             }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 104.dp),
-                contentPadding = PaddingValues(4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
@@ -116,30 +115,9 @@ internal fun GroupCallScreen(
             ) {
                 items(tiles, key = { it.key }) { tile -> ParticipantTile(tile, speaking = tile.key in speaking) }
             }
-            Spacer(Modifier.height(16.dp))
-            if (s.phase == CallPhase.INCOMING) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    BigButton(Icons.Filled.CallEnd, stringResource(R.string.call_decline), Color(0xFFEA0038)) { manager.decline() }
-                    BigButton(if (s.video) Icons.Filled.Videocam else Icons.Filled.Call, stringResource(R.string.call_accept), Color(0xFF25D366), onClick = onAccept)
-                }
-            } else {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(Color(0xFF1F2C34))
-                        .padding(vertical = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RouteButton(s, manager)
-                    ToggleButton(
-                        icon = if (s.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                        label = stringResource(if (s.muted) R.string.call_muted else R.string.call_microphone),
-                        active = s.muted,
-                    ) { manager.toggleMute() }
-                    HangUpButton(s, manager)
-                }
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                if (s.phase == CallPhase.INCOMING) IncomingControls(s, manager, onAccept) else VoiceControls(s, manager)
             }
         }
     }
@@ -184,13 +162,13 @@ private fun ParticipantTile(tile: Tile, speaking: Boolean) {
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .size(26.dp)
-                        .background(Color(0xFF2A3942), CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
                         .padding(5.dp),
                 )
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(tile.name, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(tile.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         val label = when (tile.state) {
             PeerState.INVITED -> R.string.call_peer_invited
             PeerState.RINGING -> R.string.call_peer_ringing
@@ -205,7 +183,7 @@ private fun ParticipantTile(tile: Tile, speaking: Boolean) {
         }
         Text(
             label?.let { stringResource(it) } ?: "",
-            color = Color(0xFF8696A0),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -220,38 +198,38 @@ private fun ParticipantTile(tile: Tile, speaking: Boolean) {
 @Composable
 internal fun DeviceCallScreen(s: CallState, manager: CallManager, status: String, onTakeHere: () -> Unit) {
     CallLayout(s, status) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.Black.copy(alpha = 0.35f))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Outlined.Computer, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.call_on_device_title, s.device ?: ""), color = Color.White, fontSize = 14.sp)
+        CallControlsCard {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Computer, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.call_on_device_title, s.device ?: ""), color = Color.White, fontSize = 14.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.call_on_device_hint),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                stringResource(R.string.call_on_device_hint),
-                color = Color(0xFF8696A0),
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Spacer(Modifier.height(20.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Button(
-                    onClick = onTakeHere,
-                    enabled = s.phase != CallPhase.ENDED,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A3942), contentColor = Color.White),
-                ) { Text(stringResource(R.string.call_take_here)) }
-                HangUpButton(s, manager)
+            CallButtonRow {
+                Box(
+                    Modifier
+                        .weight(2f)
+                        .height(60.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FilledTonalButton(onClick = onTakeHere, enabled = s.phase != CallPhase.ENDED) { Text(stringResource(R.string.call_take_here)) }
+                }
+                EndCallButton(s, manager, Modifier.weight(1f))
             }
         }
     }
@@ -283,17 +261,20 @@ internal fun GroupVideoScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B141A))
+            .callBackground()
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+            MinimizeButton()
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(s.name.ifBlank { "…" }, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(status, color = Color(0xFFD1D7DB), fontSize = 14.sp)
+                Text(s.name.ifBlank { "…" }, color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
             }
-            Icon(Icons.Outlined.Lock, stringResource(R.string.call_e2e_encrypted), Modifier.size(16.dp), tint = Color(0xFF8696A0))
+            Icon(Icons.Outlined.Lock, stringResource(R.string.call_e2e_encrypted), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
         }
         Spacer(Modifier.height(8.dp))
         // Ich zuerst, dann wer drin ist; je zwei Kacheln pro Zeile.
@@ -390,7 +371,7 @@ private fun VideoTile(
     Box(
         modifier
             .clip(shape)
-            .background(Color(0xFF1F2C34))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(3.dp, if (speaking) MeshTheme.accent.a300 else Color.Transparent, shape),
         contentAlignment = Alignment.Center,
     ) {
