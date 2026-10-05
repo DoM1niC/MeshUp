@@ -5141,6 +5141,7 @@ button.member-row:hover {
 
 .status-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 4px 20px 8px 82px;
 }
@@ -5155,6 +5156,11 @@ button.member-row:hover {
   color: var(--accent);
   font-weight: 600;
   font-size: 13px;
+}
+
+/* Nur Symbol (Einfügen neben Text und Foto): Beschriftung als Tooltip, so passen alle in eine Reihe. */
+.pill.icon-only {
+  padding: 6px 9px;
 }
 
 .pill .icon {

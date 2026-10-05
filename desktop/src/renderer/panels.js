@@ -2,7 +2,7 @@
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons */
+   MeshStoryMedia, MeshEmoticons, fromFileList */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -860,7 +860,7 @@ function statusSidebar() {
               h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
               h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, t('my_status'))), h('div', { class: 'line' }, h('span', { class: 'preview' }, mine ? t('status_count', { count: mine.stories.length }) : t('status_add_hint')))),
             ),
-            h('div', { class: 'status-actions' }, h('button', { class: 'pill', onclick: () => textStatusDialog() }, icon('text'), t('text_status')), h('button', { class: 'pill', onclick: () => photoStatus() }, icon('image'), t('photo_status'))),
+            h('div', { class: 'status-actions' }, h('button', { class: 'pill', onclick: () => textStatusDialog() }, icon('text'), t('text_status')), h('button', { class: 'pill', onclick: () => photoStatus() }, icon('image'), t('photo_status')), h('button', { class: 'pill icon-only', title: t('paste_status_hint'), 'aria-label': t('paste_status_hint'), onclick: () => pasteStatus() }, icon('paste'))),
             // h() glättet nur eine Ebene: die Zeilen ausbreiten, sonst stünde dort „[object HTMLDivElement]“.
             fresh.length ? h('div', { class: 'list-label' }, t('recent_updates')) : null,
             ...fresh.map((a) => row(a)),
@@ -878,11 +878,11 @@ function statusSidebar() {
  * Schalter „Auch als WhatsApp-Status“ (Stufe 12) für die Dialoge eines neuen Status – nur, wenn das Handy eine Bridge hat,
  * die Status senden darf. Eingeschaltet steht darunter, dass dort die Status-Privatsphäre des Netzes gilt.
  */
-function netStatusToggle() {
+function netStatusToggle(checked) {
   const net = S.storiesNet;
   if (!net) return { el: null, checked: () => false };
   const box = h('input', { type: 'checkbox' });
-  box.checked = !!net.default;
+  box.checked = checked ?? !!net.default;
   const hint = h('div', { class: 'net-status-hint' }, t('also_net_hint', { name: net.label }));
   const sync = () => {
     hint.hidden = !box.checked;
@@ -899,6 +899,13 @@ function textStatusDialog() {
   const net = netStatusToggle();
   const text = h('textarea', { class: 'story-text-input', maxlength: '700', placeholder: t('type_status') });
   attachEmojiSuggest(text);
+  // Bild eingefügt (Strg+V): weiter als Foto-Status, der getippte Text wird zur Bildunterschrift.
+  text.addEventListener('paste', (e) =>
+    pasteStatusImage(e, (file) => {
+      overlay.remove();
+      photoStatusDialog(file, { caption: MeshEmoticons.finishField(text).trim(), alsoNet: net.checked() });
+    }),
+  );
   const preview = h('div', { class: 'story-preview' }, text);
   const apply = () => {
     preview.style.background = bg;
@@ -951,44 +958,103 @@ async function photoStatus() {
   }
 }
 
-/** Foto-Status mit Bildunterschrift für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog). */
-function photoStatusDialog(f) {
+/**
+ * Bild aus der Zwischenablage als Status („Einfügen“ neben Text und Foto): eine kopierte Bilddatei oder ein kopiertes Bild
+ * (Bildschirmfoto, „Bild kopieren“ im Browser). Im Browser fragt er dabei ggf. um Erlaubnis.
+ */
+async function pasteStatus() {
+  try {
+    const file = await clipboardStatusImage();
+    if (file) photoStatusDialog(file);
+    else toast(t('paste_no_image'));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Bild aus der Zwischenablage selbst (Desktop: auch kopierte Dateien) – null, wenn keins drin ist. */
+async function clipboardStatusImage() {
+  const clip = await api.clipboardFiles();
+  const file = (clip.files || []).find((f) => /^image\//.test(f.mime));
+  if (file) return file;
+  if (!clip.image) return null;
+  const data = new Uint8Array(clip.image);
+  return { bytes: data, name: `${t('pasted_image')}.png`, size: data.length, mime: 'image/png', url: URL.createObjectURL(new Blob([data], { type: 'image/png' })) };
+}
+
+/**
+ * Einfügen-Ereignis (Strg+V) mit einem Bild: ruft use(datei) und verhindert das normale Einfügen. Text wird wie gewohnt
+ * eingefügt; liefert das Ereignis weder Text noch Datei (manches Bildschirmfoto), sieht er in der Zwischenablage selbst nach.
+ */
+function pasteStatusImage(e, use) {
+  const images = Array.from(e.clipboardData?.files || []).filter((f) => /^image\//.test(f.type));
+  const text = e.clipboardData?.getData('text/plain') || '';
+  if (!images.length && text) return;
+  e.preventDefault();
+  e.stopPropagation();
+  (async () => {
+    const file = images.length ? (await fromFileList(images.slice(0, 1)))[0] : await clipboardStatusImage();
+    if (file) use(file);
+  })().catch((err) => toast(errorText(err)));
+}
+
+/** Strg+V in der Status-Übersicht (nicht in einem Eingabefeld, kein Dialog offen): eingefügtes Bild als Foto-Status. */
+document.addEventListener('paste', (e) => {
+  if (S.sideMode !== 'status' || !S.app?.connected) return;
+  if (document.querySelector('.overlay:not(.leaving), .story-viewer')) return;
+  const el = e.target;
+  if (el instanceof Element && el.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
+  pasteStatusImage(e, (file) => photoStatusDialog(file));
+});
+
+/**
+ * Foto-Status mit Bildunterschrift für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog).
+ * Ein im Dialog eingefügtes Bild (Strg+V) ersetzt das gezeigte; Bildunterschrift und Schalter bleiben.
+ */
+function photoStatusDialog(f, { caption: initial = '', alsoNet } = {}) {
+  let cur = f;
   const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
+  caption.value = initial;
   // Emoticons wie „:)“ beim Tippen zu Emojis (emoticons.js); was beim Posten noch dasteht, wird dann ersetzt.
   MeshEmoticons.attach(caption);
-  const net = netStatusToggle();
-  const overlay = h(
+  const net = netStatusToggle(alsoNet);
+  const img = h('img', { src: cur.url, alt: '' });
+  const dlg = h(
     'div',
-    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    { class: 'dialog story-dialog', role: 'dialog' },
+    h('div', { class: 'story-preview photo' }, img),
+    caption,
+    net.el,
     h(
       'div',
-      { class: 'dialog story-dialog', role: 'dialog' },
-      h('div', { class: 'story-preview photo' }, h('img', { src: f.url, alt: '' })),
-      caption,
-      net.el,
-      h(
-        'div',
-        { class: 'buttons' },
-        h('button', { onclick: () => overlay.remove() }, t('cancel')),
-        h('button', {
-          onclick: async () => {
-            const text = MeshEmoticons.finishField(caption).trim();
-            overlay.remove();
-            toast(t('status_posting'));
-            try {
-              await api.postStoryImage({ token: f.token, name: f.name, caption: text, alsoNet: net.checked() });
-              toast(t('status_posted'));
-              loadStories();
-            } catch (e) {
-              toast(errorText(e));
-            }
-          },
-        }, t('post')),
-      ),
+      { class: 'buttons' },
+      h('button', { onclick: () => overlay.remove() }, t('cancel')),
+      h('button', {
+        onclick: async () => {
+          const text = MeshEmoticons.finishField(caption).trim();
+          overlay.remove();
+          toast(t('status_posting'));
+          try {
+            await api.postStoryImage({ token: cur.token, bytes: cur.bytes, name: cur.name, caption: text, alsoNet: net.checked() });
+            toast(t('status_posted'));
+            loadStories();
+          } catch (e) {
+            toast(errorText(e));
+          }
+        },
+      }, t('post')),
     ),
   );
+  dlg.addEventListener('paste', (e) =>
+    pasteStatusImage(e, (file) => {
+      cur = file;
+      img.src = file.url;
+    }),
+  );
+  const overlay = h('div', { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() }, dlg);
   overlayRoot().append(overlay);
   caption.focus();
+  caption.setSelectionRange(caption.value.length, caption.value.length);
 }
 
 /** Automatische Schriftgröße eines Textstatus nach Länge – wie textStorySize in der App (sp). */

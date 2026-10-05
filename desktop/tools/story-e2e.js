@@ -17,7 +17,9 @@
  *  - eigener Status, am Handy in WhatsApp gepostet (Bridge-Link status.own): unter „Mein Status“ mit „in WhatsApp
  *    gepostet“ und Aufrufen aus WhatsApp, die Antwort eines Kontakts öffnet ihn; Löschen sagt, dass er auch bei WhatsApp
  *    gelöscht wird (bzw. dort bleibt, wenn das Handy die Bridge nicht erreicht); bei zwei eigenen Nummern an der Bridge
- *    mit der Nummer („in WhatsApp gepostet · …2414“, netAccount).
+ *    mit der Nummer („in WhatsApp gepostet · …2414“, netAccount),
+ *  - Bild aus der Zwischenablage als Status (Strg+V): in der Status-Übersicht, im Textstatus (der Text wird zur
+ *    Bildunterschrift) und im Foto-Dialog (ersetzt das Bild); gepostet wird das eingefügte PNG mit Bildunterschrift.
  *
  *   node tools/story-e2e.js --dir <absoluter Datenordner> [--port 47565] [--debug-port 9423] [--keep] [--shots <Ordner>]
  */
@@ -165,9 +167,18 @@ function storyPhone() {
     ...(state.mia.length ? [{ key: mia, mine: false, name: 'Mia Krüger', avatarId: null, unseen: false, muted: false, stories: state.mia }] : []),
   ];
   const rpcs = [];
+  const uploads = new Map();
   const handler = (req) => {
     rpcs.push(req);
     switch (req.t) {
+      case 'upload': {
+        const parts = uploads.get(req.upload) || [];
+        parts.push(Buffer.from(req.data || '', 'base64'));
+        uploads.set(req.upload, parts);
+        return {};
+      }
+      case 'storyPost':
+        return {};
       case 'open':
         if (req.chat === 'aa11') return { chat: req.chat, messages: messages() };
         return demo(req);
@@ -185,7 +196,7 @@ function storyPhone() {
         return demo(req);
     }
   };
-  return { handler, state, rpcs, messages, story, mia };
+  return { handler, state, rpcs, uploads, messages, story, mia };
 }
 
 async function main() {
@@ -381,6 +392,51 @@ async function main() {
     await page.key('Escape');
 
     check('Für Zitate wurden nur Status, Ansichten und Gesehen angefragt (und das eine Löschen)', sim.rpcs.filter((r) => /^story/.test(r.t)).every((r) => ['stories', 'storySeen', 'storyViews', 'storyMedia', 'storyDelete'].includes(r.t)));
+
+    // Bild aus der Zwischenablage als Status (Strg+V): in der Status-Übersicht, im Textstatus (Text wird Bildunterschrift)
+    // und im Foto-Dialog (ersetzt das Bild). Die echte Zwischenablage bleibt unberührt – nur Einfügen-Ereignisse mit eigenem
+    // Inhalt, der Knopf „Einfügen“ wird nur gesucht, nicht gedrückt.
+    const pasteImage = (target, w, h) => page.eval(`(async () => {
+      const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h};
+      const g = c.getContext('2d'); g.fillStyle = '#3a6'; g.fillRect(0, 0, ${w}, ${h});
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      const el = ${target};
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    })()`);
+    const photoDialog = (w) => waitFor(`Foto-Dialog (${w} px)`, () => page.eval(`(() => {
+      const img = document.querySelector('.story-dialog .story-preview.photo img');
+      if (!img?.complete || img.naturalWidth !== ${w}) return null;
+      return { w: img.naturalWidth, caption: document.querySelector('.story-dialog input.field').value };
+    })()`), 5000).catch(() => null);
+    await page.eval("S.sideMode = 'status'; renderSidebar(); document.activeElement?.blur()");
+    await waitFor('Status-Übersicht', () => page.eval("!!document.querySelector('.status-actions')"));
+    check('Status-Übersicht: Knopf „Einfügen“ (Symbol mit Tooltip) neben Text und Foto', await page.eval("(() => { const b = [...document.querySelectorAll('.status-actions .pill')]; return b.map((x) => x.textContent).join('|') === 'Text|Foto|' && /Zwischenablage/.test(b[2].title) && b[2].getAttribute('aria-label') === b[2].title; })()"));
+    const fit = await page.eval("(() => { const a = document.querySelector('.status-actions'); const r = a.getBoundingClientRect(); const cs = getComputedStyle(a); return { fits: a.scrollWidth <= a.clientWidth && [...a.children].every((b) => b.getBoundingClientRect().right <= r.right - parseFloat(cs.paddingRight) + 0.5), rows: new Set([...a.children].map((b) => Math.round(b.getBoundingClientRect().top))).size, pills: [...a.children].map((b) => Math.round(b.getBoundingClientRect().width)), width: Math.round(r.width) }; })()");
+    check('… alle drei in einer Reihe, ganz sichtbar', fit.fits && fit.rows === 1, JSON.stringify(fit));
+    await page.shot(shots, 'status-einfuegen');
+    await page.shot(shots, 'status-einfuegen', true);
+    await page.eval(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', 'nur Text'); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
+    await sleep(300);
+    check('Text eingefügt: kein Dialog', !(await page.eval("!!document.querySelector('.overlay')")));
+    await pasteImage('document.body', 64, 48);
+    let pd = await photoDialog(64);
+    check('Strg+V in der Status-Übersicht: Foto-Dialog mit dem Bild', !!pd, JSON.stringify(pd));
+    await page.eval(`(() => { const c = document.querySelector('.story-dialog input.field'); c.value = 'Vom Bildschirm 📸'; [...document.querySelectorAll('.story-dialog .buttons button')].at(-1).click(); })()`);
+    const posted = await waitFor('Status gepostet', () => sim.rpcs.find((r) => r.t === 'storyPost'), 10000).catch(() => null);
+    const bytes = posted ? Buffer.concat(sim.uploads.get(posted.upload) || []) : Buffer.alloc(0);
+    check('… gepostet mit Bildunterschrift und dem eingefügten PNG', posted?.caption === 'Vom Bildschirm 📸' && bytes.subarray(1, 4).toString() === 'PNG' && posted.size === bytes.length, JSON.stringify({ caption: posted?.caption, size: posted?.size, bytes: bytes.length }));
+    await page.eval('textStatusDialog()');
+    await page.eval(`(() => { const x = document.querySelector('.story-text-input'); x.value = 'Gruß aus dem Büro'; })()`);
+    await pasteImage("document.querySelector('.story-text-input')", 40, 30);
+    pd = await photoDialog(40);
+    check('Bild im Textstatus eingefügt: Foto-Dialog, Text als Bildunterschrift', pd?.caption === 'Gruß aus dem Büro' && (await page.eval("document.querySelectorAll('.overlay').length")) === 1, JSON.stringify(pd));
+    await pasteImage("document.querySelector('.story-dialog input.field')", 32, 32);
+    pd = await photoDialog(32);
+    check('Bild im Foto-Dialog eingefügt: ersetzt das Bild, Bildunterschrift bleibt', pd?.caption === 'Gruß aus dem Büro', JSON.stringify(pd));
+    await page.shot(shots, 'status-eingefuegt');
+    await page.eval("[...document.querySelectorAll('.story-dialog .buttons button')][0].click()");
+    check('Abbrechen: nichts weiter gepostet', sim.rpcs.filter((r) => r.t === 'storyPost').length === 1);
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
   } finally {
