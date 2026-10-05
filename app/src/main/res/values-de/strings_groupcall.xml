@@ -57,4 +57,13 @@
     <string name="video_screen_stop">Teilen beenden</string>
     <string name="video_screen_sharing">Du teilst deinen Bildschirm</string>
     <string name="video_screen_failed">Bildschirm teilen ist nicht möglich</string>
+    <!-- Einladen im laufenden Gruppenanruf -->
+    <string name="call_invite_title">Zum Anruf einladen</string>
+    <string name="call_invite_all">Alle anrufen</string>
+    <string name="call_invite_everyone_in">Alle Mitglieder sind schon im Anruf.</string>
+    <string name="call_invite_not_called">Noch nicht angerufen</string>
+    <string name="call_invite_call">%1$s anrufen</string>
+    <string name="call_ui_invite">Einladen</string>
+    <string name="call_ui_invite_desc">Weitere Teilnehmer einladen</string>
+    <string name="call_ui_call_again">Erneut anrufen</string>
 </resources>

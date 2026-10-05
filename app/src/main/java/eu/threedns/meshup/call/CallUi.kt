@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.StopScreenShare
@@ -101,6 +102,8 @@ internal class CallUiActions(
     val minimize: () -> Unit,
     /** Chat mit dem Gegenüber bzw. der Gruppe öffnen – die Anrufansicht wird dabei verkleinert. */
     val openChat: () -> Unit,
+    /** Gruppenanruf: weitere bzw. erneut Teilnehmer einladen (GroupInviteSheet). */
+    val invite: () -> Unit = {},
 )
 
 internal val LocalCallActions = staticCompositionLocalOf { CallUiActions(minimize = {}, openChat = {}) }
@@ -480,6 +483,32 @@ internal fun ChatButton(s: CallState, modifier: Modifier = Modifier) {
     )
 }
 
+/** Gruppenanruf: weitere Mitglieder einladen bzw. erneut anrufen, wer aufgelegt hat (statt „Chat“). */
+@Composable
+internal fun InviteButton(s: CallState, modifier: Modifier = Modifier) {
+    val actions = LocalCallActions.current
+    CallButton(
+        icon = Icons.Filled.PersonAdd,
+        label = stringResource(R.string.call_ui_invite),
+        description = stringResource(R.string.call_ui_invite_desc),
+        enabled = s.phase != CallPhase.ENDED && s.phase != CallPhase.INCOMING,
+        modifier = modifier,
+        onClick = actions.invite,
+    )
+}
+
+/** Menüeintrag „Weitere Teilnehmer einladen“ für „Mehr“ im Gruppen-Videoanruf. */
+@Composable
+internal fun inviteItem(s: CallState): CallMenuItem {
+    val actions = LocalCallActions.current
+    return CallMenuItem(
+        Icons.Filled.PersonAdd,
+        stringResource(R.string.call_ui_invite_desc),
+        enabled = s.phase != CallPhase.ENDED && s.phase != CallPhase.INCOMING,
+        onClick = actions.invite,
+    )
+}
+
 /**
  * „Video“ im Sprachanruf: Ein laufender Sprachanruf lässt sich in MeshUp nicht zum Videoanruf machen. Der Knopf ist
  * ausgegraut und sagt beim Antippen, wie es geht – statt tot dazustehen.
@@ -562,7 +591,7 @@ internal fun openChatItem(): CallMenuItem {
 
 /**
  * Knöpfe eines Sprachanrufs (1:1 und Gruppe), zwei Reihen wie bei WhatsApp:
- * Lautsprecher · Video · Stumm, darunter Mehr · Chat · Beenden.
+ * Lautsprecher · Video · Stumm, darunter Mehr · Chat · Beenden – im Gruppenanruf Mehr (Chat öffnen) · Einladen · Beenden.
  */
 @Composable
 internal fun VoiceControls(s: CallState, manager: CallManager) {
@@ -573,8 +602,13 @@ internal fun VoiceControls(s: CallState, manager: CallManager) {
             MuteButton(s, manager, Modifier.weight(1f))
         }
         CallButtonRow {
-            MoreButton(s, manager, items = emptyList(), modifier = Modifier.weight(1f))
-            ChatButton(s, Modifier.weight(1f))
+            if (s.group) {
+                MoreButton(s, manager, items = listOf(openChatItem()), modifier = Modifier.weight(1f))
+                InviteButton(s, Modifier.weight(1f))
+            } else {
+                MoreButton(s, manager, items = emptyList(), modifier = Modifier.weight(1f))
+                ChatButton(s, Modifier.weight(1f))
+            }
             EndCallButton(s, manager, Modifier.weight(1f))
         }
     }
@@ -599,7 +633,7 @@ internal fun VideoCardControls(s: CallState, manager: CallManager, cameraOn: Boo
             MuteButton(s, manager, Modifier.weight(1f))
         }
         CallButtonRow {
-            MoreButton(s, manager, items = listOf(flip, openChatItem()), modifier = Modifier.weight(1f))
+            MoreButton(s, manager, items = listOfNotNull(flip, if (s.group) inviteItem(s) else null, openChatItem()), modifier = Modifier.weight(1f))
             ShareScreenButton(s, manager, onScreen, Modifier.weight(1f))
             EndCallButton(s, manager, Modifier.weight(1f))
         }

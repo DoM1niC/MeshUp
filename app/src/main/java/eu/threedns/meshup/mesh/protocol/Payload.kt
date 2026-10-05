@@ -1283,6 +1283,11 @@ data class CallSignal(
     val invited: List<String>? = null,
     /** JOIN/PRESENT im Gruppen-Videoanruf: meine Kamera (bzw. mein geteilter Bildschirm) sendet gerade. */
     val camera: Boolean = false,
+    /**
+     * INVITE: ausdrücklich (erneut) eingeladen, während der Anruf schon läuft – es klingelt auch bei dem, der ihn verlassen
+     * oder abgelehnt hat. Ältere Versionen überlesen es (dort klingelt es dann nicht noch einmal).
+     */
+    val again: Boolean = false,
 ) {
     companion object {
         const val OFFER = 1

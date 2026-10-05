@@ -1,7 +1,10 @@
 package eu.threedns.meshup.call
 
+import android.content.res.Configuration
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +25,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.key
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Lock
@@ -34,11 +36,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.theme.MeshTheme
+import kotlinx.coroutines.launch
 
 /** Anrufbildschirm eines Gruppenanrufs: Kachel je Teilnehmer mit Sprech-Ring, darunter die Knöpfe. */
 @Composable
@@ -62,6 +70,8 @@ internal fun GroupCallScreen(
     onAccept: () -> Unit,
 ) {
     val speaking by manager.speaking.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     // Ich zähle erst mit, wenn ich drin bin.
     val inCall = s.participants.count { it.state == PeerState.JOINED || it.state == PeerState.RECONNECTING } +
         if (s.phase == CallPhase.INCOMING) 0 else 1
@@ -113,7 +123,21 @@ internal fun GroupCallScreen(
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                items(tiles, key = { it.key }) { tile -> ParticipantTile(tile, speaking = tile.key in speaking) }
+                items(tiles, key = { it.key }) { tile ->
+                    // Wer aufgelegt, abgelehnt oder nicht abgenommen hat: ein Tipp ruft ihn erneut an (solange ich drin bin).
+                    val retry = tile.state in GONE && s.phase != CallPhase.INCOMING && s.phase != CallPhase.ENDED
+                    ParticipantTile(
+                        tile,
+                        speaking = tile.key in speaking,
+                        onRetry = if (retry) {
+                            {
+                                scope.launch { manager.inviteToGroupCall(listOf(tile.key))?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
             Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
@@ -139,13 +163,17 @@ private val ORDER = listOf(
     PeerState.LEFT,
 )
 
+/** Kachel eines Teilnehmers; [onRetry] gesetzt = er ist nicht (mehr) drin, ein Tipp ruft ihn erneut an. */
 @Composable
-private fun ParticipantTile(tile: Tile, speaking: Boolean) {
+private fun ParticipantTile(tile: Tile, speaking: Boolean, onRetry: (() -> Unit)? = null) {
     val active = tile.state == null || tile.state == PeerState.JOINED
     val waiting = tile.state in setOf(PeerState.INVITED, PeerState.RINGING, PeerState.CONNECTING, PeerState.RECONNECTING)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.alpha(if (active) 1f else if (waiting) 0.75f else 0.45f),
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .then(if (onRetry != null) Modifier.clickable(onClickLabel = stringResource(R.string.call_ui_call_again), onClick = onRetry) else Modifier)
+            .alpha(if (active) 1f else if (waiting) 0.75f else 0.45f),
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(84.dp)) {
             Box(
@@ -154,6 +182,18 @@ private fun ParticipantTile(tile: Tile, speaking: Boolean) {
                     .border(3.dp, if (speaking && active) MeshTheme.accent.a300 else Color.Transparent, CircleShape),
             )
             Avatar(tile.avatarPath, 72.dp, name = tile.name, colorKey = tile.key.ifEmpty { "self" })
+            if (onRetry != null) {
+                Icon(
+                    Icons.Filled.Call,
+                    null,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(26.dp)
+                        .background(CallColors.accept, CircleShape)
+                        .padding(5.dp),
+                )
+            }
             if (tile.muted) {
                 Icon(
                     Icons.Filled.MicOff,
@@ -277,7 +317,8 @@ internal fun GroupVideoScreen(
             Spacer(Modifier.width(8.dp))
         }
         Spacer(Modifier.height(8.dp))
-        // Ich zuerst, dann wer drin ist; je zwei Kacheln pro Zeile.
+        // Ich zuerst, dann wer drin ist; je zwei Kacheln pro Zeile – nur zwei im Hochformat übereinander, jede so breit wie
+        // der Bildschirm (nebeneinander wären sie schmale Streifen).
         val tiles: List<@Composable (Modifier) -> Unit> = buildList {
             add { m ->
                 VideoTile(
@@ -323,13 +364,15 @@ internal fun GroupVideoScreen(
                 }
             }
         }
-        val rows = tiles.chunked(2)
+        val portrait = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+        val perRow = if (tiles.size == 2 && portrait) 1 else 2
+        val rows = tiles.chunked(perRow)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             rows.forEach { row ->
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { tile -> tile(Modifier.weight(1f).fillMaxSize()) }
                     // Eine einzelne letzte Kachel nimmt bei zwei Zeilen die halbe Breite ein, bei einer die ganze.
-                    if (row.size == 1 && rows.size > 1) Spacer(Modifier.weight(1f))
+                    if (row.size < perRow && rows.size > 1) Spacer(Modifier.weight(1f))
                 }
             }
         }

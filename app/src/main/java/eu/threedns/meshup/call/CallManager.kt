@@ -38,6 +38,9 @@ enum class CallPhase { CALLING, RINGING, INCOMING, CONNECTED, RECONNECTING, ENDE
 /** Ein anderer Teilnehmer eines Gruppenanrufs; [camera] = sein Bild kommt (Gruppen-Videoanruf). */
 data class CallParticipant(val key: String, val name: String, val avatarPath: String?, val state: PeerState, val camera: Boolean = false)
 
+/** Ein Mitglied der Gruppe eines laufenden Gruppenanrufs – zum (erneuten) Einladen. */
+data class GroupCallMember(val key: String, val name: String, val avatarPath: String?)
+
 data class CallState(
     val callId: String,
     /**
@@ -235,6 +238,12 @@ class CallManager(
 
     /** Gruppenanruf, ausgehend: an welche Geräte je Konto die Einladung ging – die übrigen verstummen, sobald eins antwortet. */
     private val invitedDevices = HashMap<String, LinkedHashSet<String>>()
+
+    /** Gruppenanruf: wen ich selbst eingeladen habe (beim Start bzw. nachträglich) – nur an sie gehen meine Einladungen. */
+    private val myInvites = LinkedHashSet<String>()
+
+    /** Gruppenanruf: wen ich nachträglich eingeladen habe – ihre Einladung trägt [CallSignal.again]. */
+    private val reinvites = HashSet<String>()
 
     /** Gruppenanruf: Zweitgeräte anderer Konten einbeziehen – nur, wenn alle Mitglieder Mehrgeräte-Anrufe verstehen. */
     private var groupFanOut = false
@@ -617,7 +626,8 @@ class CallManager(
                     peerDevice?.let { net.sendCallSignal(it, end) } ?: offered.forEach { net.sendCallSignal(it, end) }
                 }
                 val connected = s.connectedAt != null
-                finish(if (connected) CallStatus.COMPLETED else CallStatus.MISSED, text(R.string.call_ended))
+                // Selbst aufgelegt: die Anrufansicht gleich schließen (keine Anzeige „Anruf beendet“ nötig).
+                finish(if (connected) CallStatus.COMPLETED else CallStatus.MISSED, text(R.string.call_ended), closeAfterMs = OWN_HANG_UP_CLOSE_MS)
             }
         }
     }
@@ -822,6 +832,7 @@ class CallManager(
         groupMembers = all
         groupFanOut = fanOutFor(all)
         resetGroupDevices()
+        myInvites += selected
         if (video && device == null) newGroupVideo(callId, groupId)
         _state.value = CallState(
             callId,
@@ -898,6 +909,58 @@ class CallManager(
         woken.clear()
         groupDevices.clear()
         invitedDevices.clear()
+        myInvites.clear()
+        reinvites.clear()
+    }
+
+    /**
+     * Im laufenden Gruppenanruf weitere Mitglieder anrufen bzw. die erneut, die aufgelegt, abgelehnt oder nicht abgenommen
+     * haben – von jedem Teilnehmer aus, nicht nur vom Anrufer. Die Einladung trägt [CallSignal.again]: Es klingelt auch bei
+     * dem, der den Anruf schon verlassen hat. Liefert eine Fehlermeldung oder null.
+     */
+    suspend fun inviteToGroupCall(accounts: Collection<String>): String? {
+        val s = _state.value ?: return text(R.string.call_error_group_over)
+        val groupId = s.groupId
+        if (groupId == null || !inGroupCall(s)) return text(R.string.call_error_group_over)
+        val all = callableMembers(groupId)
+        val r = roster?.takeIf { _state.value?.callId == s.callId } ?: return text(R.string.call_error_group_over)
+        val wanted = accounts.distinct().filter { it in all && r.state(it) !in IN_OR_RINGING }
+        if (wanted.isEmpty()) return null
+        val taken = r.states().count { it.value in IN_OR_RINGING }
+        if (taken + wanted.size + 1 > MAX_GROUP_CALL) return text(R.string.call_error_group_too_many, MAX_GROUP_CALL)
+        if (s.video && taken + wanted.size + 1 > MAX_GROUP_VIDEO) return text(R.string.call_error_group_video_too_many, MAX_GROUP_VIDEO)
+        // Zweitgerät: Ältere Mitglieder kennen es nicht (wie beim Start).
+        if (net.myDevice != me && wanted.any { !capable(it) }) return text(R.string.call_error_group_older_peer)
+        groupMembers = all
+        groupFanOut = fanOutFor(all)
+        for (account in wanted) {
+            r.invite(account, again = true)
+            myInvites += account
+            reinvites += account
+            // Frisch klingeln: Geräte, die schon eine Einladung hatten bzw. geweckt wurden, bekommen eine neue.
+            invitedDevices.remove(account)?.let { invitesSent.removeAll(it) }
+            candidates(account).forEach {
+                invitesSent.remove(it)
+                woken.remove(it)
+            }
+        }
+        publishGroup()
+        sendInvites()
+        Log.i(TAG, "Gruppenanruf ${s.callId.take(8)}: ${wanted.size} nachträglich eingeladen")
+        return null
+    }
+
+    /**
+     * Mitglieder der Gruppe des laufenden Anrufs (ohne mich und Pseudonyme) mit Namen und Profilbild – zum Einladen; wie sie
+     * gerade im Anruf stehen, sagt [CallState.participants].
+     */
+    suspend fun groupCallMembers(): List<GroupCallMember> {
+        val groupId = _state.value?.groupId ?: return emptyList()
+        return dir.members(groupId).filter { !it.anonymous && it.memberKey != me }.map { m ->
+            val contact = dir.getContact(m.memberKey)
+            val name = contact?.displayName() ?: m.name.takeIf { it.isNotBlank() } ?: dir.displayName(m.memberKey)
+            GroupCallMember(m.memberKey, name, contact?.avatarPath)
+        }
     }
 
     private suspend fun callableMembers(groupId: String): Set<String> =
@@ -946,9 +1009,11 @@ class CallManager(
     private fun sendInvites() {
         val s = _state.value ?: return
         val r = roster ?: return
-        if (!s.outgoing || !inGroupCall(s)) return
+        if (!inGroupCall(s)) return
         val joined = r.audioTargets()
+        // Wer angerufen hat, lädt alle ein; wer beigetreten ist, nur die, die er selbst nachträglich eingeladen hat.
         val pending = r.states().filterValues { it == PeerState.INVITED || it == PeerState.RINGING }.keys
+            .filterTo(LinkedHashSet()) { s.outgoing || it in myInvites }
         for (account in pending) {
             for (device in candidates(account)) {
                 if (device in invitesSent) continue
@@ -961,6 +1026,7 @@ class CallManager(
                         groupId = s.groupId,
                         members = (joined + me).toList(),
                         invited = (pending - account).toList(),
+                        again = account in reinvites,
                     )
                     if (net.sendCallSignal(device, invite)) {
                         invitesSent += device
@@ -1099,6 +1165,11 @@ class CallManager(
         when (signal.type) {
             CallSignal.INVITE -> {
                 noteOngoing(groupId, signal.callId, signal.members.orEmpty() + account, signal.video)
+                // Ausdrücklich erneut eingeladen: Verlassen bzw. Abgelehnt von vorhin gilt nicht mehr – es klingelt wieder.
+                if (signal.again && !mine) {
+                    leftGroupCalls.remove(signal.callId)
+                    ended.remove(signal.callId)
+                }
                 when {
                     mine -> if (s!!.phase == CallPhase.INCOMING) {
                         net.sendCallSignal(device, CallSignal(signal.callId, CallSignal.RINGING, groupId = groupId))
@@ -1909,7 +1980,11 @@ class CallManager(
      * Anruf zu Ende: aufräumen, in die Anrufliste und – wo er hier geführt wurde – den anderen eigenen Geräten melden.
      * [elsewhere] = ein anderes eigenes Gerät hat ihn übernommen: Dauer 0, kein „verpasst“; die Dauer kommt von dort.
      */
-    private fun finish(status: Int, reason: String, elsewhere: Boolean = false) {
+    /**
+     * Anruf beenden. Die Anrufansicht zeigt den Grund noch [closeAfterMs] lang (legt die Gegenseite auf, sieht man so, warum
+     * es endete), dann schließt sie.
+     */
+    private fun finish(status: Int, reason: String, elsewhere: Boolean = false, closeAfterMs: Long = ENDED_SHOWN_MS) {
         val s = _state.value ?: return
         if (s.phase == CallPhase.ENDED) return
         timeoutJob?.cancel()
@@ -1961,7 +2036,7 @@ class CallManager(
         }
         _state.value = s.copy(phase = CallPhase.ENDED, endReason = reason)
         scope.launch {
-            delay(1500)
+            delay(closeAfterMs)
             if (_state.value?.callId == s.callId) _state.value = null
         }
     }
@@ -1998,6 +2073,15 @@ class CallManager(
         private const val RECONNECT_TONE_INTERVAL_MS = 2_500L
 
         /** Höchstens so viele Teilnehmer (mit mir) – jeder schickt seinen Ton an jeden. */
+        /** So lange zeigt die Anrufansicht „Anruf beendet“ bzw. den Grund, wenn die Gegenseite auflegt. */
+        private const val ENDED_SHOWN_MS = 1500L
+
+        /** Selbst aufgelegt: die Ansicht schließt fast sofort (nur so lange, wie der Knopf zum Reagieren braucht). */
+        private const val OWN_HANG_UP_CLOSE_MS = 150L
+
+        /** Im Gruppenanruf oder auf dem Weg hinein – wer so steht, wird nicht noch einmal eingeladen. */
+        private val IN_OR_RINGING = setOf(PeerState.INVITED, PeerState.RINGING, PeerState.CONNECTING, PeerState.JOINED, PeerState.RECONNECTING)
+
         const val MAX_GROUP_CALL = 8
 
         /** Gruppen-Videoanruf: höchstens so viele (mit mir) – jeder schickt sein Bild an jeden, jeder dekodiert alle. */

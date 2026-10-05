@@ -236,7 +236,14 @@ internal fun VideoControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val small = Modifier.weight(1f)
-        MoreButton(s, manager, items = listOf(shareScreenItem(s, manager, onScreen), openChatItem()), modifier = small, showLabel = false, onMenu = onMenu)
+        MoreButton(
+            s,
+            manager,
+            items = listOfNotNull(shareScreenItem(s, manager, onScreen), if (s.group) inviteItem(s) else null, openChatItem()),
+            modifier = small,
+            showLabel = false,
+            onMenu = onMenu,
+        )
         FlipButton(s, manager, cameraOn, small, showLabel = false)
         CameraButton(s, cameraOn, onCamera, small, showLabel = false)
         MuteButton(s, manager, small, showLabel = false)

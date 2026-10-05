@@ -59,6 +59,9 @@ class CallActivity : ComponentActivity() {
     /** Für die Oberfläche: Kamera erlaubt? Ändert sich nach der Abfrage, ohne dass sich der Anruf ändert. */
     private var cameraGranted by mutableStateOf(false)
 
+    /** Gruppenanruf: „Einladen“ geöffnet. */
+    private var inviting by mutableStateOf(false)
+
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             CallService.start(this)
@@ -111,7 +114,7 @@ class CallActivity : ComponentActivity() {
         handle(intent)
         // Zurück verkleinert wie der Knopf oben links: Der Anruf läuft weiter, oben in der App erscheint die Leiste.
         onBackPressedDispatcher.addCallback(this) { minimize() }
-        val actions = CallUiActions(minimize = ::minimize, openChat = ::openChat)
+        val actions = CallUiActions(minimize = ::minimize, openChat = ::openChat, invite = { inviting = true })
         setContent {
             val container = (application as MeshUpApp).container
             val prefs = container.settings.settings.value
@@ -128,6 +131,8 @@ class CallActivity : ComponentActivity() {
                         onCamera = { toggleCamera() },
                         onScreen = { askScreen() },
                         onTakeHere = { takeHere() },
+                        inviting = inviting,
+                        onInviteDone = { inviting = false },
                     )
                 }
             }
@@ -280,9 +285,15 @@ private fun CallScreen(
     onCamera: () -> Unit,
     onScreen: () -> Unit,
     onTakeHere: () -> Unit,
+    inviting: Boolean,
+    onInviteDone: () -> Unit,
 ) {
     val state by manager.state.collectAsStateWithLifecycle()
     val s = state ?: return
+    // Gruppenanruf: weitere bzw. erneut einladen (auch über dem Videobild).
+    if (inviting && s.group && s.phase != CallPhase.INCOMING && s.phase != CallPhase.ENDED) {
+        GroupInviteSheet(s, manager, onDismiss = onInviteDone)
+    }
     val now = rememberCallClock(s.connectedAt)
     val status = CallUiText.status(s, now, AppTexts)
 
