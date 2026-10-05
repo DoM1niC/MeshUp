@@ -6536,6 +6536,58 @@ button.member-row:hover {
   width: var(--tile);
 }
 
+/* Spotlight (nur in der eigenen Ansicht): eine Kachel groß, die anderen klein daneben – in schmalen Fenstern darunter. */
+.call-spot {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 12px;
+}
+
+.call-spot-main {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+}
+
+.call-spot-main .call-vtile {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.call-spot-strip {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+}
+
+.call-spot-strip .call-vtile {
+  width: 100%;
+}
+
+@media (max-width: 720px) {
+  .call-spot {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .call-spot-strip {
+    flex-direction: row;
+  }
+
+  .call-spot-strip .call-vtile {
+    width: 140px;
+  }
+}
+
+.call-vtile.clickable {
+  cursor: pointer;
+}
+
 .call-vtile {
   position: relative;
   min-width: 0;

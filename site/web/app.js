@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+76403d16 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+03195a87 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10421,7 +10421,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+76403d16" : "dev";
+  var VERSION = true ? "0.1.0+03195a87" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -11076,6 +11076,8 @@
     call_screen_share: 'Share screen',
     call_screen_share_btn: 'Share',
     call_screen_sharing: 'You’re sharing your screen',
+    call_spotlight: 'Show large',
+    call_spotlight_off: 'Back to the grid',
     call_screen_stop: 'Stop sharing',
     call_screen_windows: 'Windows',
     call_start_group: 'Group call',
@@ -11784,6 +11786,8 @@
     call_screen_share: 'Bildschirm teilen',
     call_screen_share_btn: 'Teilen',
     call_screen_sharing: 'Du teilst deinen Bildschirm',
+    call_spotlight: 'Groß anzeigen',
+    call_spotlight_off: 'Zurück zur Übersicht',
     call_screen_stop: 'Teilen beenden',
     call_screen_windows: 'Fenster',
     call_start_group: 'Gruppenanruf',
@@ -25677,6 +25681,8 @@ function releaseCallVideo() {
   }
   CALL.cameras = new Set();
   CALL.tiles.clear();
+  CALL.spotlight = null;
+  CALL.spotlightShared = false;
 }
 
 function onVideoError(kind) {
@@ -25899,6 +25905,11 @@ function renderCallVideo(stage = document.querySelector('#call-layer .call-stage
   if (CALL.preview && CALL.preview.srcObject !== stream) CALL.preview.srcObject = stream;
   const sharing = !!CALL.screen?.stream;
   if (c.group) {
+    // Spotlight vorbei (Person weg, Kamera aus, Teilen beendet): zurück ins Raster.
+    if (checkSpotlight(c)) {
+      renderCall();
+      return;
+    }
     for (const tile of stage.querySelectorAll('.call-vtile')) {
       const key = tile.dataset.callKey;
       if (key === 'me') tile.classList.toggle('has-video', !!stream && !sharing);
@@ -25954,7 +25965,9 @@ function groupVideoStage(c, subject) {
   const people = c.participants || [];
   const inCall = people.filter((p) => p.state === 'joined' || p.state === 'reconnecting');
   const waiting = people.filter((p) => CALL_WAITING.includes(p.state));
+  checkSpotlight(c);
   const tiles = [selfTile(c), ...inCall.map((p) => peerTile(p))];
+  const spot = CALL.spotlight ? tiles.find((tile) => tile.dataset.callKey === CALL.spotlight) : null;
   const notes = [];
   if (CALL.screen?.stream) notes.push(screenPill());
   if (videoBlocked(c) && c.phase !== 'ended') notes.push(h('div', { class: 'call-notice' }, t('call_bluetooth')));
@@ -25963,7 +25976,9 @@ function groupVideoStage(c, subject) {
     'div',
     { class: 'call-group video', 'aria-label': subject.name },
     notes.length ? h('div', { class: 'call-vnotes' }, notes) : null,
-    h('div', { class: 'call-vgrid-box' }, h('div', { class: `call-vgrid n${Math.min(tiles.length, 4)}` }, tiles)),
+    spot
+      ? h('div', { class: 'call-spot' }, h('div', { class: 'call-spot-main' }, spot), h('div', { class: 'call-spot-strip' }, tiles.filter((tile) => tile !== spot)))
+      : h('div', { class: 'call-vgrid-box' }, h('div', { class: `call-vgrid n${Math.min(tiles.length, 4)}` }, tiles)),
     waiting.length
       ? h(
           'div',
@@ -25973,6 +25988,32 @@ function groupVideoStage(c, subject) {
       : null,
   );
   return stage;
+}
+
+/**
+ * Spotlight im Gruppen-Videoanruf (nur in der eigenen Ansicht): eine Person bzw. ihr geteilter Bildschirm groß, die anderen
+ * klein daneben. Er endet, wenn sie geht, ihre Kamera ausschaltet oder ihr Teilen endet (wer gerade teilt, als er groß
+ * geholt wurde bzw. wird, kommt beim Ende des Teilens zurück ins Raster). Liefert true, wenn er eben geendet hat.
+ */
+function checkSpotlight(c) {
+  const key = CALL.spotlight;
+  if (!key) return false;
+  const p = (c.participants || []).find((x) => x.key === key && (x.state === 'joined' || x.state === 'reconnecting'));
+  const shares = !!CALL.video?.receiver(key)?.remote?.screen;
+  if (!p || !p.camera || (CALL.spotlightShared && !shares)) {
+    CALL.spotlight = null;
+    CALL.spotlightShared = false;
+    return true;
+  }
+  if (shares) CALL.spotlightShared = true;
+  return false;
+}
+
+/** Kachel antippen: groß holen bzw. zurück ins Raster. */
+function toggleSpotlight(key) {
+  CALL.spotlight = CALL.spotlight === key ? null : key;
+  CALL.spotlightShared = false;
+  renderCall();
 }
 
 /** Eigene Kachel: Kamera (gespiegelt), beim Teilen das Bildschirm-Symbol, sonst das Profilbild. */
@@ -25999,9 +26040,16 @@ function peerTile(p) {
   }
   CALL.video?.attachCanvas(p.key, canvas);
   const video = !!p.camera && !!CALL.video?.receiver(p.key)?.remote;
+  const spotlit = CALL.spotlight === p.key;
   return h(
     'div',
-    { class: `call-vtile${video ? ' has-video' : ''}`, 'data-call-key': p.key, 'data-state': p.state },
+    {
+      class: `call-vtile${video ? ' has-video' : ''}${p.camera ? ' clickable' : ''}${spotlit ? ' spotlit' : ''}`,
+      'data-call-key': p.key,
+      'data-state': p.state,
+      title: p.camera ? t(spotlit ? 'call_spotlight_off' : 'call_spotlight') : null,
+      onclick: p.camera ? () => toggleSpotlight(p.key) : null,
+    },
     canvas,
     h('div', { class: 'call-vtile-avatar' }, avatar(p.avatar, 96, p.name, p.key)),
     tileLabel(p.name || '…', false, p.state === 'reconnecting' ? participantState(p) : null),
