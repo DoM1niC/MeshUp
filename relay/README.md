@@ -388,6 +388,13 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   eine Bridge mit `album.v1`, samt `count`/`videos` aus der App – die Bridge kündigt das Album damit im Netz vor dem ersten
   Teil an. Das Gateway hält spätere Teile eines Albums zurück, bis die früheren an die Bridge gegangen sind (höchstens
   5 min), damit die Reihenfolge im Netz stimmt. Dokumente gehören nie zu einem Album.
+- **Anrufe (Bridge-Link 1.9, `call.v1`):** Die Bridge meldet jeden Zustand eines Anrufs als `net.event` mit
+  `NetContent.type: call` (`NetCall`: `id`, `state` ringing/accepted_elsewhere/rejected/missed/ended/failed, `video`, `group`,
+  `startedAt`, `durationMs`, `elsewhere`). Das Gateway gibt ihn als `NetEvent.call` an die Geräte (ungültige verwirft es);
+  ältere Apps überlesen das Feld, für sie hängt es an das **erste** Ereignis eines Anrufs einen Hinweis (`NetNotice`
+  „call“, lesbare Zeile wie „Eingehender Sprachanruf“; welche Anrufe schon einen hatten, merkt es sich im Speicher). Nur
+  „verpasst“ kommt ohne `silent` und weckt; der Kompatibilitätsmodus zeigt verpasste Anrufe als Zeile „📞 Verpasster
+  Sprachanruf“. Das Gateway nennt `call.v1` im hello – erst dann verwirft die Bridge ihren englischen Hinweis.
 - **Befehle** (`NetCommand`, an die Bridge durchgereicht): `contacts`, `resolve_identifier`, `create_dm`,
   `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`; selbst beantwortet: `avatar`,
   `media_request`.

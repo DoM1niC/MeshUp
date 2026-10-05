@@ -15,7 +15,8 @@ Bridge zeigt die App davon nichts: keine Plakette, kein Filter, kein Benachricht
 Die MeshUp-Verschlüsselung (Noise X bzw. XX) reicht bis zur eigenen Bridge. Dort entschlüsselt die
 Bridge, ab dort gilt die Verschlüsselung des Netzes. Die Bridge sieht Inhalte, der Betreiber des
 Netzes Metadaten. Deshalb haben Kontakte in anderen Netzen **keine Sicherheitsnummer**, kein
-„bestätigt“ und keine Anrufe über MeshUp; Netz-Chats tragen statt „Ende-zu-Ende-verschlüsselt“ den
+„bestätigt“ und keine Anrufe über MeshUp (Anrufe im Netz sind seit Bridge-Link 1.9 sichtbar, annehmen geht nur am
+Handy); Netz-Chats tragen statt „Ende-zu-Ende-verschlüsselt“ den
 Hinweis „Über …: Die MeshUp-Verschlüsselung reicht bis zu deiner Bridge“ und eine Plakette „über
 WhatsApp“ mit neutralem Symbol (kein Logo).
 
@@ -128,6 +129,17 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   eigenen Handy oder von Kontakten) erscheinen als Raster, in App und am Computer; Teile, die später kommen, reihen sich
   an ihrer Position ein. Ohne `album.v1` bei der Bridge (oder aus älteren App-Versionen ohne Zahlen) gehen die Teile
   einzeln wie bisher.
+- **Anrufe** (Bridge-Link 1.9, `call.v1`, Stufe 2 „sichtbar“): Statt des englischen Hinweises („Incoming call. Use the
+  WhatsApp app to answer.“) kommen Anrufe wie eigene: in der **Anrufliste** mit Plakette „über WhatsApp“ (Videoanrufe mit
+  Kamerasymbol) und im **Chat** als Anrufeintrag in der App-Sprache – „Eingehender Sprachanruf“ (klingelt am Handy),
+  „Sprachanruf · am Handy angenommen“ (mit Dauer, sobald das Gespräch endet), „Verpasster Videoanruf“, „Sprachanruf · am
+  Handy abgelehnt“, eigene Anrufe vom Handy mit Dauer bzw. „Keine Antwort“. Ein Anruf ist ein Eintrag, der seinen Zustand
+  wechselt (`NetEvent.call`, `networks.NetCalls`; Anrufliste: `CallEntity.groupId` = der Netz-Chat, auch im Einzelchat).
+  Verpasste Anrufe benachrichtigen wie verpasste MeshUp-Anrufe (mit „über WhatsApp“; nicht in stummen Chats, nicht für
+  Anrufe, die schon länger als 15 min zurückliegen). MeshUp **klingelt nicht** – annehmen geht noch nicht. Ein Anrufeintrag
+  öffnet den Chat; einen Rückruf-Knopf gibt es nicht, Antippen im Chat erklärt, dass man am Handy zurückruft. Ältere
+  App-Versionen zeigen je Anruf einen Hinweis (am ersten Ereignis, vom Gateway), ein Gateway ohne `call.v1` bekommt den
+  Hinweis der Bridge wie bisher.
 
 ## Medien
 
@@ -289,7 +301,9 @@ gepostete eigene Status mit „in WhatsApp gepostet“ (`network`, `netLabel` an
 „auch bei WhatsApp“ bzw. „nur in MeshUp“ und `netDeleted` in der Antwort auf `storyDelete`. Stufe 15: „Weiterleiten an
 …“ wie in der App auch an Kontakte ohne Chat – die Auswahl kommt vom Handy (`forwardTargets`: Zuletzt, Kontakte, „Über
 WhatsApp“ mit den Kontakten der Bridge, Suche nach Namen und Nummern auf dem Handy), `forward` mit `targets` legt fehlende
-Chats an (MeshUp-Kontakte, über die Bridge `create_dm`) und nennt in der Antwort, was nicht ging (`failed`).
+Chats an (MeshUp-Kontakte, über die Bridge `create_dm`) und nennt in der Antwort, was nicht ging (`failed`). Ohne neue
+Stufe: Anrufeinträge tragen `call` (`missed`, `sec`) – der Computer zeigt verpasste bzw. abgelehnte Anrufe rot und die
+Dauer darunter, auch für Anrufe aus WhatsApp.
 
 ## Was noch fehlt
 
