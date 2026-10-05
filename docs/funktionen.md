@@ -586,10 +586,14 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
 
 ## Updates
 
-- **Update in der App:** MeshUp sieht beim Start (höchstens alle 6 Stunden) nach einer neueren
-  Nightly und zeigt oben in der Chatliste „Update verfügbar (0.1.x)“ – im Hintergrund
-  gestartet als Benachrichtigung mit „Aktualisieren“. Die APK lädt mit welliger
-  Fortschrittsanzeige, wird per SHA-256, Paketname, Version und Signatur geprüft und nach
-  Bestätigung durch Android installiert; Chats und Einstellungen bleiben erhalten
+- **Update in der App:** MeshUp sieht beim Öffnen (höchstens alle 15 Minuten, im Hintergrund
+  alle 6 Stunden) nach einer neueren Nightly, fragt bei jedem Öffnen „Update verfügbar (0.1.x)“
+  und zeigt es oben in der Chatliste – im Hintergrund gestartet als Benachrichtigung mit
+  „Aktualisieren“. „In 6 Std. erinnern“ bzw. „Später“ setzt Hinweis und Karte 6 Stunden aus.
+  Die APK lädt mit welliger Fortschrittsanzeige, wird per SHA-256, Paketname, Version und
+  Signatur geprüft und installiert; Chats und Einstellungen bleiben erhalten
+- **Automatisch installieren** (Standard an): neue Versionen lädt MeshUp im WLAN selbst und
+  installiert sie, sobald die App im Hintergrund ist und kein Anruf läuft – ab Android 12 ohne
+  Rückfrage, wenn MeshUp schon Installationsquelle ist, sonst nach Bestätigung durch Android
 - Abgefragt wird nur die feste Release-Adresse, ohne Kennungen; „Automatisch nach Updates
-  suchen“ und „Nach Updates suchen“ unter Einstellungen > Hilfe
+  suchen“, „Updates automatisch installieren“ und „Nach Updates suchen“ unter Einstellungen > Hilfe

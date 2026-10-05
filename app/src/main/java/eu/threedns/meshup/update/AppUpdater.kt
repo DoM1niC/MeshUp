@@ -86,8 +86,8 @@ data class UpdatePrefs(
     val lastCheck: Long = 0,
     /** Mit „Später“ ausgesetzt bis (ms, [UpdateRules.SNOOZE_MS]); 0 = nicht. */
     val snoozedUntil: Long = 0,
-    /** „Updates automatisch installieren“ – Standard aus. */
-    val autoInstall: Boolean = false,
+    /** „Updates automatisch installieren“ – Standard an. */
+    val autoInstall: Boolean = true,
 )
 
 private class UpdateException(val error: UpdateError, message: String? = null) : IOException(message ?: error.name)
@@ -118,7 +118,7 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     val prefs: StateFlow<UpdatePrefs> = store.data
-        .map { UpdatePrefs(it[Keys.autoCheck] ?: true, it[Keys.lastCheck] ?: 0, it[Keys.snoozedUntil] ?: 0, it[Keys.autoInstall] ?: false) }
+        .map { UpdatePrefs(it[Keys.autoCheck] ?: true, it[Keys.lastCheck] ?: 0, it[Keys.snoozedUntil] ?: 0, it[Keys.autoInstall] ?: true) }
         .stateIn(scope, SharingStarted.Eagerly, UpdatePrefs())
 
     /** Seit dem letzten Öffnen noch nicht nach dem Update gefragt (der Hinweis beim Öffnen, [promptHandled]). */
@@ -270,7 +270,7 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
                 }
                 _state.value = if (cachedApk(info) != null) UpdateState.Ready(info) else UpdateState.Available(info)
                 val p = store.data.first()
-                if (p[Keys.autoInstall] == true) {
+                if (p[Keys.autoInstall] != false) {
                     // Lädt und installiert selbst (im WLAN, im Hintergrund); sonst bleibt es beim Hinweis.
                     autoUpdate(info)
                 } else if (!manual && !foreground && !UpdateRules.isSnoozed(System.currentTimeMillis(), p[Keys.snoozedUntil] ?: 0) &&
@@ -304,7 +304,7 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
         val restored = if (cachedApk(info) != null) UpdateState.Ready(info) else UpdateState.Available(info)
         _state.compareAndSet(UpdateState.Idle, restored)
         // Wurde der Prozess beendet, während ein automatisches Update wartete: weiter warten.
-        if (store.data.first()[Keys.autoInstall] == true) autoUpdate(info)
+        if (store.data.first()[Keys.autoInstall] != false) autoUpdate(info)
     }
 
     private fun fetchInfo(): Pair<UpdateInfo, String> {
@@ -523,7 +523,7 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
                         if (System.currentTimeMillis() > deadline) return@launch
                         delay(AUTO_INSTALL_POLL_MS)
                     }
-                    if (store.data.first()[Keys.autoInstall] != true) return@launch
+                    if (store.data.first()[Keys.autoInstall] == false) return@launch
                     Log.i(TAG, "Automatisches Update auf ${info.versionName} (${info.versionCode})")
                     install(cachedApk(info) ?: return@launch, info, silent = true)
                 } catch (e: CancellationException) {
