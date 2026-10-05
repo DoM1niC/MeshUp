@@ -800,12 +800,35 @@ interface StoryDao {
 
     // --- Status im Netz einer Bridge (P6) ---
 
-    /** Status über die Ereignis-ID der Bridge (fremder aus dem Netz oder eigener, der auch dorthin ging). */
-    @Query("SELECT * FROM stories WHERE netEventId = :eventId LIMIT 1")
+    /**
+     * Status über die Ereignis-ID der Bridge (fremder aus dem Netz oder eigener, der auch dorthin ging – über jede seiner
+     * Nummern, siehe [StoryNetLinkEntity]).
+     */
+    @Query("SELECT * FROM stories WHERE netEventId = :eventId OR id IN (SELECT storyId FROM story_net_links WHERE netEventId = :eventId) LIMIT 1")
     suspend fun byNetEvent(eventId: String): StoryEntity?
 
-    @Query("SELECT * FROM stories WHERE netEventId IN (:eventIds)")
+    @Query("SELECT * FROM stories WHERE netEventId IN (:eventIds) OR id IN (SELECT storyId FROM story_net_links WHERE netEventId IN (:eventIds))")
     suspend fun byNetEvents(eventIds: List<String>): List<StoryEntity>
+
+    @Upsert
+    suspend fun upsertNetLink(link: StoryNetLinkEntity)
+
+    /** Wohin ein eigener Status im Netz ging: je Status-Chat (eigene Nummer) eine Zeile. */
+    @Query("SELECT * FROM story_net_links WHERE storyId = :storyId ORDER BY netChatId")
+    suspend fun netLinks(storyId: String): List<StoryNetLinkEntity>
+
+    @Query("SELECT * FROM story_net_links WHERE txn = :txn LIMIT 1")
+    suspend fun netLinkByTxn(txn: String): StoryNetLinkEntity?
+
+    @Query("DELETE FROM story_net_links WHERE storyId = :storyId AND netChatId = :netChatId")
+    suspend fun deleteNetLink(storyId: String, netChatId: String)
+
+    @Query("DELETE FROM story_net_links WHERE storyId IN (:ids)")
+    suspend fun deleteNetLinks(ids: List<String>)
+
+    /** Verknüpfungen mit den Status-Chats einer Bridge ([prefix] = `x:<b8>:`) – entkoppelt, gibt es sie nicht mehr. */
+    @Query("DELETE FROM story_net_links WHERE netChatId LIKE :prefix || '%'")
+    suspend fun deleteNetLinksOfBridge(prefix: String)
 
     /** Eigener Status geht auch ins Netz ([netChatId]) bzw. ist dort angekommen ([netEventId]); null = nicht (mehr). */
     @Query("UPDATE stories SET netChatId = :netChatId, netEventId = :netEventId WHERE id = :id")
@@ -819,7 +842,10 @@ interface StoryDao {
     suspend fun setMediaPath(id: String, path: String?)
 
     /** Status einer Bridge: aus ihren Netzen ([prefix] = `x:<b8>:`) bzw. eigene, die auch dorthin gingen. */
-    @Query("SELECT * FROM stories WHERE authorKey LIKE :prefix || '%' OR netChatId LIKE :prefix || '%'")
+    @Query(
+        "SELECT * FROM stories WHERE authorKey LIKE :prefix || '%' OR netChatId LIKE :prefix || '%' " +
+            "OR id IN (SELECT storyId FROM story_net_links WHERE netChatId LIKE :prefix || '%')",
+    )
     suspend fun ofBridge(prefix: String): List<StoryEntity>
 }
 
@@ -1817,9 +1843,9 @@ interface NetDao {
     @Query("SELECT * FROM conversations WHERE type = 3 AND peerKey = :peer LIMIT 1")
     suspend fun chatWith(peer: String): ConversationEntity?
 
-    /** Status-Chat einer Bridge in einem Netz (P6), falls sie ihn schon gemeldet hat. */
-    @Query("SELECT * FROM conversations WHERE type = 3 AND bridgeKey = :bridgeKey AND network = :network AND netKind = 'status' LIMIT 1")
-    suspend fun statusChat(bridgeKey: String, network: String): ConversationEntity?
+    /** Status-Chats einer Bridge in einem Netz (P6) – einer je Login (eigene Nummer), soweit sie sie schon gemeldet hat. */
+    @Query("SELECT * FROM conversations WHERE type = 3 AND bridgeKey = :bridgeKey AND network = :network AND netKind = 'status' ORDER BY id")
+    suspend fun statusChats(bridgeKey: String, network: String): List<ConversationEntity>
 
     /** Kontakte im Netz zu diesen IDs – Verfasser und Betrachter von Status (P6). */
     @Query("SELECT * FROM ext_contacts WHERE id IN (:ids)")

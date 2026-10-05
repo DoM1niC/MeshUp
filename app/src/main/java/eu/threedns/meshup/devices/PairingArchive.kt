@@ -105,6 +105,7 @@ object PairingArchive {
         "DELETE FROM sos_responses",
         "DELETE FROM sos_alerts",
         "DELETE FROM story_views",
+        "DELETE FROM story_net_links",
         "DELETE FROM stories",
         "DELETE FROM own_pending",
         "UPDATE conversations SET draft = NULL",

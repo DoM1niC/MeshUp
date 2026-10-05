@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 26
+const val DB_VERSION = 27
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -240,6 +240,26 @@ val MIGRATION_NET_MEMBER_JOINED = Migration(25, 26) { connection ->
     connection.execSQL("ALTER TABLE `group_members` ADD COLUMN `joinedAt` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 26 → 27: Eigene Status über alle eigenen Nummern eines Netzes (story_net_links) – je Status-Chat die Kennung der Sendung
+ * und die Ereignis-ID der Bridge. Eine neue Tabelle; die bisherigen Verknüpfungen (eigene MeshUp-Status, die schon ins Netz
+ * gingen: stories.netChatId ohne network) kommen als erste Zeile mit, ihre Kennung war die Status-ID
+ * (StoryNetLinksMigrationTest vergleicht mit den Schema-Dateien). In sich geschlossen, damit sie sich beim Zusammenführen
+ * umnummerieren lässt.
+ */
+val MIGRATION_STORY_NET_LINKS = Migration(26, 27) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `story_net_links` (`storyId` TEXT NOT NULL, `netChatId` TEXT NOT NULL, `txn` TEXT NOT NULL, " +
+            "`netEventId` TEXT, PRIMARY KEY(`storyId`, `netChatId`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_story_net_links_netEventId` ON `story_net_links` (`netEventId`)")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_story_net_links_txn` ON `story_net_links` (`txn`)")
+    connection.execSQL(
+        "INSERT OR IGNORE INTO `story_net_links` (`storyId`, `netChatId`, `txn`, `netEventId`) " +
+            "SELECT `id`, `netChatId`, `id`, `netEventId` FROM `stories` WHERE `network` IS NULL AND `netChatId` IS NOT NULL",
+    )
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -258,6 +278,7 @@ val MIGRATION_NET_MEMBER_JOINED = Migration(25, 26) { connection ->
         PollVoteEntity::class,
         StoryEntity::class,
         StoryViewEntity::class,
+        StoryNetLinkEntity::class,
         PinEntity::class,
         ScheduledMessageEntity::class,
         SosAlertEntity::class,
@@ -312,7 +333,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_STORY_LIKES, MIGRATION_BROADCASTS, MIGRATION_DEVICE_LISTS, MIGRATION_POLL_END, MIGRATION_STORY_TEXT_SCALE,
                     MIGRATION_LOCATION_REQUESTS, MIGRATION_DELIVERY_ROUTE, MIGRATION_DEVICE_SYNC, MIGRATION_OWN_STATE,
                     MIGRATION_PSEUDONYM_DEVICES, MIGRATION_NETWORKS, MIGRATION_NET_INFO, MIGRATION_NET_STORIES,
-                    MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED,
+                    MIGRATION_NET_CHAT_STATE, MIGRATION_NET_MEMBER_JOINED, MIGRATION_STORY_NET_LINKS,
                 )
                 .build()
     }

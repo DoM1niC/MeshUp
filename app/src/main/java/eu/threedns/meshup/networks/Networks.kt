@@ -32,6 +32,7 @@ import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.data.db.StoryNetLinkEntity
 import eu.threedns.meshup.data.optionList
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.mesh.MeshEngine
@@ -224,16 +225,22 @@ class Networks(
         .map { list -> list.flatMap { networksOf(it) }.associate { it.id to it.displayName } }
         .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
-    /** Wohin eigene Status auch gehen können (P6): Bridge und Netz, das Status senden darf, mit seinem Namen. */
-    data class StatusTarget(val bridgeKey: String, val network: String, val displayName: String)
+    /**
+     * Wohin eigene Status auch gehen können (P6): Bridge und Netz, das Status senden darf, mit seinem Namen – und die Logins
+     * (eigenen Nummern) darin, über die er geht: jede bekommt ihn.
+     */
+    data class StatusTarget(val bridgeKey: String, val network: String, val displayName: String, val logins: List<String> = emptyList())
 
-    /** Ziele für eigene Status (meist keins oder eins: WhatsApp über die eigene Bridge). */
+    /** Ziele für eigene Status (meist keins oder eins: WhatsApp über die eigene Bridge, mit einer oder mehreren Nummern). */
     val statusTargets: StateFlow<List<StatusTarget>> = combine(net.observeBridges(), net.observeLogins()) { bridges, logins ->
         bridges.flatMap { b ->
             val features = runCatching { json.decodeFromString(ListSerializer(String.serializer()), b.features) }.getOrDefault(emptyList())
-            networksOf(b).filter { n ->
-                NetStories.canSend(b.pairedAt > 0, features, n.caps, logins.filter { it.bridgeKey == b.key && it.network == n.id }.map { it.state })
-            }.map { StatusTarget(b.key, it.id, it.displayName.ifBlank { it.id.replaceFirstChar { c -> c.titlecase() } }) }
+            networksOf(b).mapNotNull { n ->
+                val own = logins.filter { it.bridgeKey == b.key && it.network == n.id }
+                if (!NetStories.canSend(b.pairedAt > 0, features, n.caps, own.map { it.state })) return@mapNotNull null
+                val name = n.displayName.ifBlank { n.id.replaceFirstChar { c -> c.titlecase() } }
+                StatusTarget(b.key, n.id, name, own.filter { NetStories.loginCanSend(it.state) }.map { it.loginId }.distinct())
+            }
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -952,7 +959,11 @@ class Networks(
             // Status (P6): eigener auf einem anderen Gerät angesehen bzw. jemand hat einen eigenen angesehen („Gesehen von“).
             when {
                 NetIds.isOwner(r.reader, b.remoteOwner) || r.reader == "self" -> stories.receiveNetSeen(r.upTo)
-                !r.delivered && NetIds.isGhostId(r.reader) -> stories.receiveNetView(r.upTo, NetIds.ghost(b.key, conv.network ?: NETWORK_FALLBACK, r.reader), r.at)
+                !r.delivered && NetIds.isGhostId(r.reader) -> {
+                    // Eigene weitere Nummer (der Status ging über alle): sie zählt nicht als „Gesehen von“.
+                    val viewer = NetIds.ghost(b.key, conv.network ?: NETWORK_FALLBACK, r.reader)
+                    if (viewer !in ownKeys(b)) stories.receiveNetView(r.upTo, viewer, r.at)
+                }
             }
             return
         }
@@ -1040,10 +1051,12 @@ class Networks(
             } else if (deleting != null) {
                 // In MeshUp schon gelöscht, im Netz nicht: dort bleibt er bestehen.
                 Log.w(TAG, "Status im Netz nicht gelöscht: ${a.error?.code}")
-                _statusProblems.tryEmit(Strings.get(R.string.net_status_delete_failed, displayName(deleting), errorText(a.error)))
-            } else if (stories.netFailed(a.txn)) {
+                val conv = conversations.get(statusChat)
+                _statusProblems.tryEmit(Strings.get(R.string.net_status_delete_failed, statusTargetName(b.key, conv?.network ?: deleting, conv?.netLogin), errorText(a.error)))
+            } else if (stories.netFailed(a.txn, statusChat)) {
                 Log.w(TAG, "Status ${a.txn.take(8)} von der Bridge abgelehnt: ${a.error?.code}")
-                _statusProblems.tryEmit(Strings.get(R.string.net_status_failed, displayName(conversations.get(statusChat)?.network), errorText(a.error)))
+                val conv = conversations.get(statusChat)
+                _statusProblems.tryEmit(Strings.get(R.string.net_status_failed, statusTargetName(b.key, conv?.network, conv?.netLogin), errorText(a.error)))
             }
             finishOp(a.txn, a.ok, a.error)
             return
@@ -1439,11 +1452,16 @@ class Networks(
 
     // ---------------------------------------------------------------- Status (P6)
 
-    /** Status-Chat der Bridge in diesem Netz – schon gemeldet oder auf Anfrage angelegt (NetCommand „status_chat“). */
-    private suspend fun statusChat(target: StatusTarget): ConversationEntity? {
-        net.statusChat(target.bridgeKey, target.network)?.let { return it }
-        val r = command(target.bridgeKey, "status_chat", buildJsonObject { put("network", target.network) })
-        val chatId = dataOf(r)?.str("chatId")?.takeIf { r?.ok == true }
+    /**
+     * Status-Chat der Bridge in diesem Netz für [login] (jede eigene Nummer hat ihren eigenen) – schon gemeldet oder auf
+     * Anfrage angelegt (NetCommand „status_chat“ mit login). Ältere Bridges überlesen login und nennen ihn nicht: Dann ist es
+     * der Chat ihres Standard-Logins – [postStatus] schickt in jeden Chat nur einmal.
+     */
+    private suspend fun statusChat(target: StatusTarget, login: String): ConversationEntity? {
+        NetStories.statusChatFor(net.statusChats(target.bridgeKey, target.network), login, target.logins.size)?.let { return it }
+        val r = command(target.bridgeKey, "status_chat", buildJsonObject { put("network", target.network); put("login", login) })
+        val data = dataOf(r)?.takeIf { r?.ok == true }
+        val chatId = data?.str("chatId")
         if (chatId == null) {
             Log.w(TAG, "Status-Chat bei Bridge ${target.bridgeKey.take(8)} nicht angelegt: ${r?.error?.code ?: "keine Antwort"}")
             return null
@@ -1461,7 +1479,15 @@ class Networks(
                 netKind = NetStories.KIND_STATUS,
             ),
         )
+        data?.str("login")?.takeIf { it.isNotBlank() }?.let { net.fillNetLogin(id, it) }
         return conversations.get(id)
+    }
+
+    /** Name eines Status-Ziels für Hinweise – bei mehreren eigenen Nummern mit der Nummer („WhatsApp (…2414)“). */
+    private suspend fun statusTargetName(bridgeKey: String?, network: String?, login: String?): String {
+        val name = displayName(network)
+        val label = bridgeKey?.let { NetChatState.loginLabel(login, network, net.logins(it)) } ?: return name
+        return "$name ($label)"
     }
 
     /**
@@ -1470,34 +1496,58 @@ class Networks(
      * Netz sieht, bestimmt dessen Status-Privatsphäre – die MeshUp-Auswahl gilt dort nicht.
      */
     override suspend fun postStatus(storyId: String, payload: Payload.Story): Boolean {
-        val target = statusTargets.value.firstOrNull() ?: return false
-        val chat = statusChat(target)
-        val remote = chat?.remoteChatId
-        if (chat == null || remote == null) {
-            _statusProblems.tryEmit(Strings.get(R.string.net_status_failed, target.displayName, Strings.get(R.string.net_error_no_answer)))
-            return false
+        val chats = mutableSetOf<String>()
+        var sent = false
+        // Über jede eigene Nummer: Jeder Login hat seinen Status-Chat, jede Sendung ihre eigene Kennung.
+        for (target in statusTargets.value) {
+            for (login in target.logins) {
+                val chat = statusChat(target, login)
+                val remote = chat?.remoteChatId
+                if (chat == null || remote == null) {
+                    _statusProblems.tryEmit(Strings.get(R.string.net_status_failed, statusTargetName(target.bridgeKey, target.network, login), Strings.get(R.string.net_error_no_answer)))
+                    continue
+                }
+                if (!chats.add(chat.id)) continue
+                val txn = NetStories.statusTxn(storyId, if (chats.size == 1) null else login)
+                stories.markNetPending(storyId, chat.id, txn)
+                if (!sendNet(target.bridgeKey, remote, txn, payload)) {
+                    stories.netFailed(txn, chat.id)
+                    continue
+                }
+                sent = true
+                Log.i(TAG, "Status ${storyId.take(8)} auch an ${target.displayName} (Login …${login.takeLast(4)})")
+            }
         }
-        stories.markNetPending(storyId, chat.id)
-        if (!sendNet(target.bridgeKey, remote, storyId, payload)) {
-            stories.netFailed(storyId)
-            return false
-        }
-        Log.i(TAG, "Status ${storyId.take(8)} auch an ${target.displayName}")
-        return true
+        return sent
     }
 
     /**
      * Eigenen Status auch im Netz löschen (nur, wenn die Bridge ihn kennt – sonst kennt das Netz ihn nicht). Lehnt die Bridge
      * ab, sagt der Status-Tab, dass er dort bestehen bleibt ([onAck]).
      */
-    override suspend fun deleteStatus(story: StoryEntity): Boolean {
-        val eventId = story.netEventId ?: return false
-        val conv = conversations.get(story.netChatId ?: return false) ?: return false
-        val bridge = conv.bridgeKey ?: return false
-        val remote = conv.remoteChatId ?: return false
-        val txn = UUID.randomUUID().toString()
-        statusDeletes[txn] = conv.network ?: story.network ?: NETWORK_FALLBACK
-        return sendNet(bridge, remote, txn, Payload.Delete(listOf(eventId))).also { if (!it) statusDeletes.remove(txn) }
+    override suspend fun deleteStatus(story: StoryEntity, links: List<StoryNetLinkEntity>): Boolean {
+        // Eigener aus MeshUp: über jede Nummer, über die er ankam; im Netz gepostet (status.own): dort.
+        val targets = links.mapNotNull { l -> l.netEventId?.let { l.netChatId to it } }.ifEmpty {
+            listOfNotNull(story.netChatId?.let { chat -> story.netEventId?.let { chat to it } })
+        }
+        if (targets.isEmpty()) return false
+        var all = true
+        for ((chatId, eventId) in targets) {
+            val conv = conversations.get(chatId)
+            val bridge = conv?.bridgeKey
+            val remote = conv?.remoteChatId
+            if (bridge == null || remote == null) {
+                all = false
+                continue
+            }
+            val txn = UUID.randomUUID().toString()
+            statusDeletes[txn] = conv.network ?: story.network ?: NETWORK_FALLBACK
+            if (!sendNet(bridge, remote, txn, Payload.Delete(listOf(eventId)))) {
+                statusDeletes.remove(txn)
+                all = false
+            }
+        }
+        return all
     }
 
     /** Laufende Löschungen eigener Status im Netz (txn → Netz), für den Hinweis bei Ablehnung. */

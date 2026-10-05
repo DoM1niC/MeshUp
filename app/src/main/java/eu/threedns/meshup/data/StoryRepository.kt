@@ -8,6 +8,7 @@ import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryKind
+import eu.threedns.meshup.data.db.StoryNetLinkEntity
 import eu.threedns.meshup.data.db.StoryViewEntity
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.MediaCompressor
@@ -41,10 +42,11 @@ interface NetStatusSink {
     suspend fun postStatus(storyId: String, payload: Payload.Story): Boolean
 
     /**
-     * Eigenen Status auch im Netz löschen; false, wenn die Bitte gar nicht erst an die Bridge ging (keine Bridge, kein
-     * Status-Chat) – dann bleibt er dort bestehen.
+     * Eigenen Status auch im Netz löschen – in jedem Status-Chat aus [links] (eigener aus MeshUp, über jede Nummer, über die
+     * er ging) bzw. dort, wo er gepostet wurde (status.own); false, wenn die Bitte nicht überall an die Bridge ging (keine
+     * Bridge, kein Status-Chat) – dann bleibt er dort bestehen.
      */
-    suspend fun deleteStatus(story: StoryEntity): Boolean
+    suspend fun deleteStatus(story: StoryEntity, links: List<StoryNetLinkEntity>): Boolean
 
     /** Status aus dem Netz angesehen: dem Netz „gesehen“ melden (nur mit Lesebestätigungen). */
     suspend fun markStatusViewed(story: StoryEntity)
@@ -79,6 +81,9 @@ class StoryRepository(
 
     /** Aufrufe und Likes nacheinander zusammenführen (Handy und Computer können gleichzeitig liken). */
     private val viewLock = Mutex()
+
+    /** Verknüpfungen eigener Status mit den Status-Chats (Bestätigung und Echo kommen nebeneinander). */
+    private val netLock = Mutex()
 
     /**
      * Status im Netz einer Bridge (P6): eigene auch dorthin, „gesehen“ für die von dort. Wird gesetzt, sobald es
@@ -249,14 +254,15 @@ class StoryRepository(
      */
     suspend fun delete(id: String): Boolean {
         val story = stories.get(id)?.takeIf { it.authorKey == myKey } ?: return true
+        val links = stories.netLinks(id)
         remove(listOf(story))
         val payload = Payload.StoryDelete(listOf(id))
         // Auch auf den anderen eigenen Geräten weg (mirror). Ein im Netz geposteter (status.own) ging nie an MeshUp-Kontakte.
         val contacts = if (Stories.postedInNet(story)) emptyList() else recipients()
         outbox.announce(outbox.sealToChat(null, contacts, payload, messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS, mirror = true).all)
         // Ging er auch ins Netz einer Bridge bzw. kam er von dort: dort ebenso löschen.
-        if (story.netChatId == null) return true
-        return runCatching { net?.deleteStatus(story) ?: false }.onFailure { Log.w(TAG, "Status ${id.take(8)} im Netz nicht gelöscht", it) }.getOrDefault(false)
+        if (story.netChatId == null && links.isEmpty()) return true
+        return runCatching { net?.deleteStatus(story, links) ?: false }.onFailure { Log.w(TAG, "Status ${id.take(8)} im Netz nicht gelöscht", it) }.getOrDefault(false)
     }
 
     /** Fremden Status angesehen: merken und – mit Lesebestätigungen – dem Verfasser sagen. */
@@ -674,24 +680,51 @@ class StoryRepository(
         if (inserted == -1L) media.delete(mediaPath) else if (author == myKey) Log.i(TAG, "Eigener Status ${id.take(8)} aus dem Netz ($network) übernommen")
     }
 
-    /** Eigener Status ist im Netz angekommen (Bestätigung bzw. Echo der Bridge mit der Status-ID als Kennung). */
-    suspend fun linkNet(storyId: String, netChatId: String, eventId: String?) {
-        val story = stories.get(storyId)?.takeIf { it.authorKey == myKey } ?: return
-        if (eventId.isNullOrBlank() || story.netEventId == eventId) return
-        stories.setNet(storyId, netChatId, eventId)
+    /**
+     * Eigener Status ist im Netz angekommen – im Status-Chat [netChatId] (eine eigene Nummer): Bestätigung bzw. Echo der
+     * Bridge mit der Kennung der Sendung ([NetStories.statusTxn]); auch das Echo einer Sendung von einem anderen eigenen
+     * Gerät.
+     */
+    suspend fun linkNet(txn: String, netChatId: String, eventId: String?) {
+        if (eventId.isNullOrBlank()) return
+        val story = stories.get(NetStories.storyOfTxn(txn))?.takeIf { it.authorKey == myKey && it.network == null } ?: return
+        netLock.withLock {
+            val old = stories.netLinks(story.id).firstOrNull { it.netChatId == netChatId }
+            if (old?.netEventId == eventId) return
+            stories.upsertNetLink(StoryNetLinkEntity(story.id, netChatId, old?.txn ?: txn, eventId))
+            syncNet(story.id)
+        }
     }
 
-    /** Eigener Status geht gleich ins Netz (Status-Chat [netChatId]) – so findet die Bestätigung ihn wieder. */
-    suspend fun markNetPending(storyId: String, netChatId: String) {
+    /** Eigener Status geht gleich in den Status-Chat [netChatId] (Kennung [txn]) – so findet die Bestätigung ihn wieder. */
+    suspend fun markNetPending(storyId: String, netChatId: String, txn: String) {
         stories.get(storyId)?.takeIf { it.authorKey == myKey } ?: return
-        stories.setNet(storyId, netChatId, null)
+        netLock.withLock {
+            if (stories.netLinks(storyId).any { it.netChatId == netChatId }) return
+            stories.upsertNetLink(StoryNetLinkEntity(storyId, netChatId, txn))
+            syncNet(storyId)
+        }
     }
 
-    /** Die Bridge hat einen eigenen Status abgelehnt: er bleibt nur in MeshUp. Liefert true, wenn es ihn gab. */
-    suspend fun netFailed(storyId: String): Boolean {
-        val story = stories.get(storyId)?.takeIf { it.authorKey == myKey && it.netChatId != null } ?: return false
-        stories.setNet(story.id, null, null)
-        return true
+    /**
+     * Die Bridge hat einen eigenen Status für den Status-Chat [netChatId] abgelehnt: über diese Nummer nicht; ging er über
+     * keine, bleibt er nur in MeshUp. Liefert true, wenn es die Sendung gab.
+     */
+    suspend fun netFailed(txn: String, netChatId: String): Boolean {
+        val storyId = NetStories.storyOfTxn(txn)
+        stories.get(storyId)?.takeIf { it.authorKey == myKey } ?: return false
+        return netLock.withLock {
+            stories.netLinks(storyId).firstOrNull { it.netChatId == netChatId } ?: return@withLock false
+            stories.deleteNetLink(storyId, netChatId)
+            syncNet(storyId)
+            true
+        }
+    }
+
+    /** netChatId/netEventId des Status nach seinen Verknüpfungen ([NetStories.primaryLink]); keine mehr = nur in MeshUp. */
+    private suspend fun syncNet(storyId: String) {
+        val primary = NetStories.primaryLink(storyId, stories.netLinks(storyId))
+        stories.setNet(storyId, primary?.netChatId, primary?.netEventId)
     }
 
     /** Kontakte im Netz haben ihre Status gelöscht ([eventIds] im Status-Chat [netChatId]). */
@@ -740,7 +773,11 @@ class StoryRepository(
         val prefix = "x:$tag:"
         val list = stories.ofBridge(prefix)
         remove(list.filter { it.authorKey.startsWith(prefix) || (it.authorKey == myKey && Stories.postedInNet(it)) })
-        list.filter { it.authorKey == myKey && !Stories.postedInNet(it) }.forEach { stories.setNet(it.id, null, null) }
+        // Eigene aus MeshUp: über diese Bridge nicht mehr; über eine andere vielleicht schon.
+        netLock.withLock {
+            stories.deleteNetLinksOfBridge(prefix)
+            list.filter { it.authorKey == myKey && !Stories.postedInNet(it) }.forEach { syncNet(it.id) }
+        }
     }
 
 
@@ -759,6 +796,7 @@ class StoryRepository(
         }
         val ids = list.map { it.id }
         stories.deleteViews(ids)
+        stories.deleteNetLinks(ids)
         stories.delete(ids)
     }
 

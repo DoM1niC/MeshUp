@@ -3,8 +3,11 @@ package eu.threedns.meshup.networks
 import eu.threedns.meshup.data.AccountSync
 import eu.threedns.meshup.data.AppSettings
 import eu.threedns.meshup.data.Stories
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryKind
+import eu.threedns.meshup.data.db.StoryNetLinkEntity
 import eu.threedns.meshup.ui.stories.StoryLists
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -126,5 +129,60 @@ class NetStoriesTest {
         // Nur echte Kontakt-IDs: Chats im Netz und Unsinn nicht.
         assertFalse(AccountSync.isSynced(AccountSync.storyMutedKey(NetIds.chat(bridge, "!raum:bridge.meshup.invalid"))))
         assertFalse(AccountSync.isSynced(AccountSync.storyMutedKey("x:zz:whatsapp:1")))
+    }
+
+    // --- Eigene Status über alle eigenen Nummern (story_net_links) ---
+
+    @Test
+    fun everyNumberGetsItsOwnTxn() {
+        val story = "6f1c2a7e-0b5d-4c1e-9a33-2f0d6c4b8e11"
+        assertEquals(story, NetStories.statusTxn(story, null))
+        val second = NetStories.statusTxn(story, "4935017672414")
+        assertNotEquals(story, second)
+        assertEquals(story, NetStories.storyOfTxn(story))
+        assertEquals(story, NetStories.storyOfTxn(second))
+        assertNotEquals(second, NetStories.statusTxn(story, "49350144044"))
+    }
+
+    @Test
+    fun statusChatPerLogin() {
+        fun chat(id: String, login: String?) = ConversationEntity(
+            id = NetIds.chat(bridge, id), type = ConversationType.NETWORK, createdAt = 0, lastActivity = 0,
+            network = "whatsapp", bridgeKey = bridge, remoteChatId = id, netKind = NetStories.KIND_STATUS, netLogin = login,
+        )
+        val main = chat("!haupt:bridge.meshup.invalid", "49350144044")
+        val test = chat("!test:bridge.meshup.invalid", "4935017672414")
+        val unnamed = chat("!alt:bridge.meshup.invalid", null)
+        assertEquals(main, NetStories.statusChatFor(listOf(test, main), "49350144044", 2))
+        assertEquals(test, NetStories.statusChatFor(listOf(test, main), "4935017672414", 2))
+        // Zwei Nummern: ein Chat ohne genannten Login gehört keiner sicher – die Bridge muss ihn nennen.
+        assertNull(NetStories.statusChatFor(listOf(unnamed, main), "4935017672414", 2))
+        // Eine Nummer: dann ist es ihrer.
+        assertEquals(unnamed, NetStories.statusChatFor(listOf(unnamed), "49350144044", 1))
+        assertNull(NetStories.statusChatFor(emptyList(), "49350144044", 1))
+    }
+
+    @Test
+    fun primaryLinkPrefersTheFirstConfirmedSend() {
+        val story = "6f1c2a7e-0b5d-4c1e-9a33-2f0d6c4b8e11"
+        val first = StoryNetLinkEntity(story, "x:a:!haupt", story)
+        val second = StoryNetLinkEntity(story, "x:a:!test", NetStories.statusTxn(story, "4935017672414"))
+        assertNull(NetStories.primaryLink(story, emptyList()))
+        assertEquals(first, NetStories.primaryLink(story, listOf(second, first)))
+        // Nur die zweite bestätigt: sie trägt Chat und Ereignis-ID, bis die erste auch da ist.
+        val secondOk = second.copy(netEventId = "\$zwei")
+        assertEquals(secondOk, NetStories.primaryLink(story, listOf(first, secondOk)))
+        val firstOk = first.copy(netEventId = "\$eins")
+        assertEquals(firstOk, NetStories.primaryLink(story, listOf(secondOk, firstOk)))
+        // Die erste abgelehnt (Zeile weg): die zweite bleibt.
+        assertEquals(second, NetStories.primaryLink(story, listOf(second)))
+    }
+
+    @Test
+    fun loggedOutNumbersGetNoStatus() {
+        assertTrue(NetStories.loginCanSend("CONNECTED"))
+        assertTrue(NetStories.loginCanSend("TRANSIENT_DISCONNECT"))
+        assertFalse(NetStories.loginCanSend("LOGGED_OUT"))
+        assertFalse(NetStories.loginCanSend("BAD_CREDENTIALS"))
     }
 }

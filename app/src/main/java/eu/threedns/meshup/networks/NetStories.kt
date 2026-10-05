@@ -3,6 +3,8 @@ package eu.threedns.meshup.networks
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.Stories
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.StoryNetLinkEntity
 
 /**
  * Status im Netz einer Bridge (Plan „MeshUp-Bridges“ §8, P6) – die Regeln ohne Android, damit sie sich testen lassen.
@@ -40,7 +42,40 @@ object NetStories {
      * Netz Status senden dürfen ([networkCaps]); dazu ein Login in diesem Netz, der nicht abgemeldet oder gesperrt ist.
      */
     fun canSend(paired: Boolean, features: List<String>, networkCaps: String?, loginStates: List<String>): Boolean =
-        paired && FEATURE in features && NetCaps.statusSend(networkCaps) && loginStates.any { it !in GONE_STATES }
+        paired && FEATURE in features && NetCaps.statusSend(networkCaps) && loginStates.any(::loginCanSend)
+
+    /** Kann ein Login in diesem Zustand einen Status senden (nicht abgemeldet oder gesperrt)? */
+    fun loginCanSend(state: String): Boolean = state !in GONE_STATES
+
+    /**
+     * Kennung der Sendung eines eigenen Status in einen Status-Chat: die erste wie bisher die Status-ID, jede weitere (eine
+     * je eigener Nummer, [suffix]) mit eigenem Zusatz – die Bridge erkennt Doppeltes an der Kennung.
+     */
+    fun statusTxn(storyId: String, suffix: String?): String = if (suffix.isNullOrEmpty()) storyId else "$storyId$TXN_SEPARATOR$suffix"
+
+    /** Status-ID zur Kennung einer Sendung ([statusTxn]). */
+    fun storyOfTxn(txn: String): String = txn.substringBefore(TXN_SEPARATOR)
+
+    /**
+     * Der Status-Chat für [login] unter den schon bekannten [chats] eines Netzes (jeder Login hat seinen eigenen): der mit
+     * diesem Login; hat das Netz nur einen Login ([loginCount]), auch einer, dessen Login die Bridge nicht genannt hat.
+     * null = die Bridge muss ihn anlegen bzw. nennen.
+     */
+    fun statusChatFor(chats: List<ConversationEntity>, login: String, loginCount: Int): ConversationEntity? =
+        chats.firstOrNull { it.netLogin == login } ?: if (loginCount <= 1) chats.firstOrNull { it.netLogin == null } else null
+
+    /**
+     * Welche Verknüpfung ein eigener Status als netChatId/netEventId trägt: die erste Sendung ([statusTxn] ohne Zusatz),
+     * sobald sie bestätigt ist, sonst eine andere bestätigte, sonst die erste unbestätigte.
+     */
+    fun primaryLink(storyId: String, links: List<StoryNetLinkEntity>): StoryNetLinkEntity? =
+        links.firstOrNull { it.netEventId != null && it.txn == storyId }
+            ?: links.firstOrNull { it.netEventId != null }
+            ?: links.firstOrNull { it.txn == storyId }
+            ?: links.firstOrNull()
+
+    /** Trenner zwischen Status-ID und Zusatz in [statusTxn] (kommt in Status-IDs nicht vor). */
+    private const val TXN_SEPARATOR = "~"
 
     private const val OPAQUE = 0xFF000000.toInt()
 

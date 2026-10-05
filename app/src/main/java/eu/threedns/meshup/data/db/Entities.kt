@@ -580,6 +580,19 @@ data class StoryViewEntity(
 )
 
 /**
+ * Eigener Status aus MeshUp, der auch ins Netz einer Bridge ging (P6): eine Zeile je Status-Chat – bei mehreren eigenen
+ * Nummern eines Netzes hat jede ihren eigenen – mit der Kennung der Sendung ([txn]) und, sobald die Bridge ihn bestätigt,
+ * der Ereignis-ID dort. [StoryEntity.netChatId] und [StoryEntity.netEventId] spiegeln davon den ersten bestätigten.
+ */
+@Entity(tableName = "story_net_links", primaryKeys = ["storyId", "netChatId"], indices = [Index("netEventId"), Index("txn")])
+data class StoryNetLinkEntity(
+    val storyId: String,
+    val netChatId: String,
+    val txn: String,
+    val netEventId: String? = null,
+)
+
+/**
  * Ein Notruf (SOS): der eigene oder ein empfangener – Ende-zu-Ende von einem Kontakt, der mich als
  * Notfallkontakt gewählt hat ([direct]), oder aus der Nähe weitergereicht ([nearby]). Zeiten des
  * Absenders ([startedAt]) und lokale Zeiten (Empfang, Aktualisierung, Ende) sind getrennt.
