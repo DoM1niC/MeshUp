@@ -129,7 +129,6 @@ import androidx.media3.ui.PlayerView
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Stories
 import eu.threedns.meshup.data.StoryPrivacy
-import eu.threedns.meshup.ui.chat.DraftLinkPreview
 import eu.threedns.meshup.ui.chat.EmojiPickerSheet
 import eu.threedns.meshup.ui.components.rememberEmoticonTyping
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -480,7 +479,8 @@ fun StoryEditorScreen(
                     }
                 }
                 draft?.let { p ->
-                    Box(Modifier.padding(bottom = 8.dp)) { DraftLinkPreview(p, onClose = { vm.linkDraft.dismiss() }) }
+                    // Wie später über der Bildunterschrift im Status (StoryLinkCard über Foto bzw. Video).
+                    StoryLinkDraftCard(p, StoryChrome.OnMedia, onClose = { vm.linkDraft.dismiss() }, modifier = Modifier.padding(bottom = 8.dp))
                 }
                 netTarget?.takeIf { oneRow }?.let { target ->
                     NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))

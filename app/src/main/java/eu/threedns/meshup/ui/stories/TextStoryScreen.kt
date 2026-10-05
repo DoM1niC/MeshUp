@@ -61,8 +61,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.db.StoryKind
 import eu.threedns.meshup.data.Stories
-import eu.threedns.meshup.ui.chat.DraftLinkPreview
 import eu.threedns.meshup.ui.components.rememberEmoticonTyping
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -170,7 +170,8 @@ fun TextStoryScreen(initialText: String = "") {
         ) {
             draft?.let { p ->
                 Box(Modifier.onSizeChanged { previewHeight = it.height }.padding(bottom = 10.dp)) {
-                    DraftLinkPreview(p, onClose = { vm.linkDraft.dismiss() })
+                    // Wie später im Status (StoryLinkCard), passend zum gewählten Hintergrund.
+                    StoryLinkDraftCard(p, StoryChrome.of(StoryKind.TEXT, color, dimmed = false), onClose = { vm.linkDraft.dismiss() })
                 }
             }
             netTarget?.let { target ->
