@@ -518,6 +518,7 @@ object AccountBackup {
         "messages" to "linkImagePath",
         "files" to "path",
         "stories" to "mediaPath",
+        "stories" to "linkImagePath",
     )
 
     /**
@@ -568,6 +569,7 @@ object AccountBackup {
         ids("SELECT id, mediaPath FROM messages WHERE mediaPath IS NOT NULL").forEach { sql.execSQL("UPDATE messages SET mediaPath = NULL WHERE id = ?", arrayOf(it)) }
         ids("SELECT id, linkImagePath FROM messages WHERE linkImagePath IS NOT NULL").forEach { sql.execSQL("UPDATE messages SET linkImagePath = NULL WHERE id = ?", arrayOf(it)) }
         ids("SELECT id, mediaPath FROM stories WHERE mediaPath IS NOT NULL").forEach { sql.execSQL("UPDATE stories SET mediaPath = NULL WHERE id = ?", arrayOf(it)) }
+        ids("SELECT id, linkImagePath FROM stories WHERE linkImagePath IS NOT NULL").forEach { sql.execSQL("UPDATE stories SET linkImagePath = NULL WHERE id = ?", arrayOf(it)) }
         // Große Dateien und Videos: als „nicht geladen“ – wer sie noch hat, liefert sie erneut.
         ids("SELECT fileId, path FROM files").forEach {
             sql.execSQL("UPDATE files SET have = zeroblob(length(have)), haveCount = 0, complete = 0, wanted = 0, own = 0 WHERE fileId = ?", arrayOf(it))

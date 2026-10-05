@@ -73,6 +73,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -128,6 +129,7 @@ import androidx.media3.ui.PlayerView
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Stories
 import eu.threedns.meshup.data.StoryPrivacy
+import eu.threedns.meshup.ui.chat.DraftLinkPreview
 import eu.threedns.meshup.ui.chat.EmojiPickerSheet
 import eu.threedns.meshup.ui.components.rememberEmoticonTyping
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -192,6 +194,10 @@ fun StoryEditorScreen(
     var drawColor by remember { mutableIntStateOf(StoryOverlayStyle.COLORS[2]) }
     // Bildunterschrift: Emoticons wie „:)“ beim Tippen zu Emojis wie im Eingabefeld des Chats; geteilter Text bleibt.
     val caption = rememberEmoticonTyping(settings.emoticons, initialCaption, maxLength = Stories.MAX_TEXT)
+    // Linkvorschau zur Bildunterschrift wie im Eingabefeld des Chats (geht mit dem Status mit, „×“ verwirft sie). Der Text
+    // wird nur im Effekt gelesen – sonst setzte jeder Tastendruck den ganzen Editor neu zusammen.
+    val draft by vm.linkDraft.state.collectAsStateWithLifecycle()
+    LaunchedEffect(caption) { snapshotFlow { caption.state.text.toString() }.collect { vm.linkDraft.update(it) } }
     var emojiPicker by remember { mutableStateOf(false) }
     var mediaSize by remember { mutableStateOf(IntSize.Zero) }
     // Wo das Bild auf der Editorfläche liegt – die Ebenen-Geste rechnet von dort in Bildkoordinaten um.
@@ -472,6 +478,9 @@ fun StoryEditorScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                }
+                draft?.let { p ->
+                    Box(Modifier.padding(bottom = 8.dp)) { DraftLinkPreview(p, onClose = { vm.linkDraft.dismiss() }) }
                 }
                 netTarget?.takeIf { oneRow }?.let { target ->
                     NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))

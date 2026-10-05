@@ -1,6 +1,9 @@
 package eu.threedns.meshup.data
 
+import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.data.db.StoryViewEntity
+import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
+import eu.threedns.meshup.net.LinkPreview
 
 /** Status (Stories) wie bei WhatsApp: Fotos, Videos oder Text, 24 Stunden sichtbar. */
 object Stories {
@@ -38,7 +41,7 @@ object Stories {
      * (Bridge-Link status.own, etwa am Handy in WhatsApp). Eigene aus MeshUp, die auch dorthin gingen, haben kein Netz,
      * nur den Status-Chat.
      */
-    fun postedInNet(story: eu.threedns.meshup.data.db.StoryEntity): Boolean = story.network != null
+    fun postedInNet(story: StoryEntity): Boolean = story.network != null
 
     /**
      * Stand eines Aufrufs nach einem „angesehen“ ([liked] null) oder einem Like bzw. dessen Rücknahme von
@@ -51,6 +54,29 @@ object Stories {
         val view = old?.copy(viewedAt = minOf(old.viewedAt, seen)) ?: StoryViewEntity(storyId, viewerKey, seen)
         return if (liked != null && at > view.likedAt) view.copy(liked = liked, likedAt = at) else view
     }
+
+    /** Linkvorschau an einem Status: Link höchstens so lang, Bild höchstens so groß (wie an Nachrichten). */
+    const val MAX_LINK_URL = 2048
+    const val MAX_LINK_IMAGE = 64 * 1024
+
+    /**
+     * Linkvorschau eines Status (Payload.Story.link), geprüft wie an Nachrichten: nur http(s) bis [MAX_LINK_URL] Zeichen,
+     * Titel und Beschreibung gekürzt, ein zu großes Bild fällt weg (aus dem Netz verkleinert es der Aufrufer vorher). Ohne
+     * Titel, Beschreibung und Bild bzw. ohne Text, zu dem sie gehört: keine.
+     */
+    fun link(raw: LinkPreviewInfo?, text: String?): LinkPreviewInfo? {
+        val url = raw?.url?.trim()?.takeIf { it.length <= MAX_LINK_URL && (it.startsWith("https://") || it.startsWith("http://")) } ?: return null
+        if (text.isNullOrBlank()) return null
+        val title = raw.title?.trim()?.take(LinkPreview.MAX_TITLE_LENGTH)?.ifEmpty { null }
+        val description = raw.description?.trim()?.take(LinkPreview.MAX_DESCRIPTION_LENGTH)?.ifEmpty { null }
+        val image = raw.image?.takeIf { it.isNotEmpty() && it.size <= MAX_LINK_IMAGE }
+        if (title == null && description == null && image == null) return null
+        return LinkPreviewInfo(url, title, description, image)
+    }
+
+    /** Linkvorschau eines gespeicherten Status ohne das Bild (das liest der Aufrufer aus [StoryEntity.linkImagePath]). */
+    fun linkOf(story: StoryEntity, image: ByteArray?): LinkPreviewInfo? =
+        story.linkUrl?.let { LinkPreviewInfo(it, story.linkTitle, story.linkDescription, image) }
 
     /** Zeitpunkt der nächsten eigenen Like-Änderung: jetzt, aber immer nach der letzten – auch wenn die Uhr zurückspringt. */
     fun nextLikeAt(last: Long, now: Long): Long = maxOf(now, last + 1)

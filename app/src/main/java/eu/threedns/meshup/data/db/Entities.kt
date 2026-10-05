@@ -563,6 +563,14 @@ data class StoryEntity(
      */
     val netChatId: String? = null,
     val netEventId: String? = null,
+    /**
+     * Linkvorschau zum ersten Link im Text bzw. in der Bildunterschrift (vom Verfasser, wie an Nachrichten): Link, Titel,
+     * Beschreibung und das kleine Bild als Datei.
+     */
+    val linkUrl: String? = null,
+    val linkTitle: String? = null,
+    val linkDescription: String? = null,
+    val linkImagePath: String? = null,
 )
 
 /**

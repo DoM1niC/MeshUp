@@ -249,14 +249,26 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
 
     fun setPrivacy(mode: Int, keys: Set<String>) = viewModelScope.launch { c.settings.setStoryPrivacy(mode, keys) }
 
+    /** Linkvorschau im Editor (Text-Status bzw. Bildunterschrift) – nur mit eingeschalteten Linkvorschauen. */
+    val linkDraft = StoryLinkDraft(viewModelScope, enabled = { c.settings.settings.value.linkPreviews })
+
     // Senden läuft im App-Bereich weiter, auch wenn man den Editor schon verlassen hat.
-    // [alsoNet] (P6): auch als Status im Netz einer Bridge (Schalter „Auch als WhatsApp-Status“).
-    fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false) = c.appScope.launch { post { repo.postImage(bitmap, caption, alsoNet) } }
+    // [alsoNet] (P6): auch als Status im Netz einer Bridge (Schalter „Auch als WhatsApp-Status“). Die Linkvorschau aus dem
+    // Editor geht mit; lädt sie noch, holt das Repository sie vor dem Verteilen (kurz).
+    fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false) {
+        val link = linkDraft.take(caption.orEmpty())
+        c.appScope.launch { post { repo.postImage(bitmap, caption, alsoNet, link.link, link.fetch) } }
+    }
 
-    fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false) = c.appScope.launch { post { repo.postVideo(uri, overlay, caption, alsoNet) } }
+    fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false) {
+        val link = linkDraft.take(caption.orEmpty())
+        c.appScope.launch { post { repo.postVideo(uri, overlay, caption, alsoNet, link.link, link.fetch) } }
+    }
 
-    fun postText(text: String, background: Int, font: Int, textScale: Float, alsoNet: Boolean = false) =
-        c.appScope.launch { post { repo.postText(text, background, font, textScale, alsoNet) } }
+    fun postText(text: String, background: Int, font: Int, textScale: Float, alsoNet: Boolean = false) {
+        val link = linkDraft.take(text)
+        c.appScope.launch { post { repo.postText(text, background, font, textScale, alsoNet, link.link, link.fetch) } }
+    }
 
     private suspend fun post(block: suspend () -> String?) {
         val ok = runCatching { block() }.onFailure { Log.w("Stories", "Senden fehlgeschlagen", it) }.getOrNull() != null

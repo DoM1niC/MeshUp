@@ -67,6 +67,9 @@ import kotlinx.serialization.json.JsonObject
  *     `chats`, ältere Handys kennen „forwardTargets“ nicht – der Computer zeigt dann wie bisher nur Chats.
  *     Ohne neue Stufe (nur ein zusätzliches Feld): Das Profil trägt `mediaQuality` („low“ … „original“, [qualityName]) –
  *     die Vorauswahl der Medienqualität aus den Einstellungen; der Sendedialog am Computer öffnet jedes Mal damit.
+ *     Ebenso ohne neue Stufe: Status in „stories“ tragen ihre Linkvorschau als `link` = `{url, title, description,
+ *     imageId}` (Bild per „avatar“ wie Profilbilder); ältere Computer überlesen es. „storyPost“ mit einem Link im Text bzw.
+ *     in der Bildunterschrift: Das Handy lädt die Vorschau vor dem Verteilen (höchstens 8 s, nur mit Linkvorschauen an).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen

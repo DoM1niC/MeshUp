@@ -18,7 +18,11 @@ import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.files.withWhiteBackground
 import eu.threedns.meshup.mesh.protocol.FileOffer
+import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.net.LinkPreviewFetcher
+import eu.threedns.meshup.net.LinkPreviewImages
+import eu.threedns.meshup.net.firstUrl
 import eu.threedns.meshup.networks.NetStories
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +35,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
@@ -59,6 +64,10 @@ interface NetStatusSink {
  *
  * Mehrgeräte Phase 4: Eigene Status, ihr Löschen und das eigene Ansehen bzw. Liken fremder Status gleichen sich mit den
  * anderen eigenen Geräten ab (Payload.Own) – ein Status, der auf einem Gerät gepostet wird, steht auf allen als eigener.
+ *
+ * Linkvorschau wie an Nachrichten: Der Verfasser lädt sie zum ersten Link im Text bzw. in der Bildunterschrift und schickt
+ * sie mit (Payload.Story.link) – vor dem Verteilen ([linkFor]); nachreichen wie im Chat geht nicht, ein Status ist danach
+ * nicht mehr änderbar.
  */
 class StoryRepository(
     private val db: AppDatabase,
@@ -111,16 +120,21 @@ class StoryRepository(
 
     // ---------------------------------------------------------------- Posten
 
-    /** Foto (Text, Zeichnungen und Emojis schon eingebrannt); [alsoNet]: auch als Status im Netz einer Bridge (P6). */
-    suspend fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false): String {
+    /**
+     * Foto (Text, Zeichnungen und Emojis schon eingebrannt); [alsoNet]: auch als Status im Netz einer Bridge (P6). [link]:
+     * die fertige Linkvorschau aus dem Editor; [fetchLink]: sie lädt noch bzw. der Status kommt vom Computer – dann hier.
+     */
+    suspend fun postImage(bitmap: Bitmap, caption: String?, alsoNet: Boolean = false, link: LinkPreviewInfo? = null, fetchLink: Boolean = false): String {
         val image = withContext(Dispatchers.Default) { media.encodeStory(bitmap) }
+        val text = clean(caption)
+        val preview = linkFor(text, link, fetchLink)
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val story = StoryEntity(
             id = id,
             authorKey = myKey,
             kind = StoryKind.IMAGE,
-            text = clean(caption),
+            text = text,
             mediaPath = media.saveMessageImage("story_$id", image.bytes),
             width = image.width,
             height = image.height,
@@ -128,17 +142,32 @@ class StoryRepository(
             sentAt = now,
             expiresAt = now + Stories.TTL_MS,
             viewed = true,
-        )
+        ).withLink(preview, saveLinkImage(id, preview))
         stories.insert(story)
-        val payload = Payload.Story(id, now, StoryKind.IMAGE, story.text, image = image.bytes, width = image.width, height = image.height, expiresInMs = Stories.TTL_MS)
+        val payload = Payload.Story(
+            id, now, StoryKind.IMAGE, story.text, image = image.bytes, width = image.width, height = image.height, expiresInMs = Stories.TTL_MS,
+            link = preview,
+        )
         distribute(id, payload)
         if (alsoNet) postNet(id, payload)
         return id
     }
 
-    /** Textstatus; [textScale]: Schriftgröße relativ zur automatischen (per Pinch gewählt, 1 = automatisch). */
-    suspend fun postText(text: String, background: Int, font: Int, textScale: Float = 1f, alsoNet: Boolean = false): String? {
+    /**
+     * Textstatus; [textScale]: Schriftgröße relativ zur automatischen (per Pinch gewählt, 1 = automatisch). [link] und
+     * [fetchLink] wie bei [postImage] – vom Computer immer mit [fetchLink].
+     */
+    suspend fun postText(
+        text: String,
+        background: Int,
+        font: Int,
+        textScale: Float = 1f,
+        alsoNet: Boolean = false,
+        link: LinkPreviewInfo? = null,
+        fetchLink: Boolean = false,
+    ): String? {
         val body = clean(text) ?: return null
+        val preview = linkFor(body, link, fetchLink)
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val bg = background.takeIf { it in Stories.BACKGROUNDS } ?: Stories.BACKGROUNDS.first()
@@ -157,9 +186,9 @@ class StoryRepository(
                 sentAt = now,
                 expiresAt = now + Stories.TTL_MS,
                 viewed = true,
-            ),
+            ).withLink(preview, saveLinkImage(id, preview)),
         )
-        val payload = Payload.Story(id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS, textScale = scale)
+        val payload = Payload.Story(id, now, StoryKind.TEXT, body, background = bg, font = f, expiresInMs = Stories.TTL_MS, textScale = scale, link = preview)
         distribute(id, payload)
         if (alsoNet) postNet(id, payload)
         return id
@@ -174,16 +203,42 @@ class StoryRepository(
         if (!ok) Log.i(TAG, "Status ${id.take(8)} nur in MeshUp")
     }
 
+    /** Lädt Linkvorschauen für Status, die ohne fertige Vorschau gepostet werden (vom Computer, schnell gepostet). */
+    private val previewFetcher by lazy { LinkPreviewFetcher(LinkPreviewFetcher.USER_AGENT) }
+
+    /**
+     * Linkvorschau für einen neuen eigenen Status zum ersten Link in [text] – nur mit eingeschalteten Linkvorschauen: die
+     * fertige aus dem Editor ([ready], wenn sie zu diesem Link gehört), sonst mit [fetch] jetzt geladen, höchstens
+     * [LINK_WAIT_MS]. Gewartet wird vor dem Verteilen; danach lässt sich ein Status nicht mehr ändern.
+     */
+    private suspend fun linkFor(text: String?, ready: LinkPreviewInfo?, fetch: Boolean): LinkPreviewInfo? {
+        val url = text?.let { firstUrl(it) } ?: return null
+        if (!settings.settings.value.linkPreviews) return null
+        ready?.takeIf { it.url == url }?.let { return Stories.link(it, text) }
+        if (!fetch) return null
+        val loaded = withTimeoutOrNull(LINK_WAIT_MS) { previewFetcher.fetch(url) } ?: return null
+        return Stories.link(LinkPreviewInfo(loaded.url, loaded.title, loaded.description, loaded.image), text)
+    }
+
+    /** Bild einer Linkvorschau als Datei, wie an Nachrichten; null ohne Bild. */
+    private fun saveLinkImage(id: String, link: LinkPreviewInfo?): String? = link?.image?.let { media.saveLinkImage("story_$id", it) }
+
+    /** Linkvorschau eines gespeicherten Status samt Bild – für Nachlieferungen und die anderen eigenen Geräte. */
+    private fun linkPayload(s: StoryEntity): LinkPreviewInfo? = Stories.linkOf(s, media.read(s.linkImagePath))
+
+    private fun StoryEntity.withLink(link: LinkPreviewInfo?, imagePath: String?): StoryEntity =
+        if (link == null) this else copy(linkUrl = link.url, linkTitle = link.title, linkDescription = link.description, linkImagePath = imagePath)
+
     /**
      * Video: auf 720p umkodieren, auf [Stories.MAX_VIDEO_MS] kürzen und [overlay] einbrennen,
      * dann P2P anbieten – unter dem Vordergrunddienst ([MediaPreparation]), damit Android die App
      * dabei nicht beendet. [uploading] 0..1 beim Umkodieren.
      */
-    suspend fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false): String? {
+    suspend fun postVideo(uri: Uri, overlay: Bitmap?, caption: String?, alsoNet: Boolean = false, link: LinkPreviewInfo? = null, fetchLink: Boolean = false): String? {
         _uploading.value = 0f
         try {
             return prep.item(PreparationProgress.Kind.STATUS, null) { report ->
-                prepareVideo(uri, overlay, caption, report, alsoNet) { _uploading.value = it }
+                prepareVideo(uri, overlay, caption, report, alsoNet, link, fetchLink) { _uploading.value = it }
             }
         } finally {
             _uploading.value = null
@@ -191,7 +246,16 @@ class StoryRepository(
     }
 
     /** [report]: Fortschritt für die Benachrichtigung – Umwandeln fast alles, Verschlüsseln den Rest. */
-    private suspend fun prepareVideo(uri: Uri, overlay: Bitmap?, caption: String?, report: (Float) -> Unit, alsoNet: Boolean, uploading: (Float) -> Unit): String? {
+    private suspend fun prepareVideo(
+        uri: Uri,
+        overlay: Bitmap?,
+        caption: String?,
+        report: (Float) -> Unit,
+        alsoNet: Boolean,
+        link: LinkPreviewInfo?,
+        fetchLink: Boolean,
+        uploading: (Float) -> Unit,
+    ): String? {
         val onProgress = { p: Float ->
             uploading(p)
             report(p * 0.95f)
@@ -221,12 +285,14 @@ class StoryRepository(
                 height = probed?.height ?: plan.height,
                 durationMs = (probed?.durationMs ?: clip.takeIf { it > 0 } ?: info.durationMs).toInt(),
             )
+            val text = clean(caption)
+            val preview = linkFor(text, link, fetchLink)
             val now = System.currentTimeMillis()
             val story = StoryEntity(
                 id = id,
                 authorKey = myKey,
                 kind = StoryKind.VIDEO,
-                text = clean(caption),
+                text = text,
                 mediaPath = thumb?.first?.let { media.saveThumbnail("story_$id", it) },
                 fileId = offer.fileId.toHex(),
                 width = offer.width,
@@ -236,10 +302,13 @@ class StoryRepository(
                 sentAt = now,
                 expiresAt = now + Stories.TTL_MS,
                 viewed = true,
-            )
+            ).withLink(preview, saveLinkImage(id, preview))
             stories.insert(story)
             // Das Netz bekommt dasselbe Angebot: Das Gateway lädt die Blöcke von hier wie ein Empfänger.
-            val payload = Payload.Story(id, now, StoryKind.VIDEO, story.text, file = offer, width = offer.width, height = offer.height, durationMs = offer.durationMs, expiresInMs = Stories.TTL_MS)
+            val payload = Payload.Story(
+                id, now, StoryKind.VIDEO, story.text, file = offer, width = offer.width, height = offer.height, durationMs = offer.durationMs,
+                expiresInMs = Stories.TTL_MS, link = preview,
+            )
             distribute(id, payload)
             if (alsoNet) postNet(id, payload)
             return id
@@ -392,14 +461,15 @@ class StoryRepository(
     /** Inhalt eines laufenden Status für ein eigenes Gerät – Videos auch, wenn die Blöcke hier (noch) nicht alle da sind. */
     private suspend fun ownDevicePayload(s: StoryEntity, remaining: Long): Payload.Story? {
         val id = originalId(s)
+        val link = linkPayload(s)
         return when (s.kind) {
-            StoryKind.TEXT -> Payload.Story(id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale)
+            StoryKind.TEXT -> Payload.Story(id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale, link = link)
             StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
-                Payload.Story(id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining)
+                Payload.Story(id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = link)
             }
             StoryKind.VIDEO -> db.files().get(s.fileId ?: return null)?.let { f ->
                 val offer = FileOffer(f.fileId.hexToBytes(), f.name, f.mime, f.size, f.chunkSize, f.key, f.hashes, media.read(s.mediaPath), s.width, s.height, s.durationMs)
-                Payload.Story(id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining)
+                Payload.Story(id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining, link = link)
             }
             else -> null
         }
@@ -427,12 +497,17 @@ class StoryRepository(
 
     /** Umschlag-Inhalt eines eigenen Status mit der verbleibenden Laufzeit. */
     private suspend fun payloadOf(s: StoryEntity, remaining: Long): Payload.Story? = when (s.kind) {
-        StoryKind.TEXT -> Payload.Story(s.id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale)
+        StoryKind.TEXT -> Payload.Story(
+            s.id, s.sentAt, StoryKind.TEXT, s.text, background = s.background, font = s.font, expiresInMs = remaining, textScale = s.textScale, link = linkPayload(s),
+        )
         StoryKind.IMAGE -> media.read(s.mediaPath)?.let { bytes ->
-            Payload.Story(s.id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining)
+            Payload.Story(s.id, s.sentAt, StoryKind.IMAGE, s.text, image = bytes, width = s.width, height = s.height, expiresInMs = remaining, link = linkPayload(s))
         }
         StoryKind.VIDEO -> videoOffer(s)?.let { offer ->
-            Payload.Story(s.id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining)
+            Payload.Story(
+                s.id, s.sentAt, StoryKind.VIDEO, s.text, file = offer, width = s.width, height = s.height, durationMs = s.durationMs, expiresInMs = remaining,
+                link = linkPayload(s),
+            )
         }
         else -> null
     }
@@ -491,6 +566,7 @@ class StoryRepository(
             StoryKind.TEXT -> if (text.isNullOrBlank()) return
             else -> return
         }
+        val link = Stories.link(s.link, text)
         stories.insert(
             StoryEntity(
                 id = id,
@@ -508,7 +584,7 @@ class StoryRepository(
                 createdAt = postedAt,
                 sentAt = s.sentAt,
                 expiresAt = now + ttl,
-            ),
+            ).withLink(link, saveLinkImage(id, link)),
         )
     }
 
@@ -555,6 +631,8 @@ class StoryRepository(
             StoryKind.TEXT -> if (text.isNullOrBlank()) return
             else -> return
         }
+        val link = Stories.link(s.link, text)
+        val linkImagePath = saveLinkImage(s.id, link)
         val inserted = stories.insert(
             StoryEntity(
                 id = s.id,
@@ -573,9 +651,14 @@ class StoryRepository(
                 sentAt = s.sentAt,
                 expiresAt = now + ttl,
                 viewed = true,
-            ),
+            ).withLink(link, linkImagePath),
         )
-        if (inserted == -1L) media.delete(mediaPath) else Log.i(TAG, "Eigener Status ${s.id.take(8)} von einem anderen Gerät übernommen")
+        if (inserted == -1L) {
+            media.delete(mediaPath)
+            media.delete(linkImagePath)
+        } else {
+            Log.i(TAG, "Eigener Status ${s.id.take(8)} von einem anderen Gerät übernommen")
+        }
     }
 
     /** Eigene Status anderswo gelöscht: hier ebenso. */
@@ -652,6 +735,10 @@ class StoryRepository(
             StoryKind.TEXT -> if (text.isNullOrBlank()) return
             else -> return
         }
+        // Linkvorschau aus dem Netz (Bridge-Link 1.10, statuspreview.v1): Das Vorschaubild von WhatsApp kann größer sein als
+        // die eigenen – dann hier verkleinern.
+        val link = Stories.link(s.link?.let { l -> l.copy(image = l.image?.let { if (it.size <= Stories.MAX_LINK_IMAGE) it else LinkPreviewImages.fitOrNull(it) }) }, text)
+        val linkImagePath = saveLinkImage(id, link)
         val sentAt = at.takeIf { it in 1..now } ?: now
         val inserted = stories.insert(
             StoryEntity(
@@ -675,9 +762,14 @@ class StoryRepository(
                 network = network,
                 netChatId = netChatId,
                 netEventId = eventId,
-            ),
+            ).withLink(link, linkImagePath),
         )
-        if (inserted == -1L) media.delete(mediaPath) else if (author == myKey) Log.i(TAG, "Eigener Status ${id.take(8)} aus dem Netz ($network) übernommen")
+        if (inserted == -1L) {
+            media.delete(mediaPath)
+            media.delete(linkImagePath)
+        } else if (author == myKey) {
+            Log.i(TAG, "Eigener Status ${id.take(8)} aus dem Netz ($network) übernommen")
+        }
     }
 
     /**
@@ -792,6 +884,7 @@ class StoryRepository(
         if (list.isEmpty()) return
         list.forEach { s ->
             media.delete(s.mediaPath)
+            media.delete(s.linkImagePath)
             s.fileId?.let { transfers().delete(it) }
         }
         val ids = list.map { it.id }
@@ -808,6 +901,8 @@ class StoryRepository(
         private const val NET_IMAGE_SIDE = 2048
         /** Status, die gleich ablaufen, lohnen das Nachliefern nicht mehr. */
         private const val MIN_RESEND_MS = 5 * 60_000L
+        /** So lange wartet ein Status ohne fertige Linkvorschau höchstens auf sie, bevor er verteilt wird. */
+        private const val LINK_WAIT_MS = 8_000L
 
         /** Die ID, die der Verfasser kennt (lokal ggf. mit „~absender"). */
         fun originalId(story: StoryEntity): String = story.id.substringBefore('~')

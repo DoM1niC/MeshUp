@@ -1876,11 +1876,11 @@ internal class DesktopApi(
                     "muted" to (!mine && key in muted),
                     "stories" to JsonArray(
                         list.sortedBy { it.createdAt }.map { s ->
-                            if (!mine) return@map storyJson(s, liked = s.id in myLikes, netLabel = s.network?.let { net?.displayName(it) })
+                            if (!mine) return@map storyJson(s, session, liked = s.id in myLikes, netLabel = s.network?.let { net?.displayName(it) })
                             val seenBy = views[s.id].orEmpty()
                             // Eigener, im Netz gepostet (status.own): network und netLabel wie bei Kontakten dort.
                             storyJson(
-                                s, views = seenBy.size, likes = seenBy.count { it.liked }, netLabel = s.network?.let { net?.displayName(it) },
+                                s, session, views = seenBy.size, likes = seenBy.count { it.liked }, netLabel = s.network?.let { net?.displayName(it) },
                                 netAccount = s.network?.let { accounts[s.netChatId] },
                             )
                         },
@@ -1898,9 +1898,11 @@ internal class DesktopApi(
     /**
      * Eigene Status mit Zahl der Aufrufe und Likes ([views], [likes]), fremde mit dem eigenen Like ([liked]); Status aus einem
      * anderen Netz (P6) mit [netLabel] und ohne Likes; eigene, im Netz gepostet, bei zwei eigenen Logins mit [netAccount].
+     * Mit Linkvorschau `link` = {url, title, description, imageId} – das Bild holt der Computer wie Profilbilder per „avatar“.
      */
     private fun storyJson(
         s: StoryEntity,
+        session: Session,
         views: Int? = null,
         likes: Int? = null,
         liked: Boolean = false,
@@ -1932,6 +1934,10 @@ internal class DesktopApi(
         "alsoNet" to (s.netChatId != null),
         // Dort gepostet bei zwei eigenen Logins des Netzes: über welche Nummer („…2414“); ältere Computer überlesen es.
         "netAccount" to netAccount,
+        // Linkvorschau (vom Verfasser) – ältere Computer überlesen es und zeigen nur den Text.
+        "link" to s.linkUrl?.let {
+            obj("url" to it, "title" to s.linkTitle, "description" to s.linkDescription, "imageId" to s.linkImagePath?.let(session::register))
+        },
     )
 
     private suspend fun storyOf(request: JsonObject): StoryEntity =
@@ -1956,7 +1962,10 @@ internal class DesktopApi(
         )
     }
 
-    /** Textstatus oder Foto vom Computer (Foto ohne Editor, mit Bildunterschrift). */
+    /**
+     * Textstatus oder Foto vom Computer (Foto ohne Editor, mit Bildunterschrift). Steht ein Link darin, lädt das Handy die
+     * Linkvorschau vor dem Verteilen (kurz, wie beim Senden vom Computer im Chat; nur mit eingeschalteten Linkvorschauen).
+     */
     private suspend fun storyPost(request: JsonObject): JsonObject {
         val uploadId = request.str("upload")
         // Auch als Status im Netz einer Bridge (P6, Schalter am Computer) – nur, wenn es ein Ziel gibt.
@@ -1964,12 +1973,12 @@ internal class DesktopApi(
         val id = if (uploadId == null) {
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
             val background = request.str("background")?.removePrefix("#")?.toLongOrNull(16)?.let { (it or 0xFF000000).toInt() } ?: 0
-            stories.postText(text, background, request.int("font") ?: 0, alsoNet = alsoNet)
+            stories.postText(text, background, request.int("font") ?: 0, alsoNet = alsoNet, fetchLink = true)
         } else {
             val file = uploadedFile(uploadIdOf(request), request.long("size"))
             try {
                 val bitmap = withContext(Dispatchers.IO) { decodeScaled(file) } ?: fail(R.string.desktop_error_image)
-                stories.postImage(bitmap, request.str("caption"), alsoNet = alsoNet)
+                stories.postImage(bitmap, request.str("caption"), alsoNet = alsoNet, fetchLink = true)
             } finally {
                 file.parentFile?.deleteRecursively()
             }

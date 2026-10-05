@@ -228,6 +228,12 @@ sealed class Payload {
          * ihre automatische Größe.
          */
         val textScale: Float = 1f,
+        /**
+         * Linkvorschau zum ersten Link im Text bzw. in der Bildunterschrift, vom Verfasser erzeugt wie an Nachrichten
+         * ([Message.link]) – vor dem Verteilen, ein Status lässt sich danach nicht mehr ändern. Ältere Versionen überlesen
+         * das Feld und zeigen nur den Text.
+         */
+        val link: LinkPreviewInfo? = null,
     ) : Payload()
 
     /**

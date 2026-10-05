@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.Stories
+import eu.threedns.meshup.ui.chat.DraftLinkPreview
 import eu.threedns.meshup.ui.components.rememberEmoticonTyping
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -70,7 +71,9 @@ import eu.threedns.meshup.ui.theme.LightSystemBarIcons
 
 /**
  * Textstatus wie bei WhatsApp: großer Text auf Farbe, Schrift und Farbe per Knopf wechseln, Größe mit zwei Fingern
- * (irgendwo auf der Fläche). [initialText] ist vorbelegt, etwa ein an MeshUp geteilter Text oder Link.
+ * (irgendwo auf der Fläche). [initialText] ist vorbelegt, etwa ein an MeshUp geteilter Text oder Link. Steht ein Link im
+ * Text, zeigt der Editor wie das Eingabefeld des Chats die Linkvorschau unten als Entwurf (mit „×“ zu verwerfen); sie geht
+ * mit dem Status mit ([StoryLinkDraft]).
  */
 @Composable
 fun TextStoryScreen(initialText: String = "") {
@@ -91,18 +94,24 @@ fun TextStoryScreen(initialText: String = "") {
     // Gewünschte Größe (Pinch); gezeigt und gesendet wird sie nur so groß, wie der Text auf die Fläche passt.
     var textScale by rememberSaveable { mutableFloatStateOf(1f) }
     var area by remember { mutableStateOf(IntSize.Zero) }
+    // Höhe der Linkvorschau unten (Pixel, 0 = keine): So viel weniger Fläche hat der Text, er rückt darüber.
+    var previewHeight by remember { mutableIntStateOf(0) }
     val color = Stories.BACKGROUNDS[background % Stories.BACKGROUNDS.size]
     val hint = stringResource(R.string.story_type_hint)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val shown = remember(text, hint, font, textScale, area) {
+    val shown = remember(text, hint, font, textScale, area, previewHeight) {
         val width = area.width - with(density) { (TextStoryLayout.PADDING_H * 2).roundToPx() }
-        val height = area.height - with(density) { (TextStoryLayout.RESERVED_V * 2).roundToPx() }
+        val height = area.height - with(density) { (TextStoryLayout.RESERVED_V * 2).roundToPx() } - previewHeight
         TextStoryLayout.fit(measurer, text.ifEmpty { hint }, font, textScale, width, height)
     }
     val currentShown by rememberUpdatedState(shown)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    val draft by vm.linkDraft.state.collectAsStateWithLifecycle()
+    LaunchedEffect(text) { vm.linkDraft.update(text) }
+    // Vorschau weg: Der Text hat wieder die ganze Fläche.
+    LaunchedEffect(draft == null) { if (draft == null) previewHeight = 0 }
 
     Box(
         Modifier
@@ -113,7 +122,14 @@ fun TextStoryScreen(initialText: String = "") {
             // Vom gezeigten Maßstab aus: Wer über den Rand hinaus aufgezogen hat, wird beim Zusammenziehen sofort kleiner.
             .pointerInput(Unit) { detectPinch { zoom -> textScale = Stories.textScale(currentShown * zoom) } },
     ) {
-        Box(Modifier.align(Alignment.Center).fillMaxWidth().windowInsetsPadding(WindowInsets.safeSides).padding(horizontal = TextStoryLayout.PADDING_H)) {
+        val previewSpace = with(density) { previewHeight.toDp() }
+        Box(
+            Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeSides)
+                .padding(start = TextStoryLayout.PADDING_H, end = TextStoryLayout.PADDING_H, bottom = previewSpace),
+        ) {
             if (text.isEmpty()) {
                 BasicText(hint, style = TextStoryLayout.style(hint, font, shown, Color.White.copy(alpha = 0.6f)), modifier = Modifier.fillMaxWidth())
             }
@@ -152,6 +168,11 @@ fun TextStoryScreen(initialText: String = "") {
                 .windowInsetsPadding(WindowInsets.safeBottom)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
+            draft?.let { p ->
+                Box(Modifier.onSizeChanged { previewHeight = it.height }.padding(bottom = 10.dp)) {
+                    DraftLinkPreview(p, onClose = { vm.linkDraft.dismiss() })
+                }
+            }
             netTarget?.let { target ->
                 NetStatusToggle(target.displayName, alsoNet, { alsoNet = it }, Modifier.padding(bottom = 10.dp))
             }

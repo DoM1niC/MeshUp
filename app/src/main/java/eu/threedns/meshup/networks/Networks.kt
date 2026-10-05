@@ -32,6 +32,7 @@ import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.data.db.ReceiptEntity
 import eu.threedns.meshup.data.db.StoryEntity
+import eu.threedns.meshup.data.db.StoryKind
 import eu.threedns.meshup.data.db.StoryNetLinkEntity
 import eu.threedns.meshup.data.optionList
 import eu.threedns.meshup.files.FileTransfers
@@ -1182,6 +1183,9 @@ class Networks(
     /** Reicht die Bridge Linkvorschauen ins Netz weiter (Bridge-Link 1.7, preview.v1)? */
     private suspend fun canSendPreviews(bridgeKey: String): Boolean = net.bridge(bridgeKey)?.let { PREVIEW in featuresOf(it) } == true
 
+    /** Reicht die Bridge Linkvorschauen an Text-Status ins Netz weiter (Bridge-Link 1.10, statuspreview.v1)? */
+    private suspend fun canSendStatusPreviews(bridgeKey: String): Boolean = net.bridge(bridgeKey)?.let { STATUS_PREVIEW in featuresOf(it) } == true
+
     /** Fehlgeschlagene Textnachricht erneut an die Bridge (dieselbe Kennung – die Bridge erkennt Wiederholungen). */
     suspend fun resend(m: MessageEntity): Boolean {
         val conv = conversations.get(m.conversationId)?.takeIf { it.type == ConversationType.NETWORK } ?: return false
@@ -1493,7 +1497,8 @@ class Networks(
     /**
      * Eigenen Status auch als Status im Netz (Schalter „Auch als WhatsApp-Status“). Die Kennung der Sendung ist die
      * Status-ID: Bestätigung und Echo verknüpfen ihn mit der Ereignis-ID der Bridge (Löschen, Aufrufe, Antworten). Wer ihn im
-     * Netz sieht, bestimmt dessen Status-Privatsphäre – die MeshUp-Auswahl gilt dort nicht.
+     * Netz sieht, bestimmt dessen Status-Privatsphäre – die MeshUp-Auswahl gilt dort nicht. Die Linkvorschau geht nur an
+     * Text-Status und nur an eine Bridge mit [STATUS_PREVIEW] mit (Bridge-Link 1.10).
      */
     override suspend fun postStatus(storyId: String, payload: Payload.Story): Boolean {
         val chats = mutableSetOf<String>()
@@ -1510,7 +1515,8 @@ class Networks(
                 if (!chats.add(chat.id)) continue
                 val txn = NetStories.statusTxn(storyId, if (chats.size == 1) null else login)
                 stories.markNetPending(storyId, chat.id, txn)
-                if (!sendNet(target.bridgeKey, remote, txn, payload)) {
+                val link = payload.link?.takeIf { payload.kind == StoryKind.TEXT && canSendStatusPreviews(target.bridgeKey) }
+                if (!sendNet(target.bridgeKey, remote, txn, payload.copy(link = link))) {
                     stories.netFailed(txn, chat.id)
                     continue
                 }
@@ -2006,6 +2012,12 @@ class Networks(
 
         /** Feature des Bridge-Links für Linkvorschauen in beide Richtungen (1.7): Payload.Message.link ⇄ NetContent.preview. */
         const val PREVIEW = "preview.v1"
+
+        /**
+         * Feature des Bridge-Links für Linkvorschauen an Text-Status in beide Richtungen (1.10): Payload.Story.link ⇄
+         * NetContent.preview im Status-Chat (dieselben Felder wie an Nachrichten).
+         */
+        const val STATUS_PREVIEW = "statuspreview.v1"
 
         /** So lange wartet eine Textnachricht ohne fertige Vorschau höchstens auf sie, bevor sie ins Netz geht. */
         private const val NET_PREVIEW_WAIT_MS = 10_000L

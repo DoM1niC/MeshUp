@@ -6,7 +6,9 @@ import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -17,6 +19,7 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -70,7 +73,8 @@ private val findLinks = { text: String -> LinkFinder.findAll(text).map { TextFor
 /**
  * Nachrichtentext formatiert wie bei WhatsApp: fett, kursiv, durchgestrichen, Monospace, Code, Zitat-, Listen- und
  * nummerierte Zeilen – ohne die Markierungen. Links (auch „3dns.eu“ ohne Schema, siehe LinkFinder) bleiben anklickbar,
- * auch in formatierten Stellen. [compact] für einzeilige Vorschauen: ohne Einzüge und Zitatstriche.
+ * auch in formatierten Stellen. [compact] für einzeilige Vorschauen: ohne Einzüge und Zitatstriche. [onLink]: Ein Tipp auf
+ * einen Link geht hierhin statt an den UriHandler (Status-Betrachter: Meldung, wenn kein Browser da ist).
  */
 fun formatted(
     text: String,
@@ -78,6 +82,7 @@ fun formatted(
     codeBackground: Color,
     links: Boolean = true,
     compact: Boolean = false,
+    onLink: ((String) -> Unit)? = null,
 ): AnnotatedString {
     val (parsed, found) = if (links) TextFormat.withLinks(text, findLinks) else TextFormat.parse(text) to emptyList()
     if (parsed.markers.isEmpty() && parsed.lines.isEmpty() && found.isEmpty()) return AnnotatedString(text)
@@ -124,8 +129,9 @@ fun formatted(
             val start = parsed.toDisplay(link.start)
             val end = parsed.toDisplay(link.end)
             if (end <= start) continue
+            val listener = onLink?.let { open -> LinkInteractionListener { open(link.url) } }
             addLink(
-                LinkAnnotation.Url(link.url, TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))),
+                LinkAnnotation.Url(link.url, TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)), listener),
                 start,
                 end,
             )
@@ -147,6 +153,18 @@ fun previewText(text: String, format: Boolean = true): AnnotatedString {
     return remember(text, format, code) {
         if (format) formatted(text, Color.Unspecified, code, links = false, compact = true) else AnnotatedString(text)
     }
+}
+
+/**
+ * Text eines Textstatus bzw. Bildunterschrift im Status-Betrachter: formatiert wie [previewText] (mittig: ohne Einzüge und
+ * Zitatstriche, gleiche Zeichen – die Größe wird daran gemessen), aber mit anklickbaren Links in [linkColor], unterstrichen.
+ * [onLink] öffnet sie.
+ */
+@Composable
+fun storyText(text: String, linkColor: Color, onLink: (String) -> Unit): AnnotatedString {
+    val code = MeshTheme.chat.onBubble.copy(alpha = 0.08f)
+    val open by rememberUpdatedState(onLink)
+    return remember(text, linkColor, code) { formatted(text, linkColor, code, compact = true, onLink = { open(it) }) }
 }
 
 /** Mehrzeiliger Text außerhalb der Blase (gemerkt, geplant, Status): formatiert samt Zeilen, ohne anklickbare Links. */

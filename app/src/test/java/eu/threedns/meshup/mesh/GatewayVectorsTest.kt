@@ -403,6 +403,12 @@ class GatewayVectorsTest {
         add(payload("net-send-story", Payload.NetSend(statusChat, "story-1", Codec.encodePayload(ownStory))))
         add(payload("net-rr-story-view", Payload.NetReceipt(statusChat, "@whatsapp_lid-227100908883975:bridge.meshup.invalid", "\$own:bridge.meshup.invalid", t0 + 9)))
         add(payload("net-read-story", Payload.NetRead(statusChat, textStory.id, t0 + 10)))
+        // Bridge-Link 1.10 (statuspreview.v1): Text-Status mit Linkvorschau samt Bild (aus dem Netz wie aus MeshUp).
+        val linkStory = Payload.Story(
+            "\$stp:bridge.meshup.invalid", t0, StoryKind.TEXT, "Neu: 3dns.eu", background = 0xFF1F7A72.toInt(), expiresInMs = 86_400_000,
+            link = LinkPreviewInfo("https://3dns.eu", "3DNS", "Dienste aus Pirna", byteArrayOf(-1, -40, -1, -32, 0, 16, -1, -39)),
+        )
+        add(payload("net-ev-story-preview", event.copy(chatId = statusChat, eventId = linkStory.id, inner = Codec.encodePayload(linkStory), silent = true)))
         // Bridge-Link 1.8 (album.v1): Albumteil aus MeshUp mit Zahl der Teile und Videos, Albumteil aus dem Netz.
         val albumPart = Payload.Message("m-5", t0, image = byteArrayOf(-1, -40, -1, -39), imageWidth = 1600, imageHeight = 1200, album = AlbumInfo("8f6e2c1a-4b3d-4e5f-9a8b-7c6d5e4f3a2b", 0, 3, 1))
         add(payload("net-send-album-photo", Payload.NetSend("!c:bridge.meshup.invalid", "m-5", Codec.encodePayload(albumPart))))
