@@ -4,7 +4,7 @@
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
-   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile */
+   MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -2082,7 +2082,7 @@ function bubbleEl(m, showSender) {
     // Bitte um den Live-Standort (locreq.js); ältere Handys schicken kein locationRequest – dann bleibt es der Text.
     bubble.append(locationRequestEl(m), metaEl(m));
   } else if (m.kind === KIND.CALL) {
-    bubble.append(h('div', { class: 'call' }, icon('call'), h('span', {}, m.text || t('voice_call'))), metaEl(m));
+    bubble.append(callEl(m), metaEl(m));
   } else {
     if (m.link) bubble.append(linkCardEl(m));
     bubble.append(caption(m.text || ''), metaEl(m));
@@ -2090,6 +2090,17 @@ function bubbleEl(m, showSender) {
   const reactions = reactionsEl(m);
   if (reactions) bubble.append(reactions);
   return bubble;
+}
+
+/**
+ * Anruf im Chat – auch aus anderen Netzen (Bridge-Link 1.9). Verpasst bzw. abgelehnt rot, darunter die Dauer; ältere Handys
+ * schicken nur den Text (call fehlt).
+ */
+function callEl(m) {
+  const c = m.call;
+  const text = h('div', { class: 'call-text' }, h('span', {}, m.text || t('voice_call')));
+  if (c?.sec > 0) text.append(h('small', { class: 'call-duration' }, callDuration(c.sec * 1000)));
+  return h('div', { class: c?.missed ? 'call missed' : 'call' }, icon('call'), text);
 }
 
 function bigEmojiEl(m, count, showSender) {

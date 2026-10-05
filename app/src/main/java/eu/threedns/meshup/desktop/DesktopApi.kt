@@ -920,6 +920,9 @@ internal class DesktopApi(
                 null
             },
             "album" to m.albumId?.let { obj("id" to it, "index" to m.albumIndex) },
+            // Anruf: verpasst bzw. abgelehnt (rot) und die Dauer – auch für Anrufe aus anderen Netzen (Bridge-Link 1.9);
+            // ältere Computer zeigen nur den Text.
+            "call" to if (m.kind == MessageKind.CALL) obj("missed" to ChatRepository.isMissedCall(m), "sec" to m.mediaDuration) else null,
             "reply" to if (m.replyToId != null && (row.replyText != null || row.replyKind != null)) {
                 obj(
                     "id" to m.replyToId,
