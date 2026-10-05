@@ -12,6 +12,15 @@ Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-G
 E-Mail-Adresse, damit Freunde ihn aus ihrem Adressbuch finden – beim Mesh-Node landen davon nur
 Prüfsummen.
 
+**Hoch- und Querformat wie bei WhatsApp:** Die App dreht überall mit; nur der Anruf- und der
+Notruf-Bildschirm bleiben hochkant. Chatliste und Chat bleiben quer einspaltig (Blasen mit sinnvoller
+Höchstbreite, Muster-Hintergrund randlos), Kontakt- und Gruppenprofil sind quer zweigeteilt (links groß
+das Bild, rechts Name, Aktionen und Einträge), Status und Bildbetrachter zeigen das Medium in voller
+Höhe, ein quer gehaltenes Video läuft im Vollbild. Leisten halten Abstand zur seitlichen
+3-Tasten-Navigation und zur Kamera-Aussparung; die Tastatur öffnet quer ohne bildschirmfüllendes
+Eingabefeld, und Text, Scrollstand, offene Dialoge sowie laufende Aufnahmen überstehen das Drehen.
+Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hochkant).
+
 **Inhalt**
 
 - [Chats](#chats): [Nachrichten](#nachrichten) · [Fotos, Videos und Musik](#fotos-videos-und-musik) ·
@@ -240,7 +249,8 @@ Prüfsummen.
   eingebrannt
 - Betrachter mit Balken, Tippen vor/zurück, Halten zum Anhalten – wie bei WhatsApp und Instagram läuft der Status
   beim Loslassen nur weiter, ohne zu blättern (`ui/stories/StoryTaps.kt`); Antworten landen mit
-  Status-Zitat im Chat, bei eigenen Status die Aufrufe
+  Status-Zitat im Chat, bei eigenen Status die Aufrufe. Im Querformat stehen neben „Antworten“ wie bei
+  WhatsApp Schnell-Emojis (😂 😮 😍 😢 👏 🔥) – antippen schickt das Emoji als Antwort
 - **Ton der Video-Status:** Lautsprecher-Symbol oben (wie bei Instagram/WhatsApp, auch bei Status aus
   einem anderen Netz). Antippen schaltet den Ton aus bzw. an; die Wahl gilt für alle folgenden
   Video-Status und übersteht Neustarts, bis man wieder umschaltet – oder zurück auf automatisch stellt
