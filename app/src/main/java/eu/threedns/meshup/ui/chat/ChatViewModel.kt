@@ -605,7 +605,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         prepareJob = c.appScope.launch {
             var failed = 0
             var reason: String? = null
-            fun albumOf(index: Int) = eu.threedns.meshup.mesh.protocol.AlbumInfo(albumId, index)
+            // Mit der Zahl der Teile und Videos: WhatsApp kündigt ein Album damit vor dem ersten Bild an (über die Bridge).
+            val videos = items.count { it.video }
+            fun albumOf(index: Int) = eu.threedns.meshup.mesh.protocol.AlbumInfo(albumId, index, items.size, videos)
             val send: suspend (PreparationJobs.Batch?) -> Unit = { batch ->
                 var next = 0
                 try {

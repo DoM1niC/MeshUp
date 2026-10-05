@@ -83,7 +83,7 @@ class ShareSender(
                         val albumId = if (media.size > 1) UUID.randomUUID().toString() else null
                         val start = System.currentTimeMillis()
                         media.forEachIndexed { i, item ->
-                            val album = albumId?.let { AlbumInfo(it, i) }
+                            val album = albumId?.let { AlbumInfo(it, i, media.size, media.count { m -> m.video }) }
                             val time = albumId?.let { start + i }
                             val asFile = item.video || quality == MediaQuality.ORIGINAL
                             val copyOf = first[i]

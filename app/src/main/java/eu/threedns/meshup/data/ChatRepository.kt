@@ -1434,6 +1434,9 @@ class ChatRepository(
         val payload = payloadFor(entity, conv, attachment?.bytes, extras.poll).let { p ->
             // Live-Standort als Antwort auf eine Anfrage: mit Verweis darauf (ältere Versionen überlesen ihn).
             extras.answersRequest?.let { r -> p.copy(location = p.location?.copy(requestId = r)) } ?: p
+        }.let { p ->
+            // Album mit der Zahl der Teile und Videos (nicht in der Datenbank): Netze kündigen ein Album damit an.
+            if (p.album != null && extras.album != null && p.album.id == extras.album.id) p.copy(album = extras.album) else p
         }
         if (broadcast) {
             distribute(entity, targets, payload)

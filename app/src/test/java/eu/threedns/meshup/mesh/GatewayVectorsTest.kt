@@ -9,6 +9,7 @@ import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.db.StoryKind
 import eu.threedns.meshup.devices.DeviceListRules
 import eu.threedns.meshup.mesh.link.FrameType
+import eu.threedns.meshup.mesh.protocol.AlbumInfo
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.DeviceEntry
 import eu.threedns.meshup.mesh.protocol.DeviceKind
@@ -401,6 +402,10 @@ class GatewayVectorsTest {
         add(payload("net-send-story", Payload.NetSend(statusChat, "story-1", Codec.encodePayload(ownStory))))
         add(payload("net-rr-story-view", Payload.NetReceipt(statusChat, "@whatsapp_lid-227100908883975:bridge.meshup.invalid", "\$own:bridge.meshup.invalid", t0 + 9)))
         add(payload("net-read-story", Payload.NetRead(statusChat, textStory.id, t0 + 10)))
+        // Bridge-Link 1.8 (album.v1): Albumteil aus MeshUp mit Zahl der Teile und Videos, Albumteil aus dem Netz.
+        val albumPart = Payload.Message("m-5", t0, image = byteArrayOf(-1, -40, -1, -39), imageWidth = 1600, imageHeight = 1200, album = AlbumInfo("8f6e2c1a-4b3d-4e5f-9a8b-7c6d5e4f3a2b", 0, 3, 1))
+        add(payload("net-send-album-photo", Payload.NetSend("!c:bridge.meshup.invalid", "m-5", Codec.encodePayload(albumPart))))
+        add(payload("msg-net-album", Payload.Message("\$album1:bridge.meshup.invalid", t0, file = remoteOffer, album = AlbumInfo("5f0c2a9e7d4b41e3a8c6b0d2e9f17a35", 1, 2))))
     }
 
     private fun hellos(): JsonArray = buildJsonArray {

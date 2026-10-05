@@ -1056,9 +1056,13 @@ data class LocationInfo(
 @Serializable
 data class LocationRequestInfo(val until: Long)
 
-/** Album: gemeinsame ID und Position; der Empfänger zeigt die Teile in dieser Reihenfolge als Raster. */
+/**
+ * Album: gemeinsame ID und Position; der Empfänger zeigt die Teile in dieser Reihenfolge als Raster. [count] = Zahl aller
+ * Teile, [videos] = Zahl der Videos darunter (0 = unbekannt bzw. keine). Netze wie WhatsApp kündigen ein Album mit diesen
+ * Zahlen an, bevor das erste Bild kommt (Bridge-Link 1.8, album.v1); ältere Versionen überlesen sie.
+ */
 @Serializable
-data class AlbumInfo(val id: String, val index: Int)
+data class AlbumInfo(val id: String, val index: Int, val count: Int = 0, val videos: Int = 0)
 
 @Serializable
 data class PollInfo(

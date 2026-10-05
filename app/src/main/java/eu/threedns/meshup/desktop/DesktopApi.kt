@@ -1234,7 +1234,8 @@ internal class DesktopApi(
         var failed = 0
         var reason: String? = null
         var next = 0
-        fun albumOf(item: Item, index: Int) = if (item in visual) albumId?.let { AlbumInfo(it, index) } else null
+        val videos = visual.count { it.kind == "video" }
+        fun albumOf(item: Item, index: Int) = if (item in visual) albumId?.let { AlbumInfo(it, index, visual.size, videos) } else null
         try {
             ordered.forEachIndexed { index, item ->
                 next = index + 1
