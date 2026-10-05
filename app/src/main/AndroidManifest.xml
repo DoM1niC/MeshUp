@@ -111,14 +111,14 @@
         android:theme="@style/Theme.MeshUp"
         tools:targetApi="34">
 
-        <!-- Auf Handys nur Hochformat (wie WhatsApp); Android 16+ ignoriert das auf Tablets
-             und Faltgeräten. Drehungen (Videoplayer-Vollbild, große Bildschirme) erledigt
-             Compose ohne Neustart der Activity. -->
+        <!-- Dreht frei mit (wie WhatsApp): Hoch- und Querformat überall; nur Anruf- und
+             Notruf-Bildschirm (eigene Activities unten) bleiben im Hochformat. Drehungen erledigt
+             Compose ohne Neustart der Activity (configChanges) – Eingaben, Scrollstand, offene
+             Dialoge und laufende Aufnahmen bleiben dabei erhalten. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

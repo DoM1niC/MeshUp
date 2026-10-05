@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import eu.threedns.meshup.ui.components.ImeInsetsGuard
+import eu.threedns.meshup.ui.components.NoFullscreenKeyboard
 import eu.threedns.meshup.ui.lock.LockScreen
 import eu.threedns.meshup.ui.lock.LockableContent
 import eu.threedns.meshup.ui.location.LocationViewScreen
@@ -142,7 +143,8 @@ class MainActivity : ComponentActivity() {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
             val locked by container.appLock.locked.collectAsStateWithLifecycle()
             MeshUpTheme(settings.theme, accent = settings.accentColor, dynamic = settings.dynamicColor) {
-                CompositionLocalProvider(LocalContainer provides container) {
+                // Im Querformat keine bildschirmfüllende Tastatur-Eingabe: der Chat bleibt darüber sichtbar.
+                CompositionLocalProvider(LocalContainer provides container) { NoFullscreenKeyboard {
                     // Kein stehengebliebener Tastatur-Abstand nach App-Wechsel, Sperre oder Benachrichtigung.
                     ImeInsetsGuard()
                     // Nach dem Wiederherstellen eines Kontos fehlen die Berechtigungen auf diesem Gerät.
@@ -158,7 +160,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (locked) LockScreen(container.appLock)
-                }
+                } }
             }
         }
         lifecycleScope.launch {
