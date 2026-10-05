@@ -32,6 +32,7 @@ import eu.threedns.meshup.data.db.ChatListRow
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.ExtContactEntity
 import eu.threedns.meshup.data.db.FileStatus
 import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
@@ -59,6 +60,7 @@ import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
 import eu.threedns.meshup.ui.components.PresenceText
+import eu.threedns.meshup.networks.NetAvatars
 import eu.threedns.meshup.networks.NetContactBook
 import eu.threedns.meshup.networks.NetIds
 import eu.threedns.meshup.networks.NetReceipts
@@ -86,6 +88,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -785,6 +788,9 @@ internal class DesktopApi(
         val storyIds = rows.mapNotNullTo(HashSet()) { it.message.storyId }
         val quoted = if (storyIds.isEmpty()) emptyMap() else stories.observeAll().first().filter { it.id in storyIds }.associateBy { it.id }
         val peerBlocked = !group && conv?.peerKey?.let { db.contacts().get(it)?.blocked } == true
+        // Bild am Absender in Gruppen und Netz-Gruppen (MeshUp-Kontakt bzw. Kontakt im Netz). Fehlt eins, holt das Handy es;
+        // die Liste kommt dann neu (der Verlauf beobachtet ext_contacts mit).
+        val senderAvatars = if (group) senderAvatarsOf(rows) else emptyMap()
         // Kontakte und Termine (Karten-Nachrichten, .vcf-/.ics-Dateien): fertig gelesen für den Computer.
         val cards = HashMap<String, JsonObject>()
         val cardTexts = HashMap<String, String>()
@@ -799,7 +805,10 @@ internal class DesktopApi(
                 val m = it.message
                 val pins = PinState(m.id in pinned, mayPin && Pins.canPin(m))
                 val storyGone = m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
-                messageJson(session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone, peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard)
+                messageJson(
+                    session, it, group, peerName, reactions[m.id].orEmpty(), files, polls[m.id], votes[m.id].orEmpty(), me, people, now, pins, storyGone,
+                    peerBlocked, cards[m.id], cardTexts[m.id], m.id in heard, if (m.outgoing) null else senderAvatars[m.senderKey],
+                )
             },
         )
     }
@@ -830,6 +839,8 @@ internal class DesktopApi(
         cardText: String? = null,
         /** Eigene Sprachnachricht, die alle Empfänger abgespielt haben. */
         heard: Boolean = false,
+        /** Bild des Absenders (eingegangene Nachricht in einer Gruppe bzw. Netz-Gruppe); null = keins. */
+        senderAvatar: String? = null,
     ): JsonObject {
         val m = row.message
         val sender = when {
@@ -845,6 +856,8 @@ internal class DesktopApi(
             "outgoing" to m.outgoing,
             "sender" to sender,
             "senderKey" to m.senderKey,
+            // Ohne neue Stufe (ältere Computer überlesen es): Bild am Absender in Gruppen, auch in Netz-Gruppen.
+            "senderAvatarId" to senderAvatar?.let(session::register),
             "kind" to m.kind,
             // Kontakte und Termine: ältere Computer zeigen den Text, neuere die Karte („card“).
             "text" to (cardText ?: m.text),
@@ -1039,7 +1052,13 @@ internal class DesktopApi(
         val distinct = keys.distinct()
         if (distinct.isEmpty()) return emptyMap()
         val contacts = db.contacts().getMany(distinct).associateBy { it.key }
-        val members = if (conv?.type == ConversationType.GROUP) repo.members(conv.id).associateBy { it.memberKey } else emptyMap()
+        val members = if (conv != null && (conv.type == ConversationType.GROUP || conv.type == ConversationType.NETWORK)) {
+            repo.members(conv.id).associateBy { it.memberKey }
+        } else {
+            emptyMap()
+        }
+        // Netz-Chats: Name und Bild der Kontakte im Netz.
+        val ext = distinct.filter { NetIds.isExternal(it) }.chunked(NetAvatars.QUERY_CHUNK).flatMap { db.net().extContacts(it) }.associateBy { it.id }
         val profile = settings.profile.value
         val anonymous = conv?.selfKey != null
         return distinct.associateWith { key ->
@@ -1049,9 +1068,9 @@ internal class DesktopApi(
                 mine && anonymous -> members[key]?.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.chat_anonymous)
                 mine -> profile.name
                 else -> c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.takeIf { it.isNotBlank() }
-                    ?: members[key]?.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(key)
+                    ?: members[key]?.name?.takeIf { it.isNotBlank() } ?: ext[key]?.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(key)
             }
-            val avatar = if (mine) profile.avatarPath.takeIf { !anonymous } else c?.avatarPath
+            val avatar = if (mine) profile.avatarPath.takeIf { !anonymous } else c?.avatarPath ?: ext[key]?.avatarPath
             obj("key" to key, "name" to name, "avatarId" to avatar?.let(session::register), "mine" to mine)
         }
     }
@@ -1608,8 +1627,8 @@ internal class DesktopApi(
     }
 
     /**
-     * Info zu einem Netz-Chat (Stufe 10): Name, Netz, Teilnehmer (nur Namen) und die ehrliche Kennzeichnung – ohne Schlüssel,
-     * Kurzkennung und Sicherheitsnummer (Plan „MeshUp-Bridges“ §7.5).
+     * Info zu einem Netz-Chat (Stufe 10): Name, Netz, Teilnehmer und die ehrliche Kennzeichnung – ohne Schlüssel, Kurzkennung
+     * und Sicherheitsnummer (Plan „MeshUp-Bridges“ §7.5). Teilnehmer ohne neue Stufe auch mit ID (Farbe der Initialen) und Bild.
      */
     private suspend fun netChatInfo(session: Session, conv: ConversationEntity): JsonObject {
         val members = repo.members(conv.id)
@@ -1622,6 +1641,9 @@ internal class DesktopApi(
             repo.networks?.ensureAvatar(it)
             repo.networks?.refreshGhostInfo(it)
         }
+        // Teilnehmer einer Netz-Gruppe: Bilder der Kontakte im Netz (bisher standen am Computer nur Initialen).
+        val people = if (group) netPeople(members.map { it.memberKey }) else emptyMap()
+        val myAvatar = settings.profile.value.avatarPath
         val phones = ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().filter { it.startsWith("tel:") }
             .map { n -> runCatching { android.telephony.PhoneNumberUtils.formatNumber(n.removePrefix("tel:"), Locale.getDefault().country) }.getOrNull() ?: n.removePrefix("tel:") }
         return obj(
@@ -1644,10 +1666,79 @@ internal class DesktopApi(
             "security" to Strings.get(R.string.net_security_text, label, operator),
             "members" to JsonArray(
                 members.map { mm ->
-                    obj("name" to (mm.name.takeIf { it.isNotBlank() } ?: repo.displayName(mm.memberKey)), "admin" to mm.admin, "me" to repo.identities.isMine(mm.memberKey))
+                    val mine = repo.identities.isMine(mm.memberKey)
+                    obj(
+                        "name" to (mm.name.takeIf { it.isNotBlank() } ?: repo.displayName(mm.memberKey)),
+                        "admin" to mm.admin,
+                        "me" to mine,
+                        "key" to mm.memberKey,
+                        "avatarId" to (if (mine) myAvatar else people[mm.memberKey]?.avatarPath)?.let(session::register),
+                    )
                 },
             ),
         )
+    }
+
+    /** Wann um das Bild eines Kontakts im Netz gebeten wurde (Kontakt|Bild → ms) – nach einem Fehlschlag erst später wieder. */
+    private val netAvatarAsked = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Fehlendes Bild eines Kontakts im Netz holen lassen (Networks.ensureAvatar) – je Bild höchstens alle [NET_AVATAR_RETRY_MS].
+     * Liefert true, solange der Abruf frisch ist (eben bzw. vor höchstens [NET_AVATAR_PENDING_MS] angestoßen).
+     */
+    private fun requestNetAvatar(x: ExtContactEntity, now: Long = System.currentTimeMillis()): Boolean {
+        val networks = repo.networks ?: return false
+        if (!NetAvatars.missing(x) { File(it).exists() }) return false
+        val key = "${x.id}|${x.avatar}"
+        val last = netAvatarAsked[key] ?: 0L
+        if (now - last >= NET_AVATAR_RETRY_MS) {
+            netAvatarAsked[key] = now
+            networks.ensureAvatar(x)
+            return true
+        }
+        return now - last < NET_AVATAR_PENDING_MS
+    }
+
+    /**
+     * Kontakte im Netz unter [keys] (Teilnehmer einer Netz-Gruppe, in der Reihenfolge der Liste) samt Bild. Fehlende Bilder der
+     * ersten [MAX_INFO_AVATARS] holt das Handy und wartet höchstens [INFO_AVATAR_WAIT_MS] darauf: Die Info ist eine einzelne
+     * Antwort – ein später geholtes Bild sähe der Computer erst beim nächsten Öffnen.
+     */
+    private suspend fun netPeople(keys: List<String>): Map<String, ExtContactEntity> {
+        val ids = keys.filter { NetIds.isExternal(it) }.distinct()
+        if (ids.isEmpty()) return emptyMap()
+        val found = ids.chunked(NetAvatars.QUERY_CHUNK).flatMap { db.net().extContacts(it) }.associateBy { it.id }
+        val now = System.currentTimeMillis()
+        val pending = ids.mapNotNull { found[it] }
+            .filter { x -> NetAvatars.missing(x) { File(it).exists() } }
+            .take(MAX_INFO_AVATARS)
+            .filter { requestNetAvatar(it, now) }
+            .map { it.id }
+        if (pending.isEmpty()) return found
+        val fresh = withTimeoutOrNull(INFO_AVATAR_WAIT_MS) {
+            NetAvatars.observe(pending, db.net()::observeExtContactsIn).first { list -> list.none { it.avatar != null && it.avatarPath == null } }
+        } ?: db.net().extContacts(pending)
+        return found + fresh.associateBy { it.id }
+    }
+
+    /**
+     * Bilder der Absender eingegangener Nachrichten in einer Gruppe bzw. Netz-Gruppe (Schlüssel → Pfad): MeshUp-Kontakte und
+     * Kontakte im Netz. Fehlt einem Kontakt im Netz das Bild, holt das Handy es (die Liste kommt dann neu).
+     */
+    private suspend fun senderAvatarsOf(rows: List<MessageRow>): Map<String, String> {
+        val keys = rows.filter { !it.message.outgoing }.map { it.message.senderKey }.distinct()
+        if (keys.isEmpty()) return emptyMap()
+        val out = HashMap<String, String>()
+        val (netKeys, meshKeys) = keys.partition { NetIds.isExternal(it) }
+        for (chunk in meshKeys.chunked(NetAvatars.QUERY_CHUNK)) db.contacts().getMany(chunk).forEach { c -> c.avatarPath?.let { out[c.key] = it } }
+        val now = System.currentTimeMillis()
+        for (chunk in netKeys.chunked(NetAvatars.QUERY_CHUNK)) {
+            db.net().extContacts(chunk).forEach { x ->
+                requestNetAvatar(x, now)
+                x.avatarPath?.let { out[x.id] = it }
+            }
+        }
+        return out
     }
 
     private suspend fun contactsJson(session: Session): JsonObject {
@@ -1951,6 +2042,14 @@ internal class DesktopApi(
         private const val MAX_TARGET_QUERY = 100
         private const val MAX_HITS = 200
         private const val STORY_MAX_SIDE = 2048
+        /** Netz-Gruppen: Bilder so vieler Teilnehmer holt die Info höchstens auf einmal (in der Reihenfolge der Liste). */
+        private const val MAX_INFO_AVATARS = 64
+        /** So lange wartet die Info höchstens auf eben angestoßene Bilder der Teilnehmer. */
+        private const val INFO_AVATAR_WAIT_MS = 2_000L
+        /** Um ein Bild, das nicht kam, erst nach dieser Zeit wieder bitten. */
+        private const val NET_AVATAR_RETRY_MS = 10 * 60_000L
+        /** So lange gilt ein angestoßener Abruf als unterwegs (die Info wartet dann noch darauf). */
+        private const val NET_AVATAR_PENDING_MS = 15_000L
         private val KEY = Regex("^[0-9a-f]{64}$")
         /** Kontakt in einem anderen Netz (NetIds.ghost) – für „storyMute“ (P6). */
         private val NET_KEY = Regex("^x:[0-9a-f]{8}:[a-z0-9]{1,32}:[A-Za-z0-9._=\\-]{1,96}$")
