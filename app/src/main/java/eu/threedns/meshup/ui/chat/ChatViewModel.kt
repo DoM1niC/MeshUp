@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
@@ -128,18 +129,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         .flatMapLatest { ids -> NetAvatars.observe(ids, c.db.net()::observeExtContactsIn) }
         .map { list -> list.associateBy { it.id } }
 
-    /** Bilder, um die dieser Chat schon gebeten hat (Kontakt und Bild) – je Bild einmal, auch wenn der Abruf scheitert. */
-    private val avatarsAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-
     /** Profilbilder der Gruppenmitglieder (soweit sie sie mit uns teilen) – in Netz-Gruppen die der Kontakte im Netz. */
     val memberAvatars: StateFlow<Map<String, String?>> = combine(memberContacts, netPeople, netSenders) { contacts, ext, senders ->
-        // Geholt wird erst, was zu sehen ist (Networks.ensureAvatar): die Bilder der Absender im geladenen Verlauf.
-        for (key in senders) {
-            val x = ext[key] ?: continue
-            if (avatarsAsked.add("${x.id}|${x.avatar}") && NetAvatars.missing(x) { java.io.File(it).exists() }) c.networks.ensureAvatar(x)
-        }
+        // Geholt wird erst, was zu sehen ist: die Bilder der Absender im geladenen Verlauf. Networks.ensureAvatar holt nur
+        // fehlende, jedes nur einmal gleichzeitig und nach einem Fehlschlag erst nach einer Pause wieder.
+        for (key in senders) ext[key]?.let { c.networks.ensureAvatar(it) }
         NetAvatars.merge(contacts.mapValues { it.value.avatarPath }, ext)
-    }.state(emptyMap())
+    }
+        // Nicht im Hauptthread: ensureAvatar schaut nach den Dateien, und ext_contacts ändert sich oft (Online-Status).
+        .flowOn(Dispatchers.Default)
+        .state(emptyMap())
 
     /**
      * Broadcast-Liste, die niemanden erreicht – ohne Empfänger oder alle blockiert: Dann steht statt

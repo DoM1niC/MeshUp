@@ -1679,40 +1679,21 @@ internal class DesktopApi(
         )
     }
 
-    /** Wann um das Bild eines Kontakts im Netz gebeten wurde (Kontakt|Bild → ms) – nach einem Fehlschlag erst später wieder. */
-    private val netAvatarAsked = ConcurrentHashMap<String, Long>()
-
-    /**
-     * Fehlendes Bild eines Kontakts im Netz holen lassen (Networks.ensureAvatar) – je Bild höchstens alle [NET_AVATAR_RETRY_MS].
-     * Liefert true, solange der Abruf frisch ist (eben bzw. vor höchstens [NET_AVATAR_PENDING_MS] angestoßen).
-     */
-    private fun requestNetAvatar(x: ExtContactEntity, now: Long = System.currentTimeMillis()): Boolean {
-        val networks = repo.networks ?: return false
-        if (!NetAvatars.missing(x) { File(it).exists() }) return false
-        val key = "${x.id}|${x.avatar}"
-        val last = netAvatarAsked[key] ?: 0L
-        if (now - last >= NET_AVATAR_RETRY_MS) {
-            netAvatarAsked[key] = now
-            networks.ensureAvatar(x)
-            return true
-        }
-        return now - last < NET_AVATAR_PENDING_MS
-    }
-
     /**
      * Kontakte im Netz unter [keys] (Teilnehmer einer Netz-Gruppe, in der Reihenfolge der Liste) samt Bild. Fehlende Bilder der
-     * ersten [MAX_INFO_AVATARS] holt das Handy und wartet höchstens [INFO_AVATAR_WAIT_MS] darauf: Die Info ist eine einzelne
-     * Antwort – ein später geholtes Bild sähe der Computer erst beim nächsten Öffnen.
+     * ersten [MAX_INFO_AVATARS] holt das Handy und wartet höchstens [INFO_AVATAR_WAIT_MS] auf die, die gerade unterwegs sind
+     * (Networks.ensureAvatar – nach einem Fehlschlag erst nach einer Pause wieder): Die Info ist eine einzelne Antwort – ein
+     * später geholtes Bild sähe der Computer erst beim nächsten Öffnen.
      */
     private suspend fun netPeople(keys: List<String>): Map<String, ExtContactEntity> {
         val ids = keys.filter { NetIds.isExternal(it) }.distinct()
         if (ids.isEmpty()) return emptyMap()
         val found = ids.chunked(NetAvatars.QUERY_CHUNK).flatMap { db.net().extContacts(it) }.associateBy { it.id }
-        val now = System.currentTimeMillis()
+        val networks = repo.networks ?: return found
         val pending = ids.mapNotNull { found[it] }
             .filter { x -> NetAvatars.missing(x) { File(it).exists() } }
             .take(MAX_INFO_AVATARS)
-            .filter { requestNetAvatar(it, now) }
+            .filter { networks.ensureAvatar(it) }
             .map { it.id }
         if (pending.isEmpty()) return found
         val fresh = withTimeoutOrNull(INFO_AVATAR_WAIT_MS) {
@@ -1731,10 +1712,10 @@ internal class DesktopApi(
         val out = HashMap<String, String>()
         val (netKeys, meshKeys) = keys.partition { NetIds.isExternal(it) }
         for (chunk in meshKeys.chunked(NetAvatars.QUERY_CHUNK)) db.contacts().getMany(chunk).forEach { c -> c.avatarPath?.let { out[c.key] = it } }
-        val now = System.currentTimeMillis()
         for (chunk in netKeys.chunked(NetAvatars.QUERY_CHUNK)) {
             db.net().extContacts(chunk).forEach { x ->
-                requestNetAvatar(x, now)
+                // Networks.ensureAvatar holt nur fehlende Bilder, jedes nur einmal gleichzeitig, nach einem Fehlschlag erst später.
+                repo.networks?.ensureAvatar(x)
                 x.avatarPath?.let { out[x.id] = it }
             }
         }
@@ -2046,10 +2027,6 @@ internal class DesktopApi(
         private const val MAX_INFO_AVATARS = 64
         /** So lange wartet die Info höchstens auf eben angestoßene Bilder der Teilnehmer. */
         private const val INFO_AVATAR_WAIT_MS = 2_000L
-        /** Um ein Bild, das nicht kam, erst nach dieser Zeit wieder bitten. */
-        private const val NET_AVATAR_RETRY_MS = 10 * 60_000L
-        /** So lange gilt ein angestoßener Abruf als unterwegs (die Info wartet dann noch darauf). */
-        private const val NET_AVATAR_PENDING_MS = 15_000L
         private val KEY = Regex("^[0-9a-f]{64}$")
         /** Kontakt in einem anderen Netz (NetIds.ghost) – für „storyMute“ (P6). */
         private val NET_KEY = Regex("^x:[0-9a-f]{8}:[a-z0-9]{1,32}:[A-Za-z0-9._=\\-]{1,96}$")

@@ -118,14 +118,13 @@ fun NetInfoScreen(id: String) {
     val personByKey = remember(people) { people.associateBy { it.id } }
     val profile by container.settings.profile.collectAsStateWithLifecycle()
     // Teilnehmerzeilen, die gerade zu sehen sind (im sichtbaren Teil der Seite, [viewport]) – nur für sie wird geholt.
+    // Networks.ensureAvatar holt nur fehlende Bilder, jedes nur einmal gleichzeitig und nach einem Fehlschlag erst nach einer
+    // Pause wieder.
     val viewport = remember { LayoutBoundsHolder() }
     val shownMembers = remember { MutableStateFlow<Set<String>>(emptySet()) }
     LaunchedEffect(peopleFlow) {
-        val asked = HashSet<String>()
         combine(shownMembers, peopleFlow) { shown, list -> list.filter { it.id in shown } }.collect { list ->
-            for (x in list) {
-                if (asked.add("${x.id}|${x.avatar}") && NetAvatars.missing(x) { java.io.File(it).exists() }) container.networks.ensureAvatar(x)
-            }
+            list.forEach { container.networks.ensureAvatar(it) }
         }
     }
     // Favorit ist eine MeshUp-Einstellung des Chats (der Einzelchat mit dem Kontakt bzw. dieser Chat).

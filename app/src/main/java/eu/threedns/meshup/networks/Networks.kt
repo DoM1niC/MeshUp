@@ -212,6 +212,9 @@ class Networks(
     private val avatarPermits = Semaphore(2)
     private val avatarsInFlight = ConcurrentHashMap.newKeySet<String>()
 
+    /** Profilbilder, die nicht kamen: erst nach einer Pause wieder holen (je Besitzer und Bild, siehe [NetAvatarBackoff]). */
+    private val avatarBackoff = NetAvatarBackoff(android.os.SystemClock::elapsedRealtime)
+
     init {
         scope.launch { runCatching { net.bridges().forEach { bridgeKeys += it.key } } }
     }
@@ -1721,21 +1724,32 @@ class Networks(
         }
     }
 
-    /** Profilbild eines Kontakts holen, wenn es fehlt bzw. sich geändert hat ([force]). */
-    fun ensureAvatar(contact: ExtContactEntity, force: Boolean = false) {
-        val uri = contact.avatar?.takeIf { it.startsWith("mxc://") } ?: return
-        if (!force && contact.avatarPath != null && java.io.File(contact.avatarPath).exists()) return
-        fetchAvatar(contact.bridgeKey, uri, contact.id) { path ->
+    /**
+     * Profilbild eines Kontakts holen, wenn es fehlt bzw. sich geändert hat ([force]). Beliebig oft aufrufbar: Jedes Bild ist
+     * nur einmal unterwegs, und nach einem Fehlschlag wird es erst nach einer Pause wieder geholt ([NetAvatarBackoff]).
+     * Liefert true, solange das Bild unterwegs ist (eben angestoßen oder schon vorher) – false, wenn es nichts zu holen gibt
+     * bzw. die Pause noch läuft.
+     */
+    fun ensureAvatar(contact: ExtContactEntity, force: Boolean = false): Boolean {
+        val uri = contact.avatar?.takeIf { it.startsWith("mxc://") } ?: return false
+        if (!force && !NetAvatars.missing(contact) { java.io.File(it).exists() }) return false
+        return fetchAvatar(contact.bridgeKey, uri, contact.id) { path ->
             // Inzwischen anderes Bild: nur übernehmen, wenn die URI noch stimmt.
             if (net.extContact(contact.id)?.avatar == uri) net.setExtAvatarPath(contact.id, path)
         }
     }
 
-    /** Profil- bzw. Gruppenbild per NetCommand „avatar“ vom Gateway; [store] bekommt den Pfad der gespeicherten Datei. */
-    private fun fetchAvatar(bridgeKey: String, uri: String, owner: String, store: suspend (String) -> Unit) {
+    /**
+     * Profil- bzw. Gruppenbild per NetCommand „avatar“ vom Gateway; [store] bekommt den Pfad der gespeicherten Datei. Liefert
+     * true, wenn das Bild jetzt unterwegs ist, false während der Pause nach einem Fehlschlag ([avatarBackoff]).
+     */
+    private fun fetchAvatar(bridgeKey: String, uri: String, owner: String, store: suspend (String) -> Unit): Boolean {
         val key = "$owner|$uri"
-        if (!avatarsInFlight.add(key)) return
+        if (key in avatarsInFlight) return true
+        if (!avatarBackoff.mayFetch(owner, uri)) return false
+        if (!avatarsInFlight.add(key)) return true
         scope.launch {
+            var stored = false
             try {
                 avatarPermits.withPermit {
                     val r = command(bridgeKey, "avatar", buildJsonObject { put("uri", uri) })
@@ -1746,11 +1760,15 @@ class Networks(
                     }
                     val (path, _) = media.saveAvatar(avatarOwner(owner), image)
                     store(path)
+                    stored = true
                 }
             } finally {
+                // Auch ein Abbruch bzw. eine Ausnahme zählt als Fehlschlag – sonst ginge es mit der nächsten Nachricht weiter.
+                if (stored) avatarBackoff.succeeded(owner, uri) else avatarBackoff.failed(owner, uri)
                 avatarsInFlight.remove(key)
             }
         }
+        return true
     }
 
     /** Stumm im Netz (NetCommand „mute“): für immer bzw. aus. Liefert false mit Hinweis im Chat, wenn es scheiterte. */
