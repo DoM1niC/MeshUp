@@ -1071,7 +1071,8 @@ function textStorySize(text) {
  * ([textScale]; ältere Handys schicken keine, dann 1), Zeilenhöhe 1,2, Rand 32 links und rechts, oben und unten 96 frei
  * für Balken, Kopf und Antwortfeld (die über dem Status liegen) – alles auf die Breite des Rahmens umgerechnet, so
  * bricht der Text um wie auf einem Handy. Passt er nicht auf die Fläche, wird er kleiner statt abgeschnitten
- * (höchstens bis zur Hälfte), wie im Betrachter am Handy.
+ * (höchstens bis zur Hälfte), wie im Betrachter am Handy. Steht darunter noch etwas (die Linkvorschau), bekommt der Text
+ * nur die Fläche, die übrig bleibt.
  */
 function fitTextStory(el, textScale) {
   const width = el.clientWidth;
@@ -1082,11 +1083,14 @@ function fitTextStory(el, textScale) {
   const base = textStorySize(el.textContent) * k;
   const wanted = Number.isFinite(textScale) && textScale > 0 ? Math.min(Math.max(textScale, 0.5), 4) : 1;
   const content = el.firstElementChild || el;
+  // Linkvorschau darunter (eigene Schriftgröße, wächst nicht mit): nimmt dem Text samt Abstand Platz weg.
+  const below = [...el.children].slice(1).reduce((n, c) => n + c.offsetHeight, 0);
+  const gap = below ? parseFloat(getComputedStyle(el).rowGap) || 0 : 0;
   const fits = (scale) => {
     el.style.fontSize = `${base * scale}px`;
     el.style.lineHeight = `${base * scale * 1.2}px`;
     // Gegen die Fläche innerhalb des Rands: Was oben oder unten hineinragte, läge unter Balken, Kopf oder Antwortfeld.
-    const height = content === el ? el.scrollHeight - 2 * padV : content.offsetHeight;
+    const height = content === el ? el.scrollHeight - 2 * padV : content.offsetHeight + below + gap;
     return height <= el.clientHeight - 2 * padV + 1 && el.scrollWidth <= el.clientWidth + 1;
   };
   if (fits(wanted)) return;
@@ -1103,7 +1107,9 @@ function fitTextStory(el, textScale) {
 
 /**
  * Betrachter wie in der App: Balken oben, Klick links/rechts zurück/weiter, Halten pausiert. Bei Video-Status das
- * Lautsprecher-Symbol (Klick bzw. Taste M, gemerkt – storymedia.js), bei jedem Status „Speichern“.
+ * Lautsprecher-Symbol (Klick bzw. Taste M, gemerkt – storymedia.js), bei jedem Status „Speichern“. Links im Text und in
+ * Bildunterschriften sind anklickbar wie im Chat, die Linkvorschau steht als Karte unter dem Text bzw. über der
+ * Bildunterschrift; ein Klick öffnet den Link statt zu blättern, und der Status hält an, bis das Fenster wieder vorn ist.
  */
 function openStoryViewer(authorKey, storyId = null) {
   closeFloating();
@@ -1143,7 +1149,26 @@ function openStoryViewer(authorKey, storyId = null) {
     if (text) fitTextStory(text, authors[ai]?.stories[si]?.textScale);
   });
 
+  // Link geöffnet: angehalten, bis das Fenster wieder den Fokus hat (der Browser ist vorn).
+  let awayForLink = false;
+  function openLink(url) {
+    api.openExternal(url);
+    setPaused(true);
+    awayForLink = true;
+    // Bleibt das Fenster vorn (kein Browser, Tab im Hintergrund), läuft der Status gleich weiter.
+    setTimeout(() => {
+      if (document.hasFocus() && !document.hidden) resumeAfterLink();
+    }, 1500);
+  }
+  function resumeAfterLink() {
+    if (!awayForLink) return;
+    awayForLink = false;
+    if (overlay.isConnected) setPaused(false);
+  }
+  const onFocus = () => resumeAfterLink();
+
   function close() {
+    window.removeEventListener('focus', onFocus);
     resized.disconnect();
     clearInterval(timer);
     overlay.querySelector('video')?.pause();
@@ -1356,11 +1381,19 @@ function openStoryViewer(authorKey, storyId = null) {
     const onLight = s.kind === STORY_KIND.TEXT && MeshStoryMedia.isLightBackground(s.background);
     frame.classList.toggle('sv-on-light', onLight);
     frame.classList.toggle('sv-on-color', s.kind === STORY_KIND.TEXT && !onLight);
-    // Bildunterschrift unten über dem Antwortfeld bzw. den Aufrufen – das Medium reicht bis unter den Fuß.
-    const caption = s.kind !== STORY_KIND.TEXT && s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true })) : null;
+    // Bildunterschrift unten über dem Antwortfeld bzw. den Aufrufen – das Medium reicht bis unter den Fuß. Links darin
+    // anklickbar wie im Chat, die Linkvorschau (ältere Handys schicken keine) darüber.
+    const caption = s.kind !== STORY_KIND.TEXT && s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true, links: MeshLinks.findLinks })) : null;
+    const linkCard = s.kind !== STORY_KIND.TEXT ? storyLinkEl(s) : null;
     if (s.kind === STORY_KIND.TEXT) {
-      // Ein Kind für das Raster: sonst stünde jedes formatierte Stück (etwa *fett*) in einer eigenen Zeile.
-      const text = h('div', { class: `sv-text font-${s.font}${onLight ? ' on-light' : ''}`, style: { background: s.background } }, h('span', {}, MeshTextFormat.render(s.text || '', { compact: true })));
+      // Ein Kind für das Raster: sonst stünde jedes formatierte Stück (etwa *fett*) in einer eigenen Zeile. Die
+      // Linkvorschau steht als zweites darunter.
+      const text = h(
+        'div',
+        { class: `sv-text font-${s.font}${onLight ? ' on-light' : ''}`, style: { background: s.background } },
+        h('span', {}, MeshTextFormat.render(s.text || '', { compact: true, links: MeshLinks.findLinks })),
+        storyLinkEl(s, () => fitTextStory(text, s.textScale)),
+      );
       stage.replaceChildren(text);
       fitTextStory(text, s.textScale);
     } else if (s.kind === STORY_KIND.IMAGE) {
@@ -1384,7 +1417,7 @@ function openStoryViewer(authorKey, storyId = null) {
         .catch((e) => stage.replaceChildren(h('div', { class: 'v-msg' }, errorText(e))));
     }
     if (a.mine) {
-      foot.replaceChildren(...[caption, h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('eye'), t('views_n', { count: s.views || 0 }), likeCount(s.likes))].filter(Boolean));
+      foot.replaceChildren(...[linkCard, caption, h('button', { class: 'sv-views', onclick: () => storyViews(s) }, icon('eye'), t('views_n', { count: s.views || 0 }), likeCount(s.likes))].filter(Boolean));
     } else {
       // Wie in der App: rechts das Herz, sobald etwas eingetippt ist, stattdessen „Senden“. Status aus einem anderen Netz
       // kennen keine Likes (canLike: false) – dort bleibt nur „Senden“.
@@ -1415,7 +1448,7 @@ function openStoryViewer(authorKey, storyId = null) {
       });
       // „:“-Vorschläge wie im Eingabefeld; bei offener Liste übernimmt Enter, statt zu senden.
       attachEmojiSuggest(input, { box: () => input.parentNode || input });
-      foot.replaceChildren(...[caption, h('div', { class: 'sv-reply' }, input, send, like)].filter(Boolean));
+      foot.replaceChildren(...[linkCard, caption, h('div', { class: 'sv-reply' }, input, send, like)].filter(Boolean));
       if (!s.viewed) {
         s.viewed = true;
         api.rpc('storySeen', { story: s.id }).catch(() => {});
@@ -1468,8 +1501,19 @@ function openStoryViewer(authorKey, storyId = null) {
     }
   }
 
+  // Links im Text, in der Bildunterschrift und die Linkvorschau: im Browser öffnen, nicht blättern.
+  frame.addEventListener('click', (e) => {
+    const link = e.target.closest?.('a[data-url]');
+    if (!link) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openLink(link.dataset.url);
+  });
+  window.addEventListener('focus', onFocus);
   stage.addEventListener('pointerdown', () => setPaused(true));
   stage.addEventListener('pointerup', (e) => {
+    // Auf einem Link: Der Klick öffnet ihn (oben) und hält an.
+    if (e.target.closest?.('a[data-url]')) return;
     const held = performance.now() - started > 400 && paused;
     setPaused(false);
     if (held && e.timeStamp) return;
@@ -1480,6 +1524,39 @@ function openStoryViewer(authorKey, storyId = null) {
   overlayRoot().append(overlay);
   resized.observe(stage);
   show();
+}
+
+/**
+ * Linkvorschau eines Status (vom Verfasser, `link` vom Handy): Bild, Titel, Beschreibung, Domain – breite Bilder groß
+ * darüber, quadratische klein daneben, wie im Chat. Lesbar auf jedem Hintergrund (halbdurchsichtig, Farben aus .sv-frame).
+ * Das Bild kommt wie Profilbilder per „avatar“; ist es da, ruft es onImage (der Textstatus passt seine Größe an). Null ohne.
+ */
+function storyLinkEl(s, onImage = null) {
+  const link = s.link;
+  if (!link?.url) return null;
+  const card = h(
+    'a',
+    { class: 'sv-link', href: '#', 'data-url': link.url, title: link.url },
+    h(
+      'div',
+      { class: 'lc-body' },
+      link.title ? h('div', { class: 'lc-title' }, link.title) : null,
+      link.description ? h('div', { class: 'lc-desc' }, link.description) : null,
+      h('div', { class: 'lc-host' }, MeshStoryMedia.linkHost(link.url)),
+    ),
+  );
+  loadAvatar(link.imageId)
+    ?.then((url) => {
+      const img = h('img', { alt: '' });
+      img.onload = () => {
+        card.classList.toggle('wide', MeshStoryMedia.wideLinkImage(img.naturalWidth, img.naturalHeight));
+        card.prepend(img);
+        onImage?.();
+      };
+      img.src = url;
+    })
+    .catch(() => {});
+  return card;
 }
 
 /** Rechtsklick auf einen Status in der Liste: Stummschalten bzw. Stummschaltung aufheben (rein lokal, wie am Handy). */

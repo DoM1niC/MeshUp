@@ -112,3 +112,15 @@ test('Lesbarkeit: helle Textstatus (Leuchtdichte wie in der App) bekommen dunkle
   assert.equal(M.isLightBackground(''), false);
   assert.equal(M.LIGHT_LUMINANCE, 0.45);
 });
+
+test('Linkvorschau eines Status: Domain ohne „www.“, breite Bilder groß, quadratische klein', () => {
+  assert.equal(M.linkHost('https://www.heise.de/news/x?y=1'), 'heise.de');
+  assert.equal(M.linkHost('http://3dns.eu'), '3dns.eu');
+  assert.equal(M.linkHost('kaputt'), 'kaputt', 'unlesbar: der Link selbst');
+  assert.equal(M.linkHost(null), '');
+  assert.equal(M.wideLinkImage(400, 225), true);
+  assert.equal(M.wideLinkImage(130, 100), true, 'ab 1,3 : 1');
+  assert.equal(M.wideLinkImage(120, 100), false);
+  assert.equal(M.wideLinkImage(100, 100), false);
+  assert.equal(M.wideLinkImage(0, 0), false, 'noch nicht geladen');
+});

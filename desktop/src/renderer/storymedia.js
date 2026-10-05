@@ -5,7 +5,8 @@
  * den Ton aus und an, die Wahl gilt für alle folgenden und bleibt gemerkt (localStorage), bis man wieder umschaltet –
  * oder zurück auf automatisch stellt (Rechtsklick aufs Symbol, Umschalt+M). Automatisch heißt mit Ton (sperrt der
  * Browser das, stumm). „Speichern“ legt Fotos, Videos und Textstatus (als PNG,
- * gezeichnet wie angezeigt) als Datei ab; der Verfasser erfährt davon nichts.
+ * gezeichnet wie angezeigt) als Datei ab; der Verfasser erfährt davon nichts. Dazu, wie die Linkvorschau eines Status
+ * aussieht (Domain, breites oder kleines Bild).
  *
  * Läuft in der Oberfläche (window.MeshStoryMedia) und unter Node (test/storymedia.test.js) – das Zeichnen braucht den DOM.
  */
@@ -86,6 +87,20 @@
   function isLightBackground(color) {
     const l = luminance(color);
     return l !== null && l >= LIGHT_LUMINANCE;
+  }
+
+  /** Domain unter der Linkvorschau eines Status („heise.de“ ohne „www.“) – wie in der App; unlesbar: der Link selbst. */
+  function linkHost(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, '') || String(url || '');
+    } catch {
+      return String(url || '');
+    }
+  }
+
+  /** Breites Vorschaubild (ab 1,3 : 1) groß über dem Text, quadratische (Logos) klein daneben – wie im Chat der App. */
+  function wideLinkImage(width, height) {
+    return width > 0 && height > 0 && width / height >= 1.3;
   }
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -202,5 +217,8 @@
     return new Uint8Array(await blob.arrayBuffer());
   }
 
-  return { SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, soundAfter, startMuted, luminance, isLightBackground, fileName, lineRuns, textStoryPng };
+  return {
+    SOUND_KEY, TEXT_IMAGE, KIND, LIGHT_LUMINANCE, parseSound, loadSound, saveSound, soundAfter, startMuted, luminance, isLightBackground, linkHost,
+    wideLinkImage, fileName, lineRuns, textStoryPng,
+  };
 });
