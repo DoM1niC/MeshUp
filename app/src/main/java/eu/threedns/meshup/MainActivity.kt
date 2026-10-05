@@ -95,6 +95,9 @@ import eu.threedns.meshup.ui.stories.rememberStoryPicker
 /** Was von außen hereinkommt: Benachrichtigung, Einladungslink, NFC-Tag, Teilen, Widget. */
 sealed interface AppEvent {
     data class OpenChat(val conversationId: String) : AppEvent
+
+    /** „Anrufen“ in der Benachrichtigung eines verpassten Anrufs: Chat öffnen, dort zurückrufen bzw. dem Gruppenanruf beitreten. */
+    data class CallBack(val conversationId: String, val video: Boolean, val group: Boolean) : AppEvent
     data class ContactLink(val card: ContactCard, val verified: Boolean) : AppEvent
     data class JoinLink(val invite: GroupInvite) : AppEvent
     data class DesktopLink(val uri: String) : AppEvent
@@ -232,6 +235,18 @@ class MainActivity : ComponentActivity() {
             Notifier.ACTION_OPEN_CHAT -> intent.getStringExtra(Notifier.EXTRA_CONVERSATION)?.let {
                 events.trySend(AppEvent.OpenChat(it))
             }
+            // Knöpfe „Anrufen“ und „Nachricht“ eines verpassten Anrufs: Anders als beim Antippen der Benachrichtigung selbst
+            // nimmt Android sie (samt Zusammenfassung) dabei nicht weg. Aus „Zuletzt verwendet“ nur der Chat, kein Anruf.
+            Notifier.ACTION_MISSED_CALL_BACK, Notifier.ACTION_MISSED_MESSAGE -> {
+                val key = intent.getStringExtra(Notifier.EXTRA_CONVERSATION) ?: return
+                container.notifier.cancelMissedCall(key)
+                val fresh = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+                if (intent.action == Notifier.ACTION_MISSED_CALL_BACK && fresh) {
+                    events.trySend(AppEvent.CallBack(key, intent.getBooleanExtra(Notifier.EXTRA_VIDEO, false), intent.getBooleanExtra(Notifier.EXTRA_GROUP, false)))
+                } else {
+                    events.trySend(AppEvent.OpenChat(key))
+                }
+            }
             eu.threedns.meshup.backup.BackupNotifications.ACTION_OPEN_BACKUP ->
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenBackup)
             ACTION_SOS -> events.trySend(AppEvent.OpenSos)
@@ -309,6 +324,10 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 if (backStack.lastOrNull() == Onboarding) return@collect
                 when (event) {
                     is AppEvent.OpenChat -> navigator.openChat(event.conversationId)
+                    is AppEvent.CallBack -> {
+                        val request = eu.threedns.meshup.ui.chat.MissedCallBackRequests.post(event.conversationId, event.video, event.group)
+                        navigator.openChat(event.conversationId, callBack = request.id)
+                    }
                     is AppEvent.ContactLink -> pendingCard = event
                     is AppEvent.JoinLink -> pendingInvite = event.invite
                     is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
@@ -356,7 +375,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                 entryProvider = entryProvider {
                     entry<Onboarding> { OnboardingScreen(onboardingStep) }
                     entry<Home> { HomeScreen() }
-                    entry<Chat> { ChatScreen(it.conversationId, it.search, it.jumpTo, it.share) }
+                    entry<Chat> { ChatScreen(it.conversationId, it.search, it.jumpTo, it.share, it.callBack) }
                     entry<ContactInfo> { ContactInfoScreen(it.key) }
                     entry<GroupInfo> { GroupInfoScreen(it.groupId) }
                     entry<NewChat> { NewChatScreen(it.forCall) }

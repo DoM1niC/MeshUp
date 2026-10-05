@@ -125,8 +125,8 @@ class AndroidCallPlatform(
 
     override fun cancelIncomingCall() = notifier.cancelIncomingCall()
 
-    override fun showMissedCall(key: String, name: String, avatarPath: String?, time: Long, video: Boolean, group: Boolean) =
-        notifier.showMissedCall(key, name, avatarPath, time, video, group)
+    override fun showMissedCall(key: String, name: String, avatarPath: String?, time: Long, video: Boolean, group: Boolean, blocked: Boolean) =
+        notifier.showMissedCall(key, name, avatarPath, time, video, group, blocked = blocked)
 
     override fun cancelMissedCall(key: String) = notifier.cancelMissedCall(key)
 

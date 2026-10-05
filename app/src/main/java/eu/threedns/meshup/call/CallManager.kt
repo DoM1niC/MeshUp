@@ -1972,7 +1972,7 @@ class CallManager(
         dir.logCall(call)
         dir.shareCall(call)
         val contact = dir.getContact(account)
-        platform.showMissedCall(account, contact?.displayName() ?: dir.displayName(account), contact?.avatarPath, now, video)
+        platform.showMissedCall(account, contact?.displayName() ?: dir.displayName(account), contact?.avatarPath, now, video, blocked = contact?.blocked == true)
     }
 
     /** Besetzt, während ein Gruppenanruf hereinkam: zählt als verpasst. */

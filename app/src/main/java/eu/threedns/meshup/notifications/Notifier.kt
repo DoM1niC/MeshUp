@@ -888,8 +888,19 @@ class Notifier(
      * steht in einer eigenen Gruppe mit stiller Zusammenfassung ([postGroupSummary]) – ohne bündelte Android 16 ihn mit
      * anderen hörbaren Benachrichtigungen (etwa einem zweiten verpassten Anruf) zu einer eingeklappten Sammlung. [via] = Anruf
      * in einem anderen Netz (Name des Netzes, Bridge-Link 1.9) – [peerKey] ist dann der Netz-Chat.
+     *
+     * Knöpfe wie bei WhatsApp ([MissedCallActions]): „Anrufen“ (nicht in Netz-Chats und nicht bei [blocked]) und „Nachricht“.
      */
-    fun showMissedCall(peerKey: String, name: String, avatarPath: String?, time: Long, video: Boolean = false, group: Boolean = false, via: String? = null) {
+    fun showMissedCall(
+        peerKey: String,
+        name: String,
+        avatarPath: String?,
+        time: Long,
+        video: Boolean = false,
+        group: Boolean = false,
+        via: String? = null,
+        blocked: Boolean = false,
+    ) {
         if (!canPost()) return
         val id = missedCallId(peerKey)
         val title = Strings.get(if (group) R.string.data_group_call_missed else if (video) R.string.video_call_missed else R.string.data_call_missed)
@@ -915,9 +926,43 @@ class Notifier(
             .setContentIntent(open)
             .setAutoCancel(true)
             .apply { if (via != null) setSubText(Strings.get(R.string.net_badge_via, via)) }
+            .apply {
+                val callable = group || eu.threedns.meshup.networks.NetIds.isKey(peerKey)
+                MissedCallActions.buttons(network = via != null, blocked = blocked, callable = callable)
+                    .forEach { addAction(missedCallAction(it, id - ID_MISSED_BASE, peerKey, video, group)) }
+            }
             .build()
         postGroupSummary(missedCallSummaryId(id), missedCallGroup(id), CHANNEL_MISSED, R.drawable.ic_call_missed, BRAND_COLOR, title, name, open)
         post(id, n)
+    }
+
+    /**
+     * Knopf eines verpassten Anrufs: startet MainActivity direkt (ab Android 12 dürfen Receiver und Dienste aus einer
+     * Benachrichtigung keine Activity mehr starten); die nimmt die Benachrichtigung samt Zusammenfassung weg und öffnet den
+     * Chat bzw. ruft von dort zurück. Auf dem Sperrbildschirm lässt Android vorher entsperren. Der Anfrage-Code ist je
+     * Benachrichtigung ([index]) und Knopf eigen – mehrere verpasste Anrufe überschreiben sich so nicht gegenseitig.
+     */
+    private fun missedCallAction(button: MissedCallActions.Button, index: Int, peerKey: String, video: Boolean, group: Boolean): NotificationCompat.Action {
+        val call = button == MissedCallActions.Button.CALL
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(if (call) ACTION_MISSED_CALL_BACK else ACTION_MISSED_MESSAGE)
+            .putExtra(EXTRA_CONVERSATION, peerKey)
+            .putExtra(EXTRA_VIDEO, video)
+            .putExtra(EXTRA_GROUP, group)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pending = PendingIntent.getActivity(
+            context,
+            MissedCallActions.requestCode(index, button),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val action = if (call) {
+            NotificationCompat.Action.Builder(if (video && !group) R.drawable.ic_videocam else R.drawable.ic_call, Strings.get(R.string.notif_action_call_back), pending)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_CALL)
+        } else {
+            NotificationCompat.Action.Builder(R.drawable.ic_reply, Strings.get(R.string.notif_action_message), pending)
+        }
+        return action.setShowsUserInterface(true).build()
     }
 
     /** Zurückgerufen (bzw. den Gruppenanruf gestartet oder ihm beigetreten): verpasster Anruf samt Zusammenfassung weg. */
@@ -1206,6 +1251,14 @@ class Notifier(
         private const val REQUEST_CALL_HANGUP = 13
 
         const val ACTION_OPEN_CHAT = "eu.threedns.meshup.OPEN_CHAT"
+
+        /** Knöpfe eines verpassten Anrufs ([missedCallAction]): zurückrufen bzw. den Chat öffnen – samt Benachrichtigung wegnehmen. */
+        const val ACTION_MISSED_CALL_BACK = "eu.threedns.meshup.MISSED_CALL_BACK"
+        const val ACTION_MISSED_MESSAGE = "eu.threedns.meshup.MISSED_MESSAGE"
+
+        /** Art des verpassten Anrufs: Video bzw. Gruppenanruf. */
+        const val EXTRA_VIDEO = "video"
+        const val EXTRA_GROUP = "group"
         const val EXTRA_CONVERSATION = "conversation"
         const val EXTRA_CALL_ID = "call_id"
         const val EXTRA_NOTIFICATION_ID = "notification_id"

@@ -15,10 +15,17 @@ data object Home : NavKey
 /**
  * Chat; [search] öffnet gleich die Suche, [jumpTo] springt zu einer Nachricht (Treffer der globalen
  * Suche), [share] übernimmt an MeshUp Geteiltes (Sitzung im ShareInbox) in den Sendedialog bzw. ins
- * Eingabefeld.
+ * Eingabefeld. [callBack] ≠ 0: „Anrufen“ aus der Benachrichtigung eines verpassten Anrufs – nur dieser Eintrag führt den
+ * Auftrag mit dieser Nummer aus (ui.chat.MissedCallBackRequests), nicht ein Chat, der gerade noch zu sehen ist.
  */
 @Serializable
-data class Chat(val conversationId: String, val search: Boolean = false, val jumpTo: String? = null, val share: String? = null) : NavKey
+data class Chat(
+    val conversationId: String,
+    val search: Boolean = false,
+    val jumpTo: String? = null,
+    val share: String? = null,
+    val callBack: Long = 0L,
+) : NavKey
 
 /**
  * „Teilen mit …“: an MeshUp Geteiltes ([session] im ShareInbox) an Chats oder als Status senden.
@@ -218,10 +225,10 @@ class Navigator(val backStack: NavBackStack<NavKey>, private val onExit: () -> U
         backStack.add(key)
     }
 
-    /** Zum Chat springen: alles über der Startseite verwerfen; [jumpTo] = dort zu dieser Nachricht. */
-    fun openChat(conversationId: String, jumpTo: String? = null) {
+    /** Zum Chat springen: alles über der Startseite verwerfen; [jumpTo] = dort zu dieser Nachricht, [callBack] siehe [Chat]. */
+    fun openChat(conversationId: String, jumpTo: String? = null, callBack: Long = 0L) {
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-        backStack.add(Chat(conversationId, jumpTo = jumpTo))
+        backStack.add(Chat(conversationId, jumpTo = jumpTo, callBack = callBack))
     }
 }
 

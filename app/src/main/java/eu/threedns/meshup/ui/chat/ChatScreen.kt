@@ -237,7 +237,7 @@ private fun buildItems(rows: List<MessageRow>, isGroup: Boolean, unreadAtOpen: I
 }
 
 @Composable
-fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: String? = null, share: String? = null) {
+fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: String? = null, share: String? = null, callBack: Long = 0L) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
@@ -644,6 +644,21 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val joinMicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) joinGroupCall() else scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_mic_needed)) }
     }
+
+    // „Anrufen“ in der Benachrichtigung eines verpassten Anrufs: wie in der Anrufliste bzw. hier im Chat (Beitreten, Gruppenanruf starten).
+    MissedCallBack(
+        conversationId,
+        callBack,
+        onJoin = {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                joinGroupCall()
+            } else {
+                joinMicPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        },
+        onStartGroup = { groupCallDialog = true },
+        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+    )
 
     /** Ergebnis von „Teilen“ auf einer Anfrage: ein Hinweis, wenn es nicht geklappt hat. */
     fun onShareResult(result: eu.threedns.meshup.location.LocationRequestShare.Result) {

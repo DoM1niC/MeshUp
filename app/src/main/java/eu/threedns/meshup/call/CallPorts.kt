@@ -99,7 +99,8 @@ interface CallPlatform {
 
     fun showIncomingCall(callId: String, name: String, avatarPath: String?, video: Boolean, text: String? = null)
     fun cancelIncomingCall()
-    fun showMissedCall(key: String, name: String, avatarPath: String?, time: Long, video: Boolean = false, group: Boolean = false)
+    /** [blocked] = Kontakt blockiert (etwa besetzt angerufen): ohne „Anrufen“ in der Benachrichtigung. */
+    fun showMissedCall(key: String, name: String, avatarPath: String?, time: Long, video: Boolean = false, group: Boolean = false, blocked: Boolean = false)
     fun cancelMissedCall(key: String)
 
     /** Tonweg (Hörmuschel, Lautsprecher, Headset). */

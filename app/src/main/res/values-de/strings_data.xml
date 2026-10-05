@@ -122,6 +122,10 @@
     <string name="notif_action_reply">Antworten</string>
     <string name="notif_reply_label">Nachricht</string>
     <string name="notif_action_mark_read">Als gelesen markieren</string>
+    <!-- Knöpfe eines verpassten Anrufs -->
+    <string name="notif_action_call_back">Anrufen</string>
+    <string name="notif_action_message">Nachricht</string>
+    <string name="call_back_blocked">Du hast diesen Kontakt blockiert. Gib ihn frei, um ihn anzurufen.</string>
     <string name="notif_live_location_title">Live-Standort wird geteilt</string>
     <plurals name="notif_live_location_chats">
         <item quantity="one">In einem Chat</item>

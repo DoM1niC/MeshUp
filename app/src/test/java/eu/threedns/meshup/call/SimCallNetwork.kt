@@ -285,7 +285,7 @@ class FakeCallPlatform : CallPlatform {
         incoming = null
     }
 
-    override fun showMissedCall(key: String, name: String, avatarPath: String?, time: Long, video: Boolean, group: Boolean) {
+    override fun showMissedCall(key: String, name: String, avatarPath: String?, time: Long, video: Boolean, group: Boolean, blocked: Boolean) {
         missed += key
     }
 
