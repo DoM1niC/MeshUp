@@ -334,6 +334,12 @@ Prüfsummen.
   entscheidet
 - **Bildschirm teilen** im Video- und Gruppen-Videoanruf: läuft weiter, wenn man die App wechselt;
   die anderen sehen den Bildschirm ganz statt beschnitten
+- **Anrufansicht wie bei WhatsApp:** dunkel mit dem Kritzelmuster des Chats (auch im hellen
+  Design), großes Profilbild, unten eine Karte mit Lautsprecher, Video, Stumm, Mehr (Audioausgabe),
+  Chat bzw. Bildschirm teilen und Auflegen; Farben aus Akzent bzw. Material You
+- **Verkleinern** (Knopf oben links oder Zurück): Der Anruf läuft weiter, oben in der App steht
+  eine Leiste „Name – 00:42“ mit Stumm und Auflegen – in Chatliste, Chats, Anrufen und
+  Einstellungen, auch bei eingehenden und Gruppenanrufen; Antippen öffnet den Anruf wieder
 - Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio, Hörgeräte), Kabel/USB;
   ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
