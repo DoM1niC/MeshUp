@@ -328,11 +328,13 @@ internal fun GroupVideoScreen(
         var spotlightShared by remember { mutableStateOf(false) }
         val sharing = remember { mutableStateMapOf<String, Boolean>() }
         val spotlighted = inCall.firstOrNull { it.key == spotlight }
-        LaunchedEffect(spotlight, spotlighted != null, spotlighted?.camera, sharing[spotlight]) {
+        // Zu zweit (ich und eine Person) zeigt das Raster ohnehin beide groß – Spotlight erst ab drei Kacheln.
+        val canSpotlight = inCall.size >= 2
+        LaunchedEffect(spotlight, spotlighted != null, spotlighted?.camera, sharing[spotlight], canSpotlight) {
             val shares = spotlight?.let { sharing[it] } == true
             when {
                 spotlight == null -> spotlightShared = false
-                spotlighted == null || !spotlighted.camera || (spotlightShared && !shares) -> spotlight = null
+                !canSpotlight || spotlighted == null || !spotlighted.camera || (spotlightShared && !shares) -> spotlight = null
                 shares -> spotlightShared = true
             }
         }
@@ -366,7 +368,7 @@ internal fun GroupVideoScreen(
                     val remote by remoteFlow.collectAsStateWithLifecycle()
                     LaunchedEffect(remote?.screen) { sharing[p.key] = remote?.screen == true }
                     VideoTile(
-                        m.clickable(enabled = p.camera, onClickLabel = stringResource(R.string.call_spotlight)) {
+                        m.clickable(enabled = p.camera && canSpotlight, onClickLabel = stringResource(R.string.call_spotlight)) {
                             spotlight = if (spotlight == p.key) null else p.key
                         },
                         name = p.name,
@@ -386,7 +388,7 @@ internal fun GroupVideoScreen(
                 })
             }
         }
-        val big = spotlight?.let { key -> tiles.firstOrNull { it.first == key } }
+        val big = spotlight?.takeIf { canSpotlight }?.let { key -> tiles.firstOrNull { it.first == key } }
         if (big != null) {
             // Spotlight: groß oben, die anderen klein in einer Reihe darunter (im Querformat rechts daneben).
             val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE

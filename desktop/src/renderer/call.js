@@ -945,7 +945,8 @@ function groupVideoStage(c, subject) {
   const inCall = people.filter((p) => p.state === 'joined' || p.state === 'reconnecting');
   const waiting = people.filter((p) => CALL_WAITING.includes(p.state));
   checkSpotlight(c);
-  const tiles = [selfTile(c), ...inCall.map((p) => peerTile(p))];
+  // Zu zweit (ich und eine Person) zeigt das Raster ohnehin beide groß – Spotlight erst ab drei Kacheln.
+  const tiles = [selfTile(c), ...inCall.map((p) => peerTile(p, inCall.length >= 2))];
   const spot = CALL.spotlight ? tiles.find((tile) => tile.dataset.callKey === CALL.spotlight) : null;
   const notes = [];
   if (CALL.screen?.stream) notes.push(screenPill());
@@ -977,9 +978,10 @@ function groupVideoStage(c, subject) {
 function checkSpotlight(c) {
   const key = CALL.spotlight;
   if (!key) return false;
-  const p = (c.participants || []).find((x) => x.key === key && (x.state === 'joined' || x.state === 'reconnecting'));
+  const inCall = (c.participants || []).filter((x) => x.state === 'joined' || x.state === 'reconnecting');
+  const p = inCall.find((x) => x.key === key);
   const shares = !!CALL.video?.receiver(key)?.remote?.screen;
-  if (!p || !p.camera || (CALL.spotlightShared && !shares)) {
+  if (inCall.length < 2 || !p || !p.camera || (CALL.spotlightShared && !shares)) {
     CALL.spotlight = null;
     CALL.spotlightShared = false;
     return true;
@@ -1010,8 +1012,8 @@ function selfTile(c) {
   );
 }
 
-/** Kachel eines Teilnehmers; seine Zeichenfläche bleibt über den Neuaufbau erhalten. */
-function peerTile(p) {
+/** Kachel eines Teilnehmers; seine Zeichenfläche bleibt über den Neuaufbau erhalten. [spotlightable]: ab drei Kacheln. */
+function peerTile(p, spotlightable) {
   let canvas = CALL.tiles.get(p.key);
   if (!canvas) {
     canvas = h('canvas', { class: 'call-vtile-video' });
@@ -1020,14 +1022,15 @@ function peerTile(p) {
   CALL.video?.attachCanvas(p.key, canvas);
   const video = !!p.camera && !!CALL.video?.receiver(p.key)?.remote;
   const spotlit = CALL.spotlight === p.key;
+  const clickable = !!p.camera && spotlightable;
   return h(
     'div',
     {
-      class: `call-vtile${video ? ' has-video' : ''}${p.camera ? ' clickable' : ''}${spotlit ? ' spotlit' : ''}`,
+      class: `call-vtile${video ? ' has-video' : ''}${clickable ? ' clickable' : ''}${spotlit ? ' spotlit' : ''}`,
       'data-call-key': p.key,
       'data-state': p.state,
-      title: p.camera ? t(spotlit ? 'call_spotlight_off' : 'call_spotlight') : null,
-      onclick: p.camera ? () => toggleSpotlight(p.key) : null,
+      title: clickable ? t(spotlit ? 'call_spotlight_off' : 'call_spotlight') : null,
+      onclick: clickable ? () => toggleSpotlight(p.key) : null,
     },
     canvas,
     h('div', { class: 'call-vtile-avatar' }, avatar(p.avatar, 96, p.name, p.key)),
