@@ -32,14 +32,38 @@ object NetAvatars {
     }
 
     /**
+     * Bild eines Teilnehmers bzw. Absenders: bei sich selbst ([mine]) das eigene Profilbild [myAvatar] (in anonymen Gruppen
+     * null), sonst das des MeshUp-Kontakts ([contact], Pfad) und ohne eins das des Kontakts im Netz ([ext]) – so finden
+     * Gruppeninfo und Verlauf auch die Bilder reiner Mitglieder einer WhatsApp-Gruppe, die keinen Einzelchat haben.
+     */
+    fun pictureOf(mine: Boolean, myAvatar: String?, contact: String?, ext: ExtContactEntity?): String? =
+        if (mine) myAvatar else contact ?: ext?.avatarPath
+
+    /**
      * Bild je Schlüssel: MeshUp-Kontakte aus [contacts] (Schlüssel → Pfad), Kontakte im Netz aus [ext]. Hat ein Schlüssel
-     * beides, gilt das MeshUp-Bild, solange es eins gibt.
+     * beides, gilt das MeshUp-Bild, solange es eins gibt ([pictureOf]).
      */
     fun merge(contacts: Map<String, String?>, ext: Map<String, ExtContactEntity>): Map<String, String?> {
         if (ext.isEmpty()) return contacts
         val out = HashMap<String, String?>(contacts.size + ext.size)
-        for ((key, x) in ext) out[key] = x.avatarPath
-        for ((key, path) in contacts) if (path != null || key !in out) out[key] = path
+        for (key in contacts.keys + ext.keys) out[key] = pictureOf(false, null, contacts[key], ext[key])
+        return out
+    }
+
+    /**
+     * Bilder der Teilnehmer einer Netz-Gruppe ([members], Schlüssel → Pfad; Gruppeninfo in der App und am Computer): die der
+     * Kontakte im Netz aus [ext], bei sich selbst ([isMine]) das eigene [myAvatar].
+     */
+    fun memberPictures(members: List<String>, isMine: (String) -> Boolean, myAvatar: String?, ext: Map<String, ExtContactEntity>): Map<String, String?> =
+        members.associateWith { pictureOf(isMine(it), myAvatar, null, ext[it]) }
+
+    /**
+     * Bilder an den Absendern eingegangener Nachrichten in einer Gruppe bzw. Netz-Gruppe ([senders]; Verlauf am Computer):
+     * MeshUp-Kontakte aus [contacts], Kontakte im Netz aus [ext] ([pictureOf]) – nur die, die eins haben.
+     */
+    fun senderPictures(senders: Iterable<String>, contacts: Map<String, String?>, ext: Map<String, ExtContactEntity>): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (key in senders) pictureOf(false, null, contacts[key], ext[key])?.let { out[key] = it }
         return out
     }
 

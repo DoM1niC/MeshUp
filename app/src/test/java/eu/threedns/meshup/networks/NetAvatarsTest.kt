@@ -75,6 +75,51 @@ class NetAvatarsTest {
         assertFalse(NetAvatars.isNetGroup(null, null))
     }
 
+    /**
+     * Der Fall aus dem Fehlerbericht: Tom, Max und Steven sind nur Mitglieder der Gruppe (kein Einzelchat) – sie stehen als
+     * Ghosts in ext_contacts, die Bilder hat die App schon geholt. Gruppeninfo (App und Computer) und Verlauf (App:
+     * ChatViewModel.memberAvatars → ChatScreen, Computer: senderAvatarsOf) zeigen sie.
+     */
+    @Test
+    fun pureGroupMembersGetTheirPicturesEverywhere() {
+        val members = listOf(me, tom, max, steven)
+        val ext = listOf(ghost(tom, path = "/a/tom.jpg"), ghost(max, path = "/a/max.jpg"), ghost(steven)).associateBy { it.id }
+        val isMine = { key: String -> key == me }
+        // Gruppeninfo (NetInfoScreen, DesktopApi.netChatInfo): Bild je Teilnehmer, bei sich selbst das eigene.
+        val info = NetAvatars.memberPictures(members, isMine, "/a/me.jpg", ext)
+        assertEquals(mapOf(me to "/a/me.jpg", tom to "/a/tom.jpg", max to "/a/max.jpg", steven to null), info)
+        // Ohne eigenes Profilbild bzw. ohne Ghost (noch nicht gemeldet): Initialen.
+        assertNull(NetAvatars.memberPictures(members, isMine, null, ext)[me])
+        assertNull(NetAvatars.memberPictures(members, isMine, "/a/me.jpg", emptyMap())[tom])
+
+        // Verlauf in der App: die Kontakte im Netz der Mitglieder und Absender (keine MeshUp-Kontakte) …
+        val ids = NetAvatars.netIds(members + listOf(tom, max))
+        assertEquals(listOf(max, steven, tom).sorted(), ids)
+        val memberAvatars = NetAvatars.merge(emptyMap(), ids.mapNotNull { ext[it] }.associateBy { it.id })
+        // … und am Absender jeder Nachricht der Netz-Gruppe ihr Bild.
+        val shown = NetAvatars.senderAvatars(ConversationType.NETWORK, null, memberAvatars, null)
+        assertEquals("/a/tom.jpg", shown[tom])
+        assertEquals("/a/max.jpg", shown[max])
+        assertNull(shown[steven])
+
+        // Verlauf am Computer: nur Absender mit Bild, MeshUp-Kontakte wie bisher aus den Kontakten.
+        val meshUp = "cd".repeat(32)
+        val desktop = NetAvatars.senderPictures(listOf(tom, max, steven, meshUp), mapOf(meshUp to "/a/cd.jpg"), ext)
+        assertEquals(mapOf(tom to "/a/tom.jpg", max to "/a/max.jpg", meshUp to "/a/cd.jpg"), desktop)
+    }
+
+    @Test
+    fun pictureOfPrefersOwnProfileThenMeshUpContactThenNetwork() {
+        val x = ghost(tom, path = "/a/tom.jpg")
+        assertEquals("/a/me.jpg", NetAvatars.pictureOf(true, "/a/me.jpg", "/a/c.jpg", x))
+        // Anonym in einer Gruppe: kein eigenes Bild (der Aufrufer gibt dann keins mit), auch kein fremdes.
+        assertNull(NetAvatars.pictureOf(true, null, "/a/c.jpg", x))
+        assertEquals("/a/c.jpg", NetAvatars.pictureOf(false, "/a/me.jpg", "/a/c.jpg", x))
+        assertEquals("/a/tom.jpg", NetAvatars.pictureOf(false, "/a/me.jpg", null, x))
+        assertNull(NetAvatars.pictureOf(false, "/a/me.jpg", null, ghost(tom)))
+        assertNull(NetAvatars.pictureOf(false, "/a/me.jpg", null, null))
+    }
+
     /** Neue Nachricht einer Netz-Gruppe: Bild des Absenders nur holen, wenn eine Benachrichtigung es zeigen kann. */
     @Test
     fun senderPictureOnArrivalOnlyWhereItIsNotified() {

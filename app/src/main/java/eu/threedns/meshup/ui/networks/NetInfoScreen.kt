@@ -117,6 +117,9 @@ fun NetInfoScreen(id: String) {
     val people by peopleFlow.collectAsStateWithLifecycle(emptyList())
     val personByKey = remember(people) { people.associateBy { it.id } }
     val profile by container.settings.profile.collectAsStateWithLifecycle()
+    val memberPictures = remember(members, personByKey, profile.avatarPath) {
+        NetAvatars.memberPictures(members.map { it.memberKey }, container.identities::isMine, profile.avatarPath, personByKey)
+    }
     // Teilnehmerzeilen, die gerade zu sehen sind (im sichtbaren Teil der Seite, [viewport]) – nur für sie wird geholt.
     // Networks.ensureAvatar holt nur fehlende Bilder, jedes nur einmal gleichzeitig und nach einem Fehlschlag erst nach einer
     // Pause wieder.
@@ -299,7 +302,7 @@ fun NetInfoScreen(id: String) {
                                     m.name.ifBlank { person?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact) }
                                 }
                                 // Bild des Kontakts im Netz (bzw. das eigene) – bisher standen hier immer nur Initialen.
-                                Avatar(if (mine) profile.avatarPath else person?.avatarPath, 40.dp, name = name, colorKey = m.memberKey)
+                                Avatar(memberPictures[m.memberKey], 40.dp, name = name, colorKey = m.memberKey)
                                 Spacer(Modifier.width(14.dp))
                                 Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                                 if (m.admin) Text(stringResource(R.string.net_info_admin), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

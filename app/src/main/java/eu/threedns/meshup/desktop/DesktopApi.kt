@@ -1070,7 +1070,7 @@ internal class DesktopApi(
                 else -> c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.takeIf { it.isNotBlank() }
                     ?: members[key]?.name?.takeIf { it.isNotBlank() } ?: ext[key]?.name?.takeIf { it.isNotBlank() } ?: ChatRepository.fallbackName(key)
             }
-            val avatar = if (mine) profile.avatarPath.takeIf { !anonymous } else c?.avatarPath ?: ext[key]?.avatarPath
+            val avatar = NetAvatars.pictureOf(mine, profile.avatarPath.takeIf { !anonymous }, c?.avatarPath, ext[key])
             obj("key" to key, "name" to name, "avatarId" to avatar?.let(session::register), "mine" to mine)
         }
     }
@@ -1642,8 +1642,8 @@ internal class DesktopApi(
             repo.networks?.refreshGhostInfo(it)
         }
         // Teilnehmer einer Netz-Gruppe: Bilder der Kontakte im Netz (bisher standen am Computer nur Initialen).
-        val people = if (group) netPeople(members.map { it.memberKey }) else emptyMap()
-        val myAvatar = settings.profile.value.avatarPath
+        val keys = members.map { it.memberKey }
+        val pictures = if (group) NetAvatars.memberPictures(keys, repo.identities::isMine, settings.profile.value.avatarPath, netPeople(keys)) else emptyMap()
         val phones = ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().filter { it.startsWith("tel:") }
             .map { n -> runCatching { android.telephony.PhoneNumberUtils.formatNumber(n.removePrefix("tel:"), Locale.getDefault().country) }.getOrNull() ?: n.removePrefix("tel:") }
         return obj(
@@ -1672,7 +1672,7 @@ internal class DesktopApi(
                         "admin" to mm.admin,
                         "me" to mine,
                         "key" to mm.memberKey,
-                        "avatarId" to (if (mine) myAvatar else people[mm.memberKey]?.avatarPath)?.let(session::register),
+                        "avatarId" to pictures[mm.memberKey]?.let(session::register),
                     )
                 },
             ),
@@ -1709,17 +1709,12 @@ internal class DesktopApi(
     private suspend fun senderAvatarsOf(rows: List<MessageRow>): Map<String, String> {
         val keys = rows.filter { !it.message.outgoing }.map { it.message.senderKey }.distinct()
         if (keys.isEmpty()) return emptyMap()
-        val out = HashMap<String, String>()
         val (netKeys, meshKeys) = keys.partition { NetIds.isExternal(it) }
-        for (chunk in meshKeys.chunked(NetAvatars.QUERY_CHUNK)) db.contacts().getMany(chunk).forEach { c -> c.avatarPath?.let { out[c.key] = it } }
-        for (chunk in netKeys.chunked(NetAvatars.QUERY_CHUNK)) {
-            db.net().extContacts(chunk).forEach { x ->
-                // Networks.ensureAvatar holt nur fehlende Bilder, jedes nur einmal gleichzeitig, nach einem Fehlschlag erst später.
-                repo.networks?.ensureAvatar(x)
-                x.avatarPath?.let { out[x.id] = it }
-            }
-        }
-        return out
+        val contacts = meshKeys.chunked(NetAvatars.QUERY_CHUNK).flatMap { db.contacts().getMany(it) }.associate { it.key to it.avatarPath }
+        val ext = netKeys.chunked(NetAvatars.QUERY_CHUNK).flatMap { db.net().extContacts(it) }.associateBy { it.id }
+        // Networks.ensureAvatar holt nur fehlende Bilder, jedes nur einmal gleichzeitig, nach einem Fehlschlag erst später.
+        repo.networks?.let { networks -> ext.values.forEach { networks.ensureAvatar(it) } }
+        return NetAvatars.senderPictures(keys, contacts, ext)
     }
 
     private suspend fun contactsJson(session: Session): JsonObject {
