@@ -114,6 +114,11 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
             f.mime.startsWith("image/") -> scope.launch {
                 runCatching { container.transfers.decryptedCopy(fileId) }.onSuccess { nav.open(ImageViewer(it.absolutePath, f.name, m.id)) }
             }
+            eu.threedns.meshup.files.PdfRules.isPdf(f.mime, f.name) -> scope.launch {
+                runCatching { container.transfers.decryptedCopy(fileId) }.onSuccess {
+                    nav.open(eu.threedns.meshup.ui.nav.PdfViewer(it.absolutePath, f.name, fileId, m.id))
+                }
+            }
             else -> scope.launch {
                 runCatching {
                     val uri = container.transfers.shareableUri(fileId)

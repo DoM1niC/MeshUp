@@ -744,6 +744,10 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
             f.mime.startsWith("image/") -> scope.launch {
                 runCatching { vm.decryptedPath(fileId) }.onSuccess { nav.open(ImageViewer(it, f.name, messageId)) }
             }
+            // PDF direkt in MeshUp statt der Frage nach einer App.
+            eu.threedns.meshup.files.PdfRules.isPdf(f.mime, f.name) -> scope.launch {
+                runCatching { vm.decryptedPath(fileId) }.onSuccess { nav.open(eu.threedns.meshup.ui.nav.PdfViewer(it, f.name, fileId, messageId)) }
+            }
             else -> scope.launch {
                 runCatching {
                     val uri = vm.shareableUri(fileId)

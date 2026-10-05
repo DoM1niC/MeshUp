@@ -74,6 +74,10 @@ data class ImageViewer(val path: String, val title: String, val messageId: Strin
 @Serializable
 data class VideoPlayer(val fileId: String, val title: String, val messageId: String? = null) : NavKey
 
+/** PDF direkt in MeshUp: [path] = entschlüsselte Kopie, [fileId] für „Mit anderer App öffnen“, [messageId] zum Teilen. */
+@Serializable
+data class PdfViewer(val path: String, val title: String, val fileId: String? = null, val messageId: String? = null) : NavKey
+
 /** Lightbox: alle Fotos und Videos eines Chats zum Durchwischen, beginnend bei [messageId]. */
 @Serializable
 data class MediaViewer(val conversationId: String, val messageId: String) : NavKey

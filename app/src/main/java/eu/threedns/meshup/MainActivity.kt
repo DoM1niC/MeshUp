@@ -393,6 +393,7 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
                     entry<EditProfile> { EditProfileScreen() }
                     entry<ImageViewer> { ImageViewerScreen(it.path, it.title, it.messageId) }
                     entry<VideoPlayer> { VideoPlayerScreen(it.fileId, it.title, it.messageId) }
+                    entry<eu.threedns.meshup.ui.nav.PdfViewer> { eu.threedns.meshup.ui.chat.PdfViewerScreen(it.path, it.title, it.fileId, it.messageId) }
                     entry<Forward> { ForwardScreen(it.messageIds, it.from) }
                     entry<MediaGallery> { MediaGalleryScreen(it.conversationId, it.title) }
                     entry<eu.threedns.meshup.ui.nav.Starred> { eu.threedns.meshup.ui.chat.StarredMessagesScreen(it.conversationId) }
