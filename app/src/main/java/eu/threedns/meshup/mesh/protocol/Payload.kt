@@ -734,6 +734,8 @@ sealed class Payload {
      * [Edit], [Delete], [Reaction], [ChatTimer] …; dessen ID = [eventId]), sonst [notice] (Anruf, nicht unterstützter
      * Inhalt). [fromMe] = vom eigenen Konto (auf dem Handy im Netz oder von einem MeshUp-Gerät, dann mit [txn] = die ID der
      * gesendeten Nachricht – erst dieses Echo heißt „gesendet“). [silent] = nicht benachrichtigen (stumme Chats, Status).
+     * [call] = ein Anruf im Netz (Bridge-Link 1.9, call.v1): ein Zustand des Anrufs [NetCall.id], gezeigt in Anrufliste und
+     * Chat; ein [notice] daneben ist nur für ältere Versionen gedacht, die [call] nicht kennen.
      */
     @Serializable
     @SerialName("net-ev")
@@ -749,6 +751,7 @@ sealed class Payload {
         @ByteString val inner: ByteArray? = null,
         val notice: NetNotice? = null,
         val silent: Boolean = false,
+        val call: NetCall? = null,
     ) : Payload()
 
     /** Bridge → Geräte: [reader] hat bis [upTo] gelesen bzw. es wurde zugestellt ([delivered]). */
@@ -902,6 +905,24 @@ data class NetUserLocal(
 /** Systemhinweis in einem Netz-Chat ([kind] call, system, unsupported …). */
 @Serializable
 data class NetNotice(val kind: String, val text: String)
+
+/**
+ * Anruf in einem Netz-Chat ([Payload.NetEvent.call], Bridge-Link 1.9, call.v1). Jeder Zustand kommt als eigenes Ereignis mit
+ * derselben [id] (Anruf-ID des Netzes): [state] ringing (klingelt am Handy), accepted_elsewhere (dort angenommen), rejected,
+ * missed, ended (mit [durationMs], soweit bekannt), failed – unbekannte Zustände überliest die App. Wer anruft, steht im
+ * Ereignis (sender bzw. fromMe). [startedAt] = Beginn des Klingelns (ms); [elsewhere] = auf einem anderen eigenen Gerät im
+ * Netz (meist dem Handy) angenommen bzw. abgelehnt. Annehmen geht in MeshUp noch nicht – die App klingelt nicht.
+ */
+@Serializable
+data class NetCall(
+    val id: String,
+    val state: String,
+    val video: Boolean = false,
+    val group: Boolean = false,
+    val startedAt: Long = 0,
+    val durationMs: Long = 0,
+    val elsewhere: Boolean = false,
+)
 
 /**
  * „tippt …“ bzw. „nimmt auf …“ in einem Netz-Chat – Frame NET_SIGNAL (0x32), nur über direkte Verbindungen zwischen Bridge

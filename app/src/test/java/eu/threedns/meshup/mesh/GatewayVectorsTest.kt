@@ -22,6 +22,7 @@ import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LinkProfile
 import eu.threedns.meshup.mesh.protocol.LocationInfo
+import eu.threedns.meshup.mesh.protocol.NetCall
 import eu.threedns.meshup.mesh.protocol.NetError
 import eu.threedns.meshup.mesh.protocol.NetLoginDisplay
 import eu.threedns.meshup.mesh.protocol.NetLoginField
@@ -406,6 +407,38 @@ class GatewayVectorsTest {
         val albumPart = Payload.Message("m-5", t0, image = byteArrayOf(-1, -40, -1, -39), imageWidth = 1600, imageHeight = 1200, album = AlbumInfo("8f6e2c1a-4b3d-4e5f-9a8b-7c6d5e4f3a2b", 0, 3, 1))
         add(payload("net-send-album-photo", Payload.NetSend("!c:bridge.meshup.invalid", "m-5", Codec.encodePayload(albumPart))))
         add(payload("msg-net-album", Payload.Message("\$album1:bridge.meshup.invalid", t0, file = remoteOffer, album = AlbumInfo("5f0c2a9e7d4b41e3a8c6b0d2e9f17a35", 1, 2))))
+        // Bridge-Link 1.9 (call.v1): wie das Gateway die Anrufe aus den Bridge-Vektoren weitergibt – erstes Ereignis eines
+        // Anrufs mit Hinweis für ältere Versionen, späteres ohne.
+        add(
+            payload(
+                "net-ev-call-ended",
+                Payload.NetEvent(
+                    chatId = "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+                    eventId = "\$callend:bridge.meshup.invalid",
+                    sender = "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+                    at = 1_791_200_158_000,
+                    network = "whatsapp",
+                    login = "4935017672414",
+                    notice = NetNotice("call", "Sprachanruf · am Handy angenommen · 2:31"),
+                    silent = true,
+                    call = NetCall("4F2A9C61E07B3D58A1C9E2F4B6D80A13", "ended", startedAt = 1_791_200_000_000, durationMs = 151_000, elsewhere = true),
+                ),
+            ),
+        )
+        add(
+            payload(
+                "net-ev-call-missed-video",
+                Payload.NetEvent(
+                    chatId = "!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid",
+                    eventId = "\$callmiss:bridge.meshup.invalid",
+                    sender = "@whatsapp_lid-227100908883975:bridge.meshup.invalid",
+                    at = 1_791_200_645_000,
+                    network = "whatsapp",
+                    login = "4935017672414",
+                    call = NetCall("9D3E7B21C4A85F06", "missed", video = true, startedAt = 1_791_200_600_000),
+                ),
+            ),
+        )
     }
 
     private fun hellos(): JsonArray = buildJsonArray {

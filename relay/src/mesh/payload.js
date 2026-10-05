@@ -86,6 +86,15 @@ const CLASSES = {
     f('favorite', 'bool', null),
   ],
   NetNotice: [f('kind', 'string'), f('text', 'string')],
+  NetCall: [
+    f('id', 'string'),
+    f('state', 'string'),
+    f('video', 'bool', false),
+    f('group', 'bool', false),
+    f('startedAt', 'long', 0),
+    f('durationMs', 'long', 0),
+    f('elsewhere', 'bool', false),
+  ],
   // Frames und Hello (keine Payloads)
   Hello: [
     f('name', 'string'),
@@ -285,6 +294,7 @@ CLASSES.NetEvent = [
   f('inner', 'bytes', null),
   f('notice', 'NetNotice', null),
   f('silent', 'bool', false),
+  f('call', 'NetCall', null),
 ];
 PAYLOADS['net-ev'] = CLASSES.NetEvent;
 
