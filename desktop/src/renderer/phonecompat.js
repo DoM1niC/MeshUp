@@ -43,6 +43,9 @@
  *      Netz, dessen Kontaktliste noch kommt), „forward“ mit targets statt chats legt fehlende Chats an (MeshUp-Kontakte,
  *      über die Bridge Kontakte im Netz, höchstens 15 s) und antwortet zusätzlich mit chats und failed [{title, reason}].
  *      Ältere Handys: wie bisher nur Chats (aus der Chatliste des Computers)
+ *      Ohne neue Stufe: members in chatInfo der Netz-Chats mit key und avatarId (Bilder der Teilnehmer einer WhatsApp-Gruppe),
+ *      eingegangene Nachrichten in Gruppen und Netz-Gruppen mit senderAvatarId (Bild am Absender). Ältere Handys schicken
+ *      beides nicht – dann wie bisher Initialen bzw. das Bild aus dem Einzelchat mit dem Absender
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */

@@ -246,7 +246,8 @@ function networkInfoEl(info) {
           'div',
           { class: 'info-card' },
           h('div', { class: 'info-label' }, t('group_members', { count: members.length })),
-          members.map((mm) => h('div', { class: 'member-row' }, avatar(null, 40, mm.name, null), h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)), mm.admin ? h('span', { class: 'chip' }, t('admin')) : null)),
+          // Bild der Teilnehmer, sobald das Handy es mitschickt (avatarId, key ohne neue Stufe) – ältere zeigen Initialen.
+          members.map((mm) => h('div', { class: 'member-row' }, avatar(mm.avatarId ?? null, 40, mm.name, mm.key ?? null), h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)), mm.admin ? h('span', { class: 'chip' }, t('admin')) : null)),
         )
       : null,
   );
