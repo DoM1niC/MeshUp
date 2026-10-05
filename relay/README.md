@@ -382,6 +382,10 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   Aus MeshUp lädt es das Vorschaubild vorher per `media.put` hoch und setzt `preview.image` auf die URI; scheitert das,
   geht die Vorschau ohne Bild. Nur an reinen Textnachrichten, nur wenn der Link im Text steht, nur an eine Bridge mit
   `preview.v1`.
+- **Linkvorschau an Text-Status (Bridge-Link 1.10, `statuspreview.v1`):** dasselbe im Status-Chat – `NetContent.preview`
+  am Inhalt „story“ ⇄ `Payload.Story.link`, nur an Text-Status (nicht an Fotos und Videos), Bild per `media.get` bzw.
+  vorher per `media.put`. Das Gateway nennt `statuspreview.v1` im hello; aus MeshUp geht die Vorschau nur an eine Bridge,
+  die es ebenfalls nennt.
 - **Alben (Bridge-Link 1.8, `album.v1`):** `NetContent.album` (`id`, `index`, `count`, `videos`) ⇄ `Payload.Message.album`
   (`AlbumInfo`), nur an Fotos und Videos. Aus dem Netz tragen die Teile eines Albums dieselbe ID (die App zeigt sie als
   Raster, auch wenn Teile später kommen); an Beschreibungen ohne Medium kommt kein Album. Aus MeshUp geht `album` nur an

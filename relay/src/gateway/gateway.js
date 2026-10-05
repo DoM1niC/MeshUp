@@ -27,7 +27,8 @@
  *  - **Verlauf** (net.backfill): still, in Umschläge geteilt; der Fortschritt geht als NetSync an verbundene Geräte.
  *  - **Status** (P6): Status der Kontakte als Payload.Story im Status-Chat – still (Status wecken nicht, sie kommen beim
  *    nächsten Kontakt mit) und mit der Restlaufzeit des Status als Lebensdauer des Umschlags; eigene Status gehen als
- *    NetSend mit Payload.Story an die Bridge (Foto bzw. Video vorher hochgeladen wie bei Nachrichten).
+ *    NetSend mit Payload.Story an die Bridge (Foto bzw. Video vorher hochgeladen wie bei Nachrichten). Text-Status tragen
+ *    mit statuspreview.v1 (Bridge-Link 1.10) ihre Linkvorschau in beide Richtungen, das Bild wie bei Nachrichten.
  *  - **Online-Status** (Bridge-Link 1.4, presence.v1): Geräte melden mit Frame NET_WATCH, dass gerade jemand in einen
  *    Netz-Chat schaut (alle 30 s wiederholt); über alle Geräte zusammengefasst geht daraus net.cmd presence an die Bridge.
  *    Ihr net.presence geht als Frame NET_PRESENCE nur an verbundene Geräte – flüchtig wie das Tippen: weckt nie, nichts
@@ -883,7 +884,8 @@ class Gateway {
   /**
    * NetSend eines Geräts mit Net*-Payloads → net.send; das Ergebnis kommt als net.ack und Echo von der Bridge. Trägt die
    * Nachricht ein Medium, wird es vorher hochgeladen (uploadMedia) – die Sendung wartet so lange in der Ausgangsliste.
-   * Ebenso das Vorschaubild einer Linkvorschau (preview.v1): Bei WhatsApp schickt der Absender die Vorschau mit.
+   * Ebenso das Vorschaubild einer Linkvorschau (preview.v1, an Text-Status statuspreview.v1): Bei WhatsApp schickt der
+   * Absender die Vorschau mit.
    */
   async netSend(sender, p) {
     let content = null;
@@ -1237,12 +1239,18 @@ class Gateway {
   }
 
   /**
-   * Was translate beim Senden wissen muss: kann die Bridge Kontakte und Termine (rich.v1), Linkvorschauen (preview.v1) bzw.
-   * Alben (album.v1), Options-IDs der Umfragen.
+   * Was translate beim Senden wissen muss: kann die Bridge Kontakte und Termine (rich.v1), Linkvorschauen (preview.v1, an
+   * Text-Status statuspreview.v1) bzw. Alben (album.v1), Options-IDs der Umfragen.
    */
   sendOptions() {
     const features = this.state.data.bridge?.features || [];
-    return { rich: features.includes('rich.v1'), preview: features.includes('preview.v1'), album: features.includes('album.v1'), pollIds: (id) => this.pollIds(id) };
+    return {
+      rich: features.includes('rich.v1'),
+      preview: features.includes('preview.v1'),
+      statusPreview: features.includes('statuspreview.v1'),
+      album: features.includes('album.v1'),
+      pollIds: (id) => this.pollIds(id),
+    };
   }
 
   /** Options-IDs einer Umfrage merken (Ereignis-ID aus dem Netz bzw. txn einer eigenen); die ältesten fallen weg. */
@@ -1369,11 +1377,12 @@ class Gateway {
   }
 
   /**
-   * Vorschaubild einer Linkvorschau (preview.v1; JPEG aus dem Blob-Speicher der Bridge, bei WhatsApp das Vorschaubild der
-   * Nachricht) oder null. Die App verkleinert es selbst.
+   * Vorschaubild einer Linkvorschau (preview.v1 bzw. an Text-Status statuspreview.v1; JPEG aus dem Blob-Speicher der Bridge,
+   * bei WhatsApp das Vorschaubild der Nachricht) oder null. Die App verkleinert es selbst.
    */
   async previewImage(ev) {
-    const pv = ev.inner?.type === 'msg' && !ev.inner.media ? ev.inner.preview : null;
+    const type = ev.inner?.type;
+    const pv = (type === 'msg' || type === 'story') && !ev.inner.media ? ev.inner.preview : null;
     if (!pv?.image) return null;
     try {
       const { bytes } = await this.media.fetchBytes(pv.image, { max: THUMB_MAX, timeoutMs: THUMB_FETCH_MS });

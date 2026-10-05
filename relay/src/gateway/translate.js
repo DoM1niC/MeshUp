@@ -32,6 +32,10 @@
  * Status (P6): NetContent „story“ ⇄ Payload.Story – Text mit Hintergrund (ARGB) und Schrift (netzneutral wie in MeshUp:
  * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
  * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
+ *
+ * Linkvorschau an Text-Status (Bridge-Link 1.10, statuspreview.v1): NetContent.preview im Status-Chat ⇄ Payload.Story.link,
+ * dieselben Felder und Regeln wie an Nachrichten (preview.v1), nur an Text-Status – nicht an Fotos und Videos. Das
+ * Vorschaubild holt bzw. lädt gateway.js wie bei Nachrichten.
  */
 
 const crypto = require('node:crypto');
@@ -395,7 +399,7 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       return { inner: null, notice: { kind: 'call', text: callText(call, !!ev.fromMe) }, call };
     }
     case 'story': {
-      const story = storyPayload(ev, c, prepared);
+      const story = storyPayload(ev, c, prepared, opts.previewImage);
       if (story) return { inner: story, notice: null };
       return { inner: null, notice: { kind: 'story', text: describeContent(c) } };
     }
@@ -408,9 +412,10 @@ function contentToPayload(ev, prepared = null, opts = {}) {
 /**
  * Status (P6) als Payload.Story; null, wenn sich das Medium nicht vorbereiten ließ (dann bleibt ein Hinweis). prepared wie
  * bei Nachrichten: {image, imageWidth, imageHeight} (inline) bzw. {file} (Datei-Angebot) – beim Echo eigener Status auch
- * die Felder des Status selbst (width, height).
+ * die Felder des Status selbst (width, height). previewImage = Bytes des Vorschaubilds einer Linkvorschau an einem
+ * Text-Status (statuspreview.v1) oder null.
  */
-function storyPayload(ev, c, prepared) {
+function storyPayload(ev, c, prepared, previewImage = null) {
   const story = { $type: 'story', id: ev.eventId, sentAt: ev.at || 0, kind: STORY_KIND.TEXT, expiresInMs: STORY_TTL_MS };
   if (c.text) story.text = c.text;
   if (!c.media) {
@@ -418,6 +423,11 @@ function storyPayload(ev, c, prepared) {
     // ARGB als vorzeichenbehaftete 32-Bit-Zahl (Kotlin Int).
     if (c.background) story.background = c.background | 0;
     if (c.font) story.font = c.font;
+    // Linkvorschau (statuspreview.v1) nur an Text-Status.
+    if (c.preview) {
+      const link = linkInfo(c.preview, previewImage);
+      if (link) story.link = link;
+    }
     return story;
   }
   if (!prepared || !(prepared.image || prepared.file)) return null;
@@ -454,7 +464,7 @@ const POLL_MAX_OPTION = 100;
  * trägt (gateway.js lädt es vorher hoch). opts.rich = die Bridge kann Kontakte und Termine (rich.v1); opts.pollIds wie
  * bei contentToPayload (Stimme: Index der Antwort → Options-ID); opts.preview = die Bridge nimmt Linkvorschauen
  * (preview.v1), opts.previewImage = URI des schon hochgeladenen Vorschaubilds; opts.album = die Bridge fasst Alben im Netz
- * zusammen (album.v1).
+ * zusammen (album.v1); opts.statusPreview = die Bridge nimmt Linkvorschauen an Text-Status (statuspreview.v1).
  */
 function payloadToContent(p, uploaded = null, opts = {}) {
   switch (p.$type) {
@@ -511,6 +521,11 @@ function payloadToContent(p, uploaded = null, opts = {}) {
         if (p.background) c.background = p.background >>> 0;
         c.textColor = STORY_TEXT_COLOR;
         if (p.font) c.font = p.font;
+        // Linkvorschau des Verfassers (statuspreview.v1): wie an Nachrichten, nur wenn der Link im Text steht.
+        if (opts.statusPreview && p.link) {
+          const pv = previewContent(p.link, c.text, opts.previewImage);
+          if (pv) c.preview = pv;
+        }
         return c;
       }
       if (!uploaded) throw new Unsupported('Medium nicht hochgeladen');
