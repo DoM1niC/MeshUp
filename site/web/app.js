@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+81fedba8 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+a8aa1552 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10421,7 +10421,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+81fedba8" : "dev";
+  var VERSION = true ? "0.1.0+a8aa1552" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -10922,6 +10922,8 @@
     pasted_image: 'Image',
     paste_files_browser: "The browser can't paste copied files – drag them into the window or pick them with the paper clip.",
     paste_files_failed: 'The copied files could not be read – drag them into the window or pick them with the paper clip.',
+    paste_no_image: 'No image on the clipboard',
+    paste_status_hint: 'Image from the clipboard as status (or Ctrl+V)',
     phone_loading: 'on your phone {pct} %',
     photo_status: 'Photo',
     photos_videos: 'Photos & videos',
@@ -11629,6 +11631,8 @@
     pasted_image: 'Bild',
     paste_files_browser: 'Kopierte Dateien kann der Browser nicht einfügen – zieh sie ins Fenster oder wähle sie über die Büroklammer.',
     paste_files_failed: 'Die kopierten Dateien ließen sich nicht lesen – zieh sie ins Fenster oder wähle sie über die Büroklammer.',
+    paste_no_image: 'Kein Bild in der Zwischenablage',
+    paste_status_hint: 'Bild aus der Zwischenablage als Status (oder Strg+V)',
     phone_loading: 'auf dem Handy {pct} %',
     photo_status: 'Foto',
     photos_videos: 'Fotos & Videos',
@@ -20344,7 +20348,7 @@ function pollDialog() {
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, avatar, currentChat, openChat, renderSidebar, MeshMotion,
    renderMessages, renderMain, fmtTime, chatTime, overlayRoot, loadAvatar, pickAndSend, KIND, b64ToBlob, loadMedia, scrollToMessage, duration,
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
-   MeshStoryMedia, MeshEmoticons */
+   MeshStoryMedia, MeshEmoticons, fromFileList */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -21202,7 +21206,7 @@ function statusSidebar() {
               h('div', { class: `story-ring${mine ? ' own' : ' none'}` }, avatar(S.profile?.avatarId, 44, S.profile?.name, S.profile?.key)),
               h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, t('my_status'))), h('div', { class: 'line' }, h('span', { class: 'preview' }, mine ? t('status_count', { count: mine.stories.length }) : t('status_add_hint')))),
             ),
-            h('div', { class: 'status-actions' }, h('button', { class: 'pill', onclick: () => textStatusDialog() }, icon('text'), t('text_status')), h('button', { class: 'pill', onclick: () => photoStatus() }, icon('image'), t('photo_status'))),
+            h('div', { class: 'status-actions' }, h('button', { class: 'pill', onclick: () => textStatusDialog() }, icon('text'), t('text_status')), h('button', { class: 'pill', onclick: () => photoStatus() }, icon('image'), t('photo_status')), h('button', { class: 'pill icon-only', title: t('paste_status_hint'), 'aria-label': t('paste_status_hint'), onclick: () => pasteStatus() }, icon('paste'))),
             // h() glättet nur eine Ebene: die Zeilen ausbreiten, sonst stünde dort „[object HTMLDivElement]“.
             fresh.length ? h('div', { class: 'list-label' }, t('recent_updates')) : null,
             ...fresh.map((a) => row(a)),
@@ -21220,11 +21224,11 @@ function statusSidebar() {
  * Schalter „Auch als WhatsApp-Status“ (Stufe 12) für die Dialoge eines neuen Status – nur, wenn das Handy eine Bridge hat,
  * die Status senden darf. Eingeschaltet steht darunter, dass dort die Status-Privatsphäre des Netzes gilt.
  */
-function netStatusToggle() {
+function netStatusToggle(checked) {
   const net = S.storiesNet;
   if (!net) return { el: null, checked: () => false };
   const box = h('input', { type: 'checkbox' });
-  box.checked = !!net.default;
+  box.checked = checked ?? !!net.default;
   const hint = h('div', { class: 'net-status-hint' }, t('also_net_hint', { name: net.label }));
   const sync = () => {
     hint.hidden = !box.checked;
@@ -21241,6 +21245,13 @@ function textStatusDialog() {
   const net = netStatusToggle();
   const text = h('textarea', { class: 'story-text-input', maxlength: '700', placeholder: t('type_status') });
   attachEmojiSuggest(text);
+  // Bild eingefügt (Strg+V): weiter als Foto-Status, der getippte Text wird zur Bildunterschrift.
+  text.addEventListener('paste', (e) =>
+    pasteStatusImage(e, (file) => {
+      overlay.remove();
+      photoStatusDialog(file, { caption: MeshEmoticons.finishField(text).trim(), alsoNet: net.checked() });
+    }),
+  );
   const preview = h('div', { class: 'story-preview' }, text);
   const apply = () => {
     preview.style.background = bg;
@@ -21293,44 +21304,103 @@ async function photoStatus() {
   }
 }
 
-/** Foto-Status mit Bildunterschrift für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog). */
-function photoStatusDialog(f) {
+/**
+ * Bild aus der Zwischenablage als Status („Einfügen“ neben Text und Foto): eine kopierte Bilddatei oder ein kopiertes Bild
+ * (Bildschirmfoto, „Bild kopieren“ im Browser). Im Browser fragt er dabei ggf. um Erlaubnis.
+ */
+async function pasteStatus() {
+  try {
+    const file = await clipboardStatusImage();
+    if (file) photoStatusDialog(file);
+    else toast(t('paste_no_image'));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Bild aus der Zwischenablage selbst (Desktop: auch kopierte Dateien) – null, wenn keins drin ist. */
+async function clipboardStatusImage() {
+  const clip = await api.clipboardFiles();
+  const file = (clip.files || []).find((f) => /^image\//.test(f.mime));
+  if (file) return file;
+  if (!clip.image) return null;
+  const data = new Uint8Array(clip.image);
+  return { bytes: data, name: `${t('pasted_image')}.png`, size: data.length, mime: 'image/png', url: URL.createObjectURL(new Blob([data], { type: 'image/png' })) };
+}
+
+/**
+ * Einfügen-Ereignis (Strg+V) mit einem Bild: ruft use(datei) und verhindert das normale Einfügen. Text wird wie gewohnt
+ * eingefügt; liefert das Ereignis weder Text noch Datei (manches Bildschirmfoto), sieht er in der Zwischenablage selbst nach.
+ */
+function pasteStatusImage(e, use) {
+  const images = Array.from(e.clipboardData?.files || []).filter((f) => /^image\//.test(f.type));
+  const text = e.clipboardData?.getData('text/plain') || '';
+  if (!images.length && text) return;
+  e.preventDefault();
+  e.stopPropagation();
+  (async () => {
+    const file = images.length ? (await fromFileList(images.slice(0, 1)))[0] : await clipboardStatusImage();
+    if (file) use(file);
+  })().catch((err) => toast(errorText(err)));
+}
+
+/** Strg+V in der Status-Übersicht (nicht in einem Eingabefeld, kein Dialog offen): eingefügtes Bild als Foto-Status. */
+document.addEventListener('paste', (e) => {
+  if (S.sideMode !== 'status' || !S.app?.connected) return;
+  if (document.querySelector('.overlay:not(.leaving), .story-viewer')) return;
+  const el = e.target;
+  if (el instanceof Element && el.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
+  pasteStatusImage(e, (file) => photoStatusDialog(file));
+});
+
+/**
+ * Foto-Status mit Bildunterschrift für die gewählte Datei f (getrennt von der Auswahl – so auch im Test ohne Dateidialog).
+ * Ein im Dialog eingefügtes Bild (Strg+V) ersetzt das gezeigte; Bildunterschrift und Schalter bleiben.
+ */
+function photoStatusDialog(f, { caption: initial = '', alsoNet } = {}) {
+  let cur = f;
   const caption = h('input', { type: 'text', class: 'field', maxlength: '700', placeholder: t('add_caption') });
+  caption.value = initial;
   // Emoticons wie „:)“ beim Tippen zu Emojis (emoticons.js); was beim Posten noch dasteht, wird dann ersetzt.
   MeshEmoticons.attach(caption);
-  const net = netStatusToggle();
-  const overlay = h(
+  const net = netStatusToggle(alsoNet);
+  const img = h('img', { src: cur.url, alt: '' });
+  const dlg = h(
     'div',
-    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    { class: 'dialog story-dialog', role: 'dialog' },
+    h('div', { class: 'story-preview photo' }, img),
+    caption,
+    net.el,
     h(
       'div',
-      { class: 'dialog story-dialog', role: 'dialog' },
-      h('div', { class: 'story-preview photo' }, h('img', { src: f.url, alt: '' })),
-      caption,
-      net.el,
-      h(
-        'div',
-        { class: 'buttons' },
-        h('button', { onclick: () => overlay.remove() }, t('cancel')),
-        h('button', {
-          onclick: async () => {
-            const text = MeshEmoticons.finishField(caption).trim();
-            overlay.remove();
-            toast(t('status_posting'));
-            try {
-              await api.postStoryImage({ token: f.token, name: f.name, caption: text, alsoNet: net.checked() });
-              toast(t('status_posted'));
-              loadStories();
-            } catch (e) {
-              toast(errorText(e));
-            }
-          },
-        }, t('post')),
-      ),
+      { class: 'buttons' },
+      h('button', { onclick: () => overlay.remove() }, t('cancel')),
+      h('button', {
+        onclick: async () => {
+          const text = MeshEmoticons.finishField(caption).trim();
+          overlay.remove();
+          toast(t('status_posting'));
+          try {
+            await api.postStoryImage({ token: cur.token, bytes: cur.bytes, name: cur.name, caption: text, alsoNet: net.checked() });
+            toast(t('status_posted'));
+            loadStories();
+          } catch (e) {
+            toast(errorText(e));
+          }
+        },
+      }, t('post')),
     ),
   );
+  dlg.addEventListener('paste', (e) =>
+    pasteStatusImage(e, (file) => {
+      cur = file;
+      img.src = file.url;
+    }),
+  );
+  const overlay = h('div', { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() }, dlg);
   overlayRoot().append(overlay);
   caption.focus();
+  caption.setSelectionRange(caption.value.length, caption.value.length);
 }
 
 /** Automatische Schriftgröße eines Textstatus nach Länge – wie textStorySize in der App (sp). */
@@ -26011,6 +26081,7 @@ const ICONS = {
   doc: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
   poll: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z',
   info: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z',
+  paste: 'M19 2h-4.18C14.4.84 13.3 0 12 0S9.6.84 9.18 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z',
   copy: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
   download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
