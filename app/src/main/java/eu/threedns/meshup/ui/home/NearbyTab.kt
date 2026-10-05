@@ -1,5 +1,7 @@
 package eu.threedns.meshup.ui.home
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -350,7 +352,7 @@ private fun ConnectDialog(addresses: List<String>, onDismiss: () -> Unit, onConn
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.home_connect_address)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     stringResource(R.string.home_connect_hint),
                     style = MaterialTheme.typography.bodyMedium,

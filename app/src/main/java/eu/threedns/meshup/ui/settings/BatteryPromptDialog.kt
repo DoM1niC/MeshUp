@@ -1,5 +1,8 @@
 package eu.threedns.meshup.ui.settings
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
@@ -39,7 +42,7 @@ fun BatteryPromptDialog() {
         icon = { Icon(Icons.Outlined.BatteryAlert, null) },
         title = { Text(stringResource(R.string.battery_prompt_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.battery_prompt_text))
                 when (push) {
                     BatteryPolicy.PushOffer.PUSH -> Text(stringResource(R.string.battery_prompt_push_hint))

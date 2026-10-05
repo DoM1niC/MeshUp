@@ -659,7 +659,7 @@ private fun PushStatusRows(state: PushManager.State, background: Boolean) {
             onDismissRequest = { choose = false },
             title = { Text(stringResource(R.string.settings_push_choose)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     options.forEach { pkg ->
                         Row(
                             Modifier
@@ -763,7 +763,7 @@ private fun StoragePage() {
             onDismissRequest = { relayDialog = false },
             title = { Text(stringResource(R.string.settings_relay_storage)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     listOf(16, 64, 256, 1024).forEach { mb ->
                         Row(
                             Modifier
@@ -995,7 +995,7 @@ private fun ChoiceDialog(title: String, options: List<Pair<Int, String>>, select
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.forEach { (value, label) ->
                     Row(
                         Modifier

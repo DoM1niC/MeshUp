@@ -1,5 +1,8 @@
 package eu.threedns.meshup.ui.settings
 
+import eu.threedns.meshup.ui.components.navigationBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -410,7 +412,7 @@ private fun OwnDeviceSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBottom)
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -760,7 +762,7 @@ fun AddPhoneFlow() {
                 onDismissRequest = { pairing.dismiss() },
                 icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(if (step.confirmed) R.string.pair_done else R.string.pair_done_unconfirmed, step.name))
                         Text(
                             stringResource(if (backups.autoReady) R.string.handover_backup_started else R.string.handover_backup_advice_text),
@@ -785,7 +787,7 @@ fun AddPhoneFlow() {
             onDismissRequest = { pairing.dismiss() },
             icon = { Icon(Icons.Outlined.PhoneAndroid, null) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.pair_interrupted, pairReasonText(step.reason)))
                     if (s.total > 0) {
                         Spacer(Modifier.height(8.dp))

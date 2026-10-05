@@ -1,5 +1,7 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -184,7 +186,7 @@ fun PinDurationDialog(onPin: (Long) -> Unit, onDismiss: () -> Unit) {
         icon = { Icon(Icons.Filled.PushPin, null) },
         title = { Text(stringResource(R.string.pin_dialog_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.pin_dialog_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 Pins.DURATIONS.forEach { ms ->
@@ -204,7 +206,7 @@ fun PinPolicyDialog(adminsOnly: Boolean, onSelect: (Boolean) -> Unit, onDismiss:
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.pin_policy_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.pin_policy_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 RadioRow(stringResource(R.string.pin_policy_all), selected = !adminsOnly) { onSelect(false) }

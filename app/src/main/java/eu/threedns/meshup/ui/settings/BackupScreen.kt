@@ -517,7 +517,7 @@ private fun CheckPasswordDialog(onDismiss: () -> Unit, onCheck: suspend (CharArr
         icon = { Icon(Icons.Outlined.VerifiedUser, null) },
         title = { Text(stringResource(R.string.backup_password_check)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BackupPasswordField(
                     value = password,
                     onChange = {
@@ -616,7 +616,7 @@ private fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, sele
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.forEach { (value, label) ->
                     Row(
                         Modifier

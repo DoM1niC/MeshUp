@@ -1,5 +1,7 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,7 +89,7 @@ fun SharedFilesDialog(
         onDismissRequest = onDismiss,
         title = { Text(pluralStringResource(R.plurals.share_files_title, files.size, files.size)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 files.take(MAX_LISTED).forEach { f ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(

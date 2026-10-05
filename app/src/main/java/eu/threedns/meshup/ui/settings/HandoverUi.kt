@@ -177,7 +177,7 @@ fun HandoverDialogs() {
             properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
             icon = { Icon(Icons.Outlined.PhonelinkSetup, null) },
             text = {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator()
                     Spacer(Modifier.height(16.dp))
                     Text(stringResource(R.string.handover_restarting), textAlign = TextAlign.Center)
@@ -220,7 +220,7 @@ fun HandoverDialogs() {
             icon = { Icon(Icons.Outlined.PhonelinkSetup, null) },
             title = { Text(stringResource(R.string.handover_notice_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         stringResource(
                             when (n) {
@@ -457,7 +457,7 @@ private fun TakeoverRow() {
             icon = { Icon(Icons.Outlined.Key, null) },
             title = { Text(stringResource(R.string.backup_restore_password_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.handover_takeover_password), style = MaterialTheme.typography.bodyMedium)
                     BackupPasswordField(
                         value = password,

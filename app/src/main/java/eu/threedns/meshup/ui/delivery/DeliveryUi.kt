@@ -1,5 +1,9 @@
 package eu.threedns.meshup.ui.delivery
 
+import eu.threedns.meshup.ui.components.rememberSheetState
+import eu.threedns.meshup.ui.components.navigationBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +13,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -112,8 +115,8 @@ fun RelayInfoSheet(onDismiss: () -> Unit) {
     val names = remember(contacts) { contacts.associate { it.key to it.displayName() } }
     val chatById = remember(chats) { chats.associateBy { it.conversation.id } }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
+        LazyColumn(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBottom), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "head") {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Inventory2, null, tint = MaterialTheme.colorScheme.primary)
@@ -272,8 +275,8 @@ fun PendingMessageSheet(conversationId: String, messageId: String, onMessageInfo
         ?: members.firstOrNull { it.memberKey == key }?.name?.ifBlank { null }
         ?: ChatRepository.fallbackName(key)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBottom).padding(bottom = 12.dp)) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (arrived) Icons.Filled.DoneAll else Icons.Outlined.Schedule, null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))

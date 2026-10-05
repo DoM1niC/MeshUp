@@ -2,6 +2,8 @@
 
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,7 +57,7 @@ internal fun AudioSendDialog(uri: Uri, chatTitle: String, load: suspend (Uri) ->
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.music_send_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (chatTitle.isNotBlank()) {
                     Text(stringResource(R.string.music_send_to, chatTitle), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(14.dp))

@@ -275,7 +275,7 @@ fun PrivacyScreen() {
             onDismissRequest = { dialog = null },
             title = { Text(stringResource(R.string.settings_privacy_live_location)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (activeLive.isEmpty()) {
                         Text(stringResource(R.string.settings_privacy_live_location_empty))
                     }
@@ -298,7 +298,7 @@ fun PrivacyScreen() {
             onDismissRequest = { dialog = null },
             title = { Text(stringResource(R.string.settings_privacy_blocked)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (blocked.isEmpty()) Text(stringResource(R.string.settings_privacy_blocked_empty))
                     blocked.forEach { c ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -421,7 +421,7 @@ private fun ChoiceDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.forEach { (value, label) ->
                     Row(
                         Modifier

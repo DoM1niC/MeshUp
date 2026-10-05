@@ -1,5 +1,10 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.ui.components.rememberSheetState
+import eu.threedns.meshup.ui.components.safeBottom
+import eu.threedns.meshup.ui.components.navigationBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -18,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -360,8 +364,8 @@ fun PollDetailsSheet(
             value = System.currentTimeMillis()
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
+        LazyColumn(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBottom), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Text(
                     stringResource(R.string.poll_details),
@@ -778,7 +782,7 @@ fun CreatePollDialog(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.safeBottom)
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
@@ -925,7 +929,7 @@ private fun EndChoiceDialog(selected: Int, onSelect: (Int) -> Unit, onDismiss: (
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.poll_ends)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 choices.forEach { (choice, label) ->
                     Row(
                         Modifier

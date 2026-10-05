@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.settings
 
+import androidx.compose.foundation.verticalScroll
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -156,7 +157,7 @@ private fun CustomColorDialog(initial: Color, onDismiss: () -> Unit, onPick: (Co
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_custom_color)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Box(
                     Modifier
                         .fillMaxWidth()

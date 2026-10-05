@@ -220,7 +220,7 @@ fun LinkAccountScreen() {
             icon = { Icon(Icons.Outlined.Devices, null) },
             title = { Text(stringResource(R.string.link_confirm_title, confirm.accountName)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (offer.have > 0) {
                         Text(stringResource(R.string.link_confirm_resume, Format.bytes(offer.have), Format.bytes(offer.size)))
                         Spacer(Modifier.height(8.dp))

@@ -270,7 +270,7 @@ private fun PhoneDialog(current: String?, onDismiss: () -> Unit) {
         icon = { Icon(Icons.Outlined.Phone, null) },
         title = { Text(stringResource(R.string.discovery_phone)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = {

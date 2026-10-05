@@ -1,5 +1,7 @@
 package eu.threedns.meshup.ui.networks
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -118,7 +120,7 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
             onDismissRequest = { phoneDialog = false },
             title = { Text(stringResource(R.string.net_new_chat_phone_title, target.name)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.net_new_chat_phone_text), style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.size(8.dp))
                     OutlinedTextField(

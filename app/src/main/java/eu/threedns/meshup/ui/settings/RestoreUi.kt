@@ -1,5 +1,7 @@
 package eu.threedns.meshup.ui.settings
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -174,7 +176,7 @@ fun rememberRestoreFlow(confirmReplace: Boolean): RestoreFlow {
             icon = { Icon(Icons.Outlined.Restore, null) },
             title = { Text(stringResource(R.string.backup_restore_password_title)) },
             text = {
-                Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.animateContentSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.backup_restore_password_text), style = MaterialTheme.typography.bodyMedium)
                     BackupPasswordField(
                         value = password,
@@ -228,7 +230,7 @@ fun rememberRestoreFlow(confirmReplace: Boolean): RestoreFlow {
             icon = { Icon(Icons.Outlined.Restore, null) },
             title = { Text(stringResource(R.string.backup_restore_ready_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val date = SimpleDateFormat(stringResource(R.string.backup_date_pattern), Locale.getDefault()).format(Date(manifest.createdAt))
                     Text(
                         if (manifest.name.isBlank()) {

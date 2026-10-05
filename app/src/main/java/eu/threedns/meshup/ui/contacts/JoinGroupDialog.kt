@@ -1,5 +1,7 @@
 package eu.threedns.meshup.ui.contacts
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,7 +54,7 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
         icon = { Avatar(null, 64.dp, group = true) },
         title = { Text(stringResource(R.string.contacts_join_group_title, invite.name.ifBlank { stringResource(R.string.contacts_group) })) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(
                     Modifier
                         .fillMaxWidth()

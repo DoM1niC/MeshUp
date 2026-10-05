@@ -1,5 +1,11 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import eu.threedns.meshup.ui.components.rememberSheetState
+import eu.threedns.meshup.ui.components.navigationBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -13,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -264,8 +269,8 @@ fun ScheduledSheet(
     onDelete: (ScheduledMessageEntity) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.navigationBarsPadding()) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
+        Column(Modifier.windowInsetsPadding(WindowInsets.navigationBottom)) {
             Text(
                 stringResource(R.string.sched_title),
                 style = MaterialTheme.typography.titleLarge,
@@ -354,7 +359,7 @@ fun ScheduledEditDialog(
         icon = { Icon(Icons.Outlined.Schedule, null) },
         title = { Text(stringResource(R.string.sched_edit_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     state = typing.state,
                     inputTransformation = typing.inputTransformation,

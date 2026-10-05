@@ -1,5 +1,9 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.ui.components.rememberSheetState
+import eu.threedns.meshup.ui.components.navigationBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -20,7 +24,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -558,8 +561,8 @@ private fun ContactDetailsSheet(contacts: List<ContactCard>, source: CardSource,
     val texts = rememberTexts()
     val scope = rememberCoroutineScope()
     // Inhaltsfarbe ausdrücklich: Im Farbschema der App gleicht surfaceContainer surfaceVariant (sonst grauer Text).
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
-        LazyColumn(Modifier.navigationBarsPadding()) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState(), containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
+        LazyColumn(Modifier.windowInsetsPadding(WindowInsets.navigationBottom)) {
             if (contacts.size > 1) {
                 item {
                     Text(
@@ -729,10 +732,10 @@ internal fun EventDetailsSheet(event: CalendarEvent, source: CardSource?, onDism
     fun add() {
         if (!addToCalendar(context, event)) noCalendar = true
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState(), containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(
             Modifier
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBottom)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
