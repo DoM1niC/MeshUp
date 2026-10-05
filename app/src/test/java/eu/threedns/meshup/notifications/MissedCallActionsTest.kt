@@ -1,0 +1,73 @@
+package eu.threedns.meshup.notifications
+
+import eu.threedns.meshup.notifications.MissedCallActions.Button
+import eu.threedns.meshup.notifications.MissedCallActions.CallBack
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** Knöpfe „Anrufen“/„Nachricht“ der Benachrichtigung eines verpassten Anrufs und was „Anrufen“ dann tut. */
+class MissedCallActionsTest {
+    @Test
+    fun meshUpCallsGetCallAndMessage() {
+        assertEquals(listOf(Button.CALL, Button.MESSAGE), MissedCallActions.buttons(network = false))
+    }
+
+    @Test
+    fun networkCallsOnlyGetMessage() {
+        // WhatsApp über die Bridge: MeshUp kann (noch) nicht zurückrufen.
+        assertEquals(listOf(Button.MESSAGE), MissedCallActions.buttons(network = true))
+        assertEquals(listOf(Button.MESSAGE), MissedCallActions.buttons(network = true, blocked = false, callable = true))
+    }
+
+    @Test
+    fun blockedOrUncallableOnlyGetMessage() {
+        assertEquals(listOf(Button.MESSAGE), MissedCallActions.buttons(network = false, blocked = true))
+        assertEquals(listOf(Button.MESSAGE), MissedCallActions.buttons(network = false, callable = false))
+    }
+
+    @Test
+    fun callBackKeepsTheKindOfTheMissedCall() {
+        // Wie WhatsApp: verpasster Videoanruf → Video, sonst Sprache.
+        assertEquals(CallBack.Call(video = true), MissedCallActions.callBack(group = false, video = true))
+        assertEquals(CallBack.Call(video = false), MissedCallActions.callBack(group = false, video = false))
+    }
+
+    @Test
+    fun groupCallBackJoinsOngoingCallOtherwiseStartsANewOne() {
+        assertEquals(CallBack.Join, MissedCallActions.callBack(group = true, video = false, ongoingGroupCall = true))
+        assertEquals(CallBack.Join, MissedCallActions.callBack(group = true, video = true, ongoingGroupCall = true))
+        assertEquals(CallBack.StartGroup, MissedCallActions.callBack(group = true, video = false, ongoingGroupCall = false))
+    }
+
+    @Test
+    fun groupCallBackNeedsMembership() {
+        // Gruppe verlassen, gelöscht oder nur mit Pseudonym dort: kein Anruf, auch wenn dort noch einer läuft.
+        assertEquals(CallBack.NotInGroup, MissedCallActions.callBack(group = true, video = false, groupMember = false))
+        assertEquals(CallBack.NotInGroup, MissedCallActions.callBack(group = true, video = false, groupMember = false, ongoingGroupCall = true))
+        // Bei Einzelanrufen zählt die Mitgliedschaft nicht.
+        assertEquals(CallBack.Call(video = false), MissedCallActions.callBack(group = false, video = false, groupMember = false))
+    }
+
+    @Test
+    fun blockedContactIsNotCalled() {
+        assertEquals(CallBack.Blocked, MissedCallActions.callBack(group = false, video = true, blocked = true))
+        // „blockiert“ gilt nur für Einzelanrufe – in Gruppen geht es um die Mitgliedschaft.
+        assertEquals(CallBack.StartGroup, MissedCallActions.callBack(group = true, video = false, blocked = true))
+    }
+
+    @Test
+    fun busyWinsOverEverything() {
+        assertEquals(CallBack.Busy, MissedCallActions.callBack(group = false, video = false, inCall = true))
+        assertEquals(CallBack.Busy, MissedCallActions.callBack(group = false, video = false, inCall = true, blocked = true))
+        assertEquals(CallBack.Busy, MissedCallActions.callBack(group = true, video = false, inCall = true, ongoingGroupCall = true))
+    }
+
+    @Test
+    fun requestCodesAreUniquePerNotificationAndButton() {
+        val indexes = listOf(0, 1, 2, 0x7fff, 0xfffe, 0xffff)
+        val codes = indexes.flatMap { i -> Button.entries.map { MissedCallActions.requestCode(i, it) } }
+        assertEquals("doppelte Anfrage-Codes", codes.size, codes.toSet().size)
+        // Gleiche Benachrichtigung, gleicher Knopf → gleicher Code: Ein neuer verpasster Anruf frischt den Knopf auf.
+        assertEquals(MissedCallActions.requestCode(5, Button.CALL), MissedCallActions.requestCode(5, Button.CALL))
+    }
+}
