@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,19 +21,38 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * „Anrufen“ in der Benachrichtigung eines verpassten Anrufs (MainActivity): Der Chat des Anrufs geht mit der Nummer des
  * Auftrags auf (Chat.callBack) und führt ihn aus, sobald er zu sehen ist – also erst nach der App-Sperre. Ein Auftrag gilt
- * einmal (danach null); nach einem Neustart des Prozesses ist er weg, es ruft also nicht noch einmal an.
+ * einmal (danach null) und nur [MAX_AGE_MS] lang: Wer unter der App-Sperre abbricht und die App erst viel später wieder
+ * entsperrt, ruft nicht mehr ungewollt zurück – der Chat bleibt nur offen. Nach einem Neustart des Prozesses ist er ohnehin
+ * weg.
  */
 internal object MissedCallBackRequests {
-    /** [conversationId] = Chat des verpassten Anrufs (Einzelchat = Schlüssel des Gegenübers, sonst die Gruppe). */
-    data class Request(val id: Long, val conversationId: String, val video: Boolean, val group: Boolean)
+    /**
+     * [conversationId] = Chat des verpassten Anrufs (Einzelchat = Schlüssel des Gegenübers, sonst die Gruppe); [postedAt] =
+     * Zeitpunkt des Antippens (SystemClock.elapsedRealtime, läuft auch im Tiefschlaf weiter).
+     */
+    data class Request(val id: Long, val conversationId: String, val video: Boolean, val group: Boolean, val postedAt: Long)
+
+    /** So lange nach dem Antippen wird noch zurückgerufen – genug zum Entsperren der App, auch mit PIN. */
+    const val MAX_AGE_MS = 60_000L
 
     val pending = MutableStateFlow<Request?>(null)
     // Ab der Uhrzeit: Nummern eines früheren Prozesses (in einem wiederhergestellten Chat-Eintrag) kommen nicht wieder vor.
     private val ids = AtomicLong(System.currentTimeMillis())
 
     /** Neuer Auftrag; ein älterer, noch nicht ausgeführter verfällt. */
-    fun post(conversationId: String, video: Boolean, group: Boolean): Request =
-        Request(ids.incrementAndGet(), conversationId, video, group).also { pending.value = it }
+    fun post(conversationId: String, video: Boolean, group: Boolean, now: Long = SystemClock.elapsedRealtime()): Request =
+        Request(ids.incrementAndGet(), conversationId, video, group, now).also { pending.value = it }
+
+    /**
+     * Den Auftrag [id] für den Chat [conversationId] übernehmen: danach ist er weg. Null, wenn gerade ein anderer (oder keiner)
+     * ansteht – der bleibt liegen – oder wenn er älter als [MAX_AGE_MS] ist; dann verfällt er.
+     */
+    fun take(id: Long, conversationId: String, now: Long = SystemClock.elapsedRealtime()): Request? {
+        val request = pending.value ?: return null
+        if (request.id != id || request.conversationId != conversationId) return null
+        if (!pending.compareAndSet(request, null)) return null
+        return request.takeIf { now - it.postedAt <= MAX_AGE_MS }
+    }
 }
 
 /**
@@ -60,9 +80,10 @@ internal fun MissedCallBack(
     LaunchedEffect(conversationId, callBack, lifecycle) {
         // Erst im Vordergrund (RESUMED): Unter der App-Sperre bleibt der Auftrag liegen, bis entsperrt ist.
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            MissedCallBackRequests.pending.collect { request ->
-                if (request == null || request.id != callBack || request.conversationId != conversationId) return@collect
-                if (!MissedCallBackRequests.pending.compareAndSet(request, null)) return@collect
+            MissedCallBackRequests.pending.collect { pending ->
+                if (pending == null) return@collect
+                // Zu lange her (etwa die App-Sperre erst viel später gelöst): nur der Chat, kein Anruf.
+                val request = MissedCallBackRequests.take(callBack, conversationId) ?: return@collect
                 val calls = container.calls
                 // Gelöschter Chat bzw. verlassene Gruppe: kein Absturz, nur ein Hinweis (Einzelanrufe brauchen den Chat nicht).
                 val conv = if (request.group) runCatching { container.db.conversations().get(conversationId) }.getOrNull() else null
