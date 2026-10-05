@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -37,7 +38,10 @@ fun QrScanner(modifier: Modifier = Modifier, onResult: (String) -> Unit) {
     val previewView = remember {
         PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
     }
-    DisposableEffect(lifecycleOwner) {
+    // Die Activity bleibt beim Drehen bestehen (configChanges): Vorschau und Analyse dann mit der neuen Drehung neu
+    // binden, sonst stünde das Kamerabild im Querformat quer.
+    val orientation = LocalConfiguration.current.orientation
+    DisposableEffect(lifecycleOwner, orientation) {
         val executor = Executors.newSingleThreadExecutor()
         val main = Handler(Looper.getMainLooper())
         val future = ProcessCameraProvider.getInstance(context)
@@ -46,8 +50,10 @@ fun QrScanner(modifier: Modifier = Modifier, onResult: (String) -> Unit) {
             runCatching {
                 val p = future.get()
                 provider = p
-                val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+                val rotation = ContextCompat.getDisplayOrDefault(context).rotation
+                val preview = Preview.Builder().setTargetRotation(rotation).build().also { it.surfaceProvider = previewView.surfaceProvider }
                 val analysis = ImageAnalysis.Builder()
+                    .setTargetRotation(rotation)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis.setAnalyzer(executor, QrAnalyzer { text -> main.post { callback(text) } })

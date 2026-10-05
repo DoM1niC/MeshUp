@@ -1,5 +1,9 @@
 package eu.threedns.meshup.ui.components
 
+import eu.threedns.meshup.ui.components.safeBars
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import androidx.annotation.StringRes
@@ -14,9 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material3.Icon
@@ -87,8 +89,8 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            // Systemleisten und Kamera-Aussparung – im Querformat auch seitlich.
+            .windowInsetsPadding(WindowInsets.safeBars),
     ) {
         Text(
             stringResource(shape.title),
@@ -112,6 +114,11 @@ fun ImageCropper(source: Bitmap, shape: CropShape, onCancel: () -> Unit, onDone:
             }
             val f = Rect(Offset((w - fw) / 2, (h - fh) / 2), Size(fw, fh))
             frameRef.rect = f
+            // Gedreht: neuer Rahmen – Zoom und Lage in Pixeln passten nicht mehr, also neu einpassen.
+            LaunchedEffect(fw, fh) {
+                scale = 0f
+                offset = Offset.Zero
+            }
             val current = if (scale == 0f) minScale(f) else scale
 
             Box(

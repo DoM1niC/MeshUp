@@ -1,5 +1,10 @@
 package eu.threedns.meshup.ui.location
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import android.content.Context
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -332,6 +337,8 @@ fun OsmMap(
         Attribution(
             Modifier
                 .align(Alignment.BottomStart)
+                // Im Querformat liegt links Kamera-Aussparung bzw. Navigationsleiste – die Karte geht darunter, der Text nicht.
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                 .padding(contentPadding)
                 .padding(10.dp),
         )

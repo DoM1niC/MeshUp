@@ -1,5 +1,8 @@
 package eu.threedns.meshup.ui.location
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import eu.threedns.meshup.ui.components.rememberWindowShape
 import android.content.Intent
 import android.location.Location
 import android.provider.Settings
@@ -147,6 +150,10 @@ private val SheetCorner = 28.dp
 
 /** Höchstens so viel der Höhe nimmt das Blatt ein – der Rest bleibt Karte. */
 private const val MAX_SHEET_FRACTION = 0.55f
+
+/** Im Querformat: Anteil der Breite für das Blatt neben der Karte, höchstens [SideSheetMax]. */
+private const val SIDE_SHEET_FRACTION = 0.42f
+private val SideSheetMax = 420.dp
 
 /** „15 Minuten“, „1 Stunde“, „8 Stunden“. */
 @Composable
@@ -349,7 +356,7 @@ internal fun LiveDurationDialog(onShare: (Long) -> Unit, onDismiss: () -> Unit) 
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.loc_share_live)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     stringResource(R.string.loc_live_dialog_text),
                     style = MaterialTheme.typography.bodyMedium,
@@ -670,6 +677,8 @@ private fun momentText(time: Long, now: Long): String = if (Format.isSameDay(tim
 /**
  * Karte oben, Blatt unten. Die Karte reicht bis unter die runden Ecken des Blatts; das Blatt
  * reicht bis zum unteren Bildschirmrand und rückt nur seinen Inhalt über die Navigationsleiste.
+ * Im Querformat (niedrig) steht das Blatt rechts neben der Karte über die ganze Höhe – darunter bliebe von der
+ * Karte nur ein schmaler Streifen.
  */
 @Composable
 private fun MapSheetLayout(
@@ -677,18 +686,28 @@ private fun MapSheetLayout(
     sheet: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val side = sheetBeside()
     Layout(
         content = {
             Box(Modifier.fillMaxSize(), content = map)
             Surface(
-                shape = RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner),
+                shape = if (side) {
+                    RoundedCornerShape(topStart = SheetCorner, bottomStart = SheetCorner)
+                } else {
+                    RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner)
+                },
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shadowElevation = 6.dp,
             ) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                if (side) WindowInsetsSides.End + WindowInsetsSides.Bottom else WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                            ),
+                        )
+                        .then(if (side) Modifier.padding(top = 8.dp) else Modifier),
                     content = sheet,
                 )
             }
@@ -697,6 +716,16 @@ private fun MapSheetLayout(
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
+        if (side) {
+            val sheetWidth = minOf((width * SIDE_SHEET_FRACTION).roundToInt(), SideSheetMax.roundToPx())
+            val sheet = measurables[1].measure(Constraints.fixed(sheetWidth, height))
+            val mapWidth = (width - sheetWidth + SheetCorner.roundToPx()).coerceIn(0, width)
+            val map = measurables[0].measure(Constraints.fixed(mapWidth, height))
+            return@Layout layout(width, height) {
+                map.place(0, 0)
+                sheet.place(width - sheetWidth, 0)
+            }
+        }
         val sheet = measurables[1].measure(
             Constraints(minWidth = width, maxWidth = width, maxHeight = (height * MAX_SHEET_FRACTION).roundToInt()),
         )
@@ -831,14 +860,20 @@ private fun PersonRow(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MapControls(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    // Steht das Blatt daneben (Querformat), reicht die Karte bis unten und rechts unter dessen runde Ecken.
+    val side = sheetBeside()
     VerticalFloatingToolbar(
         expanded = true,
         modifier = modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .padding(end = 16.dp, bottom = SheetCorner + 16.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(if (side) WindowInsetsSides.Start + WindowInsetsSides.Bottom else WindowInsetsSides.Horizontal))
+            .padding(end = if (side) SheetCorner + 16.dp else 16.dp, bottom = if (side) 16.dp else SheetCorner + 16.dp),
         content = content,
     )
 }
+
+/** Blatt neben statt unter der Karte: im Querformat, wenn der Bildschirm niedrig ist. */
+@Composable
+private fun sheetBeside(): Boolean = rememberWindowShape().let { it.landscape && it.compactHeight }
 
 /** „Mein Standort“: gefülltes Fadenkreuz, solange die Karte mir folgt. */
 @Composable

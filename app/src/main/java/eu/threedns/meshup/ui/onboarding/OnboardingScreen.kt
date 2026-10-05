@@ -1,5 +1,9 @@
 package eu.threedns.meshup.ui.onboarding
 
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,11 +19,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -85,12 +86,14 @@ fun OnboardingScreen(startStep: Int = 0) {
     // Wecken über Google (FCM) nur anbieten, wo es geht: eingerichtet und mit Play-Diensten bzw. microG.
     val container = LocalContainer.current
     val beforePermissions = remember { if (container.push.fcmAvailable()) STEP_PUSH else STEP_PERMISSIONS }
+    // Systemleisten, Kamera-Aussparung (im Querformat seitlich) und Tastatur; im Querformat nicht über die ganze
+    // Breite gezogen, sondern mittig mit lesbarer Zeilenlänge.
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) { Box(
         Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
+            .safeDrawingPadding()
+            .wrapContentWidth()
+            .widthIn(max = 720.dp),
     ) {
         when (step) {
             0 -> Welcome { step = 1 }
@@ -126,13 +129,7 @@ private fun DiscoveryStep(onNext: () -> Unit) {
 @Composable
 private fun Welcome(onNext: () -> Unit) {
     val colors = MeshTheme.chat
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
+    val logo: @Composable () -> Unit = {
         Box(
             Modifier
                 .size(140.dp)
@@ -144,7 +141,8 @@ private fun Welcome(onNext: () -> Unit) {
         ) {
             Image(painterResource(R.drawable.ic_launcher_foreground), null, modifier = Modifier.size(200.dp))
         }
-        Spacer(Modifier.height(32.dp))
+    }
+    val texts: @Composable () -> Unit = {
         Text(stringResource(R.string.onboarding_welcome_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         Text(
@@ -158,7 +156,8 @@ private fun Welcome(onNext: () -> Unit) {
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.onboarding_encryption), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(48.dp))
+    }
+    val buttons: @Composable () -> Unit = {
         Button(
             onClick = onNext,
             colors = ButtonDefaults.buttonColors(containerColor = colors.fab, contentColor = colors.onFab),
@@ -172,6 +171,37 @@ private fun Welcome(onNext: () -> Unit) {
         ) { Text(stringResource(R.string.onboarding_restore)) }
         // Mehrgeräte (Vorschau): dieses Gerät als weiteres Gerät eines bestehenden Kontos einrichten.
         LinkAccountButton()
+    }
+    if (rememberWindowShape().let { it.landscape && it.compactHeight }) {
+        // Querformat: links das Logo, rechts Text und Knöpfe (scrollbar, falls die Höhe nicht reicht).
+        Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(0.4f), contentAlignment = Alignment.Center) { logo() }
+            Column(
+                Modifier
+                    .weight(0.6f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                texts()
+                Spacer(Modifier.height(32.dp))
+                buttons()
+            }
+        }
+        return
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        logo()
+        Spacer(Modifier.height(32.dp))
+        texts()
+        Spacer(Modifier.height(48.dp))
+        buttons()
     }
 }
 

@@ -1,5 +1,10 @@
 package eu.threedns.meshup.ui.lock
 
+import eu.threedns.meshup.ui.components.CenteredScrollColumn
+import androidx.compose.foundation.layout.PaddingValues
+import eu.threedns.meshup.ui.components.safeBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
@@ -170,13 +174,12 @@ private fun LockContent(error: String?, onUnlock: () -> Unit) {
         }
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(
+        // Scrollbar und seitlich sicher: Im Querformat ist der Bildschirm niedriger als Bild, Text und Knopf.
+        CenteredScrollColumn(
             Modifier
                 .fillMaxSize()
-                .systemBarsPadding()
-                .padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+                .windowInsetsPadding(WindowInsets.safeBars),
+            contentPadding = PaddingValues(32.dp),
         ) {
             Box(contentAlignment = Alignment.BottomEnd) {
                 Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(160.dp))

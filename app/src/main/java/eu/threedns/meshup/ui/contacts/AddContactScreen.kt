@@ -1,5 +1,13 @@
 package eu.threedns.meshup.ui.contacts
 
+import eu.threedns.meshup.ui.components.CenteredScrollColumn
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import eu.threedns.meshup.ui.components.safeBottom
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import android.Manifest
 import android.content.ClipData
 import android.content.Intent
@@ -18,7 +26,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,20 +118,25 @@ fun AddContactScreen(scan: Boolean, verifyKey: String?) {
         found = FoundCard(card, verified)
     }
 
+    // Im Querformat (niedrig) stehen die Reiter rechts in der oberen Leiste statt darunter – das spart eine Zeile.
+    val compact = rememberWindowShape().compactHeight
+    val tabs: @Composable (Modifier) -> Unit = { tabsModifier ->
+        MeshSegmentedTabs(
+            options = listOf(stringResource(R.string.contacts_my_code), stringResource(R.string.contacts_scan_code)),
+            selected = tab,
+            onSelect = { tab = it },
+            modifier = tabsModifier,
+        )
+    }
     Scaffold(
         topBar = {
             Column {
                 TopAppBar(
                     navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.contacts_back)) } },
                     title = { Text(stringResource(if (verifyKey != null) R.string.contacts_verify_safety_number else R.string.contacts_add_contact)) },
+                    actions = { if (verifyKey == null && compact) tabs(Modifier.width(360.dp)) },
                 )
-                if (verifyKey == null) {
-                    MeshSegmentedTabs(
-                        options = listOf(stringResource(R.string.contacts_my_code), stringResource(R.string.contacts_scan_code)),
-                        selected = tab,
-                        onSelect = { tab = it },
-                    )
-                }
+                if (verifyKey == null && !compact) tabs(Modifier)
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -200,6 +212,68 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
         }
     }
 
+    val clipLabel = stringResource(R.string.contacts_invitation_clip_label)
+    val copied = stringResource(R.string.contacts_invitation_copied)
+    val person: @Composable () -> Unit = {
+        Avatar(profile.avatarPath, 72.dp, name = profile.name, colorKey = container.myKey)
+        Spacer(Modifier.height(10.dp))
+        Text(profile.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.contacts_meshup_contact), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    }
+    val qr: @Composable (Dp) -> Unit = { size ->
+        Box(Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(4.dp)) {
+            QrCodeWithAvatar(card.toUri(), profile.avatarPath, size)
+        }
+    }
+    val shortId: @Composable () -> Unit = {
+        Text(
+            formatShortId(container.myShortId),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            letterSpacing = 2.sp,
+        )
+    }
+    val actions: @Composable () -> Unit = {
+        OutlinedButton(onClick = {
+            scope.launch {
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(clipLabel, card.toInvitation())))
+                onMessage(copied)
+            }
+        }) {
+            Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.contacts_copy_invitation))
+        }
+        OutlinedButton(onClick = { shareInvitation(context, container) }) {
+            Icon(Icons.Filled.Share, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.contacts_share))
+        }
+    }
+
+    if (rememberWindowShape().let { it.landscape && it.compactHeight }) {
+        // Querformat: links der QR-Code so groß, wie die Höhe erlaubt, rechts Name, Hinweise und Knöpfe.
+        Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            BoxWithConstraints(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                val size = (maxHeight - 32.dp).coerceIn(140.dp, 240.dp)
+                Box(Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp)).padding(12.dp)) { qr(size) }
+            }
+            Spacer(Modifier.width(24.dp))
+            CenteredScrollColumn(Modifier.weight(1f).fillMaxHeight()) {
+                person()
+                Spacer(Modifier.height(4.dp))
+                shortId()
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.contacts_my_code_hint), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                NfcHint(nfc, sharing = true)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
+            }
+        }
+        return
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -214,21 +288,11 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Avatar(profile.avatarPath, 72.dp, name = profile.name, colorKey = container.myKey)
-            Spacer(Modifier.height(10.dp))
-            Text(profile.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.contacts_meshup_contact), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            person()
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(4.dp)) {
-                QrCodeWithAvatar(card.toUri(), profile.avatarPath, 240.dp)
-            }
+            qr(240.dp)
             Spacer(Modifier.height(12.dp))
-            Text(
-                formatShortId(container.myShortId),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                letterSpacing = 2.sp,
-            )
+            shortId()
         }
         Spacer(Modifier.height(16.dp))
         Text(
@@ -239,25 +303,7 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
         Spacer(Modifier.height(16.dp))
         NfcHint(nfc, sharing = true)
         Spacer(Modifier.height(16.dp))
-        val clipLabel = stringResource(R.string.contacts_invitation_clip_label)
-        val copied = stringResource(R.string.contacts_invitation_copied)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = {
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(clipLabel, card.toInvitation())))
-                    onMessage(copied)
-                }
-            }) {
-                Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.contacts_copy_invitation))
-            }
-            OutlinedButton(onClick = { shareInvitation(context, container) }) {
-                Icon(Icons.Filled.Share, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.contacts_share))
-            }
-        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
     }
 }
 
@@ -293,12 +339,11 @@ private fun ScanTab(
         onPauseOrDispose { activity?.let { NfcContact.stopReading(it) } }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(Color.Black),
+    // Im Querformat (niedrig) die Kamera links, Hinweis und Einfügen rechts daneben statt darunter.
+    val side = rememberWindowShape().let { it.landscape && it.compactHeight }
+    val camera: @Composable (Modifier) -> Unit = { cameraModifier ->
+        BoxWithConstraints(
+            cameraModifier.background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
             if (cameraGranted) {
@@ -321,7 +366,7 @@ private fun ScanTab(
                 }
                 Box(
                     Modifier
-                        .size(250.dp)
+                        .size(minOf(250.dp, minOf(maxWidth, maxHeight) - 32.dp).coerceAtLeast(120.dp))
                         .border(3.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(24.dp)),
                 )
             } else {
@@ -332,12 +377,14 @@ private fun ScanTab(
                 }
             }
         }
+    }
+    val controls: @Composable (Modifier) -> Unit = { controlsModifier ->
         Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
+            controlsModifier
+                .windowInsetsPadding(WindowInsets.safeBottom)
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
             NfcHint(nfc, sharing = false)
             if (allowPaste) {
@@ -365,6 +412,20 @@ private fun ScanTab(
                     Text(stringResource(R.string.contacts_paste_invitation))
                 }
             }
+        }
+    }
+    if (side) {
+        Row(Modifier.fillMaxSize()) {
+            camera(Modifier.weight(1f).fillMaxHeight())
+            // Mittig, solange es passt; sonst scrollbar.
+            Box(Modifier.width(320.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                controls(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()))
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            camera(Modifier.weight(1f).fillMaxWidth())
+            controls(Modifier.fillMaxWidth())
         }
     }
 }
@@ -413,7 +474,7 @@ fun ConfirmContactDialog(card: ContactCard, verified: Boolean, onDismiss: () -> 
         icon = { Avatar(existing?.avatarPath, 64.dp, name = existing?.displayName() ?: card.name, colorKey = card.key) },
         title = { Text(existing?.displayName() ?: card.name.ifBlank { stringResource(R.string.contacts_unknown) }, textAlign = TextAlign.Center) },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Text(shortId, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 Text(
