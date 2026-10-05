@@ -100,8 +100,11 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   (MeshUp kennt Favoriten nur je Chat).
 - **Profilbilder** von Kontakten und Gruppen holt die App mit `NetCommand avatar` beim Gateway (Gruppen und
   Einzelchats gleich, andere Kontakte, sobald sie gezeigt werden – Mitglieder einer Gruppe, sobald ihre Zeile in der
-  Gruppeninfo zu sehen ist bzw. sie im geladenen Verlauf oder mit einer neuen Nachricht als Absender auftauchen; das Bild
-  steht dann neben ihren Nachrichten und in der Gruppeninfo, am Computer ebenso); ein neues Bild im Netz kommt als neue URI in
+  Gruppeninfo zu sehen ist bzw. sie im geladenen Verlauf oder mit einer neuen Nachricht als Absender auftauchen, Letzteres
+  nur, wenn die Benachrichtigung das Bild zeigen kann, also nicht in stummen Chats; das Bild steht dann neben ihren
+  Nachrichten und in der Gruppeninfo, am Computer ebenso). Kommt ein Bild nicht (etwa eine nicht mehr lieferbare URI),
+  versucht die App es erst nach einer Pause wieder – zehn Minuten, nach jedem weiteren Fehlschlag doppelt so lange, höchstens
+  sechs Stunden; ein neues Bild beginnt von vorn. Ein neues Bild im Netz kommt als neue URI in
   `NetChat`/`NetGhost` und wird nachgezogen – auch bei Kontakten ohne Chat, die schon ein Bild hatten (sonst bliebe die
   alte Datei stehen). Es ist schon das große Bild: mautrix-whatsapp holt Profil- und Gruppenbilder immer in voller Größe
   (bis 640 × 640), nie die Vorschau. Antippen des Bildes in der Netz-Info öffnet es im Vollbild (derselbe Betrachter
