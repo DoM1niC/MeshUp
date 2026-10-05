@@ -30,3 +30,18 @@ internal fun notificationText(text: String): CharSequence {
     }
     return out
 }
+
+/**
+ * Worauf jemand reagiert hat – für „Laura hat mit ❤️ auf „…“ reagiert“: Text ohne Markierungszeichen der Formatierung bzw.
+ * die Art der Nachricht (Foto, Sprachnachricht …). MeshUp- und Netz-Chats gleich.
+ */
+internal fun reactionPreview(m: eu.threedns.meshup.data.db.MessageEntity): String = when (m.kind) {
+    eu.threedns.meshup.data.db.MessageKind.IMAGE -> m.text?.let(TextFormat::plain) ?: eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.data_photo)
+    eu.threedns.meshup.data.db.MessageKind.VOICE -> eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.data_voice_message)
+    eu.threedns.meshup.data.db.MessageKind.LOCATION -> eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.data_location)
+    eu.threedns.meshup.data.db.MessageKind.FILE -> m.text ?: eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.data_file)
+    eu.threedns.meshup.data.db.MessageKind.CONTACT, eu.threedns.meshup.data.db.MessageKind.EVENT ->
+        eu.threedns.meshup.cards.Cards.preview(m.kind, m.text, eu.threedns.meshup.data.AppTexts).orEmpty()
+    eu.threedns.meshup.data.db.MessageKind.TEXT -> TextFormat.plain(m.text ?: "")
+    else -> m.text ?: ""
+}

@@ -121,6 +121,7 @@
     <string name="notif_voice_message_duration">Voice message (%1$s)</string>
     <string name="notif_action_reply">Reply</string>
     <string name="notif_reply_label">Message</string>
+    <string name="notif_action_seen">Seen</string>
     <string name="notif_action_mark_read">Mark as read</string>
     <!-- Knöpfe eines verpassten Anrufs -->
     <string name="notif_action_call_back">Call back</string>

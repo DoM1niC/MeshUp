@@ -548,6 +548,12 @@ class Notifier(
         if (settings.settings.value.hideNotificationContent) manager.cancel(ID_HIDDEN_MESSAGES)
     }
 
+    /** Reaktionen eines Chats als gesehen („Gelesen“ an der Benachrichtigung) – nur sie, die Nachrichten bleiben. */
+    fun cancelReaction(conversationId: String) = synchronized(groupLock) {
+        restoreGroups()
+        perform(reconcile() + groups.removeAll(listOf(reactionId(conversationId)), cancel = true), null)
+    }
+
     /** Vom Nutzer weggewischt (Lösch-Intent), auch mit der ganzen Gruppe. */
     fun onDismissed(notificationId: Int) = synchronized(groupLock) {
         restoreGroups()
@@ -730,7 +736,8 @@ class Notifier(
         // Ohne Inhalt in Benachrichtigungen verriete schon die Reaktion zu viel.
         if (!s.notifications || !canPost() || s.hideNotificationContent) return
         val conv = db.conversations().get(conversationId) ?: return
-        val isGroup = conv.type == ConversationType.GROUP
+        // Auch Gruppen in einem anderen Netz (WhatsApp über die Bridge: Netz-Chat ohne Gegenüber).
+        val isGroup = conv.type == ConversationType.GROUP || (conv.type == ConversationType.NETWORK && conv.peerKey == null)
         if (conv.muted || (isGroup && !s.reactionNotificationsGroup) || (!isGroup && !s.reactionNotificationsDirect)) return
         // Wie im Chat: Kontakt, sonst der Name aus dem Gruppenstand (nicht „~<Schlüssel>“ für Mitglieder ohne Kontakt).
         val who = db.contacts().get(reactorKey)?.displayName()
@@ -749,6 +756,19 @@ class Notifier(
         } else {
             Strings.get(R.string.notif_reaction, emoji, preview.take(60))
         }
+        // „Gelesen“: nur diese Reaktion weg (neue Nachrichten des Chats bleiben in ihrer Benachrichtigung).
+        val seen = PendingIntent.getBroadcast(
+            context,
+            id,
+            Intent(context, NotificationActionReceiver::class.java)
+                .setAction(NotificationActionReceiver.ACTION_REACTION_SEEN)
+                .putExtra(EXTRA_CONVERSATION, conversationId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val seenAction = NotificationCompat.Action.Builder(R.drawable.ic_done_all, Strings.get(R.string.notif_action_seen), seen)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+            .setShowsUserInterface(false)
+            .build()
         val builder = NotificationCompat.Builder(context, CHANNEL_REACTIONS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
@@ -758,6 +778,7 @@ class Notifier(
             .setDeleteIntent(dismissIntent(id))
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setAutoCancel(true)
+            .addAction(seenAction)
         postMember(id, builder, "$title: $text", conversationId, listOf(messageId))
     }
 

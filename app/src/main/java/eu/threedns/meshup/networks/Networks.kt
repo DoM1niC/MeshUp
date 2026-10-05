@@ -627,7 +627,7 @@ class Networks(
             is Payload.Message -> onMessage(conv, ev, inner, sender, quiet, backfill)
             is Payload.Edit -> onEdit(conv, ev, inner, sender)
             is Payload.Delete -> onDelete(conv, ev, inner, sender)
-            is Payload.Reaction -> onReaction(conv, ev, inner, sender)
+            is Payload.Reaction -> onReaction(conv, ev, inner, sender, quiet)
             is Payload.Vote -> onVote(conv, ev, inner, sender)
             is Payload.ChatTimer -> {
                 conversations.setDisappearing(conv.id, inner.disappearingMs.coerceAtLeast(0))
@@ -843,12 +843,24 @@ class Networks(
         Log.d(TAG, "Netz: ${list.size} Nachricht(en) gelöscht (von ${if (sender == myKey) "mir" else "Kontakt"})")
     }
 
-    private suspend fun onReaction(conv: ConversationEntity, ev: Payload.NetEvent, r: Payload.Reaction, sender: String) {
+    /**
+     * Reaktion im Netz-Chat. Auf eine eigene Nachricht von jemand anderem: Benachrichtigung wie in MeshUp-Chats
+     * ([Notifier.notifyReaction]) – nicht im Verlauf, nicht still und nicht, solange man den Chat vor sich hat.
+     */
+    private suspend fun onReaction(conv: ConversationEntity, ev: Payload.NetEvent, r: Payload.Reaction, sender: String, quiet: Boolean) {
         val m = find(r.messageId)?.takeIf { it.conversationId == conv.id } ?: return
         val at = r.at.takeIf { it > 0 } ?: ev.at
         val existing = db.reactions().get(m.id, sender)
         if (existing != null && existing.at > at) return
-        if (r.emoji.isEmpty()) db.reactions().delete(m.id, sender) else db.reactions().upsert(ReactionEntity(m.id, sender, r.emoji.take(16), at))
+        if (r.emoji.isEmpty()) {
+            db.reactions().delete(m.id, sender)
+            return
+        }
+        val emoji = r.emoji.take(16)
+        db.reactions().upsert(ReactionEntity(m.id, sender, emoji, at))
+        if (m.outgoing && sender != myKey && existing?.emoji != emoji && !quiet && liveRead.arrival(conv.id) == LiveRead.Arrival.NOTIFY) {
+            notifier.notifyReaction(conv.id, sender, emoji, eu.threedns.meshup.notifications.reactionPreview(m), m.id)
+        }
     }
 
     /**

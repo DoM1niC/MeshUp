@@ -121,6 +121,7 @@
     <string name="notif_voice_message_duration">Sprachnachricht (%1$s)</string>
     <string name="notif_action_reply">Antworten</string>
     <string name="notif_reply_label">Nachricht</string>
+    <string name="notif_action_seen">Gelesen</string>
     <string name="notif_action_mark_read">Als gelesen markieren</string>
     <!-- Knöpfe eines verpassten Anrufs -->
     <string name="notif_action_call_back">Anrufen</string>

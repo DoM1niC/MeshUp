@@ -2563,9 +2563,22 @@ async function loadMore() {
   }
 }
 
-function markRead() {
+/** Zuletzt ohne Ungelesenes als gelesen gemeldet (Chat, Zeit) – siehe [markRead]. */
+let lastSeen = { chat: null, at: 0 };
+
+/**
+ * Offenen Chat als gelesen melden, solange das Fenster vorn ist. Mit [seen] auch ohne Ungelesenes (neue Reaktion im offenen
+ * Chat, Fenster wieder vorn), dann höchstens alle 5 s: So verschwindet auf dem Handy auch die Benachrichtigung über eine
+ * Reaktion auf eine eigene Nachricht.
+ */
+function markRead(seen = false) {
   const chat = currentChat();
-  if (!chat || !S.app.connected || !S.focused || chat.unread === 0) return;
+  if (!chat || !S.app.connected || !S.focused) return;
+  if (chat.unread === 0) {
+    const now = Date.now();
+    if (!seen || (lastSeen.chat === chat.id && now - lastSeen.at < 5000)) return;
+    lastSeen = { chat: chat.id, at: now };
+  }
   api.rpc('read', { chat: chat.id }).catch(() => {});
 }
 
@@ -2975,7 +2988,7 @@ function onEvent(m) {
     S.loading = null;
     renderMessages(false, { animate: true });
     applyChatExtras(m);
-    markRead();
+    markRead(true);
     // Neue Stimmen: offene Abstimmungsdetails nachziehen (actions.js).
     pollMessages(m.messages);
     // Stern gesetzt oder entfernt: offene Listen markierter Nachrichten nachziehen.
@@ -3116,7 +3129,7 @@ setInterval(() => {
   api.onOpenChat((id) => openChat(id));
   api.onFocus((focused) => {
     S.focused = focused;
-    if (focused) markRead();
+    if (focused) markRead(true);
     syncNetWatch();
   });
   onState(await api.state());
