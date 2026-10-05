@@ -684,9 +684,10 @@ class Networks(
             }
         }
         if (messages.get(ev.eventId) != null) return
-        // Netz-Gruppe: Bild des Absenders holen, falls es fehlt – für Verlauf und Benachrichtigung (onGhost lädt es gleich
-        // nur bei Einzelchats). Nicht beim Nachladen älterer Nachrichten: Das wären auf einen Schlag alle Absender.
-        if (!backfill && conv.peerKey == null && sender != myKey) net.extContact(sender)?.let { ensureAvatar(it) }
+        // Netz-Gruppe: Bild des Absenders holen, falls es fehlt – für die Benachrichtigung (onGhost lädt es gleich nur bei
+        // Einzelchats; den offenen Verlauf versorgt der Chat selbst). Nicht beim Nachladen älterer Nachrichten und nicht in
+        // stummen Chats (siehe NetAvatars.fetchOnArrival).
+        if (NetAvatars.fetchOnArrival(conv.peerKey == null, sender == myKey, quiet, conv.muted)) net.extContact(sender)?.let { ensureAvatar(it) }
         val plain = m.file == null && m.image == null && m.audio == null
         val location = m.location?.takeIf { plain && it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }
         // Umfrage und Karten (P7) wie in MeshUp-Chats: nur als reine Nachricht, sonst bleibt der lesbare Text.

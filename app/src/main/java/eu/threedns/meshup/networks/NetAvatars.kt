@@ -44,6 +44,15 @@ object NetAvatars {
     }
 
     /**
+     * Bild des Absenders gleich beim Eintreffen einer Nachricht holen ([Networks.ensureAvatar]) – nur für die Benachrichtigung:
+     * Den offenen Verlauf versorgt der Chat selbst. Also nur in Netz-Gruppen ([group]; Einzelchats holen das Bild des
+     * Gegenübers schon mit seinem NetGhost), nicht für eigene Nachrichten ([fromMe]), nicht still ([quiet]: Nachladen älterer
+     * Nachrichten bzw. laut Bridge nicht benachrichtigen) und nicht in stummen Chats ([muted]) – dort benachrichtigt der
+     * Notifier nie. Archivierte Chats im Netz benachrichtigen dagegen weiter (MeshUp kennt kein Archiv), dort also schon.
+     */
+    fun fetchOnArrival(group: Boolean, fromMe: Boolean, quiet: Boolean, muted: Boolean): Boolean = group && !fromMe && !quiet && !muted
+
+    /**
      * Bilder an den Absendern im Verlauf: in MeshUp- und Netz-Gruppen je Mitglied ([members], siehe [merge]), sonst das des
      * Gegenübers ([peerKey], [peerAvatar]).
      */

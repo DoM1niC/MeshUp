@@ -75,6 +75,17 @@ class NetAvatarsTest {
         assertFalse(NetAvatars.isNetGroup(null, null))
     }
 
+    /** Neue Nachricht einer Netz-Gruppe: Bild des Absenders nur holen, wenn eine Benachrichtigung es zeigen kann. */
+    @Test
+    fun senderPictureOnArrivalOnlyWhereItIsNotified() {
+        assertTrue(NetAvatars.fetchOnArrival(group = true, fromMe = false, quiet = false, muted = false))
+        // Stumm (in MeshUp bzw. laut Bridge still), Verlauf, eigene Nachrichten, Einzelchats: nicht.
+        assertFalse(NetAvatars.fetchOnArrival(group = true, fromMe = false, quiet = false, muted = true))
+        assertFalse(NetAvatars.fetchOnArrival(group = true, fromMe = false, quiet = true, muted = false))
+        assertFalse(NetAvatars.fetchOnArrival(group = true, fromMe = true, quiet = false, muted = false))
+        assertFalse(NetAvatars.fetchOnArrival(group = false, fromMe = false, quiet = false, muted = false))
+    }
+
     @Test
     fun largeGroupsAreQueriedInChunks() = runTest {
         val ids = (1..1100).map { NetIds.ghost(bridge, "whatsapp", "@whatsapp_lid-$it:bridge.meshup.invalid") }.sorted()
