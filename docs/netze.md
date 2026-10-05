@@ -99,7 +99,9 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Bridge nicht – mautrix und whatsmeow werten sie nicht aus. Kontakte ohne Chat lassen sich nicht favorisieren
   (MeshUp kennt Favoriten nur je Chat).
 - **Profilbilder** von Kontakten und Gruppen holt die App mit `NetCommand avatar` beim Gateway (Gruppen und
-  Einzelchats gleich, andere Kontakte, sobald sie gezeigt werden); ein neues Bild im Netz kommt als neue URI in
+  Einzelchats gleich, andere Kontakte, sobald sie gezeigt werden – Mitglieder einer Gruppe, sobald ihre Zeile in der
+  Gruppeninfo zu sehen ist bzw. sie im geladenen Verlauf oder mit einer neuen Nachricht als Absender auftauchen; das Bild
+  steht dann neben ihren Nachrichten und in der Gruppeninfo, am Computer ebenso); ein neues Bild im Netz kommt als neue URI in
   `NetChat`/`NetGhost` und wird nachgezogen – auch bei Kontakten ohne Chat, die schon ein Bild hatten (sonst bliebe die
   alte Datei stehen). Es ist schon das große Bild: mautrix-whatsapp holt Profil- und Gruppenbilder immer in voller Größe
   (bis 640 × 640), nie die Vorschau. Antippen des Bildes in der Netz-Info öffnet es im Vollbild (derselbe Betrachter
@@ -303,7 +305,10 @@ gepostete eigene Status mit „in WhatsApp gepostet“ (`network`, `netLabel` an
 WhatsApp“ mit den Kontakten der Bridge, Suche nach Namen und Nummern auf dem Handy), `forward` mit `targets` legt fehlende
 Chats an (MeshUp-Kontakte, über die Bridge `create_dm`) und nennt in der Antwort, was nicht ging (`failed`). Ohne neue
 Stufe: Anrufeinträge tragen `call` (`missed`, `sec`) – der Computer zeigt verpasste bzw. abgelehnte Anrufe rot und die
-Dauer darunter, auch für Anrufe aus WhatsApp.
+Dauer darunter, auch für Anrufe aus WhatsApp. Ebenfalls ohne neue Stufe: Teilnehmer in der Chatinfo einer Netz-Gruppe mit
+`key` und `avatarId` (das Handy holt fehlende Bilder der ersten 64 und wartet höchstens zwei Sekunden darauf), eingegangene
+Nachrichten in Gruppen und Netz-Gruppen mit `senderAvatarId` – der Computer zeigt das Bild am Absender auch ohne
+Einzelchat mit ihm.
 
 ## Was noch fehlt
 
