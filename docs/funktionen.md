@@ -161,6 +161,11 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Alben:** bis zu 30 Fotos und Videos auf einmal auswählen, im Sendedialog durchblättern,
   entfernen oder ergänzen, je Teil eine eigene Bildunterschrift; im Chat als Raster wie bei
   WhatsApp (ab vier Teilen 2×2 mit „+N"), langes Drücken wählt das ganze Album
+- **Fotos vor dem Senden zuschneiden und drehen:** im Sendedialog (Galerie, Kamera, Teilen) oben
+  „Zuschneiden und drehen“ – Rahmen an Ecken und Kanten ziehen oder verschieben, um 90° drehen, frei
+  oder mit festem Seitenverhältnis (Original, Quadrat, 4:3, 3:4, 16:9, 9:16); erneut geöffnet geht es
+  vom Original aus weiter, „Zurücksetzen“ holt es zurück. Gerechnet wird in voller Größe (bis 4096 px),
+  auch „Original“ geht dann als bearbeitetes Foto
 - **Videos vor dem Senden ansehen:** im Sendedialog (Galerie, Kamera, Teilen) spielt Play das Video mit
   Ton ab, Tippen aufs Bild hält an, die Zeitleiste über der Qualitätswahl spult (auch angehalten mit
   Bild an der Stelle); nur die gezeigte Seite hat einen Player, Wischen, Schließen, Senden oder die
