@@ -354,6 +354,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
 - Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
+- **Verpasster Anruf** mit den Knöpfen **Anrufen** und **Nachricht** (wie bei WhatsApp): „Anrufen“ ruft
+  gleich zurück – nach einem verpassten Videoanruf per Video, sonst per Sprache; nach einem verpassten
+  Gruppenanruf tritt es dem noch laufenden bei bzw. öffnet „Gruppenanruf starten“ im Gruppenchat.
+  „Nachricht“ öffnet den Chat. Beide nehmen die Benachrichtigung weg; auf dem Sperrbildschirm fragt
+  Android vorher nach dem Entsperren, fehlende Mikrofon-/Kamera-Berechtigung fragt der Anrufbildschirm
+  wie sonst ab. Anrufe über WhatsApp und blockierte Kontakte: nur „Nachricht“
 - **Mehrere Geräte (Vorschau):** Es klingelt auf allen Handys und Tablets eines Kontos, wer zuerst
   annimmt, telefoniert – Einzelheiten unter [Mehrere Geräte](mehrgeraete.md#anrufe-auf-mehreren-geräten)
 

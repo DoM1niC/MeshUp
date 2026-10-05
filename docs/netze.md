@@ -136,8 +136,8 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Handy abgelehnt“, eigene Anrufe vom Handy mit Dauer bzw. „Keine Antwort“. Ein Anruf ist ein Eintrag, der seinen Zustand
   wechselt (`NetEvent.call`, `networks.NetCalls`; Anrufliste: `CallEntity.groupId` = der Netz-Chat, auch im Einzelchat).
   Verpasste Anrufe benachrichtigen wie verpasste MeshUp-Anrufe (mit „über WhatsApp“; nicht in stummen Chats, nicht für
-  Anrufe, die schon länger als 15 min zurückliegen). MeshUp **klingelt nicht** – annehmen geht noch nicht. Ein Anrufeintrag
-  öffnet den Chat; einen Rückruf-Knopf gibt es nicht, Antippen im Chat erklärt, dass man am Handy zurückruft. Ältere
+  Anrufe, die schon länger als 15 min zurückliegen) – vorerst nur mit dem Knopf „Nachricht“, ohne „Anrufen“.
+  MeshUp **klingelt nicht** – annehmen geht noch nicht. Ein Anrufeintrag öffnet den Chat; einen Rückruf-Knopf gibt es nicht, Antippen im Chat erklärt, dass man am Handy zurückruft. Ältere
   App-Versionen zeigen je Anruf einen Hinweis (am ersten Ereignis, vom Gateway), ein Gateway ohne `call.v1` bekommt den
   Hinweis der Bridge wie bisher.
 
