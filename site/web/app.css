@@ -1568,6 +1568,21 @@ button {
   color: var(--accent);
 }
 
+.call.missed .icon {
+  color: var(--danger);
+}
+
+.call-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.call-duration {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
 .big-emoji {
   font-size: 46px;
   line-height: 1.2;
