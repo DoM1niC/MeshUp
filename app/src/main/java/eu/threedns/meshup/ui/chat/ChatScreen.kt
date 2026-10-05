@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.MoreVert
@@ -87,6 +88,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.setValue
@@ -195,6 +197,9 @@ private sealed interface ChatItem {
 
 /** So lange leuchtet eine Nachricht nach dem Hinspringen auf. */
 private const val FLASH_MS = 1_400L
+
+/** Schmaler als das (dp): In der Auswahl-Leiste ist kein Platz für Stift und Stern zugleich – der Stern geht ins ⋮-Menü. */
+private const val NARROW_TOOLBAR_DP = 400
 
 /**
  * Liste von neu nach alt (reverseLayout): Datums-Chips und Trenner stehen *nach* der Nachricht. Der Trenner
@@ -808,10 +813,27 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         if (selected.size == 1 && !selected[0].message.deleted && selected[0].message.kind != MessageKind.SYSTEM) {
                             IconButton(onClick = { replyTo = selected[0]; selection = emptySet() }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.chat_reply)) }
                         }
-                        // Stern wie bei WhatsApp: sind alle schon markiert, nimmt er die Markierung wieder weg.
+                        val editable = selected.size == 1 && if (isNetwork) {
+                            selected[0].message.let { m -> m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != eu.threedns.meshup.data.db.MessageStatus.PENDING && netCaps.canEdit(m.sentAt) }
+                        } else {
+                            eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
+                        }
+                        // Bearbeiten als Stift gleich sichtbar in der Leiste (nicht erst im ⋮-Menü).
+                        if (editable) {
+                            IconButton(onClick = {
+                                val target = selected[0]
+                                selection = emptySet()
+                                replyTo = null
+                                editing = target
+                                setText(target.message.text.orEmpty())
+                            }) { Icon(Icons.Filled.Edit, stringResource(R.string.chat_edit)) }
+                        }
+                        // Stern wie bei WhatsApp: sind alle schon markiert, nimmt er die Markierung wieder weg. Auf schmalen
+                        // Handys wandert er mit dem Stift ins ⋮-Menü, damit die Leiste nicht überläuft.
                         val starrable = selected.filter { eu.threedns.meshup.data.ChatRepository.canStar(it.message) }
-                        if (starrable.isNotEmpty()) {
-                            val allStarred = starrable.all { it.message.starredAt > 0 }
+                        val allStarred = starrable.isNotEmpty() && starrable.all { it.message.starredAt > 0 }
+                        val starInMenu = starrable.isNotEmpty() && editable && LocalConfiguration.current.screenWidthDp < NARROW_TOOLBAR_DP
+                        if (starrable.isNotEmpty() && !starInMenu) {
                             IconButton(onClick = {
                                 vm.setStarred(starrable.map { it.message.id }, !allStarred)
                                 selection = emptySet()
@@ -842,11 +864,6 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         // Netz-Chats: was das Netz über die Bridge meldet (gelesen, zugestellt, gesendet).
                         val info = selected.size == 1 && selected[0].message.outgoing && !selected[0].message.deleted &&
                             selected[0].message.kind != MessageKind.CALL && selected[0].message.kind != MessageKind.SYSTEM
-                        val editable = selected.size == 1 && if (isNetwork) {
-                            selected[0].message.let { m -> m.outgoing && !m.deleted && m.kind == MessageKind.TEXT && m.status != eu.threedns.meshup.data.db.MessageStatus.PENDING && netCaps.canEdit(m.sentAt) }
-                        } else {
-                            eu.threedns.meshup.data.ChatRepository.canEdit(selected[0].message)
-                        }
                         val pinnable = selected.size == 1 && vm.canPin && eu.threedns.meshup.data.Pins.canPin(selected[0].message)
                         // Eigene, noch offene Umfrage: „Umfrage beenden“.
                         val closable = selected.size == 1 && selected[0].message.kind == MessageKind.POLL &&
@@ -858,10 +875,20 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         val audioFile = selected.singleOrNull()?.message
                             ?.takeIf { it.kind == MessageKind.FILE && !it.deleted && !eu.threedns.meshup.data.ChatRepository.isViewOnce(it) }
                             ?.fileId?.takeIf { id -> fileStates[id]?.let { (it.complete || it.own) && eu.threedns.meshup.audio.AudioFiles.isAudio(it.mime, it.name) } == true }
-                        if (savable.isNotEmpty() || info || editable || pinnable || shareable || closable || audioFile != null) {
+                        if (savable.isNotEmpty() || info || starInMenu || pinnable || shareable || closable || audioFile != null) {
                             Box {
                                 IconButton(onClick = { selectionMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.chat_more)) }
                                 MeshDropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
+                                    if (starInMenu) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(if (allStarred) R.string.star_unmark else R.string.star_mark)) },
+                                            onClick = {
+                                                selectionMenu = false
+                                                vm.setStarred(starrable.map { it.message.id }, !allStarred)
+                                                selection = emptySet()
+                                            },
+                                        )
+                                    }
                                     if (pinnable) {
                                         val target = selected[0].message.id
                                         val pinned = pins.any { it.message.id == target }
@@ -871,19 +898,6 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                                 selectionMenu = false
                                                 selection = emptySet()
                                                 if (pinned) vm.setPinned(target, 0) else pinDialogFor = target
-                                            },
-                                        )
-                                    }
-                                    if (editable) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.chat_edit)) },
-                                            onClick = {
-                                                selectionMenu = false
-                                                val target = selected[0]
-                                                selection = emptySet()
-                                                replyTo = null
-                                                editing = target
-                                                setText(target.message.text.orEmpty())
                                             },
                                         )
                                     }
