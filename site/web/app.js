@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+18346552 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+f57e5cdd – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -10421,7 +10421,7 @@
   var { TabLock } = require_tabs();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+18346552" : "dev";
+  var VERSION = true ? "0.1.0+f57e5cdd" : "dev";
   function storage(fn, fallback = null) {
     try {
       return fn();
@@ -12380,6 +12380,9 @@
  *      Netz, dessen Kontaktliste noch kommt), „forward“ mit targets statt chats legt fehlende Chats an (MeshUp-Kontakte,
  *      über die Bridge Kontakte im Netz, höchstens 15 s) und antwortet zusätzlich mit chats und failed [{title, reason}].
  *      Ältere Handys: wie bisher nur Chats (aus der Chatliste des Computers)
+ *      Ohne neue Stufe: members in chatInfo der Netz-Chats mit key und avatarId (Bilder der Teilnehmer einer WhatsApp-Gruppe),
+ *      eingegangene Nachrichten in Gruppen und Netz-Gruppen mit senderAvatarId (Bild am Absender). Ältere Handys schicken
+ *      beides nicht – dann wie bisher Initialen bzw. das Bild aus dem Einzelchat mit dem Absender
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -20592,7 +20595,8 @@ function networkInfoEl(info) {
           'div',
           { class: 'info-card' },
           h('div', { class: 'info-label' }, t('group_members', { count: members.length })),
-          members.map((mm) => h('div', { class: 'member-row' }, avatar(null, 40, mm.name, null), h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)), mm.admin ? h('span', { class: 'chip' }, t('admin')) : null)),
+          // Bild der Teilnehmer, sobald das Handy es mitschickt (avatarId, key ohne neue Stufe) – ältere zeigen Initialen.
+          members.map((mm) => h('div', { class: 'member-row' }, avatar(mm.avatarId ?? null, 40, mm.name, mm.key ?? null), h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)), mm.admin ? h('span', { class: 'chip' }, t('admin')) : null)),
         )
       : null,
   );
@@ -27650,15 +27654,15 @@ function voiceEl(m) {
 }
 
 /**
- * Profilbild an der Sprachnachricht: das eigene (in anonymen Gruppen keins) bzw. das des Absenders – in Gruppen nur, wenn
- * es einen Einzelchat mit ihm gibt (dort kennt das Handy das Bild), sonst seine Initialen.
+ * Profilbild an der Sprachnachricht: das eigene (in anonymen Gruppen keins) bzw. das des Absenders – in Gruppen das, welches
+ * das Handy mitschickt (senderAvatarId, auch in Netz-Gruppen), bei älteren das seines Einzelchats, sonst seine Initialen.
  */
 function voiceAvatar(m) {
   const chat = currentChat();
   if (m.outgoing) {
     return chat?.anonymous ? avatar(null, 48, null, m.senderKey) : avatar(S.profile?.avatarId, 48, S.profile?.name, S.profile?.key || m.senderKey);
   }
-  const id = chat && !chat.group ? chat.avatarId : S.chats.find((c) => !c.group && c.id === m.senderKey)?.avatarId;
+  const id = chat && !chat.group ? chat.avatarId : (m.senderAvatarId ?? S.chats.find((c) => !c.group && c.id === m.senderKey)?.avatarId);
   return avatar(id ?? null, 48, m.sender, m.senderKey);
 }
 
@@ -28174,6 +28178,14 @@ function albumBubble(list, showSender) {
   return bubble;
 }
 
+/**
+ * Profilbild des Absenders in Gruppen: das, welches das Handy an der Nachricht mitschickt (senderAvatarId – auch in
+ * Netz-Gruppen, dort ist der Absender ein Kontakt im Netz), sonst das seines Einzelchats (ältere Handys).
+ */
+function gutterAvatarId(m, directAvatars) {
+  return m.senderAvatarId ?? directAvatars.get(m.senderKey) ?? null;
+}
+
 /** Eine Nachricht (bzw. ein Album) als Zeile im Verlauf: Profilbild in Gruppen, Blase, Aktionen beim Überfahren. */
 function messageRow(m, album, first, showSender, group, directAvatars) {
   const row = h('div', {
@@ -28183,8 +28195,7 @@ function messageRow(m, album, first, showSender, group, directAvatars) {
     'data-time': m.time,
   });
   if (group && !m.outgoing) {
-    // Profilbild nur, wenn es einen Einzelchat mit dem Absender gibt (dort kennt das Handy das Bild).
-    row.append(h('div', { class: 'gutter' }, first ? avatar(directAvatars.get(m.senderKey), 28, m.sender, m.senderKey) : null));
+    row.append(h('div', { class: 'gutter' }, first ? avatar(gutterAvatarId(m, directAvatars), 28, m.sender, m.senderKey) : null));
   }
   const count = plainText(m) ? emojiCount(m.text) : 0;
   const content = album ? albumBubble(album, showSender) : count ? bigEmojiEl(m, count, showSender) : bubbleEl(m, showSender);
@@ -28290,7 +28301,7 @@ function messageItems() {
     const list = album || [m];
     const last = list[list.length - 1];
     const showSender = group && first && !m.outgoing;
-    const gutter = group && !m.outgoing ? (first ? (directAvatars.get(m.senderKey) ?? null) : false) : 0;
+    const gutter = group && !m.outgoing ? (first ? gutterAvatarId(m, directAvatars) : false) : 0;
     // Zitat mit Vorschaubild: hängt an der zitierten Nachricht, sofern geladen.
     const target = m.reply?.id ? S.msgs.find((x) => x.id === m.reply.id) || null : null;
     const base = JSON.stringify([ctx, first, gutter, list.map(statusless), target && statusless(target), volatileSig(m, now)]);
