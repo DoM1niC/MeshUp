@@ -715,7 +715,10 @@ class Networks(
         // Wie in MeshUp-Chats (LiveRead): Mitgelesenes erst ungelesen (ohne Zähler) speichern, damit markRead es bestätigt.
         val arrival = liveRead.arrival(conv.id)
         val read = fromMe || backfill
-        val timestamp = timeOf(ev.at, now)
+        // Album aus dem Netz (Bridge-Link 1.8, album.v1): nur Fotos und Videos; spätere Teile reihen sich neben die
+        // schon empfangenen desselben Absenders ein.
+        val album = m.album?.takeIf { albumOk(it) && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null }
+        val timestamp = albumTimestamp(album?.let { messages.albumMember(conv.id, it.id, sender) }, album?.index ?: 0, timeOf(ev.at, now))
         val entity = MessageEntity(
             id = ev.eventId,
             conversationId = conv.id,
@@ -765,6 +768,8 @@ class Networks(
             linkTitle = link?.title?.trim()?.take(LinkPreview.MAX_TITLE_LENGTH)?.ifEmpty { null },
             linkDescription = link?.description?.trim()?.take(LinkPreview.MAX_DESCRIPTION_LENGTH)?.ifEmpty { null },
             linkImagePath = linkImagePath,
+            albumId = album?.id,
+            albumIndex = album?.index ?: 0,
         )
         var inserted = false
         db.withWriteTransaction {
@@ -1911,5 +1916,21 @@ class Networks(
         private const val MAX_THUMBNAIL = 200 * 1024
         private const val WAVEFORM_MAX = 128
         private const val PREVIEW_SIDE = 1280
+
+        /** Album aus dem Netz (Bridge-Link 1.8): Form der ID und höchste Zahl der Teile wie in MeshUp-Chats. */
+        private val ALBUM_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+        private const val MAX_ALBUM = 100
+
+        /**
+         * Zeit eines Albumteils: Teile, die später kommen (WhatsApp lädt jedes Medium einzeln, oft in anderer Reihenfolge),
+         * reihen sich an ihrer Position neben den schon empfangenen ein – [member] ist ein solcher (oder null = der erste),
+         * so bleibt das Raster beisammen. Wie IncomingHandler in MeshUp-Chats.
+         */
+        internal fun albumTimestamp(member: MessageEntity?, index: Int, own: Long): Long =
+            member?.let { it.timestamp - it.albumIndex + index } ?: own
+
+        /** Taugt die Album-Angabe einer Netz-Nachricht (Foto bzw. Video mit gültiger ID und Position)? */
+        internal fun albumOk(album: eu.threedns.meshup.mesh.protocol.AlbumInfo?): Boolean =
+            album != null && ALBUM_ID.matches(album.id) && album.index in 0 until MAX_ALBUM
     }
 }
