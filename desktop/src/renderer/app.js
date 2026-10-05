@@ -1447,7 +1447,7 @@ function imageEl(m) {
   const hgt = m.image?.h || 0;
   const ratio = w > 0 && hgt > 0 ? Math.min(1.9, Math.max(0.6, w / hgt)) : 1;
   const img = h('img', { alt: t('photo') });
-  const box = h('div', { class: 'image', style: { width: '330px', maxWidth: '100%', aspectRatio: String(ratio) } }, img);
+  const box = h('div', { class: 'image', style: { aspectRatio: String(ratio) } }, img);
   loadMedia(m.id, { message: m.id })
     .then((url) => {
       setImageSource(img, url);
@@ -1470,7 +1470,7 @@ function fileImageEl(m) {
     'div',
     {
       class: 'image file-image',
-      style: { width: '330px', maxWidth: '100%', aspectRatio: String(MeshImageFile.ratio(f)) },
+      style: { aspectRatio: String(MeshImageFile.ratio(f)) },
       title: f.complete ? f.name || '' : f.wanted ? t('phone_loading', { pct }) : t('download_to_phone'),
     },
     img,
@@ -2049,6 +2049,7 @@ function bubbleEl(m, showSender) {
     if (m.kind === KIND.FILE && m.text) bubble.append(caption(m.text));
     bubble.append(metaEl(m));
   } else if (m.kind === KIND.IMAGE) {
+    bubble.classList.add('media');
     bubble.append(imageEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));
@@ -2056,10 +2057,12 @@ function bubbleEl(m, showSender) {
     // Uhrzeit und Haken stehen in der Sprachnachricht unten rechts, neben der Dauer.
     bubble.append(voiceEl(m));
   } else if (MeshImageFile.showsAsImage(m)) {
+    bubble.classList.add('media');
     bubble.append(fileImageEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));
   } else if (m.kind === KIND.FILE && isVideoFile(m)) {
+    bubble.classList.add('media');
     bubble.append(videoEl(m));
     if (m.text) bubble.append(caption(m.text), metaEl(m));
     else bubble.append(metaEl(m, true));

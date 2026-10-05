@@ -14,9 +14,9 @@
  * (eigene Blase zeigt das Bild – auch in „Original“, wo das Handy eine Datei mit Vorschaubild anlegt; der Sendedialog
  * öffnet jedes Mal mit der Vorauswahl aus dem Profil des Handys), „Bild kopieren“ im Vollbild bei einem Foto als Datei
  * (die Datei bzw. das Vorschaubild – die Zwischenablage ist in der Seite ersetzt), Zeit auf hellem Foto auf dunkler Pille,
- * Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da (ohne Geheimnis), zweiter Tab
- * („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel). Immer im hellen Schema, auch wenn
- * das System dunkel ist (Bildschirmfotos vergleichbar).
+ * Foto füllt die Blase bis auf 3 px, Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da
+ * (ohne Geheimnis), zweiter Tab („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel). Immer
+ * im hellen Schema, auch wenn das System dunkel ist (Bildschirmfotos vergleichbar).
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -218,6 +218,14 @@ async function main() {
       return { bg: st.backgroundColor, color: st.color, tick: getComputedStyle(meta.querySelector('.tick')).color, radius: st.borderRadius };
     })()`), 10000).catch(() => null);
     check('Zeit auf weißem Foto: weiß auf dunkler Pille (0,55), gelesen hellblau', onWhite?.bg === 'rgba(0, 0, 0, 0.55)' && onWhite.color === 'rgb(255, 255, 255)' && onWhite.tick === 'rgb(128, 191, 255)', JSON.stringify(onWhite));
+    // Das Foto füllt die Blase bis auf 3 px ringsum wie in der App (vorher blieben rechts 14 und unten 10 px leere Blase).
+    const inset = await page.eval(`(() => {
+      const row = document.querySelector('.msg[data-id="white1"]');
+      const b = row.querySelector('.bubble').getBoundingClientRect();
+      const i = row.querySelector('.image').getBoundingClientRect();
+      return [i.left - b.left, b.right - i.right, i.top - b.top, b.bottom - i.bottom].map((v) => Math.round(v * 10) / 10);
+    })()`);
+    check('Foto füllt die Blase: ringsum 3 px', inset.every((v) => v === 3), JSON.stringify(inset));
     await page.eval(`document.querySelector('.msg[data-id="white1"]')?.scrollIntoView({ block: 'center' })`);
     await page.shot(shots && path.join(shots, 'web-3-chat.png'));
 

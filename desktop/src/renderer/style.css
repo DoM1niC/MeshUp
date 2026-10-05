@@ -1244,22 +1244,16 @@ button {
  * dass Weiß auch auf einem weißen Foto lesbar bleibt (≈ 4,7 : 1; vorher 0,35 und auf hellen Bildern schwach).
  */
 /*
- * Lage wie in der App: 6 px vom rechten, 5 px vom unteren Rand des Bildes (das Bild endet 14 px vor dem rechten und
- * 10 px vor dem unteren Rand der Blase) – vorher klebte die Pille unten am Rand und ragte rechts 2 px hinaus.
+ * Lage wie in der App: 6 px vom rechten, 5 px vom unteren Rand des Bildes bzw. Albumrasters – beide enden 3 px vor dem
+ * Rand der Blase.
  */
 .meta.on-image {
   color: #fff;
   padding: 2px 6px;
   border-radius: 10px;
   background: var(--on-media);
-  right: 20px;
-  bottom: 15px;
-}
-
-/* Album: das Raster endet 3 px vor dem rechten und 5 px vor dem unteren Rand der Blase. */
-.bubble.album > .meta.on-image {
-  right: 8px;
-  bottom: 10px;
+  right: 9px;
+  bottom: 8px;
 }
 
 .meta.on-image .tick {
@@ -1303,6 +1297,10 @@ button {
   max-width: 420px;
 }
 
+/*
+ * Foto, Video, Foto als Datei: Die negativen Ränder heben die Polsterung der Blase auf, das Bild füllt sie bis auf 3 px
+ * ringsum wie in der App; die Breite gibt die Blase vor (.bubble.media).
+ */
 .image {
   margin: -3px -5px 3px -6px;
   border-radius: 6px;
@@ -1317,6 +1315,21 @@ button {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/*
+ * Blase mit Foto, Video bzw. Foto als Datei: so breit wie ein Album, eine Bildunterschrift bricht in dieser Breite um.
+ * Vorher war das Bild fest 330 px breit mit max-width: 100% – das rechnete die negativen Ränder nicht mit, das Bild wurde
+ * 11 px schmaler, rechts blieben 14 px und unten 10 px leere Blase stehen.
+ */
+.bubble.media {
+  width: 340px;
+  padding-bottom: 0;
+}
+
+/* Ohne Bildunterschrift endet die Blase 3 px unter dem Bild; mit ihr bleibt unten der übliche Abstand. */
+.bubble.media > .text {
+  padding-bottom: 7px;
 }
 
 .link-card {
@@ -3444,8 +3457,6 @@ body:has(.compose-row.recording) .toast {
 }
 
 .image.video {
-  width: 330px;
-  max-width: 100%;
   aspect-ratio: var(--ratio, 1.7778);
   cursor: pointer;
 }
@@ -4204,7 +4215,7 @@ body:has(.compose-row.recording) .toast {
 
 /* Alben */
 .bubble.album {
-  padding: 3px 3px 5px;
+  padding: 3px;
   width: 340px;
   max-width: 65%;
 }
@@ -4258,7 +4269,7 @@ body:has(.compose-row.recording) .toast {
 }
 
 .bubble.album .text {
-  padding: 4px 5px 0;
+  padding: 4px 5px 2px;
 }
 
 .quote.clickable {
