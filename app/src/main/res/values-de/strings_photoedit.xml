@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Foto vor dem Senden drehen und zuschneiden -->
+    <string name="photo_edit_open">Zuschneiden und drehen</string>
+    <string name="photo_edit_reset">Zurücksetzen</string>
+    <string name="photo_edit_aspect_free">Frei</string>
+    <string name="photo_edit_aspect_original">Original</string>
+    <string name="photo_edit_aspect_square">Quadrat</string>
+    <string name="photo_edit_failed">Foto konnte nicht bearbeitet werden</string>
+</resources>

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CropRotate
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -115,7 +116,8 @@ import eu.threedns.meshup.R
  * Qualität für alle. Für Videos wird je Stufe Zielauflösung, Bitrate und Größe vorab berechnet; vorher ansehen und
  * spulen lässt sich das Video der gezeigten Seite direkt aus der Galerie-Uri ([rememberPreviewVideo]).
  * Ein einzelnes Foto oder Video lässt sich über die Eins als „Einmal ansehen“ senden ([onSend] mit
- * viewOnce = true) – dann ohne Bildunterschrift, Fotos nie im Original.
+ * viewOnce = true) – dann ohne Bildunterschrift, Fotos nie im Original. Fotos lassen sich oben über „Zuschneiden und
+ * drehen“ bearbeiten ([PhotoEditDialog]); das bearbeitete ersetzt das Foto in der Auswahl ([onItemsChange]).
  *
  * Mit „Enter zum Senden“ sendet Enter in der Bildunterschrift wie die Senden-Taste – auf der Bildschirmtastatur und auf
  * einer Hardware-Tastatur (Umschalt+Enter bricht um, Strg+Enter sendet immer; [rememberEnterKeyHandler]), auch ohne
@@ -181,6 +183,9 @@ fun MediaSendDialog(
         }
     }
 
+    // Foto, das gerade gedreht bzw. zugeschnitten wird.
+    var editing by remember { mutableStateOf<PendingMedia?>(null) }
+
     fun send() {
         // Getippte Emoticons, die noch dastehen (etwa am Ende), wie beim Senden im Chat ersetzen.
         val clean = items.map { item ->
@@ -214,6 +219,11 @@ fun MediaSendDialog(
             ) {
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, stringResource(R.string.chat_cancel), tint = Color.White) }
                 Spacer(Modifier.weight(1f))
+                if (!current.video) {
+                    IconButton(onClick = { editing = current }) {
+                        Icon(Icons.Filled.CropRotate, stringResource(R.string.photo_edit_open), tint = Color.White)
+                    }
+                }
                 if (items.size > 1) {
                     Text(stringResource(R.string.album_counter, page + 1, items.size), color = Color.White, fontSize = 15.sp)
                     IconButton(onClick = {
@@ -383,6 +393,23 @@ fun MediaSendDialog(
                 }
             }
         }
+    }
+    editing?.let { item ->
+        PhotoEditDialog(
+            // Erneut bearbeitet wird vom Original aus, mit der bisherigen Bearbeitung als Start.
+            source = item.original ?: item.uri,
+            initial = item.edit,
+            onDismiss = { editing = null },
+            onDone = { uri, edit ->
+                editing = null
+                val replaced = if (uri == null) {
+                    item.copy(uri = item.original ?: item.uri, original = null, edit = null)
+                } else {
+                    item.copy(uri = uri, original = item.original ?: item.uri, edit = edit)
+                }
+                currentOnItemsChange(currentItems.map { if (it.uri == item.uri) replaced.copy(caption = it.caption) else it })
+            },
+        )
     }
 }
 

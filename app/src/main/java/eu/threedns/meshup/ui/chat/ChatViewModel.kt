@@ -1167,8 +1167,17 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
     }
 }
 
-/** Ein ausgewähltes Foto oder Video vor dem Senden, mit eigener Bildunterschrift. */
-data class PendingMedia(val uri: Uri, val video: Boolean, val caption: String? = null)
+/**
+ * Ein ausgewähltes Foto oder Video vor dem Senden, mit eigener Bildunterschrift. Gedreht bzw. zugeschnitten zeigt [uri]
+ * auf das bearbeitete Foto; [original] und [edit] halten fest, woraus es entstand – erneut bearbeitet wird vom Original aus.
+ */
+data class PendingMedia(
+    val uri: Uri,
+    val video: Boolean,
+    val caption: String? = null,
+    val original: Uri? = null,
+    val edit: eu.threedns.meshup.files.PhotoEdit? = null,
+)
 
 /**
  * „online“ bzw. „zuletzt online …“ für das Gegenüber eines Netz-Einzelchats: der Online-Status laut Bridge, solange er bekannt

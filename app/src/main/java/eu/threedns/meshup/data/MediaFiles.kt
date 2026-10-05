@@ -2,12 +2,15 @@ package eu.threedns.meshup.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.files.MediaQuality
 import eu.threedns.meshup.files.OrientedImages
+import eu.threedns.meshup.files.PhotoEdit
 import eu.threedns.meshup.files.withWhiteBackground
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -182,6 +185,44 @@ class MediaFiles(private val context: Context) {
      */
     fun loadForStory(uri: Uri): Bitmap? = loadForCrop(uri)?.withWhiteBackground()
 
+    /**
+     * Foto aus dem Sendedialog gedreht und zugeschnitten ([edit]) als neue Datei im Cache; liefert ihre Adresse (wie ein
+     * Kamerafoto über den FileProvider). Gerechnet wird mit bis zu [EDIT_MAX_SIDE] px – „Original“ soll nicht an der
+     * Vorschau des Editors hängen. Durchsichtiges bleibt PNG, sonst JPEG mit den unbedenklichen Kameradaten des Originals.
+     * [name] = Name des Originals: Als „Original“ gesendet heißt die Datei wieder so (mit passender Endung).
+     */
+    fun saveEditedPhoto(uri: Uri, edit: PhotoEdit, name: String?): Uri {
+        // Knapp mit Speicher (großes Foto, kleines Gerät): dann eben mit der Größe der Stufe „Hoch“.
+        val edited = try {
+            editedBitmap(uri, edit, EDIT_MAX_SIDE)
+        } catch (e: OutOfMemoryError) {
+            editedBitmap(uri, edit, EDIT_FALLBACK_SIDE)
+        }
+        val png = edited.hasAlpha()
+        val bytes = if (png) {
+            ByteArrayOutputStream().also { edited.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        } else {
+            withSafeExif(edited.toJpeg(EDIT_JPEG_QUALITY), uri)
+        }
+        val root = File(context.cacheDir, EDITED_DIR)
+        // Ältere Bearbeitungen aufräumen: Was nicht gesendet wurde, braucht niemand mehr.
+        val cutoff = System.currentTimeMillis() - EDITED_KEEP_MS
+        root.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
+        // Eigener Ordner je Bearbeitung: So kann die Datei den Namen des Originals tragen.
+        val dir = File(root, Crypto.randomBytes(8).toHex()).apply { mkdirs() }
+        val base = name?.substringBeforeLast('.')?.let(::safeFileName)?.ifBlank { null } ?: "photo_${System.currentTimeMillis()}"
+        val file = File(dir, "$base.${if (png) "png" else "jpg"}")
+        file.writeBytes(bytes)
+        return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    }
+
+    private fun editedBitmap(uri: Uri, edit: PhotoEdit, maxSide: Int): Bitmap {
+        val source = OrientedImages.decode(context, uri, maxSide) ?: error("Bild konnte nicht gelesen werden")
+        val box = edit.sourcePixels(source.width, source.height)
+        val matrix = Matrix().apply { postRotate(edit.rotation.toFloat()) }
+        return Bitmap.createBitmap(source, box.x, box.y, box.width, box.height, matrix, true)
+    }
+
     /** Zugeschnittenes Profilbild (quadratisch) als JPEG. */
     fun encodeAvatar(cropped: Bitmap): ByteArray =
         encodeLimited(Bitmap.createScaledBitmap(cropped, AVATAR_SIZE, AVATAR_SIZE, true), MAX_AVATAR_BYTES)
@@ -219,6 +260,8 @@ class MediaFiles(private val context: Context) {
 
     private fun safe(name: String) = name.filter { it.isLetterOrDigit() || it == '-' }.take(80)
 
+    private fun safeFileName(name: String) = name.filter { it.isLetterOrDigit() || it in "-_ ." }.trim().take(80)
+
     companion object {
         const val MAX_IMAGE_LOW_BYTES = 200 * 1024
         const val MAX_IMAGE_BYTES = 350 * 1024
@@ -248,6 +291,13 @@ class MediaFiles(private val context: Context) {
                 }
             }
         }
+
+        /** Gedrehte und zugeschnittene Fotos aus dem Sendedialog (cacheDir; im FileProvider freigegeben). */
+        const val EDITED_DIR = "edited"
+        const val EDIT_MAX_SIDE = 4096
+        const val EDIT_FALLBACK_SIDE = 2560
+        const val EDIT_JPEG_QUALITY = 95
+        const val EDITED_KEEP_MS = 3 * 24 * 60 * 60 * 1000L
 
         const val MAX_AVATAR_BYTES = 56 * 1024
         const val AVATAR_SIZE = 384

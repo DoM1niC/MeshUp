@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="camera" path="camera/" />
+    <!-- Im Sendedialog gedrehte und zugeschnittene Fotos. -->
+    <cache-path name="edited" path="edited/" />
     <files-path name="media" path="media/" />
     <cache-path name="open" path="open/" />
     <!-- Sprachnachrichten über das Teilen-Menü an andere Apps. -->
