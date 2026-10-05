@@ -105,7 +105,7 @@ class AndroidCallPlatform(
 ) : CallPlatform {
     private val router = AudioRouter(context)
     private val screenLock = ProximityScreenLock(context)
-    private var ringbackTone: ToneGenerator? = null
+    private val ringbackTone = RingbackTone()
     private var beeper: ToneGenerator? = null
 
     override fun text(id: Int, vararg args: Any): String = Strings.get(id, *args)
@@ -132,9 +132,14 @@ class AndroidCallPlatform(
 
     override val route: StateFlow<AudioRoute> get() = router.current
     override val routes: StateFlow<List<RouteOption>> get() = router.available
-    override fun startRouting(preferred: AudioRoute?) = router.start(preferred)
+    override fun startRouting(preferred: AudioRoute?) {
+        router.start(preferred)
+        // Bis der Gesprächston läuft, hält die (stille) Wiedergabe Kommunikationsmodus und Tonweg – siehe RingbackTone.
+        ringbackTone.start()
+    }
 
     override fun stopRouting() {
+        ringbackTone.stop()
         router.stop()
         beeper?.release()
         beeper = null
@@ -148,16 +153,8 @@ class AndroidCallPlatform(
     }
 
     override fun ringback(on: Boolean) {
-        if (on) {
-            if (ringbackTone != null) return
-            ringbackTone = runCatching {
-                ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70).also { it.startTone(ToneGenerator.TONE_SUP_RINGTONE) }
-            }.getOrNull()
-        } else {
-            ringbackTone?.stopTone()
-            ringbackTone?.release()
-            ringbackTone = null
-        }
+        if (on) ringbackTone.start()
+        ringbackTone.ringing = on
     }
 
     override fun reconnectBeep() {
@@ -165,7 +162,11 @@ class AndroidCallPlatform(
         tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 300)
     }
 
-    override fun newAudio(send: (ByteArray) -> Unit) = CallAudio(send)
+    override fun newAudio(send: (ByteArray) -> Unit): CallAudio {
+        // Ab jetzt hält der Gesprächston den Modus; seine Wiedergabe soll den Weg für Sprache bekommen, nicht das Freizeichen.
+        ringbackTone.stop()
+        return CallAudio(send)
+    }
 
     override fun newVideoSender(sendFrame: (List<ByteArray>) -> Boolean, onFailure: () -> Unit, onScreenEnded: () -> Unit) =
         VideoSender(sendFrame = sendFrame, onFailure = onFailure, onScreenEnded = onScreenEnded)
