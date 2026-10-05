@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -312,24 +313,34 @@ private fun CropCanvas(bitmap: Bitmap, edit: PhotoEdit, ratio: Float?, onCrop: (
                 addRect(crop)
             }
             drawPath(mask, Color.Black.copy(alpha = 0.6f))
-            drawRect(Color.White, crop.topLeft, crop.size, style = Stroke(1.dp.toPx()))
+            // Alles Weiße bekommt einen dunklen Saum – sonst verschwinden Rahmen, Linien und Griffe auf hellen Fotos.
+            val shade = Color.Black.copy(alpha = 0.45f)
+            val line = 1.dp.toPx()
+            val seam = 2.dp.toPx()
+            drawRect(shade, crop.topLeft, crop.size, style = Stroke(line + seam))
+            drawRect(Color.White, crop.topLeft, crop.size, style = Stroke(line))
             for (i in 1..2) {
                 val x = crop.left + crop.width * i / 3
                 val y = crop.top + crop.height * i / 3
-                drawLine(Color.White.copy(alpha = 0.35f), Offset(x, crop.top), Offset(x, crop.bottom), 1.dp.toPx())
-                drawLine(Color.White.copy(alpha = 0.35f), Offset(crop.left, y), Offset(crop.right, y), 1.dp.toPx())
+                drawLine(Color.Black.copy(alpha = 0.25f), Offset(x, crop.top), Offset(x, crop.bottom), line + seam)
+                drawLine(Color.Black.copy(alpha = 0.25f), Offset(crop.left, y), Offset(crop.right, y), line + seam)
+                drawLine(Color.White.copy(alpha = 0.5f), Offset(x, crop.top), Offset(x, crop.bottom), line)
+                drawLine(Color.White.copy(alpha = 0.5f), Offset(crop.left, y), Offset(crop.right, y), line)
             }
-            // Griffe: kräftige Winkel an den Ecken.
+            // Griffe: kräftige Winkel an den Ecken (eckige Enden, damit die Ecke geschlossen ist).
             val arm = min(20.dp.toPx(), min(crop.width, crop.height) / 2)
             val stroke = 3.dp.toPx()
-            listOf(
+            val corners = listOf(
                 Triple(crop.topLeft, 1f, 1f),
                 Triple(crop.topRight, -1f, 1f),
                 Triple(crop.bottomRight, -1f, -1f),
                 Triple(crop.bottomLeft, 1f, -1f),
-            ).forEach { (p, sx, sy) ->
-                drawLine(Color.White, p, Offset(p.x + sx * arm, p.y), stroke)
-                drawLine(Color.White, p, Offset(p.x, p.y + sy * arm), stroke)
+            )
+            for ((color, width) in listOf(shade to stroke + seam, Color.White to stroke)) {
+                corners.forEach { (p, sx, sy) ->
+                    drawLine(color, p, Offset(p.x + sx * arm, p.y), width, StrokeCap.Square)
+                    drawLine(color, p, Offset(p.x, p.y + sy * arm), width, StrokeCap.Square)
+                }
             }
         }
     }

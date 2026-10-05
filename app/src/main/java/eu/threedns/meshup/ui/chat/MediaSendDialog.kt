@@ -56,7 +56,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -77,9 +76,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -210,26 +211,35 @@ fun MediaSendDialog(
             HorizontalPager(pager, key = { items.getOrNull(it)?.uri?.toString() ?: it.toString() }, modifier = Modifier.fillMaxSize()) { p ->
                 items.getOrNull(p)?.let { item -> PreviewPage(item, source, video.takeIf { item.video && it.uri == item.uri }) }
             }
+            // Die Leiste liegt auf dem Foto: oben abgedunkelt und die Knöpfe auf dunklen Kreisen, damit sie auch auf
+            // hellen Bildern (Schnee, Papier, Himmel) zu sehen sind.
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .background(TopScrim)
                     .windowInsetsPadding(WindowInsets.safeTop)
-                    .padding(8.dp),
+                    .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, stringResource(R.string.chat_cancel), tint = Color.White) }
+                OverlayIconButton(Icons.Filled.Close, stringResource(R.string.chat_cancel), onClick = onDismiss)
                 Spacer(Modifier.weight(1f))
                 if (!current.video) {
-                    IconButton(onClick = { editing = current }) {
-                        Icon(Icons.Filled.CropRotate, stringResource(R.string.photo_edit_open), tint = Color.White)
-                    }
+                    OverlayIconButton(Icons.Filled.CropRotate, stringResource(R.string.photo_edit_open)) { editing = current }
                 }
                 if (items.size > 1) {
-                    Text(stringResource(R.string.album_counter, page + 1, items.size), color = Color.White, fontSize = 15.sp)
-                    IconButton(onClick = {
+                    Text(
+                        stringResource(R.string.album_counter, page + 1, items.size),
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .background(OverlayBackground, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                    OverlayIconButton(Icons.Filled.Delete, stringResource(R.string.album_remove)) {
                         val rest = items.filterNot { it.uri == current.uri }
                         if (rest.isEmpty()) onDismiss() else onItemsChange(rest)
-                    }) { Icon(Icons.Filled.Delete, stringResource(R.string.album_remove), tint = Color.White) }
+                    }
                 }
             }
 
@@ -248,20 +258,14 @@ fun MediaSendDialog(
                 if (current.video) {
                     VideoPreviewSeekRow(video, Modifier.padding(bottom = 6.dp))
                 }
-                // Verbundene Schaltflächen (M3 Expressive): genau eine Stufe ist gewählt.
-                val levels = MediaQuality.entries
+                // Eine Reihe gleicher Pillen: genau eine Stufe ist gewählt.
                 val qualityButtons: @Composable (Modifier) -> Unit = { rowModifier ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween), modifier = rowModifier) {
-                        levels.forEachIndexed { index, q ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = rowModifier) {
+                        MediaQuality.entries.forEach { q ->
                             QualityButton(
                                 label = stringResource(qualityLabel(q)),
                                 detail = estimate(q, current.video, info, originalSize),
                                 selected = q == quality,
-                                shapes = when (index) {
-                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                    levels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                },
                                 modifier = Modifier.weight(1f),
                                 enabled = !(originalBlocked && q == MediaQuality.ORIGINAL),
                             ) { quality = q }
@@ -410,6 +414,25 @@ fun MediaSendDialog(
                 currentOnItemsChange(currentItems.map { if (it.uri == item.uri) replaced.copy(caption = it.caption) else it })
             },
         )
+    }
+}
+
+/** Dunkler Grund für Knöpfe und Text auf dem Foto. */
+private val OverlayBackground = Color.Black.copy(alpha = 0.4f)
+
+/** Verlauf hinter der oberen Leiste: oben dunkel, zum Foto hin auslaufend. */
+private val TopScrim = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.6f to Color.Black.copy(alpha = 0.3f), 1f to Color.Transparent)
+
+/** Weißes Symbol auf dunklem Kreis – bleibt auf hellen wie dunklen Fotos lesbar. */
+@Composable
+private fun OverlayIconButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .background(OverlayBackground, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, description, tint = Color.White) }
     }
 }
 
@@ -584,13 +607,19 @@ class CompressorPreviews(private val compressor: MediaCompressor) : MediaPreview
     }
 }
 
-/** Eine Stufe in der Qualitätswahl: Name und geschätzte Größe; die gewählte wird zur Pille. */
+/**
+ * Alle Stufen als gleiche Pille, gewählt oder nicht, auch beim Drücken – die verbundene Gruppe (M3 Expressive) ließ
+ * nur die gewählte rund und die anderen innen eckig, das wirkte uneinheitlich.
+ */
+private val QualityPill = RoundedCornerShape(percent = 50)
+private val QualityShapes = ToggleButtonShapes(QualityPill, QualityPill, QualityPill)
+
+/** Eine Stufe in der Qualitätswahl: Name und geschätzte Größe; die gewählte ist in der Akzentfarbe. */
 @Composable
 private fun QualityButton(
     label: String,
     detail: String,
     selected: Boolean,
-    shapes: ToggleButtonShapes,
     modifier: Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit,
@@ -599,7 +628,7 @@ private fun QualityButton(
         checked = selected,
         onCheckedChange = { onClick() },
         enabled = enabled,
-        shapes = shapes,
+        shapes = QualityShapes,
         colors = ToggleButtonDefaults.colors(
             containerColor = Color(0xFF1F2629),
             contentColor = Color.White,
