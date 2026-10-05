@@ -31,8 +31,14 @@ object UpdateRules {
     /** Automatisch höchstens alle 6 Stunden nachsehen. */
     const val CHECK_INTERVAL_MS = 6 * 3600_000L
 
+    /** Beim Öffnen der App höchstens so oft nachsehen – der Hinweis soll eine neue Nightly bald zeigen. */
+    const val OPEN_CHECK_INTERVAL_MS = 15 * 60_000L
+
     /** Nach einem Fehlschlag (offline, Server weg) frühestens nach 30 Minuten wieder. */
     const val RETRY_INTERVAL_MS = 30 * 60_000L
+
+    /** „Später“ setzt den Update-Hinweis so lange aus. */
+    const val SNOOZE_MS = 6 * 3600_000L
 
     /** Obergrenzen gegen kaputte oder böswillige Metadaten. */
     const val MAX_INFO_BYTES = 64 * 1024
@@ -96,6 +102,12 @@ object UpdateRules {
         val base = infoUrl.substringBefore('#').substringBefore('?')
         return base.substring(0, base.lastIndexOf('/') + 1) + apk
     }
+
+    /**
+     * Ist der Update-Hinweis gerade ausgesetzt („Später“ bis [snoozedUntil])? Liegt das Ende weiter als [SNOOZE_MS] in der
+     * Zukunft, wurde die Uhr zurückgestellt – dann nicht mehr.
+     */
+    fun isSnoozed(now: Long, snoozedUntil: Long): Boolean = snoozedUntil > now && snoozedUntil - now <= SNOOZE_MS
 
     /** Automatische Prüfung fällig? Eine zurückgestellte Uhr zählt als fällig. */
     fun isCheckDue(now: Long, lastCheck: Long, interval: Long = CHECK_INTERVAL_MS): Boolean =

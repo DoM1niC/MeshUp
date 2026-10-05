@@ -119,6 +119,7 @@ import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.CloudUpload
 import eu.threedns.meshup.ui.nav.LinkedDevices
 import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.InstallMobile
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Widgets
 import eu.threedns.meshup.ui.update.UpdateCard
@@ -839,6 +840,12 @@ private fun UpdateSection() {
             stringResource(R.string.update_auto_summary, UpdateRules.hostOf(updater.updateUrl)),
             prefs.autoCheck,
         ) { scope.launch { updater.setAutoCheck(it) } }
+        SwitchRow(
+            Icons.Outlined.InstallMobile,
+            stringResource(R.string.update_auto_install),
+            stringResource(R.string.update_auto_install_summary),
+            prefs.autoInstall,
+        ) { scope.launch { updater.setAutoInstall(it) } }
     } else {
         Text(
             stringResource(R.string.update_debug_build),

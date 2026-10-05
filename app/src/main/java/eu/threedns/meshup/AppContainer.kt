@@ -317,7 +317,10 @@ class AppContainer(val app: Application) {
         ),
         eu.threedns.meshup.call.RepoCallDirectory(repository, settings, outbox),
         eu.threedns.meshup.call.AndroidCallPlatform(app, notifier, voicePlayer),
-    )
+    ).also { calls ->
+        // Ein automatisches Update beendet den Prozess: nie mitten in einem Anruf.
+        updater.installBlocked = { calls.state.value != null }
+    }
 
     /** Geplante Nachrichten (Senden zum Zeitpunkt per AlarmManager). */
     val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository)

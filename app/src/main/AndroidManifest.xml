@@ -73,6 +73,8 @@
 
     <!-- Update in der App: neue Nightly per PackageInstaller installieren (Android fragt nach). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Automatisches Update ohne Rückfrage (ab Android 12, nur wenn MeshUp selbst Installationsquelle ist). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Kontakte finden (freiwillig): eigene Nummer von der SIM vorschlagen, Adressbuch abgleichen.
          Beides fragt die App erst, wenn der Nutzer es möchte. -->

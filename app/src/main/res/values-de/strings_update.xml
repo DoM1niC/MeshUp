@@ -11,7 +11,9 @@
     <string name="update_just_now">gerade eben</string>
     <string name="update_version_available">Version %1$s ist verfügbar</string>
     <string name="update_auto">Automatisch nach Updates suchen</string>
-    <string name="update_auto_summary">Beim Start von MeshUp, höchstens alle 6 Stunden. Fragt nur %1$s – ohne Kennungen.</string>
+    <string name="update_auto_summary">Beim Öffnen von MeshUp höchstens alle 15 Minuten, im Hintergrund höchstens alle 6 Stunden. Fragt nur %1$s – ohne Kennungen.</string>
+    <string name="update_auto_install">Updates automatisch installieren</string>
+    <string name="update_auto_install_summary">Lädt neue Versionen im WLAN und installiert sie, sobald MeshUp im Hintergrund ist und kein Anruf läuft. Android fragt beim ersten Mal noch nach.</string>
     <string name="update_debug_build">Updates in der App gibt es nur für Nightly-Builds – dieser Build ist anders signiert.</string>
 
     <!-- Karte (Chatliste und Hilfe) -->
@@ -31,6 +33,7 @@
     <!-- Knöpfe -->
     <string name="update_action_update">Aktualisieren</string>
     <string name="update_action_later">Später</string>
+    <string name="update_action_later_hours">In 6 Std. erinnern</string>
     <string name="update_action_install">Installieren</string>
     <string name="update_action_retry">Erneut versuchen</string>
     <string name="update_action_cancel">Abbrechen</string>

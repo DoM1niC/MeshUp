@@ -157,6 +157,30 @@ class UpdateRulesTest {
     }
 
     @Test
+    fun openingChecksMoreOftenThanTheBackground() {
+        val now = 1_800_000_000_000L
+        val minute = 60_000L
+        assertFalse(UpdateRules.isCheckDue(now, now - 14 * minute, UpdateRules.OPEN_CHECK_INTERVAL_MS))
+        assertTrue(UpdateRules.isCheckDue(now, now - 15 * minute, UpdateRules.OPEN_CHECK_INTERVAL_MS))
+        assertFalse(UpdateRules.isCheckDue(now, now - 15 * minute))
+    }
+
+    @Test
+    fun laterSnoozesForSixHours() {
+        val now = 1_800_000_000_000L
+        val hour = 3600_000L
+        assertFalse(UpdateRules.isSnoozed(now, 0))
+        val until = now + UpdateRules.SNOOZE_MS
+        assertEquals(6 * hour, UpdateRules.SNOOZE_MS)
+        assertTrue(UpdateRules.isSnoozed(now, until))
+        assertTrue(UpdateRules.isSnoozed(now + 5 * hour, until))
+        assertFalse(UpdateRules.isSnoozed(until, until))
+        assertFalse(UpdateRules.isSnoozed(until + 1, until))
+        // Uhr zurückgestellt (Ende liegt weiter als 6 Stunden voraus): nicht ewig ausgesetzt.
+        assertFalse(UpdateRules.isSnoozed(now - 24 * hour, until))
+    }
+
+    @Test
     fun progressIsClamped() {
         assertEquals(0f, UpdateRules.progress(0, 100), 0f)
         assertEquals(0.5f, UpdateRules.progress(50, 100), 0f)

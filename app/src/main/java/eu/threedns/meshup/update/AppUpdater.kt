@@ -84,17 +84,24 @@ data class UpdatePrefs(
     val autoCheck: Boolean = true,
     /** Letzte erfolgreiche Prüfung (ms). */
     val lastCheck: Long = 0,
-    /** Mit „Später“ ausgeblendete Version (versionCode). */
-    val dismissed: Long = 0,
+    /** Mit „Später“ ausgesetzt bis (ms, [UpdateRules.SNOOZE_MS]); 0 = nicht. */
+    val snoozedUntil: Long = 0,
+    /** „Updates automatisch installieren“ – Standard aus. */
+    val autoInstall: Boolean = false,
 )
 
 private class UpdateException(val error: UpdateError, message: String? = null) : IOException(message ?: error.name)
 
 /**
- * Update in der App aus dem Nightly-Release: fragt meshup-nightly.json ab (beim Start und beim
- * Öffnen, höchstens alle 6 Stunden, abschaltbar), lädt die APK mit Fortschritt in den Cache, prüft
- * Größe, SHA-256, Paketname, Version und Signatur und übergibt sie per PackageInstaller-Session.
- * Android fragt vor dem Installieren immer nach.
+ * Update in der App aus dem Nightly-Release: fragt meshup-nightly.json ab (beim Öffnen höchstens alle
+ * 15 Minuten, beim Start im Hintergrund höchstens alle 6 Stunden, abschaltbar), lädt die APK mit
+ * Fortschritt in den Cache, prüft Größe, SHA-256, Paketname, Version und Signatur und übergibt sie per
+ * PackageInstaller-Session. Android fragt vor dem Installieren nach – außer bei „Updates automatisch
+ * installieren“ (ab Android 12, sobald MeshUp selbst Installationsquelle ist): Dann lädt MeshUp neue
+ * Versionen im WLAN selbst und installiert sie, wenn die App im Hintergrund ist und kein Anruf läuft.
+ *
+ * Steht ein Update an, erscheint bei jedem Öffnen ein Hinweis ([promptOnOpen]); „Später“ setzt ihn
+ * und die Karte in der Chatliste für [UpdateRules.SNOOZE_MS] aus.
  *
  * Datenschutz: Abgerufen werden nur [BuildConfig.UPDATE_URL] und die APK daneben, ohne Cookies und
  * ohne Gerätedaten (eigener User-Agent statt „Dalvik/… (Linux; Android …; Modell)“).
@@ -111,8 +118,22 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     val prefs: StateFlow<UpdatePrefs> = store.data
-        .map { UpdatePrefs(it[Keys.autoCheck] ?: true, it[Keys.lastCheck] ?: 0, it[Keys.dismissed] ?: 0) }
+        .map { UpdatePrefs(it[Keys.autoCheck] ?: true, it[Keys.lastCheck] ?: 0, it[Keys.snoozedUntil] ?: 0, it[Keys.autoInstall] ?: false) }
         .stateIn(scope, SharingStarted.Eagerly, UpdatePrefs())
+
+    /** Seit dem letzten Öffnen noch nicht nach dem Update gefragt (der Hinweis beim Öffnen, [promptHandled]). */
+    private val _promptOnOpen = MutableStateFlow(false)
+    val promptOnOpen: StateFlow<Boolean> = _promptOnOpen.asStateFlow()
+
+    /** Darf gerade nicht installiert werden (laufender Anruf)? Setzt der AppContainer, sobald es Anrufe gibt. */
+    @Volatile
+    var installBlocked: () -> Boolean = { false }
+
+    /** Wartet auf eine ruhige Gelegenheit für die automatische Installation. */
+    private var autoInstallJob: Job? = null
+
+    /** Laufendes Update von Hand ([startUpdate]) – dann kein automatisches daneben. */
+    private var manualJob: Job? = null
 
     /** Die Android-Erlaubnis „Apps aus dieser Quelle installieren“ fehlt: die Oberfläche erklärt sie. */
     private val _needsPermission = MutableStateFlow(false)
@@ -131,7 +152,8 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
     private object Keys {
         val autoCheck = booleanPreferencesKey("auto_check")
         val lastCheck = longPreferencesKey("last_check")
-        val dismissed = longPreferencesKey("dismissed")
+        val snoozedUntil = longPreferencesKey("snoozed_until")
+        val autoInstall = booleanPreferencesKey("auto_install")
         val notified = longPreferencesKey("notified")
         val lastInfo = stringPreferencesKey("last_info")
         val installing = longPreferencesKey("installing")
@@ -157,8 +179,9 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
             lifecycle.addObserver(object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
                     foreground = true
+                    _promptOnOpen.value = true
                     notifications.onAppOpened()
-                    scope.launch(Dispatchers.IO) { autoCheck() }
+                    scope.launch(Dispatchers.IO) { autoCheck(opened = true) }
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
@@ -184,13 +207,32 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
         if (on) autoCheck()
     }
 
-    /** Beim Start und beim Öffnen: nur wenn eingerichtet, eingeschaltet und fällig. */
-    private suspend fun autoCheck() {
+    /** „Updates automatisch installieren“ ein bzw. aus; eingeschaltet geht es mit einem schon bekannten Update gleich los. */
+    suspend fun setAutoInstall(on: Boolean) {
+        store.edit { it[Keys.autoInstall] = on }
+        if (!on) {
+            autoInstallJob?.cancel()
+            return
+        }
+        _state.value.info?.takeIf { _state.value is UpdateState.Available || _state.value is UpdateState.Ready }?.let { autoUpdate(it) }
+    }
+
+    /** Der Hinweis beim Öffnen ist beantwortet (oder weggetippt) – bis zum nächsten Öffnen. */
+    fun promptHandled() {
+        _promptOnOpen.value = false
+    }
+
+    /**
+     * Beim Start und beim Öffnen: nur wenn eingerichtet, eingeschaltet und fällig – beim Öffnen ([opened]) nach
+     * [UpdateRules.OPEN_CHECK_INTERVAL_MS], sonst nach [UpdateRules.CHECK_INTERVAL_MS].
+     */
+    private suspend fun autoCheck(opened: Boolean = false) {
         if (!enabled || !settings.settings.value.onboarded) return
         val p = store.data.first()
         if (p[Keys.autoCheck] == false) return
         val now = System.currentTimeMillis()
-        if (!UpdateRules.isCheckDue(now, p[Keys.lastCheck] ?: 0)) return
+        val interval = if (opened) UpdateRules.OPEN_CHECK_INTERVAL_MS else UpdateRules.CHECK_INTERVAL_MS
+        if (!UpdateRules.isCheckDue(now, p[Keys.lastCheck] ?: 0, interval)) return
         if (lastFailure > 0 && now - lastFailure in 0 until UpdateRules.RETRY_INTERVAL_MS) return
         launchCheck(manual = false)
     }
@@ -227,10 +269,15 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
                     return@launch
                 }
                 _state.value = if (cachedApk(info) != null) UpdateState.Ready(info) else UpdateState.Available(info)
-                // Im Vordergrund genügt die Karte in der Chatliste; im Hintergrund (Start durch Push,
-                // Neustart des Geräts) gibt es einmal je Version eine Benachrichtigung mit „Aktualisieren“.
                 val p = store.data.first()
-                if (!manual && !foreground && info.versionCode != p[Keys.dismissed] && info.versionCode != p[Keys.notified]) {
+                if (p[Keys.autoInstall] == true) {
+                    // Lädt und installiert selbst (im WLAN, im Hintergrund); sonst bleibt es beim Hinweis.
+                    autoUpdate(info)
+                } else if (!manual && !foreground && !UpdateRules.isSnoozed(System.currentTimeMillis(), p[Keys.snoozedUntil] ?: 0) &&
+                    info.versionCode != p[Keys.notified]
+                ) {
+                    // Im Vordergrund genügen Hinweis und Karte; im Hintergrund (Start durch Push, Neustart des
+                    // Geräts) gibt es einmal je Version eine Benachrichtigung mit „Aktualisieren“.
                     notifications.available(info)
                     store.edit { it[Keys.notified] = info.versionCode }
                 }
@@ -256,6 +303,8 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
         }
         val restored = if (cachedApk(info) != null) UpdateState.Ready(info) else UpdateState.Available(info)
         _state.compareAndSet(UpdateState.Idle, restored)
+        // Wurde der Prozess beendet, während ein automatisches Update wartete: weiter warten.
+        if (store.data.first()[Keys.autoInstall] == true) autoUpdate(info)
     }
 
     private fun fetchInfo(): Pair<UpdateInfo, String> {
@@ -280,6 +329,8 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
     @Synchronized
     fun startUpdate() {
         if (!enabled || job?.isActive == true) return
+        // Von Hand geht vor: eine wartende automatische Installation fällt weg (die geladene APK bleibt im Cache).
+        autoInstallJob?.cancel()
         val known = _state.value.info
         // Ohne die Erlaubnis gar nicht erst laden: erst erklären, dann geht es nach der Rückkehr weiter.
         if (known != null && !canInstallPackages()) {
@@ -331,18 +382,21 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
                 fail(info, error, e.message)
             }
         }
+        manualJob = job
     }
 
     fun cancelDownload() {
-        job?.takeIf { _state.value is UpdateState.Downloading }?.cancel()
+        if (_state.value !is UpdateState.Downloading) return
+        job?.cancel()
+        autoInstallJob?.cancel()
     }
 
-    /** „Später“: die Karte für diese Version ausblenden (unter Hilfe bleibt sie). */
-    fun dismiss() {
-        val info = _state.value.info ?: return
+    /** „Später“: Hinweis beim Öffnen und Karte in der Chatliste für [UpdateRules.SNOOZE_MS] aussetzen (unter Hilfe bleibt sie). */
+    fun snooze() {
         _needsPermission.value = false
+        _promptOnOpen.value = false
         notifications.cancel()
-        scope.launch { store.edit { it[Keys.dismissed] = info.versionCode } }
+        scope.launch { store.edit { it[Keys.snoozedUntil] = System.currentTimeMillis() + UpdateRules.SNOOZE_MS } }
     }
 
     fun canInstallPackages(): Boolean = context.packageManager.canRequestPackageInstalls()
@@ -449,8 +503,49 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
         }
     }.getOrNull()
 
-    /** Übergibt die APK per Session; das Ergebnis kommt an [UpdateReceiver] und landet in [onInstallStatus]. */
-    private suspend fun install(file: File, info: UpdateInfo) {
+    /**
+     * „Updates automatisch installieren“: im WLAN laden und prüfen, dann installieren, sobald MeshUp im Hintergrund ist und
+     * kein Anruf läuft – der Prozess endet mit dem Update. Ohne Rückfrage, soweit Android es erlaubt (ab Android 12, wenn
+     * MeshUp selbst Installationsquelle ist); sonst bittet eine Benachrichtigung um die Bestätigung. Im Mobilnetz oder ohne
+     * Erlaubnis „Apps aus dieser Quelle installieren“ bleibt es beim Hinweis.
+     */
+    private fun autoUpdate(info: UpdateInfo) {
+        if (!enabled || !canInstallPackages() || isMetered()) return
+        synchronized(this) {
+            if (manualJob?.isActive == true || autoInstallJob?.isActive == true) return
+            autoInstallJob = scope.launch(Dispatchers.IO) {
+                try {
+                    val file = cachedApk(info) ?: download(info)
+                    verifyPackage(file, info)
+                    _state.value = UpdateState.Ready(info)
+                    val deadline = System.currentTimeMillis() + AUTO_INSTALL_WAIT_MS
+                    while (foreground || installBlocked()) {
+                        if (System.currentTimeMillis() > deadline) return@launch
+                        delay(AUTO_INSTALL_POLL_MS)
+                    }
+                    if (store.data.first()[Keys.autoInstall] != true) return@launch
+                    Log.i(TAG, "Automatisches Update auf ${info.versionName} (${info.versionCode})")
+                    install(cachedApk(info) ?: return@launch, info, silent = true)
+                } catch (e: CancellationException) {
+                    if (_state.value is UpdateState.Downloading) _state.value = UpdateState.Available(info)
+                    throw e
+                } catch (e: Exception) {
+                    Log.i(TAG, "Automatisches Update ${info.versionName} nicht möglich: ${e.message}")
+                    _state.value = if (cachedApk(info) != null) UpdateState.Ready(info) else UpdateState.Available(info)
+                }
+            }
+        }
+    }
+
+    /** Mobilnetz bzw. sonst nach Volumen abgerechnet – dort lädt das automatische Update nicht. */
+    private fun isMetered(): Boolean =
+        context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
+
+    /**
+     * Übergibt die APK per Session; das Ergebnis kommt an [UpdateReceiver] und landet in [onInstallStatus]. [silent]: ohne
+     * Rückfrage, soweit Android es zulässt (automatisches Update).
+     */
+    private suspend fun install(file: File, info: UpdateInfo, silent: Boolean = false) {
         val installer = context.packageManager.packageInstaller
         // Reste früherer Versuche (abgebrochen, Prozess beendet) verwerfen.
         installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
@@ -458,8 +553,13 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
             setAppPackageName(context.packageName)
             setSize(file.length())
             setInstallReason(PackageManager.INSTALL_REASON_USER)
-            // Immer mit Bestätigung durch den Nutzer, auch wenn MeshUp selbst schon Installationsquelle ist.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            // Von Hand immer mit Bestätigung, auch wenn MeshUp selbst schon Installationsquelle ist; automatisch ohne, soweit
+            // Android es erlaubt (sonst kommt STATUS_PENDING_USER_ACTION und die Benachrichtigung bittet darum).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRequireUserAction(
+                    if (silent) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_REQUIRED,
+                )
+            }
         }
         val sessionId = installer.createSession(params)
         try {
@@ -610,6 +710,10 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
         private const val STARTUP_DELAY_MS = 5_000L
+
+        /** So lange wartet ein geladenes automatisches Update höchstens darauf, dass MeshUp im Hintergrund ist. */
+        private const val AUTO_INSTALL_WAIT_MS = 12 * 3600_000L
+        private const val AUTO_INSTALL_POLL_MS = 30_000L
         private const val INSTALLED_HINT_DELAY_MS = 3_000L
     }
 }

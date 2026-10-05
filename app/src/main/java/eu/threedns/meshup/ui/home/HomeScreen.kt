@@ -342,6 +342,8 @@ fun HomeScreen() {
     val storyPicker = rememberStoryPicker(onError = { scope.launch { snackbar.showSnackbar(it) } })
     if (storySheet) StoryAddSheet(storyPicker, onDismiss = { storySheet = false })
     if (relaySheet) eu.threedns.meshup.ui.delivery.RelayInfoSheet(onDismiss = { relaySheet = false })
+    // Bei jedem Öffnen: Update verfügbar? (bis „Später“ für 6 Stunden)
+    eu.threedns.meshup.ui.update.UpdatePrompt()
 
     if (confirmDelete) {
         AlertDialog(

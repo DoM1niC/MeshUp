@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -71,8 +72,9 @@ import eu.threedns.meshup.update.UpdateState
 import eu.threedns.meshup.update.text
 
 /**
- * Hinweis oben in der Chatliste, solange ein Update ansteht – bis „Später“. Anders signierte
- * Versionen (eigener Build) erscheinen hier nicht, nur unter Einstellungen > Hilfe.
+ * Hinweis oben in der Chatliste, solange ein Update ansteht – „Später“ setzt ihn für 6 Stunden aus
+ * ([UpdateRules.SNOOZE_MS]). Anders signierte Versionen (eigener Build) erscheinen hier nicht, nur unter
+ * Einstellungen > Hilfe.
  */
 @Composable
 fun UpdateBanner(modifier: Modifier = Modifier) {
@@ -84,7 +86,7 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
     val info = state.info
     val busy = state is UpdateState.Downloading || state is UpdateState.Installing
     val foreign = (state as? UpdateState.Failed)?.error == UpdateError.SIGNATURE
-    val show = info != null && !foreign && (busy || info.versionCode != prefs.dismissed)
+    val show = info != null && !foreign && (busy || !UpdateRules.isSnoozed(System.currentTimeMillis(), prefs.snoozedUntil))
     // Beim Ausblenden den letzten Inhalt stehen lassen, sonst schrumpft eine leere Fläche.
     var shown by remember { mutableStateOf(state) }
     if (show) shown = state
@@ -93,9 +95,39 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
             shown,
             needsPermission,
             Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
-            onLater = updater::dismiss,
+            onLater = updater::snooze,
         )
     }
+}
+
+/**
+ * Hinweis bei jedem Öffnen, solange ein Update ansteht und es nicht mit „Später“ ausgesetzt ist: „Aktualisieren“ startet
+ * es gleich (den Fortschritt zeigt dann die Karte in der Chatliste), „Später“ setzt Hinweis und Karte für 6 Stunden aus,
+ * Wegtippen nur bis zum nächsten Öffnen.
+ */
+@Composable
+fun UpdatePrompt() {
+    val updater = LocalContainer.current.updater
+    if (!updater.enabled) return
+    val state by updater.state.collectAsStateWithLifecycle()
+    val prefs by updater.prefs.collectAsStateWithLifecycle()
+    val prompt by updater.promptOnOpen.collectAsStateWithLifecycle()
+    val info = state.info ?: return
+    val ready = state is UpdateState.Ready
+    if (!prompt || !(ready || state is UpdateState.Available) || UpdateRules.isSnoozed(System.currentTimeMillis(), prefs.snoozedUntil)) return
+    AlertDialog(
+        onDismissRequest = updater::promptHandled,
+        icon = { Icon(Icons.Filled.SystemUpdate, null) },
+        title = { Text(stringResource(R.string.update_available_title, info.versionName)) },
+        text = { Text(if (ready) stringResource(R.string.update_ready_text) else details(info)) },
+        confirmButton = {
+            TextButton(onClick = {
+                updater.promptHandled()
+                updater.startUpdate()
+            }) { Text(stringResource(if (ready) R.string.update_action_install else R.string.update_action_update)) }
+        },
+        dismissButton = { TextButton(onClick = updater::snooze) { Text(stringResource(R.string.update_action_later_hours)) } },
+    )
 }
 
 /**
