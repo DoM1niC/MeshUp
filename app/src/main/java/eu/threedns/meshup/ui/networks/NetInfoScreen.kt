@@ -31,11 +31,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.LayoutBoundsHolder
+import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -46,13 +50,17 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.networks.NetAvatars
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -102,6 +110,24 @@ fun NetInfoScreen(id: String) {
             container.networks.refreshGhostInfo(it)
         }
     }
+    // Teilnehmer einer Netz-Gruppe: Bild (und Name) der Kontakte im Netz aus ext_contacts. Geholt wird ein fehlendes Bild
+    // erst, wenn seine Zeile zu sehen ist – große Gruppen hätten sonst Hunderte Abrufe auf einmal.
+    val memberIds = remember(members, group) { if (group) NetAvatars.netIds(members.map { it.memberKey }) else emptyList() }
+    val peopleFlow = remember(memberIds) { NetAvatars.observe(memberIds, net::observeExtContactsIn) }
+    val people by peopleFlow.collectAsStateWithLifecycle(emptyList())
+    val personByKey = remember(people) { people.associateBy { it.id } }
+    val profile by container.settings.profile.collectAsStateWithLifecycle()
+    // Teilnehmerzeilen, die gerade zu sehen sind (im sichtbaren Teil der Seite, [viewport]) – nur für sie wird geholt.
+    val viewport = remember { LayoutBoundsHolder() }
+    val shownMembers = remember { MutableStateFlow<Set<String>>(emptySet()) }
+    LaunchedEffect(peopleFlow) {
+        val asked = HashSet<String>()
+        combine(shownMembers, peopleFlow) { shown, list -> list.filter { it.id in shown } }.collect { list ->
+            for (x in list) {
+                if (asked.add("${x.id}|${x.avatar}") && NetAvatars.missing(x) { java.io.File(it).exists() }) container.networks.ensureAvatar(x)
+            }
+        }
+    }
     // Favorit ist eine MeshUp-Einstellung des Chats (der Einzelchat mit dem Kontakt bzw. dieser Chat).
     val chatForFavorite = conv ?: dm
     val phones = remember(identifiers) { identifiers.filter { it.startsWith("tel:") }.map { formatPhone(it.removePrefix("tel:")) } }
@@ -118,6 +144,8 @@ fun NetInfoScreen(id: String) {
             Modifier
                 .padding(padding)
                 .fillMaxSize()
+                // Sichtbarer Teil der Seite: Darin gelten Teilnehmerzeilen als gezeigt (onVisibilityChanged).
+                .layoutBounds(viewport)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -252,19 +280,31 @@ fun NetInfoScreen(id: String) {
                 )
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     for (m in members.sortedWith(compareByDescending<eu.threedns.meshup.data.db.GroupMemberEntity> { it.admin }.thenBy { it.name.lowercase() })) {
-                        val mine = container.identities.isMine(m.memberKey)
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !mine) { nav.open(eu.threedns.meshup.ui.nav.NetInfo(m.memberKey)) }
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val name = if (mine) stringResource(R.string.chat_you) else m.name.ifBlank { stringResource(R.string.net_unknown_contact) }
-                            Avatar(null, 40.dp, name = name, colorKey = m.memberKey)
-                            Spacer(Modifier.width(14.dp))
-                            Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            if (m.admin) Text(stringResource(R.string.net_info_admin), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        key(m.memberKey) {
+                            val mine = container.identities.isMine(m.memberKey)
+                            val person = personByKey[m.memberKey]
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    // Erst nach kurzem Hinsehen: Wer schnell durch eine große Gruppe wischt, holt nicht alle Bilder.
+                                    .onVisibilityChanged(minDurationMs = MEMBER_SEEN_MS, viewportBounds = viewport) { visible ->
+                                        shownMembers.update { if (visible) it + m.memberKey else it - m.memberKey }
+                                    }
+                                    .clickable(enabled = !mine) { nav.open(eu.threedns.meshup.ui.nav.NetInfo(m.memberKey)) }
+                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val name = if (mine) {
+                                    stringResource(R.string.chat_you)
+                                } else {
+                                    m.name.ifBlank { person?.name?.takeIf { it.isNotBlank() } ?: stringResource(R.string.net_unknown_contact) }
+                                }
+                                // Bild des Kontakts im Netz (bzw. das eigene) – bisher standen hier immer nur Initialen.
+                                Avatar(if (mine) profile.avatarPath else person?.avatarPath, 40.dp, name = name, colorKey = m.memberKey)
+                                Spacer(Modifier.width(14.dp))
+                                Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                if (m.admin) Text(stringResource(R.string.net_info_admin), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -272,6 +312,9 @@ fun NetInfoScreen(id: String) {
         }
     }
 }
+
+/** So lange muss eine Teilnehmerzeile zu sehen sein, bevor ihr fehlendes Profilbild geholt wird (ms). */
+private const val MEMBER_SEEN_MS = 250L
 
 /** Telefonnummer lesbar („+49 170 1234567“) – nach den Regeln des Landes des Geräts. */
 private fun formatPhone(number: String): String =
