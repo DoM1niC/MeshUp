@@ -10,6 +10,8 @@
  *  - Ein Gerät, das einen schon beobachteten Chat öffnet, bekommt den bekannten Stand sofort.
  *  - Ältere Bridge ohne presence.v1: kein presence.
  *  - Profilbilder: neue URI nach einer Änderung (net.ghost) – das Gateway liefert je URI das richtige Bild, nie ein altes.
+ *  - Profilbilder von Mitgliedern einer WhatsApp-Gruppe ohne Einzelchat: net-ghost samt Bild live und im Schnappschuss,
+ *    „avatar“ liefert die Bytes (die App holt sie erst, wenn sie die Teilnehmer bzw. Absender zeigt).
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -228,4 +230,48 @@ test('Profilbild geändert: neue URI im net.ghost, das Gateway liefert je URI da
   assert.ok((await fetchAvatar(uri1)).equals(jpeg('alt')));
   assert.equal(bridge.mediaGets.filter((g) => g.uri === uri1).length, 1);
   assert.equal(bridge.mediaGets.filter((g) => g.uri === uri2).length, 1);
+});
+
+test('WhatsApp-Gruppe: Ghosts reiner Gruppenmitglieder (ohne Einzelchat) kommen mit Bild an – live und im Schnappschuss', async (t) => {
+  const ctx = await setup(t);
+  const { a, d1, B, bridge } = ctx;
+  const jpeg = (tag) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(tag), Buffer.from([0xff, 0xd9])]);
+  const server = 'bridge.meshup.invalid';
+  // Wie im Fehlerbericht „Schweden 2026“: Tom, Max und Steven haben keinen Einzelchat mit dem Besitzer.
+  const members = [
+    { id: `@whatsapp_lid-152321115852933:${server}`, name: 'Tom Kälkert' },
+    { id: `@whatsapp_lid-125744059527177:${server}`, name: 'Max' },
+    { id: `@whatsapp_lid-26963838279911:${server}`, name: 'Steven Burghardt' },
+  ].map((m) => ({ ...m, bytes: jpeg(m.name), uri: bridge.addMedia(jpeg(m.name), 'image/jpeg') }));
+  const chatId = `!9Z1NKuJnz9Lo-LONzCwZhw:${server}`;
+  bridge.emitDurable('net.chat', {
+    chatId,
+    network: 'whatsapp',
+    kind: 'group',
+    login: '4935017672414',
+    name: 'Schweden 2026',
+    members: [{ id: bridge.owner, membership: 'join' }, ...members.map((m) => ({ id: m.id, membership: 'join', name: m.name }))],
+  });
+  for (const m of members) bridge.emitDurable('net.ghost', { ghostId: m.id, network: 'whatsapp', name: m.name, avatar: m.uri });
+  // Live an beide eigenen Geräte – wie bei Kontakten mit Einzelchat.
+  for (const d of [a, d1]) {
+    for (const m of members) await d.waitFor((p) => p.$type === 'net-ghost' && p.ghostId === m.id && p.avatar === m.uri, 4000, `net-ghost ${m.name}`);
+  }
+  // Das Bild liefert „avatar“ zu jeder URI, ohne Einzelchat.
+  let n = 0;
+  for (const m of members) {
+    const id = `grp${n++}`;
+    a.send(B, { $type: 'net-cmd', id, cmd: 'avatar', args: JSON.stringify({ uri: m.uri }) });
+    const res = await a.waitFor((p) => p.$type === 'net-result' && p.id === id, 4000, `Bild ${m.name}`);
+    assert.ok(res.payload.ok);
+    assert.ok(Buffer.from(JSON.parse(res.payload.data).image, 'base64').equals(m.bytes));
+  }
+  // Schnappschuss (erneutes net-pair eines gekoppelten Geräts): alle Mitglieder wieder samt Bild.
+  const mark = d1.inbox.length;
+  d1.send(B, { $type: 'net-pair', secret: Buffer.alloc(16), name: 'D1' });
+  const fresh = () => d1.inbox.slice(mark).map((i) => i.payload);
+  await until(() => members.every((m) => fresh().some((p) => p.$type === 'net-ghost' && p.ghostId === m.id && p.avatar === m.uri)), 4000, 'Ghosts im Schnappschuss');
+  const chat = fresh().find((p) => p.$type === 'net-chat' && p.chatId === chatId);
+  assert.ok(chat, 'Gruppe im Schnappschuss');
+  assert.deepEqual(chat.members.filter((m) => m.id !== bridge.owner).map((m) => m.id), members.map((m) => m.id));
 });
