@@ -282,6 +282,14 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   unten, laufen nicht automatisch nach den anderen und zählen nicht zum Punkt am Tab; in der
   Chatliste und im Widget bekommen sie wie bei WhatsApp keinen Ring ums Profilbild. Ansehen,
   Aufrufe und Likes gehen weiter; rein lokal, der Kontakt erfährt nichts
+- **Links im Status:** Links im Text-Status und in Bildunterschriften sind anklickbar wie im Chat
+  (öffnen im Browser statt zu blättern; solange der Browser vorn ist, hält der Status an). Mit
+  eingeschalteten Linkvorschauen lädt der Editor wie das Eingabefeld des Chats die Vorschau zum
+  ersten Link und zeigt sie als Entwurf (× verwirft sie); sie geht mit dem Status mit – lädt sie
+  noch bzw. kommt der Status vom Computer, holt das Handy sie vor dem Verteilen (höchstens 8 s),
+  denn ein Status lässt sich danach nicht mehr ändern. Im Betrachter steht sie als Karte (Bild,
+  Titel, Beschreibung, Domain) unter dem Text bzw. über der Bildunterschrift, auf jedem
+  Hintergrund lesbar – in App, am Computer und im Browser; ältere Versionen zeigen nur den Text
 - Wer den Status sieht: Meine Kontakte, außer …, nur teilen mit …; Videos kommen P2P in Blöcken
 - Neue Kontakte sehen auch laufende Status von vor dem Hinzufügen (mit ihrer Restlaufzeit);
   gelöschte oder blockierte Kontakte verschwinden aus „Aktuelles"

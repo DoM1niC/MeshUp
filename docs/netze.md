@@ -263,6 +263,12 @@ Die Status der Kontakte im Netz (bei WhatsApp das Sammel-Portal „WhatsApp Stat
   Status-Chats) mit Namen, Profilbild und Plakette zwischen den MeshUp-Betrachtern – die eigenen weiteren Nummern nicht.
   Eine ältere Bridge kennt `login` nicht und nennt nur den Status-Chat ihres Standard-Logins; dann geht er wie früher nur
   über diese Nummer.
+- **Linkvorschau** (Bridge-Link 1.10, `statuspreview.v1`): Text-Status tragen ihre Linkvorschau in beide Richtungen –
+  im Status-Chat `NetContent.preview` mit denselben Feldern wie an Nachrichten (`preview.v1`), nur an Text-Status, nicht an
+  Fotos und Videos. Aus WhatsApp holt das Gateway das Vorschaubild per `media.get` und legt es in `Payload.Story.link` (große
+  Bilder verkleinert die App); die App zeigt die Karte wie bei MeshUp-Status. Eigene Text-Status mit Vorschau gehen mit ihr
+  nach WhatsApp: Die App gibt `link` nur an eine Bridge mit `statuspreview.v1`, das Gateway lädt das Bild vorher per
+  `media.put` hoch und nennt das Feature im hello (Bridge-Link 1.10). Ohne das Feature geht der Status ohne Vorschau.
 - **Am Handy gepostet** (Feature `status.own` der Bridge): Ein eigener Status, der direkt in WhatsApp gepostet wurde,
   kommt als `NetEvent` mit `fromMe` und **ohne** `txn` – die App legt ihn als eigenen Status an (`network` gesetzt, lokale
   ID wie bei Status aus dem Netz). Er steht unter „Mein Status“ mit dem Hinweis **„In WhatsApp gepostet“**, „Gesehen von“
@@ -286,7 +292,8 @@ DB-Version 22 (`MIGRATION_NETWORKS`): Tabellen `bridges`, `net_logins`, `ext_con
 dem Netz immer, bei eigenen, die auch dorthin gingen; lokale ID eines Status aus dem Netz: `n` + Prüfsumme aus Bridge und
 Ereignis-ID (`networks/NetStories.kt`). DB 27 (`MIGRATION_STORY_NET_LINKS`): `story_net_links` – je eigenem
 MeshUp-Status und Status-Chat (eigener Nummer) die Kennung der Sendung und die Ereignis-ID; bisherige Verknüpfungen kommen
-mit. Chat-IDs
+mit. DB 28 (`MIGRATION_STORY_LINKS`): `stories.linkUrl`, `linkTitle`, `linkDescription`, `linkImagePath` – die
+Linkvorschau eines Status (aus MeshUp wie aus dem Netz). Chat-IDs
 `x:<b8>:<raum>`, Kontakte `x:<b8>:<netz>:<id>` (`networks/NetIds.kt`), Teilnehmer in
 `group_members` mit `x:`-IDs bzw. dem eigenen Konto.
 
@@ -312,8 +319,9 @@ und Termine als Karten. Stufe 13: Online-Status im Kopf eines Netz-Einzelchats u
 Computer meldet mit `netWatch`, dass er (Fenster fokussiert) in einen Netz-Chat schaut. Profilbilder in den Infos öffnen
 sich per Klick groß (auch bei MeshUp-Kontakten und Gruppen; braucht keine neue Stufe). Ohne neue Stufe: am Handy
 gepostete eigene Status mit „in WhatsApp gepostet“ (`network`, `netLabel` an eigenen Status), beim Löschen der Hinweis
-„auch bei WhatsApp“ bzw. „nur in MeshUp“ und `netDeleted` in der Antwort auf `storyDelete`. Stufe 15: „Weiterleiten an
-…“ wie in der App auch an Kontakte ohne Chat – die Auswahl kommt vom Handy (`forwardTargets`: Zuletzt, Kontakte, „Über
+„auch bei WhatsApp“ bzw. „nur in MeshUp“ und `netDeleted` in der Antwort auf `storyDelete`. Ebenso ohne neue Stufe: Status
+tragen ihre Linkvorschau als `link` (`url`, `title`, `description`, `imageId` – das Bild per „avatar“).
+Stufe 15: „Weiterleiten an …“ wie in der App auch an Kontakte ohne Chat – die Auswahl kommt vom Handy (`forwardTargets`: Zuletzt, Kontakte, „Über
 WhatsApp“ mit den Kontakten der Bridge, Suche nach Namen und Nummern auf dem Handy), `forward` mit `targets` legt fehlende
 Chats an (MeshUp-Kontakte, über die Bridge `create_dm`) und nennt in der Antwort, was nicht ging (`failed`). Ohne neue
 Stufe: Anrufeinträge tragen `call` (`missed`, `sec`) – der Computer zeigt verpasste bzw. abgelehnte Anrufe rot und die
