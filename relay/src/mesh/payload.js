@@ -53,7 +53,7 @@ const CLASSES = {
     f('liveInNetwork', 'bool', false),
   ],
   PollInfo: [f('options', 'list:string'), f('multiple', 'bool', true), f('endsAt', 'long', null)],
-  AlbumInfo: [f('id', 'string'), f('index', 'int')],
+  AlbumInfo: [f('id', 'string'), f('index', 'int'), f('count', 'int', 0), f('videos', 'int', 0)],
   ViewOnceMedia: [
     f('image', 'media', null),
     f('width', 'int', 0),

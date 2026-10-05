@@ -83,6 +83,11 @@ const SYNC_IDLE_MS = 20000;
 const STORY_MIN_TTL_MS = 10 * 60 * 1000;
 /** Ein Medium vom Gerät: so lange darf das Hochladen dauern, bevor die Sendung scheitert. */
 const UPLOAD_DEADLINE_MS = 24 * 3600 * 1000;
+/**
+ * Teil eines Albums (album.v1): So lange wartet er höchstens auf frühere Teile desselben Albums, bevor er trotzdem an die
+ * Bridge geht (sie hängt ihn auch dann an dasselbe Album, nur die Reihenfolge im Netz stimmt dann nicht mehr).
+ */
+const ALBUM_HOLD_MS = 5 * 60 * 1000;
 /** Ursprüngliche Medien eigener Sendungen (für das Echo an die anderen Geräte) so lange aufheben. */
 const SENT_MEDIA_TTL_MS = 3 * 24 * 3600 * 1000;
 /** Ohne Größe vom Netz holt das Gateway ein Medium höchstens bis zu dieser Größe gleich ganz (sonst Beschreibung). */
@@ -866,9 +871,12 @@ class Gateway {
    */
   async netSend(sender, p) {
     let content = null;
+    let album = null;
     try {
       const inner = payload.decodePayload(p.inner);
       if (inner.viewOnce) throw new translate.Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      // Teil eines Albums (album.v1): Die Teile gehen in ihrer Reihenfolge an die Bridge (albumWaiting).
+      if (inner.$type === 'msg' && inner.album && this.sendOptions().album) album = translate.albumInfo(inner.album);
       if (!translate.hasMedia(inner)) {
         const opts = this.sendOptions();
         content = translate.payloadToContent(inner, null, opts);
@@ -886,7 +894,17 @@ class Gateway {
     }
     if (this.state.data.outbox[p.txn]) return; // schon unterwegs (doppelt angekommen)
     this.log(`Sendung ${String(p.txn).slice(0, 8)} mit Medium von Gerät ${String(sender).slice(0, 8)} – wird hochgeladen`);
-    this.state.data.outbox[p.txn] = { chatId: p.chatId, content: null, inner: Buffer.from(p.inner).toString('base64'), login: p.login ?? undefined, device: sender, at: this.now(), tries: 0, stage: 'media' };
+    this.state.data.outbox[p.txn] = {
+      chatId: p.chatId,
+      content: null,
+      inner: Buffer.from(p.inner).toString('base64'),
+      login: p.login ?? undefined,
+      device: sender,
+      at: this.now(),
+      tries: 0,
+      stage: 'media',
+      ...(album ? { album: { id: album.id, index: album.index } } : {}),
+    };
     this.state.save();
     this.uploadMedia(p.txn);
   }
@@ -963,6 +981,7 @@ class Gateway {
       }
       delete this.state.data.outbox[txn];
       this.state.save();
+      this.releaseAlbum(o);
       this.log(`Medium für ${String(txn).slice(0, 8)} gescheitert: ${err.message}`);
       this.deliver({ forNet: { $type: 'net-ack', chatId: o.chatId, ok: false, txn, error: { code: err.code || 'internal', message: err.message, retryable: false } }, forCompat: null });
     } finally {
@@ -1060,6 +1079,7 @@ class Gateway {
       this.uploadMedia(txn);
       return;
     }
+    if (this.albumWaiting(txn, o)) return;
     o.inFlight = true;
     o.tries += 1;
     this.bridge
@@ -1068,6 +1088,7 @@ class Gateway {
         (data) => {
           delete this.state.data.outbox[txn];
           this.state.save();
+          this.releaseAlbum(o);
           this.compat.onSendAccepted(txn, data?.eventId, !!data?.duplicate);
         },
         (err) => {
@@ -1078,12 +1099,33 @@ class Gateway {
           }
           delete this.state.data.outbox[txn];
           this.state.save();
+          this.releaseAlbum(o);
           this.log(`net.send ${txn.slice(0, 8)} abgelehnt: ${err.message}`);
           const error = { code: err.code, message: err.message, retryable: false };
           this.deliver({ forNet: { $type: 'net-ack', chatId: o.chatId, ok: false, txn, error }, forCompat: null });
           this.compat.onSendFailed(txn, error);
         },
       );
+  }
+
+  /**
+   * Teil eines Albums (album.v1), dessen frühere Teile noch in der Ausgangsliste stehen (etwa weil ein Video vom Gerät
+   * länger lädt als das Foto danach)? Dann wartet er – die Bridge sendet die Teile in der Reihenfolge, in der sie kommen,
+   * und so erscheinen sie im Netz. Höchstens ALBUM_HOLD_MS ab dem Moment, in dem er bereit war.
+   */
+  albumWaiting(txn, o) {
+    if (!o.album) return false;
+    o.readyAt ??= this.now();
+    if (this.now() - o.readyAt > ALBUM_HOLD_MS) return false;
+    return Object.entries(this.state.data.outbox).some(([t, x]) => t !== txn && x.chatId === o.chatId && x.album?.id === o.album.id && x.album.index < o.album.index);
+  }
+
+  /** Ein Teil eines Albums ist durch (gesendet oder gescheitert): die übrigen Teile desselben Albums erneut anstoßen. */
+  releaseAlbum(o) {
+    if (!o?.album) return;
+    for (const [t, x] of Object.entries(this.state.data.outbox)) {
+      if (x.chatId === o.chatId && x.album?.id === o.album.id) this.trySend(t);
+    }
   }
 
   /** NetRead eines Geräts an die anderen eigenen Geräte spiegeln (Plan §5.4). */
@@ -1178,12 +1220,12 @@ class Gateway {
   }
 
   /**
-   * Was translate beim Senden wissen muss: kann die Bridge Kontakte und Termine (rich.v1) bzw. Linkvorschauen (preview.v1),
-   * Options-IDs der Umfragen.
+   * Was translate beim Senden wissen muss: kann die Bridge Kontakte und Termine (rich.v1), Linkvorschauen (preview.v1) bzw.
+   * Alben (album.v1), Options-IDs der Umfragen.
    */
   sendOptions() {
     const features = this.state.data.bridge?.features || [];
-    return { rich: features.includes('rich.v1'), preview: features.includes('preview.v1'), pollIds: (id) => this.pollIds(id) };
+    return { rich: features.includes('rich.v1'), preview: features.includes('preview.v1'), album: features.includes('album.v1'), pollIds: (id) => this.pollIds(id) };
   }
 
   /** Options-IDs einer Umfrage merken (Ereignis-ID aus dem Netz bzw. txn einer eigenen); die ältesten fallen weg. */

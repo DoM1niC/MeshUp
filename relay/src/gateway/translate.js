@@ -20,12 +20,46 @@
  * media.put hoch (opts.previewImage = URI). Bei WhatsApp erzeugt der Absender die Vorschau – ohne sie sähen die Empfänger
  * im Netz nur den nackten Link.
  *
+ * Alben (Bridge-Link 1.8, album.v1): NetContent.album ⇄ Payload.Message.album (AlbumInfo: id, index, count, videos) – nur an
+ * Fotos und Videos. Aus dem Netz trägt jedes Foto bzw. Video eines Albums dieselbe ID, die App zeigt die Teile als Raster;
+ * aus MeshUp braucht die Bridge count und videos, um das Album im Netz vor dem ersten Teil anzukündigen.
+ *
  * Status (P6): NetContent „story“ ⇄ Payload.Story – Text mit Hintergrund (ARGB) und Schrift (netzneutral wie in MeshUp:
  * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
  * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
  */
 
+const crypto = require('node:crypto');
+
 const LABELS = { whatsapp: 'WA', signal: 'Signal', telegram: 'TG', discord: 'Discord' };
+
+/** Teile eines Albums höchstens (MAX_ALBUM in der App) und die Form einer Album-ID (MESSAGE_ID in der App). */
+const ALBUM_MAX = 100;
+const ALBUM_ID = /^[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * Album-Angabe prüfen (beide Richtungen): {id, index} und – nur wenn stimmig – count (≥ 2) und videos (≤ count); null, wenn
+ * sie nicht taugt. Eine ID in anderer Form wird zu 32 Hex-Zeichen (gleich für alle Teile desselben Albums).
+ */
+function albumInfo(a) {
+  if (!a || typeof a !== 'object' || typeof a.id !== 'string' || !a.id) return null;
+  const id = ALBUM_ID.test(a.id) ? a.id : crypto.createHash('sha256').update(a.id).digest('hex').slice(0, 32);
+  const index = Number(a.index ?? 0);
+  if (!Number.isInteger(index) || index < 0 || index >= ALBUM_MAX) return null;
+  const out = { id, index };
+  const count = Number(a.count) || 0;
+  const videos = Number(a.videos) || 0;
+  if (Number.isInteger(count) && Number.isInteger(videos) && count >= 2 && count <= ALBUM_MAX && videos >= 0 && videos <= count) {
+    out.count = count;
+    if (videos) out.videos = videos;
+  }
+  return out;
+}
+
+/** Medium, das bei WhatsApp & Co. Teil eines Albums sein kann. */
+function albumKind(kind) {
+  return kind === 'image' || kind === 'video';
+}
 
 /** Grenzen einer Linkvorschau wie in der App (LinkPreview.MAX_TITLE_LENGTH, MAX_DESCRIPTION_LENGTH). */
 const PREVIEW_MAX_TITLE = 200;
@@ -278,6 +312,11 @@ function contentToPayload(ev, prepared = null, opts = {}) {
         const link = linkInfo(c.preview, opts.previewImage);
         if (link) msg.link = link;
       }
+      // Album (album.v1): nur an einem Foto bzw. Video, das als Bild oder Datei-Angebot ankommt – nicht an der Beschreibung.
+      if (c.album && albumKind(c.media?.kind) && prepared && (prepared.image || prepared.file)) {
+        const album = albumInfo(c.album);
+        if (album) msg.album = album;
+      }
       return { inner: msg, notice: null };
     }
     case 'vote': {
@@ -356,7 +395,8 @@ const POLL_MAX_OPTION = 100;
  * wie es bei der Bridge liegt ({uri, kind, mime, name, size, w, h, durationMs, voice, waveform}), wenn die Nachricht eins
  * trägt (gateway.js lädt es vorher hoch). opts.rich = die Bridge kann Kontakte und Termine (rich.v1); opts.pollIds wie
  * bei contentToPayload (Stimme: Index der Antwort → Options-ID); opts.preview = die Bridge nimmt Linkvorschauen
- * (preview.v1), opts.previewImage = URI des schon hochgeladenen Vorschaubilds.
+ * (preview.v1), opts.previewImage = URI des schon hochgeladenen Vorschaubilds; opts.album = die Bridge fasst Alben im Netz
+ * zusammen (album.v1).
  */
 function payloadToContent(p, uploaded = null, opts = {}) {
   switch (p.$type) {
@@ -384,6 +424,11 @@ function payloadToContent(p, uploaded = null, opts = {}) {
       }
       if (uploaded) c.media = stripEmpty(uploaded);
       if (!c.text && !c.location && !c.media) throw new Unsupported('Leere Nachricht');
+      // Teil eines Albums (album.v1): nur Fotos und Videos – Dokumente gehen bei WhatsApp nie in ein Album.
+      if (opts.album && p.album && c.media && albumKind(c.media.kind)) {
+        const album = albumInfo(p.album);
+        if (album) c.album = album;
+      }
       // Linkvorschau des Absenders (preview.v1): nur an Text ohne Medium und Standort.
       if (opts.preview && p.link && c.text && !c.media && !c.location) {
         const pv = previewContent(p.link, c.text, opts.previewImage);
@@ -567,6 +612,8 @@ module.exports = {
   locationInfo,
   linkInfo,
   previewContent,
+  albumInfo,
+  ALBUM_MAX,
   POLL_MAX_OPTIONS,
   POLL_MAX_OPTION,
   contentToPayload,

@@ -112,7 +112,7 @@ async function setup(t, { preview = true } = {}) {
 test('Durch das Gateway: Vorschau aus WhatsApp mit Bild an die App, Vorschau aus der App mit hochgeladenem Bild an die Bridge', async (t) => {
   const { gw, bridge, a, chatId, ghostId, hello } = await setup(t);
   assert.ok(hello.features.includes('preview.v1'), 'preview.v1 im NetHello');
-  assert.equal(bridge.hellos.at(-1).minor, 7);
+  assert.ok(bridge.hellos.at(-1).minor >= 7, 'Gateway spricht mindestens 1.7');
 
   // 1) Aus WhatsApp: Text mit Vorschau, das Bild liegt im Blob-Speicher der Bridge.
   const image = bridge.addMedia(JPEG, 'image/jpeg', { uri: 'mxc://bridge.meshup.invalid/upv1' });
