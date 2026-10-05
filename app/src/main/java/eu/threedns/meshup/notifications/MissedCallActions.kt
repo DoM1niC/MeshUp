@@ -64,6 +64,30 @@ object MissedCallActions {
         else -> CallBack.StartGroup
     }
 
+    /** Was ein Knopf-Intent (ACTION_MISSED_CALL_BACK bzw. ACTION_MISSED_MESSAGE) in MainActivity bewirkt. */
+    enum class Launch {
+        /** Benachrichtigung samt Zusammenfassung weg, Chat öffnen und dort zurückrufen ([callBack]). */
+        CALL_BACK,
+
+        /** Benachrichtigung samt Zusammenfassung weg, nur den Chat öffnen. */
+        MESSAGE,
+
+        /** Nicht aus der eigenen Benachrichtigung: höchstens den Chat öffnen (wie ACTION_OPEN_CHAT) – nichts auslösen, nichts wegnehmen. */
+        OPEN_CHAT_ONLY,
+    }
+
+    /**
+     * Was ein Knopf-Intent bewirkt. MainActivity ist exportiert (Startsymbol, Links, Teilen): Jede App könnte ihr dieselbe
+     * Aktion schicken. Einen Anruf löst daher nur aus, was über den nicht exportierten Alias der eigenen Benachrichtigung kommt
+     * ([fromNotification]; ein PendingIntent darf ihn starten, fremde Apps nicht). [callButton] = „Anrufen“ statt „Nachricht“;
+     * [fromHistory] = wieder geöffnet aus „Zuletzt verwendet“ – dann nur der Chat, kein zweiter Anruf.
+     */
+    fun launch(callButton: Boolean, fromNotification: Boolean, fromHistory: Boolean): Launch = when {
+        !fromNotification -> Launch.OPEN_CHAT_ONLY
+        callButton && !fromHistory -> Launch.CALL_BACK
+        else -> Launch.MESSAGE
+    }
+
     /**
      * Anfrage-Code des Knopfs [button] der Benachrichtigung [notificationIndex] (0 … 0xffff, siehe [Notifier.missedCallId]):
      * je Benachrichtigung und Knopf eigen – sonst überschriebe der Knopf eines anderen verpassten Anrufs (FLAG_UPDATE_CURRENT)

@@ -944,7 +944,8 @@ class Notifier(
      */
     private fun missedCallAction(button: MissedCallActions.Button, index: Int, peerKey: String, video: Boolean, group: Boolean): NotificationCompat.Action {
         val call = button == MissedCallActions.Button.CALL
-        val intent = Intent(context, MainActivity::class.java)
+        // Über den nicht exportierten Alias: Nur so nimmt MainActivity „Anrufen“ an (MissedCallActions.launch).
+        val intent = Intent().setClassName(context, MISSED_CALL_ALIAS)
             .setAction(if (call) ACTION_MISSED_CALL_BACK else ACTION_MISSED_MESSAGE)
             .putExtra(EXTRA_CONVERSATION, peerKey)
             .putExtra(EXTRA_VIDEO, video)
@@ -1255,6 +1256,9 @@ class Notifier(
         /** Knöpfe eines verpassten Anrufs ([missedCallAction]): zurückrufen bzw. den Chat öffnen – samt Benachrichtigung wegnehmen. */
         const val ACTION_MISSED_CALL_BACK = "eu.threedns.meshup.MISSED_CALL_BACK"
         const val ACTION_MISSED_MESSAGE = "eu.threedns.meshup.MISSED_MESSAGE"
+
+        /** Nicht exportierter activity-alias von MainActivity (Manifest) für diese Knöpfe – fremde Apps können ihn nicht starten. */
+        const val MISSED_CALL_ALIAS = "eu.threedns.meshup.MissedCallAction"
 
         /** Art des verpassten Anrufs: Video bzw. Gruppenanruf. */
         const val EXTRA_VIDEO = "video"

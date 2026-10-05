@@ -2,6 +2,7 @@ package eu.threedns.meshup.notifications
 
 import eu.threedns.meshup.notifications.MissedCallActions.Button
 import eu.threedns.meshup.notifications.MissedCallActions.CallBack
+import eu.threedns.meshup.notifications.MissedCallActions.Launch
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -60,6 +61,24 @@ class MissedCallActionsTest {
         assertEquals(CallBack.Busy, MissedCallActions.callBack(group = false, video = false, inCall = true))
         assertEquals(CallBack.Busy, MissedCallActions.callBack(group = false, video = false, inCall = true, blocked = true))
         assertEquals(CallBack.Busy, MissedCallActions.callBack(group = true, video = false, inCall = true, ongoingGroupCall = true))
+    }
+
+    @Test
+    fun onlyTheOwnNotificationTriggersACall() {
+        // MainActivity ist exportiert: Dieselbe Aktion von einer fremden App öffnet höchstens den Chat – kein Anruf,
+        // die Benachrichtigung bleibt.
+        assertEquals(Launch.OPEN_CHAT_ONLY, MissedCallActions.launch(callButton = true, fromNotification = false, fromHistory = false))
+        assertEquals(Launch.OPEN_CHAT_ONLY, MissedCallActions.launch(callButton = false, fromNotification = false, fromHistory = false))
+        assertEquals(Launch.OPEN_CHAT_ONLY, MissedCallActions.launch(callButton = true, fromNotification = false, fromHistory = true))
+        // Über den Alias der eigenen Benachrichtigung.
+        assertEquals(Launch.CALL_BACK, MissedCallActions.launch(callButton = true, fromNotification = true, fromHistory = false))
+        assertEquals(Launch.MESSAGE, MissedCallActions.launch(callButton = false, fromNotification = true, fromHistory = false))
+    }
+
+    @Test
+    fun reopeningFromRecentsDoesNotCallAgain() {
+        assertEquals(Launch.MESSAGE, MissedCallActions.launch(callButton = true, fromNotification = true, fromHistory = true))
+        assertEquals(Launch.MESSAGE, MissedCallActions.launch(callButton = false, fromNotification = true, fromHistory = true))
     }
 
     @Test

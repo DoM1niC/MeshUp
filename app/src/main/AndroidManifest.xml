@@ -202,6 +202,14 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Knöpfe „Anrufen“ und „Nachricht“ im verpassten Anruf (PendingIntent der eigenen
+             Benachrichtigung): nicht exportiert – fremde Apps können MeshUp so keinen Anruf
+             auslösen lassen (MainActivity selbst ist exportiert). -->
+        <activity-alias
+            android:name=".MissedCallAction"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <!-- Neustart nach dem Wiederherstellen eines Kontos (eigener Prozess). -->
         <activity
             android:name=".RestartActivity"

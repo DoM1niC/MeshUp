@@ -29,6 +29,7 @@ import androidx.navigation3.ui.NavDisplay
 import eu.threedns.meshup.call.OngoingCallScaffold
 import eu.threedns.meshup.contact.ContactCard
 import eu.threedns.meshup.contact.GroupInvite
+import eu.threedns.meshup.notifications.MissedCallActions
 import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.ui.chat.ChatScreen
 import eu.threedns.meshup.ui.chat.ForwardScreen
@@ -236,12 +237,17 @@ class MainActivity : ComponentActivity() {
                 events.trySend(AppEvent.OpenChat(it))
             }
             // Knöpfe „Anrufen“ und „Nachricht“ eines verpassten Anrufs: Anders als beim Antippen der Benachrichtigung selbst
-            // nimmt Android sie (samt Zusammenfassung) dabei nicht weg. Aus „Zuletzt verwendet“ nur der Chat, kein Anruf.
+            // nimmt Android sie (samt Zusammenfassung) dabei nicht weg. Zurückgerufen wird nur über den nicht exportierten
+            // Alias der eigenen Benachrichtigung (fremde Apps: höchstens der Chat) und nicht aus „Zuletzt verwendet“.
             Notifier.ACTION_MISSED_CALL_BACK, Notifier.ACTION_MISSED_MESSAGE -> {
                 val key = intent.getStringExtra(Notifier.EXTRA_CONVERSATION) ?: return
-                container.notifier.cancelMissedCall(key)
-                val fresh = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
-                if (intent.action == Notifier.ACTION_MISSED_CALL_BACK && fresh) {
+                val launch = MissedCallActions.launch(
+                    callButton = intent.action == Notifier.ACTION_MISSED_CALL_BACK,
+                    fromNotification = intent.component?.className == Notifier.MISSED_CALL_ALIAS,
+                    fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0,
+                )
+                if (launch != MissedCallActions.Launch.OPEN_CHAT_ONLY) container.notifier.cancelMissedCall(key)
+                if (launch == MissedCallActions.Launch.CALL_BACK) {
                     events.trySend(AppEvent.CallBack(key, intent.getBooleanExtra(Notifier.EXTRA_VIDEO, false), intent.getBooleanExtra(Notifier.EXTRA_GROUP, false)))
                 } else {
                     events.trySend(AppEvent.OpenChat(key))
