@@ -60,6 +60,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +74,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -95,6 +97,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import eu.threedns.meshup.R
+import eu.threedns.meshup.audio.LiveLevels
 
 enum class RecordMode { IDLE, HOLDING, LOCKED }
 
@@ -115,9 +118,10 @@ fun ChatInputBar(
     /** Linkvorschau über dem Eingabefeld (wird mitgesendet). */
     preview: (@Composable () -> Unit)? = null,
     recordMode: RecordMode,
-    recordElapsed: Long,
-    /** Letzte Pegel der Aufnahme (0..1, neuester zuletzt) für die mitlaufende Wellenform. */
-    recordLevels: FloatArray,
+    /** Dauer der Aufnahme bisher; als Lambda, damit nicht die ganze Leiste alle 50 ms neu zusammengesetzt wird. */
+    recordElapsed: () -> Long,
+    /** Letzte Pegel der Aufnahme für die mitlaufende Wellenform (nur beim Zeichnen gelesen). */
+    recordLevels: () -> LiveLevels,
     onSend: () -> Unit,
     /** Büroklammer: Anhang-Leiste öffnen. */
     onAttach: () -> Unit,
@@ -404,13 +408,17 @@ fun ChatInputBar(
 }
 
 @Composable
-private fun RecordingIndicator(elapsed: Long) {
+private fun RecordingIndicator(elapsed: () -> Long) {
     val blink = rememberInfiniteTransition(label = "blink")
     val alpha by blink.animateFloat(1f, 0.2f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "alpha")
+    // Nur bei jeder vollen Sekunde neu zusammensetzen, nicht bei jeder Messung.
+    val currentElapsed by rememberUpdatedState(elapsed)
+    val seconds by remember { derivedStateOf { (currentElapsed() / 1000).toInt() } }
     Spacer(Modifier.width(16.dp))
-    Icon(Icons.Filled.Mic, null, tint = Color(0xFFEA0038), modifier = Modifier.alpha(alpha))
+    // Blinken erst beim Zeichnen gelesen, ohne Neuzusammensetzen je Bild.
+    Icon(Icons.Filled.Mic, null, tint = Color(0xFFEA0038), modifier = Modifier.graphicsLayer { this.alpha = alpha })
     Spacer(Modifier.width(8.dp))
-    Text(Format.duration(elapsed.toInt()), fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
+    Text(Format.duration(seconds * 1000), fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
 }
 
 /** Zitat über dem Eingabefeld beim Antworten; [format]: Text bzw. Bildunterschrift wie in der Blase formatiert. */

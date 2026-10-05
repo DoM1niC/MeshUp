@@ -290,8 +290,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     val searchQuery by vm.searchQuery.collectAsStateWithLifecycle()
     val searchResults by vm.searchResults.collectAsStateWithLifecycle()
     val searchIndex by vm.searchIndex.collectAsStateWithLifecycle()
-    val recElapsed by vm.recordingElapsed.collectAsState()
-    val recLevels by vm.recordingLevels.collectAsState()
+    // Nicht hier lesen (nur als Lambda weiterreichen): Beides ändert sich alle 50 ms, sonst würde der ganze Chat mitgezeichnet.
+    val recElapsed = vm.recordingElapsed.collectAsState()
+    val recLevels = vm.recordingLevels.collectAsState()
     val colors = MeshTheme.chat
     // Hoch- oder Querformat: das Emoji-Fach passt seine Höhe an.
     val windowShape = rememberWindowShape()
@@ -1462,8 +1463,8 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                         },
                         preview = linkPreview?.takeIf { editing == null }?.let { p -> { DraftLinkPreview(p, onClose = { vm.dismissPreview() }) } },
                         recordMode = recordMode,
-                        recordElapsed = recElapsed,
-                        recordLevels = recLevels,
+                        recordElapsed = { recElapsed.value },
+                        recordLevels = { recLevels.value },
                         onSend = {
                             val target = editing
                             val out = finishText()
@@ -1535,7 +1536,7 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                                 voiceViewOnce = false
                             },
                             onSend = {
-                                val tooShort = recElapsed < 700
+                                val tooShort = recElapsed.value < 700
                                 vm.stopRecording(send = true, replyTo = replyTo?.message?.id, viewOnce = voiceViewOnce && recordMode == RecordMode.LOCKED)
                                 recordMode = RecordMode.IDLE
                                 voiceViewOnce = false

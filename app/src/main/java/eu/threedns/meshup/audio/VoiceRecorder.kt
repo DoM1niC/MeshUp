@@ -3,6 +3,7 @@ package eu.threedns.meshup.audio
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import eu.threedns.meshup.BuildConfig
 import eu.threedns.meshup.data.MediaFiles
@@ -20,6 +21,16 @@ import java.io.File
 class Recording(val file: File, val durationMs: Int, val waveform: ByteArray)
 
 /**
+ * Pegel für die mitlaufende Wellenform: die letzten [values] (0..1, neuester zuletzt) und wie viele
+ * Messungen es seit Beginn insgesamt gab – daran richtet die Anzeige ihre Laufbewegung aus.
+ */
+class LiveLevels(val values: FloatArray, val count: Int) {
+    companion object {
+        val EMPTY = LiveLevels(FloatArray(0), 0)
+    }
+}
+
+/**
  * Sprachnachrichten: Opus in Ogg, mono, 16 kbit/s (~2 KB/s). Bis ca. drei Minuten passen sie
  * samt Kodierung in einen Umschlag, längere gehen als Datei ([VoiceLimits]); als Pseudonym ist
  * dort Schluss. Alle [VoiceWaveform.FRAME_MS] ms wird die Spitze
@@ -34,9 +45,9 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
     private var sampler: Job? = null
     private var limitMs = VoiceLimits.MAX_MS
 
-    /** Letzte Live-Pegel (0..1, neuester zuletzt) für die mitlaufende Wellenform. */
-    private val _levels = MutableStateFlow(FloatArray(0))
-    val levels: StateFlow<FloatArray> = _levels.asStateFlow()
+    /** Letzte Live-Pegel für die mitlaufende Wellenform. */
+    private val _levels = MutableStateFlow(LiveLevels.EMPTY)
+    val levels: StateFlow<LiveLevels> = _levels.asStateFlow()
 
     private val _elapsed = MutableStateFlow(0L)
     val elapsed: StateFlow<Long> = _elapsed.asStateFlow()
@@ -84,7 +95,7 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
         limitMs = maxDurationMs
         startedAt = System.currentTimeMillis()
         frames.clear()
-        _levels.value = FloatArray(0)
+        _levels.value = LiveLevels.EMPTY
         _elapsed.value = 0
         // Der erste Aufruf schaltet die Messung erst ein und liefert immer 0.
         runCatching { r.maxAmplitude }
@@ -93,15 +104,24 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
         val testLevel = BuildConfig.DEBUG && File(context.filesDir, TEST_LEVEL_FILE).exists()
         if (testLevel) Log.i(TAG, "Testpegel statt Mikrofon")
         sampler = scope.launch {
+            // Fester Takt statt delay(FRAME_MS) hintereinander, sonst kommt jede Messung etwas später als die vorige.
+            var next = SystemClock.uptimeMillis()
             while (isActive) {
-                delay(VoiceWaveform.FRAME_MS.toLong())
+                next += VoiceWaveform.FRAME_MS
+                val wait = next - SystemClock.uptimeMillis()
+                // Zu spät dran (Hauptthread beschäftigt): nicht aufholen – direkt hintereinander gemessen gäbe es nur Nullen.
+                if (wait > 0) delay(wait) else next -= wait
                 val peak = if (testLevel) {
                     VoiceWaveform.testPeak(System.currentTimeMillis() - startedAt)
                 } else {
                     runCatching { r.maxAmplitude }.getOrDefault(0) / 32767f
                 }
                 frames += peak
-                _levels.value = (_levels.value + VoiceWaveform.liveLevel(peak)).takeLast(LIVE_LEVELS).toFloatArray()
+                val old = _levels.value.values
+                val keep = minOf(old.size, LIVE_LEVELS - 1)
+                val values = old.copyInto(FloatArray(keep + 1), 0, old.size - keep)
+                values[keep] = VoiceWaveform.liveLevel(peak)
+                _levels.value = LiveLevels(values, frames.size)
                 _elapsed.value = System.currentTimeMillis() - startedAt
             }
         }
@@ -118,7 +138,7 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
         val duration = (System.currentTimeMillis() - startedAt).toInt()
         val ok = runCatching { r.stop() }.isSuccess
         r.release()
-        _levels.value = FloatArray(0)
+        _levels.value = LiveLevels.EMPTY
         if (!ok || f == null || duration < MIN_DURATION_MS || f.length() == 0L) {
             f?.delete()
             return null
@@ -134,7 +154,7 @@ class VoiceRecorder(private val context: Context, private val media: MediaFiles)
         recorder = null
         file?.delete()
         file = null
-        _levels.value = FloatArray(0)
+        _levels.value = LiveLevels.EMPTY
     }
 
     companion object {
