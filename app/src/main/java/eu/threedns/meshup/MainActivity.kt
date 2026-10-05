@@ -26,6 +26,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import eu.threedns.meshup.call.OngoingCallScaffold
 import eu.threedns.meshup.contact.ContactCard
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.notifications.Notifier
@@ -329,66 +330,72 @@ private fun AppRoot(startOnboarding: Boolean, events: Channel<AppEvent>, onboard
             }
         }
 
-        NavDisplay(
-            backStack = backStack,
-            onBack = { navigator.back() },
-            entryDecorators = listOf(
-                rememberSaveableStateHolderNavEntryDecorator(),
-                rememberViewModelStoreNavEntryDecorator(),
-            ),
-            transitionSpec = {
-                slideInHorizontally(initialOffsetX = { it }) togetherWith slideOutHorizontally(targetOffsetX = { -it / 4 })
-            },
-            popTransitionSpec = {
-                slideInHorizontally(initialOffsetX = { -it / 4 }) togetherWith slideOutHorizontally(targetOffsetX = { it })
-            },
-            predictivePopTransitionSpec = {
-                slideInHorizontally(initialOffsetX = { -it / 4 }) togetherWith slideOutHorizontally(targetOffsetX = { it })
-            },
-            entryProvider = entryProvider {
-                entry<Onboarding> { OnboardingScreen(onboardingStep) }
-                entry<Home> { HomeScreen() }
-                entry<Chat> { ChatScreen(it.conversationId, it.search, it.jumpTo, it.share) }
-                entry<ContactInfo> { ContactInfoScreen(it.key) }
-                entry<GroupInfo> { GroupInfoScreen(it.groupId) }
-                entry<NewChat> { NewChatScreen(it.forCall) }
-                entry<SelectMembers> { SelectMembersScreen(it.addToGroup, it.preselected) }
-                entry<eu.threedns.meshup.ui.nav.NewBroadcast> { eu.threedns.meshup.ui.broadcast.NewBroadcastScreen(it.editId) }
-                entry<eu.threedns.meshup.ui.nav.BroadcastInfo> { eu.threedns.meshup.ui.broadcast.BroadcastInfoScreen(it.broadcastId) }
-                entry<AddContact> { AddContactScreen(it.scan, it.verifyKey) }
-                entry<Settings> { SettingsScreen() }
-                entry<EditProfile> { EditProfileScreen() }
-                entry<ImageViewer> { ImageViewerScreen(it.path, it.title, it.messageId) }
-                entry<VideoPlayer> { VideoPlayerScreen(it.fileId, it.title, it.messageId) }
-                entry<Forward> { ForwardScreen(it.messageIds, it.from) }
-                entry<MediaGallery> { MediaGalleryScreen(it.conversationId, it.title) }
-                entry<eu.threedns.meshup.ui.nav.Starred> { eu.threedns.meshup.ui.chat.StarredMessagesScreen(it.conversationId) }
-                entry<eu.threedns.meshup.ui.nav.MessageInfo> { eu.threedns.meshup.ui.chat.MessageInfoScreen(it.conversationId, it.messageId) }
-                entry<eu.threedns.meshup.ui.nav.MediaViewer> { eu.threedns.meshup.ui.chat.MediaViewerScreen(it.conversationId, it.messageId) }
-                entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId) }
-                entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
-                entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }
-                entry<eu.threedns.meshup.ui.nav.StoryPrivacySettings> { eu.threedns.meshup.ui.stories.StoryPrivacyScreen() }
-                entry<Privacy> { PrivacyScreen() }
-                entry<eu.threedns.meshup.ui.nav.DiscoverySettings> { eu.threedns.meshup.ui.discovery.DiscoveryScreen() }
-                entry<SettingsPage> { SettingsPageScreen(it.page) }
-                entry<LinkedDevices> { LinkedDevicesScreen(it.pairUri) }
-                entry<eu.threedns.meshup.ui.nav.Networks> { eu.threedns.meshup.ui.networks.NetworksScreen(it.pairUri) }
-                entry<eu.threedns.meshup.ui.nav.NetLogin> { eu.threedns.meshup.ui.networks.NetLoginScreen(it.bridgeKey, it.network, it.flow, it.override) }
-                entry<eu.threedns.meshup.ui.nav.NetInfo> { eu.threedns.meshup.ui.networks.NetInfoScreen(it.id) }
-                entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen() }
-                entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
-                entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
-                entry<SendLocation> { SendLocationScreen(it.conversationId) }
-                entry<eu.threedns.meshup.ui.nav.ShareContacts> { eu.threedns.meshup.ui.cards.ShareContactsScreen(it.conversationId) }
-                entry<eu.threedns.meshup.ui.nav.ShareEvent> { eu.threedns.meshup.ui.cards.ShareEventScreen(it.conversationId) }
-                entry<LocationView> { LocationViewScreen(it.messageId) }
-                entry<eu.threedns.meshup.ui.nav.Sos> { eu.threedns.meshup.ui.sos.SosScreen() }
-                entry<eu.threedns.meshup.ui.nav.SosAlert> { eu.threedns.meshup.ui.sos.SosAlertScreen(it.id) }
-                entry<eu.threedns.meshup.ui.nav.EmergencySettings> { eu.threedns.meshup.ui.sos.EmergencySettingsScreen() }
-                entry<Share> { ShareScreen(it.session, it.status, it.target) }
-            },
-        )
+        // Leiste „zurück zum Anruf“ über allen Bildschirmen – außer bei der Einrichtung und auf bildschirmfüllenden Ansichten.
+        val top = backStack.lastOrNull()
+        val fullScreen = top == Onboarding || top is ImageViewer || top is VideoPlayer || top is eu.threedns.meshup.ui.nav.MediaViewer ||
+            top is eu.threedns.meshup.ui.nav.StoryViewer || top is eu.threedns.meshup.ui.nav.StoryEditor || top is eu.threedns.meshup.ui.nav.TextStory
+        OngoingCallScaffold(LocalContainer.current.calls, enabled = !fullScreen) {
+            NavDisplay(
+                backStack = backStack,
+                onBack = { navigator.back() },
+                entryDecorators = listOf(
+                    rememberSaveableStateHolderNavEntryDecorator(),
+                    rememberViewModelStoreNavEntryDecorator(),
+                ),
+                transitionSpec = {
+                    slideInHorizontally(initialOffsetX = { it }) togetherWith slideOutHorizontally(targetOffsetX = { -it / 4 })
+                },
+                popTransitionSpec = {
+                    slideInHorizontally(initialOffsetX = { -it / 4 }) togetherWith slideOutHorizontally(targetOffsetX = { it })
+                },
+                predictivePopTransitionSpec = {
+                    slideInHorizontally(initialOffsetX = { -it / 4 }) togetherWith slideOutHorizontally(targetOffsetX = { it })
+                },
+                entryProvider = entryProvider {
+                    entry<Onboarding> { OnboardingScreen(onboardingStep) }
+                    entry<Home> { HomeScreen() }
+                    entry<Chat> { ChatScreen(it.conversationId, it.search, it.jumpTo, it.share) }
+                    entry<ContactInfo> { ContactInfoScreen(it.key) }
+                    entry<GroupInfo> { GroupInfoScreen(it.groupId) }
+                    entry<NewChat> { NewChatScreen(it.forCall) }
+                    entry<SelectMembers> { SelectMembersScreen(it.addToGroup, it.preselected) }
+                    entry<eu.threedns.meshup.ui.nav.NewBroadcast> { eu.threedns.meshup.ui.broadcast.NewBroadcastScreen(it.editId) }
+                    entry<eu.threedns.meshup.ui.nav.BroadcastInfo> { eu.threedns.meshup.ui.broadcast.BroadcastInfoScreen(it.broadcastId) }
+                    entry<AddContact> { AddContactScreen(it.scan, it.verifyKey) }
+                    entry<Settings> { SettingsScreen() }
+                    entry<EditProfile> { EditProfileScreen() }
+                    entry<ImageViewer> { ImageViewerScreen(it.path, it.title, it.messageId) }
+                    entry<VideoPlayer> { VideoPlayerScreen(it.fileId, it.title, it.messageId) }
+                    entry<Forward> { ForwardScreen(it.messageIds, it.from) }
+                    entry<MediaGallery> { MediaGalleryScreen(it.conversationId, it.title) }
+                    entry<eu.threedns.meshup.ui.nav.Starred> { eu.threedns.meshup.ui.chat.StarredMessagesScreen(it.conversationId) }
+                    entry<eu.threedns.meshup.ui.nav.MessageInfo> { eu.threedns.meshup.ui.chat.MessageInfoScreen(it.conversationId, it.messageId) }
+                    entry<eu.threedns.meshup.ui.nav.MediaViewer> { eu.threedns.meshup.ui.chat.MediaViewerScreen(it.conversationId, it.messageId) }
+                    entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId) }
+                    entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
+                    entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }
+                    entry<eu.threedns.meshup.ui.nav.StoryPrivacySettings> { eu.threedns.meshup.ui.stories.StoryPrivacyScreen() }
+                    entry<Privacy> { PrivacyScreen() }
+                    entry<eu.threedns.meshup.ui.nav.DiscoverySettings> { eu.threedns.meshup.ui.discovery.DiscoveryScreen() }
+                    entry<SettingsPage> { SettingsPageScreen(it.page) }
+                    entry<LinkedDevices> { LinkedDevicesScreen(it.pairUri) }
+                    entry<eu.threedns.meshup.ui.nav.Networks> { eu.threedns.meshup.ui.networks.NetworksScreen(it.pairUri) }
+                    entry<eu.threedns.meshup.ui.nav.NetLogin> { eu.threedns.meshup.ui.networks.NetLoginScreen(it.bridgeKey, it.network, it.flow, it.override) }
+                    entry<eu.threedns.meshup.ui.nav.NetInfo> { eu.threedns.meshup.ui.networks.NetInfoScreen(it.id) }
+                    entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen() }
+                    entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
+                    entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
+                    entry<SendLocation> { SendLocationScreen(it.conversationId) }
+                    entry<eu.threedns.meshup.ui.nav.ShareContacts> { eu.threedns.meshup.ui.cards.ShareContactsScreen(it.conversationId) }
+                    entry<eu.threedns.meshup.ui.nav.ShareEvent> { eu.threedns.meshup.ui.cards.ShareEventScreen(it.conversationId) }
+                    entry<LocationView> { LocationViewScreen(it.messageId) }
+                    entry<eu.threedns.meshup.ui.nav.Sos> { eu.threedns.meshup.ui.sos.SosScreen() }
+                    entry<eu.threedns.meshup.ui.nav.SosAlert> { eu.threedns.meshup.ui.sos.SosAlertScreen(it.id) }
+                    entry<eu.threedns.meshup.ui.nav.EmergencySettings> { eu.threedns.meshup.ui.sos.EmergencySettingsScreen() }
+                    entry<Share> { ShareScreen(it.session, it.status, it.target) }
+                },
+            )
+        }
         // Mehrgeräte: Dieses Zweitgerät wurde am Hauptgerät entfernt.
         eu.threedns.meshup.ui.settings.DeviceRemovedDialog()
         // Mehrgeräte Phase 8: Hauptgerät werden, Neustart nach dem Rollenwechsel, „nicht mehr Hauptgerät“.
