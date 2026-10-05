@@ -251,11 +251,18 @@ Die Status der Kontakte im Netz (bei WhatsApp das Sammel-Portal „WhatsApp Stat
   für Text-, Foto- und Videostatus der Schalter **„Auch als WhatsApp-Status“** mit dem Hinweis: Wer ihn bei WhatsApp
   sieht, bestimmt die Status-Privatsphäre von WhatsApp – die MeshUp-Auswahl (Kontakte/außer/nur) gilt nur für MeshUp
   (derselbe Hinweis im Status-Datenschutz). Vorbelegt wird er unter Verbundene Netze mit **„Status standardmäßig auch an
-  WhatsApp“** (Standard aus). Der Status geht als `NetSend` mit `Payload.Story` in den Status-Chat (Kennung = Status-ID;
-  fehlt der Chat noch, legt `NetCommand status_chat` ihn an): Text mit Hintergrund und Schrift über den Durchgriff der
-  Bridge, Foto und Video – dieselbe Datei wie für MeshUp-Kontakte – vom Gateway hochgeladen. Lehnt die Bridge ab, bleibt
-  er ein MeshUp-Status mit Hinweis. **Löschen** löscht ihn auch bei WhatsApp. **„Gesehen von“** zeigt die Betrachter aus
-  WhatsApp (Lesebestätigungen im Status-Chat) mit Namen, Profilbild und Plakette zwischen den MeshUp-Betrachtern.
+  WhatsApp“** (Standard aus). Der Status geht **über jede eigene Nummer** (jeden Login des Netzes, der nicht abgemeldet
+  ist) als `NetSend` mit `Payload.Story` in deren Status-Chat – jeder Login hat seinen eigenen; fehlt einer noch, legt
+  `NetCommand status_chat` mit `login` ihn an. Die erste Sendung trägt die Status-ID als Kennung, jede weitere
+  `<Status-ID>~<Login>` (die Bridge erkennt Doppeltes an der Kennung). Text mit Hintergrund und Schrift über den Durchgriff
+  der Bridge, Foto und Video – dieselbe Datei wie für MeshUp-Kontakte, das Gateway holt sie nur einmal – vom Gateway
+  hochgeladen. Lehnt die Bridge für eine Nummer ab, geht er über die anderen; über keine, bleibt er ein MeshUp-Status mit
+  Hinweis (bei mehreren Nummern mit der Nummer). Wohin er ging, steht in `story_net_links` (je Status-Chat Kennung und
+  Ereignis-ID); `stories.netChatId`/`netEventId` spiegeln die erste bestätigte. **Löschen** löscht ihn über jede Nummer
+  auch bei WhatsApp. **„Gesehen von“** zeigt die Betrachter aus WhatsApp (Lesebestätigungen in allen seinen
+  Status-Chats) mit Namen, Profilbild und Plakette zwischen den MeshUp-Betrachtern – die eigenen weiteren Nummern nicht.
+  Eine ältere Bridge kennt `login` nicht und nennt nur den Status-Chat ihres Standard-Logins; dann geht er wie früher nur
+  über diese Nummer.
 - **Am Handy gepostet** (Feature `status.own` der Bridge): Ein eigener Status, der direkt in WhatsApp gepostet wurde,
   kommt als `NetEvent` mit `fromMe` und **ohne** `txn` – die App legt ihn als eigenen Status an (`network` gesetzt, lokale
   ID wie bei Status aus dem Netz). Er steht unter „Mein Status“ mit dem Hinweis **„In WhatsApp gepostet“**, „Gesehen von“
@@ -277,7 +284,9 @@ DB-Version 22 (`MIGRATION_NETWORKS`): Tabellen `bridges`, `net_logins`, `ext_con
 `ext_contacts.avatarPath`, `about`, `aboutAt`, `business`, `lastSeen`, `infoAt`, `conversations.netArchived`. DB 24
 (`MIGRATION_NET_STORIES`): `stories.netChatId` (Status-Chat der Bridge) und `netEventId` (Ereignis-ID) – bei Status aus
 dem Netz immer, bei eigenen, die auch dorthin gingen; lokale ID eines Status aus dem Netz: `n` + Prüfsumme aus Bridge und
-Ereignis-ID (`networks/NetStories.kt`). Chat-IDs
+Ereignis-ID (`networks/NetStories.kt`). DB 27 (`MIGRATION_STORY_NET_LINKS`): `story_net_links` – je eigenem
+MeshUp-Status und Status-Chat (eigener Nummer) die Kennung der Sendung und die Ereignis-ID; bisherige Verknüpfungen kommen
+mit. Chat-IDs
 `x:<b8>:<raum>`, Kontakte `x:<b8>:<netz>:<id>` (`networks/NetIds.kt`), Teilnehmer in
 `group_members` mit `x:`-IDs bzw. dem eigenen Konto.
 
