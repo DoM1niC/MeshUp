@@ -581,7 +581,8 @@ class Networks(
         )
         net.upsertExtContact(contact)
         if (avatar == null && old?.avatarPath != null) media.deleteAvatar(avatarOwner(id))
-        // Profilbild gleich holen, wenn der Kontakt in der Chatliste steht (Einzelchat) – sonst erst, wenn er gezeigt wird.
+        // Profilbild gleich holen, wenn der Kontakt in der Chatliste steht (Einzelchat) – sonst erst, wenn er gezeigt wird
+        // (Teilnehmer der Gruppeninfo, Absender im Verlauf und neuer Nachrichten einer Netz-Gruppe, siehe NetAvatars).
         // Hatte er schon ein Bild, auch ohne Chat neu holen: ensureAvatar ließe die alte Datei sonst für immer stehen (sie
         // existiert ja), auch in „Neuer Chat“ und beim späteren Öffnen eines Chats. Beim ersten Abgleich lädt das nichts.
         if (avatar != null && (avatarChanged || old?.avatarPath == null) && (net.chatWith(id) != null || old?.avatarPath != null)) {
@@ -680,6 +681,9 @@ class Networks(
             }
         }
         if (messages.get(ev.eventId) != null) return
+        // Netz-Gruppe: Bild des Absenders holen, falls es fehlt – für Verlauf und Benachrichtigung (onGhost lädt es gleich
+        // nur bei Einzelchats). Nicht beim Nachladen älterer Nachrichten: Das wären auf einen Schlag alle Absender.
+        if (!backfill && conv.peerKey == null && sender != myKey) net.extContact(sender)?.let { ensureAvatar(it) }
         val plain = m.file == null && m.image == null && m.audio == null
         val location = m.location?.takeIf { plain && it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }
         // Umfrage und Karten (P7) wie in MeshUp-Chats: nur als reine Nachricht, sonst bleibt der lesbare Text.

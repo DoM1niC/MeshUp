@@ -19,12 +19,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.ExtContactEntity
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.mesh.TransportKind
+import eu.threedns.meshup.networks.NetAvatars
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -108,10 +110,36 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String) : V
         .map { list -> list.associateBy { it.key } }
         .state(emptyMap())
 
-    /** Profilbilder der Gruppenmitglieder (soweit sie sie mit uns teilen). */
-    val memberAvatars: StateFlow<Map<String, String?>> = memberContacts
-        .map { map -> map.mapValues { it.value.avatarPath } }
-        .state(emptyMap())
+    /** Netz-Gruppe (Chat über eine Bridge ohne Gegenüber): Der Verlauf zeigt wie in Gruppen das Bild jedes Absenders. */
+    private val netGroup: Flow<Boolean> = conversation.map { NetAvatars.isNetGroup(it?.type, it?.peerKey) }.distinctUntilChanged()
+
+    /** Absender der geladenen Nachrichten einer Netz-Gruppe (x:-IDs) – ihre Bilder zeigt der Verlauf gerade. */
+    private val netSenders: Flow<List<String>> = combine(netGroup, messages) { group, rows ->
+        if (!group) emptyList() else NetAvatars.netIds(rows.filter { !it.message.outgoing }.map { it.message.senderKey })
+    }.distinctUntilChanged()
+
+    /**
+     * Kontakte im Netz der Mitglieder und Absender einer Netz-Gruppe: Ihre Bilder liegen in ext_contacts, nicht bei den
+     * MeshUp-Kontakten (Fehlerbericht: in WhatsApp-Gruppen nur Initialen).
+     */
+    private val netPeople: Flow<Map<String, ExtContactEntity>> = combine(netGroup, members, netSenders) { group, list, senders ->
+        if (!group) emptyList() else NetAvatars.netIds(list.map { it.memberKey } + senders)
+    }.distinctUntilChanged()
+        .flatMapLatest { ids -> NetAvatars.observe(ids, c.db.net()::observeExtContactsIn) }
+        .map { list -> list.associateBy { it.id } }
+
+    /** Bilder, um die dieser Chat schon gebeten hat (Kontakt und Bild) – je Bild einmal, auch wenn der Abruf scheitert. */
+    private val avatarsAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Profilbilder der Gruppenmitglieder (soweit sie sie mit uns teilen) – in Netz-Gruppen die der Kontakte im Netz. */
+    val memberAvatars: StateFlow<Map<String, String?>> = combine(memberContacts, netPeople, netSenders) { contacts, ext, senders ->
+        // Geholt wird erst, was zu sehen ist (Networks.ensureAvatar): die Bilder der Absender im geladenen Verlauf.
+        for (key in senders) {
+            val x = ext[key] ?: continue
+            if (avatarsAsked.add("${x.id}|${x.avatar}") && NetAvatars.missing(x) { java.io.File(it).exists() }) c.networks.ensureAvatar(x)
+        }
+        NetAvatars.merge(contacts.mapValues { it.value.avatarPath }, ext)
+    }.state(emptyMap())
 
     /**
      * Broadcast-Liste, die niemanden erreicht – ohne Empfänger oder alle blockiert: Dann steht statt

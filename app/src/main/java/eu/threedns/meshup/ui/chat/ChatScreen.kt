@@ -523,8 +523,9 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
     LaunchedEffect(searchResults, searchIndex) {
         searchResults.getOrNull(searchIndex)?.let { scrollTo(it) }
     }
-    val senderAvatars = remember(memberAvatars, peer, isGroup) {
-        if (isGroup) memberAvatars else mapOf((peer?.key ?: "") to peer?.avatarPath)
+    // Auch in Netz-Gruppen je Mitglied (Bilder der Kontakte im Netz, siehe ChatViewModel.memberAvatars).
+    val senderAvatars = remember(memberAvatars, peer, conversation?.type, conversation?.peerKey) {
+        eu.threedns.meshup.networks.NetAvatars.senderAvatars(conversation?.type, conversation?.peerKey, memberAvatars, peer?.avatarPath)
     }
     val youName = stringResource(R.string.poll_you)
     // Stabil halten: als Parameter jeder Blase würde ein neues Lambda alle Blasen neu zeichnen.
@@ -1833,7 +1834,11 @@ fun ChatScreen(conversationId: String, startSearch: Boolean = false, jumpTo: Str
                 reactions = list,
                 isMine = { container.identities.isMine(it) },
                 nameOf = { vm.nameOf(it) },
-                avatarOf = { container.repository.getContact(it)?.avatarPath },
+                // Kontakte im Netz (Netz-Chats) haben ihr Bild in ext_contacts.
+                avatarOf = {
+                    container.repository.getContact(it)?.avatarPath
+                        ?: if (eu.threedns.meshup.networks.NetIds.isExternal(it)) container.db.net().extContact(it)?.avatarPath else null
+                },
                 onRemoveMine = {
                     vm.react(id, null)
                     reactionsFor = null

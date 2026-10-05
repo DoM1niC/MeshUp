@@ -1,0 +1,91 @@
+package eu.threedns.meshup.networks
+
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.ExtContactEntity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Profilbilder in WhatsApp-Gruppen (Fehlerbericht „Schweden 2026“: Tom, Max und Steven nur mit Initialen): Die Bilder der
+ * Teilnehmer liegen bei den Kontakten im Netz (ext_contacts), Gruppeninfo und Verlauf müssen sie dort finden und holen.
+ */
+class NetAvatarsTest {
+    private val bridge = "0f755c8482a01c7614362811728c17161c11c1c6c8c8bdadd37d091410e81030"
+    private val me = "ab".repeat(32)
+    private val tom = NetIds.ghost(bridge, "whatsapp", "@whatsapp_lid-152321115852933:bridge.meshup.invalid")
+    private val max = NetIds.ghost(bridge, "whatsapp", "@whatsapp_lid-125744059527177:bridge.meshup.invalid")
+    private val steven = NetIds.ghost(bridge, "whatsapp", "@whatsapp_lid-26963838279911:bridge.meshup.invalid")
+
+    private fun ghost(id: String, avatar: String? = "mxc://bridge.meshup.invalid/d_gk$id", path: String? = null) =
+        ExtContactEntity(id = id, bridgeKey = bridge, network = "whatsapp", remoteUserId = id, name = id, avatar = avatar, avatarPath = path, updatedAt = 1)
+
+    @Test
+    fun netGroupSendersGetTheMembersPictures() {
+        val members = NetAvatars.merge(emptyMap(), mapOf(tom to ghost(tom, path = "/a/tom.jpg"), max to ghost(max, path = "/a/max.jpg")))
+        // Netz-Gruppe: Chat über die Bridge ohne Gegenüber – das Bild steht am Absender wie in MeshUp-Gruppen.
+        val shown = NetAvatars.senderAvatars(ConversationType.NETWORK, null, members, null)
+        assertEquals("/a/tom.jpg", shown[tom])
+        assertEquals("/a/max.jpg", shown[max])
+        // MeshUp-Gruppe wie bisher, Einzelchats (auch im Netz) zeigen das Gegenüber.
+        assertEquals(members, NetAvatars.senderAvatars(ConversationType.GROUP, null, members, null))
+        assertEquals(mapOf(tom to "/a/tom.jpg"), NetAvatars.senderAvatars(ConversationType.NETWORK, tom, members, "/a/tom.jpg"))
+        assertEquals(mapOf("" to null), NetAvatars.senderAvatars(ConversationType.DIRECT, null, members, null))
+    }
+
+    @Test
+    fun picturesOfContactsInTheNetworkCount() {
+        val contacts = mapOf(me to "/a/me.jpg", "cd".repeat(32) to null)
+        val merged = NetAvatars.merge(contacts, mapOf(tom to ghost(tom, path = "/a/tom.jpg"), steven to ghost(steven)))
+        assertEquals("/a/tom.jpg", merged[tom])
+        assertTrue(steven in merged)
+        assertNull(merged[steven])
+        assertEquals("/a/me.jpg", merged[me])
+        // Ohne Kontakte im Netz bleibt alles wie bisher.
+        assertEquals(contacts, NetAvatars.merge(contacts, emptyMap()))
+        // Hat ein Schlüssel beides, gilt das MeshUp-Bild – fehlt es dort, das aus dem Netz.
+        assertEquals("/a/me.jpg", NetAvatars.merge(mapOf(me to "/a/me.jpg"), mapOf(me to ghost(me, path = "/a/x.jpg")))[me])
+        assertEquals("/a/x.jpg", NetAvatars.merge(mapOf(me to null), mapOf(me to ghost(me, path = "/a/x.jpg")))[me])
+    }
+
+    @Test
+    fun onlyMissingPicturesAreFetched() {
+        val exists = { path: String -> path == "/a/da.jpg" }
+        assertTrue(NetAvatars.missing(ghost(tom), exists))
+        // Datei weg (etwa Speicher geleert): neu holen.
+        assertTrue(NetAvatars.missing(ghost(tom, path = "/a/weg.jpg"), exists))
+        assertFalse(NetAvatars.missing(ghost(tom, path = "/a/da.jpg"), exists))
+        // Ohne Bild im Netz bzw. mit fremder URI gibt es nichts zu holen.
+        assertFalse(NetAvatars.missing(ghost(tom, avatar = null), exists))
+        assertFalse(NetAvatars.missing(ghost(tom, avatar = "https://example.org/x.jpg"), exists))
+    }
+
+    @Test
+    fun netIdsSkipMeshUpKeysAndDuplicates() {
+        assertEquals(listOf(max, steven, tom).sorted(), NetAvatars.netIds(listOf(tom, me, max, tom, steven, me)))
+        assertEquals(emptyList<String>(), NetAvatars.netIds(listOf(me)))
+        assertTrue(NetAvatars.isNetGroup(ConversationType.NETWORK, null))
+        assertFalse(NetAvatars.isNetGroup(ConversationType.NETWORK, tom))
+        assertFalse(NetAvatars.isNetGroup(ConversationType.GROUP, null))
+        assertFalse(NetAvatars.isNetGroup(null, null))
+    }
+
+    @Test
+    fun largeGroupsAreQueriedInChunks() = runTest {
+        val ids = (1..1100).map { NetIds.ghost(bridge, "whatsapp", "@whatsapp_lid-$it:bridge.meshup.invalid") }.sorted()
+        val asked = mutableListOf<List<String>>()
+        val list = NetAvatars.observe(ids) { chunk ->
+            asked += chunk
+            flowOf(chunk.map { ghost(it) })
+        }.first()
+        assertEquals(ids, list.map { it.id })
+        assertTrue(asked.all { it.size <= NetAvatars.QUERY_CHUNK })
+        assertEquals(3, asked.size)
+        assertEquals(emptyList<ExtContactEntity>(), NetAvatars.observe(emptyList()) { error("keine Abfrage ohne IDs") }.first())
+    }
+}
