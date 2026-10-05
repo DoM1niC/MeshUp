@@ -214,13 +214,7 @@ private fun ProfileStep(onNext: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     val picker = rememberImagePicker { _, bitmap -> avatar = ImageEdit.Set(bitmap) }
     val colors = MeshTheme.chat
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    val texts: @Composable () -> Unit = {
         Text(stringResource(R.string.onboarding_profile_title), style = MaterialTheme.typography.headlineSmall, color = colors.title, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(
@@ -228,7 +222,8 @@ private fun ProfileStep(onNext: () -> Unit) {
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(32.dp))
+    }
+    val photo: @Composable () -> Unit = {
         val preview = (avatar as? ImageEdit.Set)?.bitmap?.let { remember(it) { it.asImageBitmap() } }
         Box(
             Modifier
@@ -244,7 +239,8 @@ private fun ProfileStep(onNext: () -> Unit) {
                 Icon(Icons.Filled.CameraAlt, stringResource(R.string.onboarding_profile_photo), tint = colors.onAvatarPlaceholder, modifier = Modifier.size(40.dp))
             }
         }
-        Spacer(Modifier.height(24.dp))
+    }
+    val nameAndNext: @Composable () -> Unit = {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(ChatRepository.MAX_NAME) },
@@ -265,6 +261,37 @@ private fun ProfileStep(onNext: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = colors.fab, contentColor = colors.onFab),
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.onboarding_next), fontSize = 16.sp) }
+    }
+    if (rememberWindowShape().let { it.landscape && it.compactHeight }) {
+        // Querformat: Bild links, Text, Name und „Weiter“ rechts – so passt alles ohne Scrollen auf den Bildschirm.
+        Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(0.35f), contentAlignment = Alignment.Center) { photo() }
+            Column(
+                Modifier
+                    .weight(0.65f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                texts()
+                Spacer(Modifier.height(24.dp))
+                nameAndNext()
+            }
+        }
+        return
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        texts()
+        Spacer(Modifier.height(32.dp))
+        photo()
+        Spacer(Modifier.height(24.dp))
+        nameAndNext()
     }
 }
 
