@@ -122,6 +122,12 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   10 s, dann geht sie notfalls ohne (nachreichen wie in MeshUp-Chats kann WhatsApp nicht). Die Bridge gibt sie als
   `com.beeper.linkpreviews` an mautrix-whatsapp, das Titel, Beschreibung und Vorschaubild in die WhatsApp-Nachricht legt.
   Vorschauen aus WhatsApp kommen mit Bild (große Vorschaubilder verkleinert die App), aus dem Verlauf ohne Bild.
+- **Alben** (Bridge-Link 1.8, `album.v1`): Mehrere Fotos und Videos, als Album gesendet, kommen bei WhatsApp als Album an.
+  Die App gibt dafür jedem Teil die Zahl der Teile und der Videos mit (`AlbumInfo.count`/`videos`; ältere Versionen
+  überlesen sie) – WhatsApp kündigt ein Album mit diesen Zahlen an, bevor das erste Bild kommt. Alben aus WhatsApp (vom
+  eigenen Handy oder von Kontakten) erscheinen als Raster, in App und am Computer; Teile, die später kommen, reihen sich
+  an ihrer Position ein. Ohne `album.v1` bei der Bridge (oder aus älteren App-Versionen ohne Zahlen) gehen die Teile
+  einzeln wie bisher.
 
 ## Medien
 

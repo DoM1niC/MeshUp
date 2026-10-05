@@ -382,6 +382,12 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   Aus MeshUp lädt es das Vorschaubild vorher per `media.put` hoch und setzt `preview.image` auf die URI; scheitert das,
   geht die Vorschau ohne Bild. Nur an reinen Textnachrichten, nur wenn der Link im Text steht, nur an eine Bridge mit
   `preview.v1`.
+- **Alben (Bridge-Link 1.8, `album.v1`):** `NetContent.album` (`id`, `index`, `count`, `videos`) ⇄ `Payload.Message.album`
+  (`AlbumInfo`), nur an Fotos und Videos. Aus dem Netz tragen die Teile eines Albums dieselbe ID (die App zeigt sie als
+  Raster, auch wenn Teile später kommen); an Beschreibungen ohne Medium kommt kein Album. Aus MeshUp geht `album` nur an
+  eine Bridge mit `album.v1`, samt `count`/`videos` aus der App – die Bridge kündigt das Album damit im Netz vor dem ersten
+  Teil an. Das Gateway hält spätere Teile eines Albums zurück, bis die früheren an die Bridge gegangen sind (höchstens
+  5 min), damit die Reihenfolge im Netz stimmt. Dokumente gehören nie zu einem Album.
 - **Befehle** (`NetCommand`, an die Bridge durchgereicht): `contacts`, `resolve_identifier`, `create_dm`,
   `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`; selbst beantwortet: `avatar`,
   `media_request`.
