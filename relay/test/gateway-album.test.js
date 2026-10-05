@@ -120,7 +120,7 @@ async function setup(t, { album = true } = {}) {
 test('Durch das Gateway: Album aus WhatsApp als Raster an die App, Album aus der App in seiner Reihenfolge an die Bridge', async (t) => {
   const { gw, bridge, a, chatId, ghostId, hello } = await setup(t);
   assert.ok(hello.features.includes('album.v1'), 'album.v1 im NetHello');
-  assert.equal(bridge.hellos.at(-1).minor, 8);
+  assert.ok(bridge.hellos.at(-1).minor >= 8, 'Gateway spricht mindestens 1.8');
 
   // 1) Aus WhatsApp: zwei Fotos desselben Albums, das zweite kommt später und mit eigener Zeit.
   const albumId = '5f0c2a9e7d4b41e3a8c6b0d2e9f17a35';

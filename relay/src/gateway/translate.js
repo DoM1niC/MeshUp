@@ -24,6 +24,11 @@
  * Fotos und Videos. Aus dem Netz trägt jedes Foto bzw. Video eines Albums dieselbe ID, die App zeigt die Teile als Raster;
  * aus MeshUp braucht die Bridge count und videos, um das Album im Netz vor dem ersten Teil anzukündigen.
  *
+ * Anrufe (Bridge-Link 1.9, call.v1): NetContent „call“ → NetEvent.call (NetCall: id, state, video, group, startedAt,
+ * durationMs, elsewhere) – je Zustand eines Anrufs ein Ereignis, die App führt sie über die Anruf-ID zu einem Eintrag in
+ * Anrufliste und Chat zusammen. Ältere Apps kennen NetEvent.call nicht; für sie hängt gateway.js an das erste Ereignis
+ * eines Anrufs einen Hinweis (NetNotice „call“) mit einer lesbaren Zeile.
+ *
  * Status (P6): NetContent „story“ ⇄ Payload.Story – Text mit Hintergrund (ARGB) und Schrift (netzneutral wie in MeshUp:
  * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
  * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
@@ -71,6 +76,49 @@ const STORY_KIND = { IMAGE: 0, VIDEO: 1, TEXT: 2 };
 const STORY_TTL_MS = 24 * 3600 * 1000;
 /** Textfarbe eines Status aus MeshUp: immer weiß (die App kennt keine andere). */
 const STORY_TEXT_COLOR = 0xffffffff;
+
+/** Zustände eines Anrufs (NetCall.state, Bridge-Link 1.9) und die Form einer Anruf-ID (druckbares ASCII). */
+const CALL_STATES = new Set(['ringing', 'accepted_elsewhere', 'rejected', 'missed', 'ended', 'failed']);
+const CALL_ID = /^[\x21-\x7e]{1,128}$/;
+/** Längstes Gespräch, das als Dauer taugt. */
+const CALL_MAX_MS = 24 * 3600 * 1000;
+
+/** NetCall der Bridge → NetCall der App (ohne Standardwerte); null, wenn er nicht taugt. */
+function callInfo(c) {
+  if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !CALL_ID.test(c.id) || !CALL_STATES.has(c.state)) return null;
+  const out = { id: c.id, state: c.state };
+  if (c.video) out.video = true;
+  if (c.group) out.group = true;
+  const started = Number(c.startedAt) || 0;
+  if (Number.isInteger(started) && started > 0) out.startedAt = started;
+  const duration = Number(c.durationMs) || 0;
+  if (c.state === 'ended' && duration > 0 && duration <= CALL_MAX_MS) out.durationMs = Math.round(duration);
+  if (c.elsewhere) out.elsewhere = true;
+  return out;
+}
+
+/** Lesbare Zeile eines Anrufs (Kompatibilitätsmodus, Hinweis für ältere Apps); fromMe = eigener Anruf. */
+function callText(call, fromMe = false) {
+  const kind = call.group ? 'Gruppenanruf' : call.video ? 'Videoanruf' : 'Sprachanruf';
+  switch (call.state) {
+    case 'ringing':
+      return fromMe ? `Ausgehender ${kind}` : `Eingehender ${kind}`;
+    case 'accepted_elsewhere':
+      return `${kind} · am Handy angenommen`;
+    case 'rejected':
+      return !fromMe && call.elsewhere ? `${kind} · am Handy abgelehnt` : `${kind} abgelehnt`;
+    case 'missed':
+      return fromMe ? `${kind} · keine Antwort` : `Verpasster ${kind}`;
+    case 'ended': {
+      const d = call.durationMs ? ` · ${clock(call.durationMs)}` : '';
+      return !fromMe && call.elsewhere ? `${kind} · am Handy angenommen${d}` : `${kind}${d}`;
+    }
+    case 'failed':
+      return `${kind} fehlgeschlagen`;
+    default:
+      return kind;
+  }
+}
 
 /** Kurzname eines Netzes für die Textzeilen. */
 function networkLabel(id) {
@@ -243,10 +291,14 @@ function messageText(c) {
   return out;
 }
 
-/** Lesbare Fassung eines beliebigen NetContent (Kompatibilitätsmodus, Systemhinweise). */
-function describeContent(c) {
+/** Lesbare Fassung eines beliebigen NetContent (Kompatibilitätsmodus, Systemhinweise); fromMe = vom eigenen Konto. */
+function describeContent(c, fromMe = false) {
   if (!c) return '';
   switch (c.type) {
+    case 'call': {
+      const call = callInfo(c.call);
+      return call ? `📞 ${callText(call, fromMe)}` : '📞 Anruf';
+    }
     case 'msg':
       return messageText(c) || '(leer)';
     case 'notice':
@@ -283,8 +335,9 @@ function locationInfo(l) {
  * vorbereiteten Medienfelder der Nachricht (image/imageWidth/imageHeight, audio/audioDurationMs/waveform bzw. file) oder
  * null – dann steht das Medium als Beschreibung im Text. opts.pollIds(pollId) liefert die Options-IDs einer bekannten
  * Umfrage (für Stimmen: ID des Netzes → Index der Antwort); opts.previewImage die Bytes des Vorschaubilds einer
- * Linkvorschau (preview.v1) oder null.
- * @returns {{inner: object|null, notice: {kind: string, text: string}|null}}
+ * Linkvorschau (preview.v1) oder null. Anrufe (call.v1) liefern zusätzlich call (NetCall der App) und als Rückfall für
+ * ältere Apps einen Hinweis.
+ * @returns {{inner: object|null, notice: {kind: string, text: string}|null, call?: object}}
  */
 function contentToPayload(ev, prepared = null, opts = {}) {
   const c = ev.inner || { type: 'unsupported' };
@@ -336,6 +389,11 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       return { inner: { $type: 'timer', disappearingMs: c.disappearingMs || 0, at: ev.at }, notice: null };
     case 'notice':
       return { inner: null, notice: { kind: c.kind || 'system', text: c.text || '' } };
+    case 'call': {
+      const call = callInfo(c.call);
+      if (!call) return { inner: null, notice: null };
+      return { inner: null, notice: { kind: 'call', text: callText(call, !!ev.fromMe) }, call };
+    }
     case 'story': {
       const story = storyPayload(ev, c, prepared);
       if (story) return { inner: story, notice: null };
@@ -614,6 +672,8 @@ module.exports = {
   previewContent,
   albumInfo,
   ALBUM_MAX,
+  callInfo,
+  callText,
   POLL_MAX_OPTIONS,
   POLL_MAX_OPTION,
   contentToPayload,

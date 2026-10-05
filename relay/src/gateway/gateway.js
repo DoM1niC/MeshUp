@@ -94,6 +94,8 @@ const SENT_MEDIA_TTL_MS = 3 * 24 * 3600 * 1000;
 const UNKNOWN_SIZE_MAX = 64 * 1024 * 1024;
 /** So viele Umfragen merkt sich das Gateway (Options-IDs für Stimmen, P7). */
 const MAX_POLLS = 5000;
+/** So viele Anrufe merkt sich das Gateway, um älteren Apps je Anruf nur einen Hinweis zu schicken (call.v1). */
+const MAX_CALLS_SEEN = 1000;
 /** „Schaut hin“ (NET_WATCH) eines Geräts gilt so lange ohne Wiederholung (das Gerät wiederholt alle 30 s). */
 const WATCH_TTL_MS = 75 * 1000;
 /** So oft geht net.cmd presence für einen Chat erneut an die Bridge, solange jemand hinschaut. */
@@ -213,6 +215,8 @@ class Gateway {
     this.rewakes = new Map();
     /** Online-Status (presence.v1): Chat → (Gerät → gilt bis), wer gerade hinschaut; nur im Speicher. */
     this.watching = new Map();
+    /** Anrufe im Netz (call.v1), deren erstes Ereignis schon draußen ist (Chat + Anruf-ID); nur im Speicher. */
+    this.callsSeen = new Set();
     this.watchTimer = null;
     /** Ghost → zuletzt gemeldeter Online-Status (für Geräte, die einen schon beobachteten Chat öffnen); nur im Speicher. */
     this.presence = new Map();
@@ -1256,7 +1260,7 @@ class Gateway {
       this.rememberPoll(ev.eventId, ev.inner.poll);
       if (ev.txn) this.rememberPoll(ev.txn, ev.inner.poll);
     }
-    const { inner, notice } = translate.contentToPayload(ev, prepared, { pollIds: (id) => this.pollIds(id), previewImage });
+    const { inner, notice, call } = translate.contentToPayload(ev, prepared, { pollIds: (id) => this.pollIds(id), previewImage });
     return {
       $type: 'net-ev',
       chatId: ev.chatId,
@@ -1271,7 +1275,21 @@ class Gateway {
       inner: inner ? payload.encodePayload(inner, payload.BYTE_STRINGS) : null,
       notice,
       silent: !!ev.silent,
+      // Anruf im Netz (Bridge-Link 1.9, call.v1): ältere Apps überlesen das Feld und zeigen den Hinweis.
+      call: call || null,
     };
+  }
+
+  /**
+   * Erstes Ereignis dieses Anrufs (call.v1)? Nur daran hängt der Hinweis für ältere Apps – sie zeigen jeden Hinweis als
+   * eigene Zeile, ein Anruf kommt aber in mehreren Zuständen.
+   */
+  firstCallEvent(chatId, callId) {
+    const key = `${chatId}\u0000${callId}`;
+    if (this.callsSeen.has(key)) return false;
+    this.callsSeen.add(key);
+    if (this.callsSeen.size > MAX_CALLS_SEEN) this.callsSeen.delete(this.callsSeen.values().next().value);
+    return true;
   }
 
   /**
@@ -1399,6 +1417,7 @@ class Gateway {
     if (previewImage && p.inner && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE) p = this.netEventPayload(ev, prepared);
     // Im Status-Chat ist alles still – auch wenn die Bridge es nicht eigens sagt.
     if (silent) p.silent = true;
+    if (p.call && !this.firstCallEvent(p.chatId, p.call.id)) p.notice = null;
     this.deliver({ forNet: p, forCompat: null, wake: !silent && !ev.fromMe, ttl, kind: status ? 'status' : 'net' });
     this.compat.onEvent(ev, silent);
   }
