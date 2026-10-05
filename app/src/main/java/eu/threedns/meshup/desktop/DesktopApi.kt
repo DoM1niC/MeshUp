@@ -19,6 +19,7 @@ import eu.threedns.meshup.data.Broadcasts
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.FileDetails
 import eu.threedns.meshup.data.FilePreview
+import eu.threedns.meshup.data.ImageEdit
 import eu.threedns.meshup.data.LocationRequests
 import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.Polls
@@ -28,6 +29,7 @@ import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.choiceSet
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.data.db.AppDatabase
+import eu.threedns.meshup.data.db.CallRow
 import eu.threedns.meshup.data.db.ChatListRow
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.ConversationEntity
@@ -191,6 +193,10 @@ internal class DesktopApi(
             obj()
         }
         "starred" -> starredJson(request.str("chat"))
+        // Stufe 16: „Medien, Links und Doks“ eines Chats, Anrufliste, eigenes Profil bearbeiten.
+        DesktopGallery.REQUEST -> gallery(session, request)
+        DesktopCallLog.REQUEST -> obj("calls" to callLogJson(session, db.calls().observeAll().first().take(DesktopCallLog.limit(request.int("limit")))))
+        DesktopProfile.REQUEST -> profileSet(request)
         "pin" -> {
             val ms = request.long("duration") ?: Pins.DEFAULT_DURATION
             if (ms !in Pins.DURATIONS || !repo.setPinned(messageOf(request), ms)) fail(R.string.desktop_error_not_allowed)
@@ -475,6 +481,19 @@ internal class DesktopApi(
             .combine(netLive) { _, _ -> Unit }
             .debounce(PUSH_DEBOUNCE_MS)
             .collect { session.send(event("chats", "chats" to chatsJson(session))) }
+    }
+
+    /**
+     * Anrufliste an den Computer (Stufe 16, [DesktopCallLog]) – gleich beim Verbinden und bei jeder Änderung. Die Abfrage
+     * meldet sich auch bei jeder neuen Nachricht (sie liest die Chats mit); gesendet wird nur, was sich geändert hat.
+     */
+    @OptIn(FlowPreview::class)
+    suspend fun pushCallLog(session: Session) {
+        db.calls().observeAll()
+            .debounce(PUSH_DEBOUNCE_MS)
+            .map { callLogJson(session, it.take(DesktopCallLog.EVENT_LIMIT)) }
+            .distinctUntilChanged()
+            .collect { session.send(event(DesktopCallLog.EVENT, "calls" to it)) }
     }
 
     suspend fun pushProfile(session: Session) {
@@ -764,7 +783,8 @@ internal class DesktopApi(
         return obj("chat" to chat, "messages" to messagesJson(session, chat, rows), "hasMore" to (rows.size >= limit))
     }
 
-    private suspend fun messagesJson(session: Session, chat: String, rows: List<MessageRow>): JsonArray {
+    /** Nachrichten-JSON zu [rows] (neueste zuerst, wie aus der Datenbank) – chronologisch bzw. mit [chronological] = false so belassen. */
+    private suspend fun messagesJson(session: Session, chat: String, rows: List<MessageRow>, chronological: Boolean = true): JsonArray {
         val conv = repo.getConversation(chat)
         // Netz-Gruppen zeigen wie Gruppen den Absender an jeder Nachricht.
         val group = conv?.type == ConversationType.GROUP || (conv?.type == ConversationType.NETWORK && conv.peerKey == null)
@@ -799,9 +819,9 @@ internal class DesktopApi(
             DesktopCards.forMessage(m, m.fileId?.let { files[it] }, transfers)?.let { cards[m.id] = it }
             DesktopCards.fallbackText(m)?.let { cardTexts[m.id] = it }
         }
-        // Die Liste kommt neueste zuerst; der Computer will sie chronologisch.
+        // Die Liste kommt neueste zuerst; der Chat am Computer will sie chronologisch („Medien, Links und Doks“ nicht).
         return JsonArray(
-            rows.reversed().map {
+            (if (chronological) rows.reversed() else rows).map {
                 val m = it.message
                 val pins = PinState(m.id in pinned, mayPin && Pins.canPin(m))
                 val storyGone = m.storyId?.let { id -> StoryQuotes.target(quoted[id], m.outgoing, stories.myKey, peerBlocked, now) !is StoryQuoteTarget.Open }
@@ -1030,6 +1050,85 @@ internal class DesktopApi(
                 },
             ),
         )
+    }
+
+    /**
+     * „Medien, Links und Doks“ eines Chats, seitenweise (Stufe 16, [DesktopGallery]) – wie in der App über die Info des Chats.
+     * Nur Chats, die auch die Chatliste zeigt; die Zahlen je Reiter nur auf der ersten Seite.
+     */
+    private suspend fun gallery(session: Session, request: JsonObject): JsonObject {
+        val chat = chatOf(request)
+        val tab = DesktopGallery.tab(request.str("tab")) ?: fail(R.string.desktop_error_bad_request)
+        if (db.conversations().listedIds(listOf(chat)).isEmpty()) fail(R.string.desktop_error_chat_not_found)
+        val limit = DesktopGallery.limit(request.int("limit"))
+        val beforeTime = request.long("beforeTime")
+        val cursor = DesktopGallery.cursor(beforeTime, request.str("beforeId"))
+        // Einer mehr als gezeigt: Gibt es ihn, geht es weiter („more“).
+        val rows = db.messages().galleryPage(chat, tab, cursor.time, cursor.id, limit + 1)
+        val counts = if (beforeTime == null) db.messages().galleryCounts(chat) else null
+        return DesktopGallery.page(chat, rows, limit, counts) { shown ->
+            messagesJson(session, chat, shown, chronological = false).map { it as JsonObject }
+        }
+    }
+
+    /**
+     * Anrufliste wie im Reiter „Anrufe“ der App (Stufe 16, [DesktopCallLog]), [rows] neueste zuerst. Der Chat zum Öffnen nur,
+     * wenn die Chatliste ihn zeigt (ein gelöschter Einzelchat fehlt dann – der Computer startet ihn über „startChat“).
+     */
+    private suspend fun callLogJson(session: Session, rows: List<CallRow>): JsonArray {
+        val listed = rows.map(DesktopCallLog::chatOf).distinct().chunked(NetAvatars.QUERY_CHUNK).flatMapTo(HashSet()) { db.conversations().listedIds(it) }
+        val groupCall = Strings.get(R.string.call_group_call)
+        return JsonArray(
+            rows.map { row ->
+                val shown = DesktopCallLog.shown(row, groupCall, ChatRepository::fallbackName)
+                DesktopCallLog.entry(
+                    row,
+                    shown,
+                    chat = DesktopCallLog.chatOf(row).takeIf { it in listed },
+                    avatarId = shown.avatar?.let(session::register),
+                    netLabel = if (shown.network) repo.networks?.displayName(row.network) else null,
+                )
+            },
+        )
+    }
+
+    /**
+     * Eigenes Profil vom Computer (Stufe 16, [DesktopProfile]): Name, Info und Profilbild – erst alles prüfen (auch das Bild
+     * lesen), dann in einem Schritt wie der Profil-Editor der App speichern (ChatRepository.updateProfile: kürzen, an Kontakte
+     * und eigene Geräte). Das Ereignis „profile“ kommt danach von selbst ([pushProfile]).
+     */
+    private suspend fun profileSet(request: JsonObject): JsonObject {
+        val name = request.str("name")
+        val upload = request.str("avatarUpload")
+        val remove = request.bool("avatarRemove") == true
+        when (DesktopProfile.problem(name, upload, remove)) {
+            DesktopProfile.Problem.NAME_EMPTY -> fail(R.string.desktop_error_name_empty)
+            DesktopProfile.Problem.BAD_REQUEST -> fail(R.string.desktop_error_bad_request)
+            null -> Unit
+        }
+        val change = DesktopProfile.change(name, request.str("about"), upload, remove)
+        val file = upload?.let { uploadedFile(it.takeIf { id -> UPLOAD_ID.matches(id) } ?: fail(R.string.desktop_error_upload), request.long("avatarSize")) }
+        try {
+            val avatar = when (change.avatar) {
+                DesktopProfile.Avatar.KEEP -> ImageEdit.Keep
+                DesktopProfile.Avatar.REMOVE -> ImageEdit.Remove
+                DesktopProfile.Avatar.SET -> ImageEdit.Set(withContext(Dispatchers.IO) { file?.let(::squareAvatar) } ?: fail(R.string.desktop_error_image))
+            }
+            if (change.name == null && change.about == null && avatar == ImageEdit.Keep) return obj()
+            val current = settings.profile.value
+            repo.updateProfile(change.name ?: current.name, change.about ?: current.about, avatar, ImageEdit.Keep)
+        } finally {
+            file?.parentFile?.deleteRecursively()
+        }
+        return obj()
+    }
+
+    /** Profilbild vom Computer: richtig gedreht gelesen wie für den Zuschneide-Dialog; ist es nicht quadratisch, mittig zugeschnitten. */
+    private fun squareAvatar(file: File): Bitmap? {
+        val bitmap = runCatching { OrientedImages.decode(file, DesktopProfile.AVATAR_MAX_SIDE) }.getOrNull() ?: return null
+        val square = DesktopProfile.centerSquare(bitmap.width, bitmap.height)
+        if (square.side == bitmap.width && square.side == bitmap.height) return bitmap
+        return Bitmap.createBitmap(bitmap, square.x, square.y, square.side, square.side)
     }
 
     /** Eine Zeile Vorschau zu einer Nachricht (wie in der Chatliste). */
@@ -2046,6 +2145,7 @@ internal class DesktopApi(
         internal val ERROR_CODES: Map<Int, String> by lazy {
             mapOf(
                 R.string.desktop_error_unknown_request to "UNKNOWN_REQUEST",
+                R.string.desktop_error_bad_request to "BAD_REQUEST",
                 R.string.desktop_error_chat_missing to "CHAT_MISSING",
                 R.string.desktop_error_chat_not_allowed to "CHAT_NOT_ALLOWED",
                 R.string.desktop_error_chat_not_found to "CHAT_NOT_FOUND",
@@ -2061,6 +2161,7 @@ internal class DesktopApi(
                 R.string.desktop_error_maps_off to "MAPS_OFF",
                 R.string.desktop_error_message_missing to "MESSAGE_MISSING",
                 R.string.desktop_error_message_not_found to "MESSAGE_NOT_FOUND",
+                R.string.desktop_error_name_empty to "NAME_EMPTY",
                 R.string.desktop_error_net_setting to "NET_SETTING",
                 R.string.desktop_error_not_allowed to "NOT_ALLOWED",
                 R.string.desktop_error_no_text to "NO_TEXT",

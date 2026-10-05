@@ -70,13 +70,26 @@ import kotlinx.serialization.json.JsonObject
  *     Ebenso ohne neue Stufe: Status in „stories“ tragen ihre Linkvorschau als `link` = `{url, title, description,
  *     imageId}` (Bild per „avatar“ wie Profilbilder); ältere Computer überlesen es. „storyPost“ mit einem Link im Text bzw.
  *     in der Bildunterschrift: Das Handy lädt die Vorschau vor dem Verteilen (höchstens 8 s, nur mit Linkvorschauen an).
+ * 16. Medien eines Chats, Anrufliste und eigenes Profil, wie in der App:
+ *     - `{t: "gallery", chat, tab, beforeTime?, beforeId?, limit?}` ([DesktopGallery]): „Medien, Links und Doks“ eines Chats
+ *       (Reiter „media“, „docs“, „links“ wie ui.chat.MediaGalleryScreen), seitenweise neueste zuerst (`limit` 60, höchstens
+ *       200; weiter hinter `time`/`id` des letzten Eintrags) → `{chat, items, more, counts?}`, Einträge im Nachrichten-JSON
+ *       wie im Chat samt `chat`, `counts` = `{media, docs, links, total}` nur auf der ersten Seite. Bilder und Dateien
+ *       holt der Computer wie im Chat („media“, „fileInfo“, „fileChunk“, „download“ – für jeden Chat, nicht nur den offenen).
+ *     - `{t: "calls", limit?}` ([DesktopCallLog]): Anrufliste wie im Reiter „Anrufe“ (`limit` 100, höchstens 300) →
+ *       `{calls: [{id, chat, peerKey, title, avatarId, group, network, netLabel, outgoing, status, missed, video, time,
+ *       sec}]}`, `status` answered, missed, unanswered, declined oder failed. Ändert sie sich, kommt `{t: "event",
+ *       e: "calls", calls}` (die neuesten 100, gleich beim Verbinden) – nur an Computer ab dieser Stufe.
+ *     - `{t: "profileSet", name?, about?, avatarUpload?, avatarSize?, avatarRemove?}` ([DesktopProfile]): eigenes Profil wie
+ *       im Profil-Editor der App, das Bild vorher per „upload“; danach das Ereignis „profile“. Fehler NAME_EMPTY (leerer
+ *       Name), UPLOAD, IMAGE, BAD_REQUEST (auch bei unbekanntem Reiter in „gallery“).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 15
+    const val API_LEVEL = 16
     const val VERSION = 1
     const val CALLS = 1
 

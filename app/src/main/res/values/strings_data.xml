@@ -194,6 +194,9 @@
     <!-- Menü zum Chat in der Chatliste (Funktionsstufe 14) -->
     <string name="desktop_error_chat_not_allowed">Not possible for this chat</string>
     <string name="desktop_error_net_setting">Not applied in the network – please try again later</string>
+    <!-- Medien eines Chats, Anrufliste und Profil am Computer (Funktionsstufe 16) -->
+    <string name="desktop_error_bad_request">Invalid request</string>
+    <string name="desktop_error_name_empty">The name can\'t be empty</string>
     <string name="desktop_sending">Sending from the computer…</string>
 
     <!-- Standort und Karten -->

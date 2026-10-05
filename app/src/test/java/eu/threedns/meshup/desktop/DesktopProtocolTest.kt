@@ -32,7 +32,7 @@ class DesktopProtocolTest {
         assertEquals(1, hello["version"]!!.jsonPrimitive.int)
         assertEquals(1, hello["calls"]!!.jsonPrimitive.int)
         // Neu ab Stufe 4.
-        assertEquals(15, hello["api"]!!.jsonPrimitive.int)
+        assertEquals(16, hello["api"]!!.jsonPrimitive.int)
         assertEquals(DesktopProtocol.API_LEVEL, hello.int("api"))
         assertEquals("0.1.150", hello.str("appVersion"))
         assertEquals("https://push.example.org/upX?up=1", hello.str("push"))
@@ -320,7 +320,7 @@ class DesktopLinkStringsTest {
         assertEquals("Emil", failed.str("title"))
         assertEquals("WhatsApp-Bridge antwortet nicht", failed.str("reason"))
         assertEquals(15, DesktopProtocol.FORWARD_TARGETS_API)
-        assertEquals(DesktopProtocol.API_LEVEL, DesktopProtocol.FORWARD_TARGETS_API)
+        assertTrue(DesktopProtocol.API_LEVEL >= DesktopProtocol.FORWARD_TARGETS_API)
     }
 
     @Test

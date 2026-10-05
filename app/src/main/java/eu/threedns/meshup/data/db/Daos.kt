@@ -85,6 +85,21 @@ data class StarredRow(
     val chatMembers: Int = 0,
 )
 
+/** Reiter von „Medien, Links und Doks“ ([MessageDao.galleryPage]) – wie in der App (ui.chat.MediaGalleryScreen). */
+object GalleryTab {
+    /** Fotos sowie Dateien mit Bild- oder Video-Typ. */
+    const val MEDIA = 0
+
+    /** Übrige Dateien. */
+    const val DOCS = 1
+
+    /** Nachrichten mit Linkvorschau (auch Fotos mit Link in der Bildunterschrift – die stehen dann in beiden Reitern). */
+    const val LINKS = 2
+}
+
+/** Einträge je Reiter von „Medien, Links und Doks“; [total] = alle zusammen (eine Nachricht kann in zwei Reitern stehen). */
+data class GalleryCounts(val media: Int, val docs: Int, val links: Int, val total: Int)
+
 /** Angepinnte Nachricht für die Leiste oben im Chat: mit Absender und (bei Dateien) Name und Typ. */
 data class PinnedRow(
     @Embedded val message: MessageEntity,
@@ -169,6 +184,13 @@ interface ContactDao {
     suspend fun delete(key: String)
 }
 
+/**
+ * Chats, die die Chatliste zeigt (Alias c): alle außer Netz-Chats, deren Bridge nicht (mehr) gekoppelt ist, sowie Status und
+ * Spaces aus dem Netz.
+ */
+private const val LISTED_CHAT =
+    "c.type != 3 OR (c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))"
+
 @Dao
 interface ConversationDao {
     @Query(
@@ -189,11 +211,15 @@ interface ConversationDao {
         LEFT JOIN ext_contacts xs ON xs.id = m.senderKey
         LEFT JOIN contacts p ON p.`key` = c.peerKey
         LEFT JOIN ext_contacts xp ON xp.id = c.peerKey
-        WHERE c.type != 3 OR (c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))
+        WHERE """ + LISTED_CHAT + """
         ORDER BY c.pinned DESC, c.lastActivity DESC
         """,
     )
     fun observeList(): Flow<List<ChatListRow>>
+
+    /** Welche der Chats [ids] die Chatliste ([observeList]) zeigt – etwa für den Computer (Anrufliste, Medien eines Chats). */
+    @Query("SELECT c.id FROM conversations c WHERE c.id IN (:ids) AND (" + LISTED_CHAT + ")")
+    suspend fun listedIds(ids: List<String>): List<String>
 
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun get(id: String): ConversationEntity?
@@ -556,6 +582,58 @@ interface MessageDao {
     /** Fotos, Videos und Dokumente eines Chats (für „Medien, Links und Doks"); nie „Einmal ansehen“. */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND deleted = 0 AND viewOnce = 0 AND (kind = 1 OR kind = 5 OR linkUrl IS NOT NULL) ORDER BY timestamp DESC")
     fun observeMediaLinksDocs(conversationId: String): Flow<List<MessageEntity>>
+
+    /**
+     * „Medien, Links und Doks“ eines Chats seitenweise, für den Computer (Funktionsstufe 16, desktop.DesktopGallery): dieselbe
+     * Auswahl wie [observeMediaLinksDocs], je Reiter [tab] ([GalleryTab]) aufgeteilt wie in der App (ui.chat.MediaGalleryScreen):
+     * Medien = Fotos und Dateien mit Bild- bzw. Video-Typ, Doks = die übrigen Dateien, Links = mit Linkvorschau. Neueste zuerst
+     * nach (timestamp, id); die Seite beginnt hinter [beforeTime]/[beforeId] – die erste mit Long.MAX_VALUE und "". Mit
+     * Absender und Zitat wie im Chat ([observeConversation]); läuft über den Index (conversationId, timestamp).
+     */
+    @Query(
+        """
+        SELECT m.*,
+          COALESCE(sc.alias, NULLIF(sc.name, ''), NULLIF(gm.name, ''), xc.name) AS senderName,
+          r.text AS replyText, r.kind AS replyKind, r.senderKey AS replySenderKey, r.outgoing AS replyOutgoing,
+          r.deleted AS replyDeleted, r.mediaPath AS replyMediaPath,
+          COALESCE(rc.alias, NULLIF(rc.name, ''), NULLIF(rgm.name, ''), rxc.name) AS replySenderName, r.viewOnce AS replyViewOnce,
+          r.fileId AS replyFileId
+        FROM messages m
+        LEFT JOIN files f ON f.fileId = m.fileId
+        LEFT JOIN contacts sc ON sc.`key` = m.senderKey
+        LEFT JOIN group_members gm ON gm.groupId = m.conversationId AND gm.memberKey = m.senderKey
+        LEFT JOIN messages r ON r.id = m.replyToId
+        LEFT JOIN contacts rc ON rc.`key` = r.senderKey
+        LEFT JOIN group_members rgm ON rgm.groupId = m.conversationId AND rgm.memberKey = r.senderKey
+        LEFT JOIN ext_contacts xc ON xc.id = m.senderKey
+        LEFT JOIN ext_contacts rxc ON rxc.id = r.senderKey
+        WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0
+          AND CASE :tab
+            WHEN 0 THEN m.kind = 1 OR (m.kind = 5 AND (f.mime GLOB 'image/*' OR f.mime GLOB 'video/*'))
+            WHEN 1 THEN m.kind = 5 AND NOT COALESCE(f.mime GLOB 'image/*' OR f.mime GLOB 'video/*', 0)
+            ELSE m.linkUrl IS NOT NULL
+          END
+          AND m.timestamp <= :beforeTime AND (m.timestamp < :beforeTime OR m.id < :beforeId)
+        ORDER BY m.timestamp DESC, m.id DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun galleryPage(conversationId: String, tab: Int, beforeTime: Long, beforeId: String, limit: Int): List<MessageRow>
+
+    /** Wie viele Einträge die Reiter von [galleryPage] haben, dazu alle zusammen (die Zahl neben „Medien, Links und Doks“). */
+    @Query(
+        """
+        SELECT
+          COALESCE(SUM(m.kind = 1 OR (m.kind = 5 AND (f.mime GLOB 'image/*' OR f.mime GLOB 'video/*'))), 0) AS media,
+          COALESCE(SUM(m.kind = 5 AND NOT COALESCE(f.mime GLOB 'image/*' OR f.mime GLOB 'video/*', 0)), 0) AS docs,
+          COALESCE(SUM(m.linkUrl IS NOT NULL), 0) AS links,
+          COUNT(*) AS total
+        FROM messages m
+        LEFT JOIN files f ON f.fileId = m.fileId
+        WHERE m.conversationId = :conversationId AND m.deleted = 0 AND m.viewOnce = 0 AND (m.kind = 1 OR m.kind = 5 OR m.linkUrl IS NOT NULL)
+        """,
+    )
+    suspend fun galleryCounts(conversationId: String): GalleryCounts
 
     /** „Einmal ansehen“ geöffnet (eingehend: von mir, ausgehend: von allen); nur beim ersten Mal. */
     @Query("UPDATE messages SET viewedAt = :at WHERE id = :id AND viewOnce = 1 AND viewedAt = 0")
