@@ -352,6 +352,8 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Einstellungen, auch bei eingehenden und Gruppenanrufen; Antippen öffnet den Anruf wieder
 - Ausgabe: Hörmuschel, Lautsprecher, Bluetooth-Headset (SCO/LE Audio, Hörgeräte), Kabel/USB;
   ein Headset übernimmt beim Verbinden automatisch, beim Trennen geht es zurück
+- Freizeichen (425 Hz), solange es beim Gegenüber klingelt – über die gewählte Ausgabe; der
+  Lautsprecher bleibt an, auch wenn es länger klingelt
 - Näherungssensor schaltet beim Telefonieren am Ohr den Bildschirm aus
 - Anruf-Benachrichtigung mit Vollbild auf dem Sperrbildschirm, Anrufliste, verpasste Anrufe
 - **Verpasster Anruf** mit den Knöpfen **Anrufen** und **Nachricht** (wie bei WhatsApp): „Anrufen“ ruft
