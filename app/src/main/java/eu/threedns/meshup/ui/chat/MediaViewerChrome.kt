@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import eu.threedns.meshup.ui.components.safeBottom
+import eu.threedns.meshup.ui.components.safeTop
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,7 +105,8 @@ fun MediaTopBar(
         modifier
             .fillMaxWidth()
             .background(Color.Black.copy(alpha = 0.55f))
-            .statusBarsPadding()
+            // Auch seitlich: im Querformat liegen Navigationsleiste und Kamera-Aussparung links/rechts.
+            .windowInsetsPadding(WindowInsets.safeTop)
             .padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -166,7 +169,7 @@ fun MediaReplyBar(viewer: ViewerMessage, onReplied: () -> Unit, modifier: Modifi
     Column(
         modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeBottom)
             .imePadding()
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {

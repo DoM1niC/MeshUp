@@ -1,5 +1,9 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.ui.components.safeTop
+import eu.threedns.meshup.ui.components.safeBottom
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import android.media.MediaPlayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -13,10 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -208,7 +210,7 @@ fun ViewOnceViewer(message: MessageEntity, title: String, file: FileStatus?, onC
                 Modifier
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = 0.45f))
-                    .statusBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeTop)
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -234,7 +236,7 @@ fun ViewOnceViewer(message: MessageEntity, title: String, file: FileStatus?, onC
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = 0.45f))
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.safeBottom)
                     .padding(horizontal = 24.dp, vertical = 14.dp),
             )
         }

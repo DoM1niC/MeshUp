@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.ui.components.rememberWindowShape
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -122,6 +123,29 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
         }
     }
 
+    // Im Querformat (niedrig) stehen die Segmente rechts in der oberen Leiste statt darunter – das spart eine Zeile.
+    val compact = rememberWindowShape().compactHeight
+    val segments: @Composable (Modifier) -> Unit = { segmentsModifier ->
+        // Segmente und Seiten im Gleichlauf: Gewischt folgt die Wahl der Seite, angetippt springt sie gleich
+        // aufs Ziel, statt beim Blättern über die Seiten dazwischen zu wandern.
+        MeshSegmentedTabs(
+            options = tabs,
+            selected = tapped ?: pager.currentPage,
+            onSelect = { i ->
+                scope.launch {
+                    tapped = i
+                    try {
+                        pager.animateScrollToPage(i)
+                    } finally {
+                        // Auch wenn ein Wischen das Blättern abbricht – dann zählt wieder die Seite. Bricht es ein
+                        // neues Antippen ab, gilt dessen Ziel weiter.
+                        if (tapped == i) tapped = null
+                    }
+                }
+            },
+            modifier = segmentsModifier,
+        )
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -129,31 +153,15 @@ fun MediaGalleryScreen(conversationId: String, title: String) {
                 TopAppBar(
                     navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_back)) } },
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    actions = { if (compact) segments(Modifier.width(420.dp)) },
                 )
-                // Segmente und Seiten im Gleichlauf: Gewischt folgt die Wahl der Seite, angetippt springt sie gleich
-                // aufs Ziel, statt beim Blättern über die Seiten dazwischen zu wandern.
-                MeshSegmentedTabs(
-                    options = tabs,
-                    selected = tapped ?: pager.currentPage,
-                    onSelect = { i ->
-                        scope.launch {
-                            tapped = i
-                            try {
-                                pager.animateScrollToPage(i)
-                            } finally {
-                                // Auch wenn ein Wischen das Blättern abbricht – dann zählt wieder die Seite. Bricht es ein
-                                // neues Antippen ab, gilt dessen Ziel weiter.
-                                if (tapped == i) tapped = null
-                            }
-                        }
-                    },
-                )
+                if (!compact) segments(Modifier)
             }
         },
     ) { padding ->
         HorizontalPager(pager, Modifier.padding(padding).fillMaxSize()) { page ->
             when (page) {
-                0 -> if (media.isEmpty()) Empty(stringResource(R.string.chat_gallery_no_media)) else LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize()) {
+                0 -> if (media.isEmpty()) Empty(stringResource(R.string.chat_gallery_no_media)) else LazyVerticalGrid(GridCells.Adaptive(GalleryCell), Modifier.fillMaxSize()) {
                     items(media, key = { it.id }) { m ->
                         val f = fileMap[m.fileId]
                         // Langes Drücken: Teilen und Weiterleiten.
@@ -269,3 +277,6 @@ private fun ListRow(icon: @Composable () -> Unit, title: String, subtitle: Strin
         }
     }
 }
+
+/** Mindestbreite einer Kachel: hoch 3 Spalten wie bisher, quer entsprechend mehr statt riesiger Kacheln. */
+private val GalleryCell = 120.dp

@@ -1,7 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -14,7 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -70,6 +70,11 @@ import androidx.media3.ui.PlayerView
 import eu.threedns.meshup.files.MediaExport
 import eu.threedns.meshup.files.P2PDataSource
 import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.FullscreenRotation
+import eu.threedns.meshup.ui.components.ReleaseWhenHeld
+import eu.threedns.meshup.ui.components.RequestOrientation
+import eu.threedns.meshup.ui.components.isLandscape
+import eu.threedns.meshup.ui.components.safeBottom
 import eu.threedns.meshup.ui.components.SingleSoundSource
 import eu.threedns.meshup.ui.nav.Forward
 import eu.threedns.meshup.ui.nav.LocalContainer
@@ -108,25 +113,31 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    // Die App ist auf Handys im Hochformat; Querformat nur auf Wunsch über den Vollbild-Knopf.
+    // Die App dreht frei mit: Quer gehalten ist das Video Vollbild (ohne Systemleisten und Antwortleiste). Der
+    // Vollbild-Knopf dreht ins andere Format – auch bei gesperrter Drehung – und gibt die Lage wieder frei, sobald
+    // das Gerät so gehalten wird (FullscreenRotation). Beim Verlassen dreht die App wieder frei.
     val activity = LocalActivity.current
     val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
-    var landscape by rememberSaveable { mutableStateOf(false) }
+    val landscape = isLandscape()
+    // Vollbild (ohne Systemleisten, ohne Antwortleiste) nur auf Handys; Tablets sind quer im Normalfall.
+    val fullscreen = landscape && phone
+    var forced by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // In der Lightbox gilt der Wunsch nur für die gezeigte Seite: weggewischt dreht die App wieder frei.
+    LaunchedEffect(active) { if (!active) forced = null }
+    RequestOrientation(FullscreenRotation.orientationOf(forced))
+    ReleaseWhenHeld(forced) { forced = null }
     DisposableEffect(activity) {
-        val before = activity?.requestedOrientation
         onDispose {
             activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.systemBars()) }
-            if (before != null) activity.requestedOrientation = before
         }
     }
-    LaunchedEffect(landscape) {
+    // Nur die gerade gezeigte Seite der Lightbox stellt die Systemleisten ein.
+    LaunchedEffect(fullscreen, active) {
         val a = activity ?: return@LaunchedEffect
-        if (phone) {
-            a.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+        if (!active) return@LaunchedEffect
         WindowCompat.getInsetsController(a.window, a.window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (landscape) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+            if (fullscreen) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -292,7 +303,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                 )
             }
         }
-        AnimatedVisibility(controls || !landscape, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+        AnimatedVisibility(controls || !fullscreen, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             Column {
                 MediaTopBar(
                     title = viewer?.sender?.ifBlank { null } ?: title,
@@ -347,7 +358,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .then(if (viewer == null || landscape) Modifier.navigationBarsPadding() else Modifier)
+                        .then(if (viewer == null || fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeBottom) else Modifier)
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -386,7 +397,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                     if (phone) {
                         IconButton(onClick = {
                             lastTouch = System.currentTimeMillis()
-                            landscape = !landscape
+                            forced = FullscreenRotation.toggle(forced, landscape)
                         }) {
                             Icon(
                                 if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
@@ -397,7 +408,7 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
                     }
                 }
             }
-            if (viewer != null && !landscape && !viewer.message.deleted) {
+            if (viewer != null && !fullscreen && !viewer.message.deleted) {
                 MediaReplyBar(viewer, onReplied = { nav.back() })
             }
         }

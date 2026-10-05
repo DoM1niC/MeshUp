@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.ui.components.rememberSheetState
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -14,7 +15,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import eu.threedns.meshup.ui.components.safeBottom
+import eu.threedns.meshup.ui.components.safeSides
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -170,13 +174,14 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color.Black.copy(alpha = 0.45f))
+                            .windowInsetsPadding(WindowInsets.safeSides)
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                 }
                 if (viewer != null && !viewer.message.deleted) {
                     MediaReplyBar(viewer, onReplied = { nav.back() })
                 } else {
-                    Box(Modifier.navigationBarsPadding())
+                    Box(Modifier.windowInsetsPadding(WindowInsets.safeBottom))
                 }
             }
         }
@@ -190,7 +195,7 @@ fun ImageViewerContent(path: String, title: String, messageId: String?) {
 private fun DetailsSheet(path: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val info by produceState<ImageDetails?>(null, path) { value = withContext(Dispatchers.IO) { readImageDetails(path) } }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberSheetState()) {
         Column(
             Modifier
                 .fillMaxWidth()
