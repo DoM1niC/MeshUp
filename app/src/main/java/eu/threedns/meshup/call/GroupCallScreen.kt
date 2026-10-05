@@ -35,10 +35,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -317,10 +321,25 @@ internal fun GroupVideoScreen(
             Spacer(Modifier.width(8.dp))
         }
         Spacer(Modifier.height(8.dp))
+        // Spotlight (nur in der eigenen Ansicht): ein Tipp auf eine Kachel mit Bild holt diese Person bzw. ihren geteilten
+        // Bildschirm groß nach vorn, die anderen stehen klein darunter. Zurück ins Raster: Tipp aufs große Bild, oder von
+        // selbst, wenn sie geht, ihre Kamera ausschaltet bzw. ihr Teilen endet.
+        var spotlight by remember { mutableStateOf<String?>(null) }
+        var spotlightShared by remember { mutableStateOf(false) }
+        val sharing = remember { mutableStateMapOf<String, Boolean>() }
+        val spotlighted = inCall.firstOrNull { it.key == spotlight }
+        LaunchedEffect(spotlight, spotlighted != null, spotlighted?.camera, sharing[spotlight]) {
+            val shares = spotlight?.let { sharing[it] } == true
+            when {
+                spotlight == null -> spotlightShared = false
+                spotlighted == null || !spotlighted.camera || (spotlightShared && !shares) -> spotlight = null
+                shares -> spotlightShared = true
+            }
+        }
         // Ich zuerst, dann wer drin ist; je zwei Kacheln pro Zeile – nur zwei im Hochformat übereinander, jede so breit wie
         // der Bildschirm (nebeneinander wären sie schmale Streifen).
-        val tiles: List<@Composable (Modifier) -> Unit> = buildList {
-            add { m ->
+        val tiles: List<Pair<String, @Composable (Modifier) -> Unit>> = buildList {
+            add(CallAudio.SELF to { m ->
                 VideoTile(
                     m,
                     name = myName,
@@ -339,14 +358,17 @@ internal fun GroupVideoScreen(
                         else -> null
                     }
                 }
-            }
+            })
             inCall.forEach { p ->
-                add { m ->
+                add(p.key to { m ->
                     val receiver = remember(keys, p.key) { manager.receiver(p.key) }
                     val remoteFlow = remember(receiver) { receiver?.remote ?: kotlinx.coroutines.flow.MutableStateFlow(null) }
                     val remote by remoteFlow.collectAsStateWithLifecycle()
+                    LaunchedEffect(remote?.screen) { sharing[p.key] = remote?.screen == true }
                     VideoTile(
-                        m,
+                        m.clickable(enabled = p.camera, onClickLabel = stringResource(R.string.call_spotlight)) {
+                            spotlight = if (spotlight == p.key) null else p.key
+                        },
                         name = p.name,
                         avatarPath = p.avatarPath,
                         colorKey = p.key,
@@ -361,18 +383,40 @@ internal fun GroupVideoScreen(
                             null
                         }
                     }
-                }
+                })
             }
         }
-        val portrait = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
-        val perRow = if (tiles.size == 2 && portrait) 1 else 2
-        val rows = tiles.chunked(perRow)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { row ->
+        val big = spotlight?.let { key -> tiles.firstOrNull { it.first == key } }
+        if (big != null) {
+            // Spotlight: groß oben, die anderen klein in einer Reihe darunter (im Querformat rechts daneben).
+            val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val others = tiles.filter { it !== big }
+            if (landscape) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { tile -> tile(Modifier.weight(1f).fillMaxSize()) }
-                    // Eine einzelne letzte Kachel nimmt bei zwei Zeilen die halbe Breite ein, bei einer die ganze.
-                    if (row.size < perRow && rows.size > 1) Spacer(Modifier.weight(1f))
+                    big.second(Modifier.weight(1f).fillMaxSize())
+                    Column(Modifier.width(160.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        others.forEach { (_, tile) -> tile(Modifier.weight(1f).fillMaxWidth()) }
+                    }
+                }
+            } else {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    big.second(Modifier.weight(1f).fillMaxWidth())
+                    Row(Modifier.height(140.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        others.forEach { (_, tile) -> tile(Modifier.weight(1f).fillMaxSize()) }
+                    }
+                }
+            }
+        } else {
+            val portrait = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+            val perRow = if (tiles.size == 2 && portrait) 1 else 2
+            val rows = tiles.chunked(perRow)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rows.forEach { row ->
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (_, tile) -> tile(Modifier.weight(1f).fillMaxSize()) }
+                        // Eine einzelne letzte Kachel nimmt bei zwei Zeilen die halbe Breite ein, bei einer die ganze.
+                        if (row.size < perRow && rows.size > 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }

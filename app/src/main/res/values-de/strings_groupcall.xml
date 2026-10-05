@@ -66,4 +66,5 @@
     <string name="call_ui_invite">Einladen</string>
     <string name="call_ui_invite_desc">Weitere Teilnehmer einladen</string>
     <string name="call_ui_call_again">Erneut anrufen</string>
+    <string name="call_spotlight">Groß anzeigen</string>
 </resources>

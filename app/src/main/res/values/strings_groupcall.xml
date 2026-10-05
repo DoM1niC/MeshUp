@@ -66,4 +66,5 @@
     <string name="call_ui_invite">Invite</string>
     <string name="call_ui_invite_desc">Invite more people</string>
     <string name="call_ui_call_again">Call again</string>
+    <string name="call_spotlight">Show large</string>
 </resources>
